@@ -851,7 +851,7 @@ namespace rendering_engine
             for (const mesh_draw& draw : ctx.scene_draws)
             {
                 if (draw.drawable && (draw.layer_mask & camera_mask) != 0 && draw.item.mat != nullptr &&
-                    !draw.item.mat->params().transparent && draw.item.mat->reads_scene_color())
+                    draw.item.mat->reads_scene_color())
                 {
                     wanted = true;
                     break;
@@ -879,6 +879,18 @@ namespace rendering_engine
         }
         m_color_copy = state.color_copy.get();
         return m_color_copy->texture();
+    }
+
+    bool scene_pass::reads_scene_color_after(std::span<const draw_item> items, std::size_t first)
+    {
+        for (std::size_t i = first; i < items.size(); ++i)
+        {
+            if (items[i].mat != nullptr && items[i].mat->reads_scene_color())
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     void scene_pass::prepare(const frame_context& ctx)
@@ -1082,8 +1094,8 @@ namespace rendering_engine
         }
 
         // The list sorts the opaque queue first. The scene colour is copied
-        // after it when a transmissive item follows it and the view holds a
-        // copy to make.
+        // after it when an item after it reads the copy, a transmissive or a
+        // transparent one, and the view holds a copy to make.
         m_opaque_end = m_items.size();
         for (std::size_t i = 0; i < m_items.size(); ++i)
         {
@@ -1093,9 +1105,8 @@ namespace rendering_engine
                 break;
             }
         }
-        m_copy_scene_color = m_color_copy != nullptr && m_opaque_end < m_items.size() &&
-                             sort_key_queue(m_items[m_opaque_end].sort_key) == render_queue::transmissive &&
-                             m_scene_color.valid();
+        m_copy_scene_color =
+            m_color_copy != nullptr && m_scene_color.valid() && reads_scene_color_after(m_items, m_opaque_end);
 
         // Resolve, in list order, the pipeline each item binds in each
         // dispatch, so the dispatches — which may run on worker threads

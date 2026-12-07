@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <unordered_map>
 #include <vector>
 
@@ -158,6 +159,12 @@ namespace rendering_engine
         // reflections' history and the baked lighting. Its texture slots
         // count against a stage's sampler limit beside the material's.
         static gpu::bind_group_layout_descriptor frame_layout_descriptor();
+
+        // Whether an item of @p items from @p first on reads the scene colour
+        // copy (@ref material::reads_scene_color): the transmissive queue's
+        // and the transparent queue's alike, both drawn after the copy, so a
+        // frame whose only refracting surfaces are blended still copies.
+        static bool reads_scene_color_after(std::span<const draw_item> items, std::size_t first);
 
         // Builds this frame's state: resets the stats, (re)builds and
         // publishes the per-frame groups, uploads the per-frame blocks

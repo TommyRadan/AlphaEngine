@@ -29,6 +29,7 @@
 #include <rendering_engine/materials/standard_material.hpp>
 #include <rendering_engine/passes/local_shadow_pass.hpp>
 #include <rendering_engine/passes/pass.hpp>
+#include <rendering_engine/passes/scene_pass.hpp>
 #include <rendering_engine/passes/shadow_casters.hpp>
 #include <rendering_engine/passes/shadow_pass.hpp>
 #include <rendering_engine/passes/virtual_shadow_pass.hpp>
@@ -553,6 +554,38 @@ TEST_CASE("material library: a transmissive standard material reads the scene co
     standard->set_surface({});
     CHECK((standard->variant_key().keywords & (transmission | volume)) == 0);
     CHECK_FALSE(standard->reads_scene_color());
+}
+
+TEST_CASE("material library: a blended surface that refracts has the scene pass copy the scene colour")
+{
+    namespace re = rendering_engine;
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+    library_fixture fixture;
+
+    std::unique_ptr<re::material> plain = fixture.library.create_material("standard");
+    std::unique_ptr<re::material> glass_created = fixture.library.create_material("standard");
+    auto* glass = dynamic_cast<re::standard_material*>(glass_created.get());
+    REQUIRE(glass != nullptr);
+    glass->set_transmission_factor(1.0f);
+    glass->set_transparent(true);
+    // Blended glass reads the copy too, and its variant builds.
+    CHECK(glass->reads_scene_color());
+    CHECK(glass->pipeline().valid());
+    CHECK(fixture.device.pipeline_errors().empty());
+
+    // The list as the scene pass sorts it: the opaque queue, then the
+    // blended glass alone, with no transmissive item between them.
+    std::vector<re::draw_item> items(3);
+    items[0].mat = plain.get();
+    items[1].mat = plain.get();
+    items[2].mat = glass;
+    CHECK(re::scene_pass::reads_scene_color_after(items, 2));
+    CHECK_FALSE(re::scene_pass::reads_scene_color_after(items, 3));
+
+    // Without a reader after the opaque queue there is nothing to copy for.
+    items[2].mat = plain.get();
+    CHECK_FALSE(re::scene_pass::reads_scene_color_after(items, 2));
+    CHECK_FALSE(re::scene_pass::reads_scene_color_after({}, 0));
 }
 
 TEST_CASE("material library: a standard material with a diffuse transmission stays in the opaque queue")

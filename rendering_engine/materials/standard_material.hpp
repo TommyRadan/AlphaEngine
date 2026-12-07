@@ -353,7 +353,9 @@ namespace rendering_engine
         // lets nothing through. A factor above 0 draws the material through
         // the transmission's variant, after the opaque queue (see
         // @ref material::reads_scene_color); a transparent material draws
-        // it in the transparent queue, which the copy does not hold.
+        // it in the transparent queue, refracting the same copy, which holds
+        // the opaque queue alone, and blends the result over what lies
+        // behind it by its alpha.
         void set_transmission_factor(float factor);
         float transmission_factor() const noexcept;
 
