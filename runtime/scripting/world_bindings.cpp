@@ -353,6 +353,21 @@ namespace
                       (plants ? "plants '" : "layer '") + reference + "' (the log has the reason)");
             }
         }
+
+        // The index of the layer's type named @p name; an error when it has
+        // none.
+        uint32_t type_named(const std::string& name) const
+        {
+            const std::vector<assets::foliage_layer_type>& types = resolve().layer().types;
+            for (std::size_t i = 0; i < types.size(); ++i)
+            {
+                if (types[i].name == name)
+                {
+                    return static_cast<uint32_t>(i);
+                }
+            }
+            raise("the foliage of node '" + label(owner.resolve()) + "' has no type '" + name + "'");
+        }
     };
 
     struct reflection_probe_ref
@@ -829,6 +844,35 @@ namespace
         // or the description's area, and returns how many plants it placed.
         type["scatter"] = runtime::scripting::function_member(
             type.lua_state(), [](const foliage_ref& self) { return self.resolve().scatter(self.owner.resolve()); });
+        // Paints plants of the type named @p name over the disc of @p radius
+        // around (@p x, @p y) of the node's space, and returns how many it
+        // placed; erases the plants within a disc, of the type named
+        // @p name alone when given, and returns how many it removed.
+        type["paint"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const foliage_ref& self, float x, float y, float radius, const std::string& name)
+            { return self.resolve().paint(self.owner.resolve(), math::vec2{x, y}, radius, self.type_named(name)); });
+        type["erase"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const foliage_ref& self, float x, float y, float radius, sol::optional<std::string> name)
+            {
+                const std::optional<uint32_t> only =
+                    name.has_value() ? std::optional<uint32_t>{self.type_named(*name)} : std::nullopt;
+                return self.resolve().erase(math::vec2{x, y}, radius, only);
+            });
+        // Writes the plants to the file they are saved by; an error when it
+        // cannot.
+        type["save"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const foliage_ref& self)
+            {
+                runtime::node& target = self.owner.resolve();
+                std::string error;
+                if (!self.resolve().save(runtime::services_of(target), &error))
+                {
+                    raise("the foliage of node '" + label(target) + "' could not be saved: " + error);
+                }
+            });
         // What the last frame drew: the plants, the cells drawn and culled
         // by distance and their plants, and the draws.
         type["stats"] =

@@ -221,3 +221,86 @@ TEST_CASE("foliage component: its rules scatter the plants over its area, or ove
     CHECK(grass->scatter(hill) == grass->instances().size());
     scenes.quit();
 }
+
+TEST_CASE("foliage component: a brush paints and erases a type's plants, and saving writes them to their file")
+{
+    tests::mounted_content content;
+    rendering_engine::render_world world;
+    runtime::scene_manager scenes{world};
+    scenes.init();
+    runtime::scene& scene = scenes.persistent_scene();
+
+    runtime::node& hill = scene.create_node(core::string_id{"hill"});
+    runtime::terrain_component ground;
+    ground.size = 30.0f;
+    ground.height_scale = 6.0f;
+    ground.set_heightmap(slope());
+    runtime::terrain_component* terrain = hill.add_component(std::move(ground));
+    REQUIRE(terrain != nullptr);
+    runtime::foliage_component cover;
+    cover.set_layer(meadow());
+    cover.set_instances(std::vector<assets::foliage_instance>{}, "foliage/painted.foliage");
+    runtime::foliage_component* grass = hill.add_component(std::move(cover));
+    REQUIRE(grass != nullptr);
+
+    // A brush places the type's plants within its disc, on the terrain,
+    // and painting the same spot again places the same plants.
+    const core::math::vec2 centre{4.0f, 1.0f};
+    const std::size_t placed = grass->paint(hill, centre, 5.0f, 0);
+    CHECK(placed > 5);
+    REQUIRE(grass->instances().size() == placed);
+    for (const assets::foliage_instance& plant : grass->instances())
+    {
+        const float dx = plant.position.x - centre.x;
+        const float dy = plant.position.y - centre.y;
+        CHECK(dx * dx + dy * dy <= 25.0f + 1e-3f);
+        const std::optional<float> height = terrain->height_at(hill, plant.position.x, plant.position.y);
+        REQUIRE(height.has_value());
+        CHECK(plant.position.z == doctest::Approx(*height).epsilon(0.001));
+    }
+    const std::vector<assets::foliage_instance> first = grass->instances();
+    CHECK(grass->paint(hill, centre, 5.0f, 0) == placed);
+    CHECK(grass->instances() == first);
+    const std::size_t beside = grass->paint(hill, core::math::vec2{-8.0f, 0.0f}, 3.0f, 0);
+    CHECK(beside > 0);
+    CHECK(grass->instances().size() == placed + beside);
+
+    // A brush of a type the layer lacks, or of no size, places nothing.
+    CHECK(grass->paint(hill, centre, 5.0f, 7) == 0);
+    CHECK(grass->paint(hill, centre, 0.0f, 0) == 0);
+
+    // Painted plants stay where the brush put them when the terrain changes.
+    terrain->set_heightmap(slope(true));
+    grass->extract(hill);
+    CHECK(grass->instances().size() == placed + beside);
+
+    // An eraser removes the plants within its disc, of one type or any.
+    CHECK(grass->erase(core::math::vec2{-8.0f, 0.0f}, 3.0f, 1) == 0);
+    CHECK(grass->erase(core::math::vec2{-8.0f, 0.0f}, 3.0f, 0) == beside);
+    CHECK(grass->instances() == first);
+
+    // Saving writes the plants to their file, which reads as they are.
+    std::string error;
+    REQUIRE_MESSAGE(grass->save(nullptr, &error), error);
+    runtime::foliage_component reread;
+    REQUIRE(reread.set_instances("foliage/painted.foliage", nullptr));
+    CHECK(reread.instances() == first);
+
+    // Plants with no file to be saved by are not saved.
+    grass->set_instances(std::vector<assets::foliage_instance>{});
+    CHECK_FALSE(grass->save(nullptr, &error));
+    CHECK(error.find("no file") != std::string::npos);
+
+    // Without a terrain or a physics world, a brush paints on level ground.
+    runtime::node& field = scene.create_node(core::string_id{"field"});
+    runtime::foliage_component flat;
+    flat.set_layer(meadow());
+    runtime::foliage_component* lawn = field.add_component(std::move(flat));
+    REQUIRE(lawn != nullptr);
+    REQUIRE(lawn->paint(field, core::math::vec2{0.0f, 0.0f}, 4.0f, 0) > 0);
+    for (const assets::foliage_instance& plant : lawn->instances())
+    {
+        CHECK(plant.position.z == doctest::Approx(0.0f));
+    }
+    scenes.quit();
+}

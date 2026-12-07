@@ -23,6 +23,7 @@
 #include <assets/foliage_layer.hpp>
 #include <core/export.hpp>
 #include <core/math/mat4.hpp>
+#include <core/math/vec2.hpp>
 #include <rendering_engine/foliage/foliage_material.hpp>
 #include <rendering_engine/foliage/foliage_renderer.hpp>
 
@@ -172,6 +173,48 @@ namespace runtime
          * @return how many plants it placed.
          */
         std::size_t scatter(node& owner);
+
+        /**
+         * @brief Paints plants of type @p type over the disc of @p radius
+         *        metres around @p centre (X, Y of the node's space), which a
+         *        tool calls under a brush: the type's plants within the disc
+         *        are replaced by those its rule (assets::scatter_foliage;
+         *        one plant per square metre of any scale 1 for a type with
+         *        none) places there over the ground, the terrain on
+         *        @p owner, the node the component is attached to, or, with
+         *        none, the colliders straight below in the physics world
+         *        (the layer's own left out), or level ground at height 0
+         *        without either. The rule's cells depend on where they are
+         *        alone, so painting a spot again places the same plants.
+         *        The plants are then the component's own, not scattered
+         *        again, and differ from their file until @ref save.
+         *
+         * @return how many plants it placed; 0 for a type the description
+         *         lacks or a radius that is not positive.
+         */
+        std::size_t paint(node& owner, const core::math::vec2& centre, float radius, uint32_t type);
+
+        /**
+         * @brief Removes the plants within @p radius metres of @p centre
+         *        (X, Y of the node's space), of type @p type alone when it
+         *        is set, as a tool's eraser does; as @ref paint, the plants
+         *        are then the component's own and differ from their file
+         *        until @ref save.
+         *
+         * @return how many plants it removed.
+         */
+        std::size_t erase(const core::math::vec2& centre, float radius, std::optional<uint32_t> type = std::nullopt);
+
+        /**
+         * @brief Writes the plants to the @c .foliage file they are saved by
+         *        (@ref instances_reference, a GUID looked up in
+         *        @p services' asset database, or a VFS path), as a tool
+         *        saves what it painted.
+         *
+         * @return false, with @p error (when given) saying why, when the
+         *         plants have no file or it cannot be written (logged).
+         */
+        bool save(const engine_services* services, std::string* error = nullptr);
 
         /** @brief The wind every type sways in, which every extraction hands the materials. */
         rendering_engine::foliage_wind wind{};
