@@ -1080,6 +1080,8 @@ namespace
             .field("sheen_roughness", &description::sheen_roughness)
             .field("anisotropy_strength", &description::anisotropy_strength)
             .field("anisotropy_rotation", &description::anisotropy_rotation)
+            .field("subsurface_color", &description::subsurface_color)
+            .field("subsurface_radius", &description::subsurface_radius)
             .field("tangents", &description::tangents)
             .field("skinned", &description::skinned)
             .field("albedo_map", &description::albedo_map)

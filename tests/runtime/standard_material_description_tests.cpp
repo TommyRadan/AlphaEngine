@@ -106,6 +106,27 @@ TEST_CASE(
     CHECK(std::get<float>(value) == 1.25f);
 }
 
+TEST_CASE("standard material description: the scattering profile's colour and radius are fields, none by default")
+{
+    const runtime::type_info* type = runtime::default_type_registry().find(std::string_view{"standard"});
+    REQUIRE(type != nullptr);
+    const runtime::standard_material_description description;
+    CHECK(description.subsurface_color.x == 0.0f);
+    CHECK(description.subsurface_radius == 0.0f);
+
+    runtime::standard_material_description changed;
+    const runtime::field_info* color = type->find_field("subsurface_color");
+    REQUIRE(color != nullptr);
+    CHECK(color->set(&changed, runtime::field_value{core::math::vec3{1.0f, 0.37f, 0.3f}}, nullptr));
+    CHECK(changed.subsurface_color.y == 0.37f);
+    const runtime::field_info* radius = type->find_field("subsurface_radius");
+    REQUIRE(radius != nullptr);
+    CHECK(radius->set(&changed, runtime::field_value{0.012f}, nullptr));
+    const runtime::field_value value = radius->get(&changed);
+    REQUIRE(std::holds_alternative<float>(value));
+    CHECK(std::get<float>(value) == 0.012f);
+}
+
 TEST_CASE("standard material description: the specular and specular colour maps are texture fields")
 {
     const runtime::type_info* type = runtime::default_type_registry().find(std::string_view{"standard"});

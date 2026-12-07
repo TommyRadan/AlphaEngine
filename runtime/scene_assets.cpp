@@ -185,6 +185,10 @@ namespace runtime
             number(description.sheen_roughness);
             number(description.anisotropy_strength);
             number(description.anisotropy_rotation);
+            number(description.subsurface_color.x);
+            number(description.subsurface_color.y);
+            number(description.subsurface_color.z);
+            number(description.subsurface_radius);
             number(description.tangents);
             number(description.skinned);
             number(description.instanced);
@@ -279,7 +283,9 @@ namespace runtime
                                 .sheen_color = description.sheen_color,
                                 .sheen_roughness = description.sheen_roughness,
                                 .anisotropy_strength = description.anisotropy_strength,
-                                .anisotropy_rotation = description.anisotropy_rotation});
+                                .anisotropy_rotation = description.anisotropy_rotation,
+                                .subsurface_color = description.subsurface_color,
+                                .subsurface_radius = description.subsurface_radius});
             target.set_tangents(description.tangents);
             target.set_skinned(description.skinned);
             target.set_instanced(description.instanced);

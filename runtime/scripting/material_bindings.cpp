@@ -191,6 +191,19 @@ namespace
             {
                 standard->set_anisotropy_rotation(number());
             }
+            else if (name == "subsurface_color")
+            {
+                // Fractions of the radius: a vec3, not a colour of bytes.
+                if (!value.is<math::vec3>())
+                {
+                    raise("material setting 'subsurface_color' is a vec3");
+                }
+                standard->set_subsurface_color(value.as<math::vec3>());
+            }
+            else if (name == "subsurface_radius")
+            {
+                standard->set_subsurface_radius(number());
+            }
             else if (name == "alpha_cutoff")
             {
                 standard->set_alpha_cutoff(number());
