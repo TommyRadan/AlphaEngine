@@ -12,4 +12,6 @@ target_sources(alpha_world PRIVATE
     ik.hpp
     skeleton.cpp
     skeleton.hpp
+    update_lod.cpp
+    update_lod.hpp
 )

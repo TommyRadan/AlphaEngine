@@ -6,6 +6,7 @@
 target_sources(alpha_tests PRIVATE
     animation_event_tests.cpp
     animation_graph_tests.cpp
+    animation_update_lod_tests.cpp
     animator_graph_tests.cpp
     animator_pose_tests.cpp
     behavior_tree_tests.cpp

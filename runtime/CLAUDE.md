@@ -332,6 +332,12 @@ fire once each time a playhead crosses them, across loops, backwards and through
 (a blend space's heaviest child alone, each state or clip layer with its share of the weight; `animation_clip::collect_events`, `graph_instance::events`, `animator_component::events`),
 emitted after the step's transitions as `runtime::animation_clip_event`s, which a script on the animator's node hears as its `on_animation_event` hook.
 
+The **update level of detail** (`update_lod.hpp`, the `animation` settings section, off by default, and an animator's own `set_update_lod`)
+advances an animator far from the views every second, fourth or eighth step and one no view sees every eighth
+(`animation::update_interval`, measured in `advance_animators` on the box of the meshes its skins are bound to against its scene's cameras),
+the step it advances on covering the time the skipped ones let pass, so its clip events and root motion are kept, its pose held between two updates
+(`animator_component::pace`, `update_interval`, `update_count`).
+
 Lua 5.4 is embedded through sol2 under `runtime/scripting/`: `runtime::lua_behavior` is an ordinary `behavior` whose hooks forward to a script loaded through the VFS.
 
 **Lightmap baking** (`runtime/lighting_bake.hpp`): `runtime::bake_lighting(scene, options)` gathers the scene's effectively active, still (no rigid body other than a static one, character controller,
@@ -427,7 +433,7 @@ The engine's systems (each named, with its order, in `runtime::engine_order`), s
    **`physics`** hands every ragdoll its targets from its animator's latest pose (`runtime::drive_ragdolls`) and steps the simulation (`runtime::physics::world::step`);
    **`post_physics`** breaks the destructible nodes the step's contacts broke and takes back the debris whose time is up (`runtime::debris_pool::update`, with the engine's physics),
    advances every animator by the step (on the job pool, one animator per job:
-   its clips or its animation graph's evaluation) and then emits the transitions their graphs took and the clip events they crossed, then applies every scene's deferred commands and pending unloads (`scene_manager::apply_deferred`).
+   its clips or its animation graph's evaluation; with the update LOD on, those due on this step) and then emits the transitions their graphs took and the clip events they crossed, then applies every scene's deferred commands and pending unloads (`scene_manager::apply_deferred`).
 3. **`update`** — interpolate the simulated nodes between the last two steps (`runtime::physics::world::interpolate`) so they move smoothly at the render rate;
    in tools builds poll the scripts for hot reload and, when its port is set, serve the script debugger's client (`scripting.debugger_port`, the Debug Adapter Protocol,
    `runtime/scripting/script_debugger.hpp`);

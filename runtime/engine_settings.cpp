@@ -230,6 +230,50 @@ namespace runtime
                 });
         }
 
+        void register_animation(core::settings_registry& registry, animation::update_lod_settings& lod)
+        {
+            using animation::update_lod_settings;
+            core::typed_section<update_lod_settings> section = core::add_typed_section(registry, "animation", lod);
+            section.add_flag("update_lod", &update_lod_settings::enabled)
+                .with_env("ALPHAENGINE_ANIMATION_UPDATE_LOD")
+                .with_cli("--animation-update-lod")
+                .with_help("  --animation-update-lod <on|off>\n"
+                           "                           update animators less often with distance and while unseen "
+                           "(default off)\n");
+            section.add_number("lod_distance", &update_lod_settings::distance, 0.1f, 100'000.0f)
+                .with_env("ALPHAENGINE_ANIMATION_LOD_DISTANCE")
+                .with_cli("--animation-lod-distance")
+                .with_help("  --animation-lod-distance <m>\n"
+                           "                           distance up to which animators update every step; the "
+                           "interval doubles at each doubling of it (default 10)\n");
+            section
+                .add_count("lod_max_interval", &update_lod_settings::max_interval, 1u, animation::max_update_interval)
+                .with_env("ALPHAENGINE_ANIMATION_LOD_MAX_INTERVAL")
+                .with_cli("--animation-lod-max-interval")
+                .with_help("  --animation-lod-max-interval <n>\n"
+                           "                           most steps between two updates of a seen animator "
+                           "(default 8)\n");
+            section
+                .add_count("lod_offscreen_interval",
+                           &update_lod_settings::offscreen_interval,
+                           1u,
+                           animation::max_update_interval)
+                .with_env("ALPHAENGINE_ANIMATION_LOD_OFFSCREEN_INTERVAL")
+                .with_cli("--animation-lod-offscreen-interval")
+                .with_help("  --animation-lod-offscreen-interval <n>\n"
+                           "                           steps between two updates of an unseen animator (default 8)\n");
+            section.set_log_resolved(
+                [](const update_lod_settings& s)
+                {
+                    LOG_INF("Animation settings resolved: update_lod=%s lod_distance=%.2f m lod_max_interval=%u "
+                            "lod_offscreen_interval=%u",
+                            s.enabled ? "on" : "off",
+                            static_cast<double>(s.distance),
+                            s.max_interval,
+                            s.offscreen_interval);
+                });
+        }
+
         void register_modules(core::settings_registry& registry, module_settings& modules)
         {
             core::typed_section<module_settings> section = core::add_typed_section(registry, "modules", modules);
@@ -307,6 +351,7 @@ namespace runtime
 #if ALPHA_WITH_NETWORKING
         register_networking(registry, out.networking);
 #endif
+        register_animation(registry, out.animation);
         register_modules(registry, out.modules);
         register_localization(registry, out.localization);
         gameplay::register_settings(registry, out.gameplay);
@@ -349,6 +394,7 @@ namespace runtime
         text += registry.help_lines_for("time");
         text += registry.help_lines_for("scripting");
         text += registry.help_lines_for("networking");
+        text += registry.help_lines_for("animation");
         text += registry.help_lines_for("modules");
         text += registry.help_lines_for("localization");
         text += registry.help_lines_for("gameplay");

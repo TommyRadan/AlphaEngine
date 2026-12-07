@@ -334,9 +334,14 @@
  *   the default, or walking its character controller,
  *   @c "character_controller"; @c nil stops) and @c root_motion() (the
  *   latest step's movement and turn in the target's frame, a @c vec3 and a
- *   @c quat) and @c set_ik_target(name, target, weight) (aims the graph's
+ *   @c quat), @c set_ik_target(name, target, weight) (aims the graph's
  *   IK solver at a world-space @c vec3 or a node, @c nil turning it off),
- *   a layer
+ *   @c set_update_lod(on) (@c true updates the animator less often with
+ *   distance and while unseen, @c false every fixed step, @c nil follows
+ *   the engine's @c animation.update_lod setting; runtime/animation/update_lod.hpp),
+ *   @c update_lod() (that override, or @c nil), @c update_interval()
+ *   (every how many fixed steps it advances) and @c update_count() (how
+ *   many times it has advanced), a layer
  *   named by its 1-based index or its name, the first when @c nil (an
  *   error for a parameter or layer the graph lacks, or with no graph
  *   set); for a rigidbody,

@@ -5,11 +5,16 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <utility>
 
 #include <core/event_engine.hpp>
 #include <core/job_pool.hpp>
 #include <core/log.hpp>
+#include <core/math/aabb.hpp>
+#include <core/math/frustum.hpp>
+#include <rendering_engine/render_world.hpp>
+#include <runtime/components/drawn_bounds.hpp>
 #include <runtime/components/mesh_component.hpp>
 
 #include <runtime/engine_services.hpp>
@@ -114,6 +119,47 @@ namespace runtime
         }
     } // namespace
 
+    namespace
+    {
+        // A camera an animator's update interval is measured from.
+        struct animator_view
+        {
+            math::vec3 eye{0.0f, 0.0f, 0.0f};
+            const math::frustum* frustum{nullptr};
+        };
+
+        // The cameras of @p world that render: the active camera, and every
+        // enabled camera with a view of its own.
+        void collect_animator_views(const rendering_engine::render_world* world, std::vector<animator_view>& views)
+        {
+            if (world == nullptr)
+            {
+                return;
+            }
+            const rendering_engine::camera_proxy_handle active = world->active_camera();
+            const std::span<const rendering_engine::camera_proxy> cameras = world->cameras();
+            for (std::size_t i = 0; i < cameras.size(); ++i)
+            {
+                const rendering_engine::camera_proxy& camera = cameras[i];
+                if (!camera.enabled || (!camera.own_view() && !(world->camera_at(i) == active)))
+                {
+                    continue;
+                }
+                views.push_back(animator_view{math::vec3{camera.world.m[12], camera.world.m[13], camera.world.m[14]},
+                                              &camera.frustum});
+            }
+        }
+
+        // The distance from @p point to the nearest point of @p box (0 inside it).
+        float distance_to(const math::aabb& box, const math::vec3& point)
+        {
+            const math::vec3 nearest{std::clamp(point.x, box.min.x, box.max.x),
+                                     std::clamp(point.y, box.min.y, box.max.y),
+                                     std::clamp(point.z, box.min.z, box.max.z)};
+            return math::distance(point, nearest);
+        }
+    } // namespace
+
     struct animator_component::impl
     {
         std::shared_ptr<const animation::skeleton> skeleton;
@@ -192,6 +238,16 @@ namespace runtime
         // The clip events the latest step crossed.
         std::vector<animation::fired_clip_event> fired;
         std::vector<const animation::clip_event*> crossed;
+
+        // The update LOD: the animator's own override of the setting, the
+        // interval the latest step chose, the steps counted against it, the
+        // seconds the steps skipped since the latest update let pass, and
+        // how many times the animator has advanced.
+        std::optional<bool> update_lod;
+        unsigned int interval{1};
+        std::uint64_t steps{0};
+        double pending_seconds{0.0};
+        std::uint64_t updates{0};
 
         // Set whenever the sampled pose may differ from the one last
         // written; apply() is a no-op otherwise.
@@ -534,6 +590,12 @@ namespace runtime
             {
                 return;
             }
+            // Updated less often than every step, the latest pose is written
+            // once and held until the next update.
+            if (interval > 1)
+            {
+                alpha = 1.0;
+            }
             const bool graph_playing = graph.is_valid();
             if (graph_playing)
             {
@@ -653,8 +715,10 @@ namespace runtime
 
             // While a layer is between two different fixed states the next
             // render frame samples at another alpha, so keep applying; a
-            // graph is evaluated anew at every step.
-            needs_apply = graph_playing || overridden || std::any_of(layers.begin(), layers.end(), interpolating);
+            // graph is evaluated anew at every step. A held pose is written
+            // once; a pose override is laid over it at every step.
+            needs_apply = overridden || (interval <= 1 &&
+                                         (graph_playing || std::any_of(layers.begin(), layers.end(), interpolating)));
         }
 
         // Lays the pose override over `pose`: each overridden joint's
@@ -750,6 +814,7 @@ namespace runtime
         std::vector<transition> transitions;
         std::size_t current_state{no_clip};
         animation::graph_instance graph;
+        std::optional<bool> update_lod;
     };
 
     std::shared_ptr<const animator_component::playback_state> animator_component::playback_snapshot() const
@@ -758,8 +823,12 @@ namespace runtime
         {
             return nullptr;
         }
-        return std::make_shared<const playback_state>(
-            playback_state{m_impl->layers, m_impl->states, m_impl->transitions, m_impl->current_state, m_impl->graph});
+        return std::make_shared<const playback_state>(playback_state{m_impl->layers,
+                                                                     m_impl->states,
+                                                                     m_impl->transitions,
+                                                                     m_impl->current_state,
+                                                                     m_impl->graph,
+                                                                     m_impl->update_lod});
     }
 
     void animator_component::restore_playback(const std::shared_ptr<const playback_state>& state)
@@ -776,6 +845,7 @@ namespace runtime
         // bound to it.
         m_impl->layers = state->layers;
         m_impl->graph = state->graph;
+        m_impl->update_lod = state->update_lod;
         m_impl->ik_goals.assign(m_impl->graph.ik_count(), impl::ik_goal{});
         if (m_impl->graph.is_valid())
         {
@@ -1280,6 +1350,7 @@ namespace runtime
         if (m_impl)
         {
             impl& state = *m_impl;
+            ++state.updates;
             state.fired.clear();
             state.advance(std::max(delta_seconds, 0.0));
             if (state.graph.is_valid())
@@ -1401,6 +1472,80 @@ namespace runtime
         return nullptr;
     }
 
+    void animator_component::set_update_lod(std::optional<bool> enabled) noexcept
+    {
+        m_impl->update_lod = enabled;
+    }
+
+    std::optional<bool> animator_component::update_lod() const noexcept
+    {
+        return m_impl->update_lod;
+    }
+
+    unsigned int animator_component::update_interval() const noexcept
+    {
+        return m_impl->interval;
+    }
+
+    std::uint64_t animator_component::update_count() const noexcept
+    {
+        return m_impl->updates;
+    }
+
+    std::optional<double> animator_component::pace(unsigned int interval, double delta_seconds) noexcept
+    {
+        impl& state = *m_impl;
+        const unsigned int previous = state.interval;
+        state.interval = std::clamp(interval, 1u, animation::max_update_interval);
+        if (state.interval == 1 && previous > 1)
+        {
+            // Back to every step: blend on from the held pose.
+            state.needs_apply = true;
+        }
+        state.pending_seconds += std::max(delta_seconds, 0.0);
+        // The node's slot spreads a crowd over the steps of an interval.
+        const std::uint64_t phase = state.owner.slot;
+        const bool due = state.interval == 1 || (state.steps + phase) % state.interval == 0;
+        ++state.steps;
+        if (!due)
+        {
+            state.fired.clear();
+            return std::nullopt;
+        }
+        const double seconds = state.pending_seconds;
+        state.pending_seconds = 0.0;
+        return seconds;
+    }
+
+    std::optional<core::math::aabb> animator_component::world_bounds() const
+    {
+        std::optional<math::aabb> box;
+        for (const skin_binding& binding : m_impl->skin_bindings)
+        {
+            node* mesh = binding.mesh_node.get();
+            if (mesh == nullptr)
+            {
+                continue;
+            }
+            if (const std::optional<math::aabb> local = drawn_bounds(*mesh))
+            {
+                const math::aabb world = math::transform(*local, mesh->world_matrix());
+                box = box.has_value() ? math::merge(*box, world) : world;
+            }
+        }
+        if (box.has_value())
+        {
+            return box;
+        }
+        if (const node* owner = m_impl->owner.get())
+        {
+            const math::vec3 position = owner->world_position();
+            const math::vec3 reach{1.0f, 1.0f, 1.0f};
+            return math::aabb{position - reach, position + reach};
+        }
+        return std::nullopt;
+    }
+
     void animator_component::on_attach(node& owner)
     {
         if (!m_impl)
@@ -1412,20 +1557,68 @@ namespace runtime
         m_impl->needs_apply = true;
         m_impl->apply(0.0);
     }
-    void advance_animators(scene_manager& scenes, core::job_pool* jobs, core::event_bus* events, double delta_seconds)
+    namespace
+    {
+        // The interval @p animator advances at under @p lod, or its own
+        // override of it, measured from @p views.
+        unsigned int animator_interval(const animator_component& animator,
+                                       const std::vector<animator_view>& views,
+                                       const animation::update_lod_settings& lod)
+        {
+            animation::update_lod_settings settings = lod;
+            if (const std::optional<bool> own = animator.update_lod())
+            {
+                settings.enabled = *own;
+            }
+            if (!settings.enabled || views.empty())
+            {
+                return 1;
+            }
+            const std::optional<math::aabb> box = animator.world_bounds();
+            if (!box.has_value())
+            {
+                return 1;
+            }
+            float nearest = std::numeric_limits<float>::max();
+            bool visible = false;
+            for (const animator_view& view : views)
+            {
+                nearest = std::min(nearest, distance_to(*box, view.eye));
+                visible = visible || view.frustum->intersects(*box);
+            }
+            return animation::update_interval(settings, nearest, visible);
+        }
+    } // namespace
+
+    void advance_animators(scene_manager& scenes,
+                           core::job_pool* jobs,
+                           core::event_bus* events,
+                           double delta_seconds,
+                           const animation::update_lod_settings& lod)
     {
         struct entry
         {
             node* owner;
             animator_component* animator;
+            // The seconds it advances by on this step; none when it skips it.
+            std::optional<double> seconds;
         };
         std::vector<entry> animators;
+        std::vector<animator_view> views;
         for (std::size_t index = 0; index < scenes.scene_count(); ++index)
         {
-            scenes.scene_at(index).each_visited<animator_component>(
-                [&animators](node& owner, animator_component& animator)
-                { animators.push_back(entry{&owner, &animator}); });
+            scene& walked = scenes.scene_at(index);
+            views.clear();
+            collect_animator_views(walked.world(), views);
+            walked.each_visited<animator_component>(
+                [&animators, &views, &lod, delta_seconds](node& owner, animator_component& animator)
+                {
+                    const unsigned int interval = animator_interval(animator, views, lod);
+                    animators.push_back(entry{&owner, &animator, animator.pace(interval, delta_seconds)});
+                });
         }
+        // Only the animators due on this step go on.
+        std::erase_if(animators, [](const entry& stepped) { return !stepped.seconds.has_value(); });
 
         // The IK targets, read from the scene and the physics world here on
         // the calling thread, which the jobs below must not touch.
@@ -1454,12 +1647,12 @@ namespace runtime
                 };
             }
 #endif
-            stepped.animator->prepare_ik(query, delta_seconds);
+            stepped.animator->prepare_ik(query, *stepped.seconds);
         }
 
         // An animator's step touches its own state alone (its layers, or its
         // graph's evaluation), so every character steps at once.
-        const auto step = [&animators, delta_seconds](std::size_t i) { animators[i].animator->advance(delta_seconds); };
+        const auto step = [&animators](std::size_t i) { animators[i].animator->advance(*animators[i].seconds); };
         if (jobs != nullptr)
         {
             jobs->parallel_for(animators.size(), step, 1);
@@ -1474,7 +1667,7 @@ namespace runtime
 
         for (const entry& stepped : animators)
         {
-            stepped.animator->apply_root_motion(delta_seconds);
+            stepped.animator->apply_root_motion(*stepped.seconds);
         }
 
         if (events == nullptr)
