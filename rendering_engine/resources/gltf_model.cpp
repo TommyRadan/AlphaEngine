@@ -88,6 +88,10 @@ namespace rendering_engine
             std::shared_ptr<texture_asset> clearcoat;
             std::shared_ptr<texture_asset> clearcoat_roughness;
             std::shared_ptr<texture_asset> clearcoat_normal;
+            // KHR_materials_sheen's sheenColorTexture (its RGB, sRGB) and
+            // sheenRoughnessTexture (its A).
+            std::shared_ptr<texture_asset> sheen_color;
+            std::shared_ptr<texture_asset> sheen_roughness;
 
             // The occlusion texture samples the packed metallic-roughness
             // image, whose R channel then is the occlusion.
@@ -116,6 +120,11 @@ namespace rendering_engine
                 maps.clearcoat = slot(material.clearcoat->texture, assets::color_space::linear);
                 maps.clearcoat_roughness = slot(material.clearcoat->roughness_texture, assets::color_space::linear);
                 maps.clearcoat_normal = slot(material.clearcoat->normal_texture, assets::color_space::linear);
+            }
+            if (material.sheen.has_value())
+            {
+                maps.sheen_color = slot(material.sheen->color_texture, assets::color_space::srgb);
+                maps.sheen_roughness = slot(material.sheen->roughness_texture, assets::color_space::linear);
             }
             const std::size_t occlusion_image = texture_image(document, material.occlusion_texture);
             maps.occlusion_is_packed = occlusion_image != assets::gltf_npos &&
@@ -197,6 +206,14 @@ namespace rendering_engine
             if (maps.clearcoat_normal != nullptr)
             {
                 material->set_clearcoat_normal_map(maps.clearcoat_normal);
+            }
+            if (maps.sheen_color != nullptr)
+            {
+                material->set_sheen_color_map(maps.sheen_color);
+            }
+            if (maps.sheen_roughness != nullptr)
+            {
+                material->set_sheen_roughness_map(maps.sheen_roughness);
             }
 
             // glTF's packed R occlusion / G roughness / B metallic layout is

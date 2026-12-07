@@ -1129,6 +1129,10 @@ namespace
             .field("clearcoat_roughness_map", &description::clearcoat_roughness_map)
             .asset("texture")
             .field("clearcoat_normal_map", &description::clearcoat_normal_map)
+            .asset("texture")
+            .field("sheen_color_map", &description::sheen_color_map)
+            .asset("texture")
+            .field("sheen_roughness_map", &description::sheen_roughness_map)
             .asset("texture");
 
         registry.register_object<phong_description>("phong")

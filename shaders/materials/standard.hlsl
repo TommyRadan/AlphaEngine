@@ -48,6 +48,12 @@
 //                      ignored
 //   USE_SHEEN          a sheen over the surface, of the material's sheen
 //                      colour and roughness (KHR_materials_sheen)
+//   USE_SHEEN_COLOR_MAP
+//                      the sheen colour scaled by sheenColorMap.rgb (its
+//                      sheenColorTexture), with USE_SHEEN
+//   USE_SHEEN_ROUGHNESS_MAP
+//                      the sheen roughness scaled by sheenRoughnessMap.a
+//                      (its sheenRoughnessTexture), with USE_SHEEN
 //   HAS_TANGENTS       the vertex stage forwards a tangent frame
 //   SKINNED            the joint indices (location 4) and weights (5) of
 //                      the skinned record move the vertex by the draw's
@@ -100,8 +106,9 @@ struct StandardRecord
     // A texture (even) and a sampler (odd) index per map, in the order
     // albedo, normal, metalness / ORM, roughness, emissive, occlusion,
     // irradiance, prefiltered, BRDF table, specular, specular colour,
-    // clear coat, clear coat roughness, clear coat normal.
-    uint4 maps[7];
+    // clear coat, clear coat roughness, clear coat normal, sheen colour,
+    // sheen roughness.
+    uint4 maps[8];
 };
 
 [[vk::binding(BINDING_MATERIAL_RECORDS, 2)]] StructuredBuffer<StandardRecord> u_records;
@@ -148,6 +155,10 @@ uint map_index(uint component)
 #define clearcoatRoughnessMap_sampler record_sampler(12u)
 #define clearcoatNormalMap record_texture_2d(13u)
 #define clearcoatNormalMap_sampler record_sampler(13u)
+#define sheenColorMap record_texture_2d(14u)
+#define sheenColorMap_sampler record_sampler(14u)
+#define sheenRoughnessMap record_texture_2d(15u)
+#define sheenRoughnessMap_sampler record_sampler(15u)
 #else
 // A constant buffer, seven float4 rows, 112 bytes
 // (standard_material::material_ubo_size).
@@ -195,11 +206,15 @@ MATERIAL_MAP(Texture2D, brdfLut, BINDING_MATERIAL_BRDF_LUT);
 [[vk::binding(BINDING_MATERIAL_CLEARCOAT_MAP, 2)]] Texture2D clearcoatMap;
 [[vk::binding(BINDING_MATERIAL_CLEARCOAT_ROUGHNESS_MAP, 2)]] Texture2D clearcoatRoughnessMap;
 [[vk::binding(BINDING_MATERIAL_CLEARCOAT_NORMAL_MAP, 2)]] Texture2D clearcoatNormalMap;
+[[vk::binding(BINDING_MATERIAL_SHEEN_COLOR_MAP, 2)]] Texture2D sheenColorMap;
+[[vk::binding(BINDING_MATERIAL_SHEEN_ROUGHNESS_MAP, 2)]] Texture2D sheenRoughnessMap;
 #define specularMap_sampler extensionMap_sampler
 #define specularColorMap_sampler extensionMap_sampler
 #define clearcoatMap_sampler extensionMap_sampler
 #define clearcoatRoughnessMap_sampler extensionMap_sampler
 #define clearcoatNormalMap_sampler extensionMap_sampler
+#define sheenColorMap_sampler extensionMap_sampler
+#define sheenRoughnessMap_sampler extensionMap_sampler
 #endif
 
 // The maps above are the environment's lit_shading reads (irradianceMap,
@@ -320,6 +335,14 @@ float4 ps_main(vertex_output input, bool front_facing : SV_IsFrontFace) : SV_Tar
     // KHR_materials_sheen.
     surface.sheen_color = u_material.sheen.rgb;
     surface.sheen_roughness = u_material.sheen.a;
+#ifdef USE_SHEEN
+#ifdef USE_SHEEN_COLOR_MAP
+    surface.sheen_color *= sheenColorMap.Sample(sheenColorMap_sampler, input.texCoord).rgb;
+#endif
+#ifdef USE_SHEEN_ROUGHNESS_MAP
+    surface.sheen_roughness *= sheenRoughnessMap.Sample(sheenRoughnessMap_sampler, input.texCoord).a;
+#endif
+#endif
 #ifdef USE_EMISSIVE_MAP
     surface.emissive *= emissiveMap.Sample(emissiveMap_sampler, input.texCoord).rgb;
 #endif

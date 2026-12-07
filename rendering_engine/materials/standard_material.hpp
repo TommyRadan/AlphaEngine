@@ -253,6 +253,20 @@ namespace rendering_engine
         void set_sheen_roughness(float roughness);
         float sheen_roughness() const noexcept;
 
+        // Bind the sheen's maps, read only while the sheen colour is above
+        // black: the sheen colour map's RGB scales the colour (colour:
+        // sRGB by default), the sheen roughness map's A the roughness
+        // (data: linear by default). They are glTF extension maps, sharing
+        // the extension maps' sampler (see @ref set_specular_map), after
+        // the clear coat normal map in its order.
+        void set_sheen_color_map(const assets::image& image, assets::color_space space = assets::color_space::srgb);
+        void set_sheen_color_map(std::shared_ptr<texture_asset> texture);
+        void clear_sheen_color_map();
+        void set_sheen_roughness_map(const assets::image& image,
+                                     assets::color_space space = assets::color_space::linear);
+        void set_sheen_roughness_map(std::shared_ptr<texture_asset> texture);
+        void clear_sheen_roughness_map();
+
         // Bind the clear coat's maps (data: linear by default), read only
         // while the clear coat factor is above 0: the clear coat map's R
         // scales the factor, the clear coat roughness map's G the
@@ -456,6 +470,8 @@ namespace rendering_engine
         map_slot m_clearcoat_map{};
         map_slot m_clearcoat_roughness_map{};
         map_slot m_clearcoat_normal_map{};
+        map_slot m_sheen_color_map{};
+        map_slot m_sheen_roughness_map{};
 
         // Image-based-lighting source, or null for the flat ambient
         // fallback. Non-owning: the caller keeps the @ref environment

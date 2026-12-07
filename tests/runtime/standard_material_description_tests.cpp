@@ -100,3 +100,20 @@ TEST_CASE("standard material description: the specular and specular colour maps 
         CHECK(std::get<std::string>(value) == "textures/specular.png");
     }
 }
+
+TEST_CASE("standard material description: the sheen's colour and roughness maps are texture fields")
+{
+    const runtime::type_info* type = runtime::default_type_registry().find(std::string_view{"standard"});
+    REQUIRE(type != nullptr);
+    for (const char* name : {"sheen_color_map", "sheen_roughness_map"})
+    {
+        CAPTURE(name);
+        const runtime::field_info* field = type->find_field(name);
+        REQUIRE(field != nullptr);
+        runtime::standard_material_description changed;
+        CHECK(field->set(&changed, runtime::field_value{std::string{"textures/velvet.png"}}, nullptr));
+        const runtime::field_value value = field->get(&changed);
+        REQUIRE(std::holds_alternative<std::string>(value));
+        CHECK(std::get<std::string>(value) == "textures/velvet.png");
+    }
+}

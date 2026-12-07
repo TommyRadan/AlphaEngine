@@ -27,7 +27,7 @@ TEST_CASE("standard material: its record holds seven parameter rows and the maps
 {
     const rendering_engine::material_template_descriptor descriptor =
         rendering_engine::standard_material::template_descriptor({});
-    CHECK(descriptor.material_record_size == 224);
+    CHECK(descriptor.material_record_size == 240);
 }
 
 TEST_CASE("standard material: its pipelines hold at most 16 samplers per stage, the extension maps sharing one")
@@ -44,15 +44,17 @@ TEST_CASE("standard material: its pipelines hold at most 16 samplers per stage, 
     CHECK(frame + material <= 16);
     CHECK(gpu::sampler_binding_count(descriptor.draw_layout) == 0);
 
-    // The specular colour map and the clear coat's maps read through the
-    // specular map's sampler.
+    // The specular colour map, the clear coat's maps and the sheen's maps
+    // read through the specular map's sampler.
     int found = 0;
     for (const gpu::bind_group_layout_entry& entry : descriptor.material_layout.entries)
     {
         if (entry.binding == gpu::shader_bindings::material_specular_color_map ||
             entry.binding == gpu::shader_bindings::material_clearcoat_map ||
             entry.binding == gpu::shader_bindings::material_clearcoat_roughness_map ||
-            entry.binding == gpu::shader_bindings::material_clearcoat_normal_map)
+            entry.binding == gpu::shader_bindings::material_clearcoat_normal_map ||
+            entry.binding == gpu::shader_bindings::material_sheen_color_map ||
+            entry.binding == gpu::shader_bindings::material_sheen_roughness_map)
         {
             ++found;
             CHECK_FALSE(entry.own_sampler);
@@ -62,5 +64,5 @@ TEST_CASE("standard material: its pipelines hold at most 16 samplers per stage, 
             CHECK(entry.own_sampler);
         }
     }
-    CHECK(found == 4);
+    CHECK(found == 6);
 }
