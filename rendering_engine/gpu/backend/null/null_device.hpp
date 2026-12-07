@@ -83,6 +83,23 @@ namespace rendering_engine::gpu::backend::null
             m_features.compute = runs;
         }
 
+        /**
+         * @brief Whether the device asks for its shaders' code, SPIR-V, and holds every pipeline to what that code
+         *        binds (on by default, as the unit tests build on it), or for none
+         *        (@c gpu::shader_target::none): a headless engine's device, which runs no shader, needs neither
+         *        the shader compiler nor a precompiled variant.
+         */
+        void set_compiles_shaders(bool compiles) noexcept
+        {
+            m_compiles_shaders = compiles;
+        }
+
+        rendering_engine::gpu::shader_target shader_code_target() const noexcept override
+        {
+            return m_compiles_shaders ? rendering_engine::gpu::shader_target::spirv
+                                      : rendering_engine::gpu::shader_target::none;
+        }
+
         /** @brief Whether the device reports indirect draws (off by default). */
         void set_draws_indirect(bool draws) noexcept
         {
@@ -251,6 +268,7 @@ namespace rendering_engine::gpu::backend::null
         float m_texture_anisotropy{1.0f};
         std::set<uint64_t> m_compute_pipelines;
         bool m_runs_compute{false};
+        bool m_compiles_shaders{true};
         std::size_t m_dispatches{0};
         std::size_t m_submits{0};
         rendering_engine::gpu::buffer m_upload_buffer{};

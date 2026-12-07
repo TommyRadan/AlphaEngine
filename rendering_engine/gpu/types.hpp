@@ -43,6 +43,11 @@ namespace rendering_engine::gpu
         spirv,
         /** @brief A DXIL container (in whole words), for the Direct3D 12 backend. */
         dxil,
+        /**
+         * @brief No code at all, for the null backend of a headless engine, which runs no shader: compiling for
+         *        it compiles nothing and needs neither the shader compiler nor a precompiled variant.
+         */
+        none,
     };
 
     // How much of the graphics API's own validation a device turns on,

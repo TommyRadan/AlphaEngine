@@ -54,7 +54,7 @@ namespace rendering_engine::gpu
     /** @brief Preprocessor definitions, each a (name, value) pair; an empty value defines a flag. */
     using shader_defines = std::vector<std::pair<std::string, std::string>>;
 
-    /** @brief The lowercase name of @p target (`spirv`, `dxil`). */
+    /** @brief The lowercase name of @p target (`spirv`, `dxil`, `none`). */
     ALPHA_API std::string_view shader_target_name(shader_target target);
 
     /**
