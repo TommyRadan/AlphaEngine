@@ -160,6 +160,18 @@ TEST_CASE("graphics settings: the backend names metal, by any case, the default 
     CHECK(s.graphics.backend == rendering_engine::graphics_backend::vulkan);
 }
 
+TEST_CASE("graphics settings: the null backend runs headless at a frame rate of its own")
+{
+    registered_graphics s;
+    CHECK(s.graphics.headless_frame_rate == 60);
+    s.apply_command_line({"--backend", "Null", "--headless-frame-rate", "30"});
+    CHECK(s.graphics.backend == rendering_engine::graphics_backend::null);
+    CHECK(std::string{rendering_engine::graphics_backend_name(s.graphics.backend)} == "null");
+    CHECK(s.graphics.headless_frame_rate == 30);
+    s.apply_command_line({"--headless-frame-rate", "0"});
+    CHECK(s.graphics.headless_frame_rate == 0);
+}
+
 TEST_CASE("graphics settings: the upscaler, its quality preset and an explicit render scale")
 {
     using rendering_engine::upscaler_kind;
@@ -251,7 +263,12 @@ TEST_CASE("gpu devices: a backend is available exactly when the build has it, an
     case rendering_engine::graphics_backend::metal:
         CHECK(backend_available(backend_type::metal));
         break;
+    case rendering_engine::graphics_backend::null:
+        FAIL("the default backend is never the null one");
+        break;
     }
+    // The null backend is in every build.
+    CHECK(backend_available(backend_type::null));
 }
 
 TEST_CASE("gpu textures: the anisotropy a sampler gets follows the device's feature and limit")

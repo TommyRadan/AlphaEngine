@@ -80,7 +80,9 @@ namespace core
 
         if (m_output == nullptr)
         {
-            LOG_WRN("core::audio: no audio output; audio is disabled");
+            // Handed no output on purpose (a headless engine's), not for want
+            // of a device.
+            LOG_INF("core::audio: no audio output; audio is disabled");
             return;
         }
 
