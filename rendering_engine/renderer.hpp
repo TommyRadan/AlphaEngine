@@ -19,6 +19,7 @@
 #include <core/math/math.hpp>
 #include <core/subscription.hpp>
 #include <rendering_engine/fog.hpp>
+#include <rendering_engine/gpu/display.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu_profiler.hpp>
 #include <rendering_engine/lighting/atmosphere.hpp>
@@ -529,6 +530,18 @@ namespace rendering_engine
         gpu::texture_format ldr_color_format() const;
 
         /**
+         * @brief The composition target of HDR output (@ref
+         *        frame_resources::composition, @ref composition_format), the
+         *        frame as composed before the display output pass encodes it;
+         *        invalid while HDR output is off.
+         */
+        gpu::texture composition_texture() const;
+
+        /** @brief The pixel width and height of @ref composition_texture; 0 while HDR output is off. */
+        uint32_t composition_width() const;
+        uint32_t composition_height() const;
+
+        /**
          * @brief Per-pixel motion vectors the velocity pass published for
          *        the primary view's last frame (@ref frame_resources::velocity), or an
          *        invalid handle when it published none. Only rewritten
@@ -817,6 +830,10 @@ namespace rendering_engine
         // The peak, in nits, the HDR10 metadata was last handed to the
         // device with; 0 before the first.
         float m_hdr_metadata_peak{0.0f};
+        // The encoding and the headroom the log last reported in HDR output;
+        // a headroom of 0 reports the next frame's.
+        float m_logged_headroom{0.0f};
+        gpu::display_encoding m_logged_encoding{gpu::display_encoding::sdr};
         // The display output pass once HDR output has been on (it joins the
         // list then), owned by the list.
         display_output_pass* m_display_output{nullptr};

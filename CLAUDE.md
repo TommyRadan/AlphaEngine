@@ -288,6 +288,7 @@ There is no `docs/` tree: reference material lives in doxygen comments next to t
   - `--frame-time <seconds>` makes the clock advance by a fixed step per frame instead of real time;
   - `--screenshot <file.png>` writes the tonemapped image at the output resolution (after the temporal upscaler, before FXAA and before the UI and debug overlays) of the last frame of `--frames`,
     or of `--screenshot-frame <n>`;
+  - `--screenshot <file.pfm>` writes that frame as floats (in HDR output the composition target, the UI included, with highlights over SDR white);
   - `--stats-out <file>` writes each frame's passes, draw statistics, the view's light counts, graphics pipeline compiles, device memory by category, the texture streamer's residency,
     the particles' counts, the Lua state's memory, the network's traffic (with the engine's networking) and timings as JSON Lines;
   - `--trace-out <file>` writes, at exit, the CPU profiler's zones as a Chrome trace (`chrome://tracing`, Perfetto), in a build with the profiler's zones.

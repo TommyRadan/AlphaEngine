@@ -605,6 +605,7 @@ void rendering_engine::renderer::init(const render_services& services)
     m_hdr_output = false;
     m_hdr_headroom = 1.0f;
     m_hdr_metadata_peak = 0.0f;
+    m_logged_headroom = 0.0f;
 
     // Start the post chain from the persisted values core::load_settings
     // resolved (settings.json, ALPHAENGINE_* variables, command line).
@@ -1390,6 +1391,7 @@ void rendering_engine::renderer::update_display_output()
     if (!hdr_output)
     {
         m_hdr_headroom = 1.0f;
+        m_logged_headroom = 0.0f;
         release_composition();
         return;
     }
@@ -1427,6 +1429,18 @@ void rendering_engine::renderer::update_display_output()
     const float peak = resolve_hdr_peak(peak_setting, capabilities);
     const bool requests_hdr = gpu.requested_display_encoding() != gpu::display_encoding::sdr;
     m_hdr_headroom = requests_hdr ? hdr_headroom(peak, paper_white) : 1.0f;
+    const gpu::display_encoding presented = gpu.active_display_encoding();
+    if (presented != m_logged_encoding || m_hdr_headroom != m_logged_headroom)
+    {
+        LOG_INF("Rendering Engine: the display presents in %s, tonemap headroom %.3f (peak %.0f nits, paper white "
+                "%.0f nits)",
+                gpu::display_encoding_name(presented),
+                m_hdr_headroom,
+                peak,
+                paper_white);
+        m_logged_encoding = presented;
+        m_logged_headroom = m_hdr_headroom;
+    }
     if (peak != m_hdr_metadata_peak)
     {
         // The content's brightest pixel is the peak the tonemap reaches.
@@ -1871,6 +1885,21 @@ rendering_engine::gpu::texture rendering_engine::renderer::ldr_color_texture() c
 {
     const view_resources* view = primary_view();
     return view != nullptr ? view->ldr_color().texture : gpu::texture{};
+}
+
+rendering_engine::gpu::texture rendering_engine::renderer::composition_texture() const
+{
+    return m_composition.texture;
+}
+
+uint32_t rendering_engine::renderer::composition_width() const
+{
+    return m_composition.target.valid() ? m_composition_width : 0;
+}
+
+uint32_t rendering_engine::renderer::composition_height() const
+{
+    return m_composition.target.valid() ? m_composition_height : 0;
 }
 
 rendering_engine::gpu::texture_format rendering_engine::renderer::ldr_color_format() const
