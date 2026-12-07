@@ -129,6 +129,21 @@ namespace rendering_engine::gpu::shader_bindings
     constexpr uint32_t draws = 1;
     constexpr uint32_t per_draw_joints = 24;
 
+    // Set 1 of a lit material's mesh pipeline, in place of the draw-data
+    // group (renderables/draw_data.hpp, mesh_draw_layout_descriptor): the
+    // draw records at @ref draws, and what its mesh stage
+    // (include/lit_vertex.hlsli) draws the clusters the GPU culling kept
+    // from: the cull plan's members and batches, the kept clusters of each
+    // batch and its mesh-task launch, the mesh arena's clusters and their
+    // geometry, and the arena page's vertices. Numbers no other set uses.
+    constexpr uint32_t mesh_members = 40;
+    constexpr uint32_t mesh_batches = 41;
+    constexpr uint32_t mesh_tasks = 42;
+    constexpr uint32_t mesh_launches = 43;
+    constexpr uint32_t mesh_clusters = 44;
+    constexpr uint32_t mesh_cluster_geometry = 45;
+    constexpr uint32_t mesh_vertices = 46;
+
     // Set 1 of the volumetric fog raymarch, whose set 0 is the scene
     // pass's per-frame group: its parameters block and the scene depth
     // it reconstructs world positions from. Its set 1 stands where a 3D
@@ -245,6 +260,8 @@ namespace rendering_engine::gpu::shader_bindings
     constexpr uint32_t cull_history = 6;
     constexpr uint32_t cull_depth_pyramid = 7;
     constexpr uint32_t cull_clusters = 8;
+    constexpr uint32_t cull_tasks = 11;
+    constexpr uint32_t cull_mesh_launches = 12;
 
     // Set 0 of the depth pyramid kernels (passes/depth_pyramid.hpp,
     // shaders/passes/depth_pyramid*.hlsl): the scene depth the first

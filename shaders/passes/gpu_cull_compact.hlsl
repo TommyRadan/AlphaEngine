@@ -11,7 +11,11 @@
 // member, and a slot of a member with clusters draws the cluster at its
 // place among the member's. The records past the count are zeroed (no
 // instances), so a device that issues every record up to the maximum draws
-// nothing for them.
+// nothing for them. Beside each record it writes the kept slot as a mesh
+// task, the member and the cluster among the member's, and the batch's
+// mesh-task launch, which a mesh pipeline draws the batch's kept clusters
+// with (include/lit_vertex.hlsli): a workgroup per task, in rows of
+// MESH_LAUNCH_ROW, the task count in w.
 
 #include "include/gpu_cull.hlsli"
 
@@ -23,6 +27,12 @@
 [[vk::binding(BINDING_CULL_RECORDS, 0)]] RWStructuredBuffer<IndirectRecord> records;
 [[vk::binding(BINDING_CULL_COUNTS, 0)]] RWStructuredBuffer<uint> counts;
 [[vk::binding(BINDING_CULL_CLUSTERS, 0)]] StructuredBuffer<CullCluster> clusters;
+[[vk::binding(BINDING_CULL_TASKS, 0)]] RWStructuredBuffer<uint2> tasks;
+[[vk::binding(BINDING_CULL_MESH_LAUNCHES, 0)]] RWStructuredBuffer<uint4> launches;
+
+// The most mesh workgroups a launch has along x: the least every device
+// with mesh shaders supports.
+#define MESH_LAUNCH_ROW 65535u
 
 groupshared uint s_scan[WIDTH];
 groupshared uint s_triangles;
@@ -69,9 +79,10 @@ void cs_main(uint3 group_id : SV_GroupID, uint3 local_id : SV_GroupThreadID)
             IndirectRecord record;
             record.indexCount = member.indexCount;
             record.firstIndex = member.firstIndex;
+            uint local = 0u;
             if (member.clusterCount != 0u)
             {
-                uint local = batch.firstRecord + slot - asuint(member.boundsMax.w);
+                local = batch.firstRecord + slot - asuint(member.boundsMax.w);
                 CullCluster cluster = clusters[member.firstCluster + local];
                 record.indexCount = asuint(cluster.boundsMax.w);
                 record.firstIndex = member.firstIndex + asuint(cluster.boundsMin.w);
@@ -80,6 +91,7 @@ void cs_main(uint3 group_id : SV_GroupID, uint3 local_id : SV_GroupThreadID)
             record.vertexOffset = member.baseVertex;
             record.firstInstance = member.drawIndex;
             records[batch.firstRecord + position] = record;
+            tasks[batch.firstRecord + position] = uint2(verdict - 1u, local);
             InterlockedAdd(s_triangles, record.indexCount / 3u);
         }
         written += total;
@@ -93,6 +105,8 @@ void cs_main(uint3 group_id : SV_GroupID, uint3 local_id : SV_GroupThreadID)
     }
     if (lane == 0u)
     {
+        uint rows = (written + MESH_LAUNCH_ROW - 1u) / MESH_LAUNCH_ROW;
+        launches[batchIndex] = uint4(min(written, MESH_LAUNCH_ROW), rows, rows != 0u ? 1u : 0u, written);
         counts[batchIndex] = written;
         // The triangle counts follow the record counts, one per batch.
         counts[u_cull.counts.y + batchIndex] = s_triangles;

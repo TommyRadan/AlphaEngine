@@ -6,6 +6,7 @@ Shader sources under `shaders/`:
 
 - `include/` for shared `#include`-able pieces — among them
   - `lit_vertex` and `lit_shading`, the standard material's vertex stage and lighting, which it shares with the shaders generated from material graphs,
+    `lit_vertex` also holding the mesh stage, `ms_main` under `AE_MESH_SHADER`, which a lit material's mesh pipeline draws the clusters the GPU culling keeps with,
   - `material_graph` and `material_graph_stages`, the frame a generated shader is built on,
   - `material_graph_caster`, what the same source is built on as the graph's shadow caster (compiled with `AE_SHADOW_CASTER`),
   - `per_frame`, `per_draw` and `per_material`, the headers a material shader, built-in or a game's, reads the view, the draw and its declared parameters and textures through,
@@ -17,7 +18,7 @@ Shader sources under `shaders/`:
 Every shader is HLSL, compiled by DXC (`rendering_engine/gpu/shader_compiler.hpp`): a material or pass is a `.hlsl` file, a header a `.hlsli`.
 The fullscreen passes' fragment stages take the `fullscreen_varyings` the shared vertex stage, `passes/fullscreen.hlsl`, writes (`include/fullscreen.hlsli`).
 
-Shader model 6, HLSL 2021: one file per material or pass holds all of its stages, each an entry point named for its stage — `vs_main`, `ps_main`, `cs_main`
+Shader model 6, HLSL 2021: one file per material or pass holds all of its stages, each an entry point named for its stage — `vs_main`, `ps_main`, `cs_main`, and `as_main` and `ms_main` for a task and a mesh stage (shader model 6.5)
 — which a library compile of the file for that stage starts at, so a material names the same file for both of its stages;
 a header is a `.hlsli`.
 Every resource carries its binding and group as `[[vk::binding(BINDING_<NAME>, <group>)]]`, constant blocks are `ConstantBuffer<T>`, storage buffers `StructuredBuffer<T>` / `RWStructuredBuffer<T>`,

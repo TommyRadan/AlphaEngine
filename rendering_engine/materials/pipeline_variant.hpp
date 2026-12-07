@@ -412,6 +412,12 @@ namespace rendering_engine
         // depth for every fragment.
         bool depth_only{false};
 
+        // The pipeline is the template's mesh variant: its vertex shader
+        // built as the mesh stage of a mesh pipeline
+        // (@ref material_template::mesh_variants), which draws the
+        // clusters the GPU culling kept (see @ref material::mesh_pipeline).
+        bool mesh{false};
+
         // The key as one 64-bit word: the keyword mask in the low 48
         // bits (the engine's and a template's own keywords, which never
         // reach the free bits above them), the fixed-function fields

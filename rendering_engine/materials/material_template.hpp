@@ -230,6 +230,15 @@ namespace rendering_engine
         // with their ordinary depth-tested, depth-writing variant.
         bool depth_prepass{true};
 
+        // Whether the template's vertex shader also builds as the mesh
+        // stage of a mesh pipeline (an @c ms_main, compiled with
+        // @c AE_MESH_SHADER; the lit surfaces' include/lit_vertex.hlsli
+        // has one), which the scene pass draws the clusters the GPU culling
+        // kept through on a device with mesh shaders
+        // (@ref material::draws_meshes). Its opaque variants of the
+        // standard records (without skinning or instancing) qualify.
+        bool mesh_stage{false};
+
         // The shader the shadow passes cast an alpha-tested instance
         // (@c ALPHA_TEST) of the template with, by shader-library path,
         // with the defines every variant of it compiles with; an empty
@@ -306,6 +315,12 @@ namespace rendering_engine
         // Pipelines built so far / keyword sets compiled so far.
         std::size_t variant_count() const;
         std::size_t shader_set_count() const;
+
+        // Whether the template builds mesh variants
+        // (@ref pipeline_variant_key::mesh): it has a mesh stage
+        // (@ref material_template_descriptor::mesh_stage) and a per-frame
+        // slot, and the device has mesh shaders.
+        bool mesh_variants() const;
 
         // Layouts and slots shared by every instance. The per-draw group
         // takes slot 1 when the template reserves slot 0 for the per-
@@ -463,6 +478,8 @@ namespace rendering_engine
         {
             gpu::shader_module vertex{};
             gpu::shader_module fragment{};
+            // The mesh stage, made the first time a mesh variant asks.
+            gpu::shader_module mesh{};
         };
 
         // Compile (or fetch) the stage pair for @p keywords.
@@ -493,6 +510,10 @@ namespace rendering_engine
         gpu::shader_defines m_declaration_defines;
 
         gpu::bind_group_layout m_per_draw_layout{};
+        // The slot-1 layout of the mesh variants (mesh_draw_layout_descriptor),
+        // made where the template has a mesh stage and the device mesh
+        // shaders.
+        gpu::bind_group_layout m_mesh_draw_layout{};
         gpu::bind_group_layout m_per_material_layout{};
 
         // The record table of a template drawing by index (null for one

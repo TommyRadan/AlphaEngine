@@ -355,6 +355,7 @@ namespace rendering_engine
         m_mirrored_pipeline = {};
         m_depth_prepass_pipelines = {};
         m_depth_prepassed_pipelines = {};
+        m_mesh_pipelines = {};
         return carried;
     }
 
@@ -471,6 +472,39 @@ namespace rendering_engine
             twin = m_template->pipeline(depth_prepassed_variant(facing_key(mirrored)));
         }
         return twin;
+    }
+
+    bool material::draws_meshes() const
+    {
+        // The mesh stage reads the standard records alone, placed by the
+        // draw's record.
+        constexpr uint64_t unsupported =
+            keyword_bit(material_keyword::skinned) | keyword_bit(material_keyword::instanced);
+        return m_template->mesh_variants() && (m_key.keywords & unsupported) == 0;
+    }
+
+    gpu::pipeline material::mesh_pipeline(mesh_variant variant, bool mirrored)
+    {
+        if (!draws_meshes())
+        {
+            return {};
+        }
+        gpu::pipeline& found = m_mesh_pipelines[static_cast<std::size_t>(variant) * 2 + (mirrored ? 1 : 0)];
+        if (!found.valid())
+        {
+            pipeline_variant_key key = facing_key(mirrored);
+            if (variant == mesh_variant::depth_prepass)
+            {
+                key = depth_prepass_variant(key);
+            }
+            else if (variant == mesh_variant::depth_prepassed)
+            {
+                key = depth_prepassed_variant(key);
+            }
+            key.mesh = true;
+            found = m_template->pipeline(key);
+        }
+        return found;
     }
 
     const pipeline_variant_key& material::variant_key() const
@@ -704,6 +738,7 @@ namespace rendering_engine
         m_mirrored_pipeline = {};
         m_depth_prepass_pipelines = {};
         m_depth_prepassed_pipelines = {};
+        m_mesh_pipelines = {};
     }
 
     pipeline_variant_key material::facing_key(bool mirrored) const

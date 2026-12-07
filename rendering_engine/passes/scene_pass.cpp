@@ -142,6 +142,10 @@ namespace rendering_engine
                 if (culling->supported())
                 {
                     pyramid = std::make_unique<depth_pyramid>(*device);
+                    if (device->features().mesh_shader)
+                    {
+                        mesh_layout = device->create_bind_group_layout(mesh_draw_layout_descriptor());
+                    }
                 }
             }
         }
@@ -149,6 +153,14 @@ namespace rendering_engine
         ~view_state() override
         {
             release_frame_bind_group();
+            for (const mesh_group_entry& entry : mesh_groups)
+            {
+                device->destroy(entry.group);
+            }
+            if (mesh_layout.valid())
+            {
+                device->destroy(mesh_layout);
+            }
             if (local_lights_buffer.valid())
             {
                 device->destroy(local_lights_buffer);
@@ -204,6 +216,18 @@ namespace rendering_engine
         // scene holds a surface that reads it and released once it holds
         // none.
         std::unique_ptr<scene_color_copy> color_copy;
+
+        // The slot-1 groups of the mesh batches (scene_pass::mesh_group),
+        // one per record set and vertex buffer, with what each was built
+        // over; and their layout, made where the device has mesh shaders.
+        struct mesh_group_entry
+        {
+            uint32_t record_set{0};
+            std::array<gpu::buffer, 8> inputs{};
+            gpu::bind_group group{};
+        };
+        gpu::bind_group_layout mesh_layout{};
+        std::vector<mesh_group_entry> mesh_groups;
     };
 
     gpu::bind_group_layout_descriptor scene_pass::frame_layout_descriptor()
@@ -291,7 +315,20 @@ namespace rendering_engine
             LOG_INF("scene_pass: draws record in parallel above %u draws (and per chunk)", m_parallel_draw_threshold);
         }
 
-        m_frame_layout = gpu.create_bind_group_layout(frame_layout_descriptor());
+        // A lit material's mesh stage reads what its vertex stage reads of
+        // the group, where the device has mesh shaders.
+        gpu::bind_group_layout_descriptor frame_layout = frame_layout_descriptor();
+        if (gpu.features().mesh_shader)
+        {
+            for (gpu::bind_group_layout_entry& entry : frame_layout.entries)
+            {
+                if ((entry.stages & gpu::shader_stages_vertex) != 0)
+                {
+                    entry.stages |= gpu::shader_stages_mesh;
+                }
+            }
+        }
+        m_frame_layout = gpu.create_bind_group_layout(frame_layout);
 
         // What the tiles binding reads on a frame no local shadow pass
         // publishes its tiles: one zeroed tile no light names.
@@ -888,6 +925,8 @@ namespace rendering_engine
                                  color_copy);
         m_frame_bind_group = state.frame_bind_group;
         m_culling = state.culling.get();
+        m_state = &state;
+        m_draw_records = ctx.draw_records;
         m_pyramid = state.pyramid.get();
         m_instance_culling = state.instances.get();
 
@@ -1455,17 +1494,12 @@ namespace rendering_engine
             {
                 continue;
             }
-            candidate.key = {m_pipelines[i].shading.id,
-                             m_pipelines[i].depth.id,
-                             material_batch_key(*item.mat),
-                             (static_cast<uint64_t>(item.vertex_stride) << 32) | item.vertex_buffer.id,
-                             (static_cast<uint64_t>(item.index_format) << 32) | item.index_buffer.id,
-                             item.per_draw_bind_group.id};
             candidate.bounds = m_collected_bounds[collected];
             candidate.index_count = item.index_count;
             candidate.first_index = item.first_index;
             candidate.base_vertex = item.vertex_offset;
             candidate.draw_index = item.draw_index;
+            candidate.vertex_stride = item.vertex_stride;
             history_slots = std::max(history_slots, item.draw_index + 1);
 
             const mesh_draw& draw = *m_collected_draws[collected];
@@ -1480,7 +1514,31 @@ namespace rendering_engine
                 // placement keeps the geometry's angles.
                 const material_params& params = item.mat->params();
                 candidate.cone_cull = draw.uniform_scale && !params.double_sided && !params.wireframe;
+
+                // Where the device has mesh shaders, the material's mesh
+                // twins draw the clusters the culling keeps, straight from
+                // their geometry.
+                if (m_state->mesh_layout.valid() && draw.cluster_geometry_buffer.valid() && item.mat->draws_meshes())
+                {
+                    using variant = material::mesh_variant;
+                    item_pipelines& pipelines = m_pipelines[i];
+                    const bool prepassed = pipelines.depth.valid();
+                    const gpu::pipeline shading =
+                        item.mat->mesh_pipeline(prepassed ? variant::depth_prepassed : variant::shading, item.mirrored);
+                    const gpu::pipeline depth =
+                        prepassed ? item.mat->mesh_pipeline(variant::depth_prepass, item.mirrored) : gpu::pipeline{};
+                    if (shading.valid() && (!prepassed || depth.valid()))
+                    {
+                        pipelines = item_pipelines{shading, depth, true, draw.cluster_geometry_buffer};
+                    }
+                }
             }
+            candidate.key = {m_pipelines[i].shading.id,
+                             m_pipelines[i].depth.id,
+                             material_batch_key(*item.mat),
+                             (static_cast<uint64_t>(item.vertex_stride) << 32) | item.vertex_buffer.id,
+                             (static_cast<uint64_t>(item.index_format) << 32) | item.index_buffer.id,
+                             item.per_draw_bind_group.id};
         }
 
         m_plan.clear();
@@ -1535,6 +1593,7 @@ namespace rendering_engine
         draw_state_tracker tracker;
         gpu::bind_group bound_draw_group{};
         bool first_iter = true;
+        bool mesh_bound = false;
 
         // The rest walks its batches (the second phase's survivors) before
         // the direct draws that follow the opaque queue.
@@ -1574,20 +1633,40 @@ namespace rendering_engine
                     continue;
                 }
                 const draw_item& item = m_items[i];
+                const bool mesh = segment.batch && m_pipelines[i].mesh;
                 const draw_state_change change = tracker.advance(pipeline.id, item.mat);
+                // A mesh pipeline's slot-1 layout differs from a vertex
+                // one's, so a switch between the two disturbs every group:
+                // they are bound again.
+                const bool rebind = mesh != mesh_bound;
                 if (change.pipeline)
                 {
                     pass_encoder->set_pipeline(pipeline);
                     bound_draw_group = {};
-                    if (first_iter)
+                    if (first_iter || rebind)
                     {
                         pass_encoder->set_bind_group(0, m_frame_bind_group, m_frame_offsets);
                         first_iter = false;
                     }
                 }
-                if (change.material)
+                if (change.material || rebind)
                 {
                     item.mat->bind_groups(*pass_encoder);
+                }
+                mesh_bound = mesh;
+
+                if (mesh)
+                {
+                    // The mesh stage reads the batch's kept clusters by the
+                    // batch's index, pushed in place of a draw index.
+                    pass_encoder->set_bind_group(
+                        1, mesh_group(record_set, item.vertex_buffer, m_pipelines[i].cluster_geometry));
+                    gpu::push_constant_range range = per_draw_push_constant_range();
+                    range.stages |= gpu::shader_stages_mesh;
+                    const per_draw_push push{segment.index};
+                    pass_encoder->push_constants(range.stages, range.offset, range.size, &push);
+                    m_culling->draw_meshes(*pass_encoder, segment.index, record_set);
+                    continue;
                 }
 
                 if (segment.batch)
@@ -1630,5 +1709,59 @@ namespace rendering_engine
             }
         }
         pass_encoder->end();
+    }
+
+    gpu::bind_group scene_pass::mesh_group(uint32_t record_set, gpu::buffer vertices, gpu::buffer geometry) const
+    {
+        view_state& state = *m_state;
+        const gpu_culling::mesh_inputs culled = m_culling->mesh_buffers(record_set);
+        const std::array<gpu::buffer, 8> inputs{m_draw_records,
+                                                culled.members,
+                                                culled.batches,
+                                                culled.tasks,
+                                                culled.launches,
+                                                culled.clusters,
+                                                geometry,
+                                                vertices};
+        auto found = std::find_if(state.mesh_groups.begin(),
+                                  state.mesh_groups.end(),
+                                  [&](const view_state::mesh_group_entry& entry)
+                                  { return entry.record_set == record_set && entry.inputs[7] == vertices; });
+        if (found != state.mesh_groups.end() && found->inputs == inputs)
+        {
+            return found->group;
+        }
+        if (found == state.mesh_groups.end())
+        {
+            found = state.mesh_groups.insert(state.mesh_groups.end(), view_state::mesh_group_entry{});
+        }
+        else
+        {
+            // Safe mid-frame: the device defers the destroy until the
+            // command buffers that may use the group have retired.
+            m_device->destroy(found->group);
+        }
+        constexpr std::array<uint32_t, 8> bindings{gpu::shader_bindings::draws,
+                                                   gpu::shader_bindings::mesh_members,
+                                                   gpu::shader_bindings::mesh_batches,
+                                                   gpu::shader_bindings::mesh_tasks,
+                                                   gpu::shader_bindings::mesh_launches,
+                                                   gpu::shader_bindings::mesh_clusters,
+                                                   gpu::shader_bindings::mesh_cluster_geometry,
+                                                   gpu::shader_bindings::mesh_vertices};
+        gpu::bind_group_descriptor descriptor{};
+        descriptor.layout = state.mesh_layout;
+        for (std::size_t i = 0; i < bindings.size(); ++i)
+        {
+            gpu::binding_value value{};
+            value.binding = bindings[i];
+            value.kind = gpu::binding_kind::storage_buffer;
+            value.buffer_value = inputs[i];
+            descriptor.entries.push_back(value);
+        }
+        found->record_set = record_set;
+        found->inputs = inputs;
+        found->group = m_device->create_bind_group(descriptor);
+        return found->group;
     }
 } // namespace rendering_engine

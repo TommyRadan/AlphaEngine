@@ -209,4 +209,13 @@ namespace rendering_engine
     // group the renderer builds over the frame's buffers binds to all of
     // them.
     ALPHA_API gpu::bind_group_layout_descriptor draw_data_layout_descriptor();
+
+    /**
+     * @brief The layout of the group a lit material's mesh pipeline binds at
+     *        slot 1 in place of the draw-data group: the draw records, and
+     *        what its mesh stage draws the clusters the GPU culling kept
+     *        from (gpu::shader_bindings::mesh_members and the bindings after
+     *        it; include/lit_vertex.hlsli).
+     */
+    ALPHA_API gpu::bind_group_layout_descriptor mesh_draw_layout_descriptor();
 } // namespace rendering_engine

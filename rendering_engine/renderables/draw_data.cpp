@@ -126,6 +126,27 @@ namespace rendering_engine
         }
     }
 
+    gpu::bind_group_layout_descriptor mesh_draw_layout_descriptor()
+    {
+        gpu::bind_group_layout_descriptor descriptor{};
+        gpu::bind_group_layout_entry draws{gpu::shader_bindings::draws, gpu::binding_kind::storage_buffer};
+        draws.stages = gpu::shader_stages_mesh | gpu::shader_stages_fragment;
+        descriptor.entries.push_back(draws);
+        for (const uint32_t binding : {gpu::shader_bindings::mesh_members,
+                                       gpu::shader_bindings::mesh_batches,
+                                       gpu::shader_bindings::mesh_tasks,
+                                       gpu::shader_bindings::mesh_launches,
+                                       gpu::shader_bindings::mesh_clusters,
+                                       gpu::shader_bindings::mesh_cluster_geometry,
+                                       gpu::shader_bindings::mesh_vertices})
+        {
+            gpu::bind_group_layout_entry entry{binding, gpu::binding_kind::storage_buffer};
+            entry.stages = gpu::shader_stages_mesh;
+            descriptor.entries.push_back(entry);
+        }
+        return descriptor;
+    }
+
     gpu::bind_group_layout_descriptor draw_data_layout_descriptor()
     {
         gpu::bind_group_layout_descriptor descriptor{};

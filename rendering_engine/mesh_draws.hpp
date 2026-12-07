@@ -75,6 +75,10 @@ namespace rendering_engine
         // places them by. @ref cluster_count is 0 for any other draw, which
         // is culled whole.
         gpu::buffer cluster_buffer{};
+        // The arena's cluster geometry buffer, which a mesh stage draws the
+        // clusters from, or an invalid handle where the clusters have no
+        // geometry (@ref mesh_asset::has_mesh_cluster_geometry).
+        gpu::buffer cluster_geometry_buffer{};
         uint32_t first_cluster{0};
         uint32_t cluster_count{0};
         core::math::mat4 world{};
@@ -192,12 +196,29 @@ namespace rendering_engine
         }
 
         /**
+         * @brief Whether the clustered draws carry the geometry a mesh stage
+         *        draws their clusters from (@ref mesh_draw::cluster_geometry_buffer),
+         *        so the scene pass draws them through mesh shaders where the
+         *        device has them (graphics_settings::mesh_shaders).
+         */
+        void set_mesh_shaders(bool enabled) noexcept
+        {
+            m_mesh_shaders = enabled;
+        }
+
+        /**
          * @brief This frame's draws for the scene, depth pre-pass and shadow
          *        passes, in the world's proxy order.
          */
         std::span<const mesh_draw> scene_draws() const noexcept
         {
             return m_scene_draws;
+        }
+
+        /** @brief The buffer of every draw's record (@ref gpu_draw_data), as this frame's build left it. */
+        gpu::buffer draws_buffer() const noexcept
+        {
+            return m_draws_buffer;
         }
 
         /** @brief This frame's debug-overlay draws, in the world's proxy order. */
@@ -224,6 +245,7 @@ namespace rendering_engine
 
     private:
         bool m_cluster_culling{true};
+        bool m_mesh_shaders{true};
         // What the renderer keeps for the proxy whose handle has index i,
         // at m_resources[i]; @ref generation tells which proxy of that slot
         // they belong to.

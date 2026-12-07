@@ -130,6 +130,28 @@ namespace rendering_engine
         // @ref depth_prepassed_compare. Cached like the other twins.
         gpu::pipeline depth_prepassed_pipeline(bool mirrored);
 
+        // Whether the instance draws the clusters the GPU culling keeps
+        // through its template's mesh variants
+        // (@ref material_template::mesh_variants): the template builds
+        // them and the bound variant neither skins nor instances.
+        bool draws_meshes() const;
+
+        // Which twin of a variant @ref mesh_pipeline builds.
+        enum class mesh_variant : uint8_t
+        {
+            // The mesh twin of @ref pipeline(bool).
+            shading,
+            // Of @ref depth_prepass_pipeline.
+            depth_prepass,
+            // Of @ref depth_prepassed_pipeline.
+            depth_prepassed,
+        };
+
+        // The mesh twin of the pipeline @p variant names for a draw that
+        // does or does not mirror, or an invalid handle when the instance
+        // does not @ref draws_meshes. Cached like the other twins.
+        gpu::pipeline mesh_pipeline(mesh_variant variant, bool mirrored);
+
         // The variant key the instance is currently bound to.
         const pipeline_variant_key& variant_key() const;
 
@@ -404,5 +426,8 @@ namespace rendering_engine
         // invalid until first asked for.
         std::array<gpu::pipeline, 2> m_depth_prepass_pipelines{};
         std::array<gpu::pipeline, 2> m_depth_prepassed_pipelines{};
+
+        // The mesh twins, at mesh_variant * 2 + mirroring.
+        std::array<gpu::pipeline, 6> m_mesh_pipelines{};
     };
 } // namespace rendering_engine

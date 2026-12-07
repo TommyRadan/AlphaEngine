@@ -145,6 +145,10 @@ namespace rendering_engine
         // slot numbering (frame, draw, material) is the same for every
         // template and the passes need no special cases.
         m_per_draw_layout = m_device->create_bind_group_layout(m_descriptor.draw_layout);
+        if (m_descriptor.mesh_stage && m_descriptor.frame_layout.valid() && m_device->features().mesh_shader)
+        {
+            m_mesh_draw_layout = m_device->create_bind_group_layout(mesh_draw_layout_descriptor());
+        }
         declare();
     }
 
@@ -160,6 +164,16 @@ namespace rendering_engine
             m_device->destroy(m_per_draw_layout);
             m_per_draw_layout = {};
         }
+        if (m_mesh_draw_layout.valid())
+        {
+            m_device->destroy(m_mesh_draw_layout);
+            m_mesh_draw_layout = {};
+        }
+    }
+
+    bool material_template::mesh_variants() const
+    {
+        return m_mesh_draw_layout.valid();
     }
 
     void material_template::declare()
@@ -241,6 +255,10 @@ namespace rendering_engine
             if (shaders.fragment.valid())
             {
                 m_device->destroy(shaders.fragment);
+            }
+            if (shaders.mesh.valid())
+            {
+                m_device->destroy(shaders.mesh);
             }
         }
         m_shaders.clear();
@@ -330,16 +348,40 @@ namespace rendering_engine
             return found->second;
         }
 
-        const shader_set& shaders = shaders_for(key.keywords);
+        if (key.mesh && !mesh_variants())
+        {
+            LOG_ERR("material_template %s: a mesh variant was asked for, but the template builds none",
+                    m_descriptor.name.c_str());
+            return {};
+        }
+        shaders_for(key.keywords);
+        shader_set& shaders = m_shaders.at(key.keywords);
+        if (key.mesh && !shaders.mesh.valid())
+        {
+            gpu::shader_variant mesh = m_descriptor.vertex_shader;
+            mesh.defines = variant_defines(key.keywords, m_descriptor.vertex_shader.defines);
+            mesh.defines.emplace_back("AE_MESH_SHADER", "");
+            shaders.mesh = gpu::create_library_shader_module(*m_device, mesh, gpu::shader_stage::mesh);
+        }
 
         gpu::pipeline_descriptor pipeline_descriptor{};
-        pipeline_descriptor.vertex_shader = shaders.vertex;
+        if (key.mesh)
+        {
+            pipeline_descriptor.mesh_shader = shaders.mesh;
+        }
+        else
+        {
+            pipeline_descriptor.vertex_shader = shaders.vertex;
+        }
         // A depth-only variant (the depth pre-pass's) draws into a target
         // with no colour attachment, so like the shadow passes it has no
         // fragment stage; its vertex stage is the very module the colour
         // variants of these keywords run.
         pipeline_descriptor.fragment_shader = key.depth_only ? gpu::shader_module{} : shaders.fragment;
-        pipeline_descriptor.vertex_buffers = vertex_layouts_for(key.keywords);
+        if (!key.mesh)
+        {
+            pipeline_descriptor.vertex_buffers = vertex_layouts_for(key.keywords);
+        }
         pipeline_descriptor.topology = m_descriptor.topology;
         pipeline_descriptor.depth = to_depth_state(key);
         pipeline_descriptor.blend = to_blend_state(key.blending);
@@ -348,7 +390,7 @@ namespace rendering_engine
         {
             pipeline_descriptor.bind_group_layouts.push_back(m_descriptor.frame_layout);
         }
-        pipeline_descriptor.bind_group_layouts.push_back(m_per_draw_layout);
+        pipeline_descriptor.bind_group_layouts.push_back(key.mesh ? m_mesh_draw_layout : m_per_draw_layout);
         if (draws_by_index())
         {
             pipeline_descriptor.bind_group_layouts.push_back(m_record_layout);
@@ -364,7 +406,15 @@ namespace rendering_engine
         // group once and switches between these pipelines under it, which
         // Vulkan allows only across layouts with identical push-constant
         // ranges.
-        pipeline_descriptor.push_constant_ranges.push_back(per_draw_push_constant_range());
+        // A mesh variant's stage reads it too (the batch it draws); it
+        // binds every group again after a vertex variant, whose slot-1
+        // layout differs anyway.
+        gpu::push_constant_range push = per_draw_push_constant_range();
+        if (key.mesh)
+        {
+            push.stages |= gpu::shader_stages_mesh;
+        }
+        pipeline_descriptor.push_constant_ranges.push_back(push);
 
         const gpu::pipeline built = m_device->create_pipeline(pipeline_descriptor);
         m_pipelines.emplace(packed, built);

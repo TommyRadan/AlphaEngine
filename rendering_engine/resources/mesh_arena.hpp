@@ -33,8 +33,11 @@ namespace rendering_engine
      *        in the std430 layout of @c CullCluster (include/gpu_cull.hlsli):
      *        its object-space box, with the first of its indices (relative
      *        to the mesh's first index) in the minimum's w and its index
-     *        count in the maximum's w, as the bits of a uint; and its
-     *        backface cone, the apex with the cutoff in w and the axis.
+     *        count in the maximum's w, as the bits of a uint; its backface
+     *        cone, the apex with the cutoff in w and the axis; and in the
+     *        axis's w, as the bits of a uint, where its geometry starts in
+     *        the arena's cluster geometry buffer (@ref pack_cluster_geometry),
+     *        or @ref no_cluster_geometry.
      */
     struct gpu_cluster
     {
@@ -46,8 +49,35 @@ namespace rendering_engine
 
     static_assert(sizeof(gpu_cluster) == 64, "a cluster is four vec4s");
 
-    /** @brief @p cluster as @ref gpu_cluster holds it. */
-    ALPHA_API gpu_cluster pack_cluster(const assets::mesh_cluster& cluster) noexcept;
+    /** @brief The geometry offset of a cluster without geometry for mesh shaders. */
+    inline constexpr uint32_t no_cluster_geometry = 0xffffffffu;
+
+    /** @brief The most vertices a cluster drawn by a mesh shader may use. */
+    inline constexpr uint32_t max_cluster_vertices = 64;
+
+    /** @brief The most triangles a cluster drawn by a mesh shader may have. */
+    inline constexpr uint32_t max_cluster_triangles = 124;
+
+    /**
+     * @brief @p cluster as @ref gpu_cluster holds it, its geometry at word
+     *        @p geometry of the cluster geometry buffer.
+     */
+    ALPHA_API gpu_cluster pack_cluster(const assets::mesh_cluster& cluster,
+                                       uint32_t geometry = no_cluster_geometry) noexcept;
+
+    /**
+     * @brief The geometry a mesh shader draws @p cluster of the geometry
+     *        whose indices are @p indices from: a word holding the number of
+     *        vertices the cluster uses, then each of them (an index into the
+     *        geometry's vertices, as its indices give it), in the order its
+     *        triangles first use them, then its triangles, a word each, the
+     *        three corners as positions in that list in its low three bytes.
+     *        Empty when the cluster's run lies outside @p indices, or uses
+     *        more than @ref max_cluster_vertices vertices or has more than
+     *        @ref max_cluster_triangles triangles.
+     */
+    ALPHA_API std::vector<uint32_t> pack_cluster_geometry(std::span<const uint32_t> indices,
+                                                          const assets::mesh_cluster& cluster);
 
     /**
      * @brief Where one mesh's geometry lives in a @ref mesh_arena: the page,
@@ -58,9 +88,12 @@ namespace rendering_engine
         uint32_t page{0};
         range_allocator::range vertices{};
         range_allocator::range indices{};
-        // The mesh's clusters in the arena's cluster buffer, in clusters;
-        // empty for a mesh without them.
+        // The mesh's clusters in the arena's cluster buffer, in clusters,
+        // and their geometry in its cluster geometry buffer, in words;
+        // empty for a mesh without them, the geometry also for a mesh with a
+        // cluster too large for a mesh shader.
         range_allocator::range clusters{};
+        range_allocator::range cluster_geometry{};
     };
 
     /**
@@ -80,9 +113,13 @@ namespace rendering_engine
      *
      * The arena also keeps every placed mesh's clusters
      * (@c assets::mesh_data::clusters) in one storage buffer, which the GPU
-     * culling reads them from by a mesh's first cluster: it grows, keeping
-     * every mesh's place, when a mesh's clusters do not fit, so its handle
-     * changes then (@ref cluster_buffer).
+     * culling reads them from by a mesh's first cluster, and what a mesh
+     * shader draws each of them from (@ref pack_cluster_geometry) in
+     * another: each grows, keeping every mesh's place, when a mesh's do not
+     * fit, so its handle changes then (@ref cluster_buffer,
+     * @ref cluster_geometry_buffer). On a device with mesh shaders the pages'
+     * vertex buffers are storage buffers too, which a mesh shader reads the
+     * vertices from.
      *
      * Owned through a @c std::shared_ptr by the asset cache and by every mesh
      * placed in it, so the buffers outlive the last mesh that draws from
@@ -143,7 +180,17 @@ namespace rendering_engine
          */
         gpu::buffer cluster_buffer() const noexcept
         {
-            return m_cluster_buffer;
+            return m_clusters.buffer;
+        }
+
+        /**
+         * @brief The storage buffer of every placed cluster's geometry
+         *        (@ref pack_cluster_geometry, 32-bit words), or an invalid
+         *        handle before any was placed.
+         */
+        gpu::buffer cluster_geometry_buffer() const noexcept
+        {
+            return m_geometry.buffer;
         }
 
         /** @brief Number of pages opened. */
@@ -168,16 +215,30 @@ namespace rendering_engine
         // cannot create its buffers.
         bool open_page(uint64_t vertex_bytes, uint64_t index_bytes);
 
-        // Places @p clusters in the cluster buffer, growing it when they do
-        // not fit; empty when it cannot.
-        range_allocator::range place_clusters(std::span<const assets::mesh_cluster> clusters);
+        // A storage buffer of 32-bit words, allocated in units of
+        // unit_words words, its allocator (in units) and its words, kept on
+        // the CPU so a grown buffer starts with them.
+        struct word_store
+        {
+            const char* label{nullptr};
+            uint32_t unit_words{1};
+            gpu::buffer buffer{};
+            range_allocator allocator;
+            std::vector<uint32_t> words;
+        };
+
+        // Places @p words (whole units) in @p store, growing it when they
+        // do not fit; empty when it cannot.
+        range_allocator::range place_words(word_store& store, std::span<const uint32_t> words);
+
+        // Places @p clusters, and their geometry when every one has any.
+        void place_clusters(mesh_arena_allocation& placed,
+                            std::span<const uint32_t> indices,
+                            std::span<const assets::mesh_cluster> clusters);
 
         gpu::device* m_device;
         std::vector<page> m_pages;
-        // The cluster buffer, its allocator (in clusters) and the records it
-        // holds, kept on the CPU so a grown buffer starts with them.
-        gpu::buffer m_cluster_buffer{};
-        range_allocator m_clusters;
-        std::vector<gpu_cluster> m_cluster_records;
+        word_store m_clusters{"mesh arena clusters", sizeof(gpu_cluster) / sizeof(uint32_t)};
+        word_store m_geometry{"mesh arena cluster geometry", 1};
     };
 } // namespace rendering_engine

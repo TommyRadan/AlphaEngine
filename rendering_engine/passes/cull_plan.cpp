@@ -42,6 +42,7 @@ namespace rendering_engine
                 batch.first_member = static_cast<uint32_t>(m_members.size());
                 batch.first_record = m_record_count;
                 batch.view = view;
+                batch.vertex_words = candidate.vertex_stride / 4;
                 m_segments.push_back(cull_segment{true, static_cast<uint32_t>(m_batches.size())});
                 m_batches.push_back(batch);
                 m_batch_candidates.push_back(index);

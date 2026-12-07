@@ -151,6 +151,11 @@ namespace rendering_engine
         // view and pass kind.
         std::span<const mesh_draw> scene_draws{};
 
+        // The buffer of the draws' records (@ref mesh_draw_builder), which a
+        // mesh pipeline reads in a group of its own (see
+        // @c mesh_draw_layout_descriptor).
+        gpu::buffer draw_records{};
+
         // One entry per overlay mesh proxy (@ref mesh_description::overlay),
         // in the world's proxy order, built with @ref scene_draws: the
         // debug pass draws them on top of everything, never culled.

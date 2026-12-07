@@ -902,6 +902,7 @@ void rendering_engine::renderer::render()
         m_baked_lighting->update(m_world);
     }
     m_mesh_draws.set_cluster_culling(m_services.graphics == nullptr || m_services.graphics->cluster_culling);
+    m_mesh_draws.set_mesh_shaders(m_services.graphics == nullptr || m_services.graphics->mesh_shaders);
     m_mesh_draws.build(m_world, gpu, lod, m_baked_lighting.get());
     m_ui_draws.build(m_world, gpu);
 
@@ -921,6 +922,7 @@ void rendering_engine::renderer::render()
                                                     (draw.item.mat->variant_key().keywords &
                                                      keyword_bit(material_keyword::use_subsurface)) != 0;
                                          });
+    frame.draw_records = m_mesh_draws.draws_buffer();
     frame.overlay_draws = m_mesh_draws.overlay_draws();
     frame.jobs = m_services.jobs;
     frame.ui_draws = m_ui_draws.draws();
