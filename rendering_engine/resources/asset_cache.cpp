@@ -298,16 +298,43 @@ namespace rendering_engine
             {
                 return import_loose_model(path, lightmap, animation, options);
             }
-            std::string bytes;
+            // A model with cluster pages is read without its page section,
+            // which the cluster page streamer reads a page at a time.
+            const core::vfs& files = core::default_vfs();
+            std::optional<std::uint64_t> section;
+            if (const std::optional<std::uint64_t> size = files.file_size(*cooked);
+                size.has_value() && *size >= assets::cooked_model_trailer_size)
+            {
+                std::vector<std::byte> trailer;
+                if (files.read_file_range(
+                        *cooked, *size - assets::cooked_model_trailer_size, assets::cooked_model_trailer_size, trailer))
+                {
+                    section = assets::cooked_model_page_section(trailer);
+                }
+            }
+            std::vector<std::byte> bytes;
             std::string error;
-            if (!core::default_vfs().read_text_file(*cooked, bytes, &error))
+            const bool read = section.has_value() ? files.read_file_range(*cooked, 0, *section, bytes, &error)
+                                                  : files.read_file(*cooked, bytes, &error);
+            if (!read)
             {
                 const std::string label = core::os::path_to_utf8(*cooked);
                 LOG_ERR("asset_cache: could not read the cooked model %s: %s", label.c_str(), error.c_str());
                 throw std::runtime_error{"could not read the cooked model " + label};
             }
-            return assets::read_cooked_model(
-                bytes, path, [database](const std::string& image) { return decode_base_level(database, image); });
+            assets::gltf_document document = assets::read_cooked_model(
+                std::string_view{reinterpret_cast<const char*>(bytes.data()), bytes.size()},
+                path,
+                [database](const std::string& image) { return decode_base_level(database, image); });
+            for (assets::gltf_primitive& primitive : document.primitives)
+            {
+                if (!primitive.geometry.cluster_pages.empty() && section.has_value())
+                {
+                    primitive.geometry.cluster_pages.file = *cooked;
+                    primitive.geometry.cluster_pages.section = *section;
+                }
+            }
+            return document;
         }
     } // namespace
 

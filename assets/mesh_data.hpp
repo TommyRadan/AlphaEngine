@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <limits>
 #include <optional>
 #include <string>
@@ -173,6 +174,12 @@ namespace assets
         // The groups, page after page, coarsest first.
         std::vector<cluster_group> groups;
         std::vector<cluster_page> pages;
+        // The cooked model whose page section holds the payloads, as the VFS
+        // names it, and where that section starts: set by the loader that
+        // read the model (a renderer's asset cache); empty while the payloads
+        // are in memory.
+        std::filesystem::path file;
+        uint64_t section{0};
 
         bool empty() const noexcept
         {
