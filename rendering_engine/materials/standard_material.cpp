@@ -32,9 +32,11 @@ namespace
     //   64 specular    (rgb specular colour, linear; a specular factor)
     //   80 clearcoat   (x clear coat factor, y clear coat roughness)
     //   96 sheen       (rgb sheen colour, linear; a sheen roughness)
-    // 112 bytes total. Which maps are sampled is a compile-time keyword,
+    //   112 anisotropy (x anisotropy strength, y and z the cosine and sine
+    //                   of its rotation)
+    // 128 bytes total. Which maps are sampled is a compile-time keyword,
     // not a flag in here.
-    constexpr size_t material_ubo_size = 112;
+    constexpr size_t material_ubo_size = 128;
     constexpr size_t material_param_count = material_ubo_size / sizeof(float);
 
     // The record standard.hlsl reads when the template draws by index
@@ -50,7 +52,7 @@ namespace
         std::array<float, material_param_count> params{};
         std::array<uint32_t, 32> maps{};
     };
-    static_assert(sizeof(standard_record) == 240, "a standard record is seven vec4s and eight uvec4s");
+    static_assert(sizeof(standard_record) == 256, "a standard record is eight vec4s and eight uvec4s");
     static_assert(2 * record_map_count <= std::tuple_size_v<decltype(standard_record::maps)>);
 
     // Attribute location of the tangent in the position+uv+normal+tangent
@@ -125,6 +127,13 @@ namespace
     {
         return core::math::vec3{
             held_clearcoat_value(color.x), held_clearcoat_value(color.y), held_clearcoat_value(color.z)};
+    }
+
+    // An anisotropy rotation as set_anisotropy_rotation holds it: any finite
+    // angle, 0 for one that is not.
+    float held_rotation(float radians)
+    {
+        return std::isfinite(radians) ? radians : 0.0f;
     }
 } // namespace
 
@@ -332,6 +341,8 @@ namespace rendering_engine
         m_clearcoat_roughness = held_clearcoat_value(values.clearcoat_roughness);
         m_sheen_color = held_sheen_color(values.sheen_color);
         m_sheen_roughness = held_clearcoat_value(values.sheen_roughness);
+        m_anisotropy_strength = held_clearcoat_value(values.anisotropy_strength);
+        m_anisotropy_rotation = held_rotation(values.anisotropy_rotation);
         update_keywords();
         upload_params();
     }
@@ -550,6 +561,29 @@ namespace rendering_engine
     float standard_material::sheen_roughness() const noexcept
     {
         return m_sheen_roughness;
+    }
+
+    void standard_material::set_anisotropy_strength(float strength)
+    {
+        m_anisotropy_strength = held_clearcoat_value(strength);
+        update_keywords();
+        upload_params();
+    }
+
+    float standard_material::anisotropy_strength() const noexcept
+    {
+        return m_anisotropy_strength;
+    }
+
+    void standard_material::set_anisotropy_rotation(float radians)
+    {
+        m_anisotropy_rotation = held_rotation(radians);
+        upload_params();
+    }
+
+    float standard_material::anisotropy_rotation() const noexcept
+    {
+        return m_anisotropy_rotation;
     }
 
     void standard_material::set_clearcoat_map(const assets::image& image, assets::color_space space)
@@ -1073,6 +1107,10 @@ namespace rendering_engine
                 mask |= keyword_bit(material_keyword::use_sheen_roughness_map);
             }
         }
+        if (m_anisotropy_strength > 0.0f)
+        {
+            mask |= keyword_bit(material_keyword::use_anisotropy);
+        }
         set_keywords(mask);
     }
 
@@ -1230,6 +1268,9 @@ namespace rendering_engine
         payload[25] = m_sheen_color.y;
         payload[26] = m_sheen_color.z;
         payload[27] = m_sheen_roughness;
+        payload[28] = m_anisotropy_strength;
+        payload[29] = std::cos(m_anisotropy_rotation);
+        payload[30] = std::sin(m_anisotropy_rotation);
 
         if (m_uploaded != payload)
         {

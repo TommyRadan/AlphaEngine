@@ -81,6 +81,9 @@ float4 ps_main(vertex_output input, bool front_facing : SV_IsFrontFace) : SV_Tar
     // Nor a sheen.
     lit.sheen_color = ((float3)(0.0));
     lit.sheen_roughness = 0.0;
+    // Nor an anisotropy.
+    lit.anisotropy = 0.0;
+    lit.anisotropy_direction = ((float3)(0.0));
 
     float4 environment = material_param(environment);
     float3 color = shade_lit_surface(lit, input, front_facing, environment.x > 0.5, environment.y);

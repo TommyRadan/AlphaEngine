@@ -134,6 +134,8 @@ namespace rendering_engine
             float clearcoat_roughness{0.0f};
             core::math::vec3 sheen_color{0.0f, 0.0f, 0.0f};
             float sheen_roughness{0.0f};
+            float anisotropy_strength{0.0f};
+            float anisotropy_rotation{0.0f};
         };
 
         // Sets every scalar surface value at once, in one upload of the
@@ -270,6 +272,19 @@ namespace rendering_engine
         const core::math::vec3& sheen_color() const noexcept;
         void set_sheen_roughness(float roughness);
         float sheen_roughness() const noexcept;
+
+        // The anisotropy (KHR_materials_anisotropy), for brushed metal, hair
+        // and vinyl: the specular lobe stretched along a direction in the
+        // tangent plane. Its strength, 0 (the default, an isotropic lobe) to
+        // 1, says how far the highlight stretches; its rotation, in radians
+        // counter-clockwise from the tangent (0 by default), turns the
+        // direction. A strength above 0 draws the material through the
+        // anisotropy's variant, which needs the tangent frame
+        // (@ref set_tangents): without it the lobe stays isotropic.
+        void set_anisotropy_strength(float strength);
+        float anisotropy_strength() const noexcept;
+        void set_anisotropy_rotation(float radians);
+        float anisotropy_rotation() const noexcept;
 
         // Bind the sheen's maps, read only while the sheen colour is above
         // black: the sheen colour map's RGB scales the colour (colour:
@@ -460,6 +475,8 @@ namespace rendering_engine
         float m_clearcoat_roughness{0.0f};
         core::math::vec3 m_sheen_color{0.0f, 0.0f, 0.0f};
         float m_sheen_roughness{0.0f};
+        float m_anisotropy_strength{0.0f};
+        float m_anisotropy_rotation{0.0f};
         float m_ibl_intensity{1.0f};
         bool m_tangents{true};
         bool m_skinned{false};
@@ -500,7 +517,7 @@ namespace rendering_engine
 
         // The floats of the per-material block (iblParams, specular and the
         // rest; see standard_material.cpp).
-        static constexpr std::size_t param_count = 28;
+        static constexpr std::size_t param_count = 32;
 
         gpu::buffer m_material_ubo{};
         // What the per-material block holds, so an upload that would write

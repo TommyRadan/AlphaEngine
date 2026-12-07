@@ -9,7 +9,9 @@
 // (include/decals.hlsli), then Cook-Torrance direct lighting for the
 // packed directional lights and the point and spot lights of the
 // fragment's light cluster (with the directional shadow and the point and
-// spot lights' atlas shadows), its area lights, shadowed, through linearly
+// spot lights' atlas shadows), the specular lobe stretched along the
+// anisotropy's direction where USE_ANISOTROPY and HAS_TANGENTS are set, its
+// area lights, shadowed, through linearly
 // transformed cosines (include/area_lights.hlsli), image-based ambient
 // from the environment tables when one is attached, its diffuse light from the draw's lightmap
 // where it has one (include/baked_lighting.hlsli), occluded by the
@@ -43,6 +45,12 @@
 #include "include/screen_space_reflections.hlsli"
 #include "include/lit_vertex.hlsli"
 
+// The anisotropic lobe needs the tangent frame, which the anisotropy's
+// direction lies along; without it the lobe stays isotropic.
+#if defined(USE_ANISOTROPY) && defined(HAS_TANGENTS)
+#define AE_ANISOTROPIC
+#endif
+
 // What a lit surface's own code works out of a fragment, before it is lit.
 struct lit_surface
 {
@@ -75,6 +83,11 @@ struct lit_surface
     // roughness, drawn only where USE_SHEEN is set, on the shading normal.
     float3 sheen_color;
     float sheen_roughness;
+    // How far the specular lobe stretches, 0 to 1 (KHR_materials_anisotropy's
+    // strength), along the unit world-space direction it stretches along, in
+    // the tangent plane; drawn only where AE_ANISOTROPIC is set.
+    float anisotropy;
+    float3 anisotropy_direction;
 };
 
 // Geometric specular anti-aliasing (Tokuyoshi & Kaplanyan 2019,
@@ -163,11 +176,12 @@ float3 ibl_reflection(float3 worldPosition, float3 R, float roughness)
 }
 
 // Image-based ambient: diffuse irradiance plus the environment's
-// reflection (ibl_reflection) weighted by the split-sum environment BRDF,
-// scaled by intensity.
+// reflection along R (ibl_reflection) weighted by the split-sum
+// environment BRDF, scaled by intensity.
 float3 ibl_ambient(float3 worldPosition,
                    float3 N,
                    float3 V,
+                   float3 R,
                    float3 albedo,
                    float metalness,
                    float roughness,
@@ -186,7 +200,7 @@ float3 ibl_ambient(float3 worldPosition,
         worldPosition, N, bakedCoord, irradianceMap.Sample(irradianceMap_sampler, N).rgb);
     float3 diffuse = irradiance * albedo;
 
-    float3 prefiltered = ibl_reflection(worldPosition, reflect(-V, N), roughness);
+    float3 prefiltered = ibl_reflection(worldPosition, R, roughness);
     float2 envBrdf = shading_table_brdf(nDotV, roughness);
     float3 specular = prefiltered * (F * envBrdf.x + f90 * envBrdf.y);
 
@@ -238,6 +252,27 @@ float3 shade_lit_surface(lit_surface surface,
     float f90 = lerp(surface.specular_weight, 1.0, metalness);
 
     float3 Lo = ((float3)(0.0));
+    // The environment's reflection leaves along R.
+    float3 R = reflect(-V, N);
+#ifdef AE_ANISOTROPIC
+    // The lobe stretches along the anisotropy's direction, held in the
+    // plane of the shading normal the decals leave; a direction along the
+    // normal leaves no direction in it, and the lobe isotropic.
+    float anisotropy = surface.anisotropy;
+    float3 anisotropyT = surface.anisotropy_direction - N * dot(N, surface.anisotropy_direction);
+    float anisotropyLength2 = dot(anisotropyT, anisotropyT);
+    if (anisotropyLength2 > 1e-8)
+    {
+        anisotropyT *= rsqrt(anisotropyLength2);
+    }
+    else
+    {
+        anisotropy = 0.0;
+        anisotropyT = normalize(cross(N, abs(N.z) < 0.999 ? float3(0.0, 0.0, 1.0) : float3(1.0, 0.0, 0.0)));
+    }
+    float3 anisotropyB = cross(N, anisotropyT);
+    R = reflect(-V, anisotropic_bent_normal(N, V, anisotropyB, anisotropy, roughness));
+#endif
 #ifdef USE_CLEARCOAT
     // The clear coat keeps its own normal and roughness, which the decals
     // leave as they are, clamped and widened as the base's are.
@@ -260,7 +295,12 @@ float3 shade_lit_surface(lit_surface surface,
         float3 L = normalize(-u_lights.directional[i].direction.xyz);
         float3 radiance = u_lights.directional[i].color.rgb;
         float shadow = directional_shadow(input.worldPosition, i, N, L);
+#ifdef AE_ANISOTROPIC
+        Lo += shadow * brdf_anisotropic(
+            N, V, L, radiance, albedo, metalness, roughness, F0, f90, anisotropyT, anisotropyB, anisotropy);
+#else
         Lo += shadow * brdf(N, V, L, radiance, albedo, metalness, roughness, F0, f90);
+#endif
 #ifdef USE_SHEEN
         sheenLo += shadow * sheen_brdf(N, V, L, radiance, sheenColor, sheenRoughness);
 #endif
@@ -269,7 +309,8 @@ float3 shade_lit_surface(lit_surface surface,
 #endif
     }
 
-    // The LTC cell of the surface, for the area lights.
+    // The LTC cell of the surface, for the area lights: an anisotropic
+    // lobe takes them as its isotropic lobe of the same roughness would.
     float4 ltcInverse = float4(1.0, 0.0, 0.0, 1.0);
     float2 ltcMagnitude = float2(1.0, 0.0);
     float nDotV = clamp(dot(N, V), 1e-4, 1.0);
@@ -308,7 +349,12 @@ float3 shade_lit_surface(lit_surface surface,
             float3 L = toLight / max(dist, 0.0001);
             float3 radiance = light.color.rgb * atten;
             float shadow = point_shadow(input.worldPosition, i, N, L);
+#ifdef AE_ANISOTROPIC
+            Lo += shadow * brdf_anisotropic(
+                N, V, L, radiance, albedo, metalness, roughness, F0, f90, anisotropyT, anisotropyB, anisotropy);
+#else
             Lo += shadow * brdf(N, V, L, radiance, albedo, metalness, roughness, F0, f90);
+#endif
 #ifdef USE_SHEEN
             sheenLo += shadow * sheen_brdf(N, V, L, radiance, sheenColor, sheenRoughness);
 #endif
@@ -361,7 +407,12 @@ float3 shade_lit_surface(lit_surface surface,
             }
             float3 radiance = light.color.rgb * atten;
             float shadow = spot_shadow(input.worldPosition, i, N, L);
+#ifdef AE_ANISOTROPIC
+            Lo += shadow * brdf_anisotropic(
+                N, V, L, radiance, albedo, metalness, roughness, F0, f90, anisotropyT, anisotropyB, anisotropy);
+#else
             Lo += shadow * brdf(N, V, L, radiance, albedo, metalness, roughness, F0, f90);
+#endif
 #ifdef USE_SHEEN
             sheenLo += shadow * sheen_brdf(N, V, L, radiance, sheenColor, sheenRoughness);
 #endif
@@ -382,8 +433,17 @@ float3 shade_lit_surface(lit_surface surface,
 #endif
     if (ibl_enabled)
     {
-        ambient = ibl_ambient(
-            input.worldPosition, N, V, albedo, metalness, roughness, F0, f90, BAKED_LIGHTING_COORD(input), ibl_intensity);
+        ambient = ibl_ambient(input.worldPosition,
+                              N,
+                              V,
+                              R,
+                              albedo,
+                              metalness,
+                              roughness,
+                              F0,
+                              f90,
+                              BAKED_LIGHTING_COORD(input),
+                              ibl_intensity);
 #ifdef USE_SHEEN
         sheenAmbient = scene_diffuse_irradiance(input.worldPosition,
                                                 N,

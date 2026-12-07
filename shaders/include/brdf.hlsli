@@ -4,6 +4,8 @@
 // Cook-Torrance microfacet terms for direct lighting: GGX normal
 // distribution, Schlick-GGX geometry with the direct-lighting remap,
 // Schlick Fresnel, and the combined diffuse + specular BRDF.
+// brdf_anisotropic stretches the GGX lobe along a direction, with the
+// height-correlated Smith visibility of the anisotropic GGX.
 //
 // Fresnel runs from F0 at normal incidence to f90 at grazing angles. A
 // metal's f90 is 1; a dielectric's is the material's specular weight
@@ -82,6 +84,94 @@ float3 brdf(float3 N,
     // diffuse; pure metals have no diffuse term.
     float3 kD = (((float3)(1.0)) - F) * (1.0 - metalness);
     return (kD * albedo / PI + specular) * radiance * nDotL;
+}
+
+// The anisotropic GGX distribution (Burley 2012, "Physically-Based Shading
+// at Disney") at a half vector of the given cosines to the normal N, the
+// tangent T and the bitangent B, of the roughnesses alphaT along T and
+// alphaB along B.
+float distribution_ggx_anisotropic(float nDotH, float tDotH, float bDotH, float alphaT, float alphaB)
+{
+    float a2 = alphaT * alphaB;
+    float3 f = float3(alphaB * tDotH, alphaT * bDotH, a2 * nDotH);
+    float w2 = a2 / dot(f, f);
+    return a2 * w2 * w2 / PI;
+}
+
+// The height-correlated Smith visibility of the anisotropic GGX (Heitz
+// 2014, "Understanding the Masking-Shadowing Function in Microfacet-Based
+// BRDFs"), the BRDF's 1 / (4 N.L N.V) folded in.
+float visibility_smith_ggx_anisotropic(float nDotL,
+                                       float nDotV,
+                                       float tDotV,
+                                       float bDotV,
+                                       float tDotL,
+                                       float bDotL,
+                                       float alphaT,
+                                       float alphaB)
+{
+    float ggxV = nDotL * length(float3(alphaT * tDotV, alphaB * bDotV, nDotV));
+    float ggxL = nDotV * length(float3(alphaT * tDotL, alphaB * bDotL, nDotL));
+    return saturate(0.5 / (ggxV + ggxL));
+}
+
+// The roughness along the anisotropy's direction for a lobe of the given
+// perceptual roughness stretched by strength 0 to 1 (KHR_materials_anisotropy:
+// from the lobe's alpha at 0 to 1 at full strength); across it the lobe
+// keeps its alpha.
+float anisotropic_alpha_t(float roughness, float strength)
+{
+    float alpha = roughness * roughness;
+    return lerp(alpha, 1.0, strength * strength);
+}
+
+// brdf with its specular lobe stretched along the unit tangent T, in the
+// plane of N, by strength 0 to 1; B is cross(N, T).
+float3 brdf_anisotropic(float3 N,
+                        float3 V,
+                        float3 L,
+                        float3 radiance,
+                        float3 albedo,
+                        float metalness,
+                        float roughness,
+                        float3 F0,
+                        float f90,
+                        float3 T,
+                        float3 B,
+                        float strength)
+{
+    float nDotL = max(dot(N, L), 0.0);
+    if (nDotL <= 0.0)
+    {
+        return ((float3)(0.0));
+    }
+    float nDotV = max(dot(N, V), 1e-4);
+    float3 H = normalize(V + L);
+    float alphaT = anisotropic_alpha_t(roughness, strength);
+    float alphaB = roughness * roughness;
+    float distribution =
+        distribution_ggx_anisotropic(max(dot(N, H), 0.0), dot(T, H), dot(B, H), alphaT, alphaB);
+    float visibility = visibility_smith_ggx_anisotropic(
+        nDotL, nDotV, dot(T, V), dot(B, V), dot(T, L), dot(B, L), alphaT, alphaB);
+    float3 F = fresnel_schlick(max(dot(H, V), 0.0), F0, f90);
+    float3 specular = F * (distribution * visibility);
+
+    float3 kD = (((float3)(1.0)) - F) * (1.0 - metalness);
+    return (kD * albedo / PI + specular) * radiance * nDotL;
+}
+
+// The normal an anisotropic lobe reflects the environment about: the
+// shading normal N bent towards the plane across the unit bitangent B
+// (cross(N, T) for the anisotropy's direction T), the more the stronger
+// and smoother the lobe, so its reflection streaks along T (the glTF
+// reference viewer's bent normal for KHR_materials_anisotropy).
+float3 anisotropic_bent_normal(float3 N, float3 V, float3 B, float strength, float roughness)
+{
+    float3 anisotropicTangent = cross(B, V);
+    float3 anisotropicNormal = cross(anisotropicTangent, B);
+    float bend = 1.0 - strength * (1.0 - roughness);
+    float bend2 = bend * bend;
+    return normalize(lerp(anisotropicNormal, N, bend2 * bend2));
 }
 
 // The clear coat's reflectance at normal incidence: the layer is a

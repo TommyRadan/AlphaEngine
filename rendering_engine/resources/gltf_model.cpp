@@ -181,6 +181,12 @@ namespace rendering_engine
                 material->set_sheen_color(description.sheen->color_factor);
                 material->set_sheen_roughness(description.sheen->roughness_factor);
             }
+            // KHR_materials_anisotropy: the lobe's strength and rotation.
+            if (description.anisotropy.has_value())
+            {
+                material->set_anisotropy_strength(description.anisotropy->strength);
+                material->set_anisotropy_rotation(description.anisotropy->rotation);
+            }
 
             // Each map binds the cache's texture, shared with the model's
             // textures and followed by a debug hot reload, read with its
