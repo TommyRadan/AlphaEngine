@@ -92,7 +92,8 @@ namespace core::os
      * @return false when the file cannot be opened or read; @p out is then
      *         left empty.
      */
-    bool read_file(const std::filesystem::path& path, std::vector<std::byte>& out, std::string* error = nullptr);
+    ALPHA_API bool
+    read_file(const std::filesystem::path& path, std::vector<std::byte>& out, std::string* error = nullptr);
 
     /**
      * @brief Reads @p size bytes of the file at @p path, starting @p offset
@@ -101,14 +102,14 @@ namespace core::os
      * @return false when the file cannot be opened or holds fewer than
      *         @p offset + @p size bytes; @p out is then left empty.
      */
-    bool read_file_range(const std::filesystem::path& path,
-                         std::uint64_t offset,
-                         std::uint64_t size,
-                         std::vector<std::byte>& out,
-                         std::string* error = nullptr);
+    ALPHA_API bool read_file_range(const std::filesystem::path& path,
+                                   std::uint64_t offset,
+                                   std::uint64_t size,
+                                   std::vector<std::byte>& out,
+                                   std::string* error = nullptr);
 
     /** @brief The size in bytes of the regular file at @p path, or @c std::nullopt. Never throws. */
-    std::optional<std::uint64_t> file_size(const std::filesystem::path& path);
+    ALPHA_API std::optional<std::uint64_t> file_size(const std::filesystem::path& path);
 
     /**
      * @brief Opens @p path with @c std::fopen's @p mode, by its wide name on
@@ -116,22 +117,22 @@ namespace core::os
      *        page.
      * @return The open file, or null when it cannot be opened.
      */
-    std::FILE* open_file(const std::filesystem::path& path, const char* mode);
+    ALPHA_API std::FILE* open_file(const std::filesystem::path& path, const char* mode);
 
     /** @brief @ref read_file into a string. */
-    bool read_text_file(const std::filesystem::path& path, std::string& out, std::string* error = nullptr);
+    ALPHA_API bool read_text_file(const std::filesystem::path& path, std::string& out, std::string* error = nullptr);
 
     /**
      * @brief Writes @p size bytes from @p data to @p path, creating or
      *        truncating it (the parent directory must exist).
      * @return false when the file cannot be created or fully written.
      */
-    bool
+    ALPHA_API bool
     write_file(const std::filesystem::path& path, const void* data, std::size_t size, std::string* error = nullptr);
 
     /** @brief Whether a regular file exists at @p path. Never throws. */
-    bool file_exists(const std::filesystem::path& path);
+    ALPHA_API bool file_exists(const std::filesystem::path& path);
 
     /** @brief The last modification time of @p path, or @c std::nullopt when it cannot be read. Never throws. */
-    std::optional<std::filesystem::file_time_type> last_write_time(const std::filesystem::path& path);
+    ALPHA_API std::optional<std::filesystem::file_time_type> last_write_time(const std::filesystem::path& path);
 } // namespace core::os
