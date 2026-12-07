@@ -13,6 +13,7 @@ target_sources(alpha_world PRIVATE
     physics_material.hpp
     physics_settings.cpp
     physics_settings.hpp
+    physics_vehicle.hpp
     physics_world.cpp
     physics_world.hpp
     ragdoll.cpp

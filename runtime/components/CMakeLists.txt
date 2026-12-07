@@ -97,6 +97,8 @@ if(ALPHAENGINE_WITH_PHYSICS)
         ragdoll_component.hpp
         rigidbody_component.cpp
         rigidbody_component.hpp
+        vehicle_component.cpp
+        vehicle_component.hpp
     )
 endif()
 if(ALPHAENGINE_WITH_NETWORKING)

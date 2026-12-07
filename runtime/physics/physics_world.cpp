@@ -22,6 +22,7 @@
 #include <cstring>
 #include <initializer_list>
 #include <iterator>
+#include <limits>
 #include <mutex>
 #include <optional>
 #include <stdexcept>
@@ -64,6 +65,11 @@
 #include <Jolt/Physics/Constraints/SwingTwistConstraint.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/Physics/Ragdoll/Ragdoll.h>
+#include <Jolt/Physics/Vehicle/VehicleAntiRollBar.h>
+#include <Jolt/Physics/Vehicle/VehicleCollisionTester.h>
+#include <Jolt/Physics/Vehicle/VehicleConstraint.h>
+#include <Jolt/Physics/Vehicle/VehicleDifferential.h>
+#include <Jolt/Physics/Vehicle/WheeledVehicleController.h>
 #include <Jolt/RegisterTypes.h>
 #include <Jolt/Skeleton/Skeleton.h>
 
@@ -120,6 +126,18 @@ namespace runtime::physics
         // may be from its target and still be driven there over the step
         // rather than put there.
         constexpr float k_ragdoll_teleport_distance = 2.0f;
+
+        // The smallest values a vehicle is made with, so settings out of
+        // range still give the library a vehicle it accepts: suspension
+        // travel, spring frequency, wheel radius, a ratio, a strength.
+        constexpr float k_min_suspension_travel = 0.01f;
+        constexpr float k_min_spring_frequency = 0.1f;
+        constexpr float k_min_wheel_radius = 0.01f;
+        constexpr float k_min_ratio = 0.001f;
+        constexpr float k_min_limited_slip_ratio = 1.001f;
+        // The engine's speeds stay this many rpm apart, so the automatic
+        // gearbox has room to shift below the engine's top speed.
+        constexpr float k_min_rpm_range = 100.0f;
 
         // Worlds sharing the process-wide Jolt state (allocator hooks, type
         // factory, collision dispatch tables).
@@ -1915,6 +1933,186 @@ namespace runtime::physics
             }
         }
 
+        // A vehicle's Jolt constraint, the body it carries and the settings
+        // and collision layer it was made with; any change makes it again.
+        struct vehicle_record
+        {
+            runtime::node* owner{nullptr};
+            vehicle_state* state{nullptr};
+            // The component is gone; the record is dropped at the start of
+            // the next step.
+            bool released{false};
+
+            JPH::Ref<JPH::VehicleConstraint> constraint;
+            JPH::BodyID body{};
+            vehicle_settings built;
+            std::uint32_t built_layer{0};
+
+            // The wheel nodes, two per axle (left, right), as last found
+            // among the owner's children by the names the settings give.
+            std::vector<std::string> wheel_names;
+            std::vector<runtime::node_handle> wheel_nodes;
+
+            // A warning about what the vehicle is missing was logged; reset
+            // once it is made.
+            bool warned{false};
+        };
+
+        math::vec3 vehicle_color(bool contact)
+        {
+            return contact ? math::vec3{0.3f, 1.0f, 0.4f} : math::vec3{1.0f, 0.5f, 0.2f};
+        }
+
+        // The library's settings for a vehicle of @p settings, every value
+        // brought into the range it accepts. Each axle gives a left and a
+        // right wheel (wheel 2i and 2i + 1), an anti-roll bar between them
+        // when it has one and a differential when it is driven, the driven
+        // axles sharing the engine's torque equally.
+        JPH::Ref<JPH::VehicleConstraintSettings> vehicle_constraint_settings(const vehicle_settings& settings)
+        {
+            JPH::Ref<JPH::VehicleConstraintSettings> creation = new JPH::VehicleConstraintSettings;
+            creation->mUp = to_jolt(math::world_up);
+            creation->mForward = to_jolt(math::world_forward);
+            creation->mMaxPitchRollAngle = to_radians(std::clamp(settings.max_pitch_roll_angle, 0.0f, 180.0f));
+
+            auto* controller = new JPH::WheeledVehicleControllerSettings;
+            creation->mController = controller;
+            const auto driven_axles = static_cast<int>(std::count_if(
+                settings.axles.begin(), settings.axles.end(), [](const vehicle_axle& axle) { return axle.driven; }));
+            const float differential_ratio = std::max(settings.differential_ratio, k_min_ratio);
+            const float limited_slip_ratio = std::max(settings.limited_slip_ratio, k_min_limited_slip_ratio);
+            float torque_left = 1.0f;
+            int differentials_left = driven_axles;
+
+            for (std::size_t index = 0; index < settings.axles.size(); ++index)
+            {
+                const vehicle_axle& axle = settings.axles[index];
+                const auto left = static_cast<int>(index * 2);
+                for (int side = 0; side < 2; ++side)
+                {
+                    auto* wheel = new JPH::WheelSettingsWV;
+                    math::vec3 position = axle.position;
+                    if (side == 1)
+                    {
+                        position.y = -position.y;
+                    }
+                    wheel->mPosition = to_jolt(position);
+                    wheel->mSuspensionForcePoint = to_jolt(position);
+                    wheel->mSuspensionDirection = to_jolt(-math::world_up);
+                    wheel->mSteeringAxis = to_jolt(math::world_up);
+                    wheel->mWheelUp = to_jolt(math::world_up);
+                    wheel->mWheelForward = to_jolt(math::world_forward);
+                    const float min_length = std::max(axle.suspension_min_length, 0.0f);
+                    wheel->mSuspensionMinLength = min_length;
+                    wheel->mSuspensionMaxLength =
+                        std::max(axle.suspension_max_length, min_length + k_min_suspension_travel);
+                    wheel->mSuspensionSpring.mFrequency = std::max(axle.suspension_frequency, k_min_spring_frequency);
+                    wheel->mSuspensionSpring.mDamping = std::max(axle.suspension_damping, 0.0f);
+                    wheel->mRadius = std::max(axle.wheel_radius, k_min_wheel_radius);
+                    wheel->mWidth = std::max(axle.wheel_width, 0.0f);
+                    wheel->mMaxSteerAngle = to_radians(std::clamp(axle.max_steer_angle, 0.0f, 89.0f));
+                    wheel->mMaxBrakeTorque = std::max(axle.max_brake_torque, 0.0f);
+                    wheel->mMaxHandBrakeTorque = std::max(axle.max_handbrake_torque, 0.0f);
+                    creation->mWheels.push_back(wheel);
+                }
+                if (axle.anti_roll_bar > 0.0f)
+                {
+                    JPH::VehicleAntiRollBar bar;
+                    bar.mLeftWheel = left;
+                    bar.mRightWheel = left + 1;
+                    bar.mStiffness = axle.anti_roll_bar;
+                    creation->mAntiRollBars.push_back(bar);
+                }
+                if (axle.driven)
+                {
+                    // The last driven axle takes what is left, so the shares
+                    // add up to exactly one.
+                    const float share =
+                        --differentials_left == 0 ? torque_left : 1.0f / static_cast<float>(driven_axles);
+                    torque_left -= share;
+                    JPH::VehicleDifferentialSettings differential;
+                    differential.mLeftWheel = left;
+                    differential.mRightWheel = left + 1;
+                    differential.mDifferentialRatio = differential_ratio;
+                    differential.mLimitedSlipRatio = limited_slip_ratio;
+                    differential.mEngineTorqueRatio = share;
+                    controller->mDifferentials.push_back(differential);
+                }
+            }
+            controller->mDifferentialLimitedSlipRatio = limited_slip_ratio;
+
+            JPH::VehicleEngineSettings& engine = controller->mEngine;
+            engine.mMaxTorque = std::max(settings.max_engine_torque, 0.0f);
+            engine.mMinRPM = std::max(settings.min_rpm, 1.0f);
+            engine.mMaxRPM = std::max(settings.max_rpm, engine.mMinRPM + k_min_rpm_range);
+
+            JPH::VehicleTransmissionSettings& gearbox = controller->mTransmission;
+            gearbox.mMode = settings.transmission == transmission_mode::manual ? JPH::ETransmissionMode::Manual
+                                                                               : JPH::ETransmissionMode::Auto;
+            gearbox.mGearRatios.clear();
+            for (const float ratio : settings.gear_ratios)
+            {
+                if (ratio > 0.0f)
+                {
+                    gearbox.mGearRatios.push_back(ratio);
+                }
+            }
+            if (gearbox.mGearRatios.empty())
+            {
+                gearbox.mGearRatios.push_back(1.0f);
+            }
+            gearbox.mReverseGearRatios = {-std::max(std::abs(settings.reverse_gear_ratio), k_min_ratio)};
+            gearbox.mShiftDownRPM = std::clamp(settings.shift_down_rpm, 1.0f, engine.mMaxRPM - 2.0f);
+            gearbox.mShiftUpRPM =
+                std::clamp(settings.shift_up_rpm, gearbox.mShiftDownRPM + 1.0f, engine.mMaxRPM - 1.0f);
+            gearbox.mSwitchTime = std::max(settings.shift_time, 0.0f);
+            gearbox.mClutchReleaseTime = std::max(settings.clutch_release_time, 0.0f);
+            gearbox.mClutchStrength = std::max(settings.clutch_strength, k_min_ratio);
+            return creation;
+        }
+
+        // How the wheels of a vehicle of @p settings on @p layer find the
+        // ground: on the layers that one meets, skipping the vehicle's own
+        // body and every trigger.
+        JPH::Ref<JPH::VehicleCollisionTester> wheel_tester(const vehicle_settings& settings, JPH::ObjectLayer layer)
+        {
+            switch (settings.cast)
+            {
+            case wheel_cast::ray:
+                return new JPH::VehicleCollisionTesterRay(layer, to_jolt(math::world_up));
+            case wheel_cast::sphere:
+            {
+                float narrowest = std::numeric_limits<float>::max();
+                for (const vehicle_axle& axle : settings.axles)
+                {
+                    narrowest = std::min(narrowest, std::max(axle.wheel_width, 2.0f * k_min_wheel_radius));
+                }
+                return new JPH::VehicleCollisionTesterCastSphere(layer, 0.5f * narrowest, to_jolt(math::world_up));
+            }
+            case wheel_cast::cylinder:
+                break;
+            }
+            return new JPH::VehicleCollisionTesterCastCylinder(layer);
+        }
+
+        // The child of @p owner named @p name, or null.
+        runtime::node* find_child(const runtime::node& owner, const std::string& name)
+        {
+            if (name.empty())
+            {
+                return nullptr;
+            }
+            const core::string_id wanted{name};
+            for (runtime::node* child : owner.children())
+            {
+                if (child != nullptr && child->name() == wanted)
+                {
+                    return child;
+                }
+            }
+            return nullptr;
+        }
+
         // The nearest node named @p name to @p owner: the first found in the
         // subtree of its parent, then of each ancestor above it in turn, the
         // owner itself left out.
@@ -2147,6 +2345,12 @@ namespace runtime::physics
         std::size_t released_ragdolls{0};
         JPH::CollisionGroup::GroupID next_ragdoll_group{1};
 
+        // Vehicles in the order their components were attached, kept like
+        // the body records.
+        std::vector<std::unique_ptr<vehicle_record>> vehicles;
+        std::unordered_map<const vehicle_state*, vehicle_record*> by_vehicle;
+        std::size_t released_vehicles{0};
+
         body_record* find(std::uint32_t id) const
         {
             const auto live = by_body.find(id);
@@ -2179,6 +2383,7 @@ namespace runtime::physics
                 return;
             }
             drop_joints_of(record.body);
+            drop_vehicles_of(record.body);
             JPH::BodyInterface& bodies = system->GetBodyInterface();
             const std::uint32_t id = raw_id(record.body);
             if (record.added)
@@ -2347,6 +2552,7 @@ namespace runtime::physics
             else if (!add && record.added)
             {
                 drop_joints_of(record.body);
+                drop_vehicles_of(record.body);
                 bodies.RemoveBody(record.body);
                 record.added = false;
                 ++revision;
@@ -4135,6 +4341,240 @@ namespace runtime::physics
             }
         }
 
+        // Takes @p record's vehicle out of the simulation.
+        void drop_vehicle(vehicle_record& record)
+        {
+            if (record.constraint == nullptr)
+            {
+                return;
+            }
+            system->RemoveStepListener(record.constraint.GetPtr());
+            system->RemoveConstraint(record.constraint.GetPtr());
+            record.constraint = nullptr;
+            record.body = JPH::BodyID{};
+            if (record.state != nullptr)
+            {
+                record.state->simulated = false;
+            }
+            ++revision;
+        }
+
+        // Takes out every vehicle carried by the body @p id, before the body
+        // leaves the simulation.
+        void drop_vehicles_of(const JPH::BodyID& id)
+        {
+            for (auto& entry : vehicles)
+            {
+                if (!entry->released && entry->constraint != nullptr && entry->body == id)
+                {
+                    drop_vehicle(*entry);
+                }
+            }
+        }
+
+        void compact_vehicles()
+        {
+            if (released_vehicles == 0)
+            {
+                return;
+            }
+            std::erase_if(vehicles, [](const std::unique_ptr<vehicle_record>& entry) { return entry->released; });
+            released_vehicles = 0;
+        }
+
+        static void warn_vehicle(vehicle_record& record, const char* reason)
+        {
+            if (!record.warned)
+            {
+                LOG_WRN("Physics: the vehicle on node '%s' is not made: %s", record.owner->name().c_str(), reason);
+                record.warned = true;
+            }
+        }
+
+        // Makes @p record's vehicle on @p body, whose collision layer is @p layer.
+        void build_vehicle(vehicle_record& record, const body_record& body, std::uint32_t layer)
+        {
+            const vehicle_settings& settings = record.state->settings;
+            JPH::Body* carried = system->GetBodyLockInterfaceNoLock().TryGetBody(body.body);
+            if (carried == nullptr)
+            {
+                return;
+            }
+            const JPH::Ref<JPH::VehicleConstraintSettings> creation = vehicle_constraint_settings(settings);
+            record.constraint = new JPH::VehicleConstraint(*carried, *creation);
+            record.constraint->SetVehicleCollisionTester(wheel_tester(settings, object_layer(layer, true)));
+            system->AddConstraint(record.constraint.GetPtr());
+            system->AddStepListener(record.constraint.GetPtr());
+            record.body = body.body;
+            record.built = settings;
+            record.built_layer = layer;
+            record.state->wheels.assign(settings.wheel_count(), vehicle_wheel_state{});
+            record.state->simulated = true;
+            record.warned = false;
+            ++revision;
+        }
+
+        // Hands @p record's input to its vehicle, waking the body for any
+        // input but none at all, as a parked car may sleep.
+        void apply_vehicle_input(vehicle_record& record)
+        {
+            const vehicle_input& input = record.state->input;
+            auto& controller = static_cast<JPH::WheeledVehicleController&>(*record.constraint->GetController());
+            const bool manual = record.built.transmission == transmission_mode::manual;
+            const float throttle = std::clamp(input.throttle, manual ? 0.0f : -1.0f, 1.0f);
+            controller.SetDriverInput(throttle,
+                                      std::clamp(input.steering, -1.0f, 1.0f),
+                                      std::clamp(input.brake, 0.0f, 1.0f),
+                                      std::clamp(input.handbrake, 0.0f, 1.0f));
+            if (manual)
+            {
+                JPH::VehicleTransmission& gearbox = controller.GetTransmission();
+                const auto top = static_cast<int>(gearbox.mGearRatios.size());
+                gearbox.Set(std::clamp(input.gear, -1, top), 1.0f);
+            }
+            if (throttle != 0.0f || input.steering != 0.0f || input.brake > 0.0f || input.handbrake > 0.0f)
+            {
+                system->GetBodyInterface().ActivateBody(record.body);
+            }
+        }
+
+        // Makes, remakes or drops every vehicle as its body and settings are
+        // now, after the bodies are synced, and hands each its input.
+        void sync_vehicles()
+        {
+            for (auto& entry : vehicles)
+            {
+                vehicle_record& record = *entry;
+                if (record.released)
+                {
+                    continue;
+                }
+                const vehicle_state& state = *record.state;
+                if (!state.active)
+                {
+                    drop_vehicle(record);
+                    continue;
+                }
+                const auto own = by_owner.find(record.owner);
+                if (own == by_owner.end())
+                {
+                    drop_vehicle(record);
+                    warn_vehicle(record, "its node has no rigidbody or collider");
+                    continue;
+                }
+                const body_record& body = *own->second;
+                if (body.body.IsInvalid() || !body.added)
+                {
+                    drop_vehicle(record);
+                    continue;
+                }
+                if (body.built_type != body_type::dynamic_body || body.built_trigger)
+                {
+                    drop_vehicle(record);
+                    warn_vehicle(record, "its body is not a dynamic, solid body");
+                    continue;
+                }
+                if (state.settings.axles.empty())
+                {
+                    drop_vehicle(record);
+                    warn_vehicle(record, "it has no axles");
+                    continue;
+                }
+                const std::uint32_t layer = layer_of(body);
+                if (record.constraint != nullptr &&
+                    (record.body != body.body || record.built_layer != layer || !(record.built == state.settings)))
+                {
+                    drop_vehicle(record);
+                }
+                if (record.constraint == nullptr)
+                {
+                    build_vehicle(record, body, layer);
+                }
+                if (record.constraint != nullptr)
+                {
+                    apply_vehicle_input(record);
+                }
+            }
+        }
+
+        // The wheel nodes of @p record, found again by name when a name
+        // changed or a node is gone.
+        void resolve_wheel_nodes(vehicle_record& record)
+        {
+            const vehicle_settings& settings = record.built;
+            record.wheel_names.resize(settings.wheel_count());
+            record.wheel_nodes.resize(settings.wheel_count());
+            for (std::size_t index = 0; index < settings.axles.size(); ++index)
+            {
+                const vehicle_axle& axle = settings.axles[index];
+                for (std::size_t side = 0; side < 2; ++side)
+                {
+                    const std::size_t wheel = index * 2 + side;
+                    const std::string& name = side == 0 ? axle.left_wheel : axle.right_wheel;
+                    if (record.wheel_names[wheel] != name || record.wheel_nodes[wheel].get() == nullptr)
+                    {
+                        runtime::node* found = find_child(*record.owner, name);
+                        record.wheel_names[wheel] = name;
+                        record.wheel_nodes[wheel] = found != nullptr ? found->handle() : runtime::node_handle{};
+                    }
+                }
+            }
+        }
+
+        // Writes how every vehicle drives to its state after the step, and
+        // poses its wheel nodes: in the owner's local space, its scale
+        // divided out, so a wheel sits where the library has it.
+        void report_vehicles()
+        {
+            const JPH::BodyInterface& bodies = system->GetBodyInterface();
+            for (auto& entry : vehicles)
+            {
+                vehicle_record& record = *entry;
+                if (record.released || record.constraint == nullptr)
+                {
+                    continue;
+                }
+                vehicle_state& state = *record.state;
+                const JPH::VehicleConstraint& vehicle = *record.constraint;
+                const auto& controller = static_cast<const JPH::WheeledVehicleController&>(*vehicle.GetController());
+                const JPH::Vec3 forward = bodies.GetRotation(record.body) * to_jolt(math::world_forward);
+                state.forward_speed = bodies.GetLinearVelocity(record.body).Dot(forward);
+                state.engine_rpm = controller.GetEngine().GetCurrentRPM();
+                state.gear = controller.GetTransmission().GetCurrentGear();
+
+                resolve_wheel_nodes(record);
+                const math::vec3 scale = decompose(record.owner->world_matrix()).scale;
+                const JPH::Vec3 model_right = to_jolt(math::world_right);
+                const JPH::Vec3 model_up = to_jolt(math::world_up);
+                state.wheels.resize(vehicle.GetWheels().size());
+                for (JPH::uint index = 0; index < vehicle.GetWheels().size(); ++index)
+                {
+                    const JPH::Wheel& wheel = *vehicle.GetWheel(index);
+                    vehicle_wheel_state& report = state.wheels[index];
+                    report.contact = wheel.HasContact();
+                    report.contact_point =
+                        report.contact ? from_jolt_position(wheel.GetContactPosition()) : math::vec3{};
+                    const body_record* ground = report.contact ? find(raw_id(wheel.GetContactBodyID())) : nullptr;
+                    report.contact_node = ground != nullptr ? ground->owner->handle() : runtime::node_handle{};
+                    report.suspension_length = wheel.GetSuspensionLength();
+                    report.steer_angle = to_degrees(wheel.GetSteerAngle());
+                    report.rotation = to_degrees(wheel.GetRotationAngle());
+                    report.spin = to_degrees(wheel.GetAngularVelocity());
+
+                    runtime::node* shown = record.wheel_nodes[index].get();
+                    if (shown != nullptr)
+                    {
+                        const JPH::Mat44 local = vehicle.GetWheelLocalTransform(index, model_right, model_up);
+                        const math::vec3 position = from_jolt(local.GetTranslation());
+                        shown->transform.set_position(math::vec3{position.x / std::max(scale.x, k_min_extent),
+                                                                 position.y / std::max(scale.y, k_min_extent),
+                                                                 position.z / std::max(scale.z, k_min_extent)});
+                        shown->transform.set_quaternion(from_jolt(local.GetQuaternion()));
+                    }
+                }
+            }
+        }
+
         void shut_down()
         {
             // A ragdoll's constraints and bodies go together.
@@ -4156,6 +4596,22 @@ namespace runtime::physics
             parts_by_body.clear();
             released_ragdolls = 0;
             // Constraints point at their bodies, so they go first.
+            for (auto& entry : vehicles)
+            {
+                if (entry->released)
+                {
+                    continue;
+                }
+                if (system != nullptr)
+                {
+                    drop_vehicle(*entry);
+                }
+                entry->state->attached = nullptr;
+                entry->state->simulated = false;
+            }
+            vehicles.clear();
+            by_vehicle.clear();
+            released_vehicles = 0;
             for (auto& entry : joints)
             {
                 if (entry->released)
@@ -4301,6 +4757,7 @@ namespace runtime::physics
         self.compact_characters();
         self.compact_joints();
         self.compact_ragdolls();
+        self.compact_vehicles();
         if (self.sync_in(step_seconds) >= k_bulk_add_bodies)
         {
             // Bodies added one at a time leave the broad phase unbalanced
@@ -4310,6 +4767,7 @@ namespace runtime::physics
         }
         self.sync_joints();
         self.sync_ragdolls(step_seconds);
+        self.sync_vehicles();
         self.sync_characters();
         self.update_characters(step_seconds);
         if (self.system->GetNumBodies() > 0)
@@ -4320,6 +4778,7 @@ namespace runtime::physics
         self.sync_out();
         self.report_joints();
         self.report_ragdolls();
+        self.report_vehicles();
         self.finish_rides();
         self.process_contacts();
         ++self.revision;
@@ -4765,6 +5224,16 @@ namespace runtime::physics
         return count;
     }
 
+    std::size_t world::vehicle_count() const noexcept
+    {
+        std::size_t count = 0;
+        for (const auto& entry : m_impl->vehicles)
+        {
+            count += !entry->released && entry->constraint != nullptr ? 1 : 0;
+        }
+        return count;
+    }
+
     std::optional<std::uint32_t> world::body_id(const runtime::node& owner) const
     {
         const auto it = m_impl->by_owner.find(&owner);
@@ -5056,6 +5525,42 @@ namespace runtime::physics
             }
         }
 
+        // Vehicles: each wheel's rim, green on the ground and orange off it,
+        // and its suspension from where it is attached to the wheel's centre.
+        for (const auto& entry : self.vehicles)
+        {
+            if (entry->released || entry->constraint == nullptr)
+            {
+                continue;
+            }
+            const JPH::VehicleConstraint& vehicle = *entry->constraint;
+            const JPH::RMat44 body_transform = bodies.GetWorldTransform(entry->body);
+            for (JPH::uint index = 0; index < vehicle.GetWheels().size(); ++index)
+            {
+                const JPH::Wheel& wheel = *vehicle.GetWheel(index);
+                const JPH::RMat44 transform =
+                    vehicle.GetWheelWorldTransform(index, to_jolt(math::world_right), to_jolt(math::world_up));
+                const math::vec3 center = from_jolt_position(transform.GetTranslation());
+                const math::vec3 forward = from_jolt(transform.Multiply3x3(to_jolt(math::world_forward)));
+                const math::vec3 up = from_jolt(transform.Multiply3x3(to_jolt(math::world_up)));
+                const math::vec3 color = vehicle_color(wheel.HasContact());
+                add_arc(positions,
+                        colors,
+                        center,
+                        forward,
+                        up,
+                        wheel.GetSettings()->mRadius,
+                        0.0f,
+                        math::two_pi,
+                        k_circle_segments,
+                        color);
+                add_segment(positions, colors, center, center + up * wheel.GetSettings()->mRadius, color);
+                const math::vec3 attachment =
+                    from_jolt_position(body_transform * JPH::RVec3{wheel.GetSettings()->mPosition});
+                add_segment(positions, colors, attachment, center, color);
+            }
+        }
+
         const math::vec3 contact_color{1.0f, 0.2f, 0.2f};
         for (const math::vec3& point : self.contact_points)
         {
@@ -5330,6 +5835,62 @@ namespace runtime::physics
         if (!state.active)
         {
             self.destroy_ragdoll(*it->second);
+        }
+    }
+
+    void world::attach(runtime::node& owner, vehicle_state& state)
+    {
+        if (state.attached != nullptr)
+        {
+            state.attached->detach(state);
+        }
+        state.owner = &owner;
+        impl& self = *m_impl;
+        if (!self.initialized)
+        {
+            LOG_WRN("Physics: vehicle attached before the physics world is up; it is not made");
+            return;
+        }
+        self.vehicles.push_back(std::make_unique<vehicle_record>());
+        vehicle_record& record = *self.vehicles.back();
+        record.owner = &owner;
+        record.state = &state;
+        self.by_vehicle[&state] = &record;
+        state.attached = this;
+    }
+
+    void world::detach(vehicle_state& state)
+    {
+        if (state.attached != this)
+        {
+            return;
+        }
+        state.attached = nullptr;
+        impl& self = *m_impl;
+        const auto it = self.by_vehicle.find(&state);
+        if (it == self.by_vehicle.end())
+        {
+            return;
+        }
+        vehicle_record& record = *it->second;
+        self.drop_vehicle(record);
+        record.state = nullptr;
+        record.released = true;
+        ++self.released_vehicles;
+        self.by_vehicle.erase(it);
+    }
+
+    void world::refresh_active(vehicle_state& state)
+    {
+        impl& self = *m_impl;
+        const auto it = self.by_vehicle.find(&state);
+        if (!self.initialized || state.attached != this || it == self.by_vehicle.end())
+        {
+            return;
+        }
+        if (!state.active)
+        {
+            self.drop_vehicle(*it->second);
         }
     }
 } // namespace runtime::physics

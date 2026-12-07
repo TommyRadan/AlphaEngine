@@ -62,6 +62,7 @@ if(ALPHAENGINE_WITH_PHYSICS)
         ragdoll_tests.cpp
         ragdoll_world_tests.cpp
         terrain_collision_tests.cpp
+        vehicle_tests.cpp
     )
 endif()
 if(ALPHAENGINE_WITH_NETWORKING)

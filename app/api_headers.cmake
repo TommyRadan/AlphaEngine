@@ -241,6 +241,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/components/sequence_player_component.hpp
     runtime/components/spawn_point_component.hpp
     runtime/components/ui_element_component.hpp
+    runtime/components/vehicle_component.hpp
     runtime/engine_services.hpp
     runtime/engine_settings.hpp
     runtime/game_module.hpp
@@ -261,6 +262,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/physics/physics_layers.hpp
     runtime/physics/physics_material.hpp
     runtime/physics/physics_settings.hpp
+    runtime/physics/physics_vehicle.hpp
     runtime/physics/physics_world.hpp
     runtime/physics/ragdoll.hpp
     runtime/reflection.hpp
