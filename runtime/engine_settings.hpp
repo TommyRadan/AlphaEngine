@@ -97,11 +97,11 @@ namespace runtime
         bool unattended{false};
 
         /**
-         * @brief Where to write a PNG of one rendered frame's tonemapped image (the renderer's LDR target: the
-         *        scene after the post chain, before TAA / FXAA and before the UI and debug overlays). Empty (the
-         *        default) writes none. The frame is @ref screenshot_frame, or the last frame of a run limited by
-         *        @ref frame_limit. Set from @c diagnostics.screenshot in settings.json, @c ALPHAENGINE_SCREENSHOT or
-         *        @c --screenshot.
+         * @brief Where to write a PNG of one rendered frame's tonemapped image (the renderer's LDR target at the
+         *        output resolution: the scene after the temporal upscaler and the post chain, before FXAA and
+         *        before the UI and debug overlays; see @c runtime::frame_capture). Empty (the default) writes none.
+         *        The frame is @ref screenshot_frame, or the last frame of a run limited by @ref frame_limit. Set
+         *        from @c diagnostics.screenshot in settings.json, @c ALPHAENGINE_SCREENSHOT or @c --screenshot.
          */
         std::string screenshot_path;
 

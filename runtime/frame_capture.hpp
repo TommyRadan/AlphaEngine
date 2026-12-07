@@ -29,7 +29,11 @@ namespace runtime
      *        (@c --screenshot, @c --screenshot-frame) and one JSON line of statistics per frame (@c --stats-out).
      *
      * Owned by @ref engine, which calls @ref after_frame once per rendered frame, right after the renderer. The
-     * screenshot is the renderer's tonemapped LDR target, read back synchronously, so it waits for the GPU once.
+     * screenshot is the renderer's tonemapped LDR target (@c renderer::ldr_color_texture), read back synchronously,
+     * so it waits for the GPU once. It is the primary view's picture at its output resolution, whatever the render
+     * scale: the scene after the temporal upscaler's resolve (temporal AA, or FSR 2 upscaling the scene from the
+     * render resolution) and the HDR post chain, before FXAA (which only copies it while the temporal upscaler
+     * runs) and the UI and debug overlays.
      * Each statistics line holds the frame number, the clock, the render passes in recording order with their
      * enabled state, the renderer's draw statistics, and a @c timing object with the CPU time of every scheduler
      * stage and of the render call and the GPU time of every pass. Everything outside @c timing is reproducible
