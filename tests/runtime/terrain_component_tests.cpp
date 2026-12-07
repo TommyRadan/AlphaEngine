@@ -14,7 +14,9 @@
 
 #include <assets/image.hpp>
 #include <assets/terrain.hpp>
+#include <assets/terrain_edit.hpp>
 #include <core/math/math.hpp>
+#include <core/vfs/vfs.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <runtime/components/terrain_component.hpp>
 #include <runtime/node.hpp>
@@ -161,5 +163,104 @@ TEST_CASE("terrain component: a scene file reads its heightmap and saves its set
     CHECK(fields["layer1_color"][2].get<double>() == doctest::Approx(1.0));
     CHECK(fields["layer_scale"][1].get<double>() == doctest::Approx(8.0));
     CHECK(fields["casts_shadow"] == false);
+    scenes.quit();
+}
+
+TEST_CASE("terrain component: brushes edit its maps, note the samples they reach and save the maps to their files")
+{
+    tests::mounted_content content;
+    content.write("terrain/slope.r16", raw_file(slope()));
+    rendering_engine::render_world world;
+    runtime::scene_manager scenes{world};
+    scenes.init();
+    runtime::scene& scene = scenes.persistent_scene();
+    runtime::node& owner = scene.create_node(core::string_id{"ground"});
+    owner.transform.set_position(core::math::vec3{0.0f, 0.0f, 5.0f});
+    scene.propagate_transforms();
+    runtime::terrain_component made;
+    made.size = 100.0f;
+    made.height_scale = 10.0f;
+    REQUIRE(made.set_heightmap("terrain/slope.r16", nullptr));
+    runtime::terrain_component* terrain = owner.add_component(std::move(made));
+    REQUIRE(terrain != nullptr);
+    CHECK_FALSE(terrain->modified());
+    const uint64_t maps = terrain->maps_revision();
+    const uint64_t start = terrain->edit_revision();
+    REQUIRE(terrain->edited_since(start).has_value());
+    CHECK(terrain->edited_since(start)->empty());
+
+    // Lowering the middle sample (50 m from either edge, 5 m up) by 2 m.
+    assets::terrain_brush lower{};
+    lower.mode = assets::terrain_brush_mode::lower;
+    lower.radius = 10.0f;
+    lower.falloff = 0.0f;
+    lower.strength = 2.0f;
+    const assets::terrain_edit sculpted = terrain->apply_brush(owner, core::math::vec3{0.0f, 0.0f, 0.0f}, lower);
+    CHECK(sculpted.samples == assets::terrain_rect{1, 1, 2, 2});
+    CHECK(terrain->modified());
+    CHECK(terrain->maps_revision() == maps);
+    CHECK(terrain->edit_revision() != start);
+    CHECK(*terrain->height_at(owner, 0.0f, 0.0f) == doctest::Approx(8.0f).epsilon(0.001));
+    REQUIRE(terrain->edited_since(start).has_value());
+    CHECK(*terrain->edited_since(start) == sculpted.samples);
+    CHECK(terrain->edited_since(terrain->edit_revision())->empty());
+
+    // Saving writes the edited heightmap back to its file, which reads as the terrain holds it.
+    std::string error;
+    REQUIRE(terrain->save(nullptr, &error));
+    CHECK_FALSE(terrain->modified());
+    std::vector<std::byte> bytes;
+    REQUIRE(core::default_vfs().read_file("terrain/slope.r16", bytes));
+    std::string decode_error;
+    const std::optional<assets::heightmap> saved = assets::decode_heightmap(bytes, "slope.r16", decode_error);
+    REQUIRE(saved.has_value());
+    CHECK(saved->samples == terrain->heightmap().samples);
+    CHECK(saved->at(1, 1) < 32768);
+
+    // Writing the sample back, as an undo does, raises the surface again and notes the edit.
+    const uint64_t saved_revision = terrain->edit_revision();
+    const std::vector<uint16_t> original{32768};
+    REQUIRE(terrain->write_maps(assets::terrain_rect{1, 1, 2, 2}, original, {}, {}));
+    CHECK(terrain->modified());
+    CHECK(*terrain->height_at(owner, 0.0f, 0.0f) == doctest::Approx(10.0f).epsilon(0.001));
+    CHECK(*terrain->edited_since(saved_revision) == assets::terrain_rect{1, 1, 2, 2});
+    // A rectangle past the map, or one given too few values, writes nothing.
+    CHECK_FALSE(terrain->write_maps(assets::terrain_rect{2, 2, 4, 4}, std::vector<uint16_t>(4, 0), {}, {}));
+    CHECK_FALSE(terrain->write_maps(assets::terrain_rect{0, 0, 2, 2}, original, {}, {}));
+    CHECK(terrain->heightmap().at(0, 0) == 0);
+
+    // Painting a terrain with no splat map makes one, which has no file to be saved to.
+    assets::terrain_brush paint{};
+    paint.mode = assets::terrain_brush_mode::paint;
+    paint.radius = 30.0f;
+    paint.strength = 1.0f;
+    paint.layer = 3;
+    const assets::terrain_edit painted = terrain->apply_brush(owner, core::math::vec3{-25.0f, 25.0f, 0.0f}, paint);
+    CHECK(painted.texels == assets::terrain_rect{0, 0, 1, 1});
+    REQUIRE(terrain->splat_map().get_width() == 2);
+    CHECK(terrain->splat_map().get_pixel(0, 0).a == 255);
+    CHECK(terrain->splat_map().get_pixel(1, 1).a == 64);
+    CHECK_FALSE(terrain->save(nullptr, &error));
+    CHECK(error.find("splat map") != std::string::npos);
+
+    // A hole brush cuts the painted texel; setting a map forgets the edits.
+    assets::terrain_brush hole{};
+    hole.mode = assets::terrain_brush_mode::hole;
+    hole.radius = 10.0f;
+    const uint64_t before_hole = terrain->edit_revision();
+    terrain->apply_brush(owner, core::math::vec3{-25.0f, 25.0f, 0.0f}, hole);
+    CHECK(terrain->has_holes());
+    CHECK_FALSE(terrain->height_at(owner, -25.0f, 25.0f).has_value());
+    REQUIRE(terrain->edited_since(before_hole).has_value());
+    CHECK_FALSE(terrain->edited_since(before_hole)->empty());
+    // Writing the texel back fills the hole.
+    const std::vector<assets::color> layer{assets::color{255, 0, 0, 0}};
+    REQUIRE(terrain->write_maps({}, {}, assets::terrain_rect{0, 0, 1, 1}, layer));
+    CHECK_FALSE(terrain->has_holes());
+    CHECK(terrain->height_at(owner, -25.0f, 25.0f).has_value());
+    terrain->set_splat_map(assets::image{});
+    CHECK(terrain->maps_revision() != maps);
+    CHECK_FALSE(terrain->edited_since(before_hole).has_value());
+    CHECK_FALSE(terrain->has_holes());
     scenes.quit();
 }

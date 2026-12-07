@@ -20,6 +20,7 @@
 #include <vector>
 
 #include <assets/terrain.hpp>
+#include <assets/terrain_edit.hpp>
 #include <core/export.hpp>
 #include <core/math/aabb.hpp>
 #include <core/math/vec3.hpp>
@@ -113,6 +114,22 @@ namespace rendering_engine
          *        on every edge but those along the terrain's border.
          */
         assets::terrain_tile tile(const terrain_tile_key& key) const noexcept;
+
+        /**
+         * @brief Takes the height ranges over @p samples, a rectangle of the
+         *        heightmap's samples, again from @p field: the heightfield
+         *        the tree was built over, its heightmap edited in place
+         *        since. The leaves over them, and their ancestors, change.
+         */
+        void refresh(const assets::terrain_heightfield& field, const assets::terrain_rect& samples);
+
+        /**
+         * @brief Whether the square of @p key reaches any of @p samples, a
+         *        rectangle of the samples of a heightmap @p resolution
+         *        samples across, a sample on its border included.
+         */
+        bool
+        covers(const terrain_tile_key& key, const assets::terrain_rect& samples, uint32_t resolution) const noexcept;
 
     private:
         // The range of the leaf (x, y), from the samples it covers.

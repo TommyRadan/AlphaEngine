@@ -38,6 +38,19 @@ void rendering_engine::terrain_renderer::set_heightfield(const assets::terrain_h
     m_rebuild = true;
 }
 
+void rendering_engine::terrain_renderer::invalidate(const assets::terrain_rect& samples)
+{
+    if (m_tree.empty() || samples.empty())
+    {
+        return;
+    }
+    m_tree.refresh(m_field, samples);
+    for (auto& [packed, tile] : m_tiles)
+    {
+        tile.stale = tile.stale || m_tree.covers(tile.key, samples, m_field.heights->resolution);
+    }
+}
+
 void rendering_engine::terrain_renderer::set_material(material* mat)
 {
     m_material = mat;
@@ -117,7 +130,17 @@ void rendering_engine::terrain_renderer::update(render_world& world,
         {
             drawn_tile tile = std::move(found->second);
             m_tiles.erase(found);
-            if (!described)
+            if (tile.stale)
+            {
+                tile.stale = false;
+                assets::mesh_data data = assets::build_terrain_tile(m_field, m_tree.tile(key));
+                if (std::shared_ptr<mesh_asset> mesh = upload_mesh(device, data, data.format); mesh != nullptr)
+                {
+                    tile.mesh = std::move(mesh);
+                    world.set_mesh_source(tile.proxy, describe(tile.mesh, m_material, data.bounds, settings));
+                }
+            }
+            else if (!described)
             {
                 world.set_mesh_source(tile.proxy, describe(tile.mesh, m_material, tile.mesh->bounds, settings));
             }
