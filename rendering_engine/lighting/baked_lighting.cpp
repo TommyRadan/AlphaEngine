@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstring>
+#include <iterator>
 
 #include <core/log.hpp>
 #include <core/math/vec2.hpp>
@@ -264,31 +265,41 @@ namespace rendering_engine
             }
         }
 
-        std::vector<std::pair<const irradiance_volume_proxy*, const assets::lightmap*>> volumes;
+        // Each volume with the probes it lights with: its dynamic ones where
+        // the store keeps them, else its baked ones.
+        struct drawn_volume
+        {
+            const irradiance_volume_proxy* proxy;
+            const std::shared_ptr<const assets::irradiance_volume>* probes;
+            bool dynamic;
+        };
+        std::vector<drawn_volume> volumes;
         for (const irradiance_volume_proxy& proxy : world.irradiance_volumes())
         {
-            if (!proxy.enabled || proxy.volume == nullptr || m_failed)
+            const bool dynamic = m_dynamic && proxy.dynamic != nullptr;
+            const std::shared_ptr<const assets::irradiance_volume>& probes = dynamic ? proxy.dynamic : proxy.volume;
+            if (!proxy.enabled || probes == nullptr || m_failed)
             {
                 continue;
             }
-            const assets::lightmap* tiles = &proxy.volume->atlas;
-            if (proxy.volume->atlas.resolution() > m_page_size)
+            const assets::lightmap* tiles = &probes->atlas;
+            if (probes->atlas.resolution() > m_page_size)
             {
                 if (first_warning(tiles))
                 {
                     LOG_WRN("baked lighting: an irradiance volume of %u probes needs %u texels across, more than "
                             "graphics.lightmap_page_size (%u); it lights nothing",
-                            proxy.volume->probe_count(),
-                            proxy.volume->atlas.resolution(),
+                            probes->probe_count(),
+                            probes->atlas.resolution(),
                             m_page_size);
                 }
                 continue;
             }
-            if (holding.emplace(tiles, std::shared_ptr<const assets::lightmap>{proxy.volume, tiles}).second)
+            if (holding.emplace(tiles, std::shared_ptr<const assets::lightmap>{probes, tiles}).second)
             {
                 named.push_back(tiles);
             }
-            volumes.emplace_back(&proxy, tiles);
+            volumes.push_back(drawn_volume{&proxy, &probes, dynamic});
         }
 
         m_table.assign(named);
@@ -300,6 +311,10 @@ namespace rendering_engine
                     m_table.refused());
         }
         m_held = std::move(holding);
+        for (auto it = m_uploads.begin(); it != m_uploads.end();)
+        {
+            it = m_held.contains(it->first) ? std::next(it) : m_uploads.erase(it);
+        }
 
         // The array follows the pages held: freed with the last one, made
         // deeper (every lightmap uploaded again) when a page lies past it,
@@ -333,13 +348,29 @@ namespace rendering_engine
 
         // The volumes that hold a page, packed for the shader.
         std::vector<float> records;
-        for (const auto& [proxy, tiles] : volumes)
+        m_dynamic_slots.clear();
+        for (const drawn_volume& drawn : volumes)
         {
-            if (const std::optional<uint32_t> page = m_table.page_of(tiles); page.has_value() && *page < m_layers)
+            const assets::irradiance_volume& probes = **drawn.probes;
+            if (const std::optional<uint32_t> page = m_table.page_of(&probes.atlas);
+                page.has_value() && *page < m_layers)
             {
                 const std::array<float, irradiance_volume_record_floats> record =
-                    pack_irradiance_volume(proxy->world, *proxy->volume, *page);
+                    pack_irradiance_volume(drawn.proxy->world, probes, *page);
                 records.insert(records.end(), record.begin(), record.end());
+                if (drawn.dynamic)
+                {
+                    dynamic_irradiance_slot slot{};
+                    slot.world = drawn.proxy->world;
+                    slot.counts = probes.counts;
+                    slot.size = probes.size;
+                    slot.page = *page;
+                    slot.tiles_across = probes.tiles_across();
+                    const auto uploads = m_uploads.find(&probes.atlas);
+                    slot.uploads = uploads != m_uploads.end() ? uploads->second : 0;
+                    slot.key = &probes;
+                    m_dynamic_slots.push_back(slot);
+                }
             }
         }
 
@@ -379,6 +410,11 @@ namespace rendering_engine
         descriptor.array_layers = layers;
         descriptor.mip_level_count = m_page_levels;
         descriptor.usage = gpu::texture_usage_sampled | gpu::texture_usage_copy_dst;
+        if (m_dynamic)
+        {
+            // The dynamic volumes' probes are written in a compute pass.
+            descriptor.usage |= gpu::texture_usage_storage;
+        }
         descriptor.min_filter = gpu::filter_mode::linear;
         descriptor.mag_filter = gpu::filter_mode::linear;
         descriptor.mipmap_filter = gpu::mipmap_mode::linear;
@@ -434,6 +470,7 @@ namespace rendering_engine
         {
             return false;
         }
+        ++m_uploads[&lightmap];
         // The lightmap's levels go to the page's corner, level for level; the
         // draws sample no smaller level than its last (lightmap_max_level).
         const auto levels = std::min<std::size_t>(lightmap.levels.size(), m_page_levels);
@@ -453,6 +490,14 @@ namespace rendering_engine
             }
         }
         return true;
+    }
+
+    bool baked_lighting::enable_dynamic_volumes()
+    {
+        const gpu::device_features& features = m_device->features();
+        m_dynamic = features.compute &&
+                    (m_device->format_support(gpu::texture_format::rgba16_float) & gpu::texture_usage_storage) != 0;
+        return m_dynamic;
     }
 
     void baked_lighting::write_uvs()

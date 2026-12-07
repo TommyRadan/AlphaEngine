@@ -206,6 +206,9 @@ namespace rendering_engine
             // The lit materials read their diffuse ambient from the lightmaps,
             // while a drawn mesh names one.
             io.read_optional(frame_resources::baked_lighting);
+            // ... after the dynamic irradiance pass wrote the dynamic
+            // volumes' probes into its pages, on a frame it did.
+            io.read_optional(frame_resources::dynamic_irradiance_probes, gpu::resource_state::shader_read);
             // The lit materials trace their reflections through the view's
             // reflection history, on a frame the screen-space reflection
             // pass published it.

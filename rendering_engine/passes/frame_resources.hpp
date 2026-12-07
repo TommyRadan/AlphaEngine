@@ -300,6 +300,21 @@ namespace rendering_engine
         particle_system* system{nullptr};
     };
 
+    class baked_lighting;
+    class ray_tracing_scene;
+
+    /**
+     * @brief What the dynamic irradiance pass updates the dynamic volumes'
+     *        probes from (see @c lighting/dynamic_irradiance.hpp): the
+     *        renderer's baked lighting, which holds the volumes' pages, and
+     *        the ray-tracing scene, with its surfaces.
+     */
+    struct dynamic_irradiance_data
+    {
+        const baked_lighting* baked{nullptr};
+        const ray_tracing_scene* scene{nullptr};
+    };
+
     /**
      * @brief The frame's baked lighting (see @c lighting/baked_lighting.hpp):
      *        the lightmap pages and the data the lit materials read them
@@ -538,6 +553,16 @@ namespace rendering_engine
         // and published by the renderer at the top of every view while
         // ray-traced shadows run; the ray-traced shadow pass traces it.
         inline constexpr resource_key<gpu::acceleration_structure> ray_tracing_scene{"ray_tracing_scene"};
+
+        // What the dynamic irradiance pass works from, published by the
+        // renderer at the top of every view while it runs dynamic irradiance
+        // volumes and the frame has one.
+        inline constexpr resource_key<dynamic_irradiance_data> dynamic_irradiance{"dynamic_irradiance"};
+
+        // The baked lighting's pages, published by the dynamic irradiance
+        // pass on the frame it wrote the dynamic volumes' probes into them;
+        // the scene pass samples them after.
+        inline constexpr resource_key<gpu::texture> dynamic_irradiance_probes{"dynamic_irradiance_probes"};
 
         // The ray-traced shadow pass's result (the sun's visibility in r,
         // the view depth it was traced at in g, the light's index in b),

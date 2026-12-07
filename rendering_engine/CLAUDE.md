@@ -404,7 +404,16 @@ so the components reach it through `scene::world()` rather than a global.
     the lightmaps a scene draws, and its volumes, are baked by `lightmap_baker.hpp`, a compute path tracer, `shaders/passes/lightmap_bake.hlsl`,
     over the scene's static triangles by their bounding volume hierarchy, `assets/bvh.hpp`, traced in passes each submitted and waited for,
     seeded per texel and sample so a bake is the same on every run, which `runtime::bake_lighting` drives;
-    `lightmap_baker::begin_trace` hands the same trace back as a `lightmap_trace` a caller advances a dispatch at a time).
+    `lightmap_baker::begin_trace` hands the same trace back as a `lightmap_trace` a caller advances a dispatch at a time;
+    its lights are packed and sampled as `lighting/traced_lights.hpp` and `shaders/include/traced_lights.hlsli` have them, which every GPU tracer shares;
+    a **dynamic** volume, `irradiance_volume_proxy::dynamic`, lights with probes the GPU updates while `graphics_settings::dynamic_gi` is on, on a device with ray queries
+    (`lighting/dynamic_irradiance.hpp`, its schedule and parameter block device-free and unit-tested): its blank probes take a page as baked ones do, `baked_lighting::dynamic_volumes` lists them,
+    the ray-tracing scene is then built with its **surfaces** (each geometry's triangle normals, computed on the GPU from the mesh buffers, `shaders/passes/ray_tracing_normals.hlsl`,
+    and each instance's normal matrix, albedo and emission, `ray_tracing_surface`), and `dynamic_irradiance_pass` (`passes/dynamic_irradiance_pass.hpp`, `shaders/passes/dynamic_irradiance.hlsl`),
+    once a frame in the scene stage before the scene pass, updates `graphics_settings::dynamic_gi_probe_budget` probes a frame in turn, shared among the volumes:
+    each traces 64 rays, a hit bringing back its surface's emission and the frame's lights' direct light there, shadow-tested, times its albedo, a miss the ambient light,
+    and blends the irradiance and visibility texels over what they held;
+    without ray queries, or with the setting off, a dynamic volume lights with its baked probes).
 - **`decals/`** — projected box decals (`decal.hpp`: a decal's settings — its size, its albedo, normal and surface maps, its tint, the strengths it blends each channel with,
   the roughness and metalness it writes, its sort order and its angle and distance fades — and the `decal_proxy` the world keeps,
   its box the unit box scaled by the size and placed by its owner's world matrix, projecting along the owner's +X), which `render_world` holds beside the lights (`create_decal`,

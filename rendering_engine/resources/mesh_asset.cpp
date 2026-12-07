@@ -190,11 +190,14 @@ namespace rendering_engine
 
         gpu::buffer_descriptor vertex_descriptor{};
         vertex_descriptor.size = data.vertex_bytes.size();
-        // Built into the ray-tracing scene's structures too (a device without
-        // ray queries ignores the usage).
+        // Built into the ray-tracing scene's structures too, and read by the
+        // compute pass that finds its triangle normals (a device without ray
+        // queries ignores the usage).
+        const gpu::buffer_usage traced =
+            device.features().ray_query ? gpu::buffer_usage_acceleration_structure_input | gpu::buffer_usage_storage
+                                        : gpu::buffer_usage_acceleration_structure_input;
         vertex_descriptor.usage =
-            (morphed ? gpu::buffer_usage_vertex | gpu::buffer_usage_storage : gpu::buffer_usage_vertex) |
-            gpu::buffer_usage_acceleration_structure_input;
+            (morphed ? gpu::buffer_usage_vertex | gpu::buffer_usage_storage : gpu::buffer_usage_vertex) | traced;
         vertex_descriptor.initial_data = data.vertex_bytes.data();
         asset->vertex_buffer = device.create_buffer(vertex_descriptor);
 
@@ -202,7 +205,7 @@ namespace rendering_engine
         {
             gpu::buffer_descriptor index_descriptor{};
             index_descriptor.size = data.indices.size() * sizeof(uint32_t);
-            index_descriptor.usage = gpu::buffer_usage_index | gpu::buffer_usage_acceleration_structure_input;
+            index_descriptor.usage = gpu::buffer_usage_index | traced;
             index_descriptor.initial_data = data.indices.data();
             asset->index_buffer = device.create_buffer(index_descriptor);
             asset->index_count = static_cast<uint32_t>(data.indices.size());

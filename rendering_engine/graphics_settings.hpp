@@ -288,6 +288,24 @@ namespace rendering_engine
          */
         bool ray_traced_shadows{false};
 
+        /**
+         * @brief Whether the dynamic irradiance volumes update their probes, on a device with ray queries.
+         *
+         * When on and the device has them, the renderer updates the probes of every irradiance volume marked
+         * dynamic (@c runtime::irradiance_volume_component::dynamic) by tracing rays through the scene's acceleration
+         * structures, @ref dynamic_gi_probe_budget probes a frame (@c rendering_engine::dynamic_irradiance_pass), so
+         * the light they give follows the lights and the scene as they change. Off, or without ray queries, a dynamic
+         * volume lights with its baked probes, if it has any. On by default. Read once during rendering-engine init.
+         */
+        bool dynamic_gi{true};
+
+        /**
+         * @brief The most probes of the dynamic irradiance volumes updated a frame, 1 to 65536, shared among the
+         *        volumes (@c rendering_engine::share_probe_budget); 256 by default. Read once during rendering-engine
+         *        init.
+         */
+        unsigned int dynamic_gi_probe_budget{256};
+
         /** @brief Upper bound of @ref local_light_budget. */
         static constexpr unsigned int max_local_light_budget = 65536;
 

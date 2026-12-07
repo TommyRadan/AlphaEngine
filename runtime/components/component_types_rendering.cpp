@@ -1301,6 +1301,7 @@ namespace
                 [](const volume& c) { return c.size(); },
                 [](volume& c, const math::vec3& value) { c.set_size(value); })
             .field("spacing", &volume::spacing, &volume::set_spacing)
+            .field("dynamic", &volume::dynamic, &volume::set_dynamic)
             .field(
                 "baked",
                 &volume::baked,

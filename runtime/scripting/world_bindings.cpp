@@ -785,6 +785,9 @@ namespace
         type["spacing"] =
             sol::property([](const irradiance_volume_ref& self) { return self.resolve().spacing(); },
                           [](const irradiance_volume_ref& self, float value) { self.resolve().set_spacing(value); });
+        type["dynamic"] =
+            sol::property([](const irradiance_volume_ref& self) { return self.resolve().dynamic(); },
+                          [](const irradiance_volume_ref& self, bool value) { self.resolve().set_dynamic(value); });
         // The baked volume's path, or "" before it is baked; assigning a
         // path loads it, an error when it does not load.
         type["baked"] = sol::property(

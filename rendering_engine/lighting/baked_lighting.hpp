@@ -34,6 +34,13 @@
  * for its diffuse ambient. Its first element is a header: the volumes'
  * count and where their records start.
  *
+ * A dynamic volume (@ref irradiance_volume_proxy::dynamic) takes a page the
+ * same way, uploaded once from its blank probes, while the store keeps
+ * dynamic volumes (@ref enable_dynamic_volumes): the dynamic irradiance
+ * (lighting/dynamic_irradiance.hpp) then writes its probes on the GPU
+ * (@ref dynamic_volumes), and the array is made with storage use for it.
+ * Otherwise the volume lights with its baked probes, if it has any.
+ *
  * A proxy is drawn with its lightmap only when it can be: placed (not
  * instanced), neither skinned nor morphed, its geometry carrying one
  * lightmap UV per vertex, and its lightmap a power of two at most a page
@@ -59,6 +66,7 @@
 #include <core/export.hpp>
 #include <core/math/mat4.hpp>
 #include <core/math/vec2.hpp>
+#include <core/math/vec3.hpp>
 #include <core/math/vec4.hpp>
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/passes/frame_resources.hpp>
@@ -161,6 +169,26 @@ namespace rendering_engine
         std::size_t m_refused{0};
     };
 
+    /**
+     * @brief A dynamic irradiance volume of the frame, as its probes are
+     *        written on the GPU: its pose, its grid, the page its tiles
+     *        fill and how many times the page was uploaded from the CPU, a
+     *        new count meaning its probes hold nothing any more.
+     */
+    struct dynamic_irradiance_slot
+    {
+        // The volume's pose: its translation the box's centre, its rotation
+        // the box's orientation; scale is ignored.
+        core::math::mat4 world{1.0f};
+        std::array<uint32_t, 3> counts{2, 2, 2};
+        core::math::vec3 size{1.0f, 1.0f, 1.0f};
+        uint32_t page{0};
+        uint32_t tiles_across{1};
+        uint64_t uploads{0};
+        // Which volume it is, frame to frame.
+        const void* key{nullptr};
+    };
+
     /** @brief The pages and the UVs of the frame's lightmapped draws. */
     class ALPHA_API baked_lighting
     {
@@ -198,6 +226,21 @@ namespace rendering_engine
         /** @brief The pages the frame's lightmaps take. */
         uint32_t pages_in_use() const noexcept;
 
+        /**
+         * @brief Lights the volumes that have them with their dynamic probes
+         *        from the next @ref update on, the array made with storage
+         *        use; false, keeping the baked probes, where the device
+         *        cannot write the array's format from a compute shader.
+         *        Called before the first update.
+         */
+        bool enable_dynamic_volumes();
+
+        /** @brief The frame's dynamic volumes that hold a page, after @ref update. */
+        const std::vector<dynamic_irradiance_slot>& dynamic_volumes() const noexcept
+        {
+            return m_dynamic_slots;
+        }
+
     private:
         struct uv_run
         {
@@ -231,6 +274,11 @@ namespace rendering_engine
         std::unordered_map<const mesh_asset*, uint32_t> m_run_of;
         // The records of the volumes the buffer holds, as last written.
         std::vector<float> m_volume_records;
+        // Whether the volumes light with their dynamic probes.
+        bool m_dynamic{false};
+        std::vector<dynamic_irradiance_slot> m_dynamic_slots;
+        // How many times each held page's content was uploaded.
+        std::unordered_map<const assets::lightmap*, uint64_t> m_uploads;
         std::unordered_set<const void*> m_warned;
     };
 } // namespace rendering_engine

@@ -690,6 +690,7 @@ function reflection_probe:save_capture(path) end
 ---@class irradiance_volume
 ---@field size vec3 the box the next bake places probes through, along the node's axes
 ---@field spacing number about how far apart the next bake places the probes
+---@field dynamic boolean whether the renderer updates the probes as the scene changes (on a device with ray queries)
 ---@field baked string path of the .irradiance.ktx2 it lights with; assigning loads it, "" clears it
 local irradiance_volume = {}
 

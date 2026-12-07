@@ -326,5 +326,11 @@ namespace rendering_engine
 
         // The baked probes, or none: a volume without them lights nothing.
         std::shared_ptr<const assets::irradiance_volume> volume{};
+
+        // For a dynamic volume, its grid's probes, blank, which the dynamic
+        // irradiance (lighting/dynamic_irradiance.hpp) writes on the GPU
+        // where the renderer runs it, in place of the baked ones; none for
+        // a volume that is only baked.
+        std::shared_ptr<const assets::irradiance_volume> dynamic{};
     };
 } // namespace rendering_engine
