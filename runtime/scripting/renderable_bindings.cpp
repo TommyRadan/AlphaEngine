@@ -56,7 +56,7 @@ namespace
     {
         const runtime::engine_services* services = runtime::services_of(target);
         if (services == nullptr || services->renderer == nullptr || services->gpu == nullptr ||
-            services->window == nullptr || services->window->sdl_window() == nullptr)
+            services->window == nullptr || !services->window->is_open())
         {
             raise(what + " needs a node of a running engine's scene");
         }

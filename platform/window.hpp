@@ -144,6 +144,17 @@ namespace platform
          */
         void init_headless();
 
+        /**
+         * @brief Whether the window is up: created by @ref init, or brought up headless by @ref init_headless.
+         *
+         * What tells a running engine from one never brought up (a unit test's): the engine starts the window
+         * before the GPU device and the renderer.
+         */
+        bool is_open() const noexcept
+        {
+            return m_window != nullptr || m_headless;
+        }
+
         /** @brief Whether @ref init_headless brought the window up. */
         bool is_headless() const noexcept
         {
