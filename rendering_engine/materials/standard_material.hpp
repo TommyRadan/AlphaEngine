@@ -286,6 +286,18 @@ namespace rendering_engine
         void set_anisotropy_rotation(float radians);
         float anisotropy_rotation() const noexcept;
 
+        // Bind the anisotropy's map (data: linear by default), read only
+        // while the anisotropy strength is above 0: its RG, from [0, 1] to
+        // [-1, 1], give the direction in the tangent frame, which the
+        // rotation turns, and its B scales the strength. It is a glTF
+        // extension map, sharing the extension maps' sampler (see
+        // @ref set_specular_map), after the sheen roughness map in its
+        // order.
+        void set_anisotropy_map(const assets::image& image, assets::color_space space = assets::color_space::linear);
+        void set_anisotropy_map(std::shared_ptr<texture_asset> texture);
+        void set_anisotropy_map(std::shared_ptr<texture_asset> texture, const assets::texture_sampler& sampler);
+        void clear_anisotropy_map();
+
         // Bind the sheen's maps, read only while the sheen colour is above
         // black: the sheen colour map's RGB scales the colour (colour:
         // sRGB by default), the sheen roughness map's A the roughness
@@ -336,9 +348,9 @@ namespace rendering_engine
         // without the bindless tier, each is sampled through the sampling
         // state of the first one bound, in the order specular, specular
         // colour, clear coat, clear coat roughness, clear coat normal, sheen
-        // colour, sheen roughness (its texture's own, or the sampler its
-        // sampling names), so they take a single sampler binding between
-        // them; a later map whose own
+        // colour, sheen roughness, anisotropy (its texture's own, or the
+        // sampler its sampling names), so they take a single sampler binding
+        // between them; a later map whose own
         // sampling state differs is still read with the first one's. With
         // the bindless tier, each keeps its own.
         void set_specular_map(const assets::image& image, assets::color_space space = assets::color_space::linear);
@@ -537,6 +549,7 @@ namespace rendering_engine
         map_slot m_clearcoat_normal_map{};
         map_slot m_sheen_color_map{};
         map_slot m_sheen_roughness_map{};
+        map_slot m_anisotropy_map{};
 
         // Image-based-lighting source, or null for the flat ambient
         // fallback. Non-owning: the caller keeps the @ref environment

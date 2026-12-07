@@ -150,6 +150,7 @@ namespace rendering_engine
         assets::texture_sampler clearcoat_normal;
         assets::texture_sampler sheen_color;
         assets::texture_sampler sheen_roughness;
+        assets::texture_sampler anisotropy;
     };
 
     /**
@@ -159,7 +160,7 @@ namespace rendering_engine
      *
      * The material reads its glTF extension maps (specular, specular
      * colour, clear coat, clear coat roughness, clear coat normal, sheen
-     * colour, sheen roughness) through one sampler binding, the first bound one's in that order
+     * colour, sheen roughness, anisotropy) through one sampler binding, the first bound one's in that order
      * (@c standard_material::set_specular_map), so of the extension
      * textures the description names with an image, each after the first
      * takes the first one's sampling, with a warning when its own differs.

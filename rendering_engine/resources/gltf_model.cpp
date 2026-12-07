@@ -95,6 +95,9 @@ namespace rendering_engine
             // sheenRoughnessTexture (its A).
             std::shared_ptr<texture_asset> sheen_color;
             std::shared_ptr<texture_asset> sheen_roughness;
+            // KHR_materials_anisotropy's anisotropyTexture (its RG direction
+            // and B strength, linear).
+            std::shared_ptr<texture_asset> anisotropy;
 
             gltf_map_samplers samplers;
 
@@ -131,6 +134,10 @@ namespace rendering_engine
             {
                 maps.sheen_color = slot(material.sheen->color_texture, assets::color_space::srgb);
                 maps.sheen_roughness = slot(material.sheen->roughness_texture, assets::color_space::linear);
+            }
+            if (material.anisotropy.has_value())
+            {
+                maps.anisotropy = slot(material.anisotropy->texture, assets::color_space::linear);
             }
             maps.samplers = gltf_material_samplers(document, material);
             const std::size_t occlusion_image = texture_image(document, material.occlusion_texture);
@@ -232,6 +239,10 @@ namespace rendering_engine
             {
                 material->set_sheen_roughness_map(maps.sheen_roughness, samplers.sheen_roughness);
             }
+            if (maps.anisotropy != nullptr)
+            {
+                material->set_anisotropy_map(maps.anisotropy, samplers.anisotropy);
+            }
 
             // glTF's packed R occlusion / G roughness / B metallic layout is
             // the material's ORM convention, so the texture binds as-is. A
@@ -293,7 +304,8 @@ namespace rendering_engine
         const assets::gltf_specular specular = description.specular.value_or(assets::gltf_specular{});
         const assets::gltf_clearcoat clearcoat = description.clearcoat.value_or(assets::gltf_clearcoat{});
         const assets::gltf_sheen sheen = description.sheen.value_or(assets::gltf_sheen{});
-        const std::array<extension_map, 7> extension_maps = {{
+        const assets::gltf_anisotropy anisotropy = description.anisotropy.value_or(assets::gltf_anisotropy{});
+        const std::array<extension_map, 8> extension_maps = {{
             {"specularTexture", specular.texture, &samplers.specular},
             {"specularColorTexture", specular.color_texture, &samplers.specular_color},
             {"clearcoatTexture", clearcoat.texture, &samplers.clearcoat},
@@ -301,6 +313,7 @@ namespace rendering_engine
             {"clearcoatNormalTexture", clearcoat.normal_texture, &samplers.clearcoat_normal},
             {"sheenColorTexture", sheen.color_texture, &samplers.sheen_color},
             {"sheenRoughnessTexture", sheen.roughness_texture, &samplers.sheen_roughness},
+            {"anisotropyTexture", anisotropy.texture, &samplers.anisotropy},
         }};
         const extension_map* first = nullptr;
         for (const extension_map& map : extension_maps)

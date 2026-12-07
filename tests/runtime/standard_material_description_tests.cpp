@@ -139,3 +139,16 @@ TEST_CASE("standard material description: the sheen's colour and roughness maps 
         CHECK(std::get<std::string>(value) == "textures/velvet.png");
     }
 }
+
+TEST_CASE("standard material description: the anisotropy's map is a texture field")
+{
+    const runtime::type_info* type = runtime::default_type_registry().find(std::string_view{"standard"});
+    REQUIRE(type != nullptr);
+    const runtime::field_info* field = type->find_field("anisotropy_map");
+    REQUIRE(field != nullptr);
+    runtime::standard_material_description changed;
+    CHECK(field->set(&changed, runtime::field_value{std::string{"textures/brushed.png"}}, nullptr));
+    const runtime::field_value value = field->get(&changed);
+    REQUIRE(std::holds_alternative<std::string>(value));
+    CHECK(std::get<std::string>(value) == "textures/brushed.png");
+}

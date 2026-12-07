@@ -341,6 +341,7 @@ namespace
         {"sheen_roughness_map",
          &rendering_engine::standard_material::set_sheen_roughness_map,
          assets::color_space::linear},
+        {"anisotropy_map", &rendering_engine::standard_material::set_anisotropy_map, assets::color_space::linear},
     };
 
     const standard_map* find_standard_map(const rendering_engine::material& material, const std::string& name)

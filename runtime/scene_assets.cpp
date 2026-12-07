@@ -201,6 +201,7 @@ namespace runtime
             text(description.clearcoat_normal_map);
             text(description.sheen_color_map);
             text(description.sheen_roughness_map);
+            text(description.anisotropy_map);
             return key;
         }
 
@@ -351,6 +352,11 @@ namespace runtime
                      "sheen roughness",
                      linear,
                      [&target](auto&& map) { target.set_sheen_roughness_map(std::forward<decltype(map)>(map)); });
+            bind_map(cache,
+                     description.anisotropy_map,
+                     "anisotropy",
+                     linear,
+                     [&target](auto&& map) { target.set_anisotropy_map(std::forward<decltype(map)>(map)); });
             return made;
         }
 

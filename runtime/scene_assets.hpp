@@ -169,6 +169,7 @@ namespace runtime
         std::string clearcoat_normal_map;
         std::string sheen_color_map;
         std::string sheen_roughness_map;
+        std::string anisotropy_map;
     };
 
     /**
