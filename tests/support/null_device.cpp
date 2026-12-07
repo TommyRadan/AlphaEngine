@@ -423,6 +423,16 @@ namespace tests
         return false;
     }
 
+    gpu::display_encoding null_device::active_display_encoding() const
+    {
+        return gpu::display_encoding::sdr;
+    }
+
+    gpu::display_capabilities null_device::query_display_capabilities() const
+    {
+        return gpu::merge_display_state(gpu::display_capabilities{}, m_display_hdr_state);
+    }
+
     gpu::render_target null_device::create_render_target(const gpu::render_target_descriptor& /*descriptor*/)
     {
         return gpu::render_target{next_id()};

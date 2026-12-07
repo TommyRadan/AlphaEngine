@@ -297,6 +297,8 @@ namespace rendering_engine::gpu::backend::metal
         void resize_swapchain(uint32_t width, uint32_t height) override;
         bool swapchain_suspended() const override;
         bool swapchain_encodes_srgb() const override;
+        display_encoding active_display_encoding() const override;
+        display_capabilities query_display_capabilities() const override;
         render_target create_render_target(const render_target_descriptor& descriptor) override;
         void destroy(render_target handle) override;
         texture render_target_color_texture(render_target handle, uint32_t index) override;

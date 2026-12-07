@@ -190,6 +190,8 @@ namespace tests
         void resize_swapchain(uint32_t width, uint32_t height) override;
         bool swapchain_suspended() const override;
         bool swapchain_encodes_srgb() const override;
+        rendering_engine::gpu::display_encoding active_display_encoding() const override;
+        rendering_engine::gpu::display_capabilities query_display_capabilities() const override;
         rendering_engine::gpu::render_target
         create_render_target(const rendering_engine::gpu::render_target_descriptor& descriptor) override;
         void destroy(rendering_engine::gpu::render_target handle) override;

@@ -595,6 +595,16 @@ namespace rendering_engine::gpu::backend::d3d12
         return false;
     }
 
+    display_encoding d3d12_device::active_display_encoding() const
+    {
+        return display_encoding::sdr;
+    }
+
+    display_capabilities d3d12_device::query_display_capabilities() const
+    {
+        return merge_display_state(display_capabilities{}, m_display_hdr_state);
+    }
+
     // -- Frames -----------------------------------------------------------
 
     uint32_t d3d12_device::frames_in_flight() const noexcept

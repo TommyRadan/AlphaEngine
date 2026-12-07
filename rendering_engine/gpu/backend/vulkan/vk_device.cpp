@@ -373,6 +373,16 @@ namespace rendering_engine::gpu::backend::vulkan
         return is_srgb_format(m_swapchain.surface_format());
     }
 
+    display_encoding vk_device::active_display_encoding() const
+    {
+        return display_encoding::sdr;
+    }
+
+    display_capabilities vk_device::query_display_capabilities() const
+    {
+        return merge_display_state(display_capabilities{}, m_display_hdr_state);
+    }
+
     bool vk_device::recreate_swapchain()
     {
         if (m_device.handle() == VK_NULL_HANDLE || m_instance.surface() == VK_NULL_HANDLE || m_device.device_lost())

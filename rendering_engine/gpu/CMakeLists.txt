@@ -12,6 +12,8 @@ target_sources(alpha_rhi PRIVATE
     coordinate_convention.hpp
     device.cpp
     device.hpp
+    display.cpp
+    display.hpp
     factory.cpp
     frame_regions.hpp
     handle.hpp
