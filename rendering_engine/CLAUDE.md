@@ -32,7 +32,8 @@ the local-light shadow atlas, `passes/local_shadow_pass.hpp`, is shared by the v
 a buddy allocator of square tiles and the per-view assignment that keeps a light's tiles from frame to frame, device-free and unit-tested: a tile per shadowed spot light,
 six per shadowed point light, one per cube face, and five or six per shadowed area light, a rect's or a disc's in its own frame (`area_shadow_faces`, with `area_shadow_tile`,
 the CPU twin of the shader's face pick);
-a tile whose light and casters did not change since the frame before keeps its depth instead of being rendered again, `shadow_tile_cache` in the same header),
+a tile whose light and casters did not change since the frame before keeps its depth instead of being rendered again, `shadow_tile_cache` in the same header;
+with `shadows.virtual_shadow_maps` (`--virtual-shadow-maps`) the sun casts through a **virtual shadow map** in place of the cascades (`passes/virtual_shadow_pass.hpp`, under the cascaded pass's name: camera-centred clipmap levels of 128-texel pages, each twice the extent of the one before, the pages the visible receivers need given slots of one physical depth pool, rendered within a per-frame budget, the coarsest first, and kept until a caster reaching them changes or the light turns; the clipmap, the page requests, the page cache and the buffer the lit shaders read it through are device-free and unit-tested in `passes/virtual_shadow_map.hpp`, the lookup is `virtual_shadow_filtered` in `shaders/include/shadows.hlsli`)),
 and the scene pass fills the draw statistics from the primary view (the main view, or the first view on the swapchain),
 which the GPU profiler times and the renderer's tooling accessors and the screenshot read;
 the scene pass renders into an off-screen HDR target, a post chain resolves it to LDR — in HDR the velocity pass, the volumetric fog, the temporal upscaler
@@ -204,7 +205,7 @@ so the components reach it through `scene::world()` rather than a global.
   - `atmosphere_pass`,
   - `depth_prepass`,
   - `scene_pass`,
-  - `shadow_pass`/`local_shadow_pass`,
+  - `shadow_pass`/`virtual_shadow_pass`/`local_shadow_pass`,
   - `skybox_pass`,
   - `ui_pass`,
   - `volumetric_clouds_pass`,

@@ -45,6 +45,139 @@ struct Shadow
 [[vk::binding(BINDING_SHADOW_MAP, 0)]] Texture2DArray shadowMap_texture;
 [[vk::binding(BINDING_SHADOW_MAP + BINDING_SAMPLER_OFFSET, 0)]] SamplerComparisonState shadowMap_sampler;
 
+// The directional virtual shadow map (rendering_engine::virtual_shadow_map,
+// passes/virtual_shadow_map.hpp), which replaces the cascades while the
+// virtual shadow pass runs: its pages are square slots of the texture at
+// shadowMap (layer 0), and this buffer holds the clipmap and each level's
+// page table, written by pack_virtual_shadow_buffer, in rows of four words:
+//     0   x active, y level count, z caster light index, w PCF taps per side
+//     1   asfloat: x level 0's page edge, y depth range, z receiver bias in
+//         texels, w the pool's edge in texels
+//     2   asfloat xyz the camera the levels are picked from; w (uint) the
+//         pool's slots a side
+//     3-5 asfloat: the rows of the world -> (clipmap x, clipmap y, depth)
+//         transform
+//     6+  per level: xy (int) the clipmap page of the window's first page
+// then, from row AE_VSM_TABLE_ROW, per level a word per window page (four a
+// row, by y * AE_VSM_LEVEL_PAGES + x): its slot plus one, 0 for no depth.
+#define AE_VSM_PAGE_TEXELS 128
+#define AE_VSM_LEVEL_PAGES 16
+#define AE_VSM_MAX_LEVELS 16
+#define AE_VSM_TABLE_ROW (6 + AE_VSM_MAX_LEVELS)
+// Pages a level's window reaches past the camera, at least, for the
+// distance it covers (virtual_shadow_coverage_pages).
+#define AE_VSM_COVERAGE_PAGES 6.5
+
+[[vk::binding(BINDING_VIRTUAL_SHADOW, 0)]] StructuredBuffer<uint4> virtual_shadow;
+
+bool virtual_shadow_active()
+{
+    return virtual_shadow[0].x != 0u;
+}
+
+// The page table entry of window page `page` of `level`: its slot plus one.
+uint virtual_shadow_entry(int level, int page)
+{
+    uint index = uint(level) * (AE_VSM_LEVEL_PAGES * AE_VSM_LEVEL_PAGES) + uint(page);
+    uint4 row = virtual_shadow[AE_VSM_TABLE_ROW + index / 4u];
+    uint lane = index % 4u;
+    return lane == 0u ? row.x : lane == 1u ? row.y : lane == 2u ? row.z : row.w;
+}
+
+// The world point's clipmap coordinates in xy and its depth in z.
+float3 virtual_shadow_coordinates(float3 worldPosition)
+{
+    float4 p = float4(worldPosition, 1.0);
+    return float3(dot(asfloat(virtual_shadow[3]), p), dot(asfloat(virtual_shadow[4]), p),
+                  dot(asfloat(virtual_shadow[5]), p));
+}
+
+// The slot (plus one) holding the page of `level` at virtual texel `texel`
+// of that level, or 0 for none or outside the level's window.
+uint virtual_shadow_page_slot(int level, float2 texel)
+{
+    int2 page = int2(floor(texel / float(AE_VSM_PAGE_TEXELS))) - asint(virtual_shadow[6 + level].xy);
+    if (any(page < 0) || any(page >= AE_VSM_LEVEL_PAGES))
+    {
+        return 0u;
+    }
+    return virtual_shadow_entry(level, page.y * AE_VSM_LEVEL_PAGES + page.x);
+}
+
+// The pool texture coordinate of virtual texel `texel` read from slot
+// `slot` (plus one), kept on the texel centres inside the slot's page.
+float2 virtual_shadow_pool_uv(uint slot, float2 texel)
+{
+    uint slotsASide = virtual_shadow[2].w;
+    float poolSize = asfloat(virtual_shadow[1].w);
+    uint index = slot - 1u;
+    float2 corner = float2(float(index % slotsASide), float(index / slotsASide)) * float(AE_VSM_PAGE_TEXELS);
+    float2 inPage = texel - floor(texel / float(AE_VSM_PAGE_TEXELS)) * float(AE_VSM_PAGE_TEXELS);
+    inPage = clamp(inPage, 0.5, float(AE_VSM_PAGE_TEXELS) - 0.5);
+    return (corner + inPage) / poolSize;
+}
+
+// The finest level that holds the receiver at worldPosition: the first
+// whose reach covers its distance from the camera and whose page holds
+// depth there, falling back to the coarser ones; -1 for none. `coord` is
+// the receiver's virtual_shadow_coordinates.
+int virtual_shadow_level(float3 worldPosition, float3 coord)
+{
+    int count = int(virtual_shadow[0].y);
+    float firstPage = asfloat(virtual_shadow[1].x);
+    float distanceToCamera = length(worldPosition - asfloat(virtual_shadow[2].xyz));
+    float reach = AE_VSM_COVERAGE_PAGES * firstPage;
+    int level = distanceToCamera > reach ? int(ceil(log2(distanceToCamera / reach))) : 0;
+    for (; level < count; ++level)
+    {
+        float texelSize = firstPage * exp2(float(level)) / float(AE_VSM_PAGE_TEXELS);
+        if (virtual_shadow_page_slot(level, coord.xy / texelSize) != 0u)
+        {
+            return level;
+        }
+    }
+    return -1;
+}
+
+// The virtual shadow term of the fragment at worldPosition, with slope =
+// 1 - dot(N, L) scaling the receiver bias, through `taps` x `taps`
+// hardware-filtered taps one texel apart of the level that holds it. A tap
+// whose page holds no depth reads the fragment's own page instead.
+float virtual_shadow_filtered(float3 worldPosition, float slope, int taps)
+{
+    float3 coord = virtual_shadow_coordinates(worldPosition);
+    int level = virtual_shadow_level(worldPosition, coord);
+    if (level < 0 || coord.z > 1.0)
+    {
+        return 1.0;
+    }
+    float firstPage = asfloat(virtual_shadow[1].x);
+    float texelSize = firstPage * exp2(float(level)) / float(AE_VSM_PAGE_TEXELS);
+    float2 texel = coord.xy / texelSize;
+    uint centreSlot = virtual_shadow_page_slot(level, texel);
+    float2 centrePage = floor(texel / float(AE_VSM_PAGE_TEXELS)) * float(AE_VSM_PAGE_TEXELS);
+    float bias = asfloat(virtual_shadow[1].z) * texelSize / asfloat(virtual_shadow[1].y);
+    float reference = coord.z - max(bias * slope, bias * 0.1);
+    float start = -0.5 * float(taps - 1);
+    float lit = 0.0;
+    for (int x = 0; x < taps; ++x)
+    {
+        for (int y = 0; y < taps; ++y)
+        {
+            float2 tapTexel = texel + float2(float(x), float(y)) + start;
+            uint slot = virtual_shadow_page_slot(level, tapTexel);
+            if (slot == 0u)
+            {
+                slot = centreSlot;
+                tapTexel = clamp(tapTexel, centrePage, centrePage + float(AE_VSM_PAGE_TEXELS) - 0.5);
+            }
+            float2 uv = virtual_shadow_pool_uv(slot, tapTexel);
+            lit += shadowMap_texture.SampleCmpLevelZero(shadowMap_sampler, float3(uv, 0.0), reference);
+        }
+    }
+    return lit / float(taps * taps);
+}
+
 // The local-light shadow atlas, also owned by the scene pass: one depth
 // texture whose square tiles each hold one light's view (a spot light's
 // perspective map, one of a point light's six cube faces, +X, -X, +Y, -Y,
@@ -140,14 +273,24 @@ float cascade_shadow(int cascade, float3 worldPosition, float slope)
 }
 
 // Directional shadow term for the fragment at worldPosition, lit by
-// directional light lightIndex along L with shading normal N. The
-// cascade is the first whose split lies at or beyond the fragment's view
-// depth (past the last split the last cascade still covers what its box
+// directional light lightIndex along L with shading normal N: the virtual
+// shadow map's while it is active (virtual_shadow_filtered), otherwise the
+// cascades'. The cascade is the first whose split lies at or beyond the
+// fragment's view depth (past the last split the last cascade still covers what its box
 // holds). Across a band before each split the term cross-fades into the
 // next cascade, whose box the shadow pass fits to cover the band, so the
 // change in texel density never shows as a seam.
 float directional_shadow(float3 worldPosition, int lightIndex, float3 N, float3 L)
 {
+    if (virtual_shadow_active())
+    {
+        if (lightIndex != int(virtual_shadow[0].z))
+        {
+            return 1.0;
+        }
+        int taps = clamp(int(virtual_shadow[0].w), 1, SHADOW_MAX_PCF_TAPS);
+        return virtual_shadow_filtered(worldPosition, 1.0 - dot(N, L), taps);
+    }
     if (u_shadow.params.x == 0.0 || lightIndex != int(u_shadow.params.z))
     {
         return 1.0;

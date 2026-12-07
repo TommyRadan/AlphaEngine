@@ -30,6 +30,7 @@
 #include <rendering_engine/passes/pass.hpp>
 #include <rendering_engine/passes/shadow_casters.hpp>
 #include <rendering_engine/passes/shadow_pass.hpp>
+#include <rendering_engine/passes/virtual_shadow_pass.hpp>
 #include <rendering_engine/render_proxies.hpp>
 #include <rendering_engine/renderables/draw_data.hpp>
 #include <rendering_engine/renderables/draw_item.hpp>
@@ -651,8 +652,9 @@ TEST_CASE("shadow casters: the shadow passes' pipelines bind what their shaders 
     {
         const rendering_engine::shadow_pass directional{device, settings};
         const rendering_engine::local_shadow_pass local{device, settings};
+        const rendering_engine::virtual_shadow_pass virtual_map{device, settings};
         // The single-draw, instanced and skinned pipelines of each.
-        CHECK(device.pipeline_count() >= 6);
+        CHECK(device.pipeline_count() >= 9);
     }
     CHECK(device.pipeline_errors().empty());
 }
