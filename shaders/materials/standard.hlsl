@@ -54,6 +54,10 @@
 //   USE_SHEEN_ROUGHNESS_MAP
 //                      the sheen roughness scaled by sheenRoughnessMap.a
 //                      (its sheenRoughnessTexture), with USE_SHEEN
+//   USE_ANISOTROPY     the specular lobe stretched along a direction in
+//                      the tangent plane, of the material's anisotropy
+//                      strength and rotation (KHR_materials_anisotropy);
+//                      needs HAS_TANGENTS, else ignored
 //   HAS_TANGENTS       the vertex stage forwards a tangent frame
 //   SKINNED            the joint indices (location 4) and weights (5) of
 //                      the skinned record move the vertex by the draw's
@@ -103,6 +107,7 @@ struct StandardRecord
     float4 specular;
     float4 clearcoat;
     float4 sheen;
+    float4 anisotropy;
     // A texture (even) and a sampler (odd) index per map, in the order
     // albedo, normal, metalness / ORM, roughness, emissive, occlusion,
     // irradiance, prefiltered, BRDF table, specular, specular colour,
@@ -160,7 +165,7 @@ uint map_index(uint component)
 #define sheenRoughnessMap record_texture_2d(15u)
 #define sheenRoughnessMap_sampler record_sampler(15u)
 #else
-// A constant buffer, seven float4 rows, 112 bytes
+// A constant buffer, eight float4 rows, 128 bytes
 // (standard_material::material_ubo_size).
 struct Material
 {
@@ -171,6 +176,7 @@ struct Material
     float4 specular;  // rgb specular colour (linear), a specular factor
     float4 clearcoat; // x clear coat factor, y clear coat roughness
     float4 sheen;     // rgb sheen colour (linear), a sheen roughness
+    float4 anisotropy; // x anisotropy strength, y and z the cosine and sine of its rotation
 };
 
 [[vk::binding(BINDING_MATERIAL_PARAMS, 2)]] ConstantBuffer<Material> u_material;
@@ -342,6 +348,19 @@ float4 ps_main(vertex_output input, bool front_facing : SV_IsFrontFace) : SV_Tar
 #ifdef USE_SHEEN_ROUGHNESS_MAP
     surface.sheen_roughness *= sheenRoughnessMap.Sample(sheenRoughnessMap_sampler, input.texCoord).a;
 #endif
+#endif
+    // KHR_materials_anisotropy: the direction is the rotation's turn of
+    // the tangent, in the tangent frame.
+    surface.anisotropy = u_material.anisotropy.x;
+    surface.anisotropy_direction = ((float3)(0.0));
+#if defined(USE_ANISOTROPY) && defined(HAS_TANGENTS)
+    float2 anisotropyDirection = u_material.anisotropy.yz;
+    float3 anisotropyNormal = normalize(input.worldNormal);
+    float3 anisotropyTangent =
+        normalize(input.worldTangent.xyz - anisotropyNormal * dot(anisotropyNormal, input.worldTangent.xyz));
+    float3 anisotropyBitangent = cross(anisotropyNormal, anisotropyTangent) * input.worldTangent.w;
+    surface.anisotropy_direction =
+        anisotropyTangent * anisotropyDirection.x + anisotropyBitangent * anisotropyDirection.y;
 #endif
 #ifdef USE_EMISSIVE_MAP
     surface.emissive *= emissiveMap.Sample(emissiveMap_sampler, input.texCoord).rgb;

@@ -4,6 +4,8 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -285,6 +287,83 @@ TEST_CASE("material library: a standard material with a sheen draws through the 
     CHECK(standard->sheen_roughness() == 0.0f);
     standard->set_surface({});
     CHECK((standard->variant_key().keywords & sheen) == 0);
+}
+
+TEST_CASE("material library: a standard material with anisotropy draws through the anisotropy's variant")
+{
+    namespace re = rendering_engine;
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+    library_fixture fixture;
+
+    std::unique_ptr<re::material> created = fixture.library.create_material("standard");
+    auto* standard = dynamic_cast<re::standard_material*>(created.get());
+    REQUIRE(standard != nullptr);
+    const uint64_t anisotropy = re::keyword_bit(re::material_keyword::use_anisotropy);
+    CHECK((standard->variant_key().keywords & anisotropy) == 0);
+
+    // The rotation alone leaves the variant; a strength above 0 selects the
+    // anisotropy's, whose shaders build against the material's layouts.
+    standard->set_anisotropy_rotation(1.5f);
+    CHECK((standard->variant_key().keywords & anisotropy) == 0);
+    standard->set_anisotropy_strength(0.6f);
+    CHECK((standard->variant_key().keywords & anisotropy) != 0);
+    CHECK(standard->anisotropy_strength() == 0.6f);
+    CHECK(standard->anisotropy_rotation() == 1.5f);
+    CHECK(standard->pipeline().valid());
+    CHECK(fixture.device.pipeline_errors().empty());
+
+    // The block holds the strength and the rotation's cosine and sine, in
+    // its eighth row.
+    const gpu::bind_group_descriptor* group = fixture.device.find_bind_group(standard->per_material_bind_group());
+    REQUIRE(group != nullptr);
+    gpu::buffer params{};
+    for (const gpu::binding_value& entry : group->entries)
+    {
+        if (entry.binding == gpu::shader_bindings::material_params && entry.kind == gpu::binding_kind::uniform_buffer)
+        {
+            params = entry.buffer_value;
+        }
+    }
+    REQUIRE(params.valid());
+    std::array<float, 4> row{};
+    fixture.device.read_buffer(params, row.data(), sizeof(row), 112);
+    CHECK(row[0] == doctest::Approx(0.6f));
+    CHECK(row[1] == doctest::Approx(std::cos(1.5f)));
+    CHECK(row[2] == doctest::Approx(std::sin(1.5f)));
+
+    // With a clear coat and a sheen as well, and without the tangent frame,
+    // which leaves the lobe isotropic.
+    standard->set_clearcoat_factor(1.0f);
+    standard->set_sheen_color({0.5f, 0.5f, 0.5f});
+    CHECK(standard->pipeline().valid());
+    standard->set_tangents(false);
+    CHECK((standard->variant_key().keywords & anisotropy) != 0);
+    CHECK(standard->pipeline().valid());
+    CHECK(fixture.device.pipeline_errors().empty());
+    standard->set_tangents(true);
+    standard->set_clearcoat_factor(0.0f);
+    standard->set_sheen_color({0.0f, 0.0f, 0.0f});
+
+    // The strength is held to 0 to 1, the rotation to a finite angle; 0
+    // drops the variant again.
+    standard->set_anisotropy_strength(4.0f);
+    CHECK(standard->anisotropy_strength() == 1.0f);
+    standard->set_anisotropy_rotation(std::numeric_limits<float>::infinity());
+    CHECK(standard->anisotropy_rotation() == 0.0f);
+    standard->set_anisotropy_rotation(-7.0f);
+    CHECK(standard->anisotropy_rotation() == -7.0f);
+    standard->set_anisotropy_strength(-1.0f);
+    CHECK(standard->anisotropy_strength() == 0.0f);
+    CHECK((standard->variant_key().keywords & anisotropy) == 0);
+
+    // set_surface sets the anisotropy with the other scalars, held the same way.
+    standard->set_surface({.anisotropy_strength = 0.3f, .anisotropy_rotation = 0.25f});
+    CHECK((standard->variant_key().keywords & anisotropy) != 0);
+    CHECK(standard->anisotropy_strength() == 0.3f);
+    CHECK(standard->anisotropy_rotation() == 0.25f);
+    standard->set_surface({.anisotropy_strength = std::numeric_limits<float>::quiet_NaN()});
+    CHECK(standard->anisotropy_strength() == 0.0f);
+    CHECK((standard->variant_key().keywords & anisotropy) == 0);
 }
 
 TEST_CASE("material library: the sheen's maps are read only in the sheen's variant")
