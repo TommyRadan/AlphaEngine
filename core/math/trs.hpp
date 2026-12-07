@@ -41,4 +41,18 @@ namespace core::math
 
     /** @brief The matrix @c T * R * S the pose stands for. */
     ALPHA_API mat4 to_mat4(const trs& pose) noexcept;
+
+    /**
+     * @brief The pose @p matrix stands for: its translation, the rotation
+     *        of its axes and their lengths as the scale, the inverse of
+     *        @ref to_mat4 for a matrix it made.
+     *
+     * A mirroring matrix has its reflection folded into a negative X scale,
+     * so the rotation stays a proper one. A matrix that is not a
+     * translation, a rotation and a scale along its own axes (one sheared,
+     * or with an axis collapsed to nothing) gives its translation and its
+     * axes' lengths, with the rotation of its orthonormalised axes, or none
+     * when an axis collapsed.
+     */
+    ALPHA_API trs to_trs(const mat4& matrix) noexcept;
 } // namespace core::math

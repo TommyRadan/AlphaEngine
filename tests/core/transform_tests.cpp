@@ -3,6 +3,8 @@
 
 #include <doctest/doctest.h>
 
+#include <cmath>
+
 #include <core/math/math.hpp>
 #include <core/math/transform.hpp>
 
@@ -90,4 +92,50 @@ TEST_CASE("transform: a default transform has no rotation")
 {
     const core::transform transform;
     CHECK(same_bits(transform.get_rotation(), core::math::vec3{0.0f, 0.0f, 0.0f}));
+}
+
+TEST_CASE("trs: a matrix made from a pose reads back as that pose")
+{
+    namespace math = core::math;
+    const math::trs pose{math::vec3{1.0f, -2.0f, 3.5f},
+                         math::normalize(math::quat_from_euler(math::vec3{0.3f, -1.1f, 2.4f})),
+                         math::vec3{2.0f, 0.5f, 1.25f}};
+    const math::trs read = math::to_trs(math::to_mat4(pose));
+    CHECK(read.translation.x == doctest::Approx(1.0f));
+    CHECK(read.translation.y == doctest::Approx(-2.0f));
+    CHECK(read.translation.z == doctest::Approx(3.5f));
+    CHECK(read.scale.x == doctest::Approx(2.0f));
+    CHECK(read.scale.y == doctest::Approx(0.5f));
+    CHECK(read.scale.z == doctest::Approx(1.25f));
+    // q and -q are one rotation.
+    CHECK(std::fabs(math::dot(read.rotation, pose.rotation)) == doctest::Approx(1.0f));
+}
+
+TEST_CASE("trs: a mirroring matrix folds its reflection into a negative X scale")
+{
+    namespace math = core::math;
+    const math::quat turn = math::normalize(math::quat_from_euler(math::vec3{0.0f, 0.0f, 0.7f}));
+    const math::mat4 mirrored = math::to_mat4(turn) * math::scale(math::vec3{1.0f, -1.0f, 1.0f});
+    const math::trs read = math::to_trs(mirrored);
+    CHECK(read.scale.x == doctest::Approx(-1.0f));
+    CHECK(read.scale.y == doctest::Approx(1.0f));
+    CHECK(read.scale.z == doctest::Approx(1.0f));
+    // The pose rebuilds the matrix it came from.
+    const math::mat4 rebuilt = math::to_mat4(read);
+    for (int i = 0; i < 16; ++i)
+    {
+        CAPTURE(i);
+        CHECK(rebuilt.m[i] == doctest::Approx(mirrored.m[i]).epsilon(1.0e-5));
+    }
+}
+
+TEST_CASE("trs: a matrix with a collapsed axis keeps its translation and has no rotation")
+{
+    namespace math = core::math;
+    const math::trs read =
+        math::to_trs(math::translate(math::vec3{4.0f, 5.0f, 6.0f}) * math::scale(math::vec3{1.0f, 0.0f, 1.0f}));
+    CHECK(read.translation.x == doctest::Approx(4.0f));
+    CHECK(read.translation.z == doctest::Approx(6.0f));
+    CHECK(read.scale.y == doctest::Approx(0.0f));
+    CHECK(read.rotation.w == doctest::Approx(1.0f));
 }
