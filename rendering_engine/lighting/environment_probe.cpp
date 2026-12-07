@@ -229,6 +229,44 @@ namespace
         return math::vec2{scale / static_cast<float>(brdf_samples), bias / static_cast<float>(brdf_samples)};
     }
 
+    // The sheen lobe's terms, as shaders/include/sheen.hlsli has them: the
+    // Charlie distribution at N.H for a perceptual roughness, whose alpha
+    // is its square, and Neubelt's visibility.
+    float sheen_distribution_charlie(float n_dot_h, float roughness)
+    {
+        const float alpha = roughness * roughness;
+        const float inverse_alpha = 1.0f / alpha;
+        const float sin2h = std::max(1.0f - n_dot_h * n_dot_h, 0.0078125f);
+        return (2.0f + inverse_alpha) * std::pow(sin2h, inverse_alpha * 0.5f) / math::two_pi;
+    }
+
+    float sheen_visibility_neubelt(float n_dot_l, float n_dot_v)
+    {
+        return 1.0f / (4.0f * (n_dot_l + n_dot_v - n_dot_l * n_dot_v));
+    }
+
+    // The sheen's directional albedo, over light directions sampled
+    // uniformly on the hemisphere, as the kernel samples them.
+    float integrate_sheen_albedo(float n_dot_v, float roughness)
+    {
+        roughness = std::max(roughness, rendering_engine::sheen_min_roughness);
+        const math::vec3 v{std::sqrt(std::max(0.0f, 1.0f - n_dot_v * n_dot_v)), 0.0f, n_dot_v};
+        float albedo = 0.0f;
+        for (uint32_t i = 0; i < brdf_samples; ++i)
+        {
+            const math::vec2 xi = hammersley(i, brdf_samples);
+            const float cos_theta = 1.0f - xi.x;
+            const float sin_theta = std::sqrt(std::max(0.0f, 1.0f - cos_theta * cos_theta));
+            const float phi = math::two_pi * xi.y;
+            const math::vec3 l{std::cos(phi) * sin_theta, std::sin(phi) * sin_theta, cos_theta};
+            const math::vec3 h = math::normalize(v + l);
+            albedo +=
+                sheen_distribution_charlie(h.z, roughness) * sheen_visibility_neubelt(cos_theta, n_dot_v) * cos_theta;
+        }
+        // The uniform hemisphere's density is 1 / (2 pi).
+        return std::min(albedo * math::two_pi / static_cast<float>(brdf_samples), 1.0f);
+    }
+
     // sRGB -> linear for the 8-bit image constructor path.
     float srgb_to_linear(uint8_t channel)
     {
@@ -261,6 +299,11 @@ core::math::vec3 rendering_engine::cube_face_direction(int face, float u, float 
 core::math::vec2 rendering_engine::environment_brdf(float n_dot_v, float roughness)
 {
     return integrate_brdf(n_dot_v, roughness);
+}
+
+float rendering_engine::sheen_albedo(float n_dot_v, float sheen_roughness)
+{
+    return integrate_sheen_albedo(n_dot_v, sheen_roughness);
 }
 
 namespace rendering_engine

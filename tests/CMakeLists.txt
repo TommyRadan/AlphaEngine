@@ -123,6 +123,7 @@ target_sources(alpha_tests PRIVATE
     rendering_engine/spirv_reflection_tests.cpp
     rendering_engine/shadow_atlas_tests.cpp
     rendering_engine/shared_sampler_tests.cpp
+    rendering_engine/sheen_tests.cpp
     rendering_engine/slab_allocator_tests.cpp
     rendering_engine/standard_material_tests.cpp
     rendering_engine/staging_pages_tests.cpp

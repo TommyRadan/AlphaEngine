@@ -40,6 +40,25 @@ namespace rendering_engine
      */
     ALPHA_API core::math::vec2 environment_brdf(float n_dot_v, float roughness);
 
+    /**
+     * @brief The smallest perceptual sheen roughness the lit shading draws
+     *        and @ref sheen_albedo integrates (shaders/include/sheen.hlsli).
+     */
+    inline constexpr float sheen_min_roughness = 0.07f;
+
+    /**
+     * @brief The directional albedo of the sheen lobe of
+     *        KHR_materials_sheen (the Charlie distribution with Neubelt's
+     *        visibility) at @p n_dot_v and the perceptual @p sheen_roughness,
+     *        clamped to @ref sheen_min_roughness: what a white sheen
+     *        reflects of a uniform, unit environment, at most 1 (Neubelt's
+     *        visibility does not conserve energy at grazing angles, where a
+     *        smooth sheen's integral rises past 1). Integrated on the CPU
+     *        as the shading tables' kernel (shaders/passes/ibl_brdf_lut.hlsl)
+     *        integrates it, for their CPU path.
+     */
+    ALPHA_API float sheen_albedo(float n_dot_v, float sheen_roughness);
+
     // The pre-integrated image-based-lighting set derived from a single
     // cube-map background — the payload of the scene's environment
     // (reflection) probe — fed into a standard material as its
