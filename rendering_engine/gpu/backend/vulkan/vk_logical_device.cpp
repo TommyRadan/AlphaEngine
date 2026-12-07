@@ -134,6 +134,11 @@ namespace rendering_engine::gpu::backend::vulkan
         {
             device_extensions.push_back(VK_EXT_DEVICE_FAULT_EXTENSION_NAME);
         }
+        const bool hdr_metadata = m_physical_device.has_hdr_metadata();
+        if (hdr_metadata)
+        {
+            device_extensions.push_back(VK_EXT_HDR_METADATA_EXTENSION_NAME);
+        }
         if (m_physical_device.has_portability_subset())
         {
             // A device that lists the portability subset is a layered
@@ -243,6 +248,10 @@ namespace rendering_engine::gpu::backend::vulkan
                 reinterpret_cast<PFN_vkGetDeviceFaultInfoEXT>(vkGetDeviceProcAddr(m_device, "vkGetDeviceFaultInfoEXT"));
             m_device_fault_enabled = m_get_device_fault_info != nullptr;
         }
+        m_set_hdr_metadata =
+            hdr_metadata
+                ? reinterpret_cast<PFN_vkSetHdrMetadataEXT>(vkGetDeviceProcAddr(m_device, "vkSetHdrMetadataEXT"))
+                : nullptr;
 
         LOG_INF(
             "Vulkan logical device created (memory_budget: %s, device_fault: %s, "
@@ -323,6 +332,7 @@ namespace rendering_engine::gpu::backend::vulkan
             vkDestroyDevice(m_device, nullptr);
             m_device = VK_NULL_HANDLE;
         }
+        m_set_hdr_metadata = nullptr;
     }
 
     void vk_logical_device::mark_device_lost(const char* what)
@@ -429,6 +439,11 @@ namespace rendering_engine::gpu::backend::vulkan
     bool vk_logical_device::device_fault_enabled() const noexcept
     {
         return m_device_fault_enabled;
+    }
+
+    PFN_vkSetHdrMetadataEXT vk_logical_device::set_hdr_metadata() const noexcept
+    {
+        return m_set_hdr_metadata;
     }
     PFN_vkCmdBindVertexBuffers2 vk_logical_device::cmd_bind_vertex_buffers2() const noexcept
     {

@@ -62,6 +62,9 @@ namespace rendering_engine::gpu::backend::vulkan
         // The GPU lists VK_EXT_device_fault; whether it also has the
         // feature is create_logical_device's question.
         bool has_device_fault() const noexcept;
+        // The GPU lists VK_EXT_hdr_metadata, which hands an HDR10
+        // swapchain's metadata to the display.
+        bool has_hdr_metadata() const noexcept;
         // The GPU lists VK_KHR_portability_subset, which the spec then
         // requires the logical device to enable.
         bool has_portability_subset() const noexcept;
@@ -83,6 +86,7 @@ namespace rendering_engine::gpu::backend::vulkan
         uint32_t m_timestamp_valid_bits{0};
         bool m_has_memory_budget{false};
         bool m_has_device_fault{false};
+        bool m_has_hdr_metadata{false};
         bool m_has_portability_subset{false};
         VkDeviceSize m_copy_offset_alignment{16};
         // Resolved depth formats, indexed depth24 / depth32_float /

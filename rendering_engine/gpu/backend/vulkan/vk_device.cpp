@@ -375,12 +375,70 @@ namespace rendering_engine::gpu::backend::vulkan
 
     display_encoding vk_device::active_display_encoding() const
     {
-        return display_encoding::sdr;
+        return m_swapchain.encoding();
     }
 
     display_capabilities vk_device::query_display_capabilities() const
     {
-        return merge_display_state(display_capabilities{}, m_display_hdr_state);
+        return merge_display_state(m_swapchain.capabilities(), m_display_hdr_state);
+    }
+
+    void vk_device::apply_display_output()
+    {
+        if (m_requested_display_encoding != m_swapchain.requested_encoding())
+        {
+            m_swapchain.set_requested_encoding(m_requested_display_encoding);
+            // A request the surface cannot meet resolves to the encoding
+            // the swapchain already has: nothing to rebuild. A surface
+            // that offers it later (an out-of-date rebuild after a
+            // display change) is asked again with the stored request.
+            const display_encoding resolved =
+                resolve_display_encoding(m_requested_display_encoding, m_swapchain.capabilities());
+            if (resolved == m_swapchain.encoding())
+            {
+                if (resolved != m_requested_display_encoding)
+                {
+                    LOG_WRN("vk_device: the surface offers no %s format; the swapchain presents in %s",
+                            display_encoding_name(m_requested_display_encoding),
+                            display_encoding_name(resolved));
+                }
+            }
+            else if (recreate_swapchain())
+            {
+                if (m_swapchain.encoding() != m_requested_display_encoding)
+                {
+                    LOG_WRN("vk_device: the surface offers no %s format; the swapchain presents in %s",
+                            display_encoding_name(m_requested_display_encoding),
+                            display_encoding_name(m_swapchain.encoding()));
+                }
+                else
+                {
+                    LOG_INF("vk_device: the swapchain presents in %s", display_encoding_name(m_swapchain.encoding()));
+                }
+            }
+        }
+        const PFN_vkSetHdrMetadataEXT set_metadata = m_device.set_hdr_metadata();
+        if (set_metadata == nullptr || m_swapchain.suspended() || m_swapchain.encoding() != display_encoding::hdr10 ||
+            (m_hdr_metadata_generation == m_swapchain.generation() &&
+             m_hdr_metadata_applied_revision == m_hdr_metadata_revision))
+        {
+            return;
+        }
+        // Rec. 2020 primaries and the D65 white point, which HDR10 fixes.
+        VkHdrMetadataEXT metadata{};
+        metadata.sType = VK_STRUCTURE_TYPE_HDR_METADATA_EXT;
+        metadata.displayPrimaryRed = {0.708f, 0.292f};
+        metadata.displayPrimaryGreen = {0.170f, 0.797f};
+        metadata.displayPrimaryBlue = {0.131f, 0.046f};
+        metadata.whitePoint = {0.3127f, 0.3290f};
+        metadata.maxLuminance = m_hdr_metadata.max_luminance;
+        metadata.minLuminance = m_hdr_metadata.min_luminance;
+        metadata.maxContentLightLevel = m_hdr_metadata.max_content_light_level;
+        metadata.maxFrameAverageLightLevel = m_hdr_metadata.max_frame_average_light_level;
+        const VkSwapchainKHR swapchain = m_swapchain.handle();
+        set_metadata(m_device.handle(), 1, &swapchain, &metadata);
+        m_hdr_metadata_generation = m_swapchain.generation();
+        m_hdr_metadata_applied_revision = m_hdr_metadata_revision;
     }
 
     bool vk_device::recreate_swapchain()
@@ -678,6 +736,7 @@ namespace rendering_engine::gpu::backend::vulkan
             // suspended, silently, while the extent is still 0x0.
             recreate_swapchain();
         }
+        apply_display_output();
     }
 
     void vk_device::end_frame()

@@ -59,6 +59,9 @@ namespace rendering_engine::gpu::backend::vulkan
         // VK_EXT_device_fault is enabled, so a device loss logs the
         // driver's fault report.
         bool device_fault_enabled() const noexcept;
+        // vkSetHdrMetadataEXT where VK_EXT_hdr_metadata is enabled, else
+        // null.
+        PFN_vkSetHdrMetadataEXT set_hdr_metadata() const noexcept;
         // The core 1.3 entry points vkCmdBindVertexBuffers2 (the
         // dynamic vertex stride), vkCmdPipelineBarrier2 and
         // vkQueueSubmit2 (synchronization2); resolved at
@@ -99,6 +102,7 @@ namespace rendering_engine::gpu::backend::vulkan
         PFN_vkCmdPipelineBarrier2 m_cmd_pipeline_barrier2{nullptr};
         PFN_vkQueueSubmit2 m_queue_submit2{nullptr};
         PFN_vkGetDeviceFaultInfoEXT m_get_device_fault_info{nullptr};
+        PFN_vkSetHdrMetadataEXT m_set_hdr_metadata{nullptr};
         bool m_device_lost{false};
     };
 } // namespace rendering_engine::gpu::backend::vulkan

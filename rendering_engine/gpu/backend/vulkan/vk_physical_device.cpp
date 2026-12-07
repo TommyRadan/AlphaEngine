@@ -131,6 +131,7 @@ namespace rendering_engine::gpu::backend::vulkan
             bool has_swap = false;
             bool has_memory_budget = false;
             bool has_device_fault = false;
+            bool has_hdr_metadata = false;
             bool has_portability_subset = false;
             for (const auto& e : exts)
             {
@@ -145,6 +146,10 @@ namespace rendering_engine::gpu::backend::vulkan
                 else if (std::strcmp(e.extensionName, VK_EXT_DEVICE_FAULT_EXTENSION_NAME) == 0)
                 {
                     has_device_fault = true;
+                }
+                else if (std::strcmp(e.extensionName, VK_EXT_HDR_METADATA_EXTENSION_NAME) == 0)
+                {
+                    has_hdr_metadata = true;
                 }
                 else if (std::strcmp(e.extensionName, k_portability_subset_extension) == 0)
                 {
@@ -188,6 +193,7 @@ namespace rendering_engine::gpu::backend::vulkan
                 best_timestamp_bits = qfs[*graphics_family].timestampValidBits;
                 m_has_memory_budget = has_memory_budget;
                 m_has_device_fault = has_device_fault;
+                m_has_hdr_metadata = has_hdr_metadata;
                 m_has_portability_subset = has_portability_subset;
             }
         }
@@ -282,6 +288,7 @@ namespace rendering_engine::gpu::backend::vulkan
         m_has_portability_subset = false;
         m_has_memory_budget = false;
         m_has_device_fault = false;
+        m_has_hdr_metadata = false;
         m_timestamp_valid_bits = 0;
         m_depth_formats.fill(VK_FORMAT_UNDEFINED);
     }
@@ -314,6 +321,11 @@ namespace rendering_engine::gpu::backend::vulkan
     bool vk_physical_device::has_device_fault() const noexcept
     {
         return m_has_device_fault;
+    }
+
+    bool vk_physical_device::has_hdr_metadata() const noexcept
+    {
+        return m_has_hdr_metadata;
     }
     bool vk_physical_device::has_portability_subset() const noexcept
     {

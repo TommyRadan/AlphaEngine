@@ -20,6 +20,7 @@
 
 #include <rendering_engine/gpu/backend/vulkan/vk_allocator.hpp>
 #include <rendering_engine/gpu/backend/vulkan/vk_resources.hpp>
+#include <rendering_engine/gpu/display.hpp>
 #include <rendering_engine/gpu/resource_state.hpp>
 #include <rendering_engine/gpu/types.hpp>
 
@@ -47,6 +48,14 @@ namespace rendering_engine::gpu::backend::vulkan
         // whether presentation waits for vertical sync.
         void set_window_size(uint32_t width, uint32_t height);
         void set_vsync(bool vsync);
+        // The display encoding the next build asks the surface for; a
+        // surface that lacks it gets SDR (select_surface_format).
+        void set_requested_encoding(display_encoding encoding);
+        display_encoding requested_encoding() const noexcept;
+        // The encoding the current swapchain presents in.
+        display_encoding encoding() const noexcept;
+        // The encodings the surface offered at the last build.
+        const display_capabilities& capabilities() const noexcept;
         // The extent the next swapchain has to be built with for a
         // surface with @p caps (see choose_swapchain_extent).
         VkExtent2D choose_extent(const VkSurfaceCapabilitiesKHR& caps) const;
@@ -142,10 +151,6 @@ namespace rendering_engine::gpu::backend::vulkan
         vk_frame& m_frame;
         std::function<bool()> m_recreate;
 
-        // Whether presentation waits for vertical sync
-        // (surface_desc::vsync), read at every swapchain build.
-        bool m_vsync{false};
-
         VkSwapchainKHR m_swapchain{VK_NULL_HANDLE};
         VkSurfaceFormatKHR m_surface_format{};
         VkPresentModeKHR m_present_mode{VK_PRESENT_MODE_FIFO_KHR};
@@ -185,6 +190,13 @@ namespace rendering_engine::gpu::backend::vulkan
         std::vector<uint8_t> m_image_used;
         std::array<bool, k_max_frames_in_flight> m_depth_used{};
         uint32_t m_current_image_index{0};
+        // The encodings the surface offered at the last build, and the
+        // encoding the next build asks for.
+        display_capabilities m_capabilities{};
+        display_encoding m_requested_encoding{display_encoding::sdr};
+        // Whether presentation waits for vertical sync
+        // (surface_desc::vsync), read at every swapchain build.
+        bool m_vsync{false};
         bool m_have_current_image{false};
         // Set by the first acquire_swapchain_image of a frame, whatever
         // its outcome, and cleared in end_frame: a frame gets exactly

@@ -29,6 +29,7 @@
 
 #include <vulkan/vulkan.h>
 
+#include <rendering_engine/gpu/display.hpp>
 #include <rendering_engine/gpu/types.hpp>
 
 namespace rendering_engine::gpu::backend::vulkan
@@ -63,18 +64,37 @@ namespace rendering_engine::gpu::backend::vulkan
     bool is_srgb_format(VkFormat format);
 
     // The surface format the swapchain is built with, out of the
-    // @p offered list vkGetPhysicalDeviceSurfaceFormatsKHR returns.
-    // The engine's final passes write display-referred (gamma-encoded)
-    // colour, so a UNORM format in the sRGB-nonlinear colour space is
-    // preferred: B8G8R8A8 or R8G8B8A8 first, then another 8- or 10-bit
-    // UNORM layout. Only when the surface offers no UNORM format in that
-    // colour space is an sRGB-encoding one chosen (then the tonemap
-    // pass leaves the encode to the store; see
+    // @p offered list vkGetPhysicalDeviceSurfaceFormatsKHR returns, for
+    // a frame encoded as @p encoding.
+    //
+    // HDR10 takes a 10-bit UNORM format (A2B10G10R10, else A2R10G10B10)
+    // in the HDR10 ST 2084 colour space, and scRGB R16G16B16A16_SFLOAT
+    // in the extended linear sRGB colour space; a surface that offers
+    // neither (no VK_EXT_swapchain_colorspace, or a display without HDR)
+    // gets the SDR choice below, which @ref surface_format_encoding then
+    // reports.
+    //
+    // SDR: the engine's final passes write display-referred
+    // (gamma-encoded) colour, so a UNORM format in the sRGB-nonlinear
+    // colour space is preferred: B8G8R8A8 or R8G8B8A8 first, then
+    // another 8- or 10-bit UNORM layout. Only when the surface offers no
+    // UNORM format in that colour space is an sRGB-encoding one chosen
+    // (then the tonemap pass leaves the encode to the store; see
     // @c device::swapchain_encodes_srgb), and failing that the first
     // offered. An empty list, or the single VK_FORMAT_UNDEFINED entry
     // that leaves the choice to the application, gives
     // B8G8R8A8_UNORM.
-    VkSurfaceFormatKHR select_surface_format(std::span<const VkSurfaceFormatKHR> offered);
+    VkSurfaceFormatKHR select_surface_format(std::span<const VkSurfaceFormatKHR> offered,
+                                             display_encoding encoding = display_encoding::sdr);
+
+    // The encoding a swapchain built with @p format presents in: HDR10
+    // for the HDR10 ST 2084 colour space, scRGB for extended linear
+    // sRGB, SDR for anything else.
+    display_encoding surface_format_encoding(const VkSurfaceFormatKHR& format);
+
+    // The encodings @p offered can present in: what
+    // @ref select_surface_format would find for each.
+    display_capabilities surface_display_capabilities(std::span<const VkSurfaceFormatKHR> offered);
 
     // Per-descriptor-type capacity of one pool in the chain.
     struct descriptor_pool_budget

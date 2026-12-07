@@ -585,6 +585,10 @@ namespace rendering_engine::gpu::backend::vulkan
         // suspended instead of throwing; a later call resumes it.
         // Returns true when a new swapchain is live.
         bool recreate_swapchain();
+        // At a frame top: rebuild the swapchain when the requested
+        // display encoding changed, and hand an HDR10 swapchain the
+        // current metadata once per swapchain and per change.
+        void apply_display_output();
         // Bring @p slot's region of @p record up to date except for
         // [@p skip_begin, @p skip_end), which the caller is about to
         // overwrite: copies the rest of the region's gap from the latest
@@ -685,6 +689,10 @@ namespace rendering_engine::gpu::backend::vulkan
         bool m_device_lost_thrown{false};
 
         render_target m_swapchain_target{};
+        // The swapchain generation and the metadata revision last handed
+        // to vkSetHdrMetadataEXT; see apply_display_output.
+        uint64_t m_hdr_metadata_generation{0};
+        uint32_t m_hdr_metadata_applied_revision{0};
 
         bool m_initialised{false};
 

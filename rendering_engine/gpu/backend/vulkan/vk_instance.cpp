@@ -172,6 +172,13 @@ namespace rendering_engine::gpu::backend::vulkan
             extensions.push_back(k_portability_enumeration_extension);
             flags |= k_enumerate_portability_flag;
         }
+        // VK_EXT_swapchain_colorspace lets a surface list its HDR colour
+        // spaces (HDR10, extended linear sRGB) beside sRGB-nonlinear; the
+        // swapchain takes one only when an HDR encoding is requested.
+        if (instance_extension_available(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME))
+        {
+            extensions.push_back(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME);
+        }
         std::vector<const char*> layers;
         // VK_EXT_debug_utils carries the validation layer's messages
         // and, independently of validation, the command labels and
