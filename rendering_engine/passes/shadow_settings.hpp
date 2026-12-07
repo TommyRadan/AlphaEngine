@@ -20,7 +20,8 @@ namespace rendering_engine
      *
      * Shadow-casting point and spot lights render into square tiles of one depth atlas of @ref atlas_size
      * texels a side: each view gives its @ref max_shadowed_spot_lights most relevant spot lights a tile and
-     * its @ref max_shadowed_point_lights most relevant point lights six, one per cube face. The first light of
+     * its @ref max_shadowed_point_lights most relevant point lights six, one per cube face, and its
+     * @ref max_shadowed_area_lights most relevant area lights five or six. The first light of
      * each kind gets tiles of edge @ref spot_tile_size or @ref point_tile_size, the next two half of it, the
      * four after them a quarter and so on, never below @ref min_tile_size; a light that finds no room at its
      * edge takes smaller tiles, and one that fits nowhere, or is past the count, is lit unshadowed. A tile
@@ -40,6 +41,9 @@ namespace rendering_engine
 
         /** @brief Upper bound of @ref max_shadowed_point_lights. */
         static constexpr unsigned int max_point_shadow_count = 4;
+
+        /** @brief Upper bound of @ref max_shadowed_area_lights. */
+        static constexpr unsigned int max_area_shadow_count = 2;
 
         /**
          * @brief Edge length, in texels, of each directional cascade's square depth map. Clamped to the
@@ -89,6 +93,22 @@ namespace rendering_engine
 
         /** @brief Point lights a view shadows at most, 0 to @ref max_point_shadow_count. */
         unsigned int max_shadowed_point_lights{4};
+
+        /**
+         * @brief Area lights (rect, disc, tube) a view shadows at most, 0 to @ref max_area_shadow_count. Each
+         *        renders from its centre as a point light does: a one-sided rect or disc into the five cube faces
+         *        of its front hemisphere, in its own frame, a two-sided one into all six, and a tube into a point
+         *        light's six; their tiles take @ref point_tile_size, halving with the light's rank among the
+         *        shadowed area lights.
+         */
+        unsigned int max_shadowed_area_lights{max_area_shadow_count};
+
+        /**
+         * @brief Whether an area light's shadow widens its filter with the light's size, by the distance from
+         *        the receiver to the occluders it finds (a penumbra that grows with both); otherwise it filters
+         *        with a point light's fixed kernel.
+         */
+        bool area_penumbra{true};
 
         /**
          * @brief Whether an atlas tile whose light and casters stayed as they were keeps the depth it holds

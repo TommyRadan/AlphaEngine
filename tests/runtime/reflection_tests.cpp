@@ -702,7 +702,7 @@ TEST_CASE("reflection: each area light saves its kind and fields, and loads and 
     CHECK(rect_fields["two_sided"] == true);
     CHECK(rect_fields["range"] == 6.0);
     CHECK_FALSE(rect_fields.contains("radius"));
-    CHECK_FALSE(rect_fields.contains("cast_shadow"));
+    CHECK(rect_fields["cast_shadow"] == false);
     CHECK_FALSE(rect_fields.contains("constant_attenuation"));
 
     const nlohmann::json disc_fields = check_round_trip(scene, lamp)[0]["fields"];

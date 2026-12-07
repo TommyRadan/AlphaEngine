@@ -171,13 +171,15 @@ GAME_MODULE(consumer_native)
     panel.look_at(core::math::vec3{0.0f, 0.0f, 0.0f});
     panel.add_component(runtime::light_component{std::move(panel_light)});
 
-    // A cool disc light below and to the side, and a tube light behind the
-    // sphere, so the smoke runs draw every area light shape.
+    // A cool disc light below and to the side, casting a shadow, and a tube
+    // light behind the sphere, so the smoke runs draw every area light
+    // shape and an area light's shadow.
     auto lamp_light = rendering_engine::disc_light::create();
     lamp_light->color = core::math::vec3{0.6f, 0.75f, 1.0f};
     lamp_light->intensity = 2.0f;
     lamp_light->radius = 0.5f;
     lamp_light->range = 8.0f;
+    lamp_light->cast_shadow = true;
     runtime::node& lamp = scene.create_node("lamp_light");
     lamp.transform.set_position(core::math::vec3{1.5f, -1.0f, 1.0f});
     lamp.look_at(core::math::vec3{0.0f, 0.0f, 0.0f});

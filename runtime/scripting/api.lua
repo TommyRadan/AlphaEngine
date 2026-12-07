@@ -537,7 +537,7 @@ function animator:root_motion() end
 ---@field kind "ambient"|"directional"|"point"|"spot"|"rect"|"disc"|"tube" read only
 ---@field color vec3 for an area light (rect, disc, tube), the radiance of its surface
 ---@field intensity number
----@field cast_shadow boolean directional, point and spot
+---@field cast_shadow boolean directional, point, spot and the area lights
 ---@field range number point, spot and the area lights, measured from an area light's centre
 ---@field inner_angle number spot, radians
 ---@field outer_angle number spot, radians

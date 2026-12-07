@@ -12,7 +12,7 @@
 #include "include/bindings.hlsli"
 
 // Must match rendering_engine::max_cull_views.
-#define MAX_CULL_VIEWS 32
+#define MAX_CULL_VIEWS 48
 
 // flags.x: the phase (0 a single phase, 1 the first of two, 2 the second);
 // flags.y: whether the second phase tests the depth pyramid.

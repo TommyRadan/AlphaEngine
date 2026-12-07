@@ -22,8 +22,9 @@
 namespace rendering_engine
 {
     /**
-     * @brief The local-light shadow pass: every shadowed point and spot
-     *        light of the view, each in tiles of its own in one depth atlas.
+     * @brief The local-light shadow pass: every shadowed point, spot and
+     *        area light of the view, each in tiles of its own in one depth
+     *        atlas.
      *
      * Runs ahead of the @ref scene_pass. The atlas is one square
      * @c depth32_float texture of @ref shadow_settings::atlas_size texels a
@@ -61,7 +62,15 @@ namespace rendering_engine
      * cutoff"). Spot views draw every face of a caster, as single-sided
      * geometry such as a ground plane must still occlude; point faces draw
      * the faces turned toward the light only, so a light inside a closed
-     * mesh (an emissive bulb) does not shadow everything around it.
+     * mesh (an emissive bulb) does not shadow everything around it. An area
+     * light (up to @ref shadow_settings::max_shadowed_area_lights) renders
+     * from its centre as a point light does, into tiles of point light
+     * size: a tube into a point light's six faces, a rect or a disc into
+     * the faces of a cube in its own frame (@ref area_shadow_faces), five
+     * for a one-sided one, which lights nothing behind it, six for a
+     * two-sided one; with @ref shadow_settings::area_penumbra it also
+     * publishes the light's size (@ref area_light_size), by which the lit
+     * shaders widen its filter.
      *
      * It publishes the atlas, a storage buffer of the view's tiles
      * (@ref gpu_shadow_tile: each tile's light-space view-projection, its
@@ -210,6 +219,8 @@ namespace rendering_engine
         uint32_t m_min_tile_size{0};
         uint32_t m_max_spot_lights{0};
         uint32_t m_max_point_lights{0};
+        uint32_t m_max_area_lights{0};
+        bool m_area_penumbra{true};
         bool m_cache_tiles{true};
 
         // The view state whose tiles the atlas holds: the one that drew into

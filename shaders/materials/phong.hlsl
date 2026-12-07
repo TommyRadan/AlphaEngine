@@ -157,7 +157,9 @@ float4 ps_main(vertex_output input) : SV_Target0
                                                            light.cone,
                                                            float4(1.0, 0.0, 0.0, 1.0),
                                                            float2(0.0, 0.0));
-            float irradiance = area.diffuse * PI;
+            float shadow = area_shadow(
+                input.worldPosition, index - u_lights.counts.y - u_lights.counts.z, N, toLight / max(dist, 0.0001));
+            float irradiance = area.diffuse * PI * shadow;
             float3 radiance = light.color.rgb * window;
             result += irradiance * radiance * diffuseAlbedo;
             if (irradiance > 0.0)

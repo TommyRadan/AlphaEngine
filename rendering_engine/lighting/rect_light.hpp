@@ -21,7 +21,7 @@ namespace rendering_engine
      * @ref place_light). Its colour times its intensity is the radiance of
      * its face, so a larger rectangle gives more light, and its light falls
      * off with distance on its own, as an area does; the range only windows
-     * it to nothing, measured from the centre. It casts no shadow.
+     * it to nothing, measured from the centre.
      */
     struct ALPHA_API rect_light : light
     {
@@ -42,6 +42,13 @@ namespace rendering_engine
 
         /** @brief Emits from both faces; otherwise only from the face its owner's forward axis points out of. */
         bool two_sided{false};
+
+        /**
+         * @brief Renders a shadow from the light's centre into the shadow
+         *        atlas, as a point light does (see @ref local_shadow_pass),
+         *        its penumbra widened by the light's size.
+         */
+        bool cast_shadow{false};
 
         /**
          * @brief Distance from the centre at which the light is windowed to

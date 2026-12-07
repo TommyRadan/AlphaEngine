@@ -99,20 +99,9 @@ namespace rendering_engine
     {
         const float luminance = 0.2126f * light.color.x + 0.7152f * light.color.y + 0.0722f * light.color.z;
         float power = std::max(luminance, 0.0f) * std::max(light.intensity, 0.0f);
-        const float radius = std::max(light.radius, 0.0f);
-        switch (light.type)
+        if (is_area_light(light.type))
         {
-        case light_type::rect:
-            power *= std::max(light.width, 0.0f) * std::max(light.height, 0.0f);
-            break;
-        case light_type::disc:
-            power *= core::math::pi * radius * radius;
-            break;
-        case light_type::tube:
-            power *= 2.0f * radius * std::max(light.length, 0.0f) + core::math::pi * radius * radius;
-            break;
-        default:
-            break;
+            power *= area_light_shown_area(light);
         }
         if (light.range <= 0.0f)
         {
@@ -122,6 +111,33 @@ namespace rendering_engine
         const float distance_squared = core::math::dot(offset, offset);
         const float range_squared = light.range * light.range;
         return power * range_squared / (range_squared + distance_squared);
+    }
+
+    float area_light_shown_area(const light_proxy& light) noexcept
+    {
+        const float radius = std::max(light.radius, 0.0f);
+        switch (light.type)
+        {
+        case light_type::rect:
+            return std::max(light.width, 0.0f) * std::max(light.height, 0.0f);
+        case light_type::disc:
+            return core::math::pi * radius * radius;
+        case light_type::tube:
+            return 2.0f * radius * std::max(light.length, 0.0f) + core::math::pi * radius * radius;
+        default:
+            return 0.0f;
+        }
+    }
+
+    float area_light_size(const light_proxy& light) noexcept
+    {
+        return std::sqrt(area_light_shown_area(light));
+    }
+
+    uint32_t area_shadow_face_count(const light_proxy& light) noexcept
+    {
+        const bool one_sided = (light.type == light_type::rect || light.type == light_type::disc) && !light.two_sided;
+        return one_sided ? 5u : 6u;
     }
 
     void select_view_lights(std::span<const light_proxy* const> lights,

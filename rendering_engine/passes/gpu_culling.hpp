@@ -35,9 +35,14 @@ namespace rendering_engine
     /**
      * @brief Views one cull plan can test against: as many as the local
      *        shadow pass renders atlas tiles at most
-     *        (@c max_local_shadow_tiles).
+     *        (@c max_local_shadow_tiles): 8 spot tiles, 4 x 6 point tiles and
+     *        2 x 6 area light tiles. The views block (@ref gpu_cull_views,
+     *        8,480 bytes at 48) is a uniform buffer every backend binds from
+     *        the upload ring at a dynamic offset, inside Vulkan's guaranteed
+     *        16 KiB uniform range and Direct3D 12's 64 KiB constant buffer
+     *        view.
      */
-    constexpr uint32_t max_cull_views = 32;
+    constexpr uint32_t max_cull_views = 48;
 
     /**
      * @brief Which test a culling dispatch runs (see @ref gpu_culling).

@@ -21,7 +21,7 @@ namespace rendering_engine
      * axes, the owner's scale aside (see @ref place_light). Its colour times
      * its intensity is the radiance of its face, as a @ref rect_light's is;
      * the range only windows it to nothing, measured from the centre. It
-     * casts no shadow.
+     *
      */
     struct ALPHA_API disc_light : light
     {
@@ -41,6 +41,13 @@ namespace rendering_engine
 
         /** @brief Emits from both faces; otherwise only from the face its owner's forward axis points out of. */
         bool two_sided{false};
+
+        /**
+         * @brief Renders a shadow from the light's centre into the shadow
+         *        atlas, as a point light does (see @ref local_shadow_pass),
+         *        its penumbra widened by the light's size.
+         */
+        bool cast_shadow{false};
 
         /**
          * @brief Distance from the centre at which the light is windowed to

@@ -47,15 +47,16 @@ struct Shadow
 
 // The local-light shadow atlas, also owned by the scene pass: one depth
 // texture whose square tiles each hold one light's view (a spot light's
-// perspective map, or one of a point light's six cube faces, +X, -X, +Y,
-// -Y, +Z, -Z, in consecutive tiles), and a storage buffer with an entry
+// perspective map, one of a point light's six cube faces, +X, -X, +Y, -Y,
+// +Z, -Z, in consecutive tiles, or one of an area light's five or six, see
+// area_shadow), and a storage buffer with an entry
 // per tile, which a shadowed local light names its first of in its packed
 // entry (LocalLight.position.w, -1 for none). Mirrors
 // rendering_engine::gpu_shadow_tile (lighting/packed_lights.hpp):
 //     viewProj  the light-space view-projection the tile was rendered with
 //     rect      the tile in atlas texture coordinates: xy corner, zw size
 //     params    x the receiver depth bias, y the atlas texel size, z the far
-//               plane
+//               plane, w the near plane
 struct ShadowTile
 {
     float4x4 viewProj;
@@ -262,6 +263,130 @@ float spot_shadow(float3 worldPosition, int lightIndex, float3 N, float3 L)
         {
             float closest = shadow_atlas_depth(tile, coord.xy + float2(x, y) * texel);
             lit += (coord.z - bias > closest) ? 0.0 : 1.0;
+        }
+    }
+    return lit / 25.0;
+}
+
+// The largest radius, in a tile's texels, an area light's penumbra filter
+// reaches: a light far larger than the distance to its occluders blurs no
+// further.
+#define AE_AREA_SHADOW_MAX_RADIUS 24.0
+
+// The linear depth from the light of a depth the tile stores, through the
+// tile's near (params.w) and far (params.z) planes.
+float shadow_tile_linear_depth(ShadowTile tile, float depth)
+{
+    float n = tile.params.w;
+    float f = tile.params.z;
+    return n * f / max(f - depth * (f - n), 1e-6);
+}
+
+// Area shadow term for the fragment at worldPosition, lit by area light
+// areaIndex along L (toward its centre) with shading normal N: the tile of
+// the cube face the fragment lies in, if the light has tiles. A tube's
+// faces are a point light's, on the world axes; a rect's or a disc's are
+// in its own frame (its forward axis, its first axis and their cross
+// product), without the face behind a one-sided one, which lights nothing
+// there. With a penumbra size (LocalLight.attenuation.y, see
+// rendering_engine::local_shadow_light) a search of the occluders around
+// the fragment's texel finds their mean depth, and the PCF kernel widens to
+// the penumbra the light's size casts over the distance from them to the
+// receiver (Fernando, "Percentage-Closer Soft Shadows", 2005), measured on
+// the face, which spans 90 degrees; without one, a point light's fixed 3x3
+// kernel.
+float area_shadow(float3 worldPosition, int areaIndex, float3 N, float3 L)
+{
+    LocalLight light = area_light(areaIndex);
+    int firstTile = local_shadow_tile(light);
+    if (firstTile < 0)
+    {
+        return 1.0;
+    }
+    float3 toFrag = worldPosition - light.position.xyz;
+    float3 local = toFrag;
+    if (light.cone.w < 1.5)
+    {
+        float3 tangent = normalize(light.direction.xyz);
+        float3 forward = normalize(cross(light.direction.xyz, light.cone.xyz));
+        float3 up = cross(forward, tangent);
+        local = float3(dot(toFrag, forward), dot(toFrag, tangent), dot(toFrag, up));
+    }
+    int face = point_shadow_face(local);
+    if (light.cone.w < 1.5 && light.direction.w < 0.5)
+    {
+        if (face == 1)
+        {
+            return 1.0;
+        }
+        face = face == 0 ? 0 : face - 1;
+    }
+    ShadowTile tile = shadow_tiles[firstTile + face];
+    float3 a = abs(local);
+    float receiver = max(a.x, max(a.y, a.z));
+    if (receiver >= tile.params.z)
+    {
+        return 1.0;
+    }
+    float3 coord = shadow_tile_coord(tile, worldPosition);
+    if (coord.z > 1.0)
+    {
+        return 1.0;
+    }
+    float bias = max(tile.params.x * (1.0 - dot(N, L)), tile.params.x * 0.1);
+    float reference = coord.z - bias;
+    float texel = tile.params.y;
+    float size = light.attenuation.y;
+    if (size <= 0.0)
+    {
+        float fixedLit = 0.0;
+        for (int x = -1; x <= 1; ++x)
+        {
+            for (int y = -1; y <= 1; ++y)
+            {
+                float closest = shadow_atlas_depth(tile, coord.xy + float2(x, y) * texel);
+                fixedLit += (reference > closest) ? 0.0 : 1.0;
+            }
+        }
+        return fixedLit / 9.0;
+    }
+
+    // A face spans 2 * receiver world units at the receiver's depth, over
+    // its tile's width in atlas units.
+    float worldToAtlas = tile.rect.z / (2.0 * receiver);
+    float maxRadius = AE_AREA_SHADOW_MAX_RADIUS * texel;
+    // The occluders: within the light's size around the texel, as seen
+    // from the receiver, their mean linear depth.
+    float searchRadius = clamp(0.5 * size * worldToAtlas, texel, maxRadius);
+    float blockerSum = 0.0;
+    float blockers = 0.0;
+    [unroll] for (int bx = 0; bx < 4; ++bx)
+    {
+        [unroll] for (int by = 0; by < 4; ++by)
+        {
+            float2 offset = (float2(bx, by) - 1.5) / 1.5 * searchRadius;
+            float closest = shadow_atlas_depth(tile, coord.xy + offset);
+            if (reference > closest)
+            {
+                blockerSum += shadow_tile_linear_depth(tile, closest);
+                blockers += 1.0;
+            }
+        }
+    }
+    if (blockers == 0.0)
+    {
+        return 1.0;
+    }
+    float blocker = blockerSum / blockers;
+    float penumbra = size * max(receiver - blocker, 0.0) / max(blocker, 1e-4);
+    float radius = clamp(0.5 * penumbra * worldToAtlas, texel, maxRadius);
+    float lit = 0.0;
+    [unroll] for (int px = -2; px <= 2; ++px)
+    {
+        [unroll] for (int py = -2; py <= 2; ++py)
+        {
+            float closest = shadow_atlas_depth(tile, coord.xy + float2(px, py) * (0.5 * radius));
+            lit += (reference > closest) ? 0.0 : 1.0;
         }
     }
     return lit / 25.0;

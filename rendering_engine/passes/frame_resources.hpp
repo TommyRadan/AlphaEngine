@@ -163,17 +163,22 @@ namespace rendering_engine
     };
 
     /** @brief Upper bound of the local lights one view shadows through the atlas. */
-    constexpr uint32_t max_local_shadow_lights =
-        shadow_settings::max_spot_shadow_count + shadow_settings::max_point_shadow_count;
+    constexpr uint32_t max_local_shadow_lights = shadow_settings::max_spot_shadow_count +
+                                                 shadow_settings::max_point_shadow_count +
+                                                 shadow_settings::max_area_shadow_count;
 
-    /** @brief Upper bound of the atlas tiles one view renders: a tile per spot light, six per point light. */
+    /**
+     * @brief Upper bound of the atlas tiles one view renders: a tile per spot light, six per point light and at
+     *        most six per area light.
+     */
     constexpr uint32_t max_local_shadow_tiles =
         shadow_settings::max_spot_shadow_count +
-        shadow_settings::max_point_shadow_count * static_cast<uint32_t>(point_shadow_face_count);
+        (shadow_settings::max_point_shadow_count + shadow_settings::max_area_shadow_count) *
+            static_cast<uint32_t>(point_shadow_face_count);
 
     /**
      * @brief This frame's local-light shadows: the depth atlas, the tiles
-     *        the view's shadowed point and spot lights were rendered into,
+     *        the view's shadowed point, spot and area lights were rendered into,
      *        and which packed local light each tile set belongs to.
      */
     struct ALPHA_API local_shadow_data

@@ -395,7 +395,7 @@ namespace
     bool casts_shadows(const light_component& component)
     {
         const light_kind kind = kind_of(component);
-        return kind == light_kind::directional || kind == light_kind::point || kind == light_kind::spot;
+        return kind != light_kind::none && kind != light_kind::ambient;
     }
 
     bool is_spot(const light_component& component)
@@ -480,33 +480,40 @@ namespace
         return disc != nullptr ? &disc->two_sided : nullptr;
     }
 
+    // The shadow flag of a light kind that casts one; each declares its own.
+    bool* cast_shadow_flag(const light_component& component)
+    {
+        rendering_engine::light* light = component.get();
+        switch (kind_of(component))
+        {
+        case light_kind::directional:
+            return &static_cast<rendering_engine::directional_light*>(light)->cast_shadow;
+        case light_kind::point:
+            return &static_cast<rendering_engine::point_light*>(light)->cast_shadow;
+        case light_kind::spot:
+            return &static_cast<rendering_engine::spot_light*>(light)->cast_shadow;
+        case light_kind::rect:
+            return &static_cast<rendering_engine::rect_light*>(light)->cast_shadow;
+        case light_kind::disc:
+            return &static_cast<rendering_engine::disc_light*>(light)->cast_shadow;
+        case light_kind::tube:
+            return &static_cast<rendering_engine::tube_light*>(light)->cast_shadow;
+        default:
+            return nullptr;
+        }
+    }
+
     bool cast_shadow_of(const light_component& component)
     {
-        if (const auto* directional = light_as<rendering_engine::directional_light>(component))
-        {
-            return directional->cast_shadow;
-        }
-        if (const auto* point = light_as<rendering_engine::point_light>(component))
-        {
-            return point->cast_shadow;
-        }
-        const auto* spot = light_as<rendering_engine::spot_light>(component);
-        return spot != nullptr && spot->cast_shadow;
+        const bool* flag = cast_shadow_flag(component);
+        return flag != nullptr && *flag;
     }
 
     void set_cast_shadow(light_component& component, bool cast)
     {
-        if (auto* directional = light_as<rendering_engine::directional_light>(component))
+        if (bool* flag = cast_shadow_flag(component))
         {
-            directional->cast_shadow = cast;
-        }
-        else if (auto* point = light_as<rendering_engine::point_light>(component))
-        {
-            point->cast_shadow = cast;
-        }
-        else if (auto* spot = light_as<rendering_engine::spot_light>(component))
-        {
-            spot->cast_shadow = cast;
+            *flag = cast;
         }
     }
 

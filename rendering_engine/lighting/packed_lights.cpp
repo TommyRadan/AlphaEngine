@@ -41,6 +41,12 @@ namespace rendering_engine
             }
             else if (is_area_light(l.type))
             {
+                // An area light has no constant, linear or quadratic
+                // falloff; y holds its shadow's penumbra size, given with
+                // its shadow tiles.
+                slot.attenuation[1] = 0.0f;
+                slot.attenuation[2] = 0.0f;
+                slot.attenuation[3] = 0.0f;
                 // A rect's half-extent axes, so the shader has its corners,
                 // or a disc's radius axes; either emits along cross(first
                 // axis, second axis). A tube's half axis and its radius.
@@ -108,6 +114,10 @@ namespace rendering_engine
             if (shadow.local_index < local.size())
             {
                 local[shadow.local_index].position[3] = static_cast<float>(shadow.first_tile);
+                if (shadow.penumbra > 0.0f)
+                {
+                    local[shadow.local_index].attenuation[1] = shadow.penumbra;
+                }
             }
         }
     }
