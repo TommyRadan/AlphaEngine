@@ -13,10 +13,13 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
+#include <vector>
 
 #include <assets/image.hpp>
 #include <assets/terrain.hpp>
+#include <assets/terrain_edit.hpp>
 #include <core/export.hpp>
 #include <core/math/vec3.hpp>
 #include <core/math/vec4.hpp>
@@ -82,6 +85,10 @@ namespace runtime
      * called before the component is freed with its node (or removed),
      * removes the tiles. A terrain is meant to be placed by a node turned
      * about its Z axis alone, as the queries assume.
+     *
+     * A tool edits the maps in place with brushes (@ref apply_brush), which
+     * rebuild only the tiles, texels and collider samples they reach, and
+     * writes them back to their files (@ref save).
      */
     struct ALPHA_API terrain_component
     {
@@ -226,6 +233,90 @@ namespace runtime
          */
         core::math::vec3 normal_at(const node& owner, float x, float y) const;
 
+        /**
+         * @brief Applies @p brush once at the world point @p centre, with
+         *        @p owner, the node the component is attached to, placing
+         *        the terrain (assets::apply_terrain_brush, in its space):
+         *        sculpts the heightmap or paints the splat map, a flatten
+         *        levelling towards @p centre's height.
+         *
+         * The tiles over the samples it changed are built again, and the
+         * texels it painted uploaded, at the next extraction; a heightfield
+         * collider on the node takes both at the next physics step
+         * (@ref edited_since). Painting a terrain with no splat map makes
+         * one first, a texel per heightmap cell, each weighing the four
+         * layers alike (assets::terrain_even_weights), as no splat map does.
+         *
+         * @return what the brush changed.
+         */
+        assets::terrain_edit
+        apply_brush(const node& owner, const core::math::vec3& centre, const assets::terrain_brush& brush);
+
+        /**
+         * @brief Writes @p heights over the heightmap samples in @p samples
+         *        and @p splat over the splat map texels in @p texels, row by
+         *        row; an empty rectangle writes nothing to its map.
+         *
+         * The tiles, the splat map's texture and a heightfield collider take
+         * what it wrote as they take a brush's (@ref apply_brush), so a tool
+         * puts back the maps a stroke changed with it, to undo the stroke.
+         *
+         * @return false, writing nothing, when a rectangle reaches past its
+         *         map or holds more values than it is given.
+         */
+        bool write_maps(const assets::terrain_rect& samples,
+                        std::span<const uint16_t> heights,
+                        const assets::terrain_rect& texels,
+                        std::span<const assets::color> splat);
+
+        /** @brief Whether a brush or @ref write_maps changed a map since it was set or last saved (@ref save). */
+        bool modified() const noexcept
+        {
+            return m_heights_modified || m_splat_modified;
+        }
+
+        /**
+         * @brief Writes each map a brush changed back to the file it was set
+         *        from (@ref heightmap_reference, @ref splat_map_reference; a
+         *        GUID is looked up in @p services' asset database), through
+         *        the VFS: the heightmap in the format its file name picks
+         *        (assets::encode_heightmap), the splat map as an RGBA PNG.
+         *
+         * @return false, with @p error saying why, when a changed map has no
+         *         file to go to (a splat map a brush made, say: set it with
+         *         a reference first) or cannot be written; true when it
+         *         wrote every changed map, or there was none.
+         */
+        bool save(const engine_services* services, std::string* error = nullptr);
+
+        /**
+         * @brief A number that changes whenever the heightmap or the splat
+         *        map is set (not when a brush edits it), on which a
+         *        heightfield collider is built again; unique across the
+         *        process's terrains.
+         */
+        uint64_t maps_revision() const noexcept
+        {
+            return m_maps_revision;
+        }
+
+        /** @brief A number that changes with every brush application that changes a map, unique as @ref maps_revision
+         * is. */
+        uint64_t edit_revision() const noexcept
+        {
+            return m_edit_revision;
+        }
+
+        /**
+         * @brief The heightmap samples whose heights or holes the edits made
+         *        after edit revision @p revision changed (for the splat
+         *        map's texels, assets::terrain_samples_of_texels): empty
+         *        when none did, and nothing when the component no longer
+         *        keeps every edit since then (there were too many, or a map
+         *        was set since), so everything has to be taken again.
+         */
+        std::optional<assets::terrain_rect> edited_since(uint64_t revision) const;
+
         /** @brief The tiles drawn since the last extraction. */
         std::size_t tile_count() const noexcept
         {
@@ -247,6 +338,12 @@ namespace runtime
     private:
         // Makes the material, and uploads what changed since the last call.
         void prepare(const engine_services& services);
+
+        // Forgets the edits: a map was set.
+        void reset_edits();
+        // Notes what @p edit changed in the maps, which the tiles, the
+        // splat map's texture and a heightfield collider take next.
+        void note_edit(const assets::terrain_edit& edit);
 
         // On the heap, so the view the tiles are built from stays valid as
         // the component store relocates the component.
@@ -276,5 +373,27 @@ namespace runtime
         std::optional<terrain_layers> m_applied_layers;
         float m_applied_size{0.0f};
         float m_applied_height_scale{0.0f};
+        bool m_applied_holes{false};
+
+        // What the brushes changed since the last extraction: the samples
+        // whose tiles to build again and the texels to upload.
+        assets::terrain_rect m_pending_samples{};
+        assets::terrain_rect m_pending_texels{};
+        bool m_heights_modified{false};
+        bool m_splat_modified{false};
+
+        // The edits since the maps were set, each by the revision it took
+        // the component to, for the collider; the oldest are dropped once
+        // there are too many, and m_edits_after is the revision before the
+        // oldest kept.
+        struct logged_edit
+        {
+            uint64_t revision{0};
+            assets::terrain_rect samples{};
+        };
+        std::vector<logged_edit> m_edits;
+        uint64_t m_edits_after{0};
+        uint64_t m_maps_revision{0};
+        uint64_t m_edit_revision{0};
     };
 } // namespace runtime

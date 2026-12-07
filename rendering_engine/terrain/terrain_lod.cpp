@@ -106,6 +106,85 @@ rendering_engine::terrain_quadtree::terrain_quadtree(const assets::terrain_heigh
     }
 }
 
+void rendering_engine::terrain_quadtree::refresh(const assets::terrain_heightfield& field,
+                                                 const assets::terrain_rect& samples)
+{
+    if (empty() || !field.valid() || samples.empty())
+    {
+        return;
+    }
+    // The leaves whose squares reach the samples, a leaf to either side
+    // included for samples on a border: columns along +X, the tree's rows
+    // along +Y while the heightmap's run along -Y.
+    const float spacing = field.spacing();
+    const float extent = tile_extent(m_depth);
+    const auto last_sample = static_cast<float>(field.heights->resolution - 1u);
+    const auto leaves = static_cast<int64_t>(1u) << m_depth;
+    const auto leaf_of = [&](float metres)
+    { return std::clamp(static_cast<int64_t>(std::floor(metres / extent)), int64_t{0}, leaves - 1); };
+    int64_t first_x = std::max(leaf_of(static_cast<float>(samples.min_x) * spacing) - 1, int64_t{0});
+    int64_t last_x = std::min(leaf_of(static_cast<float>(samples.max_x - 1u) * spacing) + 1, leaves - 1);
+    int64_t first_y =
+        std::max(leaf_of((last_sample - static_cast<float>(samples.max_y - 1u)) * spacing) - 1, int64_t{0});
+    int64_t last_y = std::min(leaf_of((last_sample - static_cast<float>(samples.min_y)) * spacing) + 1, leaves - 1);
+
+    std::vector<std::pair<float, float>>& leaf_level = m_ranges[m_depth];
+    for (int64_t y = first_y; y <= last_y; ++y)
+    {
+        for (int64_t x = first_x; x <= last_x; ++x)
+        {
+            leaf_level[static_cast<std::size_t>(y * leaves + x)] =
+                leaf_range(field, static_cast<uint32_t>(x), static_cast<uint32_t>(y));
+        }
+    }
+    for (uint32_t level = m_depth; level-- > 0;)
+    {
+        first_x /= 2;
+        last_x /= 2;
+        first_y /= 2;
+        last_y /= 2;
+        const auto side = static_cast<int64_t>(1u) << level;
+        const std::vector<std::pair<float, float>>& below = m_ranges[level + 1u];
+        std::vector<std::pair<float, float>>& nodes = m_ranges[level];
+        for (int64_t y = first_y; y <= last_y; ++y)
+        {
+            for (int64_t x = first_x; x <= last_x; ++x)
+            {
+                std::pair<float, float> range{std::numeric_limits<float>::max(), std::numeric_limits<float>::lowest()};
+                for (const auto& [cx, cy] : std::array<std::pair<int64_t, int64_t>, 4>{
+                         {{2 * x, 2 * y}, {2 * x + 1, 2 * y}, {2 * x, 2 * y + 1}, {2 * x + 1, 2 * y + 1}}})
+                {
+                    const std::pair<float, float>& child = below[static_cast<std::size_t>(cy * side * 2 + cx)];
+                    range.first = std::min(range.first, child.first);
+                    range.second = std::max(range.second, child.second);
+                }
+                nodes[static_cast<std::size_t>(y * side + x)] = range;
+            }
+        }
+    }
+}
+
+bool rendering_engine::terrain_quadtree::covers(const terrain_tile_key& key,
+                                                const assets::terrain_rect& samples,
+                                                uint32_t resolution) const noexcept
+{
+    if (empty() || samples.empty() || resolution < 2 || key.level > m_depth)
+    {
+        return false;
+    }
+    // Both in metres from the terrain's -X and -Y edges.
+    const float spacing = m_size / static_cast<float>(resolution - 1u);
+    const float extent = tile_extent(key.level);
+    const float tile_min_x = extent * static_cast<float>(key.x);
+    const float tile_min_y = extent * static_cast<float>(key.y);
+    const auto last = static_cast<float>(resolution - 1u);
+    const float min_x = static_cast<float>(samples.min_x) * spacing;
+    const float max_x = static_cast<float>(samples.max_x - 1u) * spacing;
+    const float min_y = (last - static_cast<float>(samples.max_y - 1u)) * spacing;
+    const float max_y = (last - static_cast<float>(samples.min_y)) * spacing;
+    return min_x <= tile_min_x + extent && max_x >= tile_min_x && min_y <= tile_min_y + extent && max_y >= tile_min_y;
+}
+
 std::pair<float, float>
 rendering_engine::terrain_quadtree::leaf_range(const assets::terrain_heightfield& field, uint32_t x, uint32_t y) const
 {

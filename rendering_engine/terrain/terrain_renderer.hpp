@@ -68,8 +68,9 @@ namespace rendering_engine
      * a metre, at the default @ref terrain_draw_settings::lod_distance.
      *
      * The renderer keeps a view of the heightfield it was given
-     * (@ref set_heightfield), whose heightmap its owner keeps alive and
-     * unchanged until it sets the heightfield again; @ref release destroys
+     * (@ref set_heightfield), whose heightmap its owner keeps alive until it
+     * sets the heightfield again, and changes in place only to tell the
+     * renderer which samples changed (@ref invalidate); @ref release destroys
      * its proxies, which its owner calls before the world goes. Main-thread
      * only, like the render world.
      */
@@ -102,6 +103,15 @@ namespace rendering_engine
         {
             return m_tree;
         }
+
+        /**
+         * @brief Builds again, at the next @ref update, the tiles drawn over
+         *        @p samples, a rectangle of the heightmap's samples its owner
+         *        changed in place since @ref set_heightfield, and takes the
+         *        quadtree's height ranges over them again; the other tiles
+         *        stay as they are.
+         */
+        void invalidate(const assets::terrain_rect& samples);
 
         /** @brief Draws every tile with @p mat, not owned, from the next @ref update on; null draws nothing. */
         void set_material(material* mat);
@@ -142,6 +152,9 @@ namespace rendering_engine
             terrain_tile_key key{};
             std::shared_ptr<mesh_asset> mesh;
             mesh_proxy_handle proxy{};
+            // Over samples changed since it was built: built again at the
+            // next update.
+            bool stale{false};
         };
 
         // Removes every proxy and drops every tile, keeping the selection

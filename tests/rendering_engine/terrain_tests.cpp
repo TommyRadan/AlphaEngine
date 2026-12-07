@@ -10,6 +10,7 @@
 #include <vector>
 
 #include <assets/terrain.hpp>
+#include <assets/terrain_edit.hpp>
 #include <core/math/math.hpp>
 #include <rendering_engine/material_library.hpp>
 #include <rendering_engine/materials/material.hpp>
@@ -104,6 +105,44 @@ TEST_CASE("terrain lod: the tree is as deep as its leaves need to draw one quad 
     CHECK((corner.skirt_edges & assets::terrain_edge::south) == 0);
     CHECK((corner.skirt_edges & assets::terrain_edge::east) != 0);
     CHECK((corner.skirt_edges & assets::terrain_edge::north) != 0);
+}
+
+TEST_CASE("terrain lod: an edit takes the height ranges over its samples again, and covers the tiles over them")
+{
+    // 129² samples a metre apart: 2 × 2 leaves of 64 m, flat at the bottom.
+    assets::heightmap heights;
+    heights.resolution = 129;
+    heights.samples.assign(129u * 129u, 0);
+    const assets::terrain_heightfield field{&heights, 128.0f, 10.0f};
+    rendering_engine::terrain_quadtree tree{field};
+    REQUIRE(tree.depth() == 1);
+
+    // Rows 10 to 12 lie 116 to 118 m from the -Y edge: the north-west leaf.
+    const assets::terrain_rect raised{10, 10, 13, 13};
+    for (uint32_t row = raised.min_y; row < raised.max_y; ++row)
+    {
+        for (uint32_t column = raised.min_x; column < raised.max_x; ++column)
+        {
+            heights.samples[static_cast<std::size_t>(row) * 129u + column] = 65535;
+        }
+    }
+    CHECK(tree.height_range({1, 0, 1}).second == doctest::Approx(0.0f));
+    tree.refresh(field, raised);
+    CHECK(tree.height_range({1, 0, 1}).second == doctest::Approx(10.0f));
+    CHECK(tree.height_range({0, 0, 0}).second == doctest::Approx(10.0f));
+    CHECK(tree.height_range({1, 1, 0}).second == doctest::Approx(0.0f));
+    CHECK(tree.height_range({1, 0, 0}).second == doctest::Approx(0.0f));
+
+    CHECK(tree.covers({1, 0, 1}, raised, 129));
+    CHECK(tree.covers({0, 0, 0}, raised, 129));
+    CHECK_FALSE(tree.covers({1, 1, 1}, raised, 129));
+    CHECK_FALSE(tree.covers({1, 0, 0}, raised, 129));
+    // A sample on the border between two leaves is in both.
+    const assets::terrain_rect border{64, 10, 65, 11};
+    CHECK(tree.covers({1, 0, 1}, border, 129));
+    CHECK(tree.covers({1, 1, 1}, border, 129));
+    CHECK_FALSE(tree.covers({1, 1, 0}, border, 129));
+    CHECK_FALSE(tree.covers({1, 0, 1}, assets::terrain_rect{}, 129));
 }
 
 TEST_CASE("terrain lod: the tiles cover the terrain once, finest under the viewer and coarsest far from it")
@@ -243,7 +282,7 @@ TEST_CASE("terrain renderer: its proxies follow the tiles the viewer picks")
 
     {
         rendering_engine::render_world world;
-        const assets::heightmap heights = ramp(257);
+        assets::heightmap heights = ramp(257);
         rendering_engine::terrain_renderer renderer;
         renderer.set_heightfield(assets::terrain_heightfield{&heights, 512.0f, 20.0f});
         renderer.set_material(terrain.get());
@@ -262,6 +301,25 @@ TEST_CASE("terrain renderer: its proxies follow the tiles the viewer picks")
             CHECK_FALSE(proxy.source.casts_shadow);
             CHECK(proxy.world.data()[12] == doctest::Approx(100.0f));
         }
+
+        // An edit in place builds again the tiles over the samples it changed, and those alone.
+        std::vector<const rendering_engine::mesh_asset*> before;
+        for (const rendering_engine::mesh_proxy& proxy : world.meshes())
+        {
+            before.push_back(proxy.source.mesh.get());
+        }
+        heights.samples[0] = 30000;
+        heights.samples[1] = 30000;
+        renderer.invalidate(assets::terrain_rect{0, 0, 2, 1});
+        renderer.update(world, device, placed, core::math::vec3{100.0f - 200.0f, -200.0f, 0.0f}, settings);
+        REQUIRE(renderer.tile_count() == near);
+        std::size_t rebuilt = 0;
+        for (std::size_t i = 0; i < world.meshes().size(); ++i)
+        {
+            rebuilt += world.meshes()[i].source.mesh.get() != before[i] ? 1u : 0u;
+        }
+        CHECK(rebuilt >= 1);
+        CHECK(rebuilt < near);
 
         // From far away the root alone, and a hidden terrain keeps its tiles.
         renderer.update(world, device, placed, core::math::vec3{0.0f, 0.0f, 1.0e5f}, settings);

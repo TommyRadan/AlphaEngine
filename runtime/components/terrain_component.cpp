@@ -4,12 +4,14 @@
 #include <runtime/components/terrain_component.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <exception>
 #include <utility>
 #include <vector>
 
 #include <assets/asset_database.hpp>
+#include <assets/png_encode.hpp>
 #include <core/guid.hpp>
 #include <core/log.hpp>
 #include <core/math/mat4.hpp>
@@ -33,16 +35,32 @@ namespace
     namespace math = core::math;
     namespace names = rendering_engine::terrain_material_names;
 
-    // Reads the file @p reference names, a GUID (looked up in @p services'
-    // asset database) or a VFS path, into @p bytes, with the path it read
-    // in @p path; false with @p error saying why when it cannot.
-    bool read_reference(const std::string& reference,
-                        const runtime::engine_services* services,
-                        std::vector<std::byte>& bytes,
-                        std::string& path,
-                        std::string& error)
+    // The edits a terrain keeps for its collider; past this many the
+    // collider is built again.
+    constexpr std::size_t max_logged_edits = 256;
+
+    // The next of the revisions that tell the terrains' map changes and
+    // edits apart.
+    uint64_t next_revision()
+    {
+        static std::atomic<uint64_t> last{0};
+        return ++last;
+    }
+
+    // The VFS path of the file @p reference names, a GUID (looked up in
+    // @p services' asset database) or a VFS path; false with @p error saying
+    // why when there is none.
+    bool path_of(const std::string& reference,
+                 const runtime::engine_services* services,
+                 std::string& path,
+                 std::string& error)
     {
         path = reference;
+        if (reference.empty())
+        {
+            error = "it was not set from a file";
+            return false;
+        }
         if (const std::optional<core::guid> id = core::guid::parse(reference))
         {
             const assets::asset_database* database = services != nullptr ? services->asset_database : nullptr;
@@ -55,7 +73,20 @@ namespace
             }
             path = *found;
         }
-        return core::default_vfs().read_file(core::os::utf8_path(path), bytes, &error);
+        return true;
+    }
+
+    // Reads the file @p reference names (@ref path_of) into @p bytes, with
+    // the path it read in @p path; false with @p error saying why when it
+    // cannot.
+    bool read_reference(const std::string& reference,
+                        const runtime::engine_services* services,
+                        std::vector<std::byte>& bytes,
+                        std::string& path,
+                        std::string& error)
+    {
+        return path_of(reference, services, path, error) &&
+               core::default_vfs().read_file(core::os::utf8_path(path), bytes, &error);
     }
 
     bool any_hole(const assets::image& splat)
@@ -96,7 +127,12 @@ namespace
     }
 } // namespace
 
-runtime::terrain_component::terrain_component() : m_heights{std::make_shared<assets::heightmap>()} {}
+runtime::terrain_component::terrain_component()
+    : m_heights{std::make_shared<assets::heightmap>()}, m_maps_revision{next_revision()}
+{
+    m_edit_revision = m_maps_revision;
+    m_edits_after = m_edit_revision;
+}
 
 runtime::terrain_component::~terrain_component() = default;
 
@@ -185,6 +221,8 @@ void runtime::terrain_component::set_heightmap(assets::heightmap heights, std::s
     m_heights = std::make_shared<assets::heightmap>(std::move(heights));
     m_heightmap_reference = m_heights->valid() ? std::move(reference) : std::string{};
     m_heights_dirty = true;
+    m_heights_modified = false;
+    reset_edits();
 }
 
 bool runtime::terrain_component::set_splat_map(const std::string& reference, const engine_services* services)
@@ -223,6 +261,189 @@ void runtime::terrain_component::set_splat_map(assets::image splat, std::string 
     m_splat_reference = m_splat.get_pixels() != nullptr ? std::move(reference) : std::string{};
     m_has_holes = any_hole(m_splat);
     m_splat_dirty = true;
+    m_splat_modified = false;
+    reset_edits();
+}
+
+void runtime::terrain_component::reset_edits()
+{
+    m_maps_revision = next_revision();
+    m_edits.clear();
+    m_edits_after = m_edit_revision;
+}
+
+assets::terrain_edit runtime::terrain_component::apply_brush(const node& owner,
+                                                             const core::math::vec3& centre,
+                                                             const assets::terrain_brush& brush)
+{
+    if (m_heights == nullptr)
+    {
+        return {};
+    }
+    const core::math::vec3 local = transform_point(core::math::inverse(owner.world_matrix()), centre);
+    const bool paints =
+        brush.mode == assets::terrain_brush_mode::paint || brush.mode == assets::terrain_brush_mode::hole;
+    if (paints && m_splat.get_pixels() == nullptr && m_heights->valid())
+    {
+        const uint32_t cells = m_heights->resolution - 1u;
+        m_splat = assets::image{cells, cells, assets::terrain_even_weights};
+        m_splat_dirty = true;
+        m_splat_modified = true;
+    }
+    const assets::terrain_edit edit = assets::apply_terrain_brush(
+        *m_heights, m_splat, size, height_scale, core::math::vec2{local.x, local.y}, local.z, brush);
+    if (!edit.texels.empty())
+    {
+        // A brush that cuts makes a hole; one that paints may fill the last.
+        m_has_holes = brush.mode == assets::terrain_brush_mode::hole || (m_has_holes && any_hole(m_splat));
+    }
+    note_edit(edit);
+    return edit;
+}
+
+bool runtime::terrain_component::write_maps(const assets::terrain_rect& samples,
+                                            std::span<const uint16_t> heights,
+                                            const assets::terrain_rect& texels,
+                                            std::span<const assets::color> splat)
+{
+    const auto area = [](const assets::terrain_rect& rect)
+    {
+        return rect.empty() ? std::size_t{0}
+                            : static_cast<std::size_t>(rect.max_x - rect.min_x) * (rect.max_y - rect.min_y);
+    };
+    const uint32_t resolution = m_heights != nullptr ? m_heights->resolution : 0u;
+    if (!samples.empty() &&
+        (samples.max_x > resolution || samples.max_y > resolution || heights.size() < area(samples)))
+    {
+        return false;
+    }
+    if (!texels.empty() &&
+        (texels.max_x > m_splat.get_width() || texels.max_y > m_splat.get_height() || splat.size() < area(texels)))
+    {
+        return false;
+    }
+    assets::terrain_edit edit{};
+    if (!samples.empty())
+    {
+        const uint32_t width = samples.max_x - samples.min_x;
+        for (uint32_t row = samples.min_y; row < samples.max_y; ++row)
+        {
+            const std::span<const uint16_t> source =
+                heights.subspan(static_cast<std::size_t>(row - samples.min_y) * width, width);
+            std::copy(source.begin(),
+                      source.end(),
+                      m_heights->samples.begin() + static_cast<std::ptrdiff_t>(row) * resolution + samples.min_x);
+        }
+        edit.samples = samples;
+    }
+    if (!texels.empty())
+    {
+        const uint32_t width = texels.max_x - texels.min_x;
+        for (uint32_t y = texels.min_y; y < texels.max_y; ++y)
+        {
+            for (uint32_t x = texels.min_x; x < texels.max_x; ++x)
+            {
+                m_splat.set_pixel(x, y, splat[static_cast<std::size_t>(y - texels.min_y) * width + (x - texels.min_x)]);
+            }
+        }
+        m_has_holes = any_hole(m_splat);
+        edit.texels = texels;
+    }
+    note_edit(edit);
+    return true;
+}
+
+void runtime::terrain_component::note_edit(const assets::terrain_edit& edit)
+{
+    if (!edit.changed())
+    {
+        return;
+    }
+    assets::terrain_rect samples = edit.samples;
+    if (!edit.samples.empty())
+    {
+        m_heights_modified = true;
+        m_pending_samples.merge(edit.samples);
+    }
+    if (!edit.texels.empty())
+    {
+        m_splat_modified = true;
+        m_pending_texels.merge(edit.texels);
+        if (m_heights->valid())
+        {
+            samples.merge(assets::terrain_samples_of_texels(
+                edit.texels, m_heights->resolution, m_splat.get_width(), m_splat.get_height()));
+        }
+    }
+    m_edit_revision = next_revision();
+    m_edits.push_back(logged_edit{m_edit_revision, samples});
+    if (m_edits.size() > max_logged_edits)
+    {
+        m_edits_after = m_edits.front().revision;
+        m_edits.erase(m_edits.begin());
+    }
+}
+
+std::optional<assets::terrain_rect> runtime::terrain_component::edited_since(uint64_t revision) const
+{
+    if (revision < m_edits_after)
+    {
+        return std::nullopt;
+    }
+    assets::terrain_rect samples{};
+    for (const logged_edit& edit : m_edits)
+    {
+        if (edit.revision > revision)
+        {
+            samples.merge(edit.samples);
+        }
+    }
+    return samples;
+}
+
+bool runtime::terrain_component::save(const engine_services* services, std::string* error)
+{
+    const auto fail = [error](const std::string& reason)
+    {
+        LOG_WRN("runtime::terrain_component::save: %s", reason.c_str());
+        if (error != nullptr)
+        {
+            *error = reason;
+        }
+        return false;
+    };
+    std::string path;
+    std::string reason;
+    if (m_heights_modified)
+    {
+        if (!path_of(m_heightmap_reference, services, path, reason))
+        {
+            return fail("the heightmap has no file to be written to: " + reason);
+        }
+        const std::vector<std::byte> bytes = assets::encode_heightmap(*m_heights, path);
+        if (bytes.empty() ||
+            !core::default_vfs().write_file(core::os::utf8_path(path), bytes.data(), bytes.size(), &reason))
+        {
+            return fail("the heightmap could not be written to '" + path + "': " + reason);
+        }
+        m_heights_modified = false;
+    }
+    if (m_splat_modified)
+    {
+        if (!path_of(m_splat_reference, services, path, reason))
+        {
+            return fail("the splat map has no file to be written to: " + reason);
+        }
+        const std::vector<std::uint8_t> bytes = assets::encode_png_rgba8(
+            reinterpret_cast<const std::uint8_t*>(m_splat.get_pixels()), m_splat.get_width(), m_splat.get_height());
+        if (bytes.empty() ||
+            !core::default_vfs().write_file(core::os::utf8_path(path), bytes.data(), bytes.size(), &reason))
+        {
+            return fail("the splat map could not be written to '" + path + "': " + reason);
+        }
+        m_splat_modified = false;
+    }
+    return true;
 }
 
 bool runtime::terrain_component::set_layer_albedo(uint32_t layer,
@@ -372,8 +593,43 @@ void runtime::terrain_component::prepare(const engine_services& services)
         {
             (void)m_material->clear_texture(names::splat_map);
         }
+        m_pending_texels = {};
+        m_applied_holes = m_has_holes;
         (void)m_material->set_keyword(rendering_engine::keyword_define(rendering_engine::material_keyword::alpha_test),
                                       m_has_holes);
+    }
+    else if (!m_pending_texels.empty())
+    {
+        // The texels the brushes painted, row by row.
+        const assets::terrain_rect texels = m_pending_texels;
+        m_pending_texels = {};
+        if (m_splat_texture != nullptr)
+        {
+            const uint32_t width = texels.max_x - texels.min_x;
+            const uint32_t height = texels.max_y - texels.min_y;
+            std::vector<assets::color> region;
+            region.reserve(static_cast<std::size_t>(width) * height);
+            const assets::color* pixels = m_splat.get_pixels();
+            for (uint32_t row = texels.min_y; row < texels.max_y; ++row)
+            {
+                const assets::color* first =
+                    pixels + static_cast<std::size_t>(row) * m_splat.get_width() + texels.min_x;
+                region.insert(region.end(), first, first + width);
+            }
+            rendering_engine::gpu::texture_write_region target{};
+            target.x = texels.min_x;
+            target.y = texels.min_y;
+            target.width = width;
+            target.height = height;
+            (void)services.gpu->write_texture_region(
+                m_splat_texture->texture, target, region.data(), region.size() * sizeof(assets::color));
+        }
+        if (m_applied_holes != m_has_holes)
+        {
+            m_applied_holes = m_has_holes;
+            (void)m_material->set_keyword(
+                rendering_engine::keyword_define(rendering_engine::material_keyword::alpha_test), m_has_holes);
+        }
     }
 
     if (m_layer_textures_dirty)
@@ -409,7 +665,13 @@ void runtime::terrain_component::prepare(const engine_services& services)
         m_heights_dirty = false;
         m_applied_size = size;
         m_applied_height_scale = height_scale;
+        m_pending_samples = {};
         m_renderer.set_heightfield(heightfield());
+    }
+    else if (!m_pending_samples.empty())
+    {
+        m_renderer.invalidate(m_pending_samples);
+        m_pending_samples = {};
     }
 }
 
