@@ -11,7 +11,8 @@
  * assets/virtual_texture.hpp whose pages are resident only where a view
  * needs them. Its pages come from a cooked @c .vtex file, read a page at a
  * time on the engine's I/O thread, or from a generator the caller hands
- * over (an image held in memory, pages composited on the fly). The
+ * over (an image held in memory, pages composited on the fly), run on the
+ * job pool when the system has one. The
  * @ref virtual_texture_system, which the asset cache owns, keeps every
  * resident page in one physical atlas (an RGBA8 texture
  * @ref virtual_texturing_settings::atlas_pages pages square, each page with
@@ -38,6 +39,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -55,6 +57,11 @@
 #include <rendering_engine/resources/virtual_texture_residency.hpp>
 #include <rendering_engine/resources/virtual_texturing_settings.hpp>
 
+namespace core
+{
+    struct job_pool;
+}
+
 namespace rendering_engine
 {
     namespace gpu
@@ -68,7 +75,10 @@ namespace rendering_engine
     /**
      * @brief Writes page @p page, with its border, as
      *        @c layout.page_bytes() bytes of RGBA8 texels into @p out; false
-     *        when it cannot, which leaves the page unloaded.
+     *        when it cannot, which leaves the page unloaded. Called on a
+     *        worker of the job pool, several pages at once, so it reads only
+     *        what it holds itself and nothing that changes; a copy of it may
+     *        outlive its texture until the pages in flight finish.
      */
     using virtual_page_generator = std::function<bool(const assets::virtual_page& page, std::span<std::byte> out)>;
 
@@ -177,6 +187,16 @@ namespace rendering_engine
          */
         void init(gpu::device& device, core::async_io* io, const virtual_texturing_settings& settings);
 
+        /**
+         * @brief Runs the generators on @p jobs (which must outlive the
+         *        pages in flight; null runs them on the main thread, in
+         *        @ref update).
+         */
+        void set_jobs(core::job_pool* jobs) noexcept
+        {
+            m_jobs = jobs;
+        }
+
         /** @brief Cancels the reads not started, waits for those running and lets every texture go. */
         void quit();
 
@@ -265,6 +285,16 @@ namespace rendering_engine
             std::vector<std::byte> bytes;
         };
 
+        // A page a generator writes on the job pool: the worker fills
+        // bytes and sets ok, then done, which the main thread polls.
+        struct generated_page
+        {
+            virtual_page_request page;
+            std::vector<std::byte> bytes;
+            bool ok{false};
+            std::atomic<bool> done{false};
+        };
+
         std::shared_ptr<virtual_texture>
         adopt(const assets::virtual_texture_layout& layout, source origin, const std::string& label);
         bool ensure_atlas(const assets::virtual_texture_layout& layout, const std::string& label);
@@ -279,7 +309,9 @@ namespace rendering_engine
         std::vector<source> m_sources;
         std::shared_ptr<texture_asset> m_atlas;
         std::uint32_t m_atlas_stride{0};
+        core::job_pool* m_jobs{nullptr};
         std::vector<pending_read> m_reads;
+        std::vector<std::shared_ptr<generated_page>> m_generating;
         std::vector<arrived_page> m_arrived;
         std::vector<virtual_page_demand> m_demands;
         std::vector<virtual_page_request> m_loads;

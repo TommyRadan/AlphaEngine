@@ -6,6 +6,8 @@ target_sources(alpha_render PRIVATE
     terrain_lod.hpp
     terrain_material.cpp
     terrain_material.hpp
+    terrain_virtual_texture.cpp
+    terrain_virtual_texture.hpp
     terrain_renderer.cpp
     terrain_renderer.hpp
 )
