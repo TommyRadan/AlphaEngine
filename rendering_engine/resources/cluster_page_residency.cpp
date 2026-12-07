@@ -278,6 +278,24 @@ namespace rendering_engine
         return plan;
     }
 
+    bool cluster_page_residency::adopt(cluster_page_ref page)
+    {
+        const page_entry* entry = find(page);
+        if (entry == nullptr || entry->state != cluster_page_state::absent)
+        {
+            return false;
+        }
+        for (const std::uint32_t dependency : entry->dependencies)
+        {
+            if (m_meshes[page.mesh].pages[dependency].state != cluster_page_state::resident)
+            {
+                return false;
+            }
+        }
+        hold(page, cluster_page_state::resident);
+        return true;
+    }
+
     void cluster_page_residency::loaded(cluster_page_ref page)
     {
         page_entry* entry = find(page);

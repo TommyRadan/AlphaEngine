@@ -123,6 +123,13 @@ namespace rendering_engine
          */
         cluster_page_plan update();
 
+        /**
+         * @brief Takes @p page as resident without a load (its payload was
+         *        placed with its mesh): true when it was absent and the pages
+         *        it depends on are resident.
+         */
+        bool adopt(cluster_page_ref page);
+
         /** @brief A load @ref update queued has arrived: the page is resident. */
         void loaded(cluster_page_ref page);
 

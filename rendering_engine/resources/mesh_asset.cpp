@@ -12,6 +12,7 @@
 #include <assets/skin_bounds.hpp>
 #include <rendering_engine/gpu/buffer.hpp>
 #include <rendering_engine/gpu/device.hpp>
+#include <rendering_engine/resources/cluster_streaming.hpp>
 
 namespace rendering_engine
 {
@@ -83,7 +84,8 @@ namespace rendering_engine
                                             const assets::mesh_data& data,
                                             assets::vertex_format format,
                                             std::string key,
-                                            const std::shared_ptr<mesh_arena>& arena)
+                                            const std::shared_ptr<mesh_arena>& arena,
+                                            cluster_streaming* streaming)
     {
         if (data.vertex_stride == 0 || data.vertex_bytes.size() < data.vertex_stride)
         {
@@ -162,6 +164,11 @@ namespace rendering_engine
         // Indexed geometry goes into the arena when there is one: its draw
         // addresses it by base vertex and first index. Morphed geometry keeps
         // buffers of its own, which the morph pass reads as storage.
+        if (arena != nullptr && streaming != nullptr && !data.indices.empty() && !morphed &&
+            streaming->place(asset, data, arena))
+        {
+            return asset;
+        }
         if (arena != nullptr && !data.indices.empty() && !morphed)
         {
             const std::optional<mesh_arena_allocation> placed =

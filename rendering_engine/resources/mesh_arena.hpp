@@ -131,6 +131,20 @@ namespace rendering_engine
     };
 
     /**
+     * @brief Where one cluster page of a streamed mesh lives in a
+     *        @ref mesh_arena: in one arena page, its vertices and its
+     *        triangles' indices, and its clusters' geometry in the cluster
+     *        geometry buffer, in words.
+     */
+    struct cluster_page_placement
+    {
+        uint32_t page{0};
+        range_allocator::range vertices{};
+        range_allocator::range indices{};
+        range_allocator::range geometry{};
+    };
+
+    /**
      * @brief Pages of one vertex buffer and one index buffer each, from which
      *        meshes take aligned ranges.
      *
@@ -210,6 +224,49 @@ namespace rendering_engine
          */
         void flush_cluster_patches();
 
+        /**
+         * @brief Places a streamed mesh's cluster records, every one with
+         *        @p flags and no index run or geometry, against arena page
+         *        @p page, with no vertices or indices: the streamed mesh's
+         *        pages bring those (@ref reserve_cluster_page). Its draws
+         *        address the page from base vertex 0, so its indices name
+         *        vertices of the page's buffer wherever they lie.
+         */
+        std::optional<mesh_arena_allocation>
+        place_cluster_records(uint32_t page, std::span<const assets::mesh_cluster> clusters, uint32_t flags);
+
+        /**
+         * @brief Takes room for one cluster page in arena page @p page, or,
+         *        without one, the first page with room for it (opening one
+         *        when none has): @p vertex_bytes of vertices at a multiple of
+         *        @p vertex_stride, @p index_count indices and @p geometry_words
+         *        words of cluster geometry. Nothing when it does not fit.
+         */
+        std::optional<cluster_page_placement> reserve_cluster_page(std::optional<uint32_t> page,
+                                                                   uint64_t vertex_bytes,
+                                                                   uint32_t vertex_stride,
+                                                                   uint64_t index_count,
+                                                                   uint64_t geometry_words);
+
+        /**
+         * @brief Writes a reserved page's vertices, indices and geometry
+         *        words, whose vertex indices already name vertices of the
+         *        page's buffer from vertex 0 (@ref first_vertex_of).
+         */
+        void write_cluster_page(const cluster_page_placement& placement,
+                                const void* vertices,
+                                std::span<const uint32_t> indices,
+                                std::span<const uint32_t> geometry_words);
+
+        /** @brief Returns a cluster page's ranges. */
+        void free_cluster_page(const cluster_page_placement& placement);
+
+        /** @brief The vertex a placement's first vertex is, counted from vertex 0 of its page's buffer. */
+        static uint32_t first_vertex_of(const cluster_page_placement& placement, uint32_t vertex_stride) noexcept
+        {
+            return static_cast<uint32_t>(placement.vertices.offset / vertex_stride);
+        }
+
         /** @brief Returns @p allocation's ranges to their page. */
         void free(const mesh_arena_allocation& allocation);
 
@@ -255,7 +312,7 @@ namespace rendering_engine
         uint64_t used_bytes() const noexcept;
 
     private:
-        struct page
+        struct page_store
         {
             gpu::buffer vertex_buffer{};
             gpu::buffer index_buffer{};
@@ -283,13 +340,20 @@ namespace rendering_engine
         // do not fit; empty when it cannot.
         range_allocator::range place_words(word_store& store, std::span<const uint32_t> words);
 
+        // Takes @p units units of @p store, growing it when they do not fit;
+        // empty when it cannot.
+        range_allocator::range reserve_words(word_store& store, uint64_t units);
+
+        // Writes @p words at the start of @p range of @p store.
+        void write_words(word_store& store, range_allocator::range range, std::span<const uint32_t> words);
+
         // Places @p clusters, and their geometry when every one has any.
         void place_clusters(mesh_arena_allocation& placed,
                             std::span<const uint32_t> indices,
                             std::span<const assets::mesh_cluster> clusters);
 
         gpu::device* m_device;
-        std::vector<page> m_pages;
+        std::vector<page_store> m_pages;
         // The words of the cluster buffer patched since the last flush.
         std::size_t m_patched_first{SIZE_MAX};
         std::size_t m_patched_end{0};

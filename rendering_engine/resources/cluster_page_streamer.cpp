@@ -53,6 +53,16 @@ namespace rendering_engine
         return id;
     }
 
+    bool cluster_page_streamer::adopt(cluster_mesh_id mesh, std::uint32_t page, std::uint32_t base)
+    {
+        if (mesh >= m_meshes.size() || page >= m_meshes[mesh].bases.size() || !m_residency.adopt({mesh, page}))
+        {
+            return false;
+        }
+        m_meshes[mesh].bases[page] = base;
+        return true;
+    }
+
     void cluster_page_streamer::remove_mesh(cluster_mesh_id mesh)
     {
         if (mesh >= m_meshes.size() || m_meshes[mesh].paging == nullptr)
