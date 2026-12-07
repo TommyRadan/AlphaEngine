@@ -15,10 +15,19 @@
 #include <random>
 #include <span>
 #include <string>
+#include <type_traits>
+#include <utility>
+#include <variant>
+#include <vector>
 
+#include <core/math/math.hpp>
 #include <core/net/transport.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/networking.hpp>
+#include <runtime/node.hpp>
+#include <runtime/replication/replicated_component.hpp>
+#include <runtime/replication/replication.hpp>
+#include <runtime/scene.hpp>
 
 namespace
 {
@@ -34,6 +43,22 @@ namespace
     struct client_ref
     {
         std::shared_ptr<net::client> client;
+    };
+
+    // A replicator as a script holds it: exactly one of the two sides; empty once closed.
+    struct replicator_ref
+    {
+        std::shared_ptr<runtime::replication::server_replicator> server;
+        std::shared_ptr<runtime::replication::client_replicator> client;
+
+        runtime::replication::replicator* get() const noexcept
+        {
+            if (server != nullptr)
+            {
+                return server.get();
+            }
+            return client.get();
+        }
     };
 
     runtime::network_hub& hub_of(const runtime::script_host::state& host)
@@ -142,6 +167,112 @@ namespace
         return out;
     }
 
+    runtime::replication::replicator& open(const replicator_ref& self)
+    {
+        runtime::replication::replicator* replicator = self.get();
+        if (replicator == nullptr)
+        {
+            raise("the replicator is closed");
+        }
+        return *replicator;
+    }
+
+    bool is_integer(const sol::object& value)
+    {
+        lua_State* state = value.lua_state();
+        value.push(state);
+        const bool integer = lua_isinteger(state, -1) != 0;
+        lua_pop(state, 1);
+        return integer;
+    }
+
+    // A remote call's argument from a Lua value: a boolean, an integer, a number, a string or a vector or
+    // quaternion; raises for anything else.
+    runtime::field_value argument_of(const sol::object& value, std::size_t index)
+    {
+        switch (value.get_type())
+        {
+        case sol::type::boolean:
+            return value.as<bool>();
+        case sol::type::number:
+            if (is_integer(value))
+            {
+                return value.as<std::int64_t>();
+            }
+            return value.as<float>();
+        case sol::type::string:
+            return value.as<std::string>();
+        default:
+            break;
+        }
+        if (value.is<core::math::vec2>())
+        {
+            return value.as<core::math::vec2>();
+        }
+        if (value.is<core::math::vec3>())
+        {
+            return value.as<core::math::vec3>();
+        }
+        if (value.is<core::math::vec4>())
+        {
+            return value.as<core::math::vec4>();
+        }
+        if (value.is<core::math::quat>())
+        {
+            return value.as<core::math::quat>();
+        }
+        raise("argument " + std::to_string(index) +
+              " of a remote call is not a boolean, a number, a string, a vector or a quaternion");
+    }
+
+    sol::object lua_of(sol::state_view lua, const runtime::field_value& value)
+    {
+        return std::visit(
+            [&lua](const auto& held) -> sol::object
+            {
+                using held_type = std::decay_t<decltype(held)>;
+                if constexpr (std::is_same_v<held_type, runtime::object_value> ||
+                              std::is_same_v<held_type, std::vector<core::math::vec3>>)
+                {
+                    return sol::make_object(lua, sol::lua_nil);
+                }
+                else
+                {
+                    return sol::make_object(lua, held);
+                }
+            },
+            value);
+    }
+
+    runtime::node* node_of(const sol::object& value)
+    {
+        if (value.get_type() == sol::type::lua_nil || value.get_type() == sol::type::none)
+        {
+            return nullptr;
+        }
+        if (!value.is<runtime::scripting::node_ref>())
+        {
+            raise("a remote call is about a node, or nil");
+        }
+        return &value.as<runtime::scripting::node_ref>().resolve();
+    }
+
+    sol::table replication_stats_table(sol::state_view lua, const runtime::replication::replication_stats& stats)
+    {
+        sol::table out = lua.create_table(0, 11);
+        out["snapshots"] = stats.snapshots;
+        out["snapshot_bytes"] = stats.snapshot_bytes;
+        out["largest_snapshot"] = stats.largest_snapshot;
+        out["entries"] = stats.entries;
+        out["full_entries"] = stats.full_entries;
+        out["deferred_entries"] = stats.deferred_entries;
+        out["nodes"] = stats.nodes;
+        out["rejected"] = stats.rejected;
+        out["calls_sent"] = stats.calls_sent;
+        out["calls_received"] = stats.calls_received;
+        return out;
+    }
+
     std::uint64_t random_client_id()
     {
         std::random_device device;
@@ -224,6 +355,99 @@ void runtime::scripting::bind_networking(script_host::state& host)
         }
     };
 
+    sol::usertype<replicator_ref> replicator = lua.new_usertype<replicator_ref>("net_replicator", sol::no_constructor);
+    replicator["is_server"] = [](const replicator_ref& self) { return self.server != nullptr; };
+    replicator["open"] = [](const replicator_ref& self) { return self.get() != nullptr && self.get()->scene_loaded(); };
+    // rep:call(node, name[, arguments[, options]]): calls name on the other side (a server: on options.to, a client
+    // id, or every client), about node (nil for none), with the arguments array, on options.delivery.
+    replicator["call"] = [](const replicator_ref& self,
+                            const sol::object& target,
+                            const std::string& name,
+                            const sol::optional<sol::table>& arguments,
+                            const sol::optional<sol::table>& options) -> int
+    {
+        open(self);
+        std::vector<runtime::field_value> values;
+        if (arguments)
+        {
+            const std::size_t count = arguments->size();
+            values.reserve(count);
+            for (std::size_t i = 1; i <= count; ++i)
+            {
+                values.push_back(argument_of(arguments->get<sol::object>(i), i));
+            }
+        }
+        net::delivery channel = net::delivery::reliable;
+        std::uint64_t to = 0;
+        if (options)
+        {
+            channel = delivery_of(options->get<sol::optional<std::string>>("delivery"));
+            to = field_or<std::uint64_t>(*options, "to", 0);
+        }
+        runtime::node* about = node_of(target);
+        if (self.server != nullptr)
+        {
+            return self.server->call(to, about, name, values, channel);
+        }
+        return self.client->call(about, name, values, channel) ? 1 : 0;
+    };
+    replicator["receive"] = [](const replicator_ref& self, sol::this_state state) -> sol::object
+    {
+        sol::state_view lua{state};
+        std::optional<runtime::replication::rpc_call> call = open(self).receive_call();
+        if (!call)
+        {
+            return sol::make_object(lua, sol::lua_nil);
+        }
+        sol::table out = lua.create_table(0, 6);
+        out["name"] = call->name;
+        out["id"] = call->node_id;
+        if (runtime::node* target = call->target.get())
+        {
+            out["node"] = runtime::scripting::make_node_ref(*target);
+        }
+        sol::table arguments = lua.create_table(static_cast<int>(call->arguments.size()), 0);
+        for (std::size_t i = 0; i < call->arguments.size(); ++i)
+        {
+            arguments[i + 1] = lua_of(lua, call->arguments[i]);
+        }
+        out["arguments"] = arguments;
+        out["sender"] = call->sender;
+        out["delivery"] = std::string{net::delivery_name(call->channel)};
+        return out;
+    };
+    replicator["node"] = [](const replicator_ref& self, std::uint32_t id) -> sol::optional<runtime::scripting::node_ref>
+    {
+        open(self);
+        runtime::node* found = self.server != nullptr ? self.server->find(id) : self.client->find(id);
+        if (found == nullptr)
+        {
+            return sol::nullopt;
+        }
+        return runtime::scripting::make_node_ref(*found);
+    };
+    replicator["id"] = [](const replicator_ref& self, const runtime::scripting::node_ref& target) -> std::uint32_t
+    {
+        open(self);
+        const runtime::replicated_component* component =
+            target.resolve().get_component<runtime::replicated_component>();
+        return component != nullptr ? component->network_id : 0;
+    };
+    replicator["stats"] = [](const replicator_ref& self, sol::this_state state)
+    {
+        sol::table out = replication_stats_table(state, open(self).stats());
+        if (self.server != nullptr)
+        {
+            out["budget"] = self.server->snapshot_budget();
+        }
+        return out;
+    };
+    replicator["close"] = [](replicator_ref& self)
+    {
+        self.server.reset();
+        self.client.reset();
+    };
+
     sol::table table = lua.create_named_table("net");
     // net.host([options]): a server on options.address (127.0.0.1 by default) and options.port (0, a free one,
     // by default) for up to options.max_clients clients (8); raises when it cannot listen.
@@ -267,6 +491,58 @@ void runtime::scripting::bind_networking(script_host::state& host)
             raise(error);
         }
         return client_ref{std::move(made)};
+    };
+    // net.replicate(endpoint, scene[, options]): replicates scene over endpoint (a server or a client from net.host /
+    // net.join), at options.rate_hz snapshots a second within options.bytes_per_second per client (the project's
+    // networking settings by default); one replicator per endpoint. A client makes the nodes spawned from a prefab
+    // under options.parent (the scene's root by default).
+    table["replicate"] =
+        [owner](const sol::object& endpoint, const scene_ref& world, const sol::optional<sol::table>& options)
+    {
+        runtime::network_hub& hub = hub_of(*owner);
+        runtime::replication::replication_settings settings = hub.replication();
+        if (options)
+        {
+            settings.rate_hz = field_or(*options, "rate_hz", settings.rate_hz);
+            settings.bytes_per_second = field_or(*options, "bytes_per_second", settings.bytes_per_second);
+        }
+        if (settings.rate_hz <= 0.0f || settings.rate_hz > 120.0f || settings.bytes_per_second < 1000)
+        {
+            raise("replication runs at 1 to 120 snapshots a second with at least 1000 bytes a second");
+        }
+        runtime::scene& target = world.resolve();
+        replicator_ref made;
+        if (endpoint.is<server_ref>())
+        {
+            open(endpoint.as<server_ref>());
+            made.server = std::make_shared<runtime::replication::server_replicator>(
+                endpoint.as<server_ref>().server, target, settings);
+            hub.replicate(made.server);
+        }
+        else if (endpoint.is<client_ref>())
+        {
+            open(endpoint.as<client_ref>());
+            made.client = std::make_shared<runtime::replication::client_replicator>(
+                endpoint.as<client_ref>().client, target, settings);
+            if (options)
+            {
+                const sol::object parent = options->get<sol::object>("parent");
+                if (parent.valid() && parent.get_type() != sol::type::lua_nil)
+                {
+                    if (!parent.is<node_ref>())
+                    {
+                        raise("net.replicate's parent is a node of the scene");
+                    }
+                    made.client->set_spawn_parent(&parent.as<node_ref>().resolve());
+                }
+            }
+            hub.replicate(made.client);
+        }
+        else
+        {
+            raise("net.replicate replicates over a server (net.host) or a client (net.join)");
+        }
+        return made;
     };
     // net.totals(): every open server's and client's traffic, summed (runtime::network_totals).
     table["totals"] = [owner](sol::this_state state)

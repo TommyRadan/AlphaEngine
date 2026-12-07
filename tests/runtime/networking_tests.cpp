@@ -49,6 +49,13 @@ TEST_CASE("network hub: the project's key, timeout and simulated conditions reac
     CHECK(hub.key() == secret);
     CHECK(hub.transport().timeout_seconds == 3);
     CHECK(hub.conditions().latency_ms == doctest::Approx(40.0f));
+    CHECK(hub.replication().rate_hz == doctest::Approx(20.0f));
+    CHECK(hub.replication().bytes_per_second == 16000);
+    settings.replication_rate_hz = 30.0f;
+    settings.replication_bytes_per_second = 9000;
+    hub.init(settings);
+    CHECK(hub.replication().rate_hz == doctest::Approx(30.0f));
+    CHECK(hub.replication().bytes_per_second == 9000);
 
     std::shared_ptr<net::server> server = hub.host("127.0.0.1", 0, 4);
     REQUIRE(server != nullptr);

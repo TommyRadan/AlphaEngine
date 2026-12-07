@@ -54,7 +54,12 @@
  * The network hub updates the replicators it was given
  * (@c runtime::network_hub::replicate) after its servers and clients, once a
  * frame; what a replicator sends goes out at the next update.
- * A replicator holds its scene by reference: it must not outlive it.
+ * A replicator whose scene is unloaded does nothing more (@ref replicator::scene_loaded).
+ *
+ * **Remote calls** (@ref rpc_call) go each way beside the snapshots, on
+ * the channel their caller picks: @ref server_replicator::call to one
+ * client or every client, @ref client_replicator::call to the server.
+ * The receiver takes them with @ref replicator::receive_call.
  */
 
 #pragma once
@@ -77,6 +82,7 @@
 #include <runtime/reflection.hpp>
 #include <runtime/replication/replicated_component.hpp>
 #include <runtime/replication/replication_codec.hpp>
+#include <runtime/replication/replication_settings.hpp>
 
 namespace runtime
 {
@@ -86,19 +92,6 @@ namespace runtime
 
 namespace runtime::replication
 {
-    /** @brief How often and how much a server replicates. */
-    struct replication_settings
-    {
-        /** @brief Snapshots a second to each client. */
-        float rate_hz{20.0f};
-        /**
-         * @brief The bytes a second the snapshots to one client may take, over
-         *        the transport's own overhead; each snapshot gets its share,
-         *        and never more than an unreliable message carries.
-         */
-        int bytes_per_second{16000};
-    };
-
     /** @brief What a replicator has done since it was made. */
     struct replication_stats
     {
@@ -116,6 +109,39 @@ namespace runtime::replication
         std::size_t nodes{0};
         /** @brief Snapshots or entries that could not be read or applied, and nodes that could not be made. */
         std::uint64_t rejected{0};
+        /** @brief Remote calls sent (one per client a server sent one to) and received. */
+        std::uint64_t calls_sent{0};
+        std::uint64_t calls_received{0};
+    };
+
+    /** @brief The longest name of a remote call, in bytes, and the most arguments it carries. */
+    inline constexpr std::size_t max_call_name = 64;
+    inline constexpr std::size_t max_call_arguments = 16;
+
+    /**
+     * @brief A remote procedure call one side made of the other: a name, the
+     *        node it is about (by network id; none for 0) and its arguments.
+     *
+     * A call goes on the channel its caller chose: reliable (arrives once,
+     * in order with the side's other reliable calls and messages) or
+     * unreliable (may be lost, newest wins). It names a node by its network
+     * id, so a call about a node the receiving side has not made yet (its
+     * snapshot still on its way) arrives with the id and no node. What a
+     * call may do is for the receiver to decide: a server gets the id of
+     * the client that made it (@ref sender) and the node's owner, so it
+     * refuses a call about a node the caller does not own when it matters.
+     */
+    struct rpc_call
+    {
+        std::string name;
+        /** @brief The network id of the node it is about; 0 for none. */
+        std::uint32_t node_id{0};
+        /** @brief That node on this side; empty when there is none, or this side has not made it. */
+        node_handle target;
+        std::vector<field_value> arguments;
+        /** @brief The id of the client that made it; 0 when the server did. */
+        std::uint64_t sender{0};
+        core::net::delivery channel{core::net::delivery::reliable};
     };
 
     /**
@@ -135,7 +161,7 @@ namespace runtime::replication
     class ALPHA_API replicator
     {
     public:
-        replicator() = default;
+        explicit replicator(scene& world);
         virtual ~replicator() = default;
 
         replicator(const replicator&) = delete;
@@ -151,8 +177,29 @@ namespace runtime::replication
             return m_stats;
         }
 
+        /**
+         * @brief The oldest remote call received and not yet taken, or nothing.
+         *        At most 1024 wait; past that the oldest is dropped, with a
+         *        warning.
+         */
+        std::optional<rpc_call> receive_call();
+
+        /**
+         * @brief Whether its scene is still loaded. Once it is not, the
+         *        replicator does nothing more: it sends nothing and applies
+         *        nothing, and its nodes are gone.
+         */
+        bool scene_loaded() const noexcept;
+
     protected:
+        void queue_call(rpc_call call);
+
         replication_stats m_stats;
+        // The scene, and its root, by which the replicator tells whether the scene is still loaded.
+        scene* m_scene;
+        node_handle m_root;
+        std::deque<rpc_call> m_calls;
+        bool m_dropped_calls{false};
     };
 
     /** @brief The server's side (see the file notes). */
@@ -184,6 +231,23 @@ namespace runtime::replication
         /** @brief The bytes a snapshot may hold: its share of @ref replication_settings::bytes_per_second. */
         std::size_t snapshot_budget() const noexcept;
 
+        /**
+         * @brief Calls @p name with @p arguments on the client connected as
+         *        @p client, or on every connected client for 0, about
+         *        @p target (a node of the scene with a network id; null for
+         *        none) on @p channel.
+         * @return The clients it was queued for: 0 when the name or the
+         *         arguments are not a call's (empty, too long, too many), the
+         *         node has no network id yet (it gets one at the next
+         *         snapshot), there is no such client, or the call does not fit
+         *         its channel.
+         */
+        int call(std::uint64_t client,
+                 node* target,
+                 std::string_view name,
+                 std::span<const field_value> arguments,
+                 core::net::delivery channel = core::net::delivery::reliable);
+
     private:
         struct entity;
         struct client_view;
@@ -193,11 +257,11 @@ namespace runtime::replication
         void gather();
         void send_snapshots(double elapsed);
         void apply_upstream(client_view& view, byte_reader& in);
+        void take_call(const client_view& view, byte_reader& in, core::net::delivery channel);
         void acknowledge(client_view& view, std::uint16_t latest, std::uint32_t mask);
         bool relevant(const entity& item, const client_view& view) const;
 
         std::shared_ptr<core::net::server> m_transport;
-        scene* m_scene;
         replication_settings m_settings;
         std::shared_ptr<std::deque<core::net::message>> m_filtered;
         std::unordered_map<std::uint32_t, std::unique_ptr<entity>> m_entities;
@@ -230,10 +294,33 @@ namespace runtime::replication
         /** @brief The newest snapshot applied (its sequence number), or nothing yet. */
         std::optional<std::uint16_t> latest_snapshot() const noexcept;
 
+        /**
+         * @brief Makes the nodes spawned from a prefab from now on under
+         *        @p parent (a node of the scene), the scene's root for null or
+         *        once @p parent is destroyed. Their replicated position is
+         *        their local one, so a parent away from the origin shows the
+         *        server's world moved by its pose: what one process playing
+         *        both sides keeps the two worlds apart with.
+         */
+        void set_spawn_parent(node* parent);
+
+        /**
+         * @brief Calls @p name with @p arguments on the server, about
+         *        @p target (a node the server replicates here; null for none)
+         *        on @p channel.
+         * @return false (nothing sent) as @ref server_replicator::call, or
+         *         when the client is not connected.
+         */
+        bool call(node* target,
+                  std::string_view name,
+                  std::span<const field_value> arguments,
+                  core::net::delivery channel = core::net::delivery::reliable);
+
     private:
         struct entity;
 
         void apply_snapshot(std::span<const std::byte> payload, double time);
+        void take_call(std::span<const std::byte> payload, core::net::delivery channel);
         bool apply_entry(std::uint32_t id, byte_reader& in, std::uint16_t sequence, double time);
         entity* make(std::uint32_t id,
                      std::uint8_t kind,
@@ -245,11 +332,11 @@ namespace runtime::replication
         void send_update();
 
         std::shared_ptr<core::net::client> m_transport;
-        scene* m_scene;
         replication_settings m_settings;
         std::shared_ptr<std::deque<core::net::message>> m_filtered;
         std::unordered_map<std::uint32_t, std::unique_ptr<entity>> m_entities;
         std::optional<std::uint16_t> m_latest;
+        node_handle m_spawn_parent;
         std::uint32_t m_received_mask{0};
         std::uint16_t m_upstream_sequence{0};
         double m_since_upstream{0.0};

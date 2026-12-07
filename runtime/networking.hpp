@@ -19,6 +19,7 @@
 
 #include <core/export.hpp>
 #include <core/net/transport.hpp>
+#include <runtime/replication/replication_settings.hpp>
 
 namespace runtime::replication
 {
@@ -147,6 +148,12 @@ namespace runtime
             return m_transport;
         }
 
+        /** @brief How often and how much the replicators a game makes replicate (the project's settings). */
+        const replication::replication_settings& replication() const noexcept
+        {
+            return m_replication;
+        }
+
         /** @brief The key a hub uses without one of the project's: fixed, so any build of the engine shares it. */
         static core::net::key development_key() noexcept;
 
@@ -158,6 +165,7 @@ namespace runtime
         std::vector<std::weak_ptr<core::net::client>> m_clients;
         std::vector<std::weak_ptr<replication::replicator>> m_replicators;
         network_totals m_totals;
+        replication::replication_settings m_replication;
         double m_epoch{0.0};
         double m_last_time{0.0};
     };

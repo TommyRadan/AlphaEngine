@@ -1513,6 +1513,42 @@ function net_client:stats() end
 function net_client:set_conditions(conditions) end
 function net_client:close() end
 
+--- A scene replicated over a server or a client (net.replicate): the server sends the nodes a "replicated"
+--- component marks to its clients, which make and update them; and remote calls each way.
+---@class net_replicator
+local net_replicator = {}
+---@return boolean
+function net_replicator:is_server() end
+--- Whether it is open and its scene is still loaded.
+---@return boolean
+function net_replicator:open() end
+--- Calls name on the other side about node (nil for none) with the arguments (booleans, numbers, strings,
+--- vectors and quaternions, at most 16). A server calls options.to, a client id, or every client; a client calls
+--- the server. Returns how many it was sent to (a client: 1 or 0).
+---@param node node?
+---@param name string
+---@param arguments? any[]
+---@param options? { delivery: "reliable"|"unreliable"?, to: integer? }
+---@return integer
+function net_replicator:call(node, name, arguments, options) end
+--- The next remote call received: the node it is about (nil when this side has none of that id), the id of the
+--- client that made it (0: the server) and its arguments.
+---@return { name: string, id: integer, node: node?, arguments: any[], sender: integer, delivery: string }?
+function net_replicator:receive() end
+--- The node of a network id here, or nil.
+---@param id integer
+---@return node?
+function net_replicator:node(id) end
+--- A replicated node's network id; 0 until the server has given it one.
+---@param node node
+---@return integer
+function net_replicator:id(node) end
+--- Snapshots, their bytes and the largest, entries (full and deferred), nodes, rejected entries and calls; on a
+--- server also the bytes a snapshot may hold (budget).
+---@return table
+function net_replicator:stats() end
+function net_replicator:close() end
+
 --- Servers and clients made with the project's networking settings, updated every frame (with networking).
 net = {}
 ---@param options? { address: string?, port: integer?, max_clients: integer? }
@@ -1525,6 +1561,14 @@ function net.join(address, options) end
 --- Every open server's and client's traffic, summed.
 ---@return { servers: integer, clients: integer, connections: integer, sent_kbps: number, received_kbps: number, rtt_ms: number, packet_loss_percent: number }
 function net.totals() end
+--- Replicates scene over a server or client, at options.rate_hz snapshots a second within options.bytes_per_second
+--- per client (the project's networking.replication_* settings by default). One replicator per server or client.
+--- A client makes the nodes the server spawned from a prefab under options.parent (the scene's root by default).
+---@param endpoint net_server|net_client
+---@param scene scene
+---@param options? { rate_hz: number?, bytes_per_second: integer?, parent: node? }
+---@return net_replicator
+function net.replicate(endpoint, scene, options) end
 
 ---@class input_player
 ---@field index integer read only

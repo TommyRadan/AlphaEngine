@@ -68,6 +68,8 @@ namespace runtime
             LOG_ERR("networking.key is not 64 hexadecimal digits: servers and clients use the development key");
         }
         m_transport.timeout_seconds = static_cast<int>(settings.timeout_seconds);
+        m_replication.rate_hz = settings.replication_rate_hz;
+        m_replication.bytes_per_second = static_cast<int>(settings.replication_bytes_per_second);
         m_conditions = core::net::conditions{settings.simulate_latency_ms,
                                              settings.simulate_jitter_ms,
                                              settings.simulate_loss_percent,

@@ -307,6 +307,9 @@ TEST_CASE("replication: a node spawned from a prefab is made from it on the clie
     const std::string reference = core::os::path_to_utf8(prefab);
 
     loopback_session session;
+    runtime::node& beside = session.client_scene.create_node(core::string_id{"beside"});
+    beside.transform.set_position(vec3{40.0f, 0.0f, 0.0f});
+    session.client_side->set_spawn_parent(&beside);
     runtime::node* player = runtime::instantiate_prefab(reference, session.server_scene.root);
     REQUIRE(player != nullptr);
     player->get_component<runtime::replicated_component>()->owner = k_client_id;
@@ -320,6 +323,7 @@ TEST_CASE("replication: a node spawned from a prefab is made from it on the clie
     CHECK(copy != player);
     CHECK(copy->owning_scene() == &session.client_scene);
     CHECK(copy->children().size() == 1);
+    CHECK(copy->parent() == &beside);
     CHECK(copy->get_component<runtime::replicated_component>()->owner == k_client_id);
     CHECK(near(copy->transform.get_position(), vec3{5.0f, 6.0f, 0.0f}));
     CHECK(near(copy->transform.get_scale(), vec3{2.0f, 2.0f, 2.0f}));
@@ -349,3 +353,81 @@ TEST_CASE("replication: a client makes a dynamic rigidbody of a node the server 
     CHECK(session.client_side->stats().rejected == 0);
 }
 #endif
+
+TEST_CASE("replication: remote calls carry a name, a node and arguments each way, reliable or not")
+{
+    loopback_session session;
+    runtime::node& door = replicated_node(session.server_scene, "door");
+    runtime::node& client_door = replicated_node(session.client_scene, "door");
+    session.run(60);
+    REQUIRE(session.client_side->find(door.get_component<runtime::replicated_component>()->network_id) == &client_door);
+
+    const std::vector<runtime::field_value> arguments{
+        std::int64_t{3}, 2.5f, std::string{"open"}, vec3{1.0f, 2.0f, 3.0f}};
+    REQUIRE(session.client_side->call(&client_door, "use", arguments));
+    REQUIRE(session.client_side->call(nullptr, "ping", {}, net::delivery::unreliable));
+    REQUIRE(session.server_side->call(0, &door, "opened", std::vector<runtime::field_value>{true}) == 1);
+    REQUIRE(session.server_side->call(
+                k_client_id, nullptr, "score", std::vector<runtime::field_value>{std::int64_t{10}}) == 1);
+    CHECK(session.server_side->call(k_client_id + 1, nullptr, "nobody", {}) == 0);
+    session.run(30);
+
+    std::optional<rep::rpc_call> use = session.server_side->receive_call();
+    REQUIRE(use.has_value());
+    CHECK(use->name == "use");
+    CHECK(use->sender == k_client_id);
+    CHECK(use->target.get() == &door);
+    CHECK(use->channel == net::delivery::reliable);
+    REQUIRE(use->arguments.size() == arguments.size());
+    for (std::size_t i = 0; i < arguments.size(); ++i)
+    {
+        CHECK(rep::same_value(use->arguments[i], arguments[i]));
+    }
+    std::optional<rep::rpc_call> ping = session.server_side->receive_call();
+    REQUIRE(ping.has_value());
+    CHECK(ping->name == "ping");
+    CHECK(ping->node_id == 0);
+    CHECK(ping->target.get() == nullptr);
+    CHECK(ping->channel == net::delivery::unreliable);
+    CHECK_FALSE(session.server_side->receive_call().has_value());
+
+    std::optional<rep::rpc_call> opened = session.client_side->receive_call();
+    std::optional<rep::rpc_call> score = session.client_side->receive_call();
+    REQUIRE(opened.has_value());
+    REQUIRE(score.has_value());
+    CHECK(opened->name == "opened");
+    CHECK(opened->sender == 0);
+    CHECK(opened->target.get() == &client_door);
+    CHECK(score->name == "score");
+    CHECK(std::get<std::int64_t>(score->arguments.at(0)) == 10);
+    CHECK(session.server_side->stats().calls_sent == 2);
+    CHECK(session.client_side->stats().calls_received == 2);
+
+    // A call that is not one, or about a node with no network id, is not sent.
+    const tests::scoped_log_level quiet{core::logging::verbosity::error};
+    runtime::node& loose = session.client_scene.create_node(core::string_id{"loose"});
+    CHECK_FALSE(session.client_side->call(&loose, "use", {}));
+    CHECK_FALSE(session.client_side->call(nullptr, "", {}));
+    CHECK_FALSE(session.client_side->call(nullptr, std::string(rep::max_call_name + 1, 'x'), {}));
+    const std::vector<runtime::field_value> too_many(rep::max_call_arguments + 1, runtime::field_value{true});
+    CHECK(session.server_side->call(0, nullptr, "many", too_many) == 0);
+}
+
+TEST_CASE("replication: a replicator whose scene is unloaded does nothing more")
+{
+    loopback_session session;
+    runtime::node& crate = replicated_node(session.server_scene, "crate");
+    replicated_node(session.client_scene, "crate");
+    session.run(60);
+    REQUIRE(session.client_side->stats().nodes == 1);
+    CHECK(session.server_side->scene_loaded());
+
+    auto scene = std::make_unique<runtime::scene>();
+    rep::client_replicator orphan{session.client, *scene};
+    CHECK(orphan.scene_loaded());
+    scene.reset();
+    CHECK_FALSE(orphan.scene_loaded());
+    crate.transform.set_position(vec3{1.0f, 0.0f, 0.0f});
+    orphan.update(session.time);
+    CHECK(orphan.stats().nodes == 0);
+}

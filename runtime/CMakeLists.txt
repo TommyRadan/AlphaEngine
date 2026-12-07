@@ -78,5 +78,6 @@ if(ALPHAENGINE_WITH_NETWORKING)
         replication/replicated_component.hpp
         replication/replication_codec.cpp
         replication/replication_codec.hpp
+        replication/replication_settings.hpp
     )
 endif()

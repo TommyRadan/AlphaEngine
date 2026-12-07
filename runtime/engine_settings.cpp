@@ -177,6 +177,9 @@ namespace runtime
                 .with_cli("--net-duplicates")
                 .with_help("  --net-duplicates <percent>\n"
                            "                           share of the packets each side sends that are sent twice\n");
+            section.add_number("replication_rate_hz", &network_settings::replication_rate_hz, 1.0f, 120.0f);
+            section.add_count(
+                "replication_bytes_per_second", &network_settings::replication_bytes_per_second, 1000u, 1'000'000u);
         }
 #endif
 

@@ -262,6 +262,10 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/physics/physics_world.hpp
     runtime/physics/ragdoll.hpp
     runtime/reflection.hpp
+    runtime/replication/replicated_component.hpp
+    runtime/replication/replication.hpp
+    runtime/replication/replication_codec.hpp
+    runtime/replication/replication_settings.hpp
     runtime/save_game.hpp
     runtime/scene.hpp
     runtime/scene_assets.hpp
