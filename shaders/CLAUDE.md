@@ -5,14 +5,16 @@ This file holds the detail of the shader sources; the root `CLAUDE.md` has the b
 Shader sources under `shaders/`:
 
 - `include/` for shared `#include`-able pieces — among them
+  - `instance_matrix`, an instanced draw's per-instance model matrix,
   - `lit_vertex` and `lit_shading`, the standard material's vertex stage and lighting, which it shares with the shaders generated from material graphs,
-    `lit_vertex` also holding the mesh stage, `ms_main` under `AE_MESH_SHADER`, which a lit material's mesh pipeline draws the clusters the GPU culling keeps with,
+    `lit_vertex` also holding the mesh stage, `ms_main` under `AE_MESH_SHADER`, which a lit material's mesh pipeline draws the clusters the GPU culling keeps with
+    (a shader that defines `AE_VERTEX_DISPLACEMENT` moves each vertex in the world through the `displace_vertex` it defines, which its shadow caster runs too: the foliage material's wind),
   - `material_graph` and `material_graph_stages`, the frame a generated shader is built on,
   - `material_graph_caster`, what the same source is built on as the graph's shadow caster (compiled with `AE_SHADOW_CASTER`),
   - `per_frame`, `per_draw` and `per_material`, the headers a material shader, built-in or a game's, reads the view, the draw and its declared parameters and textures through,
   - `shadow_light`, the light block every pipeline of the shadow passes reads at group 0 (`rendering_engine::shadow_light_block`: the cascade's or tile's view-projection,
     the camera's position and the clock)
-- `materials/` for the eight built-in materials,
+- `materials/` for the built-in materials,
 - `passes/` for the pass stages.
 
 Every shader is HLSL, compiled by DXC (`rendering_engine/gpu/shader_compiler.hpp`): a material or pass is a `.hlsl` file, a header a `.hlsli`.
