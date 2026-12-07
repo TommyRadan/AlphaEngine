@@ -21,8 +21,9 @@ namespace rendering_engine::gpu::backend::metal
         {
             const size_t end = std::min(source.find('\n', line), source.size());
             const std::string_view text = source.substr(line, end - line);
-            const bool qualified =
-                text.starts_with("vertex ") || text.starts_with("fragment ") || text.starts_with("kernel ");
+            const bool qualified = text.starts_with("vertex ") || text.starts_with("fragment ") ||
+                                   text.starts_with("kernel ") || text.starts_with("[[object]] ") ||
+                                   text.starts_with("[[mesh]] ");
             const size_t name = text.find(std::string{entry_point} + "(");
             if (qualified && name != std::string_view::npos)
             {
@@ -81,11 +82,13 @@ namespace rendering_engine::gpu::backend::metal
                 return spv::ExecutionModelFragment;
             case shader_stage::compute:
                 return spv::ExecutionModelGLCompute;
+            case shader_stage::task:
+                return spv::ExecutionModelTaskEXT;
+            case shader_stage::mesh:
+                return spv::ExecutionModelMeshEXT;
             case shader_stage::geometry:
             case shader_stage::tessellation_control:
             case shader_stage::tessellation_evaluation:
-            case shader_stage::task:
-            case shader_stage::mesh:
                 break;
             }
             return std::nullopt;
@@ -131,6 +134,67 @@ namespace rendering_engine::gpu::backend::metal
             sets.erase(std::unique(sets.begin(), sets.end()), sets.end());
             return sets;
         }
+
+        // The size and alignment of @p type laid out as MSL lays out a
+        // struct in threadgroup memory: a three-component vector as large
+        // as a four-component one, an array at a stride of its element's
+        // size rounded to its alignment, a struct's members in order at
+        // their alignment.
+        std::pair<size_t, size_t> msl_layout(const spirv_cross::Compiler& compiler, const spirv_cross::SPIRType& type)
+        {
+            const auto round_up = [](size_t value, size_t alignment)
+            { return alignment == 0 ? value : (value + alignment - 1) / alignment * alignment; };
+            size_t size = 0;
+            size_t alignment = 1;
+            if (type.basetype == spirv_cross::SPIRType::Struct)
+            {
+                for (const spirv_cross::TypeID member : type.member_types)
+                {
+                    const auto [member_size, member_alignment] = msl_layout(compiler, compiler.get_type(member));
+                    size = round_up(size, member_alignment) + member_size;
+                    alignment = std::max(alignment, member_alignment);
+                }
+                size = round_up(size, alignment);
+            }
+            else
+            {
+                const size_t scalar = std::max<size_t>(type.width / 8, 1);
+                const size_t column = scalar * (type.vecsize == 3 ? 4 : type.vecsize);
+                size = column * type.columns;
+                alignment = column;
+            }
+            for (size_t dimension = 0; dimension < type.array.size(); ++dimension)
+            {
+                // A size given by a specialisation constant counts as one.
+                const size_t count =
+                    type.array_size_literal[dimension] ? std::max<size_t>(type.array[dimension], 1) : 1;
+                size = round_up(size, alignment) * count;
+            }
+            return {size, alignment};
+        }
+
+        // The bytes of the payload a task stage hands its mesh workgroups:
+        // the task-payload variables its entry point lists, 0 when it
+        // declares none.
+        uint32_t task_payload_size(spirv_cross::CompilerMSL& compiler)
+        {
+            const spirv_cross::SmallVector<spirv_cross::EntryPoint> entry_points =
+                compiler.get_entry_points_and_stages();
+            if (entry_points.empty())
+            {
+                return 0;
+            }
+            size_t size = 0;
+            for (const spirv_cross::VariableID variable :
+                 compiler.get_entry_point(entry_points[0].name, entry_points[0].execution_model).interface_variables)
+            {
+                if (compiler.get_storage_class(variable) == spv::StorageClassTaskPayloadWorkgroupEXT)
+                {
+                    size += msl_layout(compiler, compiler.get_type_from_variable(variable)).first;
+                }
+            }
+            return static_cast<uint32_t>(size);
+        }
     } // namespace
 
     std::optional<msl_shader> translate_to_msl(std::span<const uint32_t> spirv,
@@ -141,7 +205,7 @@ namespace rendering_engine::gpu::backend::metal
         const std::optional<spv::ExecutionModel> model = execution_model(stage);
         if (!model.has_value())
         {
-            error = "Metal runs vertex, fragment and compute shaders only";
+            error = "Metal runs vertex, fragment, compute, task and mesh shaders only";
             return std::nullopt;
         }
         try
@@ -246,6 +310,12 @@ namespace rendering_engine::gpu::backend::metal
             compiler.add_msl_resource_binding(push);
 
             msl_shader shader{};
+            if (stage == shader_stage::task)
+            {
+                // Read before the translation, which moves the payload into
+                // the object function's parameters.
+                shader.payload_size = task_payload_size(compiler);
+            }
             shader.source = inline_acceleration_structure_members(compiler.compile());
             const spirv_cross::SmallVector<spirv_cross::EntryPoint> entry_points =
                 compiler.get_entry_points_and_stages();
@@ -256,7 +326,7 @@ namespace rendering_engine::gpu::backend::metal
             }
             shader.entry_point =
                 compiler.get_cleansed_entry_point_name(entry_points[0].name, entry_points[0].execution_model);
-            if (stage == shader_stage::compute)
+            if (stage == shader_stage::compute || stage == shader_stage::task || stage == shader_stage::mesh)
             {
                 for (uint32_t axis = 0; axis < 3; ++axis)
                 {

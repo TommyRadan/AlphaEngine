@@ -39,7 +39,9 @@ The backend-agnostic RHI:
   the Direct3D 12 backend's are its amplification and mesh shaders, on a device with shader model 6.5 and mesh shader tier 1,
   each pipeline state created from a pipeline state stream and launched with `DispatchMesh`, or `ExecuteIndirect` with a draw count (`d3d12_mesh_dispatch.hpp`,
   device-free and unit-tested: the support check, the launch limits, past which a launch is dropped, and the indirect stride);
-  Metal reports none),
+  the Metal backend's are object and mesh functions, on a device of the Metal 3 family, translated from the task and mesh stages' SPIR-V (`mtl_shader_translate.hpp`, with the object function's payload size),
+  built into a mesh render pipeline state and launched with `drawMeshThreadgroups`, one indirect record a call, every record up to the maximum (`mtl_mesh_dispatch.hpp`,
+  device-free and unit-tested: the render stages a bound resource is used in, a layout's vertex stage standing for the object and mesh stages, and where each indirect record is)),
 - draw-count indirect draws (`render_pass_encoder::draw_indexed_indirect_count`, `device_features::draw_indirect_count`;
   without it every record up to the maximum is issued, and the writer zeroes the ones past the count),
 - readback of what a finished frame copied into a `stream_data` buffer (`device::read_buffer`), hardware ray tracing (`acceleration_structure.hpp`,
@@ -183,7 +185,7 @@ device-free and unit-tested on every platform): buffer addresses and texture and
 a dynamic offset is added by the shader from an offset table at buffer index 5, and the push constants are bytes at buffer index 4.
 A pipeline translates its stages' SPIR-V to MSL with SPIRV-Cross against the argument layouts of the groups it names (`mtl_shader_translate.hpp`,
 which pads every argument buffer to its full layout so one buffer serves every stage;
-the Vulkan SDK's SPIRV-Cross, or a fetched one, `cmake/metal.cmake`),
+the Vulkan SDK's SPIRV-Cross where it translates mesh stages, or a fetched one, `cmake/metal.cmake`),
 compiles the MSL at run time and builds a pipeline state per set of attachment formats like the Vulkan backend's variants,
 its vertex descriptor declaring the attributes the vertex stage's SPIR-V reads (`vertex_input.hpp`),
 against a binary archive in the shader cache directory that serves as its pipeline cache;

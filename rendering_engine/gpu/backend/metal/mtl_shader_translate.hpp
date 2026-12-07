@@ -28,8 +28,10 @@ namespace rendering_engine::gpu::backend::metal
         std::string source;
         /// The function's name in @ref source.
         std::string entry_point;
-        /// A compute function's threadgroup size.
+        /// A compute, object or mesh function's threadgroup size.
         std::array<uint32_t, 3> workgroup_size{1, 1, 1};
+        /// An object function's payload, in bytes, which the mesh functions it launches read.
+        uint32_t payload_size{0};
         /// The function reads the sizes of runtime-sized buffers at @ref buffer_size_buffer_index.
         bool needs_buffer_sizes{false};
         /// Bit @c n is set when the function takes the buffer at index @c n (below 32): its

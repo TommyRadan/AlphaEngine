@@ -157,6 +157,9 @@ namespace rendering_engine::gpu::backend::metal
         // Acceleration structures and intersection queries, read through
         // the Tier 2 argument buffers every bind group is.
         m_features.ray_query = m_device->supportsRaytracing();
+        // Object and mesh functions, drawn with drawMeshThreadgroups: the
+        // Metal 3 family.
+        m_features.mesh_shader = m_device->supportsFamily(MTL::GPUFamilyMetal3);
 
         m_limits = {};
         m_limits.max_texture_size_2d = 16384;

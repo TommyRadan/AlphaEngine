@@ -1,11 +1,14 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2015-2026 Tomislav Radanovic
 
-# The binding model's argument layout runs without a device and is built,
-# and unit-tested, on every platform; the backend itself with ALPHAENGINE_WITH_METAL (Apple platforms).
+# The binding model's argument layout and the mesh pipeline rules run
+# without a device and are built, and unit-tested, on every platform; the
+# backend itself with ALPHAENGINE_WITH_METAL (Apple platforms).
 target_sources(alpha_rhi PRIVATE
     mtl_argument_layout.cpp
     mtl_argument_layout.hpp
+    mtl_mesh_dispatch.cpp
+    mtl_mesh_dispatch.hpp
 )
 
 if(ALPHAENGINE_WITH_METAL)

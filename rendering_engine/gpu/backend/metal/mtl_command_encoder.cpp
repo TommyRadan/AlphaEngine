@@ -14,26 +14,76 @@
 
 #include <core/log.hpp>
 #include <rendering_engine/gpu/backend/metal/mtl_device.hpp>
+#include <rendering_engine/gpu/backend/metal/mtl_mesh_dispatch.hpp>
 #include <rendering_engine/gpu/backend/metal/mtl_translate.hpp>
 
 namespace rendering_engine::gpu::backend::metal
 {
     namespace
     {
-        // The render stages a bound resource is read in: those its layout
-        // names, or both.
-        MTL::RenderStages render_stages_of(const mtl_bound_resource& bound)
+        // The render stages a bound resource is read in by a pipeline that
+        // is a mesh pipeline when @p mesh is set: those its layout names
+        // (mtl_mesh_dispatch.hpp).
+        MTL::RenderStages render_stages_of(const mtl_bound_resource& bound, bool mesh)
         {
-            MTL::RenderStages stages = 0;
-            if ((bound.stages & shader_stages_vertex) != 0u)
+            static_assert(render_stage_vertex == MTL::RenderStageVertex &&
+                          render_stage_fragment == MTL::RenderStageFragment &&
+                          render_stage_object == MTL::RenderStageObject && render_stage_mesh == MTL::RenderStageMesh);
+            return static_cast<MTL::RenderStages>(render_stages_for(bound.stages, mesh));
+        }
+
+        // The stage of a pipeline a buffer binding goes to.
+        enum class bound_stage
+        {
+            vertex,
+            fragment,
+            object,
+            mesh,
+        };
+
+        void set_stage_buffer(
+            MTL::RenderCommandEncoder* encoder, bound_stage stage, MTL::Buffer* buffer, size_t offset, uint32_t index)
+        {
+            switch (stage)
             {
-                stages |= MTL::RenderStageVertex;
+            case bound_stage::vertex:
+                encoder->setVertexBuffer(buffer, offset, index);
+                break;
+            case bound_stage::fragment:
+                encoder->setFragmentBuffer(buffer, offset, index);
+                break;
+            case bound_stage::object:
+                encoder->setObjectBuffer(buffer, offset, index);
+                break;
+            case bound_stage::mesh:
+                encoder->setMeshBuffer(buffer, offset, index);
+                break;
             }
-            if ((bound.stages & shader_stages_fragment) != 0u)
+        }
+
+        void set_stage_bytes(
+            MTL::RenderCommandEncoder* encoder, bound_stage stage, const void* bytes, size_t length, uint32_t index)
+        {
+            switch (stage)
             {
-                stages |= MTL::RenderStageFragment;
+            case bound_stage::vertex:
+                encoder->setVertexBytes(bytes, length, index);
+                break;
+            case bound_stage::fragment:
+                encoder->setFragmentBytes(bytes, length, index);
+                break;
+            case bound_stage::object:
+                encoder->setObjectBytes(bytes, length, index);
+                break;
+            case bound_stage::mesh:
+                encoder->setMeshBytes(bytes, length, index);
+                break;
             }
-            return stages != 0 ? stages : MTL::RenderStageVertex | MTL::RenderStageFragment;
+        }
+
+        MTL::Size threads_of(const std::array<uint32_t, 3>& size)
+        {
+            return MTL::Size{size[0], size[1], size[2]};
         }
 
         MTL::ResourceUsage usage_of(const mtl_bound_resource& bound)
@@ -142,6 +192,8 @@ namespace rendering_engine::gpu::backend::metal
         m_state_dirty = true;
         m_vertex_bound = {};
         m_fragment_bound = {};
+        m_object_bound = {};
+        m_mesh_bound = {};
         m_bound_vertex_buffers = {};
         m_bound_vertex_offsets = {};
         m_set = {};
@@ -224,7 +276,8 @@ namespace rendering_engine::gpu::backend::metal
     void mtl_render_pass_encoder::flush_bindings()
     {
         const uint32_t push_bytes = push_extent(m_pipeline->descriptor);
-        const auto bind_stage = [&](uint32_t indices, stage_bindings& bound, bool vertex)
+        const bool mesh = m_pipeline->mesh_pipeline;
+        const auto bind_stage = [&](uint32_t indices, stage_bindings& bound, bound_stage stage)
         {
             for (uint32_t group = 0; group < max_bind_groups; ++group)
             {
@@ -234,14 +287,7 @@ namespace rendering_engine::gpu::backend::metal
                 {
                     continue;
                 }
-                if (vertex)
-                {
-                    m_encoder->setVertexBuffer(record->arguments, record->arguments_offset, group);
-                }
-                else
-                {
-                    m_encoder->setFragmentBuffer(record->arguments, record->arguments_offset, group);
-                }
+                set_stage_buffer(m_encoder, stage, record->arguments, record->arguments_offset, group);
                 bound.groups[group] = record->argument_data;
                 // The resources the argument buffer refers to are made
                 // resident once per encoder, for every stage and usage they
@@ -257,7 +303,7 @@ namespace rendering_engine::gpu::backend::metal
                 }
                 for (const mtl_bound_resource& resource : *residents)
                 {
-                    const MTL::RenderStages stages = render_stages_of(resource);
+                    const MTL::RenderStages stages = render_stages_of(resource, mesh);
                     const MTL::ResourceUsage usage = usage_of(resource);
                     auto [it, added] = m_resident.try_emplace(resource.resource, stages, usage);
                     if (!added)
@@ -273,35 +319,32 @@ namespace rendering_engine::gpu::backend::metal
             }
             if ((indices & (1u << dynamic_offset_buffer_index)) != 0u && bound.offsets_version != m_offsets_version)
             {
-                if (vertex)
-                {
-                    m_encoder->setVertexBytes(m_offsets.data(), sizeof(m_offsets), dynamic_offset_buffer_index);
-                }
-                else
-                {
-                    m_encoder->setFragmentBytes(m_offsets.data(), sizeof(m_offsets), dynamic_offset_buffer_index);
-                }
+                set_stage_bytes(m_encoder, stage, m_offsets.data(), sizeof(m_offsets), dynamic_offset_buffer_index);
                 bound.offsets_version = m_offsets_version;
             }
             if ((indices & (1u << push_constant_buffer_index)) != 0u && push_bytes != 0 &&
                 (bound.push_version != m_push_version || bound.push_extent < push_bytes))
             {
-                if (vertex)
-                {
-                    m_encoder->setVertexBytes(m_push.data(), push_bytes, push_constant_buffer_index);
-                }
-                else
-                {
-                    m_encoder->setFragmentBytes(m_push.data(), push_bytes, push_constant_buffer_index);
-                }
+                set_stage_bytes(m_encoder, stage, m_push.data(), push_bytes, push_constant_buffer_index);
                 bound.push_version = m_push_version;
                 bound.push_extent = push_bytes;
             }
         };
-        bind_stage(m_vertex_indices, m_vertex_bound, true);
+        if (mesh)
+        {
+            if (m_pipeline->object != nullptr)
+            {
+                bind_stage(m_object_indices, m_object_bound, bound_stage::object);
+            }
+            bind_stage(m_mesh_indices, m_mesh_bound, bound_stage::mesh);
+        }
+        else
+        {
+            bind_stage(m_vertex_indices, m_vertex_bound, bound_stage::vertex);
+        }
         if (m_pipeline->fragment != nullptr)
         {
-            bind_stage(m_fragment_indices, m_fragment_bound, false);
+            bind_stage(m_fragment_indices, m_fragment_bound, bound_stage::fragment);
         }
         const size_t slots = std::min<size_t>(m_pipeline->descriptor.vertex_buffers.size(), max_vertex_buffers);
         for (size_t slot = 0; slot < slots; ++slot)
@@ -333,7 +376,7 @@ namespace rendering_engine::gpu::backend::metal
             return;
         }
         mtl_pipeline* record = m_device.lookup_pipeline(pipeline_handle);
-        if (record == nullptr || record->compute || record->vertex == nullptr)
+        if (record == nullptr || record->compute || (record->vertex == nullptr && record->mesh == nullptr))
         {
             LOG_ERR("metal: set_pipeline: %llu is not a live graphics pipeline",
                     static_cast<unsigned long long>(pipeline_handle.id));
@@ -356,10 +399,21 @@ namespace rendering_engine::gpu::backend::metal
         m_state_dirty = true;
     }
 
-    bool mtl_render_pass_encoder::prepare_draw()
+    bool mtl_render_pass_encoder::prepare_draw(bool mesh_launch)
     {
         if (m_pipeline == nullptr || m_scissor_empty)
         {
+            return false;
+        }
+        if (m_pipeline->mesh_pipeline != mesh_launch)
+        {
+            if (!m_kind_reported)
+            {
+                m_kind_reported = true;
+                LOG_ERR("metal: %s; the draw is dropped",
+                        mesh_launch ? "a mesh launch needs a mesh pipeline bound"
+                                    : "a mesh pipeline is drawn with draw_mesh_tasks alone");
+            }
             return false;
         }
         if (m_state_dirty)
@@ -377,6 +431,8 @@ namespace rendering_engine::gpu::backend::metal
             }
             m_vertex_indices = variant.vertex_buffer_indices;
             m_fragment_indices = variant.fragment_buffer_indices;
+            m_object_indices = variant.object_buffer_indices;
+            m_mesh_indices = variant.mesh_buffer_indices;
             m_state_dirty = false;
         }
         apply_render_state();
@@ -628,6 +684,61 @@ namespace rendering_engine::gpu::backend::metal
         // issued, as device_features::draw_indirect_count promises the
         // writer, which keeps the ones past the count at zero instances.
         multi_draw_indexed_indirect(indirect_buffer, offset, max_draw_count, stride);
+    }
+
+    void mtl_render_pass_encoder::draw_mesh_tasks(uint32_t x, uint32_t y, uint32_t z)
+    {
+        if (!inline_recording())
+        {
+            return;
+        }
+        tally_draw(0);
+        if (x == 0 || y == 0 || z == 0 || !prepare_draw(true))
+        {
+            return;
+        }
+        m_encoder->drawMeshThreadgroups(
+            MTL::Size{x, y, z}, threads_of(m_pipeline->object_threads), threads_of(m_pipeline->mesh_threads));
+    }
+
+    void mtl_render_pass_encoder::draw_mesh_tasks_indirect(buffer indirect_buffer,
+                                                           size_t offset,
+                                                           uint32_t draw_count,
+                                                           uint32_t stride)
+    {
+        if (!inline_recording())
+        {
+            return;
+        }
+        const mtl_buffer* source = m_device.lookup_buffer(indirect_buffer);
+        if (draw_count == 0 || source == nullptr || source->buffer == nullptr || !prepare_draw(true))
+        {
+            return;
+        }
+        // Each record is three threadgroup counts, Metal's
+        // MTLDispatchThreadgroupsIndirectArguments as it is Vulkan's; Metal
+        // launches one record a call.
+        for (uint32_t i = 0; i < draw_count; ++i)
+        {
+            tally_draw(0);
+            m_encoder->drawMeshThreadgroups(source->buffer,
+                                            mesh_draw_record_offset(source->offset + offset, i, stride),
+                                            threads_of(m_pipeline->object_threads),
+                                            threads_of(m_pipeline->mesh_threads));
+        }
+    }
+
+    void mtl_render_pass_encoder::draw_mesh_tasks_indirect_count(buffer indirect_buffer,
+                                                                 size_t offset,
+                                                                 buffer /*count_buffer*/,
+                                                                 size_t /*count_offset*/,
+                                                                 uint32_t max_draw_count,
+                                                                 uint32_t stride)
+    {
+        // Metal reads no draw count: every record up to the maximum is
+        // launched, and the writer keeps the ones past the count at zero
+        // threadgroups (device_features::draw_indirect_count is off).
+        draw_mesh_tasks_indirect(indirect_buffer, offset, max_draw_count, stride);
     }
 
     std::unique_ptr<render_pass_encoder> mtl_render_pass_encoder::begin_secondary(uint32_t /*lane*/)

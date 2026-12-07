@@ -14,7 +14,10 @@
  * each pre-warmed set a material pipeline fits, else when a pass first
  * binds it. Its vertex descriptor declares the attributes of its vertex
  * buffer layouts at the locations the vertex stage's SPIR-V reads
- * (vertex_input.hpp), each buffer keeping its stride.
+ * (vertex_input.hpp), each buffer keeping its stride. A mesh pipeline's
+ * task stage becomes an object function and its mesh stage a mesh
+ * function, built into a mesh render pipeline state per set of attachment
+ * formats, with the payload the object function hands on.
  *
  * The pipeline cache is a Metal binary archive in the shader cache
  * directory (@ref gpu::shader_cache_directory, so @c ALPHAENGINE_SHADER_CACHE
@@ -157,10 +160,12 @@ namespace rendering_engine::gpu::backend::metal
             LOG_ERR("metal: create_shader_module with no SPIR-V");
             return {};
         }
+        const bool mesh_stage = descriptor.stage == shader_stage::task || descriptor.stage == shader_stage::mesh;
         if (descriptor.stage != shader_stage::vertex && descriptor.stage != shader_stage::fragment &&
-            descriptor.stage != shader_stage::compute)
+            descriptor.stage != shader_stage::compute && !(mesh_stage && m_features.mesh_shader))
         {
-            LOG_ERR("metal: only vertex, fragment and compute shaders run on Metal");
+            LOG_ERR("metal: only vertex, fragment and compute shaders, and task and mesh shaders on a device with "
+                    "mesh shaders, run on Metal");
             return {};
         }
         return shader_module{m_shader_modules.insert({descriptor.stage, descriptor.code})};
@@ -416,6 +421,37 @@ namespace rendering_engine::gpu::backend::metal
         return function;
     }
 
+    bool
+    mtl_device::make_mesh_functions(mtl_pipeline& record, const mtl_shader_module* task, const mtl_shader_module& mesh)
+    {
+        msl_shader info{};
+        record.object = nullptr;
+        record.object_buffer_indices = 0;
+        record.object_threads = {1, 1, 1};
+        record.payload_size = 0;
+        if (task != nullptr)
+        {
+            record.object = make_function(*task, record.groups, &info);
+            if (record.object == nullptr)
+            {
+                return false;
+            }
+            record.needs_buffer_sizes = info.needs_buffer_sizes;
+            record.object_buffer_indices = info.buffer_indices;
+            record.object_threads = info.workgroup_size;
+            record.payload_size = info.payload_size;
+        }
+        record.mesh = make_function(mesh, record.groups, &info);
+        if (record.mesh == nullptr)
+        {
+            return false;
+        }
+        record.needs_buffer_sizes = record.needs_buffer_sizes || info.needs_buffer_sizes;
+        record.mesh_buffer_indices = info.buffer_indices;
+        record.mesh_threads = info.workgroup_size;
+        return true;
+    }
+
     pipeline mtl_device::create_pipeline(const pipeline_descriptor& descriptor)
     {
         if (descriptor.geometry_shader.valid() || descriptor.tessellation_control_shader.valid() ||
@@ -424,15 +460,26 @@ namespace rendering_engine::gpu::backend::metal
             LOG_ERR("metal: create_pipeline: geometry and tessellation stages are not supported");
             return {};
         }
-        if (is_mesh_pipeline(descriptor) || descriptor.task_shader.valid())
+        if (const std::string problems = mesh_pipeline_problems(descriptor); !problems.empty())
         {
-            // The device reports no mesh shaders (device_features::mesh_shader).
-            LOG_ERR("metal: create_pipeline: mesh pipelines are not supported");
+            LOG_ERR("metal: create_pipeline: %s", problems.c_str());
+            return {};
+        }
+        const bool mesh = is_mesh_pipeline(descriptor);
+        if (mesh && !m_features.mesh_shader)
+        {
+            LOG_ERR("metal: create_pipeline: the device has no mesh shaders (device_features::mesh_shader)");
             return {};
         }
         const mtl_shader_module* vertex = m_shader_modules.lookup(descriptor.vertex_shader.id);
         const mtl_shader_module* fragment = m_shader_modules.lookup(descriptor.fragment_shader.id);
-        if (vertex == nullptr || vertex->stage != shader_stage::vertex ||
+        const mtl_shader_module* task = m_shader_modules.lookup(descriptor.task_shader.id);
+        const mtl_shader_module* mesh_module = m_shader_modules.lookup(descriptor.mesh_shader.id);
+        const bool stages_live =
+            mesh ? mesh_module != nullptr && mesh_module->stage == shader_stage::mesh &&
+                       (!descriptor.task_shader.valid() || (task != nullptr && task->stage == shader_stage::task))
+                 : vertex != nullptr && vertex->stage == shader_stage::vertex;
+        if (!stages_live ||
             (descriptor.fragment_shader.valid() && (fragment == nullptr || fragment->stage != shader_stage::fragment)))
         {
             LOG_ERR("metal: create_pipeline: the shader stages are not live modules of their stage");
@@ -444,7 +491,7 @@ namespace rendering_engine::gpu::backend::metal
             LOG_ERR("metal: create_pipeline: more bind groups or vertex buffers than Metal takes");
             return {};
         }
-        vertex_input_selection input = vertex_input_of(descriptor, *vertex);
+        vertex_input_selection input = mesh ? vertex_input_selection{} : vertex_input_of(descriptor, *vertex);
         if (!input.problems.empty())
         {
             LOG_ERR("metal: create_pipeline: the vertex buffer layouts do not match the vertex shader; the pipeline "
@@ -455,6 +502,7 @@ namespace rendering_engine::gpu::backend::metal
         NS::AutoreleasePool* const pool = NS::AutoreleasePool::alloc()->init();
         mtl_pipeline record{};
         record.descriptor = descriptor;
+        record.mesh_pipeline = mesh;
         record.vertex_input = std::move(input.buffers);
         for (size_t i = 0; i < descriptor.bind_group_layouts.size(); ++i)
         {
@@ -465,16 +513,25 @@ namespace rendering_engine::gpu::backend::metal
             }
         }
         msl_shader info{};
-        record.vertex = make_function(*vertex, record.groups, &info);
-        record.needs_buffer_sizes = info.needs_buffer_sizes;
-        record.vertex_buffer_indices = info.buffer_indices;
-        if (record.vertex != nullptr && fragment != nullptr)
+        bool built = false;
+        if (mesh)
+        {
+            built = make_mesh_functions(record, task, *mesh_module);
+        }
+        else
+        {
+            record.vertex = make_function(*vertex, record.groups, &info);
+            record.needs_buffer_sizes = info.needs_buffer_sizes;
+            record.vertex_buffer_indices = info.buffer_indices;
+            built = record.vertex != nullptr;
+        }
+        if (built && fragment != nullptr)
         {
             record.fragment = make_function(*fragment, record.groups, &info);
             record.needs_buffer_sizes = record.needs_buffer_sizes || info.needs_buffer_sizes;
             record.fragment_buffer_indices = info.buffer_indices;
         }
-        if (record.vertex == nullptr || (fragment != nullptr && record.fragment == nullptr))
+        if (!built || (fragment != nullptr && record.fragment == nullptr))
         {
             release_pipeline(record);
             pool->release();
@@ -559,6 +616,10 @@ namespace rendering_engine::gpu::backend::metal
                         slot);
                 return nullptr;
             }
+        }
+        if (record.mesh_pipeline)
+        {
+            return compile_mesh_variant(record, formats);
         }
         NS::AutoreleasePool* const pool = NS::AutoreleasePool::alloc()->init();
         MTL::RenderPipelineDescriptor* const state = MTL::RenderPipelineDescriptor::alloc()->init();
@@ -651,6 +712,84 @@ namespace rendering_engine::gpu::backend::metal
                 else
                 {
                     LOG_DBG("metal: a pipeline was not added to the binary archive: %s", error_text(archive_error));
+                }
+            }
+        }
+        state->release();
+        pool->release();
+        return compiled;
+    }
+
+    MTL::RenderPipelineState* mtl_device::compile_mesh_variant(mtl_pipeline& record, const attachment_formats& formats)
+    {
+        const pipeline_descriptor& descriptor = record.descriptor;
+        const uint64_t drawable_format = formats.swapchain ? m_drawable_format : 0;
+        NS::AutoreleasePool* const pool = NS::AutoreleasePool::alloc()->init();
+        MTL::MeshRenderPipelineDescriptor* const state = MTL::MeshRenderPipelineDescriptor::alloc()->init();
+        state->setObjectFunction(record.object);
+        state->setMeshFunction(record.mesh);
+        state->setFragmentFunction(record.fragment);
+        if (record.object != nullptr && record.payload_size != 0)
+        {
+            state->setPayloadMemoryLength(record.payload_size);
+        }
+        state->setRasterSampleCount(std::max(formats.sample_count, 1u));
+        for (uint32_t i = 0; i < formats.color_count && i < max_color_attachments; ++i)
+        {
+            MTL::RenderPipelineColorAttachmentDescriptor* const attachment = state->colorAttachments()->object(i);
+            attachment->setPixelFormat(formats.swapchain ? static_cast<MTL::PixelFormat>(m_drawable_format)
+                                                         : to_mtl_pixel_format(formats.color[i]));
+            describe_blend(attachment,
+                           i < descriptor.attachment_blend.size() ? descriptor.attachment_blend[i] : descriptor.blend);
+        }
+        if (formats.has_depth)
+        {
+            const MTL::PixelFormat depth_format =
+                formats.swapchain ? swapchain_depth_pixel_format : to_mtl_pixel_format(formats.depth);
+            state->setDepthAttachmentPixelFormat(depth_format);
+            if (has_mtl_stencil(depth_format))
+            {
+                state->setStencilAttachmentPixelFormat(depth_format);
+            }
+        }
+        if (m_archive != nullptr)
+        {
+            state->setBinaryArchives(NS::Array::array(m_archive));
+        }
+
+        NS::Error* error = nullptr;
+        MTL::RenderPipelineReflection* reflection = nullptr;
+        MTL::RenderPipelineState* const compiled =
+            m_device->newRenderPipelineState(state, MTL::PipelineOptionBindingInfo, &reflection, &error);
+        if (compiled == nullptr)
+        {
+            LOG_ERR("metal: a mesh pipeline state could not be compiled: %s", error_text(error));
+        }
+        else
+        {
+            mtl_pipeline_variant variant{formats, vertex_strides{}, compiled};
+            variant.drawable_format = drawable_format;
+            variant.object_buffer_indices =
+                record.object_buffer_indices &
+                (reflection != nullptr ? used_buffer_indices(reflection->objectBindings()) : ~0u);
+            variant.mesh_buffer_indices =
+                record.mesh_buffer_indices &
+                (reflection != nullptr ? used_buffer_indices(reflection->meshBindings()) : ~0u);
+            variant.fragment_buffer_indices =
+                record.fragment_buffer_indices &
+                (reflection != nullptr ? used_buffer_indices(reflection->fragmentBindings()) : ~0u);
+            record.variants.push_back(variant);
+            if (m_archive != nullptr)
+            {
+                NS::Error* archive_error = nullptr;
+                if (m_archive->addMeshRenderPipelineFunctions(state, &archive_error))
+                {
+                    m_archive_dirty = true;
+                }
+                else
+                {
+                    LOG_DBG("metal: a mesh pipeline was not added to the binary archive: %s",
+                            error_text(archive_error));
                 }
             }
         }
@@ -761,10 +900,14 @@ namespace rendering_engine::gpu::backend::metal
         record.variants.clear();
         release_deferred(record.vertex);
         release_deferred(record.fragment);
+        release_deferred(record.object);
+        release_deferred(record.mesh);
         release_deferred(record.depth_stencil);
         release_deferred(record.compute_state);
         record.vertex = nullptr;
         record.fragment = nullptr;
+        record.object = nullptr;
+        record.mesh = nullptr;
         record.depth_stencil = nullptr;
         record.compute_state = nullptr;
     }
@@ -846,6 +989,9 @@ namespace rendering_engine::gpu::backend::metal
             uint32_t fragment_buffer_indices{0};
             uint32_t compute_buffer_indices{0};
             std::vector<vertex_buffer_layout> vertex_input;
+            // A mesh pipeline's new object and mesh functions, with what
+            // goes with them.
+            mtl_pipeline mesh_stages{};
         };
         std::vector<rebuilt> pipelines;
         bool ok = true;
@@ -859,7 +1005,9 @@ namespace rendering_engine::gpu::backend::metal
                 }
                 const bool affected = record.compute ? replaced.count(record.compute_shader.id) != 0
                                                      : replaced.count(record.descriptor.vertex_shader.id) != 0 ||
-                                                           replaced.count(record.descriptor.fragment_shader.id) != 0;
+                                                           replaced.count(record.descriptor.fragment_shader.id) != 0 ||
+                                                           replaced.count(record.descriptor.task_shader.id) != 0 ||
+                                                           replaced.count(record.descriptor.mesh_shader.id) != 0;
                 if (!affected)
                 {
                     return;
@@ -891,6 +1039,20 @@ namespace rendering_engine::gpu::backend::metal
                         function->release();
                     }
                     ok = entry.compute_state != nullptr;
+                }
+                else if (record.mesh_pipeline)
+                {
+                    entry.mesh_stages.groups = record.groups;
+                    const mtl_shader_module* task =
+                        record.descriptor.task_shader.valid() ? module_of(record.descriptor.task_shader) : nullptr;
+                    ok = make_mesh_functions(entry.mesh_stages, task, *module_of(record.descriptor.mesh_shader));
+                    if (ok && record.descriptor.fragment_shader.valid())
+                    {
+                        entry.fragment =
+                            make_function(*module_of(record.descriptor.fragment_shader), record.groups, &info);
+                        entry.fragment_buffer_indices = info.buffer_indices;
+                        ok = entry.fragment != nullptr;
+                    }
                 }
                 else
                 {
@@ -925,6 +1087,8 @@ namespace rendering_engine::gpu::backend::metal
                 release_deferred(entry.vertex);
                 release_deferred(entry.fragment);
                 release_deferred(entry.compute_state);
+                release_deferred(entry.mesh_stages.object);
+                release_deferred(entry.mesh_stages.mesh);
             }
             pool->release();
             LOG_ERR("metal: the shader reload was not applied; the pipelines keep their code");
@@ -950,11 +1114,20 @@ namespace rendering_engine::gpu::backend::metal
             record.variants.clear();
             release_deferred(record.vertex);
             release_deferred(record.fragment);
+            release_deferred(record.object);
+            release_deferred(record.mesh);
             record.vertex = entry.vertex;
             record.fragment = entry.fragment;
             record.vertex_buffer_indices = entry.vertex_buffer_indices;
             record.fragment_buffer_indices = entry.fragment_buffer_indices;
             record.vertex_input = std::move(entry.vertex_input);
+            record.object = entry.mesh_stages.object;
+            record.mesh = entry.mesh_stages.mesh;
+            record.object_buffer_indices = entry.mesh_stages.object_buffer_indices;
+            record.mesh_buffer_indices = entry.mesh_stages.mesh_buffer_indices;
+            record.object_threads = entry.mesh_stages.object_threads;
+            record.mesh_threads = entry.mesh_stages.mesh_threads;
+            record.payload_size = entry.mesh_stages.payload_size;
             for (mtl_pipeline_variant& variant : variants)
             {
                 release_deferred(variant.state);

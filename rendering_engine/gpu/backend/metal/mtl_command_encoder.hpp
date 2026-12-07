@@ -113,6 +113,15 @@ namespace rendering_engine::gpu::backend::metal
                                          size_t count_offset,
                                          uint32_t max_draw_count,
                                          uint32_t stride) override;
+        void draw_mesh_tasks(uint32_t x, uint32_t y, uint32_t z) override;
+        void
+        draw_mesh_tasks_indirect(buffer indirect_buffer, size_t offset, uint32_t draw_count, uint32_t stride) override;
+        void draw_mesh_tasks_indirect_count(buffer indirect_buffer,
+                                            size_t offset,
+                                            buffer count_buffer,
+                                            size_t count_offset,
+                                            uint32_t max_draw_count,
+                                            uint32_t stride) override;
         std::unique_ptr<render_pass_encoder> begin_secondary(uint32_t lane) override;
         void execute_secondary(render_pass_encoder& secondary) override;
         void end() override;
@@ -161,8 +170,10 @@ namespace rendering_engine::gpu::backend::metal
         // primary of a parallel pass.
         bool inline_recording();
         // Binds the pipeline state the next draw needs; false, recording
-        // nothing, when there is none.
-        bool prepare_draw();
+        // nothing, when there is none or when it is not of the kind the
+        // draw launches (a mesh pipeline for a mesh launch, @p mesh_launch,
+        // a vertex pipeline otherwise).
+        bool prepare_draw(bool mesh_launch = false);
         // Sets on the encoder the render state the pipeline and the pass
         // ask for where it differs from what is set.
         void apply_render_state();
@@ -197,7 +208,10 @@ namespace rendering_engine::gpu::backend::metal
         // The buffer indices the bound state's functions read.
         uint32_t m_vertex_indices{0};
         uint32_t m_fragment_indices{0};
+        uint32_t m_object_indices{0};
+        uint32_t m_mesh_indices{0};
         bool m_state_dirty{false};
+        bool m_kind_reported{false};
         MTL::Buffer* m_index_buffer{nullptr};
         index_format m_index_format{index_format::uint32};
         bool m_scissor_empty{false};
@@ -223,6 +237,8 @@ namespace rendering_engine::gpu::backend::metal
         };
         stage_bindings m_vertex_bound{};
         stage_bindings m_fragment_bound{};
+        stage_bindings m_object_bound{};
+        stage_bindings m_mesh_bound{};
         std::array<MTL::Buffer*, max_vertex_buffers> m_bound_vertex_buffers{};
         std::array<size_t, max_vertex_buffers> m_bound_vertex_offsets{};
         // The resources made resident in this encoder, with the stages and
