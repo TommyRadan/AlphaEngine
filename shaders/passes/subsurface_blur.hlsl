@@ -81,51 +81,55 @@ float profile_at(int2 pixel)
     return round(source.Load(int3(pixel, 0)).a);
 }
 
-// The diffuse light at pixel: in the first stage the checkerboard's
-// diffuse pixel of the pair it sits in along x, in the second the first
-// stage's blur.
-float3 diffuse_at(int2 pixel, int2 size)
+// The mean of the four neighbours of pixel that hold the same profile on
+// the checkerboard's other colour, or fallback where none does.
+float3 neighbours_mean(int2 pixel, int2 size, float profile, float3 fallback)
+{
+    float3 sum = ((float3)(0.0));
+    float count = 0.0;
+    int2 offsets[4] = {int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1)};
+    for (int i = 0; i < 4; ++i)
+    {
+        int2 neighbour = pixel + offsets[i];
+        if (any(neighbour < int2(0, 0)) || any(neighbour >= size))
+        {
+            continue;
+        }
+        float4 value = sceneColor.Load(int3(neighbour, 0));
+        if (value.a < -0.5 && abs(round(-value.a) - profile) < 0.5)
+        {
+            sum += value.rgb;
+            count += 1.0;
+        }
+    }
+    return count > 0.0 ? sum / count : fallback;
+}
+
+// The diffuse light at pixel: in the first stage its own where the
+// checkerboard keeps the diffuse there, else its neighbours'; in the
+// second the first stage's blur.
+float3 diffuse_at(int2 pixel, int2 size, float profile)
 {
     if (u_blur.direction.z > 0.5)
     {
-        int2 own = pixel;
-        if (!diffuse_pixel(own))
+        if (diffuse_pixel(pixel))
         {
-            own.x = own.x ^ 1;
-            own.x = min(own.x, size.x - 1);
-            if (!diffuse_pixel(own))
-            {
-                own.x = max(pixel.x - 1, 0);
-            }
+            return sceneColor.Load(int3(pixel, 0)).rgb;
         }
-        return sceneColor.Load(int3(own, 0)).rgb;
+        return neighbours_mean(pixel, size, profile, ((float3)(0.0)));
     }
     return source.Load(int3(pixel, 0)).rgb;
 }
 
 // The light other than the diffuse at pixel, from the checkerboard: its
-// own where it holds it, else the mean of its neighbours' that hold the
-// same profile.
+// own where it holds it, else its neighbours'.
 float3 rest_at(int2 pixel, int2 size, float profile)
 {
     if (!diffuse_pixel(pixel))
     {
         return sceneColor.Load(int3(pixel, 0)).rgb;
     }
-    float3 sum = ((float3)(0.0));
-    float count = 0.0;
-    int2 offsets[4] = {int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1)};
-    for (int i = 0; i < 4; ++i)
-    {
-        int2 neighbour = clamp(pixel + offsets[i], int2(0, 0), size - 1);
-        float4 value = sceneColor.Load(int3(neighbour, 0));
-        if (value.a < -0.5 && abs(round(-value.a) - profile) < 0.5 && !diffuse_pixel(neighbour))
-        {
-            sum += value.rgb;
-            count += 1.0;
-        }
-    }
-    return count > 0.0 ? sum / count : ((float3)(0.0));
+    return neighbours_mean(pixel, size, profile, ((float3)(0.0)));
 }
 
 float4 ps_main(fullscreen_varyings input) : SV_Target0
@@ -146,7 +150,7 @@ float4 ps_main(fullscreen_varyings input) : SV_Target0
     // scatters on the surface, projected at the pixel's depth.
     float3 sigma = min(color * radius * u_blur.lens.x / depth, ((float3)(SSS_MAX_PIXELS / 3.0)));
     float widest = max(sigma.x, max(sigma.y, sigma.z));
-    float3 centre = diffuse_at(pixel, size);
+    float3 centre = diffuse_at(pixel, size, profile);
 
     float3 blurred = centre;
     if (widest >= 0.5)
@@ -168,7 +172,7 @@ float4 ps_main(fullscreen_varyings input) : SV_Target0
                 // Follow the surface: a tap off it in depth by more than
                 // the radius falls back to the centre's light.
                 float off = (view_depth(tap) - depth) / max(radius, 1e-4);
-                value = lerp(centre, diffuse_at(tap, size), saturate(1.0 - off * off));
+                value = lerp(centre, diffuse_at(tap, size, profile), saturate(1.0 - off * off));
             }
             sum += weight * value;
             weights += weight;
