@@ -1063,7 +1063,17 @@ function audio.apply_snapshot(name, seconds) end
 --- Whether a snapshot blend is still moving a bus.
 ---@return boolean
 function audio.blending() end
---- Writes the built-in buses' volumes to the user's settings file, for the next start.
+--- How the mix places a spatial voice: "panning" (stereo, the default) or "hrtf" (binaural, through the head model).
+---@return string
+function audio.spatialization() end
+--- Places spatial voices as mode says ("panning" or "hrtf"), crossfading each playing voice; raises an error on
+--- another name.
+---@param mode string
+function audio.set_spatialization(mode) end
+--- How many voices the last mixed block placed through the head model.
+---@return integer
+function audio.binaural_voices() end
+--- Writes the built-in buses' volumes and the spatialization to the user's settings file, for the next start.
 ---@return boolean
 function audio.save_settings() end
 --- The name of the audio middleware playing in place of the mixer ("fmod", "wwise"), or nil for the mixer.

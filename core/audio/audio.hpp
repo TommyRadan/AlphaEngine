@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -24,6 +25,7 @@
 
 #include <core/audio/audio_backend.hpp>
 #include <core/audio/audio_effects.hpp>
+#include <core/audio/audio_hrtf.hpp>
 #include <core/audio/audio_types.hpp>
 #include <core/export.hpp>
 #include <core/math/vec3.hpp>
@@ -88,6 +90,16 @@ namespace core
      * (@ref ogg_audio_decoder), told apart by their bytes rather than the
      * file's name, so a cooked file that stands in for a source
      * (@ref set_path_resolver) may be either.
+     *
+     * **Spatialization.** A spatial voice is placed against the active
+     * listener as @ref set_spatialization says: panned between the two
+     * channels by how far to the listener's side it is (the default), or,
+     * with @c audio_spatialization::hrtf and a clip of a mono source,
+     * rendered binaurally through a model of the head and the outer ear
+     * (@ref compute_hrtf_cues, @ref hrtf_renderer), which needs the
+     * listener's up axis as well as its right one. A stereo clip is panned
+     * either way. A voice crossfades between the two over a block when the
+     * mode changes while it plays.
      */
     struct ALPHA_API audio
     {
@@ -374,9 +386,41 @@ namespace core
         /** @brief Enables/disables the listener named by @p token for arbitration. No-op if unknown. */
         void set_listener_enabled(listener_token token, bool enabled);
 
-        /** @brief Updates the world-space position / right axis of the listener named by @p token. No-op if unknown. */
+        /**
+         * @brief Updates the world-space position and right and up axes of
+         *        the listener named by @p token. The axes need not be of unit
+         *        length or square to each other: the head model takes the
+         *        right axis as it is and the up axis made square to it. No-op
+         *        if unknown.
+         */
+        void set_listener_transform(listener_token token,
+                                    const core::math::vec3& position,
+                                    const core::math::vec3& right,
+                                    const core::math::vec3& up);
+
+        /** @brief @ref set_listener_transform with the engine's up axis (+Z) for the listener's. */
         void
         set_listener_transform(listener_token token, const core::math::vec3& position, const core::math::vec3& right);
+
+        // --- Spatialization ----------------------------------------------
+
+        /**
+         * @brief Places every spatial voice as @p mode says (see the class
+         *        notes), from the next block; a playing voice crossfades to
+         *        it. @c audio_spatialization::panning until set.
+         */
+        void set_spatialization(audio_spatialization mode);
+
+        /** @brief The spatialization set through @ref set_spatialization. */
+        audio_spatialization spatialization() const noexcept;
+
+        /**
+         * @brief How many voices the last block the mix rendered placed
+         *        through the head model: spatial voices of a mono clip, with
+         *        a listener, while the spatialization is
+         *        @c audio_spatialization::hrtf. 0 while it is panning.
+         */
+        std::size_t binaural_voice_count() const noexcept;
 
         /**
          * @brief The main thread's once-per-frame hand-over: posts the
@@ -430,6 +474,7 @@ namespace core
             set_occlusion,
             set_time_scale,
             set_listener,
+            set_spatialization,
             set_voice_bus,
             add_bus,
             set_bus_volume,
@@ -447,23 +492,25 @@ namespace core
             command_kind kind{command_kind::stop};
             std::uint32_t index{0};
             std::uint32_t generation{0};
-            const audio_clip* clip{nullptr}; // play
-            audio_stream* stream{nullptr};   // play, a streamed clip's
-            core::math::vec3 position{};     // play, set_position, set_listener
-            core::math::vec3 right{};        // set_listener
-            float gain{1.0f};                // play, set_gain
-            float pitch{1.0f};               // play, set_pitch
-            float pan{0.0f};                 // play, set_pan
-            audio_attenuation attenuation{}; // play, set_attenuation
-            float occlusion_gain{1.0f};      // set_occlusion
-            float occlusion_cutoff{0.0f};    // set_occlusion
-            float time_scale{1.0f};          // set_time_scale
-            audio_bus_id bus{0};             // play, set_voice_bus, add_bus, set_bus_volume, set_bus_muted
-            audio_bus_id parent{0};          // add_bus
-            float volume{1.0f};              // set_bus_volume
-            bool muted{false};               // set_bus_muted
-            audio_duck_params duck{};        // set_duck: the rule in slot index, or none when !duck_active
-            bool duck_active{false};         // set_duck
+            const audio_clip* clip{nullptr};                                    // play
+            audio_stream* stream{nullptr};                                      // play, a streamed clip's
+            core::math::vec3 position{};                                        // play, set_position, set_listener
+            core::math::vec3 right{};                                           // set_listener
+            core::math::vec3 up{};                                              // set_listener
+            float gain{1.0f};                                                   // play, set_gain
+            float pitch{1.0f};                                                  // play, set_pitch
+            float pan{0.0f};                                                    // play, set_pan
+            audio_attenuation attenuation{};                                    // play, set_attenuation
+            float occlusion_gain{1.0f};                                         // set_occlusion
+            float occlusion_cutoff{0.0f};                                       // set_occlusion
+            float time_scale{1.0f};                                             // set_time_scale
+            audio_spatialization spatialization{audio_spatialization::panning}; // set_spatialization
+            audio_bus_id bus{0};      // play, set_voice_bus, add_bus, set_bus_volume, set_bus_muted
+            audio_bus_id parent{0};   // add_bus
+            float volume{1.0f};       // set_bus_volume
+            bool muted{false};        // set_bus_muted
+            audio_duck_params duck{}; // set_duck: the rule in slot index, or none when !duck_active
+            bool duck_active{false};  // set_duck
             // set_bus_effects: bus's chain, in order, null past its end
             std::array<audio_effect*, k_max_bus_effects> effects{};
             audio_effect* effect{nullptr};       // set_effect_params
@@ -516,15 +563,23 @@ namespace core
             listener_token token{0};
             core::math::vec3 position{};
             core::math::vec3 right{};
+            core::math::vec3 up{0.0f, 0.0f, 1.0f};
             bool enabled{true};
         };
 
-        // The listener pose last posted to the mix.
+        // The listener pose last posted to the mix, and, on the mix's side,
+        // the head's frame the head model reads directions in: the right
+        // axis, and the up axis made square to it, of unit length, and the
+        // forward axis they make.
         struct listener_pose
         {
             bool present{false};
             core::math::vec3 position{};
             core::math::vec3 right{};
+            core::math::vec3 up{0.0f, 0.0f, 1.0f};
+            core::math::vec3 head_right{0.0f, -1.0f, 0.0f};
+            core::math::vec3 head_up{0.0f, 0.0f, 1.0f};
+            core::math::vec3 head_forward{1.0f, 0.0f, 0.0f};
         };
 
         // --- The mix: owned by the thread that renders ------------------
@@ -559,6 +614,15 @@ namespace core
             float shaping_to{1.0f};
             float filter_coefficient{1.0f};
             std::size_t shaping_frames{1};
+            // Binaural rendering (audio_spatialization::hrtf): the head
+            // model's state; whether this block places the voice through it,
+            // and whether the block before fed it; and how much of the voice
+            // goes through it now, 0 (panned) to 1, which moves a step a
+            // frame towards where the spatialization wants it.
+            hrtf_renderer binaural;
+            bool binaural_wanted{false};
+            bool binaural_fed{false};
+            float binaural_share{0.0f};
 
             // Low-passes and scales frame @p frame of this block's (@p left,
             // @p right) of the voice by its occlusion.
@@ -570,6 +634,32 @@ namespace core
                                                       static_cast<float>(shaping_frames);
                 left = filter_state[0] * gain;
                 right = filter_state[1] * gain;
+            }
+
+            // Adds frame @p frame of this block's (@p left, @p right) of the
+            // voice to @p out: its mono sum through the head model by the
+            // voice's share of it, and panned by @p left_gain and
+            // @p right_gain for the rest.
+            void place_binaurally(
+                float left, float right, std::size_t frame, float left_gain, float right_gain, float* out) noexcept
+            {
+                std::array<float, 2> ears{};
+                binaural.render(0.5f * (left + right), frame, ears.data());
+                // The share rises a step a frame once the head model holds
+                // enough of the voice to read every delay, and falls a step a
+                // frame once the voice leaves it: a move takes a block.
+                constexpr float k_step = 1.0f / static_cast<float>(k_block_frames);
+                if (!binaural_wanted)
+                {
+                    binaural_share = std::max(binaural_share - k_step, 0.0f);
+                }
+                else if (binaural.settled())
+                {
+                    binaural_share = std::min(binaural_share + k_step, 1.0f);
+                }
+                const float panned = 1.0f - binaural_share;
+                out[0] += ears[0] * binaural_share + left * left_gain * panned;
+                out[1] += ears[1] * binaural_share + right * right_gain * panned;
             }
         };
 
@@ -610,6 +700,9 @@ namespace core
             std::array<duck_mix, k_max_ducks> ducks;
             listener_pose listener;
             float time_scale{1.0f};
+            audio_spatialization spatialization{audio_spatialization::panning};
+            // The voices the block being mixed places through the head model.
+            std::size_t binaural_voices{0};
             std::vector<float> scratch; // the device-less advance's mix buffer
         };
 
@@ -682,14 +775,21 @@ namespace core
         // Main thread: whether @p bus names a bus.
         bool valid_bus(audio_bus_id bus) const noexcept;
         // Mixes @p frame_count frames of streamed voice @p v (slot @p index)
-        // at @p rate into @p out with the given gains.
+        // at @p rate into @p out with the given gains, through the head
+        // model as well when @p binaural.
         void mix_stream(voice& v,
                         std::size_t index,
                         double rate,
                         float left_gain,
                         float right_gain,
+                        bool binaural,
                         float* out,
                         std::size_t frame_count) noexcept;
+        // Starts this block's binaural rendering of voice @p v, from
+        // @p direction (in the listener's head) at @p gain: whether the head
+        // model places it, wholly or in part; false, and nothing started,
+        // when the voice is panned alone.
+        bool begin_binaural(voice& v, const hrtf_direction& direction, float gain, std::size_t frame_count) noexcept;
         // Eases voice @p v's occlusion by a block of @p frame_count frames and sets that block's shaping.
         void ease_occlusion(voice& v, std::size_t frame_count) noexcept;
         // Ends voice @p v (slot @p index) and reports it to the main thread.
@@ -717,6 +817,7 @@ namespace core
         listener_token m_next_listener_token{1};
         listener_pose m_posted_listener;
         float m_time_scale{1.0f};
+        audio_spatialization m_spatialization{audio_spatialization::panning};
         std::uint64_t m_commands_posted{0};
         std::vector<command> m_overflow; // posted while the queue was full, oldest first
         // Clips (and streams) of stopped voices, each with the number of
@@ -750,6 +851,8 @@ namespace core
         std::array<std::atomic<float>, k_max_buses> m_bus_levels{};
         // Per bus, the gain ducking gave the last block.
         std::array<std::atomic<float>, k_max_buses> m_bus_duck_gains{};
+        // The voices the last block placed through the head model.
+        std::atomic<std::size_t> m_binaural_voices{0};
 
         mixer_state m_mixer;
     };

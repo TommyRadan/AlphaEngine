@@ -2744,6 +2744,39 @@ return mixer
     CHECK(saved["audio"]["effects_volume"].get<float>() == 0.25f);
 }
 
+TEST_CASE("lua: a script reads and switches how the mixer places spatial voices, and saves it")
+{
+    engine_fixture fixture;
+    const std::filesystem::path settings_file = fixture.directory.path() / "prefs" / "settings.json";
+    fixture.engine.settings->settings_file = settings_file;
+    runtime::lua_behavior* user = fixture.attach("user", "spatial.lua", R"(
+local spatial = { properties = { before = "", after = "", bad = "", voices = -1, saved = false } }
+function spatial:on_start()
+    self.before = audio.spatialization()
+    audio.set_spatialization("hrtf")
+    self.after = audio.spatialization()
+    local ok, message = pcall(audio.set_spatialization, "surround")
+    self.bad = ok and "" or message
+    self.voices = audio.binaural_voices()
+    self.saved = audio.save_settings()
+end
+return spatial
+)");
+    REQUIRE(user != nullptr);
+    fixture.frame();
+    CHECK_FALSE(user->has_failed());
+    CHECK(text(*user, "before") == "panning");
+    CHECK(text(*user, "after") == "hrtf");
+    CHECK(fixture.engine.audio->spatialization() == core::audio_spatialization::hrtf);
+    CHECK(text(*user, "bad").find("surround") != std::string::npos);
+    // Nothing plays, so the mix placed no voice through the head model.
+    CHECK(number(*user, "voices") == 0.0f);
+
+    REQUIRE(flag(*user, "saved"));
+    const nlohmann::json saved = nlohmann::json::parse(tests::read_file(settings_file));
+    CHECK(saved["audio"]["spatialization"].get<std::string>() == "hrtf");
+}
+
 TEST_CASE("lua: a script puts a reverb and a low-pass on a bus and animates them frame by frame")
 {
     engine_fixture fixture;

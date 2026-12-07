@@ -177,12 +177,18 @@
  *   @c remove_duck(id) removes it; @c define_snapshot(name, buses) keeps a
  *   snapshot (each bus by name with a volume, or a table of @c volume and
  *   @c muted), @c apply_snapshot(name, [seconds]) blends to it and
- *   @c blending() tells whether a blend runs; @c save_settings() writes the
- *   built-in buses' volumes to the user's settings file for the next start;
- *   @c middleware() names the audio middleware playing in place of the mixer
- *   (runtime/audio_middleware.hpp; @c nil for none), @c load_bank(path) and
- *   @c unload_bank(path) load and unload one of its banks by VFS path, and
- *   @c set_parameter(name, value) sets one of its global parameters.
+ *   @c blending() tells whether a blend runs; @c spatialization() names how
+ *   the mix places a spatial voice (@c "panning" or @c "hrtf", the head
+ *   model, core/audio/audio_hrtf.hpp), @c set_spatialization(name) changes
+ *   it (an unknown name is an error), crossfading each voice into the new
+ *   placement, and @c binaural_voices() counts the voices the last mixed
+ *   block placed through the head model; @c save_settings() writes the
+ *   built-in buses' volumes and the spatialization to the user's settings
+ *   file for the next start; @c middleware() names the audio middleware
+ *   playing in place of the mixer (runtime/audio_middleware.hpp; @c nil for
+ *   none), @c load_bank(path) and @c unload_bank(path) load and unload one
+ *   of its banks by VFS path, and @c set_parameter(name, value) sets one of
+ *   its global parameters.
  * - @c saves — save games (runtime/save_game.hpp): @c save(slot) captures
  *   the loaded levels now and writes them to the slot in the background,
  *   @c load(slot) reads the slot in the background and loads it between

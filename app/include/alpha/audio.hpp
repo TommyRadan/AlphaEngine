@@ -4,8 +4,9 @@
 /**
  * @file audio.hpp
  * @brief Sound: the @c core::audio mixer, its clips and buses (volume, mute, effects, ducking, snapshots), the
- *        audio settings, distance attenuation, the audio source, listener, reverb zone and event components, and
- *        the audio middleware a plugin plays in place of the mixer (runtime/audio_middleware.hpp).
+ *        audio settings, distance attenuation, how a spatial voice is placed (stereo panning or the head model),
+ *        the audio source, listener, reverb zone and event components, and the audio middleware a plugin plays in
+ *        place of the mixer (runtime/audio_middleware.hpp).
  *
  * @par Stability
  * Unstable: may change in a minor release (app/CLAUDE.md).
@@ -25,6 +26,7 @@
 #include <core/audio/audio_attenuation.hpp>
 #include <core/audio/audio_clip.hpp>
 #include <core/audio/audio_effects.hpp>
+#include <core/audio/audio_hrtf.hpp>
 #include <core/audio/audio_settings.hpp>
 #include <core/audio/audio_types.hpp>
 #include <runtime/audio_middleware.hpp>
@@ -50,6 +52,7 @@ namespace alpha
     using core::audio_play_params;
     using core::audio_settings;
     using core::audio_snapshot;
+    using core::audio_spatialization;
     using core::audio_voice_id;
     namespace audio_buses = core::audio_buses;
     using runtime::audio_3d_attributes;

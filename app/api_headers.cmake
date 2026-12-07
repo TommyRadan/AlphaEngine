@@ -52,6 +52,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     core/audio/audio_backend.hpp
     core/audio/audio_clip.hpp
     core/audio/audio_effects.hpp
+    core/audio/audio_hrtf.hpp
     core/audio/audio_settings.hpp
     core/audio/audio_types.hpp
     core/audio/ogg_audio.hpp

@@ -4,14 +4,16 @@
 /**
  * @file audio_settings.hpp
  * @brief The `audio` settings section: the volume of each of the mixer's
- *        built-in buses, which the engine applies to @ref core::audio as it
- *        starts and a game writes back to the user's settings file.
+ *        built-in buses and how it places a spatial voice, which the engine
+ *        applies to @ref core::audio as it starts and a game writes back to
+ *        the user's settings file.
  */
 
 #pragma once
 
 #include <nlohmann/json.hpp>
 
+#include <core/audio/audio_hrtf.hpp>
 #include <core/export.hpp>
 
 namespace core
@@ -24,7 +26,10 @@ namespace core
      *        from 0 to 4 (1 leaves the bus as it is): `audio.master_volume`,
      *        `audio.music_volume`, `audio.effects_volume`,
      *        `audio.voice_volume` and `audio.ui_volume` in `settings.json`,
-     *        `ALPHAENGINE_AUDIO_<BUS>_VOLUME` and `--audio-<bus>-volume`.
+     *        `ALPHAENGINE_AUDIO_<BUS>_VOLUME` and `--audio-<bus>-volume`; and
+     *        how the mix places a spatial voice, `audio.spatialization`
+     *        (`panning` or `hrtf`), `ALPHAENGINE_AUDIO_SPATIALIZATION` and
+     *        `--audio-spatialization`.
      */
     struct audio_settings
     {
@@ -33,15 +38,20 @@ namespace core
         float effects_volume{1.0f};
         float voice_volume{1.0f};
         float ui_volume{1.0f};
+        /**
+         * @brief Stereo panning (the default), or binaural rendering through
+         *        the head model, for headphones (@ref audio_spatialization).
+         */
+        audio_spatialization spatialization{audio_spatialization::panning};
     };
 
     /** @brief Registers @ref audio_settings as the `audio` section of @p registry, backed by @p out. */
     ALPHA_API void register_settings(settings_registry& registry, audio_settings& out);
 
-    /** @brief Sets the built-in buses of @p mixer to the volumes @p settings holds. */
+    /** @brief Sets the built-in buses of @p mixer to the volumes @p settings holds, and its spatialization. */
     ALPHA_API void apply_settings(audio& mixer, const audio_settings& settings);
 
-    /** @brief The volumes the built-in buses of @p mixer have now. */
+    /** @brief The volumes the built-in buses of @p mixer have now, and its spatialization. */
     ALPHA_API audio_settings capture_settings(const audio& mixer);
 
     /** @brief @p settings as the `audio` object of `settings.json` holds them. */
