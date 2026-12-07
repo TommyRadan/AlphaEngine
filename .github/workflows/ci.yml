@@ -1123,6 +1123,27 @@ jobs:
           grep -q '"path": "lightmaps/scenes_room_volume_0.irradiance.ktx2"' baked-room/content/scenes/room.scene.json
           room --frames 30 --frame-time 0.0166667 --screenshot room-baked.png 2>&1 | tee room-baked.log
           python3 tests/fixtures/baked_room/check_room.py room-unbaked.png room-baked.png
+      # The area light's shadow (tests/fixtures/area_shadow): a rect light
+      # over a floating blocker, run with its shadow and without it;
+      # check_shadow.py fails unless the floor under the blocker is darker
+      # with the shadow by its stated ratio and the open floor is lit the
+      # same, printing each patch's means.
+      - name: Check an area light's shadow
+        if: matrix.name == 'linux-gcc-tools'
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          game="build-consumer/bin/native_game/${{ matrix.configuration_dir }}alpha_consumer_native"
+          rm -rf area-shadow
+          cp -r tests/fixtures/area_shadow area-shadow
+          shadow() {
+            ${{ matrix.launcher }} "${game}" --project area-shadow --width 640 --height 360 \
+              --frames 30 --frame-time 0.0166667 --fail-on-error "$@"
+          }
+          shadow --screenshot area-shadow-on.png 2>&1 | tee area-shadow-on.log
+          shadow --shadowed-area-lights 0 --screenshot area-shadow-off.png 2>&1 | tee area-shadow-off.log
+          python3 tests/fixtures/area_shadow/check_shadow.py area-shadow-on.png area-shadow-off.png
       # Each game runs with no arguments: the project.json beside its
       # executable names the project and its content root.
       - name: Run
