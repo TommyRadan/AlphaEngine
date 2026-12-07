@@ -274,6 +274,8 @@ function node:terrain() end
 function node:particles() end
 ---@return foliage?
 function node:foliage() end
+---@return water?
+function node:water() end
 ---@return reflection_probe?
 function node:reflection_probe() end
 ---@return irradiance_volume?
@@ -726,6 +728,37 @@ function foliage:stats() end
 ---@field instances_drawn integer the plants of the cells drawn, before the GPU culls them one by one
 ---@field instances_culled integer the plants of the cells culled
 ---@field draws integer the instanced draws, one per cell drawn
+
+--- A water surface: a lake, a rectangle centred on its node, or an ocean to the horizon at its node's height, moved
+--- by up to four Gerstner waves.
+---@class water
+---@field body string "lake" or "ocean"
+---@field size vec2 a lake's sides in metres, in its node's X and Y
+---@field cell_size number the spacing of the grid it is drawn on, in metres
+---@field color vec4 the colour its body scatters back (rgb) and how much it hides, seen straight on (a)
+---@field roughness number
+local water = {}
+--- The 1-based wave's direction (degrees from +X towards +Y), wavelength and amplitude (metres) and steepness (0-1).
+---@param index integer 1 to 4
+---@return number direction, number wavelength, number amplitude, number steepness
+function water:wave(index) end
+--- Sets the 1-based wave; an amplitude of 0 turns it off.
+---@param index integer 1 to 4
+---@param direction number degrees from +X towards +Y
+---@param wavelength number metres between crests
+---@param amplitude number metres the crests rise above the still surface
+---@param steepness number 0 (a sine) to 1 (a trochoid)
+function water:set_wave(index, direction, wavelength, amplitude, steepness) end
+--- The surface's height in the world over the world point (x, y), now.
+---@param x number
+---@param y number
+---@return number? height nil off a lake
+function water:height_at(x, y) end
+--- The surface's unit normal over the world point (x, y), now.
+---@param x number
+---@param y number
+---@return vec3? normal nil off a lake
+function water:normal_at(x, y) end
 
 --- A local reflection probe: the scene captured around its node, which the lit materials inside its box reflect.
 ---@class reflection_probe

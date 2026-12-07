@@ -54,6 +54,7 @@
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/reflection_probe_component.hpp>
 #include <runtime/components/terrain_component.hpp>
+#include <runtime/components/water_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
@@ -367,6 +368,27 @@ namespace
                 }
             }
             raise("the foliage of node '" + label(owner.resolve()) + "' has no type '" + name + "'");
+        }
+    };
+
+    struct water_ref
+    {
+        node_ref owner;
+
+        runtime::water_component& resolve() const
+        {
+            return component_of<runtime::water_component>(owner, "water");
+        }
+
+        // The wave at the 1-based @p index, an error past the last.
+        rendering_engine::gerstner_wave& wave(int index) const
+        {
+            if (index < 1 || index > static_cast<int>(rendering_engine::water_max_waves))
+            {
+                raise("the water of node '" + label(owner.resolve()) + "' has waves 1 to " +
+                      std::to_string(rendering_engine::water_max_waves) + ", not " + std::to_string(index));
+            }
+            return resolve().waves[static_cast<std::size_t>(index - 1)];
         }
     };
 
@@ -913,6 +935,66 @@ namespace
                                                     stats["draws"] = drawn.draws;
                                                     return stats;
                                                 });
+    }
+
+    void bind_water(sol::table& types)
+    {
+        using rendering_engine::water_body;
+        sol::usertype<water_ref> type = types.new_usertype<water_ref>("water", sol::no_constructor);
+        // "lake" or "ocean".
+        type["body"] =
+            sol::property([](const water_ref& self)
+                          { return std::string{self.resolve().body == water_body::ocean ? "ocean" : "lake"}; },
+                          [](const water_ref& self, const std::string& value)
+                          {
+                              if (value != "lake" && value != "ocean")
+                              {
+                                  raise("a water body is \"lake\" or \"ocean\", not \"" + value + "\"");
+                              }
+                              self.resolve().body = value == "ocean" ? water_body::ocean : water_body::lake;
+                          });
+        type["size"] =
+            sol::property([](const water_ref& self) { return self.resolve().size; },
+                          [](const water_ref& self, const math::vec2& value) { self.resolve().size = value; });
+        type["cell_size"] = sol::property([](const water_ref& self) { return self.resolve().cell_size; },
+                                          [](const water_ref& self, float value) { self.resolve().cell_size = value; });
+        type["color"] =
+            sol::property([](const water_ref& self) { return self.resolve().look.body; },
+                          [](const water_ref& self, const math::vec4& value) { self.resolve().look.body = value; });
+        type["roughness"] =
+            sol::property([](const water_ref& self) { return self.resolve().look.roughness; },
+                          [](const water_ref& self, float value) { self.resolve().look.roughness = value; });
+        // The 1-based wave's direction (degrees), wavelength, amplitude and
+        // steepness, and setting them.
+        type["wave"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const water_ref& self, int index)
+            {
+                const rendering_engine::gerstner_wave& wave = self.wave(index);
+                return std::make_tuple(wave.direction, wave.wavelength, wave.amplitude, wave.steepness);
+            });
+        type["set_wave"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const water_ref& self, int index, float direction, float wavelength, float amplitude, float steepness)
+            { self.wave(index) = rendering_engine::gerstner_wave{direction, wavelength, amplitude, steepness}; });
+        // The surface's height in the world over the world point (x, y) at
+        // the simulation's clock, or nil off a lake.
+        type["height_at"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const water_ref& self, float x, float y) -> sol::optional<float>
+            {
+                const std::optional<float> height = self.resolve().height_at(self.owner.resolve(), x, y);
+                return height.has_value() ? sol::optional<float>{*height} : sol::nullopt;
+            });
+        // The surface's unit normal there, or nil off a lake.
+        type["normal_at"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const water_ref& self, float x, float y) -> sol::optional<math::vec3>
+            {
+                const std::optional<rendering_engine::water_surface_sample> sample =
+                    self.resolve().surface_at(self.owner.resolve(), x, y);
+                return sample.has_value() ? sol::optional<math::vec3>{sample->normal} : sol::nullopt;
+            });
     }
 
     void bind_irradiance_volume(sol::table& types)
@@ -1687,6 +1769,9 @@ namespace
         type["foliage"] = runtime::scripting::function_member(
             type.lua_state(),
             [](const node_ref& self) { return component_ref<runtime::foliage_component, foliage_ref>(self); });
+        type["water"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const node_ref& self) { return component_ref<runtime::water_component, water_ref>(self); });
         type["reflection_probe"] = runtime::scripting::function_member(
             type.lua_state(),
             [](const node_ref& self)
@@ -2107,6 +2192,7 @@ void runtime::scripting::bind_world(sol::state& lua,
     bind_decal(types);
     bind_terrain(types);
     bind_foliage(types);
+    bind_water(types);
     bind_reflection_probe(types);
     bind_irradiance_volume(types);
 #if ALPHA_WITH_PHYSICS

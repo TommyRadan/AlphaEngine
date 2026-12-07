@@ -39,6 +39,11 @@
  *   layer's albedo as an asset reference and its tint, the layers' scales
  *   and roughness, the distance its tiles split at and the shadow flag.
  *   The terrain is placed by its node.
+ * - @c "water": the body (@c "lake" or @c "ocean"), a lake's size, the
+ *   grid's cell size, each of the four waves' direction (degrees),
+ *   wavelength, amplitude and steepness (@c "wave0_direction" ...), the
+ *   body's colour, the roughness and the ripples' slope and wavelength.
+ *   The water is placed by its node.
  * - @c "scatter": the placement rule (assets/scatter.hpp: the spacing,
  *   jitter, density, layer weights, height and slope limits in metres and
  *   degrees, scale range, random yaw, alignment to the normal, sink and
@@ -101,6 +106,7 @@
 #include <runtime/components/scatter_component.hpp>
 #include <runtime/components/terrain_component.hpp>
 #include <runtime/components/ui_element_component.hpp>
+#include <runtime/components/water_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/engine_settings.hpp>
 #include <runtime/reflection.hpp>
@@ -1590,6 +1596,61 @@ namespace
             .field("casts_shadow", &component::casts_shadow);
     }
 
+    // A float of a water surface's wave, by member.
+    void add_water_wave_field(runtime::type_builder<runtime::water_component>& type,
+                              uint32_t wave,
+                              const char* name,
+                              float rendering_engine::gerstner_wave::*member)
+    {
+        type.field(
+            "wave" + std::to_string(wave) + "_" + name,
+            [wave, member](const runtime::water_component& c) { return c.waves[wave].*member; },
+            [wave, member](runtime::water_component& c, float value) { c.waves[wave].*member = value; });
+    }
+
+    // A float of a water surface's look, by member.
+    void add_water_look_field(runtime::type_builder<runtime::water_component>& type,
+                              const char* name,
+                              float rendering_engine::water_look::*member)
+    {
+        type.field(
+            name,
+            [member](const runtime::water_component& c) { return c.look.*member; },
+            [member](runtime::water_component& c, float value) { c.look.*member = value; });
+    }
+
+    void register_water(runtime::type_registry& registry)
+    {
+        using component = runtime::water_component;
+        using rendering_engine::water_body;
+        auto water = registry.register_component<component>("water");
+        water
+            .field(
+                "body",
+                [](const component& c) { return c.body; },
+                [](component& c, water_body value) { c.body = value; })
+            .enumerators(
+                {{"lake", static_cast<int64_t>(water_body::lake)}, {"ocean", static_cast<int64_t>(water_body::ocean)}})
+            .field("size", &component::size)
+            .field("cell_size", &component::cell_size);
+        for (uint32_t wave = 0; wave < rendering_engine::water_max_waves; ++wave)
+        {
+            add_water_wave_field(water, wave, "direction", &rendering_engine::gerstner_wave::direction);
+            add_water_wave_field(water, wave, "wavelength", &rendering_engine::gerstner_wave::wavelength);
+            add_water_wave_field(water, wave, "amplitude", &rendering_engine::gerstner_wave::amplitude);
+            add_water_wave_field(water, wave, "steepness", &rendering_engine::gerstner_wave::steepness);
+        }
+        water
+            .field(
+                "color",
+                [](const component& c) { return c.look.body; },
+                [](component& c, const math::vec4& value) { c.look.body = value; })
+            .color();
+        add_water_look_field(water, "roughness", &rendering_engine::water_look::roughness);
+        add_water_look_field(water, "ripple_strength", &rendering_engine::water_look::ripple_strength);
+        add_water_look_field(water, "ripple_wavelength", &rendering_engine::water_look::ripple_wavelength);
+    }
+
     void register_particles(runtime::type_registry& registry)
     {
         auto particles = registry.register_component<particle_component>("particles");
@@ -1795,6 +1856,7 @@ void runtime::register_rendering_component_types(type_registry& registry)
     register_irradiance_volume(registry);
     register_decal(registry);
     register_terrain(registry);
+    register_water(registry);
     register_particles(registry);
     register_scatter(registry);
     register_foliage(registry);

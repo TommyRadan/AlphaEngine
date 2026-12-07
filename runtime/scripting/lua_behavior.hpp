@@ -130,6 +130,7 @@
  *   - @c soft_body()
  *   - @c spawn_point()
  *   - @c terrain()
+ *   - @c water()
  *
  *   @c script([path]) (the @c self of the node's first scripted behaviour, or of the first running the script at
  *   @p path; @c nil when there is none), @c scripts() (every scripted behaviour's @c self, in the order they were
@@ -452,7 +453,13 @@
  *   @c wind_frequency, @c scatter(), @c stats(), @c paint(x, y, radius,
  *   type) and @c erase(x, y, radius[, type]) (a brush over a disc of the
  *   node's space, returning the plants placed or removed) and @c save()
- *   (writes the plants to their @c instances file); a reflection
+ *   (writes the plants to their @c instances file); a water surface
+ *   (@c node:water()): @c body (@c "lake" or @c "ocean"), @c size,
+ *   @c cell_size, @c color, @c roughness, @c wave(i) and @c set_wave(i,
+ *   direction, wavelength, amplitude, steepness) (the 1-based wave, its
+ *   direction in degrees), @c height_at(x, y) (the surface's height in the
+ *   world over the world point at the simulation's clock, @c nil off a
+ *   lake) and @c normal_at(x, y); a reflection
  *   probe (@c node:reflection_probe()): @c size, @c blend_distance,
  *   @c intensity, @c priority, @c baked_capture (the path of the
  *   @c .probe.ktx2 it takes in place of capturing; assigning one loads it,

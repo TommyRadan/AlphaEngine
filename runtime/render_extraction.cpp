@@ -17,6 +17,7 @@
 #include <runtime/components/scatter_component.hpp>
 #include <runtime/components/terrain_component.hpp>
 #include <runtime/components/ui_element_component.hpp>
+#include <runtime/components/water_component.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
 #include <runtime/scene_manager.hpp>
@@ -45,6 +46,8 @@ void runtime::extract_render_proxies(scene_manager& scenes)
         target.each<scatter_component>([](node& owner, scatter_component& scatter) { scatter.extract(owner); });
         // After the terrains, which the foliage's plants stand on.
         target.each<foliage_component>([](node& owner, foliage_component& foliage) { foliage.extract(owner); });
+        // After the cameras too, whose eye an ocean is drawn around.
+        target.each<water_component>([](node& owner, water_component& water) { water.extract(owner); });
         target.each<renderable_component>([](node& owner, renderable_component& drawn) { drawn.extract(owner); });
         target.each<ui_element_component>([](node& owner, ui_element_component& ui) { ui.extract(owner); });
     }
