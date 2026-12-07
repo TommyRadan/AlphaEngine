@@ -32,4 +32,18 @@ namespace rendering_engine
         }
         return "unknown";
     }
+
+    const char* depth_of_field_level_name(depth_of_field_level level) noexcept
+    {
+        switch (level)
+        {
+        case depth_of_field_level::low:
+            return "low";
+        case depth_of_field_level::medium:
+            return "medium";
+        case depth_of_field_level::high:
+            return "high";
+        }
+        return "unknown";
+    }
 } // namespace rendering_engine

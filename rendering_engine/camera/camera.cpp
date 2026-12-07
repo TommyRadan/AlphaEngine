@@ -4,6 +4,7 @@
 #include <rendering_engine/camera/camera.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 #include <core/math/math.hpp>
@@ -129,6 +130,28 @@ const std::optional<rendering_engine::ambient_occlusion_settings>&
 rendering_engine::camera::ambient_occlusion() const noexcept
 {
     return m_ambient_occlusion;
+}
+
+void rendering_engine::camera::set_lens(const lens_settings& lens) noexcept
+{
+    // A NaN keeps the field's current value rather than reaching the blur.
+    const auto held = [](float value, float current, float low, float high)
+    { return std::isnan(value) ? current : std::clamp(value, low, high); };
+    m_lens.depth_of_field = lens.depth_of_field;
+    m_lens.focus_distance = held(lens.focus_distance,
+                                 m_lens.focus_distance,
+                                 lens_settings::min_focus_distance,
+                                 lens_settings::max_focus_distance);
+    m_lens.aperture = held(lens.aperture, m_lens.aperture, lens_settings::min_aperture, lens_settings::max_aperture);
+    m_lens.focal_length =
+        held(lens.focal_length, m_lens.focal_length, lens_settings::min_focal_length, lens_settings::max_focal_length);
+    m_lens.blade_count = std::clamp(lens.blade_count, 0, lens_settings::max_blade_count);
+    m_lens.blade_rotation = std::isfinite(lens.blade_rotation) ? lens.blade_rotation : m_lens.blade_rotation;
+}
+
+const rendering_engine::lens_settings& rendering_engine::camera::lens() const noexcept
+{
+    return m_lens;
 }
 
 float rendering_engine::camera::output_aspect(float drawable_aspect) const noexcept

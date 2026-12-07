@@ -6,6 +6,10 @@ target_sources(alpha_render PRIVATE
     auto_exposure_pass.hpp
     bloom_pass.cpp
     bloom_pass.hpp
+    depth_of_field.cpp
+    depth_of_field.hpp
+    depth_of_field_pass.cpp
+    depth_of_field_pass.hpp
     fsr2_constants.cpp
     fsr2_constants.hpp
     fsr2_pass.cpp

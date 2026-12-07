@@ -46,8 +46,9 @@ namespace runtime
      * projection and frustum only when the pose or the lens (including a
      * new aspect: the drawable's, or the camera's render texture's, times
      * the shape of its viewport) changed; the rank, culling mask, target,
-     * viewport and render scale are copied every frame. Orient it with @c node::look_at and rank it against other
-     * cameras with @c camera::set_priority / @c set_main.
+     * viewport, render scale and lens settings (the focus and aperture of
+     * @c camera::lens) are copied every frame. Orient it with
+     * @c node::look_at and rank it against other cameras with @c camera::set_priority / @c set_main.
      *
      * @ref on_active_changed enables / disables the camera with its node, so
      * a disabled subtree's camera drops out of the arbitration and the next

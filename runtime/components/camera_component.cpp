@@ -105,6 +105,7 @@ void runtime::camera_component::extract(const node& owner)
     proxy->viewport = m_camera->viewport();
     proxy->render_scale = m_camera->render_scale();
     proxy->ambient_occlusion = m_camera->ambient_occlusion();
+    proxy->lens = m_camera->lens();
 
     proxy->culling_mask = m_camera->culling_mask();
     proxy->priority = m_camera->get_priority();

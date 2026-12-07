@@ -19,6 +19,7 @@
 #include <core/math/constants.hpp>
 #include <core/math/quat.hpp>
 #include <core/math/vec3.hpp>
+#include <rendering_engine/camera/lens_settings.hpp>
 #include <rendering_engine/camera/orthographic_camera.hpp>
 #include <rendering_engine/camera/perspective_camera.hpp>
 #include <rendering_engine/lighting/ambient_light.hpp>
@@ -337,6 +338,14 @@ TEST_CASE("reflection: every built-in component saves, loads and clones to the s
              camera.offset().set_position(core::math::vec3{0.5f, 1.0f, -2.0f});
              camera.offset().set_quaternion_exact(core::math::quat{0.5f, 0.5f, 0.5f, 0.5f});
              camera.offset().set_scale(core::math::vec3{1.0f, 2.0f, 1.0f});
+             re::lens_settings lens{};
+             lens.depth_of_field = true;
+             lens.focus_distance = 4.5f;
+             lens.aperture = 1.4f;
+             lens.focal_length = 85.0f;
+             lens.blade_count = 6;
+             lens.blade_rotation = 0.25f;
+             camera.get()->set_lens(lens);
              n.add_component(std::move(camera));
          }},
         {"orthographic camera",
@@ -829,6 +838,50 @@ TEST_CASE("reflection: a clone of a scripted behaviour runs the same script with
     const std::vector<runtime::node*> loaded = runtime::instantiate(*parsed, fixture.scene().root);
     REQUIRE(loaded.size() == 1);
     CHECK(saved_components(*loaded.front()) == saved_components(copy));
+}
+
+TEST_CASE("reflection: a perspective camera saves its lens and a load holds it to its range; an orthographic one none")
+{
+    engine_fixture fixture;
+    runtime::camera_component camera{std::make_unique<rendering_engine::perspective_camera>(1.0f, 1.5f)};
+    rendering_engine::lens_settings lens{};
+    lens.depth_of_field = true;
+    lens.focus_distance = 3.0f;
+    lens.aperture = 2.0f;
+    lens.focal_length = 135.0f;
+    lens.blade_count = 7;
+    lens.blade_rotation = core::math::pi / 6.0f;
+    camera.get()->set_lens(lens);
+    runtime::node& eye = fixture.scene().create_node(core::string_id{"eye"});
+    eye.add_component(std::move(camera));
+
+    const nlohmann::json fields = check_round_trip(fixture.scene(), eye)[0]["fields"];
+    CAPTURE(fields.dump());
+    CHECK(fields["depth_of_field"] == true);
+    CHECK(fields["focus_distance"] == 3.0);
+    CHECK(fields["aperture"] == 2.0);
+    CHECK(fields["focal_length"] == 135.0);
+    CHECK(fields["blade_count"] == 7);
+    CHECK(fields["blade_rotation"].get<double>() == doctest::Approx(core::math::pi / 6.0));
+
+    // A load holds a setting to the lens's range, as camera::set_lens does.
+    const std::string saved = runtime::save_subtree(eye).to_string();
+    nlohmann::json document = nlohmann::json::parse(saved);
+    document["nodes"][0]["components"][0]["fields"]["aperture"] = 0.1;
+    const auto parsed = runtime::scene_document::parse(document.dump());
+    REQUIRE(parsed.has_value());
+    const std::vector<runtime::node*> loaded = runtime::instantiate(*parsed, fixture.scene().root);
+    REQUIRE(loaded.size() == 1);
+    const runtime::camera_component* copy = loaded.front()->get_component<runtime::camera_component>();
+    REQUIRE(copy != nullptr);
+    CHECK(copy->get()->lens().aperture == rendering_engine::lens_settings::min_aperture);
+    CHECK(copy->get()->lens().focal_length == 135.0f);
+
+    runtime::node& flat = fixture.scene().create_node(core::string_id{"flat"});
+    flat.add_component(runtime::camera_component{std::make_unique<rendering_engine::orthographic_camera>()});
+    const nlohmann::json flat_fields = check_round_trip(fixture.scene(), flat)[0]["fields"];
+    CHECK_FALSE(flat_fields.contains("depth_of_field"));
+    CHECK_FALSE(flat_fields.contains("focus_distance"));
 }
 
 TEST_CASE("reflection: a camera made from the default settings has a 70 degree vertical field of view")

@@ -328,6 +328,56 @@ namespace rendering_engine
     }
 
     /**
+     * @brief How many rings of taps @ref depth_of_field_pass gathers each
+     *        half-resolution pixel's blur from (see
+     *        @ref depth_of_field_rings_for).
+     *
+     * The startup settings name it as @c depth_of_field_quality (low,
+     * medium, high), which the renderer maps onto these.
+     */
+    enum class depth_of_field_quality : int
+    {
+        /// Two rings around the centre: 25 taps.
+        low = 0,
+        /// Three rings: 49 taps. The default.
+        medium = 1,
+        /// Four rings: 81 taps.
+        high = 2,
+    };
+
+    /**
+     * @brief Runtime-tunable depth of field (@ref post_settings::depth_of_field).
+     *
+     * What blurs, and how much, is the camera's: its lens
+     * (@c camera::set_lens, @ref lens_settings) turns the effect on for its
+     * view and gives the focus, the aperture and the focal length the blur
+     * follows. These settings are the renderer's, for every camera: whether
+     * a camera that asks for depth of field gets it at all, how finely the
+     * blur is gathered, and how far it may spread. On by default, so a
+     * camera's lens decides; with no lens asking, the pass draws nothing and
+     * the image is exactly what it was without it.
+     */
+    struct depth_of_field_settings
+    {
+        bool enabled{true};
+
+        /// The rings of taps per half-resolution pixel.
+        depth_of_field_quality quality{depth_of_field_quality::medium};
+
+        /// The largest blur radius, as a fraction of the image's height: a
+        /// circle of confusion past it is drawn at it. Clamped to
+        /// [@ref min_max_radius, @ref max_max_radius] by the pass.
+        float max_radius{0.02f};
+
+        /// The smallest @ref max_radius the pass draws with.
+        static constexpr float min_max_radius = 0.001f;
+        /// The largest @ref max_radius the pass draws with.
+        static constexpr float max_max_radius = 0.05f;
+
+        constexpr bool operator==(const depth_of_field_settings& other) const noexcept = default;
+    };
+
+    /**
      * @brief Runtime-tunable eye adaptation (@ref post_settings::auto_exposure).
      *
      * @ref auto_exposure_pass meters the HDR image tonemap is about to map
@@ -402,6 +452,11 @@ namespace rendering_engine
         screen_space_reflection_settings screen_space_reflections{};
 
         volumetric_fog_settings volumetric{};
+
+        /// The renderer's switch and quality of the depth of field a
+        /// camera's lens asks for.
+        depth_of_field_settings depth_of_field{};
+
         motion_blur_settings motion_blur{};
         bloom_settings bloom{};
         auto_exposure_settings auto_exposure{};

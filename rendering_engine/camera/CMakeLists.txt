@@ -5,6 +5,7 @@ target_sources(alpha_render PRIVATE
     camera.cpp
     camera.hpp
     camera_settings.hpp
+    lens_settings.hpp
     orthographic_camera.cpp
     orthographic_camera.hpp
     perspective_camera.cpp

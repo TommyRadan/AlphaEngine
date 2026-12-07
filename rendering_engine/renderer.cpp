@@ -40,6 +40,7 @@
 #include <rendering_engine/passes/pass.hpp>
 #include <rendering_engine/passes/post/auto_exposure_pass.hpp>
 #include <rendering_engine/passes/post/bloom_pass.hpp>
+#include <rendering_engine/passes/post/depth_of_field_pass.hpp>
 #include <rendering_engine/passes/post/fsr2_pass.hpp>
 #include <rendering_engine/passes/post/fxaa_pass.hpp>
 #include <rendering_engine/passes/post/light_cluster_heatmap_pass.hpp>
@@ -141,6 +142,21 @@ namespace
         settings.volumetric.max_distance = source.volumetric_fog_max_distance;
         settings.volumetric.steps = static_cast<int>(source.volumetric_fog_steps);
         settings.volumetric.intensity = source.volumetric_fog_intensity;
+
+        settings.depth_of_field.enabled = source.depth_of_field;
+        settings.depth_of_field.max_radius = source.depth_of_field_max_radius;
+        switch (source.depth_of_field_quality)
+        {
+        case rendering_engine::depth_of_field_level::low:
+            settings.depth_of_field.quality = rendering_engine::depth_of_field_quality::low;
+            break;
+        case rendering_engine::depth_of_field_level::medium:
+            settings.depth_of_field.quality = rendering_engine::depth_of_field_quality::medium;
+            break;
+        case rendering_engine::depth_of_field_level::high:
+            settings.depth_of_field.quality = rendering_engine::depth_of_field_quality::high;
+            break;
+        }
 
         settings.motion_blur.enabled = source.motion_blur;
         settings.motion_blur.intensity = source.motion_blur_intensity;
@@ -434,6 +450,10 @@ void rendering_engine::renderer::init(const render_services& services)
     {
         taa = std::make_unique<taa_pass>(device, width, height);
     }
+    // The depth of field blurs the upscaled HDR image, in place, by the
+    // active camera's lens (see depth_of_field_pass.hpp for why it runs
+    // after the temporal upscaler, at the output resolution).
+    auto depth_of_field = std::make_unique<depth_of_field_pass>(device, width, height);
     // Motion blur smears the HDR image along those vectors into a target
     // of its own, which it hands the passes after it in place of the scene
     // colour; bloom blurs the bright pixels of that image back into it,
@@ -519,6 +539,7 @@ void rendering_engine::renderer::init(const render_services& services)
     {
         add_pass(std::move(taa), pass_placement::in(render_stage::post));
     }
+    add_pass(std::move(depth_of_field), pass_placement::in(render_stage::post));
     add_pass(std::move(motion_blur), pass_placement::in(render_stage::post));
     add_pass(std::move(bloom), pass_placement::in(render_stage::post));
     add_pass(std::move(auto_exposure), pass_placement::in(render_stage::post));

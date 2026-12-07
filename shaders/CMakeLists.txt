@@ -22,6 +22,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     include/constants.hlsli
     include/coordinates.hlsli
     include/decals.hlsli
+    include/depth_of_field.hlsli
     include/depth_utils.hlsli
     include/fog.hlsli
     include/fsr2.hlsli
@@ -63,6 +64,13 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/bloom_composite.hlsl
     passes/bloom_threshold.hlsl
     passes/decal_atlas.hlsl
+    passes/depth_of_field_composite.hlsl
+    passes/depth_of_field_dilate.hlsl
+    passes/depth_of_field_far.hlsl
+    passes/depth_of_field_near.hlsl
+    passes/depth_of_field_postfilter.hlsl
+    passes/depth_of_field_setup.hlsl
+    passes/depth_of_field_tiles.hlsl
     passes/depth_pyramid_copy.hlsl
     passes/depth_pyramid_reduce.hlsl
     passes/editor_grid.hlsl

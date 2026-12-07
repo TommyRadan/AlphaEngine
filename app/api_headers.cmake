@@ -94,6 +94,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     platform/window_settings.hpp
     rendering_engine/camera/camera.hpp
     rendering_engine/camera/camera_settings.hpp
+    rendering_engine/camera/lens_settings.hpp
     rendering_engine/camera/orthographic_camera.hpp
     rendering_engine/camera/perspective_camera.hpp
     rendering_engine/debug_draw/debug_draw.hpp

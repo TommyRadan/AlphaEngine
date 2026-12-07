@@ -9,7 +9,10 @@
  *
  * - @c "camera": projection (none / perspective / orthographic), its
  *   parameters, priority, the main flag and the camera's local offset under
- *   the node. The aspect ratio follows the drawable and is not saved.
+ *   the node, and a perspective camera's lens (rendering_engine::lens_settings:
+ *   the depth-of-field flag, the focus distance, the f-number, the focal
+ *   length in millimetres and the aperture's blades and their rotation). The
+ *   aspect ratio follows the drawable and is not saved.
  * - @c "decal": the box's size, the albedo, normal and surface maps as asset
  *   references, the tint, the strengths it blends each channel with, the
  *   roughness and metalness it writes, the sort order, the angle and
@@ -111,6 +114,7 @@
 #include <core/math/math.hpp>
 #include <core/os/os.hpp>
 #include <rendering_engine/camera/camera_settings.hpp>
+#include <rendering_engine/camera/lens_settings.hpp>
 #include <rendering_engine/camera/orthographic_camera.hpp>
 #include <rendering_engine/camera/perspective_camera.hpp>
 #include <rendering_engine/lighting/ambient_light.hpp>
@@ -318,6 +322,21 @@ namespace
         {
             orthographic->set_far_clip(value);
         }
+    }
+
+    const rendering_engine::lens_settings& lens_of(const camera_component& component)
+    {
+        return component.get()->lens();
+    }
+
+    // Changes the camera's lens by @p edit through camera::set_lens, which
+    // holds each setting to its range.
+    template<typename Edit>
+    void edit_lens(camera_component& component, Edit edit)
+    {
+        rendering_engine::lens_settings lens = component.get()->lens();
+        edit(lens);
+        component.get()->set_lens(lens);
     }
 
     enum class light_kind : uint8_t
@@ -1207,6 +1226,43 @@ namespace
             .when(has_camera)
             .field("far_clip", far_clip_of, set_far_clip)
             .when(has_camera)
+            .field(
+                "depth_of_field",
+                [](const camera_component& c) { return lens_of(c).depth_of_field; },
+                [](camera_component& c, bool value)
+                { edit_lens(c, [value](rendering_engine::lens_settings& lens) { lens.depth_of_field = value; }); })
+            .when(is_perspective)
+            .field(
+                "focus_distance",
+                [](const camera_component& c) { return lens_of(c).focus_distance; },
+                [](camera_component& c, float value)
+                { edit_lens(c, [value](rendering_engine::lens_settings& lens) { lens.focus_distance = value; }); })
+            .when(is_perspective)
+            .field(
+                "aperture",
+                [](const camera_component& c) { return lens_of(c).aperture; },
+                [](camera_component& c, float value)
+                { edit_lens(c, [value](rendering_engine::lens_settings& lens) { lens.aperture = value; }); })
+            .when(is_perspective)
+            .field(
+                "focal_length",
+                [](const camera_component& c) { return lens_of(c).focal_length; },
+                [](camera_component& c, float value)
+                { edit_lens(c, [value](rendering_engine::lens_settings& lens) { lens.focal_length = value; }); })
+            .when(is_perspective)
+            .field(
+                "blade_count",
+                [](const camera_component& c) { return static_cast<int>(lens_of(c).blade_count); },
+                [](camera_component& c, int value)
+                { edit_lens(c, [value](rendering_engine::lens_settings& lens) { lens.blade_count = value; }); })
+            .when(is_perspective)
+            .field(
+                "blade_rotation",
+                [](const camera_component& c) { return lens_of(c).blade_rotation; },
+                [](camera_component& c, float value)
+                { edit_lens(c, [value](rendering_engine::lens_settings& lens) { lens.blade_rotation = value; }); })
+            .angle()
+            .when(is_perspective)
             .field(
                 "priority",
                 [](const camera_component& c) { return c.get()->get_priority(); },

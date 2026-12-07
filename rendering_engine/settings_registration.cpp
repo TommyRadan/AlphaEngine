@@ -15,6 +15,7 @@
 #include <rendering_engine/graphics_settings.hpp>
 #include <rendering_engine/passes/shadow_settings.hpp>
 #include <rendering_engine/post_process_settings.hpp>
+#include <rendering_engine/post_settings.hpp>
 #include <rendering_engine/resources/streaming_settings.hpp>
 
 namespace rendering_engine
@@ -48,6 +49,8 @@ namespace rendering_engine
         constexpr float k_max_screen_space_reflection_distance = 1000.0f;
         constexpr float k_max_screen_space_reflection_thickness = 100.0f;
         constexpr unsigned int k_max_screen_space_reflection_steps = 512;
+        constexpr float k_min_depth_of_field_max_radius = depth_of_field_settings::min_max_radius;
+        constexpr float k_max_depth_of_field_max_radius = depth_of_field_settings::max_max_radius;
         constexpr float k_max_motion_blur_intensity = 2.0f;
         constexpr unsigned int k_min_motion_blur_samples = 2;
         constexpr unsigned int k_max_motion_blur_samples = 32;
@@ -167,6 +170,20 @@ namespace rendering_engine
                  {ambient_occlusion_level::low, ambient_occlusion_level::medium, ambient_occlusion_level::high})
             {
                 if (core::equals_ignoring_case(text, ambient_occlusion_level_name(level)))
+                {
+                    return level;
+                }
+            }
+            return std::nullopt;
+        }
+
+        std::optional<depth_of_field_level> parse_depth_of_field_level(std::string_view text)
+        {
+            text = core::trim(text);
+            for (const depth_of_field_level level :
+                 {depth_of_field_level::low, depth_of_field_level::medium, depth_of_field_level::high})
+            {
+                if (core::equals_ignoring_case(text, depth_of_field_level_name(level)))
                 {
                     return level;
                 }
@@ -687,6 +704,25 @@ namespace rendering_engine
             section.add_number("grading_intensity", &post_process_settings::grading_intensity, 0.0f, 1.0f),
             "grading_intensity",
             "  --grading-intensity <i>               colour-grading blend, 0 to 1\n");
+        with_post_surface(section.add_flag("depth_of_field", &post_process_settings::depth_of_field),
+                          "depth_of_field",
+                          "  --depth-of-field <on|off>             depth of field for the cameras whose lens asks\n");
+        with_post_surface(section.add_choice(
+                              "depth_of_field_quality",
+                              [](std::string_view s) { return parse_depth_of_field_level(s).has_value(); },
+                              [](post_process_settings& s, std::string_view text)
+                              { s.depth_of_field_quality = *parse_depth_of_field_level(text); },
+                              [](const post_process_settings& s) -> std::string
+                              { return depth_of_field_level_name(s.depth_of_field_quality); },
+                              "one of low|medium|high"),
+                          "depth_of_field_quality",
+                          "  --depth-of-field-quality <q>          depth-of-field gather: low, medium or high\n");
+        with_post_surface(section.add_number("depth_of_field_max_radius",
+                                             &post_process_settings::depth_of_field_max_radius,
+                                             k_min_depth_of_field_max_radius,
+                                             k_max_depth_of_field_max_radius),
+                          "depth_of_field_max_radius",
+                          "  --depth-of-field-max-radius <r>       largest blur, a fraction of the height\n");
         with_post_surface(section.add_flag("motion_blur", &post_process_settings::motion_blur),
                           "motion_blur",
                           "  --motion-blur <on|off>                motion blur from the velocity buffer\n");
@@ -788,6 +824,10 @@ namespace rendering_engine
                         static_cast<double>(s.screen_space_reflection_thickness),
                         static_cast<double>(s.screen_space_reflection_max_roughness),
                         s.screen_space_reflection_steps);
+                LOG_INF("Post settings: depth_of_field=%s (quality=%s max_radius=%.3f)",
+                        core::on_off(s.depth_of_field),
+                        depth_of_field_level_name(s.depth_of_field_quality),
+                        static_cast<double>(s.depth_of_field_max_radius));
             });
     }
 } // namespace rendering_engine
