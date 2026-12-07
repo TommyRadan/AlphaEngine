@@ -49,6 +49,18 @@ namespace rendering_engine::gpu::backend::d3d12
          */
         com_ptr<ID3D12PipelineState> graphics(const D3D12_GRAPHICS_PIPELINE_STATE_DESC& desc, uint64_t root_digest);
 
+        /**
+         * @brief @ref graphics for a mesh pipeline's state: @p desc's
+         *        pixel stage and fixed-function state (its vertex input,
+         *        vertex, geometry and tessellation stages unused) behind
+         *        @p amplification, empty for none, and @p mesh_stage, created from
+         *        a pipeline state stream (@c ID3D12Device2).
+         */
+        com_ptr<ID3D12PipelineState> mesh(const D3D12_GRAPHICS_PIPELINE_STATE_DESC& desc,
+                                          const D3D12_SHADER_BYTECODE& amplification,
+                                          const D3D12_SHADER_BYTECODE& mesh_stage,
+                                          uint64_t root_digest);
+
         /** @brief @ref graphics for a compute state. */
         com_ptr<ID3D12PipelineState> compute(const D3D12_COMPUTE_PIPELINE_STATE_DESC& desc, uint64_t root_digest);
 

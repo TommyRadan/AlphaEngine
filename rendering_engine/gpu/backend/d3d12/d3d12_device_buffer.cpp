@@ -30,6 +30,7 @@
 #include <D3D12MemAlloc.h>
 
 #include <core/log.hpp>
+#include <rendering_engine/gpu/backend/d3d12/d3d12_mesh_dispatch.hpp>
 #include <rendering_engine/gpu/frame_regions.hpp>
 
 namespace rendering_engine::gpu::backend::d3d12
@@ -442,6 +443,28 @@ namespace rendering_engine::gpu::backend::d3d12
         {
             D3D12_INDIRECT_ARGUMENT_DESC argument{};
             argument.Type = D3D12_INDIRECT_ARGUMENT_TYPE_DRAW_INDEXED;
+            D3D12_COMMAND_SIGNATURE_DESC desc{};
+            desc.ByteStride = stride;
+            desc.NumArgumentDescs = 1;
+            desc.pArgumentDescs = &argument;
+            if (!check(m_device->CreateCommandSignature(&desc, nullptr, IID_PPV_ARGS(&signature)),
+                       "CreateCommandSignature"))
+            {
+                return nullptr;
+            }
+        }
+        return signature.Get();
+    }
+
+    ID3D12CommandSignature* d3d12_device::dispatch_mesh_signature(uint32_t stride)
+    {
+        const std::lock_guard lock{m_record_mutex};
+        stride = mesh_dispatch_stride(stride);
+        com_ptr<ID3D12CommandSignature>& signature = m_mesh_signatures[stride];
+        if (!signature)
+        {
+            D3D12_INDIRECT_ARGUMENT_DESC argument{};
+            argument.Type = D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH_MESH;
             D3D12_COMMAND_SIGNATURE_DESC desc{};
             desc.ByteStride = stride;
             desc.NumArgumentDescs = 1;

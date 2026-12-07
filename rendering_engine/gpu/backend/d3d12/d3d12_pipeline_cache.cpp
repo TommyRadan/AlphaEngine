@@ -28,6 +28,42 @@ namespace rendering_engine::gpu::backend::d3d12
             }
         }
 
+#if defined(_MSC_VER)
+        // A subobject is padded to a pointer's alignment by design (C4324).
+#pragma warning(push)
+#pragma warning(disable : 4324)
+#endif
+        // One subobject of a pipeline state stream: its type, then its
+        // value, aligned to a pointer as the runtime walks the stream.
+        template<D3D12_PIPELINE_STATE_SUBOBJECT_TYPE Type, typename T>
+        struct alignas(void*) stream_subobject
+        {
+            D3D12_PIPELINE_STATE_SUBOBJECT_TYPE type{Type};
+            T value{};
+        };
+
+        // The stream of a mesh pipeline's state.
+        struct mesh_state_stream
+        {
+            stream_subobject<D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_ROOT_SIGNATURE, ID3D12RootSignature*> root;
+            stream_subobject<D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_AS, D3D12_SHADER_BYTECODE> amplification;
+            stream_subobject<D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_MS, D3D12_SHADER_BYTECODE> mesh;
+            stream_subobject<D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PS, D3D12_SHADER_BYTECODE> pixel;
+            stream_subobject<D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_BLEND, D3D12_BLEND_DESC> blend;
+            stream_subobject<D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_MASK, UINT> sample_mask;
+            stream_subobject<D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RASTERIZER, D3D12_RASTERIZER_DESC> rasterizer;
+            stream_subobject<D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL, D3D12_DEPTH_STENCIL_DESC> depth_stencil;
+            stream_subobject<D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PRIMITIVE_TOPOLOGY, D3D12_PRIMITIVE_TOPOLOGY_TYPE>
+                topology;
+            stream_subobject<D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RENDER_TARGET_FORMATS, D3D12_RT_FORMAT_ARRAY>
+                render_targets;
+            stream_subobject<D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL_FORMAT, DXGI_FORMAT> depth_format;
+            stream_subobject<D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_DESC, DXGI_SAMPLE_DESC> samples;
+        };
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
+
         std::wstring name_of(uint64_t digest)
         {
             wchar_t name[24];
@@ -184,6 +220,82 @@ namespace rendering_engine::gpu::backend::d3d12
         }
         ++m_misses;
         if (FAILED(m_device->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&state))))
+        {
+            return nullptr;
+        }
+        if (m_library && m_names.count(name) == 0 && SUCCEEDED(m_library->StorePipeline(name.c_str(), state.Get())))
+        {
+            m_names.insert(name);
+            m_dirty = true;
+        }
+        return state;
+    }
+
+    com_ptr<ID3D12PipelineState> d3d12_pipeline_cache::mesh(const D3D12_GRAPHICS_PIPELINE_STATE_DESC& desc,
+                                                            const D3D12_SHADER_BYTECODE& amplification,
+                                                            const D3D12_SHADER_BYTECODE& mesh_stage,
+                                                            uint64_t root_digest)
+    {
+        mesh_state_stream stream{};
+        stream.root.value = desc.pRootSignature;
+        stream.amplification.value = amplification;
+        stream.mesh.value = mesh_stage;
+        stream.pixel.value = desc.PS;
+        stream.blend.value = desc.BlendState;
+        stream.sample_mask.value = desc.SampleMask;
+        stream.rasterizer.value = desc.RasterizerState;
+        stream.depth_stencil.value = desc.DepthStencilState;
+        stream.topology.value = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+        stream.render_targets.value.NumRenderTargets = desc.NumRenderTargets;
+        for (UINT i = 0; i < D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT; ++i)
+        {
+            stream.render_targets.value.RTFormats[i] = desc.RTVFormats[i];
+        }
+        stream.depth_format.value = desc.DSVFormat;
+        stream.samples.value = desc.SampleDesc;
+        D3D12_PIPELINE_STATE_STREAM_DESC stream_desc{};
+        stream_desc.SizeInBytes = sizeof(stream);
+        stream_desc.pPipelineStateSubobjectStream = &stream;
+
+        // The fixed-function state the stream takes, then the stages.
+        D3D12_GRAPHICS_PIPELINE_STATE_DESC flat{};
+        flat.BlendState = desc.BlendState;
+        flat.SampleMask = desc.SampleMask;
+        flat.RasterizerState = desc.RasterizerState;
+        flat.DepthStencilState = desc.DepthStencilState;
+        flat.NumRenderTargets = desc.NumRenderTargets;
+        for (UINT i = 0; i < D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT; ++i)
+        {
+            flat.RTVFormats[i] = desc.RTVFormats[i];
+        }
+        flat.DSVFormat = desc.DSVFormat;
+        flat.SampleDesc = desc.SampleDesc;
+        core::fnv1a_64_hasher hasher;
+        hasher.mix(cache_format_tag);
+        hasher.mix("mesh");
+        hasher.mix(&flat, sizeof(flat));
+        hasher.mix_value(root_digest);
+        mix_bytecode(hasher, amplification);
+        mix_bytecode(hasher, mesh_stage);
+        mix_bytecode(hasher, desc.PS);
+        const std::wstring name = name_of(hasher.value());
+
+        com_ptr<ID3D12PipelineState> state;
+        com_ptr<ID3D12Device2> device2;
+        if (FAILED(m_device->QueryInterface(IID_PPV_ARGS(&device2))))
+        {
+            return nullptr;
+        }
+        const std::lock_guard lock{m_mutex};
+        com_ptr<ID3D12PipelineLibrary1> library1;
+        if (m_library && m_names.count(name) != 0 && SUCCEEDED(m_library.As(&library1)) &&
+            SUCCEEDED(library1->LoadPipeline(name.c_str(), &stream_desc, IID_PPV_ARGS(&state))))
+        {
+            ++m_hits;
+            return state;
+        }
+        ++m_misses;
+        if (FAILED(device2->CreatePipelineState(&stream_desc, IID_PPV_ARGS(&state))))
         {
             return nullptr;
         }

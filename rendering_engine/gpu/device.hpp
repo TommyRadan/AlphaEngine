@@ -156,7 +156,9 @@ namespace rendering_engine::gpu
         bool ray_query{false};
         // Mesh pipelines (@c pipeline_descriptor::mesh_shader, with an
         // optional task stage) and @c render_pass_encoder::draw_mesh_tasks:
-        // Vulkan's VK_EXT_mesh_shader with both its task and mesh stages.
+        // Vulkan's VK_EXT_mesh_shader with both its task and mesh stages,
+        // Direct3D 12's amplification and mesh shaders (shader model 6.5,
+        // mesh shader tier 1).
         // Without it a mesh pipeline is refused and a caller draws through
         // vertex pipelines.
         bool mesh_shader{false};

@@ -11,6 +11,7 @@
 
 #include <core/log.hpp>
 #include <rendering_engine/gpu/backend/d3d12/d3d12_device.hpp>
+#include <rendering_engine/gpu/backend/d3d12/d3d12_mesh_dispatch.hpp>
 #include <rendering_engine/gpu/backend/d3d12/d3d12_translate.hpp>
 
 namespace rendering_engine::gpu::backend::d3d12
@@ -862,6 +863,102 @@ namespace rendering_engine::gpu::backend::d3d12
         d3d12_buffer* count = m_device.lookup_buffer(count_buffer);
         ID3D12CommandSignature* signature = m_device.draw_indexed_signature(stride);
         if (buf == nullptr || count == nullptr || signature == nullptr)
+        {
+            return;
+        }
+        const uint32_t slot = m_device.frame_slot();
+        m_list->ExecuteIndirect(signature,
+                                max_draw_count,
+                                buf->resource,
+                                buf->region_offset(slot) + offset,
+                                count->resource,
+                                count->region_offset(slot) + count_offset);
+    }
+
+    bool d3d12_render_pass_encoder::mesh_pipeline_bound(const char* what) const
+    {
+        if (m_pipeline == nullptr)
+        {
+            return false;
+        }
+        if (!m_pipeline->mesh)
+        {
+            LOG_ERR("d3d12: %s: the bound pipeline is not a mesh pipeline", what);
+            return false;
+        }
+        return true;
+    }
+
+    ID3D12GraphicsCommandList6* d3d12_render_pass_encoder::mesh_list()
+    {
+        if (m_mesh_list_of != m_list)
+        {
+            m_mesh_list.Reset();
+            m_mesh_list_of = m_list;
+            if (m_list != nullptr && FAILED(m_list->QueryInterface(IID_PPV_ARGS(&m_mesh_list))))
+            {
+                m_mesh_list.Reset();
+            }
+        }
+        return m_mesh_list.Get();
+    }
+
+    void d3d12_render_pass_encoder::draw_mesh_tasks(uint32_t x, uint32_t y, uint32_t z)
+    {
+        if (m_list == nullptr || x == 0 || y == 0 || z == 0 || !mesh_pipeline_bound("draw_mesh_tasks"))
+        {
+            return;
+        }
+        if (!mesh_dispatch_fits(x, y, z))
+        {
+            // Past the limits DispatchMesh would remove the device.
+            LOG_ERR("d3d12: draw_mesh_tasks: %ux%ux%u workgroups is more than one launch takes", x, y, z);
+            return;
+        }
+        ID3D12GraphicsCommandList6* list = mesh_list();
+        if (list == nullptr)
+        {
+            LOG_ERR("d3d12: draw_mesh_tasks: the command list cannot launch mesh tasks");
+            return;
+        }
+        list->DispatchMesh(x, y, z);
+    }
+
+    void d3d12_render_pass_encoder::draw_mesh_tasks_indirect(buffer indirect_buffer,
+                                                             size_t offset,
+                                                             uint32_t draw_count,
+                                                             uint32_t stride)
+    {
+        if (m_list == nullptr || draw_count == 0 || !mesh_pipeline_bound("draw_mesh_tasks_indirect"))
+        {
+            return;
+        }
+        d3d12_buffer* buf = m_device.lookup_buffer(indirect_buffer);
+        ID3D12CommandSignature* signature = m_device.dispatch_mesh_signature(stride);
+        if (buf == nullptr || buf->resource == nullptr || signature == nullptr)
+        {
+            return;
+        }
+        m_list->ExecuteIndirect(
+            signature, draw_count, buf->resource, buf->region_offset(m_device.frame_slot()) + offset, nullptr, 0);
+    }
+
+    void d3d12_render_pass_encoder::draw_mesh_tasks_indirect_count(buffer indirect_buffer,
+                                                                   size_t offset,
+                                                                   buffer count_buffer,
+                                                                   size_t count_offset,
+                                                                   uint32_t max_draw_count,
+                                                                   uint32_t stride)
+    {
+        if (m_list == nullptr || max_draw_count == 0 || !mesh_pipeline_bound("draw_mesh_tasks_indirect_count"))
+        {
+            return;
+        }
+        d3d12_buffer* buf = m_device.lookup_buffer(indirect_buffer);
+        d3d12_buffer* count = m_device.lookup_buffer(count_buffer);
+        ID3D12CommandSignature* signature = m_device.dispatch_mesh_signature(stride);
+        if (buf == nullptr || buf->resource == nullptr || count == nullptr || count->resource == nullptr ||
+            signature == nullptr)
         {
             return;
         }

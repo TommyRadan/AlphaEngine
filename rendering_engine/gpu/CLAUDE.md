@@ -35,7 +35,11 @@ The backend-agnostic RHI:
 - mesh pipelines (`pipeline_descriptor::mesh_shader`, behind an optional `task_shader`, in place of the vertex stage and with no vertex buffers, `mesh_pipeline_problems` device-free and unit-tested,
   drawn with `render_pass_encoder::draw_mesh_tasks` and its indirect and draw-count forms; `gpu::shader_stage::task` and `mesh` compile from `as_main` and `ms_main` at shader model 6.5;
   `device_features::mesh_shader` says whether the device has them, and without it a mesh pipeline is refused and a caller draws through vertex pipelines;
-  the Vulkan backend's are `VK_EXT_mesh_shader` with its task and mesh stages, enabled where the device has both, lavapipe included, and Direct3D 12 and Metal report none),
+  the Vulkan backend's are `VK_EXT_mesh_shader` with its task and mesh stages, enabled where the device has both, lavapipe included;
+  the Direct3D 12 backend's are its amplification and mesh shaders, on a device with shader model 6.5 and mesh shader tier 1,
+  each pipeline state created from a pipeline state stream and launched with `DispatchMesh`, or `ExecuteIndirect` with a draw count (`d3d12_mesh_dispatch.hpp`,
+  device-free and unit-tested: the support check, the launch limits, past which a launch is dropped, and the indirect stride);
+  Metal reports none),
 - draw-count indirect draws (`render_pass_encoder::draw_indexed_indirect_count`, `device_features::draw_indirect_count`;
   without it every record up to the maximum is issued, and the writer zeroes the ones past the count),
 - readback of what a finished frame copied into a `stream_data` buffer (`device::read_buffer`), hardware ray tracing (`acceleration_structure.hpp`,

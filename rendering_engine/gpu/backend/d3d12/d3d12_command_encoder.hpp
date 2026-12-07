@@ -184,6 +184,15 @@ namespace rendering_engine::gpu::backend::d3d12
                                          size_t count_offset,
                                          uint32_t max_draw_count,
                                          uint32_t stride) override;
+        void draw_mesh_tasks(uint32_t x, uint32_t y, uint32_t z) override;
+        void
+        draw_mesh_tasks_indirect(buffer indirect_buffer, size_t offset, uint32_t draw_count, uint32_t stride) override;
+        void draw_mesh_tasks_indirect_count(buffer indirect_buffer,
+                                            size_t offset,
+                                            buffer count_buffer,
+                                            size_t count_offset,
+                                            uint32_t max_draw_count,
+                                            uint32_t stride) override;
         std::unique_ptr<render_pass_encoder> begin_secondary(uint32_t lane) override;
         void execute_secondary(render_pass_encoder& secondary) override;
         void end() override;
@@ -219,6 +228,12 @@ namespace rendering_engine::gpu::backend::d3d12
 
         void apply_group(uint32_t group);
         void apply_push_constants();
+        // Whether a mesh pipeline is bound to launch mesh tasks with,
+        // logging @p what when another pipeline is.
+        bool mesh_pipeline_bound(const char* what) const;
+        // m_list as the interface that launches mesh tasks; null when the
+        // runtime has none.
+        ID3D12GraphicsCommandList6* mesh_list();
 
         d3d12_device& m_device;
         d3d12_command_encoder* m_owner{nullptr};
@@ -236,6 +251,10 @@ namespace rendering_engine::gpu::backend::d3d12
         d3d12_root_bindings m_bindings{};
         uint32_t m_stencil_reference{0};
         bool m_ended{false};
+        // m_list's ID3D12GraphicsCommandList6, queried on the first mesh
+        // launch into that list.
+        com_ptr<ID3D12GraphicsCommandList6> m_mesh_list;
+        ID3D12GraphicsCommandList* m_mesh_list_of{nullptr};
     };
 
     class d3d12_compute_pass_encoder final : public compute_pass_encoder

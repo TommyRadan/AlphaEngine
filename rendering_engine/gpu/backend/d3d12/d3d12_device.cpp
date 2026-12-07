@@ -19,6 +19,7 @@
 
 #include <core/log.hpp>
 #include <rendering_engine/gpu/backend/d3d12/d3d12_command_encoder.hpp>
+#include <rendering_engine/gpu/backend/d3d12/d3d12_mesh_dispatch.hpp>
 #include <rendering_engine/gpu/backend/d3d12/d3d12_translate.hpp>
 #include <rendering_engine/gpu/shader_compiler.hpp>
 
@@ -203,6 +204,19 @@ namespace rendering_engine::gpu::backend::d3d12
         LOG_INF("d3d12: inline ray tracing %s (raytracing tier %d)",
                 m_features.ray_query ? "on" : "off",
                 static_cast<int>(options5.RaytracingTier));
+        // Mesh pipelines: shader model 6.5 and mesh shader tier 1, with the
+        // device and command list interfaces that create and launch them.
+        D3D12_FEATURE_DATA_SHADER_MODEL mesh_model{};
+        mesh_model.HighestShaderModel = D3D_SHADER_MODEL_6_5;
+        D3D12_FEATURE_DATA_D3D12_OPTIONS7 options7{};
+        com_ptr<ID3D12Device2> device2;
+        if (SUCCEEDED(m_device->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &mesh_model, sizeof(mesh_model))) &&
+            SUCCEEDED(m_device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS7, &options7, sizeof(options7))) &&
+            SUCCEEDED(m_device.As(&device2)))
+        {
+            m_features.mesh_shader = mesh_shaders_supported(static_cast<uint32_t>(mesh_model.HighestShaderModel),
+                                                            static_cast<uint32_t>(options7.MeshShaderTier));
+        }
 
         m_limits = device_limits{};
         m_limits.max_texture_size_2d = D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION;
@@ -407,6 +421,7 @@ namespace rendering_engine::gpu::backend::d3d12
         m_memory_heaps.clear();
         m_render_targets.clear();
         m_draw_signatures.clear();
+        m_mesh_signatures.clear();
         m_pipeline_cache.destroy();
         m_sampler_tables.clear();
         m_mip_sources.clear();

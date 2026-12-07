@@ -177,3 +177,69 @@ TEST_CASE("dxil: every library variant the build precompiles compiles to DXIL")
     }
     CHECK(compiled > 0);
 }
+
+TEST_CASE("dxil: a task and a mesh stage compile to DXIL, their varyings named by location")
+{
+    // A task stage that launches one mesh workgroup, and a mesh stage that
+    // writes one triangle from a storage buffer and a pushed index for the
+    // fragment stage to read by location.
+    constexpr std::string_view source = R"(
+struct task_payload { uint first; };
+groupshared task_payload s_payload;
+
+[numthreads(32, 1, 1)]
+void as_main(uint lane : SV_GroupThreadID)
+{
+    s_payload.first = lane;
+    DispatchMesh(1, 1, 1, s_payload);
+}
+
+struct varyings
+{
+    float4 position : SV_Position;
+    [[vk::location(0)]] float3 colour : COLOR;
+};
+struct push { uint index; };
+[[vk::push_constant]] ConstantBuffer<push> u_push;
+[[vk::binding(1, 0)]] StructuredBuffer<float4> positions;
+
+[outputtopology("triangle")]
+[numthreads(64, 1, 1)]
+void ms_main(uint lane : SV_GroupThreadID, in payload task_payload p, out vertices varyings verts[64], out indices uint3 triangles[124])
+{
+    SetMeshOutputCounts(3, 1);
+    if (lane < 3)
+    {
+        varyings v;
+        v.position = positions[u_push.index + lane + p.first];
+        v.colour = float3(1.0, 0.0, 0.0);
+        verts[lane] = v;
+    }
+    if (lane == 0)
+    {
+        triangles[0] = uint3(0, 1, 2);
+    }
+}
+
+float4 ps_main([[vk::location(0)]] float3 colour : COLOR) : SV_Target0
+{
+    return float4(colour, 1.0);
+}
+)";
+    const gpu::dxil_rewrite_result mesh = gpu::rewrite_for_dxil(source, gpu::shader_stage::mesh);
+    CHECK(mesh.error.empty());
+    CHECK(contains(mesh.source, "float3 colour : LOC0;"));
+    CHECK(contains(mesh.source, "float4 position : SV_Position;"));
+    CHECK(contains(mesh.source, "ConstantBuffer<push> u_push : register(b0, space8);"));
+    CHECK(contains(mesh.source, "StructuredBuffer<float4> positions : register(t1, space0);"));
+
+    for (const gpu::shader_stage stage :
+         {gpu::shader_stage::task, gpu::shader_stage::mesh, gpu::shader_stage::fragment})
+    {
+        INFO(gpu::shader_stage_name(stage));
+        const std::vector<uint32_t> dxil =
+            gpu::compile_hlsl(source, stage, gpu::shader_compile_options{}, gpu::shader_target::dxil);
+        REQUIRE_FALSE(dxil.empty());
+        CHECK(dxil.front() == dxil_magic);
+    }
+}
