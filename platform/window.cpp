@@ -201,6 +201,24 @@ namespace platform
         LOG_INF("Quit platform::window");
     }
 
+    window_hdr_state window::hdr_state() const noexcept
+    {
+        window_hdr_state state;
+        const SDL_PropertiesID properties = m_window ? SDL_GetWindowProperties(m_window.get()) : 0;
+        if (properties == 0)
+        {
+            return state;
+        }
+        // SDL's SDR white level is the value of SDR white in linear sRGB
+        // (scRGB), where 1.0 is 80 nits.
+        constexpr float scrgb_unit_nits = 80.0f;
+        state.enabled = SDL_GetBooleanProperty(properties, SDL_PROP_WINDOW_HDR_ENABLED_BOOLEAN, false);
+        state.sdr_white_nits =
+            scrgb_unit_nits * SDL_GetFloatProperty(properties, SDL_PROP_WINDOW_SDR_WHITE_LEVEL_FLOAT, 0.0f);
+        state.headroom = SDL_GetFloatProperty(properties, SDL_PROP_WINDOW_HDR_HEADROOM_FLOAT, 0.0f);
+        return state;
+    }
+
     SDL_Window* window::sdl_window() const noexcept
     {
         return m_window.get();
@@ -594,6 +612,11 @@ namespace platform
 
             case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
                 bus.emit<core::window_close_requested>();
+                break;
+
+            case SDL_EVENT_WINDOW_HDR_STATE_CHANGED:
+            case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
+                bus.emit<core::window_hdr_changed>();
                 break;
 
             default:
