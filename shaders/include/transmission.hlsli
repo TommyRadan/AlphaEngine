@@ -17,9 +17,8 @@
 #include "include/bindings.hlsli"
 #include "include/constants.hlsli"
 #include "include/per_frame.hlsli"
+#include "include/scene_color_copy.hlsli"
 #include "include/screen_space_reflections.hlsli"
-
-[[vk::binding(BINDING_SCENE_COLOR_COPY, 0)]] Texture2D scene_color_copy;
 
 // The roughness the transmitted light spreads by: the surface's roughness
 // scaled by its index of refraction, none at an index of 1, all of it from

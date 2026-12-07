@@ -5,12 +5,15 @@
 // (rendering_engine::scene_color_copy): the view's HDR scene colour as the
 // opaque queue left it, texel for texel, which the transmissive surfaces
 // refract. A NaN or a negative colour is copied as black, and every colour
-// is held to what rgba16f stores.
+// is held to what rgba16f stores. The alpha keeps one minus the depth the
+// queue left (0 where it drew nothing), which include/scene_color_copy.hlsli
+// turns into the view depth behind a surface.
 
 #include "include/bindings.hlsli"
 
 [[vk::binding(BINDING_SCENE_COLOR_COPY_SOURCE, 0)]] Texture2D sceneColor;
 [[vk::binding(BINDING_SCENE_COLOR_COPY_TARGET, 0)]] [[vk::image_format("rgba16f")]] RWTexture2D<float4> target;
+[[vk::binding(BINDING_SCENE_COLOR_COPY_DEPTH, 0)]] Texture2D sceneDepth;
 
 // The largest finite value rgba16f holds, rounded down.
 static const float HALF_MAX = 65000.0;
@@ -28,5 +31,6 @@ void cs_main(uint3 dispatch_id : SV_DispatchThreadID)
     }
     float3 color = sceneColor.Load(int3(texel, 0)).rgb;
     color = select(color >= 0.0, min(color, (float3)HALF_MAX), (float3)0.0);
-    target[texel] = float4(color, 1.0);
+    float depth = saturate(sceneDepth.Load(int3(texel, 0)).r);
+    target[texel] = float4(color, 1.0 - depth);
 }

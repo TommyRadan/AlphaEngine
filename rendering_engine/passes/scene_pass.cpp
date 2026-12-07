@@ -448,14 +448,15 @@ namespace rendering_engine
         gpu.write_texture(m_no_reflection_history, no_history.data(), no_history.size());
         gpu.set_debug_name(m_no_reflection_history, "scene no reflection history");
 
-        // The scene colour copy's stand-in, a black texel, bound while no
-        // surface of the view reads the copy.
+        // The scene colour copy's stand-in, a black texel with nothing
+        // behind it (an alpha of 0, include/scene_color_copy.hlsli), bound
+        // while no surface of the view reads the copy.
         gpu::texture_descriptor no_scene_color_descriptor{};
         no_scene_color_descriptor.format = gpu::texture_format::rgba8_unorm;
         no_scene_color_descriptor.width = 1;
         no_scene_color_descriptor.height = 1;
         m_no_scene_color_copy = gpu.create_texture(no_scene_color_descriptor);
-        const std::array<uint8_t, 4> no_scene_color{0, 0, 0, 255};
+        const std::array<uint8_t, 4> no_scene_color{0, 0, 0, 0};
         gpu.write_texture(m_no_scene_color_copy, no_scene_color.data(), no_scene_color.size());
         gpu.set_debug_name(m_no_scene_color_copy, "scene no scene colour copy");
 
@@ -951,6 +952,7 @@ namespace rendering_engine
         const color_target& scene_color = resources.get(frame_resources::scene_color);
         m_target = scene_color.target;
         m_scene_color = scene_color.texture;
+        m_copy_depth = resources.get(frame_resources::scene_depth);
         m_color_copy = nullptr;
         m_copy_scene_color = false;
         m_items.clear();
@@ -1175,7 +1177,7 @@ namespace rendering_engine
             }
         }
         m_copy_scene_color =
-            m_color_copy != nullptr && m_scene_color.valid() &&
+            m_color_copy != nullptr && m_scene_color.valid() && m_copy_depth.valid() &&
             (reads_scene_color_after(m_items, m_opaque_end) || reads_scene_color_after(m_order_independent_items, 0));
 
         // Resolve, in list order, the pipeline each item binds in each
@@ -1379,9 +1381,10 @@ namespace rendering_engine
             m_instance_culling->cull(encoder);
         }
 
-        // With a transmissive item to draw, the opaque queue is drawn, the
-        // pass ends, the scene colour it left is copied, and a pass that
-        // loads the colour and depth draws the rest of the list.
+        // With an item that reads the copy to draw, the opaque queue is
+        // drawn, the pass ends, the scene colour and depth it left are
+        // copied, and a pass that loads the colour and depth draws the rest
+        // of the list.
         gpu::render_pass_descriptor resume = descriptor;
         resume.color[0].load = gpu::load_op::load;
         resume.depth.load = gpu::load_op::load;
@@ -1393,7 +1396,7 @@ namespace rendering_engine
                 return;
             }
             record_phase(encoder, descriptor, draw_phase::shading, 0, m_opaque_end);
-            m_color_copy->record(encoder, m_scene_color);
+            m_color_copy->record(encoder, m_scene_color, m_copy_depth);
             record_phase(encoder, resume, draw_phase::shading, m_opaque_end, m_items.size());
             return;
         }
@@ -1410,7 +1413,7 @@ namespace rendering_engine
                 return;
             }
             record_walk(encoder, descriptor, draw_phase::shading, walk_part::opaque, 0);
-            m_color_copy->record(encoder, m_scene_color);
+            m_color_copy->record(encoder, m_scene_color, m_copy_depth);
             record_walk(encoder, resume, draw_phase::shading, walk_part::after_opaque, 0);
             return;
         }
@@ -1429,7 +1432,7 @@ namespace rendering_engine
             return;
         }
         record_walk(encoder, resume, draw_phase::shading, walk_part::second_batches, 1);
-        m_color_copy->record(encoder, m_scene_color);
+        m_color_copy->record(encoder, m_scene_color, m_copy_depth);
         record_walk(encoder, resume, draw_phase::shading, walk_part::after_opaque, 1);
     }
 

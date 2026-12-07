@@ -240,19 +240,22 @@ namespace rendering_engine::gpu::shader_bindings
 
     // Set 0 as well, owned by the scene pass: the copy of the view's opaque
     // scene colour with its mip chain, which the transmissive surfaces
-    // refract (passes/scene_color_copy.hpp, include/transmission.hlsli),
-    // at the top of the texture slots, clear of the material sets'
-    // extension maps. It brings no sampler of its own: it is read through
-    // the reflection history's, a clamped trilinear sampler.
+    // refract and water sees through to, with the depth behind it
+    // (passes/scene_color_copy.hpp, include/scene_color_copy.hlsli), at the
+    // top of the texture slots, clear of the material sets' extension maps.
+    // It brings no sampler of its own: it is read through the reflection
+    // history's, a clamped trilinear sampler, or texel by texel.
     constexpr uint32_t scene_color_copy = 63;
 
     // Set 0 of the scene colour copy's kernels, which bind it alone
     // (passes/scene_color_copy.hpp, shaders/passes/scene_color_*.hlsl): the
     // scene colour the first level is copied from, the level a kernel
-    // averages and the level it writes.
+    // averages, the level it writes and the scene depth the first level
+    // keeps beside the colour.
     constexpr uint32_t scene_color_copy_source = 0;
     constexpr uint32_t scene_color_copy_previous = 1;
     constexpr uint32_t scene_color_copy_target = 2;
+    constexpr uint32_t scene_color_copy_depth = 3;
 
     // Set 0 of the GPU culling kernels, which bind it alone
     // (passes/gpu_culling.hpp, shaders/passes/gpu_cull*.hlsl): the

@@ -93,11 +93,13 @@ namespace rendering_engine
      *
      * The transmissive queue holds the surfaces that refract what lies
      * behind them (@ref material::reads_scene_color). On a frame that
-     * draws one, the pass ends after the opaque queue, copies the scene
-     * colour into the view's @ref scene_color_copy, a mip chain the per-
-     * frame group binds, and draws the transmissive and transparent queues
-     * in a pass that loads the colour and depth. A view whose scene holds
-     * no such surface makes no copy and binds a black texel in its place.
+     * draws one, or a transparent surface that reads the copy, the pass
+     * ends after the opaque queue, copies the scene colour and depth into
+     * the view's @ref scene_color_copy, a mip chain the per-frame group
+     * binds, and draws the transmissive and transparent queues in a pass
+     * that loads the colour and depth. A view whose scene holds no such
+     * surface makes no copy and binds in its place a black texel with
+     * nothing behind it.
      *
      * Owns the per-frame bind-group layout (the @ref view_globals block at
      * binding 0, the packed lights block at binding 2, the local-light
@@ -564,13 +566,15 @@ namespace rendering_engine
         bool m_two_phase{false};
         size_t m_opaque_end{0};
 
-        // The scene colour this frame draws into, the view's copy of it
-        // (its view_state's, null while the view holds none) and whether
-        // this frame copies it, after the opaque queue and before the
-        // transmissive one (@ref render_queue::transmissive), which reads
-        // the copy; decided by @ref prepare. Without the copy's kernels the
-        // transmissive queue reads the stand-in, which is warned about once.
+        // The scene colour and depth this frame draws into, the view's copy
+        // of them (its view_state's, null while the view holds none) and
+        // whether this frame copies them, after the opaque queue and before
+        // the transmissive one (@ref render_queue::transmissive) and the
+        // transparent surfaces that read the copy; decided by
+        // @ref prepare. Without the copy's kernels the readers read the
+        // stand-in, which is warned about once.
         gpu::texture m_scene_color{};
+        gpu::texture m_copy_depth{};
         scene_color_copy* m_color_copy{nullptr};
         bool m_copy_scene_color{false};
         bool m_warned_no_color_copy{false};

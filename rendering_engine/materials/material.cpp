@@ -446,7 +446,8 @@ namespace rendering_engine
 
     bool material::reads_scene_color() const
     {
-        return (m_key.keywords & keyword_bit(material_keyword::use_transmission)) != 0;
+        return m_template->descriptor().reads_scene_color ||
+               (m_key.keywords & keyword_bit(material_keyword::use_transmission)) != 0;
     }
 
     bool material::draws_order_independent() const

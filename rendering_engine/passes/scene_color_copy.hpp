@@ -4,7 +4,7 @@
 /**
  * @file scene_color_copy.hpp
  * @brief A copy of the opaque scene colour with its mip chain, which the
- *        transmissive surfaces refract.
+ *        transmissive surfaces refract, and the depth behind it.
  */
 
 #pragma once
@@ -49,11 +49,16 @@ namespace rendering_engine
      * colour into the first level, a NaN or a negative colour as black,
      * then averages each level into the next (along an odd edge, the extra
      * row or column too), so a surface reads what lies behind it blurred by
-     * its roughness at the level the roughness selects. The texture and the
-     * bind groups of its levels are made by @ref resize, and the copy's
-     * group again when the scene colour's texture changes; the levels are
-     * written as storage images and read by the materials as one sampled
-     * texture, through a clamped trilinear sampler.
+     * its roughness at the level the roughness selects. The first level's
+     * alpha keeps one minus the scene depth there, which a reader turns
+     * into the view depth of what lies behind it: 0 where the opaque queue
+     * drew nothing, and, unlike the depth itself, fine enough in 16 bits
+     * far from the eye. The further levels' alpha is 1. The texture and
+     * the bind groups of its levels are made by @ref resize, and the copy's
+     * group again when the scene colour's or depth's texture changes; the
+     * levels are written as storage images and read by the materials as
+     * one sampled texture, through a clamped trilinear sampler or texel by
+     * texel.
      */
     class scene_color_copy
     {
@@ -78,11 +83,12 @@ namespace rendering_engine
 
         /**
          * @brief Records the copy of the first @ref width x @ref height
-         *        texels of @p scene_color, a sampled colour texture, and the
-         *        chain below it into @p encoder; false, recording nothing,
-         *        without a texture or the kernels.
+         *        texels of @p scene_color, a sampled colour texture, with
+         *        those of @p scene_depth, the depth it was drawn with, and
+         *        the chain below it into @p encoder; false, recording
+         *        nothing, without a texture or the kernels.
          */
-        bool record(gpu::command_encoder& encoder, gpu::texture scene_color);
+        bool record(gpu::command_encoder& encoder, gpu::texture scene_color, gpu::texture scene_depth);
 
         /** @brief The copy, or an invalid handle before @ref resize. */
         gpu::texture texture() const noexcept
@@ -116,10 +122,11 @@ namespace rendering_engine
         uint32_t m_width{0};
         uint32_t m_height{0};
         uint32_t m_levels{0};
-        // The copy into level 0, over the scene colour it was made with,
-        // then one average per further level.
+        // The copy into level 0, over the scene colour and depth it was made
+        // with, then one average per further level.
         gpu::bind_group m_copy_group{};
         gpu::texture m_source{};
+        gpu::texture m_depth_source{};
         std::vector<gpu::bind_group> m_downsample_groups;
     };
 } // namespace rendering_engine

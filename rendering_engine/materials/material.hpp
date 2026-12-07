@@ -105,10 +105,12 @@ namespace rendering_engine
         bool draws_in_depth_prepass() const;
 
         // Whether the bound variant reads the copy of the opaque scene
-        // colour (the @c USE_TRANSMISSION keyword): the scene pass then
-        // draws it after the opaque queue and the copy, in its transmissive
-        // queue (@ref render_queue::transmissive), or in its transparent one
-        // when it is transparent, blended over what lies behind it.
+        // colour (the @c USE_TRANSMISSION keyword, or a template that sets
+        // @ref material_template_descriptor::reads_scene_color): the scene
+        // pass then draws it after the opaque queue and the copy, in its
+        // transmissive queue (@ref render_queue::transmissive), or in its
+        // transparent one when it is transparent, blended over what lies
+        // behind it.
         bool reads_scene_color() const;
 
         // Whether the bound variant draws into the order-independent

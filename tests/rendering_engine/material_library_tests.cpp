@@ -591,6 +591,35 @@ TEST_CASE("material library: a blended surface that refracts has the scene pass 
     CHECK_FALSE(re::scene_pass::reads_scene_color_after({}, 0));
 }
 
+TEST_CASE("material library: a template that reads the scene colour reads it from every instance, keyword or not")
+{
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+    library_fixture fixture;
+    rendering_engine::material_template_descriptor descriptor =
+        fixture.library.get_standard_material_template()->descriptor();
+    descriptor.name = "seen_through";
+    descriptor.reads_scene_color = true;
+    REQUIRE(fixture.library.register_template(std::move(descriptor)) != nullptr);
+
+    std::unique_ptr<rendering_engine::material> created = fixture.library.create_material("seen_through");
+    REQUIRE(created != nullptr);
+    CHECK((created->variant_key().keywords &
+           rendering_engine::keyword_bit(rendering_engine::material_keyword::use_transmission)) == 0);
+    // Opaque, it draws after the copy, in the transmissive queue, and so
+    // out of the depth pre-pass; transparent, it reads the copy from the
+    // transparent queue.
+    CHECK(created->reads_scene_color());
+    CHECK_FALSE(created->draws_in_depth_prepass());
+    created->set_transparent(true);
+    CHECK(created->reads_scene_color());
+    CHECK(created->pipeline().valid());
+    CHECK(fixture.device.pipeline_errors().empty());
+
+    std::unique_ptr<rendering_engine::material> standard = fixture.library.create_material("standard");
+    REQUIRE(standard != nullptr);
+    CHECK_FALSE(standard->reads_scene_color());
+}
+
 TEST_CASE("material library: a standard material with a diffuse transmission stays in the opaque queue")
 {
     namespace re = rendering_engine;
