@@ -1,0 +1,358 @@
+{
+    "format": "alphaengine.scene",
+    "version": 3,
+    "nodes": [
+        {
+            "id": 1,
+            "name": "floor",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [2.0, 0.0, -0.1],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [4.4, 4.4, 0.2]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": {
+                            "path": "gltf:models/crate.gltf#mesh0/prim0"
+                        },
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.8, 0.8, 0.8, 1.0],
+                                "roughness": 0.9
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 2,
+            "name": "ceiling",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [2.0, 0.0, 2.6],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [4.4, 4.4, 0.2]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": {
+                            "path": "gltf:models/crate.gltf#mesh0/prim0"
+                        },
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.8, 0.8, 0.8, 1.0],
+                                "roughness": 0.9
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 3,
+            "name": "far_wall",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [4.1, 0.0, 1.25],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [0.2, 4.0, 2.5]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": {
+                            "path": "gltf:models/crate.gltf#mesh0/prim0"
+                        },
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.8, 0.8, 0.8, 1.0],
+                                "roughness": 0.9
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 4,
+            "name": "near_wall",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [-0.1, 0.0, 1.25],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [0.2, 4.0, 2.5]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": {
+                            "path": "gltf:models/crate.gltf#mesh0/prim0"
+                        },
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.8, 0.8, 0.8, 1.0],
+                                "roughness": 0.9
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 5,
+            "name": "left_wall",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [2.0, 2.1, 1.25],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [4.0, 0.2, 2.5]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": {
+                            "path": "gltf:models/crate.gltf#mesh0/prim0"
+                        },
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.8, 0.8, 0.8, 1.0],
+                                "roughness": 0.9
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 6,
+            "name": "right_wall_a",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [0.6, -2.1, 1.25],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.2, 0.2, 2.5]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": {
+                            "path": "gltf:models/crate.gltf#mesh0/prim0"
+                        },
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.8, 0.8, 0.8, 1.0],
+                                "roughness": 0.9
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 7,
+            "name": "right_wall_b",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [3.4, -2.1, 1.25],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.2, 0.2, 2.5]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": {
+                            "path": "gltf:models/crate.gltf#mesh0/prim0"
+                        },
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.8, 0.8, 0.8, 1.0],
+                                "roughness": 0.9
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 8,
+            "name": "right_wall_sill",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [2.0, -2.1, 0.45],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.6, 0.2, 0.9]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": {
+                            "path": "gltf:models/crate.gltf#mesh0/prim0"
+                        },
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.8, 0.8, 0.8, 1.0],
+                                "roughness": 0.9
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 9,
+            "name": "right_wall_lintel",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [2.0, -2.1, 2.2],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.6, 0.2, 0.6]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": {
+                            "path": "gltf:models/crate.gltf#mesh0/prim0"
+                        },
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.8, 0.8, 0.8, 1.0],
+                                "roughness": 0.9
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 10,
+            "name": "panel",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [2.0, 0.0, 2.3],
+                "rotation": [0.70710677, 0.0, 0.70710677, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "light",
+                    "fields": {
+                        "kind": "rect",
+                        "color": [1.0, 0.95, 0.85],
+                        "intensity": 8.0,
+                        "cast_shadow": false,
+                        "range": 10.0,
+                        "width": 1.2,
+                        "height": 1.2,
+                        "two_sided": false
+                    }
+                }
+            ]
+        },
+        {
+            "id": 11,
+            "name": "sphere",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [2.6, 1.0, 0.5],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [0.5, 0.5, 0.5]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "sphere:32x64:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [0.9, 0.9, 0.9, 1.0],
+                                "roughness": 0.8
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 12,
+            "name": "probes",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [2.0, 0.0, 1.25],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "irradiance_volume",
+                    "fields": {
+                        "size": [3.8, 3.8, 2.3],
+                        "spacing": 0.8,
+                        "baked": ""
+                    }
+                }
+            ]
+        },
+        {
+            "id": 13,
+            "name": "camera",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [0.3, 0.0, 1.2],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "camera",
+                    "fields": {
+                        "projection": "perspective",
+                        "field_of_view": 1.2217305,
+                        "near_clip": 0.05,
+                        "far_clip": 100.0,
+                        "priority": 0,
+                        "main": true,
+                        "position": [0.0, 0.0, 0.0],
+                        "rotation": [1.0, 0.0, 0.0, 0.0],
+                        "scale": [1.0, 1.0, 1.0]
+                    }
+                }
+            ]
+        }
+    ]
+}
