@@ -61,6 +61,8 @@ target_sources(alpha_assets PRIVATE
     png_encode.hpp
     reflection_capture.cpp
     reflection_capture.hpp
+    scatter.cpp
+    scatter.hpp
     sdf_font.cpp
     sdf_font.hpp
     sequence.cpp

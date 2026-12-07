@@ -239,6 +239,14 @@ namespace assets
         {
             return "splatmap";
         }
+        if (ends_with(".mask.png"))
+        {
+            return "scatter_mask";
+        }
+        if (ends_with(".scatter"))
+        {
+            return "scatter";
+        }
         if (ends_with(".animgraph.json"))
         {
             return "animation_graph";

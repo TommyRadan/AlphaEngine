@@ -187,6 +187,7 @@ namespace runtime
             number(description.anisotropy_rotation);
             number(description.tangents);
             number(description.skinned);
+            number(description.instanced);
             text(description.albedo_map);
             text(description.normal_map);
             text(description.metalness_map);
@@ -281,6 +282,7 @@ namespace runtime
                                 .anisotropy_rotation = description.anisotropy_rotation});
             target.set_tangents(description.tangents);
             target.set_skinned(description.skinned);
+            target.set_instanced(description.instanced);
             // Each binder takes an image or a shared texture, whichever bind_map hands it.
             bind_map(cache,
                      description.albedo_map,

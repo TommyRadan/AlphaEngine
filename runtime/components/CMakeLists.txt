@@ -36,6 +36,8 @@ target_sources(alpha_world PRIVATE
     sequence_player_component.cpp
     sequence_player_component.hpp
     save_component.hpp
+    scatter_component.cpp
+    scatter_component.hpp
     spawn_point_component.hpp
     streaming_source_component.hpp
     terrain_component.cpp
