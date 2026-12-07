@@ -23,7 +23,8 @@
             "cacheVariables": {
                 "ALPHAENGINE_WITH_PHYSICS": "ON",
                 "ALPHAENGINE_WITH_AUDIO": "ON",
-                "ALPHAENGINE_WITH_SCRIPTING": "ON"
+                "ALPHAENGINE_WITH_SCRIPTING": "ON",
+                "ALPHAENGINE_WITH_NETWORKING": "ON"
             }
         },
         {
@@ -33,7 +34,8 @@
             "cacheVariables": {
                 "ALPHAENGINE_WITH_PHYSICS": "OFF",
                 "ALPHAENGINE_WITH_AUDIO": "ON",
-                "ALPHAENGINE_WITH_SCRIPTING": "ON"
+                "ALPHAENGINE_WITH_SCRIPTING": "ON",
+                "ALPHAENGINE_WITH_NETWORKING": "ON"
             }
         },
         {
@@ -43,17 +45,19 @@
             "cacheVariables": {
                 "ALPHAENGINE_WITH_PHYSICS": "ON",
                 "ALPHAENGINE_WITH_AUDIO": "ON",
-                "ALPHAENGINE_WITH_SCRIPTING": "OFF"
+                "ALPHAENGINE_WITH_SCRIPTING": "OFF",
+                "ALPHAENGINE_WITH_NETWORKING": "ON"
             }
         },
         {
             "name": "features-minimal",
             "hidden": true,
-            "displayName": "No physics, audio or scripting",
+            "displayName": "No physics, audio, scripting or networking",
             "cacheVariables": {
                 "ALPHAENGINE_WITH_PHYSICS": "OFF",
                 "ALPHAENGINE_WITH_AUDIO": "OFF",
-                "ALPHAENGINE_WITH_SCRIPTING": "OFF"
+                "ALPHAENGINE_WITH_SCRIPTING": "OFF",
+                "ALPHAENGINE_WITH_NETWORKING": "OFF"
             }
         },
         {

@@ -825,11 +825,11 @@ jobs:
             generator: Ninja
             cmake_args: >-
               -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
-              -DALPHAENGINE_WITH_PHYSICS=OFF -DALPHAENGINE_WITH_AUDIO=OFF
+              -DALPHAENGINE_WITH_PHYSICS=OFF -DALPHAENGINE_WITH_AUDIO=OFF -DALPHAENGINE_WITH_NETWORKING=OFF
             launcher: xvfb-run -a
             games: lua native
-            # Jolt's namespace, the mixer and its SDL device.
-            absent_symbols: "JPH:: core::audio platform::sdl_audio"
+            # Jolt's namespace, the mixer and its SDL device, the network transport and yojimbo.
+            absent_symbols: "JPH:: core::audio platform::sdl_audio core::net:: yojimbo::"
           - name: linux-clang
             os: ubuntu-24.04
             generator: Ninja

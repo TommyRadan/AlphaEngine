@@ -31,6 +31,8 @@
 #define ALPHA_WITH_AUDIO @ALPHA_WITH_AUDIO@
 /** @brief 1 when the build has Lua scripting (@c <alpha/scripting.hpp>), else 0. */
 #define ALPHA_WITH_SCRIPTING @ALPHA_WITH_SCRIPTING@
+/** @brief 1 when the build has the network transport (@c <alpha/networking.hpp>), else 0. */
+#define ALPHA_WITH_NETWORKING @ALPHA_WITH_NETWORKING@
 /** @brief 1 when the build has the Vulkan backend, else 0. */
 #define ALPHA_WITH_VULKAN @ALPHA_WITH_VULKAN@
 /** @brief 1 when the build has the Direct3D 12 backend, else 0. */
@@ -48,6 +50,8 @@ namespace alpha::config
     inline constexpr bool audio = ALPHA_WITH_AUDIO != 0;
     /** @brief Whether the build has Lua scripting. */
     inline constexpr bool scripting = ALPHA_WITH_SCRIPTING != 0;
+    /** @brief Whether the build has the network transport. */
+    inline constexpr bool networking = ALPHA_WITH_NETWORKING != 0;
     /** @brief Whether the build has the Vulkan backend. */
     inline constexpr bool vulkan = ALPHA_WITH_VULKAN != 0;
     /** @brief Whether the build has the Direct3D 12 backend. */

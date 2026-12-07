@@ -20,6 +20,7 @@ target_sources(alpha_app PRIVATE
     include/alpha/log.hpp
     include/alpha/math.hpp
     include/alpha/module.hpp
+    include/alpha/networking.hpp
     include/alpha/physics.hpp
     include/alpha/render_passes.hpp
     include/alpha/rendering.hpp

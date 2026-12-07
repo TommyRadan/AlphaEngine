@@ -200,6 +200,11 @@ if(ALPHAENGINE_WITH_PHYSICS)
     )
 endif()
 # Audio occlusion casts its rays through the physics world.
+if(ALPHAENGINE_WITH_NETWORKING)
+    target_sources(alpha_tests PRIVATE
+        core/net_transport_tests.cpp
+    )
+endif()
 if(ALPHAENGINE_WITH_AUDIO AND ALPHAENGINE_WITH_PHYSICS)
     target_sources(alpha_tests PRIVATE
         runtime/audio_occlusion_tests.cpp

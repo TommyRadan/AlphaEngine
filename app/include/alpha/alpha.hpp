@@ -29,6 +29,8 @@
  * - alpha/render_passes.hpp — render passes of a game's own
  * - alpha/debug_draw.hpp — immediate-mode debug geometry
  * - alpha/scripting.hpp — Lua behaviours (with @c ALPHA_WITH_SCRIPTING)
+ * - alpha/networking.hpp — the network transport: servers, clients and their messages (with @c
+ * ALPHA_WITH_NETWORKING)
  * - alpha/math.hpp, alpha/log.hpp — math and the log
  * - alpha/version.hpp — the engine's version
  * - alpha/config.hpp — the engine features the build has (@c ALPHA_WITH_PHYSICS, ...)
@@ -92,4 +94,7 @@
 #endif
 #if ALPHA_WITH_SCRIPTING
 #include <alpha/scripting.hpp>
+#endif
+#if ALPHA_WITH_NETWORKING
+#include <alpha/networking.hpp>
 #endif

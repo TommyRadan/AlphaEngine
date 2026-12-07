@@ -79,6 +79,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     core/math/vec2.hpp
     core/math/vec3.hpp
     core/math/vec4.hpp
+    core/net/transport.hpp
     core/memory_tracking.hpp
     core/os/directory_watcher.hpp
     core/pool.hpp

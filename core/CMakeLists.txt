@@ -49,6 +49,10 @@ target_sources(alpha_core PRIVATE
 if(ALPHAENGINE_WITH_AUDIO)
     add_subdirectory(audio)
 endif()
+# The network transport, with the engine's networking.
+if(ALPHAENGINE_WITH_NETWORKING)
+    add_subdirectory(net)
+endif()
 add_subdirectory(math)
 add_subdirectory(os)
 add_subdirectory(vfs)
