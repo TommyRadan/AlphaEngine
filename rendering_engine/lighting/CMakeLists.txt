@@ -45,6 +45,8 @@ target_sources(alpha_render PRIVATE
     shading_tables.hpp
     spot_light.cpp
     spot_light.hpp
+    subsurface.cpp
+    subsurface.hpp
     tube_light.cpp
     tube_light.hpp
 )
