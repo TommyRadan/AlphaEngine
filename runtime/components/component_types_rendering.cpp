@@ -42,8 +42,9 @@
  * - @c "water": the body (@c "lake" or @c "ocean"), a lake's size, the
  *   grid's cell size, each of the four waves' direction (degrees),
  *   wavelength, amplitude and steepness (@c "wave0_direction" ...), the
- *   body's colour, the roughness and the ripples' slope and wavelength.
- *   The water is placed by its node.
+ *   body's colour, the roughness, the ripples' slope and wavelength, what
+ *   a metre of it absorbs of each colour, the refraction and the shore
+ *   foam's depth and strength. The water is placed by its node.
  * - @c "scatter": the placement rule (assets/scatter.hpp: the spacing,
  *   jitter, density, layer weights, height and slope limits in metres and
  *   degrees, scale range, random yaw, alignment to the normal, sink and
@@ -1649,6 +1650,13 @@ namespace
         add_water_look_field(water, "roughness", &rendering_engine::water_look::roughness);
         add_water_look_field(water, "ripple_strength", &rendering_engine::water_look::ripple_strength);
         add_water_look_field(water, "ripple_wavelength", &rendering_engine::water_look::ripple_wavelength);
+        water.field(
+            "absorption",
+            [](const component& c) { return c.look.absorption; },
+            [](component& c, const math::vec3& value) { c.look.absorption = value; });
+        add_water_look_field(water, "refraction", &rendering_engine::water_look::refraction);
+        add_water_look_field(water, "foam_width", &rendering_engine::water_look::foam_width);
+        add_water_look_field(water, "foam_strength", &rendering_engine::water_look::foam_strength);
     }
 
     void register_particles(runtime::type_registry& registry)

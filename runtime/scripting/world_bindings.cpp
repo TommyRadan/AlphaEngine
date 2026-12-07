@@ -964,6 +964,18 @@ namespace
         type["roughness"] =
             sol::property([](const water_ref& self) { return self.resolve().look.roughness; },
                           [](const water_ref& self, float value) { self.resolve().look.roughness = value; });
+        type["absorption"] = sol::property([](const water_ref& self) { return self.resolve().look.absorption; },
+                                           [](const water_ref& self, const math::vec3& value)
+                                           { self.resolve().look.absorption = value; });
+        type["refraction"] =
+            sol::property([](const water_ref& self) { return self.resolve().look.refraction; },
+                          [](const water_ref& self, float value) { self.resolve().look.refraction = value; });
+        type["foam_width"] =
+            sol::property([](const water_ref& self) { return self.resolve().look.foam_width; },
+                          [](const water_ref& self, float value) { self.resolve().look.foam_width = value; });
+        type["foam_strength"] =
+            sol::property([](const water_ref& self) { return self.resolve().look.foam_strength; },
+                          [](const water_ref& self, float value) { self.resolve().look.foam_strength = value; });
         // The 1-based wave's direction (degrees), wavelength, amplitude and
         // steepness, and setting them.
         type["wave"] = runtime::scripting::function_member(

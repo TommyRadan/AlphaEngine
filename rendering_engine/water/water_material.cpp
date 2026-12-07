@@ -39,6 +39,7 @@ namespace rendering_engine
         descriptor.translucent_shadow = false;
         descriptor.default_params.transparent = true;
         descriptor.default_params.depth_write = false;
+        descriptor.reads_scene_color = true;
 
         const water_look look{};
         descriptor.parameters.push_back({std::string{environment::parameter},
@@ -55,9 +56,14 @@ namespace rendering_engine
         descriptor.parameters.push_back(
             {std::string{names::surface},
              material_parameter_type::float4,
-             core::math::vec4{look.roughness, look.ripple_strength, look.ripple_wavelength, 0.0f}});
+             core::math::vec4{look.roughness, look.ripple_strength, look.ripple_wavelength, look.refraction}});
         descriptor.parameters.push_back(
             {std::string{names::clock}, material_parameter_type::float4, core::math::vec4{0.0f}});
+        descriptor.parameters.push_back(
+            {std::string{names::absorption}, material_parameter_type::float4, core::math::vec4{look.absorption, 0.0f}});
+        descriptor.parameters.push_back({std::string{names::foam},
+                                         material_parameter_type::float4,
+                                         core::math::vec4{look.foam_width, look.foam_strength, 0.0f, 0.0f}});
 
         descriptor.textures.push_back({std::string{environment::irradiance}, gpu::texture_dimension::cube, {}});
         descriptor.textures.push_back({std::string{environment::prefiltered}, gpu::texture_dimension::cube, {}});
@@ -96,8 +102,11 @@ namespace rendering_engine
     {
         namespace names = water_material_names;
         (void)mat.set_vector(names::body, look.body);
-        (void)mat.set_vector(names::surface,
-                             core::math::vec4{look.roughness, look.ripple_strength, look.ripple_wavelength, 0.0f});
+        (void)mat.set_vector(
+            names::surface,
+            core::math::vec4{look.roughness, look.ripple_strength, look.ripple_wavelength, look.refraction});
+        (void)mat.set_vector(names::absorption, core::math::vec4{look.absorption, 0.0f});
+        (void)mat.set_vector(names::foam, core::math::vec4{look.foam_width, look.foam_strength, 0.0f, 0.0f});
     }
 
     void set_water_clock(material& mat, double seconds)
