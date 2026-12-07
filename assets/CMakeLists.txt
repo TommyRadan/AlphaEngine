@@ -19,6 +19,8 @@ target_sources(alpha_assets PRIVATE
     color.hpp
     cluster_hierarchy.cpp
     cluster_hierarchy.hpp
+    cluster_pages.cpp
+    cluster_pages.hpp
     cook.cpp
     cook.hpp
     cooked_model.cpp
