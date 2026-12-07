@@ -812,6 +812,22 @@ namespace assets
                 out.text(event.data);
             }
         }
+
+        // The humanoid rig: each bone the document maps, with its node.
+        uint32_t mapped = 0;
+        for (const std::size_t node : document.humanoid.joints)
+        {
+            mapped += node != humanoid_map::npos ? 1u : 0u;
+        }
+        out.put<uint32_t>(mapped);
+        for (std::size_t bone = 0; bone < humanoid_bone_count; ++bone)
+        {
+            if (document.humanoid.joints[bone] != humanoid_map::npos)
+            {
+                out.put<uint8_t>(static_cast<uint8_t>(bone));
+                out.index(document.humanoid.joints[bone]);
+            }
+        }
         return std::move(out.bytes);
     }
 
@@ -970,6 +986,20 @@ namespace assets
                         event.name = in.text();
                         event.data = in.text();
                     }
+                }
+            }
+            if (version >= 10)
+            {
+                const std::size_t mapped = in.count(sizeof(uint8_t) + sizeof(uint64_t));
+                for (std::size_t m = 0; m < mapped; ++m)
+                {
+                    const auto bone = in.get<uint8_t>();
+                    const std::size_t node = in.index();
+                    if (bone >= humanoid_bone_count || node >= document.nodes.size())
+                    {
+                        throw std::runtime_error{"its humanoid rig names a bone or a node it does not have"};
+                    }
+                    document.humanoid.joints[bone] = node;
                 }
             }
             if (in.at != bytes.size())

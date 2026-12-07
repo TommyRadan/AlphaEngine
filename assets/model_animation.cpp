@@ -68,6 +68,48 @@ namespace assets
                 }
             }
         }
+        if (animation.contains("humanoid"))
+        {
+            const nlohmann::json& humanoid = animation["humanoid"];
+            if (!humanoid.is_object())
+            {
+                error = "\"animation.humanoid\" is not an object of humanoid bones' nodes";
+                return std::nullopt;
+            }
+            for (const auto& [bone_name, node] : humanoid.items())
+            {
+                const std::optional<humanoid_bone> bone = find_humanoid_bone(bone_name);
+                if (!bone.has_value())
+                {
+                    error = "\"animation.humanoid\" names '" + bone_name + "', which is no bone of the humanoid rig";
+                    return std::nullopt;
+                }
+                if (!node.is_string() || node.get_ref<const std::string&>().empty())
+                {
+                    error = "the humanoid bone '" + bone_name + "' is not mapped to a node's name";
+                    return std::nullopt;
+                }
+                const std::string& node_name = node.get_ref<const std::string&>();
+                for (const auto& [other, other_node] : read.humanoid)
+                {
+                    if (other_node == node_name)
+                    {
+                        error = "the humanoid bones '";
+                        error += humanoid_bone_name(other);
+                        error += "' and '";
+                        error += bone_name;
+                        error += "' are both mapped to the node '";
+                        error += node_name;
+                        error += "'";
+                        return std::nullopt;
+                    }
+                }
+                read.humanoid.emplace_back(*bone, node_name);
+            }
+            std::stable_sort(read.humanoid.begin(),
+                             read.humanoid.end(),
+                             [](const auto& a, const auto& b) { return a.first < b.first; });
+        }
         if (animation.contains("compression"))
         {
             const nlohmann::json& compression = animation["compression"];
@@ -119,6 +161,29 @@ namespace assets
                              [](const gltf_animation_event& a, const gltf_animation_event& b)
                              { return a.time < b.time; });
         }
+        return unmatched;
+    }
+
+    std::vector<std::string> apply_humanoid_rig(gltf_document& document, const model_animation_settings& settings)
+    {
+        std::vector<std::string> unmatched;
+        if (settings.humanoid.empty())
+        {
+            return unmatched;
+        }
+        humanoid_map rig;
+        for (const auto& [bone, name] : settings.humanoid)
+        {
+            const auto node = std::find_if(
+                document.nodes.begin(), document.nodes.end(), [&name](const gltf_node& n) { return n.name == name; });
+            if (node == document.nodes.end())
+            {
+                unmatched.push_back(name);
+                continue;
+            }
+            rig[bone] = static_cast<std::size_t>(node - document.nodes.begin());
+        }
+        document.humanoid = rig;
         return unmatched;
     }
 } // namespace assets

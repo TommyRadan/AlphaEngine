@@ -188,11 +188,15 @@ namespace assets
             gltf_import_options import_options;
             import_options.lightmap_uvs = lightmap->enabled;
             gltf_document document = import_gltf(source, import_options);
-            // The meta's animation events go into the cooked model, which a
-            // cooked build reads them from.
+            // The meta's animation events and humanoid rig go into the cooked
+            // model, which a cooked build reads them from.
             for (const std::string& clip : apply_animation_events(document, *animation))
             {
                 LOG_WRN("cook: %s: no animation is named '%s'; its events are dropped", label.c_str(), clip.c_str());
+            }
+            for (const std::string& node : apply_humanoid_rig(document, *animation))
+            {
+                LOG_WRN("cook: %s: no node is named '%s'; its humanoid bone is left out", label.c_str(), node.c_str());
             }
             if (lightmap->enabled)
             {

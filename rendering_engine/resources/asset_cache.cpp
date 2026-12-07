@@ -232,7 +232,7 @@ namespace rendering_engine
                 assets::read_model_animation_settings(record->settings, error);
             if (!settings.has_value())
             {
-                LOG_WRN("asset_cache: %s: %s; its animations fire no events",
+                LOG_WRN("asset_cache: %s: %s; its animations fire no events and it has no humanoid rig",
                         core::os::path_to_utf8(path).c_str(),
                         error.c_str());
             }
@@ -259,6 +259,12 @@ namespace rendering_engine
                     LOG_WRN("asset_cache: '%s' has no animation named '%s'; its events are dropped",
                             core::os::path_to_utf8(path).c_str(),
                             clip.c_str());
+                }
+                for (const std::string& node : assets::apply_humanoid_rig(document, *animation))
+                {
+                    LOG_WRN("asset_cache: '%s' has no node named '%s'; its humanoid bone is left out",
+                            core::os::path_to_utf8(path).c_str(),
+                            node.c_str());
                 }
             }
             if (options.lightmap_uvs)
