@@ -190,6 +190,8 @@ namespace rendering_engine::gpu::backend::vulkan
                 }
                 break;
             case binding_kind::sampler:
+            case binding_kind::acceleration_structure:
+                // A structure's builds carry their own barriers.
                 break;
             }
         }

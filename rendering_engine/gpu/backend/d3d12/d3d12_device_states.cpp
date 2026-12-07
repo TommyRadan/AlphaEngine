@@ -279,6 +279,7 @@ namespace rendering_engine::gpu::backend::d3d12
                 }
                 break;
             case binding_kind::sampler:
+            case binding_kind::acceleration_structure:
                 break;
             }
         }

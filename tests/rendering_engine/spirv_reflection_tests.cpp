@@ -138,6 +138,42 @@ TEST_CASE("spirv reflection: a vertex stage's inputs come back at every location
     CHECK(reflection.bindings.empty());
 }
 
+TEST_CASE("spirv reflection: an acceleration structure a ray query traces is reflected and checked by kind")
+{
+    const std::string source = "[[vk::binding(0, 0)]] RaytracingAccelerationStructure scene;\n"
+                               "[[vk::binding(1, 0)]] RWStructuredBuffer<uint> hits;\n"
+                               "[numthreads(1, 1, 1)] void cs_main(uint3 id : SV_DispatchThreadID)\n"
+                               "{\n"
+                               "    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> query;\n"
+                               "    RayDesc ray;\n"
+                               "    ray.Origin = float3(0, 0, -1);\n"
+                               "    ray.Direction = float3(0, 0, 1);\n"
+                               "    ray.TMin = 0;\n"
+                               "    ray.TMax = 10;\n"
+                               "    query.TraceRayInline(scene, 0, 0xff, ray);\n"
+                               "    query.Proceed();\n"
+                               "    hits[id.x] = query.CommittedStatus() == COMMITTED_TRIANGLE_HIT ? 1u : 0u;\n"
+                               "}\n";
+    const gpu::shader_reflection reflection = reflect(source, gpu::shader_stage::compute);
+    REQUIRE(reflection.bindings.size() == 2);
+    CHECK(reflection.bindings[0].binding == 0);
+    CHECK(reflection.bindings[0].kind == gpu::reflected_kind::acceleration_structure);
+    CHECK(reflection.bindings[1].kind == gpu::reflected_kind::storage_buffer);
+
+    gpu::bind_group_layout_entry structure = entry(0, gpu::binding_kind::acceleration_structure);
+    gpu::bind_group_layout_entry results = entry(1, gpu::binding_kind::storage_buffer);
+    structure.stages = gpu::shader_stages_compute;
+    results.stages = structure.stages;
+    const gpu::bind_group_layout_descriptor matching = layout({structure, results});
+    CHECK(check(reflection, gpu::shader_stage::compute, {&matching}).empty());
+
+    gpu::bind_group_layout_entry wrong = entry(0, gpu::binding_kind::storage_buffer);
+    wrong.stages = structure.stages;
+    const gpu::bind_group_layout_descriptor mismatched = layout({wrong, results});
+    CHECK(check(reflection, gpu::shader_stage::compute, {&mismatched}).find("an acceleration structure") !=
+          std::string::npos);
+}
+
 TEST_CASE("spirv reflection: a module that is not SPIR-V is not reflected")
 {
     CHECK_FALSE(gpu::reflect_spirv(std::vector<uint32_t>{1u, 2u, 3u, 4u, 5u, 6u}).has_value());

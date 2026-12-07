@@ -46,6 +46,7 @@ namespace rendering_engine::gpu::backend::vulkan
         constexpr uint32_t k_base_samplers = 2048;
         constexpr uint32_t k_base_storage_buffers = 64;
         constexpr uint32_t k_base_storage_images = 64;
+        constexpr uint32_t k_base_acceleration_structures = 16;
         constexpr uint32_t k_max_growth_shift = 4;
     } // namespace
 
@@ -230,6 +231,7 @@ namespace rendering_engine::gpu::backend::vulkan
         budget.samplers = k_base_samplers * scale;
         budget.storage_buffers = k_base_storage_buffers * scale;
         budget.storage_images = k_base_storage_images * scale;
+        budget.acceleration_structures = k_base_acceleration_structures * scale;
         return budget;
     }
 

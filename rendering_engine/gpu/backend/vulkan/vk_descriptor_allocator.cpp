@@ -25,7 +25,7 @@ namespace rendering_engine::gpu::backend::vulkan
     {
         const uint32_t index = static_cast<uint32_t>(m_descriptor_pools.size());
         const descriptor_pool_budget budget = descriptor_pool_budget_for(index);
-        std::array<VkDescriptorPoolSize, 6> sizes{};
+        std::array<VkDescriptorPoolSize, 7> sizes{};
         sizes[0].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
         sizes[0].descriptorCount = budget.uniform_buffers;
         sizes[1].type = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
@@ -38,12 +38,16 @@ namespace rendering_engine::gpu::backend::vulkan
         sizes[4].descriptorCount = budget.dynamic_uniform_buffers;
         sizes[5].type = VK_DESCRIPTOR_TYPE_SAMPLER;
         sizes[5].descriptorCount = budget.samplers;
+        sizes[6].type = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
+        sizes[6].descriptorCount = budget.acceleration_structures;
+        // The acceleration structure type exists only with its extension.
+        const uint32_t size_count = m_device.ray_query_enabled() ? 7u : 6u;
 
         VkDescriptorPoolCreateInfo info{};
         info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
         info.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
         info.maxSets = budget.max_sets;
-        info.poolSizeCount = static_cast<uint32_t>(sizes.size());
+        info.poolSizeCount = size_count;
         info.pPoolSizes = sizes.data();
         VkDescriptorPool pool = VK_NULL_HANDLE;
         if (!vk_check(vkCreateDescriptorPool(m_device.handle(), &info, nullptr, &pool), "vkCreateDescriptorPool"))

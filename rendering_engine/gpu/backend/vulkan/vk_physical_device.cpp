@@ -133,6 +133,9 @@ namespace rendering_engine::gpu::backend::vulkan
             bool has_device_fault = false;
             bool has_hdr_metadata = false;
             bool has_portability_subset = false;
+            bool has_acceleration_structure = false;
+            bool has_ray_query = false;
+            bool has_deferred_host_operations = false;
             for (const auto& e : exts)
             {
                 if (std::strcmp(e.extensionName, VK_KHR_SWAPCHAIN_EXTENSION_NAME) == 0)
@@ -154,6 +157,18 @@ namespace rendering_engine::gpu::backend::vulkan
                 else if (std::strcmp(e.extensionName, k_portability_subset_extension) == 0)
                 {
                     has_portability_subset = true;
+                }
+                else if (std::strcmp(e.extensionName, VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME) == 0)
+                {
+                    has_acceleration_structure = true;
+                }
+                else if (std::strcmp(e.extensionName, VK_KHR_RAY_QUERY_EXTENSION_NAME) == 0)
+                {
+                    has_ray_query = true;
+                }
+                else if (std::strcmp(e.extensionName, VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME) == 0)
+                {
+                    has_deferred_host_operations = true;
                 }
             }
             if (!has_swap)
@@ -195,6 +210,8 @@ namespace rendering_engine::gpu::backend::vulkan
                 m_has_device_fault = has_device_fault;
                 m_has_hdr_metadata = has_hdr_metadata;
                 m_has_portability_subset = has_portability_subset;
+                m_has_ray_query_extensions =
+                    has_acceleration_structure && has_ray_query && has_deferred_host_operations;
             }
         }
         if (best == VK_NULL_HANDLE)
@@ -286,6 +303,7 @@ namespace rendering_engine::gpu::backend::vulkan
     void vk_physical_device::reset()
     {
         m_has_portability_subset = false;
+        m_has_ray_query_extensions = false;
         m_has_memory_budget = false;
         m_has_device_fault = false;
         m_has_hdr_metadata = false;
@@ -326,6 +344,11 @@ namespace rendering_engine::gpu::backend::vulkan
     bool vk_physical_device::has_hdr_metadata() const noexcept
     {
         return m_has_hdr_metadata;
+    }
+
+    bool vk_physical_device::has_ray_query_extensions() const noexcept
+    {
+        return m_has_ray_query_extensions;
     }
     bool vk_physical_device::has_portability_subset() const noexcept
     {

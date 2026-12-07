@@ -183,6 +183,8 @@ namespace rendering_engine::gpu::backend::vulkan
         // A texture slot writes two descriptors (image and sampler).
         image_infos.reserve(write_capacity * 2);
         writes.reserve(write_capacity * 2);
+        std::vector<VkWriteDescriptorSetAccelerationStructureKHR> acceleration_writes;
+        acceleration_writes.reserve(write_capacity);
 
         // A standalone sampler entry pairs with the texture entry at
         // the same binding number: the texture's sampler binding then
@@ -362,6 +364,28 @@ namespace rendering_engine::gpu::backend::vulkan
                     image_infos.push_back(ii);
                     w.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
                     w.pImageInfo = &image_infos.back();
+                    writes.push_back(w);
+                    break;
+                }
+                case binding_kind::acceleration_structure:
+                {
+                    const vk_acceleration_structure* structure =
+                        m_acceleration_structures.lookup(entry.acceleration_structure_value.id);
+                    if (structure == nullptr || structure->object == VK_NULL_HANDLE)
+                    {
+                        if (report)
+                        {
+                            LOG_ERR("vk_device::create_bind_group: binding %u names no live acceleration structure",
+                                    entry.binding);
+                        }
+                        continue;
+                    }
+                    VkWriteDescriptorSetAccelerationStructureKHR& as_write = acceleration_writes.emplace_back();
+                    as_write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR;
+                    as_write.accelerationStructureCount = 1;
+                    as_write.pAccelerationStructures = &structure->object;
+                    w.descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
+                    w.pNext = &as_write;
                     writes.push_back(w);
                     break;
                 }

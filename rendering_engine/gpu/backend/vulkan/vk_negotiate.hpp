@@ -110,6 +110,9 @@ namespace rendering_engine::gpu::backend::vulkan
         uint32_t samplers{0};
         uint32_t storage_buffers{0};
         uint32_t storage_images{0};
+        // VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, in a pool only
+        // where ray queries are enabled.
+        uint32_t acceleration_structures{0};
     };
 
     // Budget of the @p pool_index-th pool (0-based). The first pool

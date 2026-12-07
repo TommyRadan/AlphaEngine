@@ -30,6 +30,7 @@ namespace rendering_engine::gpu
         constexpr uint32_t op_type_runtime_array = 29;
         constexpr uint32_t op_type_struct = 30;
         constexpr uint32_t op_type_pointer = 32;
+        constexpr uint32_t op_type_acceleration_structure = 5341;
         constexpr uint32_t op_constant = 43;
         constexpr uint32_t op_variable = 59;
         constexpr uint32_t op_decorate = 71;
@@ -295,6 +296,7 @@ namespace rendering_engine::gpu
                 case op_type_runtime_array:
                 case op_type_struct:
                 case op_type_pointer:
+                case op_type_acceleration_structure:
                     if (!operands.empty())
                     {
                         module.types[operands[0]] =
@@ -384,6 +386,8 @@ namespace rendering_engine::gpu
                 return "a sampler";
             case reflected_kind::combined_texture_sampler:
                 return "a combined texture and sampler";
+            case reflected_kind::acceleration_structure:
+                return "an acceleration structure";
             }
             return "a resource";
         }
@@ -402,6 +406,8 @@ namespace rendering_engine::gpu
                 return "a storage texture";
             case binding_kind::sampler:
                 return "a sampler";
+            case binding_kind::acceleration_structure:
+                return "an acceleration structure";
             }
             return "a resource";
         }
@@ -422,6 +428,8 @@ namespace rendering_engine::gpu
                 return layout == binding_kind::sampler;
             case reflected_kind::combined_texture_sampler:
                 return false;
+            case reflected_kind::acceleration_structure:
+                return layout == binding_kind::acceleration_structure;
             }
             return false;
         }
@@ -526,6 +534,10 @@ namespace rendering_engine::gpu
                 if (element->opcode == op_type_sampler)
                 {
                     kind = reflected_kind::sampler;
+                }
+                else if (element->opcode == op_type_acceleration_structure)
+                {
+                    kind = reflected_kind::acceleration_structure;
                 }
                 else if (element->opcode == op_type_sampled_image)
                 {

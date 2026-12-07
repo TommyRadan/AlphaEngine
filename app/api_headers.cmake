@@ -103,6 +103,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     rendering_engine/decals/decal.hpp
     rendering_engine/draw_records.hpp
     rendering_engine/fog.hpp
+    rendering_engine/gpu/acceleration_structure.hpp
     rendering_engine/gpu/bind_group.hpp
     rendering_engine/gpu/bindless.hpp
     rendering_engine/gpu/buffer.hpp

@@ -43,6 +43,9 @@ namespace rendering_engine::gpu::backend::d3d12
             case binding_kind::sampler:
                 // Read through the texture slot at the same binding.
                 continue;
+            case binding_kind::acceleration_structure:
+                // The device reports no ray queries, so no layout names one.
+                continue;
             }
             tables.slots.push_back(slot);
         }

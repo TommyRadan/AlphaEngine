@@ -235,6 +235,7 @@ namespace rendering_engine::gpu::backend::d3d12
                     add(views, D3D12_DESCRIPTOR_RANGE_TYPE_UAV, binding, slot.table_slot);
                     break;
                 case binding_kind::sampler:
+                case binding_kind::acceleration_structure:
                     break;
                 }
             }

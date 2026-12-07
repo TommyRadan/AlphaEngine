@@ -14,6 +14,7 @@
 #include <array>
 #include <set>
 #include <stdexcept>
+#include <type_traits>
 #include <vector>
 
 #include <core/log.hpp>
@@ -63,9 +64,22 @@ namespace rendering_engine::gpu::backend::vulkan
         VkPhysicalDeviceFeatures2 features2_query{};
         features2_query.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
         features2_query.pNext = &vulkan12_query;
+        // Acceleration structures and ray queries, asked about only where
+        // the GPU lists their extensions.
+        VkPhysicalDeviceAccelerationStructureFeaturesKHR acceleration_query{};
+        acceleration_query.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR;
+        VkPhysicalDeviceRayQueryFeaturesKHR ray_query_query{};
+        ray_query_query.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR;
+        void** query_tail = &vulkan12_query.pNext;
         if (m_physical_device.has_device_fault())
         {
-            vulkan12_query.pNext = &fault_query;
+            *query_tail = &fault_query;
+            query_tail = &fault_query.pNext;
+        }
+        if (m_physical_device.has_ray_query_extensions())
+        {
+            *query_tail = &acceleration_query;
+            acceleration_query.pNext = &ray_query_query;
         }
         vkGetPhysicalDeviceFeatures2(m_physical_device.handle(), &features2_query);
         m_device_fault_enabled = m_physical_device.has_device_fault() && fault_query.deviceFault == VK_TRUE;
@@ -139,6 +153,23 @@ namespace rendering_engine::gpu::backend::vulkan
         {
             device_extensions.push_back(VK_EXT_HDR_METADATA_EXTENSION_NAME);
         }
+        // Ray queries need acceleration structures, ray queries and the
+        // buffer device addresses a build reads its inputs through.
+        m_ray_query_enabled = m_physical_device.has_ray_query_extensions() &&
+                              acceleration_query.accelerationStructure == VK_TRUE &&
+                              ray_query_query.rayQuery == VK_TRUE && vulkan12_query.bufferDeviceAddress == VK_TRUE;
+        grants.ray_query = m_ray_query_enabled;
+        if (m_ray_query_enabled)
+        {
+            device_extensions.push_back(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME);
+            device_extensions.push_back(VK_KHR_RAY_QUERY_EXTENSION_NAME);
+            device_extensions.push_back(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME);
+        }
+        else
+        {
+            LOG_INF("Vulkan ray queries unavailable on this device (no acceleration structures); ray-traced "
+                    "effects take their fallbacks");
+        }
         if (m_physical_device.has_portability_subset())
         {
             // A device that lists the portability subset is a layered
@@ -168,10 +199,18 @@ namespace rendering_engine::gpu::backend::vulkan
         // records instead.
         VkPhysicalDeviceDriverProperties driver_properties{};
         driver_properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES;
+        VkPhysicalDeviceAccelerationStructurePropertiesKHR acceleration_properties{};
+        acceleration_properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR;
+        if (m_ray_query_enabled)
+        {
+            driver_properties.pNext = &acceleration_properties;
+        }
         VkPhysicalDeviceProperties2 properties2{};
         properties2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
         properties2.pNext = &driver_properties;
         vkGetPhysicalDeviceProperties2(m_physical_device.handle(), &properties2);
+        m_scratch_offset_alignment =
+            std::max<VkDeviceSize>(acceleration_properties.minAccelerationStructureScratchOffsetAlignment, 1);
         grants.draw_indirect_count = vulkan12_query.drawIndirectCount == VK_TRUE;
         if (grants.draw_indirect_count && !draw_indirect_count_usable(driver_properties.driverID))
         {
@@ -197,9 +236,23 @@ namespace rendering_engine::gpu::backend::vulkan
         VkPhysicalDeviceFaultFeaturesEXT fault_feature{};
         fault_feature.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT;
         fault_feature.deviceFault = VK_TRUE;
+        void** feature_tail = &vulkan13_feature.pNext;
         if (m_device_fault_enabled)
         {
-            vulkan13_feature.pNext = &fault_feature;
+            *feature_tail = &fault_feature;
+            feature_tail = &fault_feature.pNext;
+        }
+        VkPhysicalDeviceAccelerationStructureFeaturesKHR acceleration_feature{};
+        acceleration_feature.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR;
+        acceleration_feature.accelerationStructure = VK_TRUE;
+        VkPhysicalDeviceRayQueryFeaturesKHR ray_query_feature{};
+        ray_query_feature.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR;
+        ray_query_feature.rayQuery = VK_TRUE;
+        if (m_ray_query_enabled)
+        {
+            vulkan12_feature.bufferDeviceAddress = VK_TRUE;
+            *feature_tail = &acceleration_feature;
+            acceleration_feature.pNext = &ray_query_feature;
         }
         VkPhysicalDeviceFeatures2 features2{};
         features2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
@@ -248,6 +301,14 @@ namespace rendering_engine::gpu::backend::vulkan
                 reinterpret_cast<PFN_vkGetDeviceFaultInfoEXT>(vkGetDeviceProcAddr(m_device, "vkGetDeviceFaultInfoEXT"));
             m_device_fault_enabled = m_get_device_fault_info != nullptr;
         }
+        if (m_ray_query_enabled && !load_ray_query_functions())
+        {
+            // An extension the device listed exports no entry point:
+            // ray queries stay off rather than crashing a later build.
+            LOG_ERR("Vulkan acceleration structure entry points missing; ray queries left off");
+            m_ray_query_enabled = false;
+            grants.ray_query = false;
+        }
         m_set_hdr_metadata =
             hdr_metadata
                 ? reinterpret_cast<PFN_vkSetHdrMetadataEXT>(vkGetDeviceProcAddr(m_device, "vkSetHdrMetadataEXT"))
@@ -257,7 +318,7 @@ namespace rendering_engine::gpu::backend::vulkan
             "Vulkan logical device created (memory_budget: %s, device_fault: %s, "
             "portability_subset: %s; features: fillModeNonSolid %s, geometryShader %s, tessellationShader %s, "
             "multiDrawIndirect %s, drawIndirectCount %s, samplerAnisotropy %s, depthBiasClamp %s, independentBlend %s, "
-            "descriptor indexing %s)",
+            "descriptor indexing %s, ray queries %s)",
             m_memory_budget_enabled ? "on" : "off",
             m_device_fault_enabled ? "on" : "off",
             grants.portability_subset ? "on" : "off",
@@ -269,7 +330,29 @@ namespace rendering_engine::gpu::backend::vulkan
             grants.sampler_anisotropy ? "on" : "off",
             grants.depth_bias_clamp ? "on" : "off",
             grants.independent_blend ? "on" : "off",
-            grants.bindless ? "on" : "off");
+            grants.bindless ? "on" : "off",
+            grants.ray_query ? "on" : "off");
+    }
+
+    bool vk_logical_device::load_ray_query_functions()
+    {
+        const auto load = [this](auto& function, const char* name)
+        {
+            function =
+                reinterpret_cast<std::remove_reference_t<decltype(function)>>(vkGetDeviceProcAddr(m_device, name));
+            return function != nullptr;
+        };
+        vk_ray_query_functions& f = m_ray_query_functions;
+        bool ok = true;
+        ok = load(f.create_acceleration_structure, "vkCreateAccelerationStructureKHR") && ok;
+        ok = load(f.destroy_acceleration_structure, "vkDestroyAccelerationStructureKHR") && ok;
+        ok = load(f.get_build_sizes, "vkGetAccelerationStructureBuildSizesKHR") && ok;
+        ok = load(f.get_acceleration_structure_address, "vkGetAccelerationStructureDeviceAddressKHR") && ok;
+        ok = load(f.cmd_build, "vkCmdBuildAccelerationStructuresKHR") && ok;
+        ok = load(f.cmd_copy, "vkCmdCopyAccelerationStructureKHR") && ok;
+        ok = load(f.cmd_write_properties, "vkCmdWriteAccelerationStructuresPropertiesKHR") && ok;
+        ok = load(f.get_buffer_address, "vkGetBufferDeviceAddress") && ok;
+        return ok;
     }
 
     void vk_logical_device::create_allocator()
@@ -297,6 +380,12 @@ namespace rendering_engine::gpu::backend::vulkan
         if (m_memory_budget_enabled)
         {
             info.flags |= VMA_ALLOCATOR_CREATE_EXT_MEMORY_BUDGET_BIT;
+        }
+        // Acceleration structure builds read their inputs, and write
+        // their scratch, by device address.
+        if (m_ray_query_enabled)
+        {
+            info.flags |= VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT;
         }
         if (!vk_check(vmaCreateAllocator(&info, &m_allocator), "vmaCreateAllocator"))
         {
@@ -444,6 +533,21 @@ namespace rendering_engine::gpu::backend::vulkan
     PFN_vkSetHdrMetadataEXT vk_logical_device::set_hdr_metadata() const noexcept
     {
         return m_set_hdr_metadata;
+    }
+
+    bool vk_logical_device::ray_query_enabled() const noexcept
+    {
+        return m_ray_query_enabled;
+    }
+
+    const vk_ray_query_functions& vk_logical_device::ray_query_functions() const noexcept
+    {
+        return m_ray_query_functions;
+    }
+
+    VkDeviceSize vk_logical_device::scratch_offset_alignment() const noexcept
+    {
+        return m_scratch_offset_alignment;
     }
     PFN_vkCmdBindVertexBuffers2 vk_logical_device::cmd_bind_vertex_buffers2() const noexcept
     {

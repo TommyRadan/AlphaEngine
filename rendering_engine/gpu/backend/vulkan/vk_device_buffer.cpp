@@ -22,7 +22,7 @@ namespace rendering_engine::gpu::backend::vulkan
 {
     namespace
     {
-        VkBufferUsageFlags translate_usage(buffer_usage usage)
+        VkBufferUsageFlags translate_usage(buffer_usage usage, bool ray_query)
         {
             VkBufferUsageFlags flags = 0;
             if ((usage & buffer_usage_vertex) != 0u)
@@ -44,6 +44,13 @@ namespace rendering_engine::gpu::backend::vulkan
             if ((usage & buffer_usage_indirect) != 0u)
             {
                 flags |= VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
+            }
+            // An acceleration structure build reads its inputs by device
+            // address; the usage exists only with ray queries.
+            if ((usage & buffer_usage_acceleration_structure_input) != 0u && ray_query)
+            {
+                flags |= VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR |
+                         VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
             }
             // Always allow staging copies in/out so write_buffer and
             // copy_buffer_to_buffer don't need to know the original
@@ -108,7 +115,7 @@ namespace rendering_engine::gpu::backend::vulkan
         VkBufferCreateInfo info{};
         info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
         info.size = record.region_stride * record.region_count;
-        info.usage = translate_usage(descriptor.usage);
+        info.usage = translate_usage(descriptor.usage, m_device.ray_query_enabled());
         info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
         // A storage buffer may be written by the async compute queue and
         // read by the graphics queue: shared between their families when

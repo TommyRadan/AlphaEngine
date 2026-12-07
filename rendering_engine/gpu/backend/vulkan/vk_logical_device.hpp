@@ -25,6 +25,21 @@ namespace rendering_engine::gpu::backend::vulkan
     // its queues and the allocator through here, and routes the
     // results of queue-level calls through check_queue_result so a
     // device loss is recorded once, wherever it surfaces.
+    // The entry points of VK_KHR_acceleration_structure and the core
+    // vkGetBufferDeviceAddress, resolved from the device where ray
+    // queries are enabled; null otherwise.
+    struct vk_ray_query_functions
+    {
+        PFN_vkCreateAccelerationStructureKHR create_acceleration_structure{nullptr};
+        PFN_vkDestroyAccelerationStructureKHR destroy_acceleration_structure{nullptr};
+        PFN_vkGetAccelerationStructureBuildSizesKHR get_build_sizes{nullptr};
+        PFN_vkGetAccelerationStructureDeviceAddressKHR get_acceleration_structure_address{nullptr};
+        PFN_vkCmdBuildAccelerationStructuresKHR cmd_build{nullptr};
+        PFN_vkCmdCopyAccelerationStructureKHR cmd_copy{nullptr};
+        PFN_vkCmdWriteAccelerationStructuresPropertiesKHR cmd_write_properties{nullptr};
+        PFN_vkGetBufferDeviceAddress get_buffer_address{nullptr};
+    };
+
     class vk_logical_device
     {
     public:
@@ -62,6 +77,14 @@ namespace rendering_engine::gpu::backend::vulkan
         // vkSetHdrMetadataEXT where VK_EXT_hdr_metadata is enabled, else
         // null.
         PFN_vkSetHdrMetadataEXT set_hdr_metadata() const noexcept;
+        // Acceleration structures and ray queries are enabled, with the
+        // buffer device addresses their builds read through (every VMA
+        // allocation may then be addressed).
+        bool ray_query_enabled() const noexcept;
+        const vk_ray_query_functions& ray_query_functions() const noexcept;
+        // minAccelerationStructureScratchOffsetAlignment, 1 without ray
+        // queries.
+        VkDeviceSize scratch_offset_alignment() const noexcept;
         // The core 1.3 entry points vkCmdBindVertexBuffers2 (the
         // dynamic vertex stride), vkCmdPipelineBarrier2 and
         // vkQueueSubmit2 (synchronization2); resolved at
@@ -87,6 +110,8 @@ namespace rendering_engine::gpu::backend::vulkan
     private:
         // Log what vkGetDeviceFaultInfoEXT reports about the loss.
         void log_device_fault();
+        // Resolve m_ray_query_functions; false when any is missing.
+        bool load_ray_query_functions();
 
         const vk_instance& m_instance;
         const vk_physical_device& m_physical_device;
@@ -104,5 +129,8 @@ namespace rendering_engine::gpu::backend::vulkan
         PFN_vkGetDeviceFaultInfoEXT m_get_device_fault_info{nullptr};
         PFN_vkSetHdrMetadataEXT m_set_hdr_metadata{nullptr};
         bool m_device_lost{false};
+        bool m_ray_query_enabled{false};
+        vk_ray_query_functions m_ray_query_functions{};
+        VkDeviceSize m_scratch_offset_alignment{1};
     };
 } // namespace rendering_engine::gpu::backend::vulkan

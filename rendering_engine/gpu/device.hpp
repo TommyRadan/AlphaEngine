@@ -19,6 +19,7 @@
 #include <vector>
 
 #include <core/export.hpp>
+#include <rendering_engine/gpu/acceleration_structure.hpp>
 #include <rendering_engine/gpu/bind_group.hpp>
 #include <rendering_engine/gpu/bindless.hpp>
 #include <rendering_engine/gpu/buffer.hpp>
@@ -141,6 +142,11 @@ namespace rendering_engine::gpu
         // by it takes the difference into account (the baked lighting's
         // lightmap UVs, lighting/baked_lighting.hpp).
         bool vertex_index_includes_base_vertex{true};
+        // Acceleration structures and inline ray queries from compute and
+        // pixel shaders (gpu/acceleration_structure.hpp): Vulkan's
+        // VK_KHR_acceleration_structure with VK_KHR_ray_query. Without
+        // it no structure is created and a caller takes its fallback.
+        bool ray_query{false};
     };
 
     // Numeric limits of the device, filled beside @ref device_features.
@@ -460,6 +466,7 @@ namespace rendering_engine::gpu
         virtual void destroy(pipeline handle) = 0;
         virtual void destroy(bind_group handle) = 0;
         virtual void destroy(query_set handle) = 0;
+        virtual void destroy(acceleration_structure handle) = 0;
         virtual void destroy(memory_heap handle) = 0;
 
         // -- Debug names --------------------------------------------------
@@ -801,6 +808,27 @@ namespace rendering_engine::gpu
         // and fills only, never a render pass. It records into a command
         // buffer of that queue's family, and every barrier it records
         // keeps to the stages that queue runs.
+        // Acceleration structures (gpu/acceleration_structure.hpp). A
+        // structure is created with its storage sized for its descriptor
+        // and built by a command encoder (@c build_bottom_level,
+        // @c build_top_level). Without @c device_features::ray_query, or
+        // for a descriptor @c validate refuses, the call logs why and
+        // returns an invalid handle; the default implementation is that.
+        virtual acceleration_structure
+        create_acceleration_structure(const acceleration_structure_descriptor& descriptor);
+
+        // The bytes a compacted copy of @p source takes, read back after
+        // the frame that built it completed; 0 until then, or when
+        // @p source was not created with
+        // @c acceleration_structure_allow_compaction.
+        virtual uint64_t acceleration_structure_compacted_size(acceleration_structure source);
+
+        // A structure of the compacted size of @p source (0 above makes
+        // none), with the same level and flags, for
+        // @c command_encoder::compact_acceleration_structure to copy
+        // @p source into.
+        virtual acceleration_structure create_compacted_acceleration_structure(acceleration_structure source);
+
         virtual std::unique_ptr<command_encoder> create_async_compute_encoder();
 
         // Submit an encoder from @ref create_async_compute_encoder to the

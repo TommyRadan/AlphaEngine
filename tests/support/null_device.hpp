@@ -165,6 +165,7 @@ namespace tests
         void destroy(rendering_engine::gpu::pipeline handle) override;
         void destroy(rendering_engine::gpu::bind_group handle) override;
         void destroy(rendering_engine::gpu::query_set handle) override;
+        void destroy(rendering_engine::gpu::acceleration_structure /*handle*/) override {}
         void destroy(rendering_engine::gpu::memory_heap handle) override;
 
         void write_buffer(rendering_engine::gpu::buffer buffer_handle,

@@ -219,6 +219,7 @@ namespace rendering_engine::gpu::backend::metal
                         break;
                     }
                     case binding_kind::sampler:
+                    case binding_kind::acceleration_structure:
                         break;
                     }
                 }
