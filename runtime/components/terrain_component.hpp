@@ -32,6 +32,7 @@ namespace rendering_engine
     struct material;
     struct render_world;
     struct texture_asset;
+    class virtual_texture;
 } // namespace rendering_engine
 
 namespace runtime
@@ -189,6 +190,25 @@ namespace runtime
 
         /** @brief The path @p layer's albedo was loaded from, or empty. */
         const std::string& layer_albedo_path(uint32_t layer) const noexcept;
+
+        /**
+         * @brief Loads the texture at @p path through @p cache as a virtual
+         *        texture (@ref rendering_engine::asset_cache::load_virtual_texture),
+         *        sRGB, spread once across the whole terrain, which then draws
+         *        its albedo instead of the layers' blend (their roughness
+         *        stays), its pages streamed where the terrain is seen; keeps
+         *        @p path to save it by. An empty path clears it.
+         *
+         * @return false, leaving it as it was, when the texture does not
+         *         load (logged), virtual texturing among the reasons.
+         */
+        bool set_virtual_albedo(const std::string& path, rendering_engine::asset_cache* cache);
+
+        /** @brief The path the virtual albedo was loaded from, or empty. */
+        const std::string& virtual_albedo_path() const noexcept
+        {
+            return m_virtual_albedo_path;
+        }
 
         /** @brief The layers' tints, scales and roughness, which every extraction hands the material. */
         terrain_layers& layers() noexcept
@@ -356,6 +376,9 @@ namespace runtime
         std::array<std::shared_ptr<rendering_engine::texture_asset>, rendering_engine::terrain_layer_count>
             m_layer_textures{};
         std::array<std::string, rendering_engine::terrain_layer_count> m_layer_paths{};
+        std::shared_ptr<rendering_engine::virtual_texture> m_virtual_albedo;
+        std::string m_virtual_albedo_path;
+        bool m_virtual_albedo_dirty{true};
 
         // The world the tiles live in (the owning scene's), and the tiles.
         rendering_engine::render_world* m_world{nullptr};

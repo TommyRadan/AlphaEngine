@@ -27,4 +27,7 @@ target_sources(alpha_render PRIVATE
     texture_upload.hpp
     virtual_texture_residency.cpp
     virtual_texture_residency.hpp
+    virtual_texture.cpp
+    virtual_texture.hpp
+    virtual_texturing_settings.hpp
 )
