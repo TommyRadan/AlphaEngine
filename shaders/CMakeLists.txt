@@ -107,6 +107,9 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/taa_resolve.hlsl
     passes/tonemap.hlsl
     passes/velocity.hlsl
+    passes/volumetric_clouds.hlsl
+    passes/volumetric_clouds_composite.hlsl
+    passes/volumetric_clouds_temporal.hlsl
     passes/volumetric_fog.hlsl
     passes/volumetric_fog_composite.hlsl
     passes/volumetric_fog_upsample.hlsl

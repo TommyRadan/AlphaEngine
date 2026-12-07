@@ -56,6 +56,7 @@
 #include <rendering_engine/passes/shadow_settings.hpp>
 #include <rendering_engine/passes/skybox_pass.hpp>
 #include <rendering_engine/passes/ui_pass.hpp>
+#include <rendering_engine/passes/volumetric_clouds_pass.hpp>
 #include <rendering_engine/post_process_settings.hpp>
 #include <rendering_engine/resources/asset_cache.hpp>
 #include <rendering_engine/resources/texture_asset.hpp>
@@ -506,6 +507,9 @@ void rendering_engine::renderer::init(const render_services& services)
     // then draws the atmosphere's sky in; inert while none is set.
     add_pass(std::make_unique<atmosphere_pass>(device), pass_placement::in(render_stage::scene));
     add_pass(std::move(skybox), pass_placement::in(render_stage::scene));
+    // The clouds blend over the sky the skybox drew; inert while the
+    // world's cloud layer is disabled.
+    add_pass(std::make_unique<volumetric_clouds_pass>(device), pass_placement::in(render_stage::scene));
     add_pass(std::make_unique<reflection_history_pass>(), pass_placement::in(render_stage::scene));
     // Motion vectors are computed from the finalised scene depth, before
     // the post chain consumes the colour.
@@ -807,6 +811,7 @@ void rendering_engine::renderer::render()
     frame.fog = m_world.fog();
     frame.atmosphere.model = m_atmosphere.get();
     frame.atmosphere.revision = m_atmosphere_revision;
+    frame.clouds = m_world.clouds();
     frame.depth_prepass = m_depth_prepass_enabled;
     m_post_settings.taa.enabled = temporal_aa_active();
     frame.post = m_post_settings;
@@ -1746,6 +1751,11 @@ void rendering_engine::renderer::apply_environment()
 void rendering_engine::renderer::set_atmosphere(const atmosphere_settings& atmosphere)
 {
     m_world.set_atmosphere(atmosphere);
+}
+
+void rendering_engine::renderer::set_clouds(const cloud_settings& clouds)
+{
+    m_world.set_clouds(clouds);
 }
 
 void rendering_engine::renderer::update_atmosphere()

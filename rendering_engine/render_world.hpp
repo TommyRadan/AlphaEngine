@@ -24,6 +24,7 @@
 #include <rendering_engine/fog.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/lighting/atmosphere.hpp>
+#include <rendering_engine/lighting/clouds.hpp>
 #include <rendering_engine/mesh_proxy.hpp>
 #include <rendering_engine/render_proxies.hpp>
 #include <rendering_engine/scene_index.hpp>
@@ -557,6 +558,18 @@ namespace rendering_engine
             return m_atmosphere;
         }
 
+        /**
+         * @brief Sets the scene's cloud layer, which the volumetric clouds
+         *        pass draws while it is enabled (see @ref cloud_settings).
+         */
+        void set_clouds(const cloud_settings& clouds);
+
+        /** @brief The scene's cloud layer; disabled by default. */
+        const cloud_settings& clouds() const noexcept
+        {
+            return m_clouds;
+        }
+
     private:
         // Queues @p mesh for the next update_spatial_index, unless it is
         // queued already.
@@ -612,5 +625,8 @@ namespace rendering_engine
 
         // Disabled by default.
         atmosphere_settings m_atmosphere{};
+
+        // Disabled by default.
+        cloud_settings m_clouds{};
     };
 } // namespace rendering_engine

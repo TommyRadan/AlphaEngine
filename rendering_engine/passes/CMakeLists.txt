@@ -51,6 +51,8 @@ target_sources(alpha_render PRIVATE
     atmosphere_pass.hpp
     skybox_pass.cpp
     skybox_pass.hpp
+    volumetric_clouds_pass.cpp
+    volumetric_clouds_pass.hpp
     transient_aliasing.cpp
     transient_aliasing.hpp
     transient_pool.cpp
