@@ -20,6 +20,7 @@
 #       [VARIANTS <variants.json>]
 #       [SOURCES <source>...]
 #       [NO_MAIN]
+#       [SERVER]
 #       [FEATURES <feature>...]
 #       [PLUGINS <plugin>...]
 #       [MODULE_LIBRARIES <library>...]
@@ -67,6 +68,19 @@
 #   contract for tools below): such a main() must call
 #   app::register_plugins itself, after app::register_modules, or the
 #   game's plugins offer it nothing.
+# - SERVER makes the executable the game's dedicated server: it runs
+#   headless, on the null graphics backend whatever its settings name, with
+#   no window, GPU or audio device (app::application::run_as_server,
+#   runtime::engine::is_headless), the same scenes and game modules a
+#   client runs, sleeping out the rest of each frame at
+#   graphics.headless_frame_rate. Give it the SOURCES, MODULE_LIBRARIES and
+#   PLUGINS of the game's client, and its PROJECT: the precompiled shader
+#   table of a Release server needs the content shaders its materials are
+#   built from, though it draws nothing. Its project file is
+#   <executable name>.project.json, which the application looks for before
+#   project.json, so it shares a directory with its game. A server
+#   executable built with NO_MAIN starts headless only when its own main()
+#   calls app::register_plugins, as such a main() must.
 # - SOURCES are the game's native code: its game modules and its
 #   app::register_modules, which offers them to the application (see
 #   <alpha/module.hpp>). Without SOURCES the game is its content alone,
@@ -722,7 +736,7 @@ function(_alpha_add_game_include_check name sources excluded)
 endfunction()
 
 function(alpha_add_game name)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "NO_MAIN" "PROJECT;CONTENT;VARIANTS;MIN_VERSION"
+    cmake_parse_arguments(PARSE_ARGV 1 arg "NO_MAIN;SERVER" "PROJECT;CONTENT;VARIANTS;MIN_VERSION"
         "SOURCES;FEATURES;PLUGINS;MODULE_LIBRARIES")
     if(arg_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "alpha_add_game(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
@@ -913,7 +927,11 @@ function(alpha_add_game name)
     # The game's app::register_plugins, which calls its plugins'
     # registration functions.
     set(register_plugins "${CMAKE_CURRENT_BINARY_DIR}/${name}_register_plugins.cpp")
-    _alpha_write_register_plugins(${name} "${register_plugins}" ${plugins})
+    set(server_option "")
+    if(arg_SERVER)
+        set(server_option SERVER)
+    endif()
+    _alpha_write_register_plugins(${name} "${register_plugins}" ${server_option} ${plugins})
     if(NOT sources)
         set(register_modules "${CMAKE_CURRENT_BINARY_DIR}/${name}_register_modules.cpp")
         file(CONFIGURE OUTPUT "${register_modules}" CONTENT
@@ -1000,9 +1018,17 @@ namespace
 
     # The project file beside the executable, and a copy of it the
     # packaging (alpha_package_game(), cmake/packaging.cmake) cooks from,
-    # named by the target's ALPHAENGINE_PROJECT property.
+    # named by the target's ALPHAENGINE_PROJECT property. A server's is
+    # named after it (<executable name>.project.json, which the application
+    # looks for first; app/project_selection.hpp), so it shares a directory
+    # with its game's.
     if(arg_PROJECT)
-        file(GENERATE OUTPUT "$<TARGET_FILE_DIR:${name}>/project.json" CONTENT "${project}\n")
+        if(arg_SERVER)
+            set(project_file "$<TARGET_FILE_DIR:${name}>/$<TARGET_FILE_BASE_NAME:${name}>.project.json")
+        else()
+            set(project_file "$<TARGET_FILE_DIR:${name}>/project.json")
+        endif()
+        file(GENERATE OUTPUT "${project_file}" CONTENT "${project}\n")
         set(cook_project "${CMAKE_CURRENT_BINARY_DIR}/${name}_project/project.json")
         file(GENERATE OUTPUT "${cook_project}" CONTENT "${cook_project_text}\n")
         set_target_properties(${name} PROPERTIES ALPHAENGINE_PROJECT "${cook_project}")

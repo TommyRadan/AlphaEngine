@@ -413,14 +413,19 @@ function(_alpha_plugin_register_call function declarations_var calls_var)
     set(${calls_var} "${calls}" PARENT_SCOPE)
 endfunction()
 
-# The game <game>'s app::register_plugins, written to <file>: for each of
-# <plugins>, in order, the plugin's content directory handed to the
-# application, when it has one, and a call of its registration function,
-# when it has one.
+# The game <game>'s app::register_plugins, written to <file>: with SERVER,
+# first the call that starts the application headless
+# (app::application::run_as_server); then, for each of <plugins>, in order,
+# the plugin's content directory handed to the application, when it has
+# one, and a call of its registration function, when it has one.
 function(_alpha_write_register_plugins game file)
+    cmake_parse_arguments(PARSE_ARGV 2 arg "SERVER" "" "")
     set(declarations "")
     set(calls "")
-    foreach(plugin IN LISTS ARGN)
+    if(arg_SERVER)
+        string(APPEND calls "    application.run_as_server();\n")
+    endif()
+    foreach(plugin IN LISTS arg_UNPARSED_ARGUMENTS)
         get_property(content GLOBAL PROPERTY ALPHAENGINE_PLUGIN_${plugin}_CONTENT)
         if(content)
             string(APPEND calls "    application.add_plugin_content(\"${plugin}\", "
@@ -438,10 +443,10 @@ function(_alpha_write_register_plugins game file)
     endif()
     file(CONFIGURE OUTPUT "${file}" CONTENT
 "// The plugins' entry point of ${game}, which alpha_add_game()
-// (cmake/AlphaEngineGame.cmake) writes from the game's PLUGINS: it hands
-// the application each plugin's content directory and calls each plugin's
-// registration function (cmake/plugins.cmake), in the order the game names
-// them.
+// (cmake/AlphaEngineGame.cmake) writes from the game's PLUGINS: it starts
+// a server executable headless, hands the application each plugin's
+// content directory and calls each plugin's registration function
+// (cmake/plugins.cmake), in the order the game names them.
 
 #include <alpha/application.hpp>
 

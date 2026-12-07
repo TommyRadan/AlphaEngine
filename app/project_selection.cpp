@@ -31,7 +31,8 @@ namespace app
     std::optional<selected_project> select_project(const std::optional<std::string>& option,
                                                    const std::optional<project>& fallback,
                                                    const std::filesystem::path& executable_directory,
-                                                   std::string& error)
+                                                   std::string& error,
+                                                   std::string_view executable_name)
     {
         if (option.has_value())
         {
@@ -41,6 +42,15 @@ namespace app
             variable.has_value() && !variable->empty())
         {
             return read_selected(core::os::utf8_path(*variable), runtime::project_source::environment, error);
+        }
+        if (!executable_directory.empty() && !executable_name.empty())
+        {
+            const std::filesystem::path own =
+                executable_directory / core::os::utf8_path(std::string{executable_name} + "." + k_project_file_name);
+            if (core::os::file_exists(own))
+            {
+                return read_selected(own, runtime::project_source::beside_executable, error);
+            }
         }
         if (!executable_directory.empty() && core::os::file_exists(executable_directory / k_project_file_name))
         {
