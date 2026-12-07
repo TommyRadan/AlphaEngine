@@ -50,6 +50,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     include/shadow_light.hlsli
     include/shadows.hlsli
     include/sheen.hlsli
+    include/subsurface.hlsli
     include/texture_size.hlsli
     materials/basic.hlsl
     materials/grid.hlsl
