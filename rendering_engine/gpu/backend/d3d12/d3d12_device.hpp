@@ -315,6 +315,11 @@ namespace rendering_engine::gpu::backend::d3d12
         void upload_buffer_range(uint64_t key, d3d12_buffer& record, size_t offset, const void* data, size_t size);
         void sync_host_region(d3d12_buffer& record, uint32_t slot, size_t skip_begin, size_t skip_end);
         void ensure_host_region_current(d3d12_buffer& record);
+        // The copies of a multi-buffered @p record a host write for the
+        // current slot lands in, as gpu::regions_to_write gives them; the
+        // current slot's copy is safe to write once @p wait_first is
+        // false, or after a wait for the slot.
+        uint32_t host_write_regions(const d3d12_buffer& record, bool& wait_first) const;
         bool describe_texture(const texture_descriptor& descriptor, d3d12_texture& record, D3D12_RESOURCE_DESC& desc);
         void upload_texture_region(uint64_t key,
                                    d3d12_texture& record,

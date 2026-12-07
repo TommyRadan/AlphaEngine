@@ -12,7 +12,9 @@
  * memory the GPU reads and writes too (a custom heap, not the upload heap,
  * whose resources may not change state), and a stream_data buffer only
  * ever copied into, a read-back target, in cached system memory. A
- * dynamic_data buffer keeps a copy per frame in flight, as on Vulkan.
+ * dynamic_data buffer keeps a copy per frame in flight, as on Vulkan, and
+ * a write lands at once in every copy no frame in flight reads
+ * (frame_regions.hpp).
  */
 
 #define LOG_CATEGORY "gpu"
@@ -20,12 +22,15 @@
 #include <rendering_engine/gpu/backend/d3d12/d3d12_device.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <optional>
+#include <span>
 
 #include <D3D12MemAlloc.h>
 
 #include <core/log.hpp>
+#include <rendering_engine/gpu/frame_regions.hpp>
 
 namespace rendering_engine::gpu::backend::d3d12
 {
@@ -129,6 +134,7 @@ namespace rendering_engine::gpu::backend::d3d12
         record.usage = is_readback(descriptor) ? buffer_usage_copy_dst : descriptor.usage;
         record.hint = descriptor.hint;
         record.region_count = descriptor.hint == buffer_usage_hint::dynamic_data ? m_frame.frames_in_flight() : 1;
+        record.created_fence = m_frame.next_fence_value();
         // Every copy starts where a constant-buffer or storage view may
         // point, and a constant-buffer view covers whole 256-byte blocks,
         // so the buffer is a whole number of them.
@@ -237,22 +243,54 @@ namespace rendering_engine::gpu::backend::d3d12
             std::memcpy(record->mapped + offset, data, size);
             return;
         }
-        // Into the current slot's copy, which no frame in flight reads:
-        // first what it missed since it was last written (bar the span this
-        // write replaces), then the new bytes; the other copies now lag by
-        // this span.
-        m_frame.wait_current_slot();
+        // Into the current slot's copy, once no frame in flight reads it,
+        // and into every other copy no frame in flight reads: each first
+        // takes what it missed since it was last written (bar the span this
+        // write replaces), then the new bytes; the copies left out now lag
+        // by this span. A buffer made since the frames in flight were
+        // submitted is read by none of them, so a write between frames (a
+        // material made as a scene loads) waits for no frame still drawing.
+        bool wait_first = false;
+        uint32_t regions = host_write_regions(*record, wait_first);
+        if (wait_first)
+        {
+            m_frame.wait_current_slot();
+            regions = host_write_regions(*record, wait_first);
+        }
         const uint32_t slot = m_frame.frame_slot();
-        sync_host_region(*record, slot, offset, offset + size);
-        std::memcpy(record->mapped + record->region_offset(slot) + offset, data, size);
-        record->latest_region = slot;
         for (uint32_t region = 0; region < record->region_count; ++region)
         {
-            if (region != slot)
+            if ((regions & (1u << region)) != 0u)
+            {
+                sync_host_region(*record, region, offset, offset + size);
+            }
+        }
+        for (uint32_t region = 0; region < record->region_count; ++region)
+        {
+            if ((regions & (1u << region)) != 0u)
+            {
+                std::memcpy(record->mapped + record->region_offset(region) + offset, data, size);
+            }
+            else
             {
                 extend_gap(record->gaps[region], offset, offset + size);
             }
         }
+        record->latest_region = slot;
+    }
+
+    uint32_t d3d12_device::host_write_regions(const d3d12_buffer& record, bool& wait_first) const
+    {
+        std::array<uint64_t, max_frames_in_flight> stamps{};
+        const uint32_t count = std::min<uint32_t>(record.region_count, max_frames_in_flight);
+        for (uint32_t region = 0; region < count; ++region)
+        {
+            stamps[region] = m_frame.slot_fence_value(region);
+        }
+        const uint32_t slot = m_frame.frame_slot();
+        const uint64_t completed = m_frame.completed_fence_value();
+        wait_first = slot < count && region_in_flight(stamps[slot], record.created_fence, completed);
+        return regions_to_write(std::span<const uint64_t>{stamps.data(), count}, slot, record.created_fence, completed);
     }
 
     void d3d12_device::sync_host_region(d3d12_buffer& record, uint32_t slot, size_t skip_begin, size_t skip_end)
@@ -291,12 +329,18 @@ namespace rendering_engine::gpu::backend::d3d12
             return;
         }
         const std::lock_guard lock{m_host_region_mutex};
-        if (record.gaps[m_frame.frame_slot()].empty())
+        const uint32_t slot = m_frame.frame_slot();
+        if (record.gaps[slot].empty())
         {
             return;
         }
-        m_frame.wait_current_slot();
-        sync_host_region(record, m_frame.frame_slot(), 0, 0);
+        // Only a frame still executing that read this copy makes the copy
+        // wait.
+        if (region_in_flight(m_frame.slot_fence_value(slot), record.created_fence, m_frame.completed_fence_value()))
+        {
+            m_frame.wait_current_slot();
+        }
+        sync_host_region(record, slot, 0, 0);
     }
 
     bool d3d12_device::read_buffer(buffer buffer_handle, void* out, size_t size, size_t offset)
