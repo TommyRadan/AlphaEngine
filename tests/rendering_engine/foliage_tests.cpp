@@ -14,9 +14,12 @@
 #include <vector>
 
 #include <assets/foliage.hpp>
+#include <assets/mesh_data.hpp>
+#include <assets/vertex.hpp>
 #include <core/math/math.hpp>
 #include <rendering_engine/foliage/foliage_cells.hpp>
 #include <rendering_engine/foliage/foliage_material.hpp>
+#include <rendering_engine/foliage/foliage_renderer.hpp>
 #include <rendering_engine/gpu/backend/null/null_device.hpp>
 #include <rendering_engine/gpu/buffer.hpp>
 #include <rendering_engine/material_library.hpp>
@@ -24,8 +27,10 @@
 #include <rendering_engine/materials/material_template.hpp>
 #include <rendering_engine/mesh_proxy.hpp>
 #include <rendering_engine/passes/shadow_casters.hpp>
+#include <rendering_engine/render_world.hpp>
 #include <rendering_engine/renderables/draw_data.hpp>
 #include <rendering_engine/renderables/draw_item.hpp>
+#include <rendering_engine/resources/mesh_asset.hpp>
 #include <tests/support/material_fixture.hpp>
 #include <tests/support/test_support.hpp>
 
@@ -49,6 +54,21 @@ namespace
         const float dy = std::max({box.min.y - point.y, 0.0f, point.y - box.max.y});
         const float dz = std::max({box.min.z - point.z, 0.0f, point.z - box.max.z});
         return std::sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
+    // A blade of grass: a quad 0.2 m wide and @p height high, standing on
+    // the origin across the X axis.
+    assets::mesh_data blade(float height)
+    {
+        const core::math::vec3 facing{0.0f, -1.0f, 0.0f};
+        const std::vector<assets::vertex_position_uv_normal> vertices{
+            {core::math::vec3{-0.1f, 0.0f, 0.0f}, core::math::vec2{0.0f, 1.0f}, facing},
+            {core::math::vec3{0.1f, 0.0f, 0.0f}, core::math::vec2{1.0f, 1.0f}, facing},
+            {core::math::vec3{0.1f, 0.0f, height}, core::math::vec2{1.0f, 0.0f}, facing},
+            {core::math::vec3{-0.1f, 0.0f, height}, core::math::vec2{0.0f, 0.0f}, facing}};
+        assets::mesh_data data = assets::mesh_data::from_vertices(vertices, {0, 1, 2, 0, 2, 3});
+        data.bounds = data.compute_bounds();
+        return data;
     }
 
     // The light and draw-data layouts the shadow passes build their casters
@@ -335,6 +355,153 @@ TEST_CASE("foliage material: instanced, cut out, swaying, and its shadow caster 
         CHECK(device.pipeline_errors().empty());
         rendering_engine::destroy_alpha_tested_shadow_pipeline(device, alpha);
         device.destroy(item.instance_buffer);
+    }
+    library.quit();
+}
+
+TEST_CASE("foliage renderer: draws the cells within reach, switching and dropping them as the viewer moves")
+{
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+    rendering_engine::gpu::backend::null::null_device device;
+    tests::material_layouts layouts{device};
+    rendering_engine::material_library library;
+    layouts.init(library);
+    {
+        std::unique_ptr<rendering_engine::material> plant =
+            rendering_engine::make_foliage_material(rendering_engine::foliage_material_template(library));
+        REQUIRE(plant != nullptr);
+        const std::shared_ptr<const rendering_engine::mesh_asset> tall =
+            rendering_engine::upload_mesh(device, blade(1.0f), assets::vertex_format::position_uv_normal);
+        const std::shared_ptr<const rendering_engine::mesh_asset> short_blade =
+            rendering_engine::upload_mesh(device, blade(0.5f), assets::vertex_format::position_uv_normal);
+        REQUIRE(tall != nullptr);
+        REQUIRE(short_blade != nullptr);
+        REQUIRE(tall->index_count == 6);
+
+        // Plants in cells 10 metres across: two in the first column, two
+        // in the second and one in the sixth.
+        const auto plants = std::make_shared<const std::vector<assets::foliage_instance>>(
+            std::vector<assets::foliage_instance>{{core::math::vec3{2.0f, 0.5f, 0.0f}, 0.0f, 1.0f, 0},
+                                                  {core::math::vec3{4.0f, 0.5f, 0.0f}, 0.0f, 1.0f, 0},
+                                                  {core::math::vec3{12.0f, 0.5f, 0.0f}, 0.0f, 1.0f, 0},
+                                                  {core::math::vec3{14.0f, 0.5f, 0.0f}, 1.5f, 2.0f, 0},
+                                                  {core::math::vec3{52.0f, 0.5f, 0.0f}, 0.0f, 1.0f, 0}});
+        const std::array<core::math::aabb, 1> bounds{tall->bounds};
+
+        std::array<rendering_engine::foliage_type_draw, 1> types{};
+        types[0].levels[0] = {tall, 0, plant.get()};
+        types[0].levels[1] = {short_blade, 0, plant.get()};
+        types[0].distances.levels = 2;
+        types[0].distances.switch_distance = {10.0f, 0.0f, 0.0f};
+        types[0].distances.cull_distance = 30.0f;
+        types[0].distances.hysteresis = 0.0f;
+
+        rendering_engine::render_world world;
+        rendering_engine::foliage_renderer foliage;
+        foliage.set_instances(world, plants, bounds, 10.0f);
+        REQUIRE(foliage.grid().cells().size() == 3);
+        CHECK(foliage.grid().cells()[2].column == 5);
+
+        // From the origin the first column draws near, the second far and
+        // the sixth not at all.
+        const core::math::mat4 identity{};
+        foliage.update(world, core::math::vec3{0.0f, 0.0f, 0.0f}, identity, types, rendering_engine::layer_default);
+        CHECK(foliage.stats().instances == 5);
+        CHECK(foliage.stats().draws == 2);
+        CHECK(foliage.stats().draws_created == 2);
+        CHECK(foliage.stats().draws_switched == 0);
+        CHECK(foliage.stats().selection.instances_drawn == 4);
+        CHECK(foliage.stats().selection.instances_culled == 1);
+        CHECK(std::vector<uint8_t>(foliage.levels().begin(), foliage.levels().end()) ==
+              std::vector<uint8_t>{0, 1, rendering_engine::foliage_culled});
+        CHECK_FALSE(foliage.draw_of(2).valid());
+
+        const rendering_engine::mesh_proxy_handle first = foliage.draw_of(0);
+        const rendering_engine::mesh_proxy_handle second = foliage.draw_of(1);
+        REQUIRE(world.mesh(first) != nullptr);
+        REQUIRE(world.mesh(second) != nullptr);
+        const rendering_engine::mesh_proxy& near_draw = *world.mesh(first);
+        CHECK(near_draw.source.instanced);
+        CHECK_FALSE(near_draw.source.placed);
+        CHECK(near_draw.source.mesh == tall);
+        CHECK(near_draw.source.mat == plant.get());
+        CHECK(near_draw.source.instance_cull_distance == doctest::Approx(30.0f));
+        CHECK(near_draw.instances.args.instance_count == 2);
+        CHECK(near_draw.instances.args.index_count == 6);
+        REQUIRE(near_draw.instances.records.size() == 2);
+        CHECK(near_draw.instances.records[0].model.m[12] == doctest::Approx(2.0f));
+        CHECK(near_draw.instances.records[1].model.m[12] == doctest::Approx(4.0f));
+        REQUIRE(near_draw.source.bounds.has_value());
+        CHECK(near_draw.source.bounds->min.x == doctest::Approx(1.9f));
+        CHECK(near_draw.source.bounds->max.x == doctest::Approx(4.1f));
+
+        // A plant's record turns and scales the geometry by its own yaw and
+        // scale.
+        const rendering_engine::mesh_proxy& far_draw = *world.mesh(second);
+        CHECK(far_draw.source.mesh == short_blade);
+        REQUIRE(far_draw.instances.records.size() == 2);
+        const core::math::mat4& turned = far_draw.instances.records[1].model;
+        CHECK(turned.m[0] == doctest::Approx(2.0f * std::cos(1.5f)));
+        CHECK(turned.m[1] == doctest::Approx(2.0f * std::sin(1.5f)));
+        CHECK(turned.m[10] == doctest::Approx(2.0f));
+        CHECK(turned.m[12] == doctest::Approx(14.0f));
+
+        // Stepping into the second column swaps its draw to the near blade,
+        // keeping its draw and its records.
+        foliage.update(world, core::math::vec3{12.0f, 0.0f, 0.0f}, identity, types, rendering_engine::layer_default);
+        CHECK(foliage.stats().draws == 2);
+        CHECK(foliage.stats().draws_created == 0);
+        CHECK(foliage.stats().draws_switched == 1);
+        CHECK(foliage.draw_of(0) == first);
+        CHECK(foliage.draw_of(1) == second);
+        CHECK(world.mesh(second)->source.mesh == tall);
+        CHECK(world.mesh(second)->instances.records[1].model.m[12] == doctest::Approx(14.0f));
+
+        // Walking on drops the first column, draws the second far again and
+        // brings the sixth in.
+        foliage.update(world, core::math::vec3{40.0f, 0.0f, 0.0f}, identity, types, rendering_engine::layer_default);
+        CHECK(foliage.stats().draws == 2);
+        CHECK(foliage.stats().draws_created == 1);
+        CHECK(foliage.stats().draws_switched == 1);
+        CHECK_FALSE(foliage.draw_of(0).valid());
+        CHECK(world.mesh(first) == nullptr);
+        CHECK(world.mesh(second)->source.mesh == short_blade);
+        REQUIRE(foliage.draw_of(2).valid());
+        CHECK(world.mesh(foliage.draw_of(2))->instances.records[0].model.m[12] == doctest::Approx(52.0f));
+
+        // Hiding hides every draw; moving the layer writes every record
+        // again, placed by it, and picks the levels from the viewer in the
+        // layer's space.
+        foliage.set_visible(world, false);
+        CHECK_FALSE(world.mesh(foliage.draw_of(1))->visible);
+        foliage.set_visible(world, true);
+        CHECK(world.mesh(foliage.draw_of(1))->visible);
+
+        const core::math::mat4 moved = core::math::translate(core::math::mat4{}, core::math::vec3{100.0f, 0.0f, 0.0f});
+        foliage.update(world, core::math::vec3{100.0f, 0.0f, 0.0f}, moved, types, rendering_engine::layer_default);
+        CHECK(foliage.stats().draws == 2);
+        CHECK(foliage.stats().draws_created == 2);
+        REQUIRE(foliage.draw_of(0).valid());
+        CHECK(world.mesh(foliage.draw_of(0))->instances.records[0].model.m[12] == doctest::Approx(102.0f));
+        CHECK(world.mesh(foliage.draw_of(0))->source.bounds->min.x == doctest::Approx(101.9f));
+
+        // A tint variation strays each plant's brightness, again writing
+        // every record.
+        types[0].tint_variation = 0.25f;
+        foliage.update(world, core::math::vec3{100.0f, 0.0f, 0.0f}, moved, types, rendering_engine::layer_default);
+        CHECK(foliage.stats().draws_created == 2);
+        for (const rendering_engine::mesh_instance& record : world.mesh(foliage.draw_of(0))->instances.records)
+        {
+            CHECK(record.color.x >= 0.75f);
+            CHECK(record.color.x <= 1.25f);
+            CHECK(record.color.y == record.color.x);
+            CHECK(record.color.w == 1.0f);
+        }
+
+        foliage.clear(world);
+        CHECK_FALSE(foliage.draw_of(0).valid());
+        CHECK_FALSE(foliage.draw_of(1).valid());
+        CHECK(world.mesh(second) == nullptr);
     }
     library.quit();
 }

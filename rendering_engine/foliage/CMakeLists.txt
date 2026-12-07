@@ -6,4 +6,6 @@ target_sources(alpha_render PRIVATE
     foliage_cells.hpp
     foliage_material.cpp
     foliage_material.hpp
+    foliage_renderer.cpp
+    foliage_renderer.hpp
 )
