@@ -149,11 +149,11 @@ TEST_CASE("terrain collision: a brush changes the collider where it reaches at t
     const float before = *fixture.ground_at(centre.x, centre.y);
     const float far_before = *fixture.ground_at(centre.x + 20.0f, centre.y);
 
-    assets::terrain_brush raise{};
-    raise.mode = assets::terrain_brush_mode::raise;
-    raise.radius = 6.0f;
-    raise.strength = 3.0f;
-    const assets::terrain_edit edit = fixture.terrain->apply_brush(fixture.ground, centre, raise);
+    assets::terrain_brush raise_brush{};
+    raise_brush.mode = assets::terrain_brush_mode::raise;
+    raise_brush.radius = 6.0f;
+    raise_brush.strength = 3.0f;
+    const assets::terrain_edit edit = fixture.terrain->apply_brush(fixture.ground, centre, raise_brush);
     REQUIRE_FALSE(edit.samples.empty());
     fixture.step(tests::physics_fixture::step_seconds);
     const float after = *fixture.ground_at(centre.x, centre.y);
