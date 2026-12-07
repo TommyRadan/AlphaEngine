@@ -97,8 +97,8 @@ option(ALPHAENGINE_BUILD_TESTS "Build the unit tests (alpha_tests)" ${PROJECT_IS
 # static modules; see cmake/shared_engine.cmake.
 option(ALPHAENGINE_SHARED "Build the engine as one shared library that games link" OFF)
 
-# The optional features (physics, audio, scripting, each GPU backend, the
-# tools): ALPHAENGINE_WITH_<FEATURE>, every one on by default where the
+# The optional features (physics, audio, scripting, networking, each GPU
+# backend, the tools): ALPHAENGINE_WITH_<FEATURE>, every one on by default where the
 # platform has it (see cmake/features.cmake).
 include(${PROJECT_SOURCE_DIR}/cmake/features.cmake)
 
@@ -1077,6 +1077,12 @@ target_link_libraries(alpha_assets PRIVATE xatlas)
 # step encodes (see cmake/audio_codecs.cmake), only for the engine's audio.
 if(ALPHAENGINE_WITH_AUDIO)
     include(audio_codecs)
+endif()
+
+# yojimbo — the UDP transport behind core/net (see cmake/networking.cmake),
+# only for the engine's networking.
+if(ALPHAENGINE_WITH_NETWORKING)
+    include(networking)
 endif()
 
 # HarfBuzz — text shaping for every script, complex ones included (the

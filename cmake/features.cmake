@@ -19,6 +19,11 @@
 #                               (cmake/audio_codecs.cmake)
 #   ALPHAENGINE_WITH_SCRIPTING  Lua scripting on Lua 5.4 and sol2
 #                               (runtime/scripting, lua_behavior)
+#   ALPHAENGINE_WITH_NETWORKING the UDP transport on yojimbo (core/net:
+#                               reliable and unreliable messages over
+#                               encrypted connections, with simulated
+#                               network conditions;
+#                               cmake/networking.cmake)
 #   ALPHAENGINE_WITH_VULKAN     the Vulkan backend (and VMA)
 #   ALPHAENGINE_WITH_D3D12      the Direct3D 12 backend (and D3D12MA);
 #                               Windows only
@@ -57,14 +62,15 @@
 # and game code see the same values: ALPHA_WITH_<FEATURE> is 1 or 0 for
 # each, and alpha::config holds them as constants. ALPHAENGINE_FEATURES
 # lists the features this build has, by name (physics, audio, scripting,
-# vulkan, d3d12, metal, tools); CMakePresets.json names the common sets.
+# networking, vulkan, d3d12, metal, tools); CMakePresets.json names the common sets.
 
-set(ALPHAENGINE_FEATURE_NAMES physics audio scripting vulkan d3d12 metal tools)
+set(ALPHAENGINE_FEATURE_NAMES physics audio scripting networking vulkan d3d12 metal tools)
 set_property(GLOBAL PROPERTY ALPHAENGINE_FEATURE_NAMES "${ALPHAENGINE_FEATURE_NAMES}")
 
 option(ALPHAENGINE_WITH_PHYSICS "Build rigid-body physics (Jolt Physics)" ON)
 option(ALPHAENGINE_WITH_AUDIO "Build audio: the mixer, its device and the audio components" ON)
 option(ALPHAENGINE_WITH_SCRIPTING "Build Lua scripting (Lua 5.4 and sol2)" ON)
+option(ALPHAENGINE_WITH_NETWORKING "Build the network transport (yojimbo)" ON)
 option(ALPHAENGINE_WITH_VULKAN "Build the Vulkan backend" ON)
 if(WIN32)
     set(alpha_feature_d3d12_default ON)
@@ -113,7 +119,8 @@ set_property(GLOBAL PROPERTY ALPHAENGINE_FEATURES "${ALPHAENGINE_FEATURES}")
 set_property(GLOBAL PROPERTY ALPHAENGINE_FEATURE_HEADERS
     "physics=app/include/alpha/physics.hpp"
     "audio=app/include/alpha/audio.hpp"
-    "scripting=app/include/alpha/scripting.hpp")
+    "scripting=app/include/alpha/scripting.hpp"
+    "networking=app/include/alpha/networking.hpp")
 
 # Writes <alpha/config.hpp> into `directory`.
 function(alpha_write_feature_config directory)
