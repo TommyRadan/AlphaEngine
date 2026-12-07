@@ -1320,6 +1320,26 @@ time = {}
 ---@field glow_intensity? number
 ---@field face_size? integer texels along a cube face's edge, 256 by default
 
+--- A physically based atmosphere; every field left out keeps the Earth's.
+---@class atmosphere_settings
+---@field planet_radius? number kilometres
+---@field atmosphere_height? number kilometres above the ground
+---@field rayleigh_scattering? vec3 per kilometre
+---@field rayleigh_scale_height? number kilometres
+---@field mie_scattering? number per kilometre
+---@field mie_absorption? number per kilometre
+---@field mie_scale_height? number kilometres
+---@field mie_anisotropy? number from 0 toward 1
+---@field ozone_absorption? vec3 per kilometre
+---@field ozone_center? number kilometres
+---@field ozone_width? number kilometres
+---@field ground_albedo? vec3
+---@field ground_height? number the world height of the ground, metres
+---@field sun_angular_radius? number radians
+---@field sun_disk_intensity? number the disk's share of its physical radiance
+---@field environment_size? integer texels along the environment's cube face, 32 by default
+---@field environment_update_angle? number radians the sun moves before the environment is built again
+
 --- An image-based-lighting environment and sky background.
 ---@class environment
 
@@ -1337,6 +1357,10 @@ function render.create_texture(width, height) end
 --- Sets the scene-wide distance fog; nil turns it off.
 ---@param settings fog_settings?
 function render.set_fog(settings) end
+--- Draws the sky through a physically based atmosphere lit by the first directional light, which it colours, and
+--- lights the ambient from it; nil turns it off.
+---@param settings atmosphere_settings?
+function render.set_atmosphere(settings) end
 --- Builds an environment from the engine's procedural sky.
 ---@param settings? sky_settings
 ---@return environment
