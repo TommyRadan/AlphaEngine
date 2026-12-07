@@ -52,6 +52,7 @@
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
+#include <Jolt/Physics/Collision/Shape/HeightFieldShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/Collision/ShapeCast.h>
@@ -64,6 +65,8 @@
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/RegisterTypes.h>
 
+#include <assets/terrain.hpp>
+#include <assets/terrain_edit.hpp>
 #include <core/event_engine.hpp>
 #include <core/job_pool.hpp>
 #include <core/log.hpp>
@@ -71,6 +74,7 @@
 #include <core/memory_tracking.hpp>
 #include <core/profiler.hpp>
 #include <runtime/components/drawn_bounds.hpp>
+#include <runtime/components/terrain_component.hpp>
 #include <runtime/node.hpp>
 
 namespace runtime::physics
@@ -651,6 +655,14 @@ namespace runtime::physics
             float half_height{0.5f};
             math::vec3 center{};
             std::vector<math::vec3> points;
+            // A heightfield: the node's terrain's maps (by revision) and the
+            // edits made to them since, at its size and height scale, times
+            // the node's world scale.
+            std::uint64_t terrain_maps{0};
+            std::uint64_t terrain_edits{0};
+            float terrain_size{0.0f};
+            float terrain_height{0.0f};
+            math::vec3 terrain_scale{1.0f, 1.0f, 1.0f};
         };
 
         bool nearly_equal(float a, float b)
@@ -684,6 +696,12 @@ namespace runtime::physics
                                   a.points.end(),
                                   b.points.begin(),
                                   [](const math::vec3& p, const math::vec3& q) { return nearly_equal(p, q); });
+            case collider_shape::heightfield:
+                // The edits are brought in place (apply_terrain_edits), not
+                // by building the shape again.
+                return a.terrain_maps == b.terrain_maps && nearly_equal(a.terrain_size, b.terrain_size) &&
+                       nearly_equal(a.terrain_height, b.terrain_height) &&
+                       nearly_equal(a.terrain_scale, b.terrain_scale);
             }
             return false;
         }
@@ -709,6 +727,19 @@ namespace runtime::physics
             const collider_settings& settings = collider != nullptr ? collider->settings : defaults;
 
             shape_desc desc;
+            if (settings.shape == collider_shape::heightfield)
+            {
+                desc.kind = collider_shape::heightfield;
+                if (const auto* terrain = owner.get_component<runtime::terrain_component>(); terrain != nullptr)
+                {
+                    desc.terrain_maps = terrain->maps_revision();
+                    desc.terrain_edits = terrain->edit_revision();
+                    desc.terrain_size = terrain->size;
+                    desc.terrain_height = terrain->height_scale;
+                }
+                desc.terrain_scale = abs_components(scale);
+                return desc;
+            }
             desc.kind = settings.shape;
             desc.half_extents = settings.half_extents;
             desc.radius = settings.radius;
@@ -737,6 +768,8 @@ namespace runtime::physics
                 case collider_shape::convex_hull:
                     desc.points = box_corners(desc.center, extents);
                     desc.center = math::vec3{};
+                    break;
+                case collider_shape::heightfield:
                     break;
                 }
             }
@@ -775,6 +808,8 @@ namespace runtime::physics
                     point = point * scale;
                 }
                 break;
+            case collider_shape::heightfield:
+                break;
             }
             return desc;
         }
@@ -793,15 +828,77 @@ namespace runtime::physics
             return result.Get();
         }
 
+        // The heightfield of @p owner's terrain, at the size, height scale
+        // and node scale @p desc carries: its samples in the order Jolt
+        // takes them, column x along its X axis and row y along its Z axis,
+        // which build_shape turns to the engine's -Y, so that the first row
+        // lies along the terrain's +Y edge. @p editable receives the shape
+        // when an edit can rewrite its samples in place, which Jolt does
+        // not allow a heightfield with no solid sample.
+        JPH::ShapeRefC
+        build_heightfield(const shape_desc& desc, runtime::node* owner, JPH::Ref<JPH::HeightFieldShape>* editable)
+        {
+            const runtime::terrain_component* terrain =
+                owner != nullptr ? owner->get_component<runtime::terrain_component>() : nullptr;
+            if (terrain == nullptr || !terrain->heightfield().valid())
+            {
+                return nullptr;
+            }
+            const assets::terrain_heightfield field = terrain->heightfield();
+            const uint32_t resolution = field.heights->resolution;
+            std::vector<float> heights(static_cast<std::size_t>(resolution) * resolution);
+            assets::terrain_collision_heights(field,
+                                              terrain->splat_map(),
+                                              assets::terrain_rect{0, 0, resolution, resolution},
+                                              JPH::HeightFieldShapeConstants::cNoCollisionValue,
+                                              heights);
+            const float spacing = field.spacing();
+            const float half = field.size * 0.5f;
+            const math::vec3& scale = desc.terrain_scale;
+            JPH::HeightFieldShapeSettings settings{heights.data(),
+                                                   JPH::Vec3{-half * scale.x, 0.0f, -half * scale.y},
+                                                   JPH::Vec3{spacing * scale.x, scale.z, spacing * scale.y},
+                                                   resolution};
+            // The range an edit may take the heights to without building
+            // the shape again: the terrain's bottom to its top.
+            settings.mMinHeightValue = std::min(0.0f, field.height_scale);
+            settings.mMaxHeightValue = std::max(0.0f, field.height_scale);
+            settings.SetEmbedded();
+            const JPH::ShapeSettings::ShapeResult result = settings.Create();
+            if (result.HasError())
+            {
+                LOG_WRN("Physics: cannot build a heightfield shape: %s", result.GetError().c_str());
+                return nullptr;
+            }
+            const bool solid =
+                std::any_of(heights.begin(),
+                            heights.end(),
+                            [](float height) { return height != JPH::HeightFieldShapeConstants::cNoCollisionValue; });
+            if (editable != nullptr && solid)
+            {
+                *editable = static_cast<JPH::HeightFieldShape*>(result.Get().GetPtr());
+            }
+            return result.Get();
+        }
+
         // Builds the Jolt shape for @p desc. @p drawn receives what the debug
         // draw should show — @p desc itself, unless it had to fall back (a
         // degenerate hull becomes its bounding box, a capsule without a
-        // cylinder a sphere).
-        JPH::ShapeRefC build_shape(const shape_desc& desc, shape_desc& drawn)
+        // cylinder a sphere). A heightfield is built from @p owner's terrain,
+        // and @p heightfield receives it (build_heightfield) or, for any
+        // other shape, null.
+        JPH::ShapeRefC build_shape(const shape_desc& desc,
+                                   shape_desc& drawn,
+                                   runtime::node* owner = nullptr,
+                                   JPH::Ref<JPH::HeightFieldShape>* heightfield = nullptr)
         {
             drawn = desc;
             JPH::ShapeRefC shape;
             JPH::Quat rotation = JPH::Quat::sIdentity();
+            if (heightfield != nullptr)
+            {
+                *heightfield = nullptr;
+            }
             switch (desc.kind)
             {
             case collider_shape::box:
@@ -865,6 +962,12 @@ namespace runtime::physics
                 shape = create_shape(settings, "box");
                 break;
             }
+            case collider_shape::heightfield:
+                shape = build_heightfield(desc, owner, heightfield);
+                // Jolt's heightfield rises along its Y axis; the engine's
+                // terrain along Z.
+                rotation = JPH::Quat::sRotation(JPH::Vec3::sAxisX(), math::half_pi);
+                break;
             }
             if (shape == nullptr)
             {
@@ -919,6 +1022,9 @@ namespace runtime::physics
             shape_desc shape;
             shape_desc drawn;
             JPH::ShapeRefC jolt_shape;
+            // The heightfield inside jolt_shape, whose samples a terrain's
+            // edits rewrite in place; null for any other shape.
+            JPH::Ref<JPH::HeightFieldShape> heightfield;
 
             // Material and mass as last applied.
             rigidbody_settings applied{};
@@ -1969,7 +2075,8 @@ namespace runtime::physics
         {
             shape_desc desc = resolve_shape(*record.owner, record.collider, node_pose.scale);
             shape_desc drawn;
-            JPH::ShapeRefC shape = build_shape(desc, drawn);
+            JPH::Ref<JPH::HeightFieldShape> heightfield;
+            JPH::ShapeRefC shape = build_shape(desc, drawn, record.owner, &heightfield);
             if (shape == nullptr)
             {
                 return false;
@@ -2025,6 +2132,7 @@ namespace runtime::physics
             record.shape = std::move(desc);
             record.drawn = std::move(drawn);
             record.jolt_shape = shape;
+            record.heightfield = std::move(heightfield);
             record.applied = settings;
             record.applied_friction = wanted.friction;
             record.applied_restitution = wanted.restitution;
@@ -2066,7 +2174,8 @@ namespace runtime::physics
         void apply_shape(body_record& record, shape_desc desc)
         {
             shape_desc drawn;
-            JPH::ShapeRefC shape = build_shape(desc, drawn);
+            JPH::Ref<JPH::HeightFieldShape> heightfield;
+            JPH::ShapeRefC shape = build_shape(desc, drawn, record.owner, &heightfield);
             if (shape == nullptr)
             {
                 // Keep the previous shape; do not retry every step.
@@ -2086,6 +2195,72 @@ namespace runtime::physics
             record.shape = std::move(desc);
             record.drawn = std::move(drawn);
             record.jolt_shape = shape;
+            record.heightfield = std::move(heightfield);
+            ++revision;
+        }
+
+        // Rewrites the samples of @p record's heightfield that its terrain's
+        // edits since the shape last took them reached, up to the edit
+        // revision @p edits, and wakes the bodies over them; builds the
+        // shape again when the terrain no longer holds every edit since, or
+        // the shape cannot be edited in place.
+        void apply_terrain_edits(body_record& record, std::uint64_t edits)
+        {
+            const auto* terrain = record.owner->get_component<runtime::terrain_component>();
+            const std::optional<assets::terrain_rect> edited =
+                terrain != nullptr ? terrain->edited_since(record.shape.terrain_edits) : std::nullopt;
+            if (!edited.has_value() || record.heightfield == nullptr)
+            {
+                shape_desc desc = record.shape;
+                desc.terrain_edits = edits;
+                apply_shape(record, std::move(desc));
+                return;
+            }
+            record.shape.terrain_edits = edits;
+            if (edited->empty())
+            {
+                return;
+            }
+            // Jolt rewrites whole blocks of samples.
+            JPH::HeightFieldShape& shape = *record.heightfield;
+            const uint32_t block = shape.GetBlockSize();
+            const uint32_t count = shape.GetSampleCount();
+            const assets::terrain_rect samples{edited->min_x / block * block,
+                                               edited->min_y / block * block,
+                                               std::min((edited->max_x + block - 1u) / block * block, count),
+                                               std::min((edited->max_y + block - 1u) / block * block, count)};
+            const uint32_t width = samples.max_x - samples.min_x;
+            const uint32_t height = samples.max_y - samples.min_y;
+            std::vector<float> heights(static_cast<std::size_t>(width) * height);
+            const assets::terrain_heightfield field = terrain->heightfield();
+            assets::terrain_collision_heights(
+                field, terrain->splat_map(), samples, JPH::HeightFieldShapeConstants::cNoCollisionValue, heights);
+            shape.SetHeights(samples.min_x, samples.min_y, width, height, heights.data(), width, *temp_allocator);
+            JPH::BodyInterface& bodies = system->GetBodyInterface();
+            bodies.NotifyShapeChanged(
+                record.body, record.jolt_shape->GetCenterOfMass(), false, JPH::EActivation::DontActivate);
+
+            // Wake what rests over the samples, so it falls onto lowered
+            // ground and is lifted by raised ground: the box of their
+            // square, the terrain's whole height, in the world.
+            const float spacing = field.spacing();
+            const float half = field.size * 0.5f;
+            const float low = std::min(0.0f, field.height_scale);
+            const float high = std::max(0.0f, field.height_scale);
+            const math::mat4 world = record.owner->world_matrix();
+            math::aabb box{};
+            for (int corner = 0; corner < 8; ++corner)
+            {
+                const math::vec3 local{
+                    -half + static_cast<float>((corner & 1) != 0 ? samples.max_x : samples.min_x) * spacing,
+                    half - static_cast<float>((corner & 2) != 0 ? samples.max_y : samples.min_y) * spacing,
+                    (corner & 4) != 0 ? high : low};
+                const math::vec4 placed = world * math::vec4{local.x, local.y, local.z, 1.0f};
+                const math::vec3 point{placed.x, placed.y, placed.z};
+                box = corner == 0 ? math::aabb{point, point} : math::merge(box, point);
+            }
+            bodies.ActivateBodiesInAABox(
+                JPH::AABox{to_jolt(box.min), to_jolt(box.max)}, JPH::BroadPhaseLayerFilter{}, JPH::ObjectLayerFilter{});
             ++revision;
         }
 
@@ -2245,8 +2420,13 @@ namespace runtime::physics
             {
                 body_record& record = *entry;
                 const pose node_pose = decompose(record.owner->world_matrix());
-                const body_type type =
-                    record.rigidbody != nullptr ? record.rigidbody->settings.type : body_type::static_body;
+                body_type type = record.rigidbody != nullptr ? record.rigidbody->settings.type : body_type::static_body;
+                // A heightfield has no volume to simulate.
+                if (type == body_type::dynamic_body && record.collider != nullptr &&
+                    record.collider->settings.shape == collider_shape::heightfield)
+                {
+                    type = body_type::kinematic_body;
+                }
                 const bool trigger = record.collider != nullptr && record.collider->settings.is_trigger;
                 if (!record.body.IsInvalid() &&
                     (record.rebuild || record.built_with_rigidbody != (record.rigidbody != nullptr) ||
@@ -2287,6 +2467,11 @@ namespace runtime::physics
                     if (!same_shape(desc, record.shape))
                     {
                         apply_shape(record, std::move(desc));
+                    }
+                    else if (desc.kind == collider_shape::heightfield &&
+                             desc.terrain_edits != record.shape.terrain_edits)
+                    {
+                        apply_terrain_edits(record, desc.terrain_edits);
                     }
                     apply_surface(record);
                     if (record.rigidbody != nullptr)
@@ -3998,6 +4183,9 @@ namespace runtime::physics
                 }
                 break;
             }
+            case collider_shape::heightfield:
+                // The terrain draws its own surface.
+                break;
             }
         }
 

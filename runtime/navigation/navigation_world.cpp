@@ -215,6 +215,9 @@ namespace runtime::navigation
             case physics::collider_shape::capsule:
                 add_prism(geometry, matrix, center, radius, half_height + radius);
                 break;
+            case physics::collider_shape::heightfield:
+                // The navigation mesh is not built over a terrain's heightfield.
+                break;
             }
         }
 
