@@ -89,6 +89,7 @@ target_sources(alpha_tests PRIVATE
     terrain_virtual_texture_tests.cpp
     texture_residency_tests.cpp
     transient_aliasing_tests.cpp
+    translucent_shadow_tests.cpp
     ui_clip_tests.cpp
     ui_document_tests.cpp
     ui_layout_tests.cpp

@@ -204,7 +204,9 @@ float3 in_scattered_light(float3 p, float3 rayDir, float g)
     {
         float3 L = normalize(-u_lights.directional[i].direction.xyz);
         float phase = henyey_greenstein(dot(L, rayDir), g);
-        light += u_lights.directional[i].color.rgb * phase * volume_directional_shadow(p, i);
+        // Through any coloured glass between the light and the point.
+        float3 radiance = u_lights.directional[i].color.rgb * directional_shadow_transmittance(p, i);
+        light += radiance * phase * volume_directional_shadow(p, i);
     }
 
     int pointCount = min(u_lights.counts.y, FOG_MAX_POINT_LIGHTS);

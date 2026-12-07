@@ -831,12 +831,13 @@ namespace
     // The render-state fields of a description whose material_params are its
     // params, in the order a file writes them: transparent, opacity when
     // @p with_opacity, double_sided, blending, wireframe, depth_test,
-    // depth_write, fog and order_independent.
+    // depth_write, fog, order_independent and translucent_shadow.
     template<typename Description>
     runtime::type_builder<Description>& render_state_fields(runtime::type_builder<Description>& builder,
                                                             bool with_opacity)
     {
         using rendering_engine::blend_mode;
+        using rendering_engine::translucent_shadow_mode;
         builder.field(
             "transparent",
             [](const Description& d) { return d.params.transparent; },
@@ -889,7 +890,22 @@ namespace
             .field(
                 "order_independent",
                 [](const Description& d) { return d.params.order_independent; },
-                [](Description& d, bool value) { d.params.order_independent = value; });
+                [](Description& d, bool value) { d.params.order_independent = value; })
+            .field(
+                "translucent_shadow",
+                [](const Description& d) { return d.params.translucent_shadow; },
+                [](Description& d, translucent_shadow_mode value)
+                {
+                    if (value > translucent_shadow_mode::colored)
+                    {
+                        return false;
+                    }
+                    d.params.translucent_shadow = value;
+                    return true;
+                })
+            .enumerators({{"opaque", static_cast<int64_t>(translucent_shadow_mode::opaque)},
+                          {"dithered", static_cast<int64_t>(translucent_shadow_mode::dithered)},
+                          {"colored", static_cast<int64_t>(translucent_shadow_mode::colored)}});
     }
 
     // The kind of a graph parameter of @p components components.

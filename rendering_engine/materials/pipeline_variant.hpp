@@ -39,6 +39,22 @@ namespace rendering_engine
         multiply,
     };
 
+    // How a transparent surface casts its shadow (see
+    // @ref material_params::translucent_shadow). The shadow passes read it
+    // from each caster's material; it is no part of the variant key.
+    enum class translucent_shadow_mode : uint8_t
+    {
+        // As an opaque surface does: the whole of it blocks the light.
+        opaque,
+        // Through a dither of the shadow map's texels in proportion to
+        // its opacity, which the receivers' filtering averages into a
+        // shadow as dark as the surface is opaque.
+        dithered,
+        // As coloured glass does: it blocks no light, and filters what
+        // passes through it by its colour, the more the more opaque it is.
+        colored,
+    };
+
     // The shared parameter surface every material instance carries.
     // These are data-only knobs; @ref make_pipeline_variant_key folds
     // them into the variant key and @ref to_depth_state /
@@ -100,6 +116,17 @@ namespace rendering_engine
         // in the sorted queue. The @c blending preset does not apply to such
         // a surface.
         bool order_independent{false};
+
+        // How the surface casts its shadow while @c transparent is set
+        // (passes/translucent_shadow.hpp): as an opaque surface does (the
+        // default), dithered in proportion to its opacity, or coloured,
+        // filtering the light through it by its colour. The directional
+        // light's cascades take a coloured caster into a transmittance map
+        // beside their depth; the local lights' atlas and the virtual
+        // shadow map cast it dithered. A template whose shadow casters
+        // cannot read the surface's opacity casts it opaque. Ignored while
+        // @c transparent is off; not part of the variant key.
+        translucent_shadow_mode translucent_shadow{translucent_shadow_mode::opaque};
     };
 
     // Shader keywords: each bit becomes a @c #define injected ahead of
@@ -408,6 +435,13 @@ namespace rendering_engine
     // appended to @p base (a template's fixed defines). Each is a flag
     // (empty value), so a shader tests it with @c #ifdef.
     ALPHA_API gpu::shader_defines keyword_defines(uint64_t mask, const gpu::shader_defines& base = {});
+
+    // The define a shadow caster's stages are compiled with to cast a
+    // translucent shadow of @p mode (@c shaders/include/translucent_shadow.hlsli),
+    // appended to @p base: @c AE_SHADOW_DITHER for @c dithered,
+    // @c AE_SHADOW_COLOR for @c colored, none for @c opaque.
+    ALPHA_API gpu::shader_defines translucent_shadow_defines(translucent_shadow_mode mode,
+                                                             const gpu::shader_defines& base = {});
 
     // Names one pipeline of a @ref material_template: the keyword set
     // the shaders were compiled with plus every piece of fixed-function

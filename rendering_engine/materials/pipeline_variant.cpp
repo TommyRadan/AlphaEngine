@@ -20,6 +20,23 @@ namespace rendering_engine
         return defines;
     }
 
+    gpu::shader_defines translucent_shadow_defines(translucent_shadow_mode mode, const gpu::shader_defines& base)
+    {
+        gpu::shader_defines defines = base;
+        switch (mode)
+        {
+        case translucent_shadow_mode::opaque:
+            break;
+        case translucent_shadow_mode::dithered:
+            defines.emplace_back("AE_SHADOW_DITHER", "");
+            break;
+        case translucent_shadow_mode::colored:
+            defines.emplace_back("AE_SHADOW_COLOR", "");
+            break;
+        }
+        return defines;
+    }
+
     uint64_t pipeline_variant_key::pack() const
     {
         // Bit layout: [0, 49) keywords, [49, 52) blending, [52, 54) cull,

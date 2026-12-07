@@ -30,6 +30,7 @@
 
 #include "include/per_draw.hlsli"
 #include "include/shadow_light.hlsli"
+#include "include/translucent_shadow.hlsli"
 
 struct vertex_input
 {

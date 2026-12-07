@@ -58,6 +58,7 @@ target_sources(alpha_render PRIVATE
     shadow_pass.cpp
     shadow_pass.hpp
     shadow_settings.hpp
+    translucent_shadow.hpp
     virtual_shadow_map.cpp
     virtual_shadow_map.hpp
     virtual_shadow_pass.cpp

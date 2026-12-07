@@ -14,6 +14,7 @@
 #include <rendering_engine/passes/pass.hpp>
 #include <rendering_engine/passes/shadow_casters.hpp>
 #include <rendering_engine/passes/shadow_settings.hpp>
+#include <rendering_engine/passes/translucent_shadow.hpp>
 #include <rendering_engine/render_proxies.hpp>
 #include <rendering_engine/renderables/draw_item.hpp>
 
@@ -61,6 +62,18 @@ namespace rendering_engine
      * @ref mesh_draw::casts_shadow and a @ref mesh_draw::layer_mask that
      * overlaps @ref caster_mask to reach the map; both default to "every
      * mesh casts".
+     *
+     * A transparent caster casts its translucent shadow
+     * (@ref material::translucent_shadow, @c passes/translucent_shadow.hpp):
+     * a dithered one through the alpha-tested pipelines' dithered twins,
+     * and a coloured one into a transmittance map beside the cascades
+     * instead of their depth: an @ref translucent_shadow_format 2D array
+     * at a texel per @ref translucent_shadow_downscale of the cascades' a
+     * side, a layer each, created on the first coloured caster and cleared
+     * to let all the light through on every frame that draws one, which
+     * the lit shaders filter the light by behind those casters
+     * (@ref directional_shadow_data::transmittance). A coloured caster its
+     * template cannot draw there casts dithered.
      */
     struct shadow_pass : pass
     {
@@ -107,6 +120,12 @@ namespace rendering_engine
         uint32_t caster_mask() const noexcept;
 
     private:
+        // Creates the transmittance map and its targets, once.
+        void create_transmittance_map();
+
+        // Draws this frame's coloured casters into the transmittance map.
+        void record_transmittance(gpu::command_encoder& encoder);
+
         // The device this pass creates its resources on and releases them
         // through; handed in by the renderer and outlives the pass.
         gpu::device* m_device{nullptr};
@@ -145,6 +164,14 @@ namespace rendering_engine
         instanced_shadow_pipeline m_instanced{};
         // Built on the first alpha-tested caster (see shadow_casters.hpp).
         alpha_tested_shadow_pipeline m_alpha_tested{};
+        // The coloured casters' pipelines into the transmittance map,
+        // built on the first such caster.
+        alpha_tested_shadow_pipeline m_colored{};
+
+        // The transmittance map, one layer per cascade, and a colour
+        // target over each layer; created on the first coloured caster.
+        gpu::texture m_transmittance_texture{};
+        std::array<gpu::render_target, max_shadow_cascades> m_transmittance_targets{};
 
         // The skinned twin of @ref m_pipeline for skinned casters.
         skinned_shadow_pipeline m_skinned{};
@@ -164,6 +191,10 @@ namespace rendering_engine
         // once per frame by prepare(), ahead of the cascades.
         std::vector<draw_item> m_items;
         std::vector<caster_range> m_casters;
+        // This frame's coloured casters and the cascades each reaches (bit
+        // n for cascade n), drawn into the transmittance map.
+        std::vector<draw_item> m_colored_items;
+        std::vector<uint32_t> m_colored_cascades;
 
         // The casters' world bounds, beside @ref m_items, the casters
         // reaching the cascade being planned, and the GPU culling they are

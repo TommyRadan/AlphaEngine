@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <exception>
+#include <initializer_list>
 #include <string>
 
 #include <assets/vertex.hpp>
@@ -23,6 +24,7 @@
 #include <rendering_engine/mesh_proxy.hpp>
 #include <rendering_engine/passes/gpu_culling.hpp>
 #include <rendering_engine/passes/pass.hpp>
+#include <rendering_engine/passes/translucent_shadow.hpp>
 #include <rendering_engine/render_proxies.hpp>
 #include <rendering_engine/renderables/draw_data.hpp>
 
@@ -68,31 +70,90 @@ namespace
     // as the lit stage does.
     constexpr uint32_t caster_instance_location = 6;
 
-    // Whether @p item is a draw the alpha-tested pipeline can cut out: its
-    // material is alpha-tested, rigid, and has a per-material group to
-    // bind, and it is a single draw or, for a template with a caster of
-    // its own, which reads the per-instance stream, an instanced one.
-    bool cuts_out(const rendering_engine::draw_item& item)
+    // How the pipelines of a shadow target cut a caster out: by its
+    // alpha test, or as its translucent shadow, dithered or coloured.
+    enum class caster_cut
     {
-        return item.mat != nullptr && item.mat->is_alpha_tested() && !item.mat->is_skinned() &&
-               item.mat->per_material_bind_group().valid() &&
-               (!item.instance_buffer.valid() || item.mat->get_template().has_shadow_caster());
+        none,
+        alpha_test,
+        dithered,
+        colored,
+    };
+
+    // How @p alpha's pipelines cut @p item out: a rigid draw with a
+    // per-material group to bind whose material is alpha-tested or casts a
+    // translucent shadow, a single draw or, for a template with a caster of
+    // its own, which reads the per-instance stream, an instanced one; a
+    // coloured target takes the coloured casters alone, and a depth target
+    // casts them dithered.
+    caster_cut cut_of(const rendering_engine::alpha_tested_shadow_pipeline& alpha,
+                      const rendering_engine::draw_item& item)
+    {
+        if (item.mat == nullptr || item.mat->is_skinned() || !item.mat->per_material_bind_group().valid() ||
+            (item.instance_buffer.valid() && !item.mat->get_template().has_shadow_caster()))
+        {
+            return caster_cut::none;
+        }
+        const rendering_engine::translucent_shadow_mode translucent = item.mat->translucent_shadow();
+        if (alpha.colored)
+        {
+            return translucent == rendering_engine::translucent_shadow_mode::colored ? caster_cut::colored
+                                                                                     : caster_cut::none;
+        }
+        if (item.mat->is_alpha_tested())
+        {
+            return caster_cut::alpha_test;
+        }
+        return translucent != rendering_engine::translucent_shadow_mode::opaque ? caster_cut::dithered
+                                                                                : caster_cut::none;
+    }
+
+    // The translucent shadow a caster's stages compile for @p cut.
+    rendering_engine::translucent_shadow_mode translucent_of(caster_cut cut)
+    {
+        switch (cut)
+        {
+        case caster_cut::dithered:
+            return rendering_engine::translucent_shadow_mode::dithered;
+        case caster_cut::colored:
+            return rendering_engine::translucent_shadow_mode::colored;
+        case caster_cut::none:
+        case caster_cut::alpha_test:
+            break;
+        }
+        return rendering_engine::translucent_shadow_mode::opaque;
     }
 
     // The caster of @p alpha for @p item's template layout and caster
-    // keywords, or null when none was built.
+    // keywords and the translucent shadow of @p cut, or null when none was
+    // built.
     const rendering_engine::alpha_tested_shadow_pipeline::template_caster*
     find_template_caster(const rendering_engine::alpha_tested_shadow_pipeline& alpha,
-                         const rendering_engine::draw_item& item)
+                         const rendering_engine::draw_item& item,
+                         caster_cut cut)
     {
         const rendering_engine::gpu::bind_group_layout layout = item.mat->get_template().per_material_layout();
         const uint64_t keywords =
             rendering_engine::material_template::shadow_caster_keywords(item.mat->variant_key().keywords);
+        const rendering_engine::translucent_shadow_mode translucent = translucent_of(cut);
         const auto found = std::find_if(alpha.template_casters.begin(),
                                         alpha.template_casters.end(),
-                                        [&](const auto& caster)
-                                        { return caster.material_layout == layout && caster.keywords == keywords; });
+                                        [&](const auto& caster) {
+                                            return caster.material_layout == layout && caster.keywords == keywords &&
+                                                   caster.translucent == translucent;
+                                        });
         return found != alpha.template_casters.end() ? &*found : nullptr;
+    }
+
+    // The attachments of @p alpha's pipelines: a coloured target's
+    // transmittance map, or the depth32f shadow map every depth target is.
+    rendering_engine::gpu::attachment_formats
+    caster_attachments(const rendering_engine::alpha_tested_shadow_pipeline& alpha)
+    {
+        return alpha.colored ? rendering_engine::gpu::attachment_formats::single_color(
+                                   rendering_engine::translucent_shadow_format)
+                             : rendering_engine::gpu::attachment_formats::depth_only(
+                                   rendering_engine::gpu::texture_format::depth32_float);
     }
 } // namespace
 
@@ -260,17 +321,51 @@ namespace rendering_engine
         return alpha;
     }
 
+    alpha_tested_shadow_pipeline make_colored_shadow_pipeline(gpu::bind_group_layout light_layout,
+                                                              gpu::bind_group_layout draw_layout)
+    {
+        // Every coloured caster in reach is drawn, wherever the opaque
+        // ones lie: a receiver behind an opaque caster is in its shadow
+        // anyway. Its texel's least transmittance and depth win, so the
+        // order the casters are drawn in does not matter.
+        gpu::depth_state depth{};
+        depth.test_enabled = false;
+        depth.write_enabled = false;
+        depth.compare = gpu::compare_function::always;
+
+        gpu::blend_state blend{};
+        blend.enabled = true;
+        blend.src = gpu::blend_factor::one;
+        blend.dst = gpu::blend_factor::one;
+        blend.op = gpu::blend_op::min;
+
+        // Both faces filter the light through them.
+        gpu::rasterizer_state rasterizer{};
+        rasterizer.cull = gpu::cull_mode::none;
+        rasterizer.front = gpu::front_face::counter_clockwise;
+        rasterizer.polygon = gpu::polygon_mode::fill;
+
+        alpha_tested_shadow_pipeline colored =
+            make_alpha_tested_shadow_pipeline(light_layout, draw_layout, depth, blend, rasterizer, {});
+        colored.colored = true;
+        return colored;
+    }
+
     namespace
     {
         // Builds the pipeline of @p item's template's own caster for its
-        // per-material layout and caster keywords into @p alpha.
-        void prepare_template_caster(gpu::device& device, alpha_tested_shadow_pipeline& alpha, const draw_item& item)
+        // per-material layout, caster keywords and @p cut into @p alpha.
+        void prepare_template_caster(gpu::device& device,
+                                     alpha_tested_shadow_pipeline& alpha,
+                                     const draw_item& item,
+                                     caster_cut cut)
         {
             const material_template& tmpl = item.mat->get_template();
             alpha_tested_shadow_pipeline::template_caster caster{};
             caster.material_layout = tmpl.per_material_layout();
             caster.keywords = material_template::shadow_caster_keywords(item.mat->variant_key().keywords);
-            const gpu::shader_variant variant = tmpl.shadow_caster_variant(caster.keywords);
+            caster.translucent = translucent_of(cut);
+            const gpu::shader_variant variant = tmpl.shadow_caster_variant(caster.keywords, caster.translucent);
             try
             {
                 caster.vertex_shader = gpu::create_library_shader_module(device, variant, gpu::shader_stage::vertex);
@@ -280,7 +375,7 @@ namespace rendering_engine
             catch (const std::exception& error)
             {
                 LOG_ERR("shadow casters: the shadow caster of the material template '%s' does not compile, so its "
-                        "alpha-tested instances cast opaque: %s",
+                        "alpha-tested or translucent instances cast opaque: %s",
                         tmpl.name().c_str(),
                         error.what());
             }
@@ -324,9 +419,7 @@ namespace rendering_engine
                 pipeline_descriptor.bind_group_layouts.push_back(alpha.draw_layout);
                 pipeline_descriptor.bind_group_layouts.push_back(caster.material_layout);
                 pipeline_descriptor.push_constant_ranges.push_back(per_draw_push_constant_range());
-                // Every shadow pass renders a depth32f shadow map alone.
-                pipeline_descriptor.attachments = {
-                    gpu::attachment_formats::depth_only(gpu::texture_format::depth32_float)};
+                pipeline_descriptor.attachments = {caster_attachments(alpha)};
                 caster.pipeline = device.create_pipeline(pipeline_descriptor);
             }
             // Kept when it failed too, so the pass does not try again every
@@ -339,19 +432,30 @@ namespace rendering_engine
                                               alpha_tested_shadow_pipeline& alpha,
                                               const draw_item& item)
     {
-        if (!cuts_out(item))
+        const caster_cut cut = cut_of(alpha, item);
+        if (cut == caster_cut::none)
         {
             return;
         }
         if (item.mat->get_template().has_shadow_caster())
         {
-            if (find_template_caster(alpha, item) == nullptr)
+            if (find_template_caster(alpha, item, cut) == nullptr)
             {
-                prepare_template_caster(device, alpha, item);
+                prepare_template_caster(device, alpha, item, cut);
             }
             return;
         }
-        if (alpha.material_layout.valid())
+        // The standard material's stages are built against the first
+        // layout a caster brings.
+        const gpu::bind_group_layout layout = item.mat->get_template().per_material_layout();
+        if (alpha.material_layout.valid() && alpha.material_layout != layout)
+        {
+            return;
+        }
+        // The fragment stage marks the pipeline as tried, built or not.
+        gpu::shader_module& fragment_shader =
+            cut == caster_cut::dithered ? alpha.dithered_fragment_shader : alpha.fragment_shader;
+        if (fragment_shader.valid())
         {
             return;
         }
@@ -361,11 +465,10 @@ namespace rendering_engine
             alpha.vertex_shader =
                 gpu::create_library_shader_module(device, "passes/shadow_alpha.hlsl", gpu::shader_stage::vertex);
         }
-        if (!alpha.fragment_shader.valid())
-        {
-            alpha.fragment_shader =
-                gpu::create_library_shader_module(device, "passes/shadow_alpha.hlsl", gpu::shader_stage::fragment);
-        }
+        fragment_shader = gpu::create_library_shader_module(
+            device,
+            gpu::shader_variant{"passes/shadow_alpha.hlsl", translucent_shadow_defines(translucent_of(cut))},
+            gpu::shader_stage::fragment);
 
         // Slot 0: position and uv, stride supplied per draw like the
         // single-draw pipeline's.
@@ -374,11 +477,11 @@ namespace rendering_engine
         vertex_layout.attributes.push_back({position_location, 3, gpu::scalar_type::float32, 0});
         vertex_layout.attributes.push_back({alpha_uv_location, 2, gpu::scalar_type::float32, alpha_uv_offset});
 
-        alpha.material_layout = item.mat->get_template().per_material_layout();
+        alpha.material_layout = layout;
 
         gpu::pipeline_descriptor pipeline_descriptor{};
         pipeline_descriptor.vertex_shader = alpha.vertex_shader;
-        pipeline_descriptor.fragment_shader = alpha.fragment_shader;
+        pipeline_descriptor.fragment_shader = fragment_shader;
         pipeline_descriptor.vertex_buffers.push_back(vertex_layout);
         pipeline_descriptor.depth = alpha.depth;
         pipeline_descriptor.blend = alpha.blend;
@@ -388,25 +491,31 @@ namespace rendering_engine
         pipeline_descriptor.bind_group_layouts.push_back(alpha.draw_layout);
         pipeline_descriptor.bind_group_layouts.push_back(alpha.material_layout);
         pipeline_descriptor.push_constant_ranges.push_back(per_draw_push_constant_range());
-        alpha.pipeline = device.create_pipeline(pipeline_descriptor);
+        if (alpha.colored)
+        {
+            pipeline_descriptor.attachments = {caster_attachments(alpha)};
+        }
+        (cut == caster_cut::dithered ? alpha.dithered_pipeline : alpha.pipeline) =
+            device.create_pipeline(pipeline_descriptor);
     }
 
     gpu::pipeline alpha_tested_shadow_pipeline_for(const alpha_tested_shadow_pipeline& alpha, const draw_item& item)
     {
-        if (!cuts_out(item))
+        const caster_cut cut = cut_of(alpha, item);
+        if (cut == caster_cut::none)
         {
             return {};
         }
         if (item.mat->get_template().has_shadow_caster())
         {
-            const alpha_tested_shadow_pipeline::template_caster* caster = find_template_caster(alpha, item);
+            const alpha_tested_shadow_pipeline::template_caster* caster = find_template_caster(alpha, item, cut);
             return caster != nullptr ? caster->pipeline : gpu::pipeline{};
         }
         if (item.mat->get_template().per_material_layout() != alpha.material_layout)
         {
             return {};
         }
-        return alpha.pipeline;
+        return cut == caster_cut::dithered ? alpha.dithered_pipeline : alpha.pipeline;
     }
 
     void destroy_alpha_tested_shadow_pipeline(gpu::device& device, alpha_tested_shadow_pipeline& alpha)
@@ -426,15 +535,21 @@ namespace rendering_engine
             }
         }
         alpha.template_casters.clear();
-        if (alpha.pipeline.valid())
+        for (gpu::pipeline* pipeline : {&alpha.pipeline, &alpha.dithered_pipeline})
         {
-            device.destroy(alpha.pipeline);
-            alpha.pipeline = {};
+            if (pipeline->valid())
+            {
+                device.destroy(*pipeline);
+                *pipeline = {};
+            }
         }
-        if (alpha.fragment_shader.valid())
+        for (gpu::shader_module* module : {&alpha.fragment_shader, &alpha.dithered_fragment_shader})
         {
-            device.destroy(alpha.fragment_shader);
-            alpha.fragment_shader = {};
+            if (module->valid())
+            {
+                device.destroy(*module);
+                *module = {};
+            }
         }
         if (alpha.vertex_shader.valid())
         {
@@ -459,7 +574,8 @@ namespace rendering_engine
         const gpu::pipeline alpha_tested =
             skinned || alpha == nullptr ? gpu::pipeline{} : alpha_tested_shadow_pipeline_for(*alpha, item);
         const uint64_t kind = skinned ? 1u : (alpha_tested.valid() ? 2u : 0u);
-        const uint64_t material_group = alpha_tested.valid() ? item.mat->per_material_bind_group().id : 0u;
+        const uint64_t material_group =
+            alpha_tested.valid() && item.mat != nullptr ? item.mat->per_material_bind_group().id : 0u;
         return {kind,
                 material_group,
                 (static_cast<uint64_t>(item.vertex_stride) << 32) | item.vertex_buffer.id,
@@ -522,7 +638,7 @@ namespace rendering_engine
             m_bound_material_group = {};
             m_bound_draw_group = {};
         }
-        if (alpha_tested.valid())
+        if (alpha_tested.valid() && item.mat != nullptr)
         {
             // The caster's own material group: what its cut-out reads.
             const gpu::bind_group material_group = item.mat->per_material_bind_group();

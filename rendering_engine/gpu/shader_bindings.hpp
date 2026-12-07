@@ -60,8 +60,10 @@ namespace rendering_engine::gpu::shader_bindings
     // Set 2, owned by each material: the params block and its sampled maps.
     // Materials with a single map (phong's diffuse, points' sprite) take the
     // albedo slot. Every number from 0 to 31 is spent below, the
-    // standard material's extension maps take 32 to 39 and the virtual
-    // shadow map 40; up to 63 is free.
+    // standard material's extension maps take 32 to 39 and 41 to 44, the
+    // virtual shadow map 40, the ray-traced shadows 45, the mesh
+    // pipelines' set 1 40 to 46, the shadow transmittance map 47 and the
+    // scene colour copy 63; 48 to 62 are free.
     constexpr uint32_t material_params = 3;
     constexpr uint32_t material_albedo_map = 4;
     constexpr uint32_t material_normal_map = 5;
@@ -227,6 +229,14 @@ namespace rendering_engine::gpu::shader_bindings
     // past the material sets' extension maps and the virtual shadow buffer,
     // since every number up to 31 is spent in set 0.
     constexpr uint32_t ray_traced_shadows = 45;
+
+    // Set 0, published by the directional shadow pass and bound by the
+    // scene pass: the transmittance map beside the cascades, a layer each,
+    // the light the coloured translucent casters let through and their
+    // depth (passes/translucent_shadow.hpp, include/shadows.hlsli), read
+    // texel by texel through no sampler. Past the mesh pipelines' set-1
+    // numbers, which end at 46.
+    constexpr uint32_t shadow_transmittance = 47;
 
     // Set 0 as well, owned by the scene pass: the copy of the view's opaque
     // scene colour with its mip chain, which the transmissive surfaces

@@ -15,7 +15,9 @@ Shader sources under `shaders/`:
     its colour as is, or under the `ORDER_INDEPENDENT` keyword its weighted contribution to the accumulation and optical depth targets of `order_independent_transparency_pass`),
   - `per_frame`, `per_draw` and `per_material`, the headers a material shader, built-in or a game's, reads the view, the draw and its declared parameters and textures through,
   - `shadow_light`, the light block every pipeline of the shadow passes reads at group 0 (`rendering_engine::shadow_light_block`: the cascade's or tile's view-projection,
-    the camera's position and the clock)
+    the camera's position and the clock),
+  - `translucent_shadow`, what a shadow caster's fragment stage casts a transparent surface's translucent shadow with: its dither threshold under `AE_SHADOW_DITHER`,
+    and the transmittance map's texel under `AE_SHADOW_COLOR`
 - `materials/` for the built-in materials,
 - `passes/` for the pass stages.
 

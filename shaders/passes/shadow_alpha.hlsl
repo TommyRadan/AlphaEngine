@@ -11,6 +11,14 @@
 // scene pass draws. The depth itself comes from the rasteriser; there is
 // no colour attachment.
 //
+// A transparent standard material's translucent shadow
+// (include/translucent_shadow.hlsli) is cast through the same stages:
+// compiled with AE_SHADOW_DITHER the fragment stage discards where the
+// surface alpha does not exceed the texel's dither threshold, and compiled
+// with AE_SHADOW_COLOR it writes the light the surface lets through, by its
+// base colour and alpha, and its depth into the transmittance map's colour
+// attachment.
+//
 // Group 2 is the caster's own standard-material group, bound as it is for
 // the scene pass (group 1 is the draw-data group); only the parameter
 // block and the albedo map are read. The albedo map is sampled
@@ -20,6 +28,7 @@
 #include "include/bindings.hlsli"
 #include "include/per_draw.hlsli"
 #include "include/shadow_light.hlsli"
+#include "include/translucent_shadow.hlsli"
 
 struct vertex_output
 {
@@ -52,12 +61,29 @@ vertex_output vs_main([[vk::location(0)]] float3 position : POSITION,
     return output;
 }
 
+#ifdef AE_SHADOW_COLOR
+
+float4 ps_main(vertex_output input) : SV_Target0
+{
+    float4 albedo = albedoMap.Sample(albedoMap_sampler, input.texCoord);
+    float alpha = u_material.baseColor.a * u_material.params.z * albedo.a;
+    return translucent_shadow_texel(u_material.baseColor.rgb * albedo.rgb, alpha, input.position);
+}
+
+#else
+
 void ps_main(vertex_output input)
 {
     float alpha = u_material.baseColor.a * u_material.params.z *
                   albedoMap.Sample(albedoMap_sampler, input.texCoord).a;
+#ifdef AE_SHADOW_DITHER
+    if (alpha <= translucent_shadow_dither_threshold(input.position.xy))
+#else
     if (alpha < u_material.iblParams.z)
+#endif
     {
         discard;
     }
 }
+
+#endif

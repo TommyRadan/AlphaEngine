@@ -459,6 +459,15 @@ namespace rendering_engine
         return (m_key.keywords & keyword_bit(material_keyword::alpha_test)) != 0;
     }
 
+    translucent_shadow_mode material::translucent_shadow() const
+    {
+        if (!m_params.transparent || is_alpha_tested() || !m_template->casts_translucent_shadows())
+        {
+            return translucent_shadow_mode::opaque;
+        }
+        return m_params.translucent_shadow;
+    }
+
     gpu::pipeline material::depth_prepass_pipeline(bool mirrored)
     {
         gpu::pipeline& twin = m_depth_prepass_pipelines[mirrored ? 1 : 0];
@@ -587,6 +596,13 @@ namespace rendering_engine
     {
         material_params params = m_params;
         params.order_independent = order_independent;
+        set_params(params);
+    }
+
+    void material::set_translucent_shadow(translucent_shadow_mode mode)
+    {
+        material_params params = m_params;
+        params.translucent_shadow = mode;
         set_params(params);
     }
 

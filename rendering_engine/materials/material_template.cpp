@@ -574,14 +574,16 @@ namespace rendering_engine
         return keywords & ~dropped;
     }
 
-    gpu::shader_variant material_template::shadow_caster_variant(uint64_t keywords) const
+    gpu::shader_variant material_template::shadow_caster_variant(uint64_t keywords,
+                                                                 translucent_shadow_mode translucent) const
     {
         if (!has_shadow_caster())
         {
             return {};
         }
         gpu::shader_variant caster = m_descriptor.shadow_caster;
-        caster.defines = keyword_and_declaration_defines(shadow_caster_keywords(keywords), caster.defines);
+        caster.defines = translucent_shadow_defines(
+            translucent, keyword_and_declaration_defines(shadow_caster_keywords(keywords), caster.defines));
         return caster;
     }
 

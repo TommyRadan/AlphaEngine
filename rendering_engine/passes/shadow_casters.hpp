@@ -19,6 +19,7 @@
 #include <core/math/vec4.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu/pipeline.hpp>
+#include <rendering_engine/materials/pipeline_variant.hpp>
 #include <rendering_engine/passes/cull_plan.hpp>
 #include <rendering_engine/passes/gpu_culling.hpp>
 #include <rendering_engine/passes/pass_view_state.hpp>
@@ -170,16 +171,28 @@ namespace rendering_engine
      * Their depth, blend, rasterizer and depth-bias state are the pass's
      * single-draw pipeline's, so cut-out casters rasterize like every
      * other one.
+     *
+     * A transparent caster that casts a translucent shadow
+     * (@ref material::translucent_shadow, @c passes/translucent_shadow.hpp)
+     * is cut out the same way, by the same stages compiled with the
+     * translucent shadow's define (@ref translucent_shadow_defines): a
+     * depth target's pipelines cut it dithered by its opacity, a coloured
+     * caster among them, and the pipelines of a coloured target
+     * (@ref make_colored_shadow_pipeline, the directional shadow pass's
+     * transmittance map) draw a coloured caster's transmittance and depth
+     * and cast nothing else.
      */
     struct alpha_tested_shadow_pipeline
     {
         /** @brief The pipeline of a template's own shadow caster, for one variant of it. */
         struct template_caster
         {
-            // The template's per-material layout and the caster keywords
-            // the pipeline was built for.
+            // The template's per-material layout, the caster keywords and
+            // the translucent shadow the pipeline was built for (opaque for
+            // the alpha test's cut-out).
             gpu::bind_group_layout material_layout{};
             uint64_t keywords{0};
+            translucent_shadow_mode translucent{translucent_shadow_mode::opaque};
 
             gpu::shader_module vertex_shader{};
             gpu::shader_module fragment_shader{};
@@ -195,6 +208,11 @@ namespace rendering_engine
         gpu::rasterizer_state rasterizer{};
         gpu::depth_bias_state depth_bias{};
 
+        // Whether the pipelines draw into a coloured target, the
+        // transmittance map, rather than a depth-only shadow map: they
+        // then cast the coloured casters alone.
+        bool colored{false};
+
         gpu::shader_module vertex_shader{};
         gpu::shader_module fragment_shader{};
 
@@ -202,7 +220,14 @@ namespace rendering_engine
         // caster whose template names no caster of its own and whose
         // material binds another layout casts opaque.
         gpu::bind_group_layout material_layout{};
+        // The cut-out pipeline over the standard material's block, or a
+        // coloured target's coloured one.
         gpu::pipeline pipeline{};
+
+        // The dithered twin of @ref pipeline over the same layout, for a
+        // depth target's translucent casters.
+        gpu::shader_module dithered_fragment_shader{};
+        gpu::pipeline dithered_pipeline{};
 
         // The templates' own casters built so far.
         std::vector<template_caster> template_casters;
@@ -218,23 +243,33 @@ namespace rendering_engine
                                                                    const gpu::rasterizer_state& rasterizer,
                                                                    const gpu::depth_bias_state& depth_bias);
 
+    // The pipelines of the directional shadow pass's transmittance map:
+    // a colour target its coloured casters write the light they let
+    // through and their depth into, untested against any depth, with no
+    // culling and the least of each channel kept (passes/translucent_shadow.hpp).
+    // Builds nothing on the device yet.
+    alpha_tested_shadow_pipeline make_colored_shadow_pipeline(gpu::bind_group_layout light_layout,
+                                                              gpu::bind_group_layout draw_layout);
+
     // Makes @p alpha ready to draw @p item when it is an alpha-tested
-    // caster: for a template with a caster of its own, builds the caster's
-    // pipeline for the item's per-material layout and caster keywords the
-    // first time they meet the pass; for any other, builds the shaders on
-    // first use and the pipeline against the per-material layout of the
-    // item's material (once; a second layout is not built and its casters
-    // cast opaque). Called from a pass's prepare, for every caster it
-    // collects; a no-op for any other item.
+    // caster, or one that casts a translucent shadow @p alpha's target
+    // takes: for a template with a caster of its own, builds the caster's
+    // pipeline for the item's per-material layout, caster keywords and
+    // translucent shadow the first time they meet the pass; for any other,
+    // builds the shaders on first use and the pipeline against the
+    // per-material layout of the item's material (once; a second layout is
+    // not built and its casters cast opaque). Called from a pass's prepare,
+    // for every caster it collects; a no-op for any other item.
     void prepare_alpha_tested_shadow_pipeline(gpu::device& device,
                                               alpha_tested_shadow_pipeline& alpha,
                                               const draw_item& item);
 
-    // The pipeline @p alpha cuts @p item out with: its template's own
-    // caster, or the standard one; invalid when the item is no rigid,
-    // alpha-tested single draw (or instanced draw of a template with a
-    // caster of its own), or none was prepared for it, and it casts
-    // opaque.
+    // The pipeline @p alpha cuts @p item out with, or draws its
+    // translucent shadow with: its template's own caster, or the standard
+    // one; invalid when the item is no rigid, alpha-tested or translucent
+    // single draw (or instanced draw of a template with a caster of its
+    // own) @p alpha's target takes, or none was prepared for it, and it
+    // casts opaque.
     gpu::pipeline alpha_tested_shadow_pipeline_for(const alpha_tested_shadow_pipeline& alpha, const draw_item& item);
 
     // Releases the pipelines and their shaders on @p device; no-op for
