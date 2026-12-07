@@ -115,12 +115,14 @@ namespace rendering_engine
                 return 2;
             case light_type::spot:
                 return 3;
-            case light_type::ambient:
             case light_type::rect:
+                return 4;
             case light_type::disc:
+                return 5;
             case light_type::tube:
-                // The ambient term is not a traced light, and the kernel
-                // has no area light: neither is baked.
+                return 6;
+            case light_type::ambient:
+                // The ambient term is not a traced light.
                 break;
             }
             return 0;
@@ -442,8 +444,8 @@ namespace rendering_engine
             {
                 continue;
             }
-            // A directional or spot light needs a direction; one without
-            // would light everything with NaN.
+            // A directional, spot or area light needs a direction; one
+            // without would light everything with NaN.
             const float reach = math::length(light.direction);
             if (code != 2 && !(reach > 1e-8f))
             {
@@ -453,6 +455,35 @@ namespace rendering_engine
             out.color = four(light.color * light.intensity);
             out.type = code;
             out.position_range = four(light.position, light.range);
+            if (code >= 4)
+            {
+                // The surface's axes, as the lit materials' packing has
+                // them (packed_lights.cpp): a rect's half extents or a
+                // disc's radius axes, emitting along their cross product,
+                // which is the light's direction; a tube's half axis and
+                // its radius.
+                const math::vec3 forward = light.direction / reach;
+                const math::vec3 across = math::normalize(light.tangent);
+                const math::vec3 up = math::cross(forward, across);
+                const float two_sided = light.two_sided ? 1.0f : 0.0f;
+                if (light.type == light_type::rect)
+                {
+                    out.direction_outer = four(across * (0.5f * light.width), two_sided);
+                    out.attenuation_inner = four(up * (0.5f * light.height));
+                }
+                else if (light.type == light_type::disc)
+                {
+                    out.direction_outer = four(across * light.radius, two_sided);
+                    out.attenuation_inner = four(up * light.radius);
+                }
+                else
+                {
+                    out.direction_outer = four(across * (0.5f * light.length));
+                    out.attenuation_inner = {light.radius, 0.0f, 0.0f, 0.0f};
+                }
+                gpu_lights.push_back(out);
+                continue;
+            }
             out.direction_outer = four(math::normalize(light.direction), std::cos(light.outer_angle));
             out.attenuation_inner = {light.constant_attenuation,
                                      light.linear_attenuation,

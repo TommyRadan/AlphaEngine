@@ -24,7 +24,7 @@
  * The bake lays every mesh out as a square of a set of lightmaps, finds the
  * surface point of every texel it covers, traces the light arriving there
  * (rendering_engine/lighting/lightmap_baker.hpp) from the scene's
- * directional, point and spot lights bounced off the meshes, their
+ * directional, point, spot and area lights bounced off the meshes, their
  * emission and the sky, and writes the lightmaps under the content root.
  * The sky is the caller's (@c trace.sky or @c trace.sky_cube) where set,
  * else the scene's environment probe's cube, the light an unbaked surface
