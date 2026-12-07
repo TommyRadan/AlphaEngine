@@ -109,10 +109,14 @@
 //                      off); the default variant is fogged
 //   ALPHA_TEST         discard where the surface alpha falls below the
 //                      cutoff (iblParams.z) and write the rest opaque
+//   ORDER_INDEPENDENT  write the order-independent transparency targets
+//                      in place of the scene colour
+//                      (include/order_independent.hlsli)
 // A variant without a keyword carries no sampling code for that map.
 
 #include "include/bindings.hlsli"
 #include "include/lit_vertex.hlsli"
+#include "include/order_independent.hlsli"
 #ifdef AE_MATERIAL_BY_INDEX
 #include "include/bindless.hlsli"
 #endif
@@ -308,7 +312,7 @@ float3 shading_normal(vertex_output input, bool front_facing)
     return front_facing ? N : -N;
 }
 
-float4 ps_main(vertex_output input, bool front_facing : SV_IsFrontFace) : SV_Target0
+ae_fragment_output ps_main(vertex_output input, bool front_facing : SV_IsFrontFace) AE_FRAGMENT_TARGET
 {
 #ifdef AE_MATERIAL_BY_INDEX
     material_slot = input.ae_material_slot_varying;
@@ -342,7 +346,7 @@ float4 ps_main(vertex_output input, bool front_facing : SV_IsFrontFace) : SV_Tar
         discard;
     }
 #endif
-    return float4(albedo, alpha);
+    return ae_fragment_result(float4(albedo, alpha), input.position);
 #endif
 
     float metalness = u_material.params.x;
@@ -483,9 +487,9 @@ float4 ps_main(vertex_output input, bool front_facing : SV_IsFrontFace) : SV_Tar
         discard;
     }
 #endif
-#ifdef USE_SUBSURFACE
+#if defined(USE_SUBSURFACE) && !defined(ORDER_INDEPENDENT)
     return subsurface_output(color, alpha, input.position.xy, surface.subsurface_profile);
 #else
-    return float4(color, alpha);
+    return ae_fragment_result(float4(color, alpha), input.position);
 #endif
 }

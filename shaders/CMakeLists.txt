@@ -40,6 +40,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     include/material_graph.hlsli
     include/material_graph_caster.hlsli
     include/material_graph_stages.hlsli
+    include/order_independent.hlsli
     include/particles.hlsli
     include/per_draw.hlsli
     include/per_frame.hlsli
@@ -114,6 +115,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/morph.hlsl
     passes/motion_blur.hlsl
     passes/object_velocity.hlsl
+    passes/order_independent_composite.hlsl
     passes/particle_cull.hlsl
     passes/particle_depth.hlsl
     passes/particle_draw.hlsl

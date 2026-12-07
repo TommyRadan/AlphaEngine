@@ -153,10 +153,10 @@ namespace rendering_engine
     /** @brief The most keywords a template may declare of its own. */
     constexpr uint32_t max_template_keywords = 16;
 
-    /** @brief The bit of the keyword mask where a template's own keywords start: the engine's take the 32 below it. */
-    constexpr uint32_t first_template_keyword_bit = 32;
+    /** @brief The bit of the keyword mask where a template's own keywords start: the engine's take the 33 below it. */
+    constexpr uint32_t first_template_keyword_bit = 33;
 
-    /** @brief The keyword bit of a template's own keyword @p index (the engine's keywords take the low 32 bits). */
+    /** @brief The keyword bit of a template's own keyword @p index (the engine's keywords take the low 33 bits). */
     constexpr uint64_t template_keyword_bit(uint32_t index)
     {
         return uint64_t{1} << (first_template_keyword_bit + index);

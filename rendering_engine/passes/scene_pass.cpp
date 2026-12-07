@@ -7,6 +7,7 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <initializer_list>
 #include <memory>
 
 #include <core/job_pool.hpp>
@@ -909,6 +910,8 @@ namespace rendering_engine
         m_copy_scene_color = false;
         m_items.clear();
         m_pipelines.clear();
+        m_order_independent_items.clear();
+        m_order_independent_pipelines.clear();
         m_depth_item_end = 0;
         m_gpu_culled = false;
         m_two_phase = false;
@@ -985,6 +988,7 @@ namespace rendering_engine
         view.frame_offsets = m_frame_offsets;
         view.overlay_frame_offsets = m_overlay_frame_offsets;
         view.depth_prepass = this;
+        view.order_independent = this;
         ctx.resources->publish(frame_resources::scene_view, view);
 
         // No camera, no scene: nothing to collect.
@@ -1081,9 +1085,10 @@ namespace rendering_engine
             for (std::size_t i = first_item; i < m_collected.size(); ++i)
             {
                 draw_item& item = m_collected[i];
-                const render_queue queue = item.mat->params().transparent  ? render_queue::transparent
-                                           : item.mat->reads_scene_color() ? render_queue::transmissive
-                                                                           : render_queue::opaque;
+                const render_queue queue = item.mat->draws_order_independent() ? render_queue::order_independent
+                                           : item.mat->params().transparent    ? render_queue::transparent
+                                           : item.mat->reads_scene_color()     ? render_queue::transmissive
+                                                                               : render_queue::opaque;
                 const uint32_t rank =
                     m_material_ranks.try_emplace(item.mat, static_cast<uint32_t>(m_material_ranks.size()))
                         .first->second;
@@ -1092,15 +1097,29 @@ namespace rendering_engine
             }
         }
         sort_draw_entries(m_sort_entries);
+        // The order-independent queue sorts last and leaves the list for
+        // the order-independent transparency pass, which draws it through
+        // @ref draw_order_independent with the pipelines resolved here; the
+        // list keeps the entries' leading share, so m_items[i] is still the
+        // item of m_sort_entries[i].
         m_items.reserve(m_collected.size());
         for (const draw_sort_entry& entry : m_sort_entries)
         {
-            m_items.push_back(m_collected[entry.index]);
+            draw_item& item = m_collected[entry.index];
+            if (item.mat->draws_order_independent())
+            {
+                m_order_independent_pipelines.push_back(item.mat->pipeline(item.mirrored));
+                m_order_independent_items.push_back(item);
+                continue;
+            }
+            m_items.push_back(item);
         }
 
         // The list sorts the opaque queue first. The scene colour is copied
         // after it when an item after it reads the copy, a transmissive or a
-        // transparent one, and the view holds a copy to make.
+        // transparent one, or an order-independent one, which the
+        // order-independent transparency pass draws later, and the view
+        // holds a copy to make.
         m_opaque_end = m_items.size();
         for (std::size_t i = 0; i < m_items.size(); ++i)
         {
@@ -1111,7 +1130,8 @@ namespace rendering_engine
             }
         }
         m_copy_scene_color =
-            m_color_copy != nullptr && m_scene_color.valid() && reads_scene_color_after(m_items, m_opaque_end);
+            m_color_copy != nullptr && m_scene_color.valid() &&
+            (reads_scene_color_after(m_items, m_opaque_end) || reads_scene_color_after(m_order_independent_items, 0));
 
         // Resolve, in list order, the pipeline each item binds in each
         // dispatch, so the dispatches — which may run on worker threads
@@ -1186,14 +1206,20 @@ namespace rendering_engine
                 m_stats->material_binds +=
                     change.material && m_items[i].mat->per_material_bind_group().valid() ? 1u : 0u;
             }
-            for (const auto& item : m_items)
+            // The order-independent items are one direct draw each, in the
+            // order-independent transparency pass.
+            m_stats->draw_calls += static_cast<uint32_t>(m_order_independent_items.size());
+            for (const std::vector<draw_item>* list : {&m_items, &m_order_independent_items})
             {
-                const uint32_t instances = item.instance_count == 0 ? 1u : item.instance_count;
-                const uint32_t verts = item.index_buffer.valid() ? item.index_count : item.vertex_count;
-                const uint64_t submitted_vertices = static_cast<uint64_t>(verts) * instances;
-                m_stats->instances += instances;
-                m_stats->vertices += submitted_vertices;
-                tally_primitives(*m_stats, item.mat->get_template().descriptor().topology, submitted_vertices);
+                for (const auto& item : *list)
+                {
+                    const uint32_t instances = item.instance_count == 0 ? 1u : item.instance_count;
+                    const uint32_t verts = item.index_buffer.valid() ? item.index_count : item.vertex_count;
+                    const uint64_t submitted_vertices = static_cast<uint64_t>(verts) * instances;
+                    m_stats->instances += instances;
+                    m_stats->vertices += submitted_vertices;
+                    tally_primitives(*m_stats, item.mat->get_template().descriptor().topology, submitted_vertices);
+                }
             }
         }
     }
@@ -1217,6 +1243,67 @@ namespace rendering_engine
         }
         // The pre-pass walks only the prefix that holds pre-passed items.
         record_phase(encoder, descriptor, draw_phase::depth_prepass, 0, m_depth_item_end);
+    }
+
+    std::size_t scene_pass::order_independent_count() const
+    {
+        return m_order_independent_items.size();
+    }
+
+    void scene_pass::draw_order_independent(gpu::render_pass_encoder& pass_encoder) const
+    {
+        draw_state_tracker tracker;
+        gpu::bind_group bound_draw_group{};
+        bool frame_bound = false;
+        for (std::size_t i = 0; i < m_order_independent_items.size(); ++i)
+        {
+            const draw_item& item = m_order_independent_items[i];
+            const gpu::pipeline pipeline = m_order_independent_pipelines[i];
+            if (!pipeline.valid())
+            {
+                continue;
+            }
+            const draw_state_change change = tracker.advance(pipeline.id, item.mat);
+            if (change.pipeline)
+            {
+                pass_encoder.set_pipeline(pipeline);
+                bound_draw_group = {};
+                // Every pipeline shares the per-frame layout, so the group
+                // bound under the first sticks across the switches.
+                if (!frame_bound)
+                {
+                    pass_encoder.set_bind_group(0, m_frame_bind_group, m_frame_offsets);
+                    frame_bound = true;
+                }
+            }
+            if (change.material)
+            {
+                item.mat->bind_groups(pass_encoder);
+            }
+            bind_per_draw(pass_encoder, item, item.mat->per_draw_slot(), bound_draw_group);
+            pass_encoder.set_vertex_buffer(0, item.vertex_buffer, 0, item.vertex_stride);
+            if (item.instance_buffer.valid())
+            {
+                pass_encoder.set_vertex_buffer(1, item.instance_buffer, 0, item.instance_stride);
+            }
+            if (item.index_buffer.valid())
+            {
+                pass_encoder.set_index_buffer(item.index_buffer, item.index_format);
+                if (item.indirect_buffer.valid())
+                {
+                    pass_encoder.draw_indexed_indirect(item.indirect_buffer, 0);
+                }
+                else
+                {
+                    pass_encoder.draw_indexed(
+                        item.index_count, item.instance_count, item.first_index, item.vertex_offset);
+                }
+            }
+            else
+            {
+                pass_encoder.draw(item.vertex_count, item.instance_count, static_cast<uint32_t>(item.vertex_offset));
+            }
+        }
     }
 
     void scene_pass::record(gpu::command_encoder& encoder, const frame_context& /*ctx*/)

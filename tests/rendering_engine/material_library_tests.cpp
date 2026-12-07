@@ -7,6 +7,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <initializer_list>
 #include <limits>
 #include <memory>
 #include <string>
@@ -704,6 +705,66 @@ TEST_CASE("material library: an alpha-tested graph's instances start cut out, wi
     const std::shared_ptr<rendering_engine::material_template> standard = fixture.library.find_template("standard");
     CHECK_FALSE(standard->has_shadow_caster());
     CHECK(standard->shadow_caster_variant(leaf->variant_key().keywords).path.empty());
+}
+
+TEST_CASE("material library: an order-independent transparent material draws into the order-independent targets")
+{
+    namespace re = rendering_engine;
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+    library_fixture fixture;
+    REQUIRE(fixture.library.register_graph(foliage_path) != nullptr);
+
+    for (const char* name : {"standard", "basic", "foliage"})
+    {
+        CAPTURE(name);
+        std::unique_ptr<re::material> created = fixture.library.create_material(name);
+        REQUIRE(created != nullptr);
+        CHECK(created->get_template().order_independent());
+        if (created->is_alpha_tested())
+        {
+            CHECK(created->set_keyword("ALPHA_TEST", false));
+        }
+        re::material_params params = created->params();
+        params.transparent = true;
+        params.order_independent = true;
+        created->set_params(params);
+        CHECK(created->draws_order_independent());
+
+        // The variant writes the two targets, both adding up, over the
+        // scene depth, and its shaders build against its layouts.
+        const gpu::pipeline_descriptor* descriptor = fixture.device.find_pipeline(created->pipeline());
+        REQUIRE(descriptor != nullptr);
+        CHECK(descriptor->attachment_blend.empty());
+        CHECK(descriptor->blend.enabled);
+        CHECK(descriptor->blend.src == gpu::blend_factor::one);
+        CHECK(descriptor->blend.dst == gpu::blend_factor::one);
+        REQUIRE(descriptor->attachments.size() == 1);
+        CHECK(descriptor->attachments[0].color_count == 2);
+        CHECK(descriptor->attachments[0].has_depth);
+        CHECK_FALSE(descriptor->depth.write_enabled);
+        CHECK(created->pipeline(/*mirrored=*/true).valid());
+
+        // Turned off, it blends in the sorted queue again.
+        created->set_order_independent(false);
+        CHECK_FALSE(created->draws_order_independent());
+        const gpu::pipeline_descriptor* sorted = fixture.device.find_pipeline(created->pipeline());
+        REQUIRE(sorted != nullptr);
+        CHECK(sorted->attachments.empty());
+        CHECK(sorted->blend.enabled);
+        CHECK(sorted->blend.dst == gpu::blend_factor::one_minus_src_alpha);
+    }
+    CHECK(fixture.device.pipeline_errors().empty());
+
+    // A template whose shaders cannot write the targets keeps the sorted queue.
+    std::unique_ptr<re::material> phong = fixture.library.create_material("phong");
+    REQUIRE(phong != nullptr);
+    CHECK_FALSE(phong->get_template().order_independent());
+    re::material_params params = phong->params();
+    params.transparent = true;
+    params.order_independent = true;
+    phong->set_params(params);
+    CHECK_FALSE(phong->draws_order_independent());
+    CHECK(phong->params().order_independent);
 }
 
 TEST_CASE("material library: a template's own keyword compiles shaders of its own")

@@ -85,7 +85,11 @@ namespace rendering_engine
      * draw's bounds centre, the item's pipeline and its material's rank,
      * so the final sort draws opaque geometry grouped by state — each
      * pipeline and material bound once, front-to-back within a group —
-     * and transparent geometry back-to-front.
+     * and transparent geometry back-to-front. The transparent surfaces that
+     * blend order-independently (@ref material::draws_order_independent)
+     * leave the list for one of their own, sorted by state, which this pass
+     * does not draw: the order-independent transparency pass draws it
+     * through @ref scene_view_data::order_independent.
      *
      * The transmissive queue holds the surfaces that refract what lies
      * behind them (@ref material::reads_scene_color). On a frame that
@@ -114,7 +118,7 @@ namespace rendering_engine
      * Draws into @ref frame_resources::scene_color and its depth; skipped
      * when no camera is attached.
      */
-    struct scene_pass : pass, depth_prepass_source
+    struct scene_pass : pass, depth_prepass_source, order_independent_source
     {
         // The shadow passes that run ahead of this one publish their maps
         // and fits (@ref frame_resources::directional_shadow,
@@ -233,6 +237,13 @@ namespace rendering_engine
         // @ref frame_resources::depth_prepass for.
         void record_depth_prepass(gpu::command_encoder& encoder,
                                   const gpu::render_pass_descriptor& descriptor) const override;
+
+        // The order-independent items @ref prepare set apart this frame,
+        // and their draws, serially, with the per-frame group and the
+        // pipelines it resolved, into a pass the order-independent
+        // transparency pass began over its targets and the scene depth.
+        std::size_t order_independent_count() const override;
+        void draw_order_independent(gpu::render_pass_encoder& encoder) const override;
 
         // Layout for the per-frame bind group bound at slot 0 each
         // frame. The matching material's pipeline_descriptor must
@@ -474,6 +485,11 @@ namespace rendering_engine
         std::vector<draw_item> m_items;
         std::vector<item_pipelines> m_pipelines;
         size_t m_depth_item_end{0};
+
+        // The order-independent items, sorted by state, and the pipeline
+        // each draws with, set apart from @ref m_items by @ref prepare.
+        std::vector<draw_item> m_order_independent_items;
+        std::vector<gpu::pipeline> m_order_independent_pipelines;
 
         // Scratch for @ref prepare's sort, reused across frames: the items
         // as collected, their sort entries, and the rank of each material

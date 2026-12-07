@@ -111,6 +111,15 @@ namespace rendering_engine
         // when it is transparent, blended over what lies behind it.
         bool reads_scene_color() const;
 
+        // Whether the bound variant draws into the order-independent
+        // transparency targets (the @c ORDER_INDEPENDENT keyword): a
+        // transparent instance that asks for it
+        // (@ref material_params::order_independent) of a template that
+        // supports it (@ref material_template::order_independent). The scene
+        // pass leaves such a surface to the order-independent transparency
+        // pass.
+        bool draws_order_independent() const;
+
         // Whether the bound variant is alpha-tested (the @c ALPHA_TEST
         // keyword): its fragment stage discards below the material's
         // cutoff, so the shadow passes cast it through their alpha-tested
@@ -182,6 +191,7 @@ namespace rendering_engine
         void set_wireframe(bool wireframe);
         void set_depth_test(bool depth_test);
         void set_depth_write(bool depth_write);
+        void set_order_independent(bool order_independent);
 
         // Whether the scene fog blends over this surface (on by default).
         // Off, a lit material rebinds to the @c NO_FOG variant of its

@@ -15,7 +15,9 @@
 // quad. With AE_SHADOW_CASTER the stages are the graph's shadow caster
 // (include/material_graph_caster.hlsli): the caster placed in the light's
 // view, and a fragment stage that evaluates the graph and discards below
-// the cutoff, writing no colour.
+// the cutoff, writing no colour. The ORDER_INDEPENDENT variant writes the
+// order-independent transparency targets in place of the scene colour
+// (include/order_independent.hlsli).
 
 #ifdef AE_SHADOW_CASTER
 
@@ -37,12 +39,14 @@ void ps_main(vertex_output input)
 
 #else
 
+#include "include/order_independent.hlsli"
+
 vertex_output vs_main(vertex_input input)
 {
     return lit_vertex(input);
 }
 
-float4 ps_main(vertex_output input, bool front_facing : SV_IsFrontFace) : SV_Target0
+ae_fragment_output ps_main(vertex_output input, bool front_facing : SV_IsFrontFace) AE_FRAGMENT_TARGET
 {
     ae_material_fragment(input);
     graph_surface surface = graph_default_surface(input);
@@ -59,7 +63,7 @@ float4 ps_main(vertex_output input, bool front_facing : SV_IsFrontFace) : SV_Tar
         discard;
     }
 #endif
-    return float4(surface.base_color, surface.opacity);
+    return ae_fragment_result(float4(surface.base_color, surface.opacity), input.position);
 #endif
 
     lit_surface lit;
@@ -105,7 +109,7 @@ float4 ps_main(vertex_output input, bool front_facing : SV_IsFrontFace) : SV_Tar
         discard;
     }
 #endif
-    return float4(color, surface.opacity);
+    return ae_fragment_result(float4(color, surface.opacity), input.position);
 }
 
 #endif

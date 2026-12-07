@@ -165,6 +165,7 @@ namespace runtime
             number(params.depth_test);
             number(params.depth_write);
             number(params.fog);
+            number(params.order_independent);
             color(description.base_color);
             number(description.metalness);
             number(description.roughness);
@@ -458,6 +459,7 @@ namespace runtime
             number(params.depth_test);
             number(params.depth_write);
             number(params.fog);
+            number(params.order_independent);
             number(description.alpha_test);
             number(description.tangents);
             if (description.declarations == nullptr)

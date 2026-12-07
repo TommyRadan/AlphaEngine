@@ -239,6 +239,16 @@ namespace rendering_engine
         // standard records (without skinning or instancing) qualify.
         bool mesh_stage{false};
 
+        // Whether the template's fragment stage writes the order-independent
+        // transparency targets under the @c ORDER_INDEPENDENT keyword
+        // (@ref material_keyword::order_independent), through
+        // @c shaders/include/order_independent.hlsli: its @c ps_main returns
+        // @c ae_fragment_output, built by @c ae_fragment_result from the
+        // surface's colour, opacity and @c SV_Position. Left clear, an
+        // instance that asks for order-independent transparency stays in
+        // the sorted transparent queue (@ref material_template::order_independent).
+        bool order_independent{false};
+
         // The shader the shadow passes cast an alpha-tested instance
         // (@c ALPHA_TEST) of the template with, by shader-library path,
         // with the defines every variant of it compiles with; an empty
@@ -372,6 +382,12 @@ namespace rendering_engine
         // the keyword is set and the template declares
         // @ref material_template_descriptor::instance_layout.
         bool instances(uint64_t keywords) const;
+
+        // Whether an instance's order-independent transparency
+        // (@ref material_params::order_independent) applies: the template
+        // declares @ref material_template_descriptor::order_independent.
+        // Without, the instance keeps the sorted transparent queue.
+        bool order_independent() const;
 
         // The vertex record a variant with @p keywords reads from slot 0
         // and the narrowest stride it can be bound with (the byte extent

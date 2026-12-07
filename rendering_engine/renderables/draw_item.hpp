@@ -22,7 +22,8 @@ namespace rendering_engine
     // the copy of the opaque scene colour (@ref material::reads_scene_color),
     // follow them, grouped by state as the opaque ones are, once the scene
     // pass has copied what the opaque queue drew; transparent draws sort
-    // back-to-front so blending composites in the right order. The values
+    // back-to-front so blending composites in the right order, and
+    // order-independent ones sort by state like the opaque. The values
     // occupy the top byte of the sort key, leaving room to add more queues
     // later without reshuffling the ones that exist.
     enum class render_queue : uint8_t
@@ -30,6 +31,10 @@ namespace rendering_engine
         opaque = 0,
         transmissive = 1,
         transparent = 2,
+        // Transparent surfaces that blend order-independently
+        // (@ref material::draws_order_independent), which the scene pass
+        // hands the order-independent transparency pass.
+        order_independent = 3,
     };
 
     // The largest material rank @ref make_sort_key keeps apart: a rank
@@ -57,9 +62,12 @@ namespace rendering_engine
     //   Depth comes first and draws go back-to-front, the order blending
     //   needs; the material rank does not reach the key and only breaks
     //   ties (see @ref sort_draw_entries).
+    // - order_independent: keyed as the opaque queue is, by state, since
+    //   its blend does not depend on the order.
     //
-    // The opaque queue sorts before the transmissive one, and both before
-    // the transparent one, whatever the rest.
+    // The opaque queue sorts before the transmissive one, both before the
+    // transparent one, and that before the order-independent one, whatever
+    // the rest.
     inline uint64_t
     make_sort_key(render_queue queue, float view_depth, uint64_t pipeline_id, uint32_t material_rank) noexcept
     {

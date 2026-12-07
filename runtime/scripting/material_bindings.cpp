@@ -591,6 +591,8 @@ namespace
         type["depth_write"] = flag_property(&rendering_engine::material_params::depth_write,
                                             &rendering_engine::material::set_depth_write);
         type["fog"] = flag_property(&rendering_engine::material_params::fog, &rendering_engine::material::set_fog);
+        type["order_independent"] = flag_property(&rendering_engine::material_params::order_independent,
+                                                  &rendering_engine::material::set_order_independent);
         type["reactive"] =
             sol::property([](const material_handle& self) { return self.instance->reactive(); },
                           [](const material_handle& self, float value) { self.instance->set_reactive(value); });

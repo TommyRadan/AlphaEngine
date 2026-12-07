@@ -29,6 +29,9 @@ target_sources(alpha_render PRIVATE
     local_shadow_pass.hpp
     motion_vectors.cpp
     motion_vectors.hpp
+    order_independent_transparency.hpp
+    order_independent_transparency_pass.cpp
+    order_independent_transparency_pass.hpp
     pass.hpp
     pass_list.cpp
     pass_list.hpp

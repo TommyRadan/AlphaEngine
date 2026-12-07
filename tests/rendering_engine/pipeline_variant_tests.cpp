@@ -47,7 +47,7 @@ TEST_CASE("an alpha-tested variant keeps its keyword and the opaque state")
     CHECK(key.pack() != rendering_engine::make_pipeline_variant_key(params, 0).pack());
 }
 
-TEST_CASE("a template's own keyword above bit 32 keeps its bit through the variant key")
+TEST_CASE("a template's own keyword above the engine's keeps its bit through the variant key")
 {
     namespace re = rendering_engine;
     const material_params params{};
@@ -83,4 +83,63 @@ TEST_CASE("a transparent material blends and does not write depth")
     const pipeline_variant_key key = rendering_engine::make_pipeline_variant_key(params, 0);
     CHECK(key.blending == rendering_engine::blend_mode::normal);
     CHECK_FALSE(key.depth_write);
+}
+
+TEST_CASE("an order-independent transparent material draws its own variant into the order-independent targets")
+{
+    material_params params{};
+    params.transparent = true;
+    params.order_independent = true;
+    params.blending = rendering_engine::blend_mode::additive;
+    const pipeline_variant_key key = rendering_engine::make_pipeline_variant_key(params, 0);
+    CHECK((key.keywords & keyword_bit(material_keyword::order_independent)) != 0);
+    CHECK(rendering_engine::draws_order_independent(key));
+    // The targets' own blend states apply, whatever the preset.
+    CHECK(key.blending == rendering_engine::blend_mode::none);
+    CHECK_FALSE(key.depth_write);
+    CHECK(key.depth_test);
+    CHECK(std::string(rendering_engine::keyword_define(material_keyword::order_independent)) == "ORDER_INDEPENDENT");
+
+    // Another preset builds the same variant.
+    params.blending = rendering_engine::blend_mode::normal;
+    CHECK(rendering_engine::make_pipeline_variant_key(params, 0) == key);
+
+    // Its depth pre-pass twin has no fragment stage to write the targets.
+    CHECK_FALSE(rendering_engine::draws_order_independent(rendering_engine::depth_prepass_variant(key)));
+}
+
+TEST_CASE("order-independent transparency asks nothing of an opaque material and follows the param")
+{
+    material_params params{};
+    params.order_independent = true;
+    const pipeline_variant_key opaque = rendering_engine::make_pipeline_variant_key(params, 0);
+    CHECK_FALSE(rendering_engine::draws_order_independent(opaque));
+    CHECK(opaque.blending == rendering_engine::blend_mode::none);
+    CHECK(opaque.depth_write);
+
+    // A caller's mask never sets the keyword: the param decides.
+    params.transparent = true;
+    params.order_independent = false;
+    const pipeline_variant_key sorted =
+        rendering_engine::make_pipeline_variant_key(params, keyword_bit(material_keyword::order_independent));
+    CHECK_FALSE(rendering_engine::draws_order_independent(sorted));
+    CHECK(sorted.blending == rendering_engine::blend_mode::normal);
+}
+
+TEST_CASE("the order-independent targets both add up what each surface writes")
+{
+    using rendering_engine::gpu::blend_factor;
+    const rendering_engine::gpu::blend_state blend = rendering_engine::order_independent_blend_state();
+    CHECK(blend.enabled);
+    CHECK(blend.src == blend_factor::one);
+    CHECK(blend.dst == blend_factor::one);
+    CHECK(blend.op == rendering_engine::gpu::blend_op::add);
+
+    const rendering_engine::gpu::attachment_formats formats =
+        rendering_engine::order_independent_attachments(rendering_engine::gpu::texture_format::depth24);
+    REQUIRE(formats.color_count == 2);
+    CHECK(formats.color[0] == rendering_engine::order_independent_accumulation_format);
+    CHECK(formats.color[1] == rendering_engine::order_independent_optical_depth_format);
+    CHECK(formats.has_depth);
+    CHECK(formats.depth == rendering_engine::gpu::texture_format::depth24);
 }
