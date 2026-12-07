@@ -72,7 +72,7 @@ namespace
     rendering_engine::asset_cache* renderable_cache(const runtime::engine_services* services)
     {
         if (services == nullptr || services->assets == nullptr || services->gpu == nullptr ||
-            services->window == nullptr || services->window->sdl_window() == nullptr)
+            services->window == nullptr || !services->window->is_open())
         {
             return nullptr;
         }
