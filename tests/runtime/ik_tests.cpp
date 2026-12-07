@@ -424,7 +424,8 @@ TEST_CASE("ik: the solvers and foot placement read from the data form, and a mal
         "ik": [ { "name": "look", "type": "look_at", "joint": "head", "forward": [ 0, 0, 2 ], "max_angle": 90 },
                 { "name": "tail", "type": "fabrik", "root": "tail0", "joint": "tail3", "iterations": 5, "tolerance": 0.01 },
                 { "name": "foot_l", "type": "two_bone", "joint": "foot_l",
-                  "ground": { "ray_up": 0.4, "ray_down": 0.6, "align": false, "layer_mask": 3 } } ],
+                  "ground": { "ray_up": 0.4, "ray_down": 0.6, "align": false, "layer_mask": 3,
+                              "forward": [ 2, 0, 0 ], "heel": 0.05, "toe": 0.15 } } ],
         "foot_placement": { "pelvis": "hips", "max_drop": 0.25, "speed": 8, "up": [ 0, 0, 1 ] }
     })");
     REQUIRE(graph->ik.size() == 3);
@@ -437,6 +438,9 @@ TEST_CASE("ik: the solvers and foot placement read from the data form, and a mal
     CHECK(graph->ik[2].ground.ray_up == doctest::Approx(0.4f));
     CHECK_FALSE(graph->ik[2].ground.align);
     CHECK(graph->ik[2].ground.layer_mask == 3u);
+    check_vec(graph->ik[2].ground.forward, math::vec3{1.0f, 0.0f, 0.0f});
+    CHECK(graph->ik[2].ground.heel == doctest::Approx(0.05f));
+    CHECK(graph->ik[2].ground.toe == doctest::Approx(0.15f));
     CHECK(graph->find_ik("tail") == 1);
     CHECK(graph->foot_placement.pelvis == "hips");
     CHECK(graph->foot_placement.max_drop == doctest::Approx(0.25f));
@@ -455,6 +459,10 @@ TEST_CASE("ik: the solvers and foot placement read from the data form, and a mal
     CHECK(refused(R"({ "name": "a", "type": "fabrik", "joint": "j" })").find("root") != std::string::npos);
     CHECK(refused(R"({ "name": "a", "type": "look_at", "joint": "j", "ground": {} })").find("ground") !=
           std::string::npos);
+    CHECK(refused(R"({ "name": "a", "type": "two_bone", "joint": "j", "ground": { "heel": -0.1 } })").find("heel") !=
+          std::string::npos);
+    CHECK(refused(R"({ "name": "a", "type": "two_bone", "joint": "j", "ground": { "forward": [ 0, 0, 0 ] } })")
+              .find("forward") != std::string::npos);
     CHECK(
         refused(R"({ "name": "a", "type": "look_at", "joint": "j" }, { "name": "a", "type": "look_at", "joint": "j" })")
             .find("twice") != std::string::npos);
@@ -522,6 +530,81 @@ TEST_CASE("ik: foot placement stands a foot on the ground under it and lowers th
     scene.quit();
 }
 
+TEST_CASE("ik: foot placement stands a foot on the tread under its toe or its heel, and on a slope under its tip")
+{
+    runtime::scene scene;
+    scene.init();
+    runtime::node& character = scene.create_node(core::string_id{"character"});
+    runtime::node& hips = scene.create_node(core::string_id{"hips"}, &character);
+    const auto rig = make_leg();
+    runtime::animator_component animator{rig, stand()};
+    animator.bind_node(pelvis, hips);
+    // The foot reaches 0.05 behind its tip and 0.15 ahead of it, along +Z.
+    REQUIRE(animator.set_graph(parse(R"({
+        "layers": [ { "name": "base", "states": [ { "name": "stand", "motion": "stand" } ] } ],
+        "ik": [ { "name": "foot", "type": "two_bone", "joint": "foot", "bend": [ 0, 0, 1 ],
+                  "ground": { "ray_up": 0.5, "ray_down": 0.5, "forward": [ 0, 0, 1 ], "heel": 0.05, "toe": 0.15 } } ],
+        "foot_placement": { "pelvis": "pelvis", "max_drop": 0.3, "speed": 100000 }
+    })")));
+
+    // The ground: a tread 0.15 high from @p edge on along +Z (or, when
+    // @p rising is false, up to it), the floor elsewhere, or a slope.
+    float edge = 0.0f;
+    bool rising = true;
+    bool slope = false;
+    const float tilt = 0.25f;
+    std::vector<math::vec3> asked;
+    const runtime::ground_query ground = [&](const math::vec3& origin,
+                                             const math::vec3& direction,
+                                             float distance,
+                                             std::uint32_t) -> std::optional<runtime::ground_hit>
+    {
+        asked.push_back(origin);
+        if (direction.y >= 0.0f)
+        {
+            return std::nullopt;
+        }
+        if (slope)
+        {
+            const float height = tilt * origin.z;
+            return origin.y - height > distance
+                       ? std::nullopt
+                       : std::optional<runtime::ground_hit>{runtime::ground_hit{
+                             math::vec3{origin.x, height, origin.z}, math::normalize(math::vec3{0.0f, 1.0f, -tilt})}};
+        }
+        const float height = (origin.z >= edge) == rising ? 0.15f : 0.0f;
+        return runtime::ground_hit{math::vec3{origin.x, height, origin.z}, math::vec3{0.0f, 1.0f, 0.0f}};
+    };
+    const auto foot_height = [&]
+    {
+        asked.clear();
+        animator.prepare_ik(ground, 1.0 / 60.0);
+        animator.advance(1.0 / 60.0);
+        std::vector<math::trs> pose;
+        animator.graph()->evaluate(pose);
+        return position(*rig, pose, foot).y;
+    };
+
+    // The tip past a tread's edge, its toe on the tread: the foot stands on the tread, from three rays.
+    edge = 0.1f;
+    CHECK(foot_height() == doctest::Approx(0.15f).epsilon(1e-2));
+    REQUIRE(asked.size() == 3);
+    check_vec(asked[0], math::vec3{0.0f, 0.5f, 0.0f});
+    check_vec(asked[1], math::vec3{0.0f, 0.5f, -0.05f});
+    check_vec(asked[2], math::vec3{0.0f, 0.5f, 0.15f});
+    // The toe short of the edge: the floor.
+    edge = 0.2f;
+    CHECK(foot_height() == doctest::Approx(0.0f).epsilon(1e-2));
+    // Coming down, the heel still on the tread above.
+    edge = -0.03f;
+    rising = false;
+    CHECK(foot_height() == doctest::Approx(0.15f).epsilon(1e-2));
+    // On a slope the toe, uphill, does not lift the foot: each ray's plane is taken under the tip.
+    slope = true;
+    CHECK(foot_height() == doctest::Approx(0.0f).epsilon(1e-2));
+    scene.quit();
+}
+
 TEST_CASE("ik: foot placement keeps the planted foot on stairs and a slope as the character climbs them")
 {
     // Eight 0.15 m steps 0.3 m deep from z = 1 up to a landing. The
@@ -534,6 +617,10 @@ TEST_CASE("ik: foot placement keeps the planted foot on stairs and a slope as th
     { return ground_sample{z < 1.0f ? 0.0f : rise * std::min(std::floor((z - 1.0f) / run) + 1.0f, steps)}; };
     const auto stairs_floor = [](float z) { return std::clamp(rise * (z - 1.0f + run) / run, 0.0f, rise * steps); };
     const sole_gaps on_stairs = walk_over(stairs, stairs_floor, 1.0f - run, 1.0f + run * (steps - 1.0f));
+    // The same stairs walked down, from the landing at their top.
+    const auto down_stairs = [&stairs](float z) { return ground_sample{rise * steps - stairs(z).height}; };
+    const auto down_floor = [&stairs_floor](float z) { return rise * steps - stairs_floor(z); };
+    const sole_gaps down = walk_over(down_stairs, down_floor, 1.0f - run, 1.0f + run * (steps - 1.0f));
 
     // A 15 degree ramp from z = 1 up to a landing a metre higher, the floor on it.
     const float slope = std::tan(core::math::pi / 12.0f);
@@ -553,6 +640,13 @@ TEST_CASE("ik: foot placement keeps the planted foot on stairs and a slope as th
          " m at worst; every foot ",
          on_stairs.on_ground,
          " m");
+    INFO("down the stairs: the planted foot ",
+         down.planted,
+         " m on average, ",
+         down.worst,
+         " m at worst; every foot ",
+         down.on_ground,
+         " m");
     INFO("ramp: the planted foot ",
          on_ramp.planted,
          " m on average, ",
@@ -560,12 +654,15 @@ TEST_CASE("ik: foot placement keeps the planted foot on stairs and a slope as th
          " m at worst; every foot ",
          on_ramp.on_ground,
          " m");
-    CHECK(on_stairs.planted < 0.01f);
-    CHECK(on_ramp.planted < 0.01f);
+    // The planted foot stands where it landed, on the ground.
+    CHECK(on_stairs.planted < 0.0057f);
+    CHECK(down.planted < 0.0057f);
+    CHECK(on_ramp.planted < 0.0057f);
     // Every foot on the ground, the frames each lands in among them: a foot
-    // that swings over a step's edge just before it lands meets the higher
-    // tread while the step in the ground under it still eases in.
-    CHECK(on_stairs.on_ground < 0.02f);
+    // that swings over a step's edge just before it lands still lands on
+    // the tread it meets.
+    CHECK(on_stairs.on_ground < 0.006f);
+    CHECK(down.on_ground < 0.006f);
     CHECK(on_ramp.on_ground < 0.005f);
 }
 

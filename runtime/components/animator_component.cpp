@@ -4,6 +4,7 @@
 #include <runtime/components/animator_component.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <utility>
@@ -14,6 +15,7 @@
 #include <core/math/aabb.hpp>
 #include <core/math/frustum.hpp>
 #include <rendering_engine/render_world.hpp>
+#include <runtime/animation/ik.hpp>
 #include <runtime/components/drawn_bounds.hpp>
 #include <runtime/components/mesh_component.hpp>
 
@@ -201,9 +203,15 @@ namespace runtime
             math::vec3 ground_point{0.0f, 0.0f, 0.0f};
             math::vec3 ground_local{0.0f, 0.0f, 0.0f};
             math::vec3 ground_normal{0.0f, 0.0f, 1.0f};
+            // How high the tip stood above the planted foot's tip at the latest
+            // step, in the skeleton's model space, as it was animated.
+            std::optional<float> lift;
         };
         std::vector<ik_goal> ik_goals;
         float pelvis_drop{0.0f};
+        // Each joint's model-space place in the bind pose, the turn a foot's
+        // heel and toe turn from; filled when foot placement first needs it.
+        std::vector<math::trs> bind_model;
 
         // The node the animator sits on: the frame IK falls back to.
         node_handle owner;
@@ -940,6 +948,61 @@ namespace runtime
             const math::vec4 out = m * math::vec4{d.x, d.y, d.z, 0.0f};
             return math::vec3{out.x, out.y, out.z};
         }
+
+        // How far above the planted foot a foot must have stood for its
+        // coming down to be a landing: below it, the foot is planted too, and
+        // its ground eases in with time alone.
+        constexpr float k_landing_lift = 0.005f;
+
+        // The ground under a foot whose tip stands at @p tip (world space):
+        // a ray down under the tip, and under the heel and the toe, along
+        // @p pointing (unit, along the ground; zero for neither), when the
+        // setting reaches them. Each hit's plane is taken where it lies
+        // under the tip, and the highest is the ground, its point the one
+        // under the tip; a plane too steep to stand on (a riser met at its
+        // edge) stands for its hit's own height.
+        std::optional<ground_hit> ground_under_foot(const ground_query& query,
+                                                    const animation::ik_ground& ground,
+                                                    const math::vec3& tip,
+                                                    const math::vec3& up,
+                                                    const math::vec3& pointing)
+        {
+            // Under the tip, then under the heel and the toe where they reach.
+            std::array<float, 3> offsets{0.0f, 0.0f, 0.0f};
+            std::size_t rays = 1;
+            if (math::dot(pointing, pointing) > 0.0f)
+            {
+                for (const float offset : {-ground.heel, ground.toe})
+                {
+                    if (offset != 0.0f)
+                    {
+                        offsets[rays++] = offset;
+                    }
+                }
+            }
+            const float reach = ground.ray_up + ground.ray_down;
+            std::optional<ground_hit> best;
+            float best_height = 0.0f;
+            for (std::size_t k = 0; k < rays; ++k)
+            {
+                const math::vec3 under = tip + pointing * offsets[k];
+                const std::optional<ground_hit> hit = query(under + up * ground.ray_up, -up, reach, ground.layer_mask);
+                if (!hit)
+                {
+                    continue;
+                }
+                const math::vec3 normal = math::normalize(hit->normal);
+                const float facing = math::dot(normal, up);
+                const float height = facing > 0.5f ? math::dot(tip, up) + math::dot(hit->point - tip, normal) / facing
+                                                   : math::dot(hit->point, up);
+                if (!best.has_value() || height > best_height)
+                {
+                    best_height = height;
+                    best = ground_hit{tip + up * (height - math::dot(tip, up)), normal, hit->node};
+                }
+            }
+            return best;
+        }
     } // namespace
 
     bool animator_component::set_ik_target(std::string_view name, const core::math::vec3& position, float weight)
@@ -1002,6 +1065,21 @@ namespace runtime
         const float ease = delta_seconds > 0.0
                                ? 1.0f - std::exp(-std::max(feet.speed, 0.0f) * static_cast<float>(delta_seconds))
                                : 0.0f;
+        // The feet's height at rest: the lowest a foot on the ground stands
+        // as animated (the planted one's), in the skeleton's model space.
+        const math::vec3 model_up = math::normalize(feet.up);
+        std::optional<float> rest;
+        for (std::size_t i = 0; i < state.ik_goals.size(); ++i)
+        {
+            const math::trs* placed = graph.ik_source(i);
+            if (source.ik[i].ground.enabled && state.ik_goals[i].source == impl::ik_goal::kind::none &&
+                placed != nullptr)
+            {
+                const float height = math::dot(placed->translation, model_up);
+                rest = rest ? std::min(*rest, height) : height;
+            }
+        }
+
         float lowest = 0.0f;
         bool grounded = false;
         for (std::size_t i = 0; i < state.ik_goals.size(); ++i)
@@ -1019,6 +1097,7 @@ namespace runtime
             if (goal.source != impl::ik_goal::kind::none)
             {
                 goal.floor.reset();
+                goal.lift.reset();
                 const node* target = goal.target.get();
                 if (goal.source == impl::ik_goal::kind::node && target == nullptr)
                 {
@@ -1037,6 +1116,7 @@ namespace runtime
             if (!setting.ground.enabled || !query || placed == nullptr)
             {
                 goal.floor.reset();
+                goal.lift.reset();
                 graph.set_ik_target(i, math::vec3{0.0f, 0.0f, 0.0f}, 0.0f);
                 continue;
             }
@@ -1047,7 +1127,24 @@ namespace runtime
             const math::vec3 up = math::normalize(transform_direction(to_world, feet.up));
             const math::vec3 origin = foot + up * setting.ground.ray_up;
             const float reach = setting.ground.ray_up + setting.ground.ray_down;
-            const std::optional<ground_hit> hit = query(origin, -up, reach, setting.ground.layer_mask);
+            if (state.bind_model.size() != state.skeleton->joint_count())
+            {
+                animation::model_pose(*state.skeleton, state.skeleton->bind_pose(), state.bind_model);
+            }
+            // The way the foot points along the ground: its forward in the
+            // bind pose, turned as the foot turned from there.
+            math::vec3 pointing{0.0f, 0.0f, 0.0f};
+            if (setting.ground.heel > 0.0f || setting.ground.toe > 0.0f)
+            {
+                const math::quat turned = placed->rotation * math::inverse(state.bind_model[joint].rotation);
+                math::vec3 along = transform_direction(to_world, turned * setting.ground.forward);
+                along = along - math::dot(along, up) * up;
+                if (math::length(along) > 1e-4f)
+                {
+                    pointing = math::normalize(along);
+                }
+            }
+            const std::optional<ground_hit> hit = ground_under_foot(query, setting.ground, foot, up, pointing);
             const float wanted = hit ? math::dot(hit->point - floor, up) : 0.0f;
 
             // Over the ground the offset eases in world space. The latest
@@ -1077,7 +1174,18 @@ namespace runtime
                     goal.ground_offset -= climbed;
                 }
             }
-            goal.ground_offset += (wanted - goal.ground_offset) * ease;
+            // A foot coming down closes as much of the rest of the way as it
+            // comes down towards the planted foot's height this step, so it
+            // lands on the ground it meets, however late it swung over a
+            // step's edge.
+            const float lift = math::dot(placed->translation, model_up) - rest.value_or(0.0f);
+            float closing = ease;
+            if (hit && goal.lift && *goal.lift > k_landing_lift && lift < *goal.lift)
+            {
+                closing = std::max(closing, 1.0f - std::max(lift, 0.0f) / *goal.lift);
+            }
+            goal.lift = lift;
+            goal.ground_offset += (wanted - goal.ground_offset) * closing;
             if (hit)
             {
                 const node* on = hit->node;

@@ -373,6 +373,16 @@ namespace runtime::animation
                     ik.ground.enabled = true;
                     ik.ground.ray_up = number_or(*ground, "ray_up", ik.ground.ray_up, where + "'s ground");
                     ik.ground.ray_down = number_or(*ground, "ray_down", ik.ground.ray_down, where + "'s ground");
+                    if (ground->contains("forward"))
+                    {
+                        ik.ground.forward = vector_of((*ground)["forward"], where + "'s ground forward");
+                    }
+                    ik.ground.heel = number_or(*ground, "heel", ik.ground.heel, where + "'s ground");
+                    ik.ground.toe = number_or(*ground, "toe", ik.ground.toe, where + "'s ground");
+                    if (ik.ground.heel < 0.0f || ik.ground.toe < 0.0f)
+                    {
+                        fail(where + "'s ground heel and toe are lengths, not below zero");
+                    }
                     ik.ground.align = bool_or(*ground, "align", ik.ground.align, where + "'s ground");
                     if (ground->contains("layer_mask"))
                     {
