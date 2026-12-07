@@ -83,4 +83,27 @@ float3 brdf(float3 N,
     return (kD * albedo / PI + specular) * radiance * nDotL;
 }
 
+// The clear coat's reflectance at normal incidence: the layer is a
+// dielectric of index 1.5 (KHR_materials_clearcoat), its f90 1.
+static const float AE_CLEARCOAT_F0 = 0.04;
+
+// Outgoing radiance from one light off a clear coat of the given
+// roughness over normal N: its specular lobe alone, without the factor
+// that says how much of the layer there is, nor what it takes from the
+// surface below (shade_lit_surface, include/lit_shading.hlsli).
+float3 clearcoat_brdf(float3 N, float3 V, float3 L, float3 radiance, float roughness)
+{
+    float nDotL = max(dot(N, L), 0.0);
+    if (nDotL <= 0.0)
+    {
+        return ((float3)(0.0));
+    }
+    float3 H = normalize(V + L);
+    float NDF = distribution_ggx(N, H, roughness);
+    float G = geometry_smith(N, V, L, roughness);
+    float3 F = fresnel_schlick(max(dot(H, V), 0.0), ((float3)(AE_CLEARCOAT_F0)), 1.0);
+    float3 specular = NDF * G * F / (4.0 * max(dot(N, V), 0.0) * nDotL + 0.0001);
+    return specular * radiance * nDotL;
+}
+
 #endif // AE_BRDF_HLSLI

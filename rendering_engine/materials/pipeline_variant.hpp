@@ -159,6 +159,12 @@ namespace rendering_engine
         // the material's shared extension sampler (standard_material.hpp).
         use_specular_map = 1u << 13,
         use_specular_color_map = 1u << 14,
+
+        // The standard material's clear coat (KHR_materials_clearcoat): a
+        // second, dielectric specular layer over the surface, of the
+        // material's clear coat factor and roughness. Set while the factor
+        // is above 0.
+        use_clearcoat = 1u << 15,
     };
 
     constexpr uint64_t keyword_bit(material_keyword keyword)
@@ -166,7 +172,7 @@ namespace rendering_engine
         return static_cast<uint64_t>(keyword);
     }
 
-    constexpr uint32_t material_keyword_count = 15;
+    constexpr uint32_t material_keyword_count = 16;
 
     // Every keyword, in bit order.
     constexpr std::array<material_keyword, material_keyword_count> all_material_keywords = {
@@ -185,6 +191,7 @@ namespace rendering_engine
         material_keyword::instanced,
         material_keyword::use_specular_map,
         material_keyword::use_specular_color_map,
+        material_keyword::use_clearcoat,
     };
 
     // The preprocessor symbol @p keyword defines (@c "USE_ALBEDO_MAP", ...).
@@ -222,6 +229,8 @@ namespace rendering_engine
             return "USE_SPECULAR_MAP";
         case material_keyword::use_specular_color_map:
             return "USE_SPECULAR_COLOR_MAP";
+        case material_keyword::use_clearcoat:
+            return "USE_CLEARCOAT";
         }
         return "";
     }

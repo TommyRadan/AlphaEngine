@@ -23,16 +23,17 @@
 
 namespace
 {
-    // std140 layout for the per-material params UBO, five vec4 rows:
+    // std140 layout for the per-material params UBO, six vec4 rows:
     //   0  baseColor   (rgb tint, a alpha)
     //   16 emissive    (rgb colour, a intensity)
     //   32 params      (x metalness, y roughness, z opacity, w occlusion strength)
     //   48 iblParams   (x ibl enabled, y ibl intensity, z alpha cutoff,
     //                   w dielectric F0 from the ior)
     //   64 specular    (rgb specular colour, linear; a specular factor)
-    // 80 bytes total. Which maps are sampled is a compile-time keyword,
+    //   80 clearcoat   (x clear coat factor, y clear coat roughness)
+    // 96 bytes total. Which maps are sampled is a compile-time keyword,
     // not a flag in here.
-    constexpr size_t material_ubo_size = 80;
+    constexpr size_t material_ubo_size = 96;
     constexpr size_t material_param_count = material_ubo_size / sizeof(float);
 
     // The record standard.hlsl reads when the template draws by index
@@ -48,7 +49,7 @@ namespace
         std::array<float, material_param_count> params{};
         std::array<uint32_t, 24> maps{};
     };
-    static_assert(sizeof(standard_record) == 176, "a standard record is five vec4s and six uvec4s");
+    static_assert(sizeof(standard_record) == 192, "a standard record is six vec4s and six uvec4s");
     static_assert(2 * record_map_count <= std::tuple_size_v<decltype(standard_record::maps)>);
 
     // Attribute location of the tangent in the position+uv+normal+tangent
@@ -107,6 +108,14 @@ namespace
     {
         const auto component = [](float value) { return std::isfinite(value) ? std::max(value, 0.0f) : 1.0f; };
         return core::math::vec3{component(color.x), component(color.y), component(color.z)};
+    }
+
+    // A clear coat's factor or roughness as set_clearcoat_factor and
+    // set_clearcoat_roughness hold it: 0 to 1, 0 for a value that is not
+    // finite.
+    float held_clearcoat_value(float value)
+    {
+        return std::isfinite(value) ? std::clamp(value, 0.0f, 1.0f) : 0.0f;
     }
 } // namespace
 
@@ -295,6 +304,9 @@ namespace rendering_engine
         m_ior = held_ior(values.ior);
         m_specular_factor = held_specular_factor(values.specular_factor);
         m_specular_color = held_specular_color(values.specular_color);
+        m_clearcoat_factor = held_clearcoat_value(values.clearcoat_factor);
+        m_clearcoat_roughness = held_clearcoat_value(values.clearcoat_roughness);
+        update_keywords();
         upload_params();
     }
 
@@ -431,6 +443,29 @@ namespace rendering_engine
     const core::math::vec3& standard_material::specular_color() const noexcept
     {
         return m_specular_color;
+    }
+
+    void standard_material::set_clearcoat_factor(float factor)
+    {
+        m_clearcoat_factor = held_clearcoat_value(factor);
+        update_keywords();
+        upload_params();
+    }
+
+    float standard_material::clearcoat_factor() const noexcept
+    {
+        return m_clearcoat_factor;
+    }
+
+    void standard_material::set_clearcoat_roughness(float roughness)
+    {
+        m_clearcoat_roughness = held_clearcoat_value(roughness);
+        upload_params();
+    }
+
+    float standard_material::clearcoat_roughness() const noexcept
+    {
+        return m_clearcoat_roughness;
     }
 
     void standard_material::set_specular_map(const assets::image& image, assets::color_space space)
@@ -729,6 +764,10 @@ namespace rendering_engine
         {
             mask |= keyword_bit(material_keyword::use_specular_color_map);
         }
+        if (m_clearcoat_factor > 0.0f)
+        {
+            mask |= keyword_bit(material_keyword::use_clearcoat);
+        }
         set_keywords(mask);
     }
 
@@ -853,6 +892,8 @@ namespace rendering_engine
         payload[17] = m_specular_color.y;
         payload[18] = m_specular_color.z;
         payload[19] = m_specular_factor;
+        payload[20] = m_clearcoat_factor;
+        payload[21] = m_clearcoat_roughness;
 
         if (m_uploaded != payload)
         {
