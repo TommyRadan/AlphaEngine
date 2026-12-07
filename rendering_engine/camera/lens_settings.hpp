@@ -3,7 +3,8 @@
 
 /**
  * @file lens_settings.hpp
- * @brief A camera's lens: its focal length, aperture and focus, and the shape of its aperture.
+ * @brief A camera's lens: its focal length, aperture and focus, the shape of its aperture, and the lens and film
+ *        effects drawn over its image.
  */
 
 #pragma once
@@ -13,8 +14,9 @@
 namespace rendering_engine
 {
     /**
-     * @brief The lens of a camera (@c camera::set_lens), whose depth of field
-     *        the renderer simulates while @ref depth_of_field is on.
+     * @brief The lens of a camera (@c camera::set_lens): the depth of field
+     *        the renderer simulates while @ref depth_of_field is on, and the
+     *        lens and film effects it draws over the camera's image.
      *
      * A thin lens of focal length @ref focal_length stopped down to the
      * f-number @ref aperture and focused at @ref focus_distance: a point at
@@ -27,6 +29,16 @@ namespace rendering_engine
      * on a real camera of that framing. The aperture's shape, the shape a
      * point's blur takes (its bokeh), is a regular polygon of
      * @ref blade_count blades, or a disc for fewer than three.
+     *
+     * The rest are the flaws of a real lens and of film, each off at 0, the
+     * default, and stronger above it: the colours of the image parting
+     * toward its edges (@ref chromatic_aberration), its corners darkening
+     * (@ref vignette), the grain of the film (@ref film_grain), and a
+     * sharpening of its detail (@ref sharpen). They apply to a camera of
+     * either projection. The renderer's post settings
+     * (@c post_settings::chromatic_aberration and the rest) can turn each
+     * off for every camera and give its shape; with all of them at 0 the
+     * image is exactly what it is without them.
      *
      * Plain settings with no validation of their own: @c camera::set_lens
      * holds each field to its range (@ref min_aperture and the rest).
@@ -57,6 +69,25 @@ namespace rendering_engine
         /// corner on the image's +x axis.
         float blade_rotation{0.0f};
 
+        /// Lateral chromatic aberration: how far apart the red and the blue
+        /// of the image lie at its corners, as a fraction of the image's
+        /// height, the gap growing from nothing at its centre; up to
+        /// @ref max_chromatic_aberration.
+        float chromatic_aberration{0.0f};
+
+        /// How much the image darkens toward its corners, from 0 to 1, which
+        /// blackens them.
+        float vignette{0.0f};
+
+        /// How strong the film's grain is, from 0 to 1, at which it moves a
+        /// pixel's displayed brightness by up to an eighth of its range.
+        float film_grain{0.0f};
+
+        /// How much the image's detail is sharpened, from 0 to 1, at which a
+        /// pixel's difference from the mean of its four neighbours doubles,
+        /// held to the range they span so no edge rings.
+        float sharpen{0.0f};
+
         /// The smallest f-number @c camera::set_lens keeps (an f/0.7 lens).
         static constexpr float min_aperture = 0.7f;
         /// The largest f-number @c camera::set_lens keeps.
@@ -72,6 +103,8 @@ namespace rendering_engine
         static constexpr float max_focus_distance = 1.0e6f;
         /// The most blades @c camera::set_lens keeps.
         static constexpr int32_t max_blade_count = 16;
+        /// The widest chromatic aberration @c camera::set_lens keeps.
+        static constexpr float max_chromatic_aberration = 0.05f;
 
         constexpr bool operator==(const lens_settings& other) const noexcept = default;
     };

@@ -16,8 +16,10 @@
 #include <rendering_engine/gpu/render_target.hpp>
 #include <rendering_engine/gpu/shader.hpp>
 #include <rendering_engine/gpu/shader_hot_reload.hpp>
+#include <rendering_engine/passes/post/film_effects.hpp>
 #include <rendering_engine/passes/post/fullscreen_triangle.hpp>
 #include <rendering_engine/passes/view_bind_group.hpp>
+#include <rendering_engine/render_proxies.hpp>
 #include <rendering_engine/view_resources.hpp>
 
 namespace
@@ -28,16 +30,20 @@ namespace
     // enumerator values exactly: 0 = none (clamp only), 1 = Reinhard,
     // 2 = ACES filmic.
 
-    // The std140 block: the exposure sits at offset 0, the operator at
-    // offset 4, the grading intensity at offset 8, the gamma-encode switch
-    // at offset 12 and the HDR headroom at offset 16, padded to 32 bytes.
-    constexpr std::size_t tonemap_ubo_size = 32;
+    // The std140 head every variant reads: the exposure sits at offset 0,
+    // the operator at offset 4, the grading intensity at offset 8, the
+    // gamma-encode switch at offset 12 and the HDR headroom at offset 16,
+    // padded to 32 bytes. The film variant reads the film effects' block
+    // after it.
+    constexpr std::size_t tonemap_head_size = 32;
+    constexpr std::size_t tonemap_ubo_size = tonemap_head_size + sizeof(rendering_engine::film_effects_block);
 
     std::array<std::byte, tonemap_ubo_size> pack_uniforms(float exposure,
                                                           rendering_engine::tonemap_operator op,
                                                           float grading_intensity,
                                                           bool encode_gamma,
-                                                          float headroom)
+                                                          float headroom,
+                                                          const rendering_engine::film_effects_block& film)
     {
         std::array<std::byte, tonemap_ubo_size> bytes{};
         const std::int32_t op_value = static_cast<std::int32_t>(op);
@@ -47,6 +53,7 @@ namespace
         std::memcpy(bytes.data() + 2 * sizeof(float), &grading_intensity, sizeof(float));
         std::memcpy(bytes.data() + 3 * sizeof(float), &encode_value, sizeof(std::int32_t));
         std::memcpy(bytes.data() + 4 * sizeof(float), &headroom, sizeof(float));
+        std::memcpy(bytes.data() + tonemap_head_size, &film, sizeof(film));
         return bytes;
     }
 } // namespace
@@ -73,6 +80,10 @@ namespace rendering_engine
             {
                 fragment.defines.emplace_back("USE_AUTO_EXPOSURE", "1");
             }
+            if ((variant & variant_film) != 0)
+            {
+                fragment.defines.emplace_back("USE_FILM_EFFECTS", "1");
+            }
             m_fragment_shaders[variant] = gpu::create_library_shader_module(gpu, fragment, gpu::shader_stage::fragment);
         }
 
@@ -87,9 +98,10 @@ namespace rendering_engine
         // The Tonemap block holds the exposure scale, the operator
         // selector and the grading blend, all live-tunable through
         // frame_context::post, and whether the shader gamma-encodes, which
-        // follows the view's output; it is uploaded every frame, per view,
-        // and bound by offset. std140 lays the four out contiguously in the
-        // 16-byte minimum.
+        // follows the view's output, then the film effects' parameters; it
+        // is uploaded every frame, per view, and bound by offset. std140
+        // lays the first four out contiguously in the first 16 bytes, which
+        // every variant reads, and only the film variant reads the rest.
 
         // Every variant shares one layout; a variant that compiles a
         // sampler out simply never reads its slot.
@@ -227,13 +239,17 @@ namespace rendering_engine
 
         // Pick the variant: grading only with a table and a visible blend,
         // eye adaptation only while the auto-exposure pass publishes a
-        // result. A texture the variant does not sample is left unbound
-        // (invalid) so toggling one effect never rebinds for the other.
+        // result, the film effects only while the view's camera asks for
+        // one the post settings allow. A texture the variant does not
+        // sample is left unbound (invalid) so toggling one effect never
+        // rebinds for the other.
         const gpu::texture published_lut = resources.get(frame_resources::grading_lut);
         const gpu::texture published_exposure = resources.get(frame_resources::exposure);
         const bool grading = published_lut.valid() && ctx.post.grading.intensity > 0.0f;
         const bool auto_exposure = published_exposure.valid();
-        m_variant = (grading ? variant_grading : 0) | (auto_exposure ? variant_auto_exposure : 0);
+        const bool film = ctx.active_camera != nullptr && film_effects_active(ctx.post, ctx.active_camera->lens);
+        m_variant =
+            (grading ? variant_grading : 0) | (auto_exposure ? variant_auto_exposure : 0) | (film ? variant_film : 0);
         const gpu::texture grading_lut = grading ? published_lut : gpu::texture{};
         const gpu::texture exposure = auto_exposure ? published_exposure : gpu::texture{};
 
@@ -246,11 +262,18 @@ namespace rendering_engine
         const view_output* output = resources.find(frame_resources::output);
         const bool encode_gamma = output != nullptr ? !output->srgb : !m_device->swapchain_encodes_srgb();
         const float headroom = output != nullptr ? output->hdr_headroom : 1.0f;
+        // The film effects follow the camera's lens and the post settings;
+        // the other variants never read them.
+        const film_effects_block film_block =
+            film ? make_film_effects_block(
+                       ctx.post, ctx.active_camera->lens, ctx.output_width, ctx.output_height, ctx.frame_index)
+                 : film_effects_block{};
         const std::array<std::byte, tonemap_ubo_size> bytes = pack_uniforms(ctx.post.exposure,
                                                                             ctx.post.tonemap_op,
                                                                             grading ? ctx.post.grading.intensity : 1.0f,
                                                                             encode_gamma,
-                                                                            headroom);
+                                                                            headroom,
+                                                                            film_block);
         m_tonemap_offset = gpu::upload(*m_device, bytes.data(), bytes.size()).dynamic_offset();
 
         // Bind this frame's HDR image and the optional inputs. The handles

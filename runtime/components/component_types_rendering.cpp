@@ -9,10 +9,12 @@
  *
  * - @c "camera": projection (none / perspective / orthographic), its
  *   parameters, priority, the main flag and the camera's local offset under
- *   the node, and a perspective camera's lens (rendering_engine::lens_settings:
+ *   the node, a perspective camera's lens (rendering_engine::lens_settings:
  *   the depth-of-field flag, the focus distance, the f-number, the focal
- *   length in millimetres and the aperture's blades and their rotation). The
- *   aspect ratio follows the drawable and is not saved.
+ *   length in millimetres and the aperture's blades and their rotation), and
+ *   the film effects of either projection's lens (the chromatic aberration,
+ *   the vignette, the film grain and the sharpening). The aspect ratio
+ *   follows the drawable and is not saved.
  * - @c "decal": the box's size, the albedo, normal and surface maps as asset
  *   references, the tint, the strengths it blends each channel with, the
  *   roughness and metalness it writes, the sort order, the angle and
@@ -1227,6 +1229,31 @@ namespace
                 { edit_lens(c, [value](rendering_engine::lens_settings& lens) { lens.blade_rotation = value; }); })
             .angle()
             .when(is_perspective)
+            .field(
+                "chromatic_aberration",
+                [](const camera_component& c) { return lens_of(c).chromatic_aberration; },
+                [](camera_component& c, float value) {
+                    edit_lens(c, [value](rendering_engine::lens_settings& lens) { lens.chromatic_aberration = value; });
+                })
+            .when(has_camera)
+            .field(
+                "vignette",
+                [](const camera_component& c) { return lens_of(c).vignette; },
+                [](camera_component& c, float value)
+                { edit_lens(c, [value](rendering_engine::lens_settings& lens) { lens.vignette = value; }); })
+            .when(has_camera)
+            .field(
+                "film_grain",
+                [](const camera_component& c) { return lens_of(c).film_grain; },
+                [](camera_component& c, float value)
+                { edit_lens(c, [value](rendering_engine::lens_settings& lens) { lens.film_grain = value; }); })
+            .when(has_camera)
+            .field(
+                "sharpen",
+                [](const camera_component& c) { return lens_of(c).sharpen; },
+                [](camera_component& c, float value)
+                { edit_lens(c, [value](rendering_engine::lens_settings& lens) { lens.sharpen = value; }); })
+            .when(has_camera)
             .field(
                 "priority",
                 [](const camera_component& c) { return c.get()->get_priority(); },
