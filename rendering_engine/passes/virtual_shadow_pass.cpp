@@ -631,7 +631,8 @@ namespace rendering_engine
                 m_caster_rects.push_back(draw.bounded && m_has_sun ? light_rect(m_clipmap, draw.bounds) : math::vec4{});
                 m_caster_bounds.push_back(draw.bounds);
                 m_caster_bounded.push_back(draw.bounded ? 1 : 0);
-                m_caster_clusters.push_back({draw.cluster_buffer, draw.first_cluster, draw.cluster_count, draw.world});
+                m_caster_clusters.push_back(
+                    {draw.cluster_buffer, draw.first_cluster, draw.cluster_count, draw.world, draw.world_scale});
                 prepare_alpha_tested_shadow_pipeline(gpu, m_two_sided.alpha_tested, draw.item);
                 prepare_alpha_tested_shadow_pipeline(gpu, m_back_culled.alpha_tested, draw.item);
             }
@@ -718,7 +719,7 @@ namespace rendering_engine
                                          m_caster_clusters);
                         m_view_projections.push_back(page.view_projection);
                     }
-                    culling.upload(m_view_projections);
+                    culling.upload(m_view_projections, shadow_lod_eye(ctx));
                 }
                 m_culling_groups = groups;
             }

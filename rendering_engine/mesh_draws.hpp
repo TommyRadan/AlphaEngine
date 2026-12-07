@@ -92,6 +92,10 @@ namespace rendering_engine
         // for none.
         float instance_cull_distance{0.0f};
 
+        // The length of the world matrix's longest axis, which a cluster's
+        // level-of-detail error and sphere are scaled by to world units.
+        float world_scale{1.0f};
+
         // The proxy's handle index: the id the render world's spatial index
         // (@ref render_world::spatial_index) holds a bounded scene proxy
         // under, and so the slot of a query's marks that says whether it

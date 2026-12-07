@@ -398,6 +398,7 @@ namespace rendering_engine
         m_items.clear();
         m_item_bounds.clear();
         m_item_bounded.clear();
+        m_item_clusters.clear();
         m_item_changed.clear();
         m_item_proxies.clear();
         m_culling->begin();
@@ -570,6 +571,8 @@ namespace rendering_engine
                 m_items.push_back(draw.item);
                 m_item_bounds.push_back(draw.bounds);
                 m_item_bounded.push_back(draw.bounded ? 1 : 0);
+                m_item_clusters.push_back(
+                    {draw.cluster_buffer, draw.first_cluster, draw.cluster_count, draw.world, draw.world_scale});
                 m_item_changed.push_back(draw.changed ? 1 : 0);
                 m_item_proxies.push_back(draw.proxy_index);
                 prepare_alpha_tested_shadow_pipeline(*m_device, m_spot_pipelines.alpha_tested, draw.item);
@@ -614,10 +617,11 @@ namespace rendering_engine
             }
             m_tile_view[t] = static_cast<uint32_t>(m_drawn_view_projections.size());
             m_drawn_view_projections.push_back(m_tiles[t].view_projection);
-            m_culling->add_view(m_items, reaching, m_item_bounds, m_item_bounded, &m_tiles[t].pipelines->alpha_tested);
+            m_culling->add_view(
+                m_items, reaching, m_item_bounds, m_item_bounded, &m_tiles[t].pipelines->alpha_tested, m_item_clusters);
         }
         state.cache.end_frame();
-        m_culling->upload(m_drawn_view_projections);
+        m_culling->upload(m_drawn_view_projections, shadow_lod_eye(ctx));
         publish(ctx, state);
     }
 

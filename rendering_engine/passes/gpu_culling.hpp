@@ -16,6 +16,7 @@
 #include <span>
 #include <vector>
 
+#include <core/export.hpp>
 #include <core/math/mat4.hpp>
 #include <core/math/vec3.hpp>
 #include <core/math/vec4.hpp>
@@ -83,7 +84,33 @@ namespace rendering_engine
     {
         core::math::vec3 position{};
         cull_cone_test test{cull_cone_test::none};
+        // The pixels a world-space length covers on screen, per unit of
+        // distance from @ref position for a perspective view (half the
+        // viewport's height times the projection's vertical scale), or,
+        // negated, at any distance for an orthographic one; and the most
+        // pixels a cluster's level-of-detail error may cover. A cluster of a
+        // hierarchy is drawn where its own error projects within that and
+        // its parent's does not. A scale of 0 draws the finest level. A
+        // shadow view picks the levels the main view draws: its eye is the
+        // main camera's, with no cone test.
+        float lod_scale{0.0f};
+        float lod_threshold{0.0f};
     };
+
+    /**
+     * @brief The eye of a camera placed by @p world with @p projection, for a
+     *        view @p viewport_height pixels high: with @p cone_test, the
+     *        camera's position (perspective) or forward direction
+     *        (orthographic) for the clusters' cone test, else its position
+     *        and no cone test (a shadow view, which draws the main view's
+     *        levels); and the clusters' levels picked by @p lod_threshold
+     *        pixels.
+     */
+    ALPHA_API cull_eye camera_cull_eye(const core::math::mat4& world,
+                                       const core::math::mat4& projection,
+                                       uint32_t viewport_height,
+                                       float lod_threshold,
+                                       bool cone_test);
 
     /** @brief One view, in the std140 layout of @c CullView (include/gpu_cull.hlsli). */
     struct gpu_cull_view

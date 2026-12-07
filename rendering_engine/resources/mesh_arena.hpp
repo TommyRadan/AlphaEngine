@@ -29,7 +29,7 @@ namespace rendering_engine
     }
 
     /**
-     * @brief One cluster of a mesh's full level as the GPU culling reads it,
+     * @brief One cluster of a mesh as the GPU culling reads it,
      *        in the std430 layout of @c CullCluster (include/gpu_cull.hlsli):
      *        its object-space box, with the first of its indices (relative
      *        to the mesh's first index) in the minimum's w and its index
@@ -37,7 +37,10 @@ namespace rendering_engine
      *        cone, the apex with the cutoff in w and the axis; and in the
      *        axis's w, as the bits of a uint, where its geometry starts in
      *        the arena's cluster geometry buffer (@ref pack_cluster_geometry),
-     *        or @ref no_cluster_geometry.
+     *        or @ref no_cluster_geometry; then the sphere its level-of-detail
+     *        error is measured in and its parent's (the centre, the radius in
+     *        w), and the two errors (@c assets::mesh_cluster::lod_error and
+     *        @c parent_error in x and y).
      */
     struct gpu_cluster
     {
@@ -45,9 +48,12 @@ namespace rendering_engine
         core::math::vec4 bounds_max{};
         core::math::vec4 cone_apex{};
         core::math::vec4 cone_axis{};
+        core::math::vec4 lod_sphere{};
+        core::math::vec4 parent_sphere{};
+        core::math::vec4 errors{};
     };
 
-    static_assert(sizeof(gpu_cluster) == 64, "a cluster is four vec4s");
+    static_assert(sizeof(gpu_cluster) == 112, "a cluster is seven vec4s");
 
     /** @brief The geometry offset of a cluster without geometry for mesh shaders. */
     inline constexpr uint32_t no_cluster_geometry = 0xffffffffu;

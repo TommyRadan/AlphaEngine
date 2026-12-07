@@ -98,14 +98,21 @@ namespace rendering_engine
         // without one.
         std::vector<assets::mesh_cluster> cluster_hierarchy;
         // Where the clusters sit in the arena's cluster buffer
-        // (@ref mesh_arena::cluster_buffer), for the GPU culling; meaningful
-        // only while @ref has_gpu_clusters.
+        // (@ref mesh_arena::cluster_buffer), for the GPU culling, and how
+        // many: the whole @ref cluster_hierarchy where the geometry has one,
+        // else @ref clusters; meaningful only while @ref has_gpu_clusters.
         uint32_t first_cluster{0};
+
+        /** @brief The clusters the GPU culling reads: @ref cluster_hierarchy, or @ref clusters without one. */
+        const std::vector<assets::mesh_cluster>& gpu_clusters() const noexcept
+        {
+            return cluster_hierarchy.empty() ? clusters : cluster_hierarchy;
+        }
 
         /** @brief Whether the clusters are on the GPU, in the arena's cluster buffer. */
         bool has_gpu_clusters() const noexcept
         {
-            return !clusters.empty() && arena != nullptr && allocation.clusters.size == clusters.size();
+            return !clusters.empty() && arena != nullptr && allocation.clusters.size == gpu_clusters().size();
         }
 
         /**

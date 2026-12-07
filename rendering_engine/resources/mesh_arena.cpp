@@ -20,6 +20,9 @@ namespace rendering_engine
         packed.bounds_max = core::math::vec4{cluster.bounds.max, std::bit_cast<float>(cluster.index_count)};
         packed.cone_apex = core::math::vec4{cluster.cone_apex, cluster.cone_cutoff};
         packed.cone_axis = core::math::vec4{cluster.cone_axis, std::bit_cast<float>(geometry)};
+        packed.lod_sphere = core::math::vec4{cluster.lod_center, cluster.lod_radius};
+        packed.parent_sphere = core::math::vec4{cluster.parent_center, cluster.parent_radius};
+        packed.errors = core::math::vec4{cluster.lod_error, cluster.parent_error, 0.0f, 0.0f};
         return packed;
     }
 

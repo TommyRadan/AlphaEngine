@@ -160,12 +160,13 @@ namespace rendering_engine
         // buffers of its own, which the morph pass reads as storage.
         if (arena != nullptr && !data.indices.empty() && !morphed)
         {
-            const std::optional<mesh_arena_allocation> placed = arena->place(data.vertex_bytes.data(),
-                                                                             data.vertex_bytes.size(),
-                                                                             data.vertex_stride,
-                                                                             data.indices.data(),
-                                                                             data.indices.size(),
-                                                                             data.clusters);
+            const std::optional<mesh_arena_allocation> placed =
+                arena->place(data.vertex_bytes.data(),
+                             data.vertex_bytes.size(),
+                             data.vertex_stride,
+                             data.indices.data(),
+                             data.indices.size(),
+                             data.cluster_hierarchy.empty() ? data.clusters : data.cluster_hierarchy);
             if (placed.has_value())
             {
                 asset->arena = arena;

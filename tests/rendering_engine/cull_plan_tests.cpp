@@ -101,6 +101,7 @@ TEST_CASE("cull plan: a draw with clusters takes a record slot per cluster")
     clustered.world = math::mat4{2.0f};
     clustered.world.m[12] = 3.0f;
     clustered.world.m[13] = 4.0f;
+    clustered.world_scale = 2.0f;
     const std::vector<cull_candidate> candidates{eligible(1, 0), clustered, eligible(1, 2), eligible(2, 3)};
     cull_plan plan;
     plan.add_view(candidates, 0);
@@ -123,6 +124,7 @@ TEST_CASE("cull plan: a draw with clusters takes a record slot per cluster")
     CHECK(member.first_cluster == 40);
     CHECK(member.cluster_count == 5);
     CHECK(member.cluster_flags == rendering_engine::cull_cluster_flags::cone);
+    CHECK(member.error_scale == 2.0f);
     CHECK(member.world_rows[0].x == 2.0f);
     CHECK(member.world_rows[0].w == 3.0f);
     CHECK(member.world_rows[1].w == 4.0f);

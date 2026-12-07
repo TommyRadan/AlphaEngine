@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstring>
 #include <memory>
 
@@ -1533,6 +1534,7 @@ namespace rendering_engine
                 candidate.first_cluster = draw.first_cluster;
                 candidate.cluster_count = draw.cluster_count;
                 candidate.world = draw.world;
+                candidate.world_scale = draw.world_scale;
                 // A cone holds only where the draw culls back faces and its
                 // placement keeps the geometry's angles.
                 const material_params& params = item.mat->params();
@@ -1574,25 +1576,8 @@ namespace rendering_engine
         // The culling tests against the view the pass rasterises with,
         // jitter included: its frustum is the one the draws are clipped to.
         m_culling->set_history_slots(history_slots);
-        // The camera's eye for the clusters' cone test: its position, or
-        // its forward direction under an orthographic projection.
-        const core::math::mat4& camera_world = ctx.active_camera->world;
-        cull_eye eye{};
-        if (ctx.active_camera->projection.m[11] != 0.0f)
-        {
-            eye.position = core::math::vec3{camera_world.m[12], camera_world.m[13], camera_world.m[14]};
-            eye.test = cull_cone_test::point;
-        }
-        else
-        {
-            const core::math::vec3 forward{-camera_world.m[8], -camera_world.m[9], -camera_world.m[10]};
-            const float length = core::math::length(forward);
-            if (length > 0.0f)
-            {
-                eye.position = forward / length;
-                eye.test = cull_cone_test::direction;
-            }
-        }
+        const cull_eye eye = camera_cull_eye(
+            ctx.active_camera->world, ctx.active_camera->projection, ctx.viewport_height, ctx.lod_error_pixels, true);
         m_culling->set_cluster_buffer(cluster_buffer);
         m_culling->upload(m_plan, {&m_view_projection, 1}, {&eye, 1});
         m_gpu_culled = true;

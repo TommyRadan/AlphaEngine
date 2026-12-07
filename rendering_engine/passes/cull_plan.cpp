@@ -62,6 +62,7 @@ namespace rendering_engine
                 member.first_cluster = candidate.first_cluster;
                 member.cluster_count = candidate.cluster_count;
                 member.cluster_flags = candidate.cone_cull ? cull_cluster_flags::cone : 0u;
+                member.error_scale = candidate.world_scale;
                 // The rows of the column-major world matrix.
                 for (int row = 0; row < 3; ++row)
                 {

@@ -501,6 +501,7 @@ namespace rendering_engine
         m_casters.clear();
         m_item_bounds.clear();
         m_item_bounded.clear();
+        m_item_clusters.clear();
         m_culling->begin();
 
         if (caster != nullptr)
@@ -613,6 +614,8 @@ namespace rendering_engine
                     m_items.push_back(draw.item);
                     m_item_bounds.push_back(draw.bounds);
                     m_item_bounded.push_back(draw.bounded ? 1 : 0);
+                    m_item_clusters.push_back(
+                        {draw.cluster_buffer, draw.first_cluster, draw.cluster_count, draw.world, draw.world_scale});
                     prepare_alpha_tested_shadow_pipeline(*m_device, m_alpha_tested, draw.item);
                 }
                 range.count = m_items.size() - range.first;
@@ -653,10 +656,12 @@ namespace rendering_engine
                         m_reaching.push_back(static_cast<uint32_t>(i));
                     }
                 }
-                m_culling->add_view(m_items, m_reaching, m_item_bounds, m_item_bounded, &m_alpha_tested);
+                m_culling->add_view(
+                    m_items, m_reaching, m_item_bounds, m_item_bounded, &m_alpha_tested, m_item_clusters);
             }
             m_culling->upload(std::span<const math::mat4>(m_light_view_projections.data(),
-                                                          static_cast<std::size_t>(m_active_cascades)));
+                                                          static_cast<std::size_t>(m_active_cascades)),
+                              shadow_lod_eye(ctx));
         }
 
         // Published every frame, caster or not: the scene pass binds the

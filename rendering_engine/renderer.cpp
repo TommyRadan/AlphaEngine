@@ -947,6 +947,7 @@ void rendering_engine::renderer::render()
                                                      keyword_bit(material_keyword::use_subsurface)) != 0;
                                          });
     frame.draw_records = m_mesh_draws.draws_buffer();
+    frame.lod_error_pixels = m_services.graphics != nullptr ? m_services.graphics->lod_error_pixels : 1.0f;
     frame.overlay_draws = m_mesh_draws.overlay_draws();
     frame.jobs = m_services.jobs;
     frame.ui_draws = m_ui_draws.draws();

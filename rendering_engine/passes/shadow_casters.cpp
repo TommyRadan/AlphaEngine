@@ -19,6 +19,7 @@
 #include <rendering_engine/materials/material.hpp>
 #include <rendering_engine/materials/material_template.hpp>
 #include <rendering_engine/materials/pipeline_variant.hpp>
+#include <rendering_engine/mesh_draws.hpp>
 #include <rendering_engine/mesh_proxy.hpp>
 #include <rendering_engine/passes/gpu_culling.hpp>
 #include <rendering_engine/passes/pass.hpp>
@@ -592,6 +593,16 @@ namespace rendering_engine
         }
     }
 
+    cull_eye shadow_lod_eye(const frame_context& ctx)
+    {
+        if (ctx.active_camera == nullptr)
+        {
+            return {};
+        }
+        return camera_cull_eye(
+            ctx.active_camera->world, ctx.active_camera->projection, ctx.viewport_height, ctx.lod_error_pixels, false);
+    }
+
     shadow_culling::shadow_culling(gpu::device& device, const char* name, bool enabled)
     {
         if (enabled)
@@ -654,6 +665,7 @@ namespace rendering_engine
                     candidate.first_cluster = caster.first;
                     candidate.cluster_count = caster.count;
                     candidate.world = caster.world;
+                    candidate.world_scale = caster.world_scale;
                     candidate.cone_cull = false;
                 }
             }
@@ -661,14 +673,16 @@ namespace rendering_engine
         m_walks.push_back(m_plan.add_view(m_candidates, view));
     }
 
-    void shadow_culling::upload(std::span<const core::math::mat4> view_projections)
+    void shadow_culling::upload(std::span<const core::math::mat4> view_projections, const cull_eye& main_eye)
     {
         if (m_culling == nullptr || !m_culling->supported() || m_plan.batches().empty())
         {
             return;
         }
+        // Every view picks the main view's levels.
+        m_eyes.assign(view_projections.size(), main_eye);
         m_culling->set_cluster_buffer(m_cluster_buffer);
-        m_culling->upload(m_plan, view_projections);
+        m_culling->upload(m_plan, view_projections, m_eyes);
         m_active = true;
     }
 

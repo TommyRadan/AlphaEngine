@@ -20,6 +20,7 @@
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu/pipeline.hpp>
 #include <rendering_engine/passes/cull_plan.hpp>
+#include <rendering_engine/passes/gpu_culling.hpp>
 #include <rendering_engine/passes/pass_view_state.hpp>
 #include <rendering_engine/renderables/draw_item.hpp>
 
@@ -32,6 +33,17 @@ namespace rendering_engine::gpu
 
 namespace rendering_engine
 {
+    struct mesh_draw;
+    struct frame_context;
+
+    /**
+     * @brief The eye a shadow view picks the clusters' levels by: the view's
+     *        active camera's (@ref camera_cull_eye, without a cone test), so
+     *        a caster casts the levels the camera draws; the finest level
+     *        without a camera.
+     */
+    ALPHA_API cull_eye shadow_lod_eye(const frame_context& ctx);
+
     class gpu_culling;
     struct frame_context;
 
@@ -347,6 +359,8 @@ namespace rendering_engine
         uint32_t first{0};
         uint32_t count{0};
         core::math::mat4 world{};
+        // The world matrix's longest axis, which scales the clusters' errors.
+        float world_scale{1.0f};
     };
 
     class shadow_culling
@@ -370,7 +384,9 @@ namespace rendering_engine
          *        @p items. A caster with clusters in the plan's cluster buffer
          *        (the first such caster's) is culled cluster by cluster against
          *        the view's frustum, with no backface test, since a shadow view
-         *        draws either face.
+         *        draws either face; a cluster hierarchy's caster casts the
+         *        levels the main view draws (see @ref upload), so the shadow
+         *        matches the surface it falls on.
          */
         void add_view(std::span<const draw_item> items,
                       std::span<const uint32_t> reaching,
@@ -379,8 +395,12 @@ namespace rendering_engine
                       const alpha_tested_shadow_pipeline* alpha,
                       std::span<const shadow_caster_clusters> clusters = {});
 
-        /** @brief Uploads the plan with one view-projection per view added. */
-        void upload(std::span<const core::math::mat4> view_projections);
+        /**
+         * @brief Uploads the plan with one view-projection per view added,
+         *        picking the clusters' levels for @p main_eye, the main
+         *        camera's eye without a cone test (@ref camera_cull_eye).
+         */
+        void upload(std::span<const core::math::mat4> view_projections, const cull_eye& main_eye = {});
 
         /** @brief Whether this frame's casters go through the plan. */
         bool active() const noexcept
@@ -413,6 +433,8 @@ namespace rendering_engine
         // The buffer this frame's clusters are in; invalid while no caster
         // brings clusters.
         gpu::buffer m_cluster_buffer{};
+        // Every view's eye.
+        std::vector<cull_eye> m_eyes;
         bool m_active{false};
     };
 
