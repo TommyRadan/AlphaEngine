@@ -1,0 +1,42 @@
+diff --git a/content/scripts/demo/streamed_world.lua b/content/scripts/demo/streamed_world.lua
+index d5637c5..0fa2695 100644
+--- a/content/scripts/demo/streamed_world.lua
++++ b/content/scripts/demo/streamed_world.lua
+@@ -11,6 +11,15 @@
+ -- itself or by its HLOD, stays drawn while it is within the HLOD distance;
+ -- a check that fails is an error, so a smoke run with --fail-on-error
+ -- fails on it.
++--
++-- The time check is skipped on a software Direct3D 12 adapter (WARP) with
++-- the debug layer, where the streamer's time measures the adapter rather
++-- than the streamer: WARP draws each frame on the CPU, most of a second of
++-- it at 640x360, on threads beside the main thread, and the debug layer
++-- validates every buffer, view and bind group a cell's materials and meshes
++-- make, so a cell that loads in under 5 ms on lavapipe or Metal takes 6 to
++-- 20 ms there, and a cell now and then more than the threshold. The cell
++-- count and hole checks hold there as everywhere.
+ local streamed_world = {
+     properties = {
+         world = "worlds/streamed_world.world.json",
+@@ -39,6 +48,12 @@ function streamed_world:on_start()
+     self.drawn = {} -- whether each cell was drawn, by itself or by its HLOD, the frame before, by name
+     self.hlods = false -- whether the world has drawn an HLOD: a cooked world
+     self.done = false
++    local device = render.device()
++    self.timed = not (device ~= nil and device.backend == "d3d12" and device.software and device.validation)
++    if not self.timed then
++        log.info("streamed world: the time check is skipped on a software Direct3D 12 adapter with the debug layer, "
++                 .. "whose CPU rasterizer and validation the streamer's time would measure")
++    end
+ end
+ 
+ function streamed_world:on_update(dt)
+@@ -46,7 +61,7 @@ function streamed_world:on_update(dt)
+         return
+     end
+     local stats = world.stats()
+-    if stats.ms > self.threshold_ms then
++    if self.timed and stats.ms > self.threshold_ms then
+         log.error(string.format("streamed world: a frame of streaming took %.2f ms, above %.1f ms", stats.ms,
+                                 self.threshold_ms))
+     end
