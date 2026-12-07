@@ -530,6 +530,9 @@ namespace rendering_engine
         // this frame's plan is culled against.
         bool m_use_gpu_culling{false};
         core::math::mat4 m_view_projection{};
+        // The camera's world position this frame, which the instance
+        // culling measures its distances from.
+        core::math::vec3 m_camera_position{};
         cull_plan m_plan;
         std::vector<cull_candidate> m_candidates;
         std::size_t m_walk{0};
@@ -555,11 +558,13 @@ namespace rendering_engine
         std::vector<core::math::aabb> m_collected_bounds;
         std::vector<uint8_t> m_collected_bounded;
         // The object-space bounds of each collected item's geometry, which
-        // the instance culling places by each instance's matrix.
+        // the instance culling places by each instance's matrix, and the
+        // distance past which it culls them.
         std::vector<core::math::aabb> m_collected_geometry_bounds;
         // The draw each collected item came from, whose clusters the plan
         // culls one by one.
         std::vector<const mesh_draw*> m_collected_draws;
+        std::vector<float> m_collected_instance_distances;
         // The scene depth this frame draws into, and its size, which the
         // pyramid is reduced from.
         gpu::texture m_scene_depth{};

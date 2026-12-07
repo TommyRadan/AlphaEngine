@@ -19,7 +19,8 @@ TEST_CASE("instance culling: the parameters match the kernel's std140 block")
     CHECK(offsetof(gpu_instance_cull_params, planes) == 0);
     CHECK(offsetof(gpu_instance_cull_params, bounds_min) == 96);
     CHECK(offsetof(gpu_instance_cull_params, bounds_max) == 112);
-    CHECK(offsetof(gpu_instance_cull_params, counts) == 128);
+    CHECK(offsetof(gpu_instance_cull_params, camera) == 128);
+    CHECK(offsetof(gpu_instance_cull_params, counts) == 144);
     // The kernel reads and writes whole mesh_instance records.
     CHECK(sizeof(rendering_engine::mesh_instance) == 80);
 }
