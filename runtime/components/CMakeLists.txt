@@ -22,6 +22,8 @@ target_sources(alpha_world PRIVATE
     decal_component.hpp
     drawn_bounds.cpp
     drawn_bounds.hpp
+    foliage_component.cpp
+    foliage_component.hpp
     game_mode_component.hpp
     light_component.cpp
     light_component.hpp

@@ -212,6 +212,8 @@ namespace assets
             {".scatter", "scatter"},
             {".animgraph.json", "animation_graph"},
             {".world.json", "world"},
+            {".foliage.json", "foliage_layer"},
+            {".foliage", "foliage"},
         };
         for (const claim& entry : compound_claims)
         {

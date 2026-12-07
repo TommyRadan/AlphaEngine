@@ -21,6 +21,7 @@ namespace rendering_engine
 namespace runtime
 {
     struct diagnostics_settings;
+    struct scene_manager;
     struct scheduler;
     struct script_host;
     class world_streamer;
@@ -64,6 +65,8 @@ namespace runtime
          *        @c world object, which @c scripts/compare_capture.py reports rather than compares); null for none.
          * @param network The network's totals, which the line records while a server or client is open (a
          *        @c network object, reported rather than compared too); null for none.
+         * @param scenes The loaded scenes, whose foliage layers' draws the line records (a @c foliage object) while
+         *        they have any; null for none.
          */
         void after_frame(unsigned int frame_number,
                          rendering_engine::renderer& renderer,
@@ -74,7 +77,8 @@ namespace runtime
                          double render_ms,
                          const script_host* scripts,
                          const world_streamer* world,
-                         const network_totals* network);
+                         const network_totals* network,
+                         scene_manager* scenes);
 
         /**
          * @brief Flushes and closes the statistics file and writes the CPU profiler's trace, if one is asked for.

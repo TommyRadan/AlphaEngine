@@ -27,6 +27,8 @@ target_sources(alpha_assets PRIVATE
     engine_content.hpp
     foliage.cpp
     foliage.hpp
+    foliage_layer.cpp
+    foliage_layer.hpp
     fracture.cpp
     fracture.hpp
     gltf_importer.cpp

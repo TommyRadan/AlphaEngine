@@ -101,8 +101,12 @@ The renderer sees a scene's meshes, lights and cameras only through **render ext
 - `terrain_component`
 - `scatter_component` (procedural placement, `"scatter"`: copies of a mesh scattered over the terrain on its node or the nearest above by a rule, `assets/scatter.hpp`, one instanced draw,
   the cells a brush stroke reached placed again in the frame of the stroke, or baked placements read from a `.scatter` file that `bake` writes)
+- `foliage_component`
 - `ui_element_component` pools and has each write its proxy in the scene's `render_world`
   — a terrain's tiles picked from the active camera every frame (`rendering_engine::terrain_renderer`, the terrain extracted after the cameras);
+  a foliage layer's plants (a `.foliage.json` description's types, read from a `.foliage` file or scattered by its rules over the node's terrain)
+  drawn as one instanced draw per cell of a type within its draw distance, at the level of detail the cell's distance from the active camera calls for and swaying in the component's wind
+  (`rendering_engine::foliage_renderer`, the layer extracted after the terrains, which it stands on);
   a light's, camera's or decal's settings, and a particle effect's spawns, controls and world matrices this frame and last, every frame;
   a pose (from the node's world matrix, for a camera composed with the component's `offset`) only when the node's world-matrix stamp (`node::world_version`) moved;
   a `renderable_component`'s `rendering_engine::mesh_source` description, with an instanced source's changed instance records and draw arguments, only when the source's revision moved;

@@ -142,10 +142,12 @@ namespace assets
      * @c lightmap (.lightmap.ktx2, a baked lightmap, assets/lightmap.hpp),
      * @c heightmap (.heightmap.png .r16, a terrain's heightmap),
      * @c splatmap (.splatmap.png, a terrain's splat map, assets/terrain.hpp),
-     * @c scatter_mask (.mask.png, a placement rule's mask) and @c scatter
-     * (.scatter, baked placements, assets/scatter.hpp); no @c texture
-     * claims any of the reflection capture, lightmap, heightmap, splat map
-     * or mask.
+     * @c scatter_mask (.mask.png, a placement rule's mask), @c scatter
+     * (.scatter, baked placements, assets/scatter.hpp), @c foliage_layer
+     * (.foliage.json, a foliage layer's description, assets/foliage_layer.hpp)
+     * and @c foliage (.foliage, a foliage layer's plants, assets/foliage.hpp);
+     * no @c texture claims any of the reflection capture, lightmap, heightmap,
+     * splat map or mask.
      */
     ALPHA_API std::string importer_for(std::string_view file_name);
 

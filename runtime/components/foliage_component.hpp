@@ -1,0 +1,217 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+/**
+ * @file foliage_component.hpp
+ * @brief Component that makes a node a foliage layer: plants of a few types
+ *        scattered over the ground, drawn as instances that sway in the
+ *        wind.
+ */
+
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include <assets/foliage.hpp>
+#include <assets/foliage_layer.hpp>
+#include <core/export.hpp>
+#include <rendering_engine/foliage/foliage_material.hpp>
+#include <rendering_engine/foliage/foliage_renderer.hpp>
+
+namespace rendering_engine
+{
+    struct material;
+    struct mesh_asset;
+    struct render_world;
+    struct texture_asset;
+} // namespace rendering_engine
+
+namespace runtime
+{
+    struct engine_services;
+    struct node;
+
+    /**
+     * @brief Makes its node a foliage layer: the plants of the types its
+     *        description names (assets/foliage_layer.hpp, a
+     *        @c .foliage.json file), in the node's space, each drawn at the
+     *        level of detail its distance from the active camera calls for
+     *        and swaying in the component's @ref wind
+     *        (rendering_engine/foliage/foliage_renderer.hpp).
+     *
+     * The plants are a @c .foliage file's (@ref set_instances, assets/
+     * foliage.hpp), or, without one, scattered by the description's rules
+     * (@ref scatter): over the terrain on the same node
+     * (runtime/components/terrain_component.hpp), its splat map's layers
+     * and holes included, or, with no terrain, over the description's area
+     * on level ground; a terrain whose maps are set again scatters them
+     * again. Scene files save the description and the plants' file by the
+     * reference each was set from, a GUID or a path, and the wind.
+     *
+     * The render extraction (@ref extract) brings the plants' draws in
+     * @c owner.scene()->world() up to the active camera each frame: on the
+     * first after the description is set, it makes each type's material
+     * (registering the foliage template with the renderer's material
+     * library on the first layer) and finds its meshes through the asset
+     * cache, and on any frame it buckets plants set since the last into
+     * cells. @ref on_destroy, called before the component is freed with
+     * its node (or removed), removes the draws.
+     */
+    struct ALPHA_API foliage_component
+    {
+        foliage_component();
+        ~foliage_component();
+
+        foliage_component(foliage_component&&) noexcept;
+        foliage_component& operator=(foliage_component&&) noexcept;
+        foliage_component(const foliage_component&) = delete;
+        foliage_component& operator=(const foliage_component&) = delete;
+
+        /** @brief A layer with this one's description, plants and wind, which makes its own draws and materials. */
+        foliage_component clone() const;
+
+        /** @brief Notes the node's scene's render world, which the draws go into. */
+        void on_attach(node& owner);
+
+        /** @brief Removes the draws. Called before the component is freed. */
+        void on_destroy();
+
+        /**
+         * @brief Brings the draws up to the active camera of the node's
+         *        scene, after scattering the plants, making the materials
+         *        and finding the meshes when they are due. Called once per
+         *        frame by the render extraction; a layer with no render
+         *        world does nothing, and one with no GPU, renderer or asset
+         *        cache scatters its plants alone.
+         */
+        void extract(node& owner);
+
+        /** @brief Hides the draws while the node is inactive. Called by @ref node::set_active. */
+        void on_active_changed(node& owner, bool active);
+
+        /**
+         * @brief Reads the description @p reference names, a GUID or a VFS
+         *        path of a @c .foliage.json file, looked up in @p services'
+         *        asset database for a GUID, and keeps @p reference to save
+         *        it by; an empty reference clears it, which draws nothing.
+         *
+         * @return false, leaving the description as it was, when it does
+         *         not read (logged).
+         */
+        bool set_layer(const std::string& reference, const engine_services* services);
+
+        /** @brief Sets the description to @p layer, saved by @p reference (empty: not saved). */
+        void set_layer(assets::foliage_layer layer, std::string reference = {});
+
+        /** @brief The description; one with no types until one is set. */
+        const assets::foliage_layer& layer() const noexcept
+        {
+            return m_layer;
+        }
+
+        /** @brief The reference the description was set from, or empty. */
+        const std::string& layer_reference() const noexcept
+        {
+            return m_layer_reference;
+        }
+
+        /**
+         * @brief Reads the plants of the @c .foliage file @p reference
+         *        names (assets::decode_foliage), as @ref set_layer reads the
+         *        description, and keeps @p reference to save them by; an
+         *        empty reference clears them, so the description's rules
+         *        scatter the plants again.
+         *
+         * @return false, leaving the plants as they were, when the file
+         *         does not read (logged).
+         */
+        bool set_instances(const std::string& reference, const engine_services* services);
+
+        /** @brief Sets the plants to @p instances, saved by @p reference (empty: not saved, nor scattered again). */
+        void set_instances(std::vector<assets::foliage_instance> instances, std::string reference = {});
+
+        /** @brief The plants, in the node's space. */
+        const std::vector<assets::foliage_instance>& instances() const noexcept;
+
+        /** @brief The reference the plants were read from, or empty. */
+        const std::string& instances_reference() const noexcept
+        {
+            return m_instances_reference;
+        }
+
+        /**
+         * @brief Scatters the description's rules (assets::scatter_foliage)
+         *        over the terrain on @p owner, the node the component is
+         *        attached to, or, with none, over the description's area at
+         *        height 0, and takes the plants it places, which are not
+         *        saved; a layer with neither places none.
+         *
+         * @return how many plants it placed.
+         */
+        std::size_t scatter(node& owner);
+
+        /** @brief The wind every type sways in, which every extraction hands the materials. */
+        rendering_engine::foliage_wind wind{};
+
+        /** @brief The plants' draws in the node's scene's render world. */
+        const rendering_engine::foliage_renderer& renderer() const noexcept
+        {
+            return m_renderer;
+        }
+
+        /** @brief What the last extraction drew. */
+        const rendering_engine::foliage_draw_stats& stats() const noexcept
+        {
+            return m_renderer.stats();
+        }
+
+        /** @brief Type @p type's material, null until an extraction makes it, or for a type the layer lacks. */
+        rendering_engine::material* material(std::size_t type) const noexcept;
+
+    private:
+        // What a type is drawn with, made by the extraction.
+        struct type_resources
+        {
+            std::array<std::shared_ptr<const rendering_engine::mesh_asset>, assets::foliage_layer_max_levels> meshes{};
+            std::unique_ptr<rendering_engine::material> material;
+            std::shared_ptr<rendering_engine::texture_asset> albedo;
+        };
+
+        // Makes the materials and finds the meshes; false when the layer
+        // has nothing to draw with.
+        bool prepare(const engine_services& services);
+
+        // The plants, on the heap so the renderer keeps them by reference.
+        std::shared_ptr<std::vector<assets::foliage_instance>> m_instances;
+        std::string m_instances_reference;
+        assets::foliage_layer m_layer{};
+        std::string m_layer_reference;
+
+        // Whether the plants are the rules' (none were set), and the
+        // terrain maps revision they were scattered over, which scatters
+        // them again when it moves.
+        bool m_scattered{true};
+        bool m_scatter_due{true};
+        uint64_t m_scattered_revision{0};
+
+        // The world the draws live in (the owning scene's), and the draws.
+        rendering_engine::render_world* m_world{nullptr};
+        rendering_engine::foliage_renderer m_renderer;
+        bool m_active{true};
+
+        // The GPU side, made by the first extraction after the description
+        // is set, and the draw settings handed to the renderer.
+        std::vector<type_resources> m_types;
+        std::vector<rendering_engine::foliage_type_draw> m_draws;
+        bool m_resources_due{true};
+        bool m_resources_failed{false};
+        bool m_instances_due{true};
+        std::optional<rendering_engine::foliage_wind> m_applied_wind;
+    };
+} // namespace runtime
