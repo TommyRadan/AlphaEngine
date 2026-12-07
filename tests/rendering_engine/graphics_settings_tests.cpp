@@ -72,6 +72,31 @@ TEST_CASE("graphics settings: anisotropy is a graphics setting listed by --help"
     }
 }
 
+TEST_CASE("graphics settings: the ground grid starts hidden and --ground-grid or the environment shows it")
+{
+    registered_graphics s;
+    CHECK_FALSE(s.graphics.ground_grid);
+    CHECK(s.registry.help_lines_for("graphics").find("--ground-grid") != std::string::npos);
+
+    SUBCASE("the command line shows it")
+    {
+        s.apply_command_line({"--ground-grid"});
+        CHECK(s.graphics.ground_grid);
+    }
+
+    SUBCASE("the environment shows it")
+    {
+        const std::map<std::string, std::string> environment{{"ALPHAENGINE_GROUND_GRID", "1"}};
+        s.registry.apply_environment(
+            [&environment](const char* name) -> const char*
+            {
+                const auto it = environment.find(name);
+                return it == environment.end() ? nullptr : it->second.c_str();
+            });
+        CHECK(s.graphics.ground_grid);
+    }
+}
+
 TEST_CASE("graphics settings: the backend, the d3d12 adapter and the d3d12 debug layer")
 {
     using rendering_engine::d3d12_adapter;

@@ -558,6 +558,7 @@ void rendering_engine::renderer::init(const render_services& services)
     m_editor_grid = std::make_unique<debug_draw::infinite_grid>(*this);
     add_pass(std::make_unique<debug_draw::grid_pass>(device, scene_frame_layout, m_editor_grid->fade_distance()),
              pass_placement::before(builtin_passes::motion_blur));
+    m_editor_grid->set_visible(graphics.ground_grid);
     m_editor_grid->set_after_resolve(temporal_aa_active());
     m_debug_lines = std::make_unique<debug_draw::line_batches>(m_world, device, m_materials);
 #endif

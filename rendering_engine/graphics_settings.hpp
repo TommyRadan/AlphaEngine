@@ -220,6 +220,15 @@ namespace rendering_engine
          */
         unsigned int parallel_draw_threshold{512};
 
+        /**
+         * @brief Whether a tools build draws the ground grid (@c renderer::editor_grid) from the first frame.
+         *
+         * Off by default, so a game run with no tool draws what a Release build does; a tool that shows the grid
+         * (its Helpers panel) turns it on itself with @c infinite_grid::set_visible. Only tools builds (Debug and
+         * Development) have a grid: elsewhere the setting does nothing. Read once during rendering-engine init.
+         */
+        bool ground_grid{false};
+
         /** @brief Upper bound of @ref local_light_budget. */
         static constexpr unsigned int max_local_light_budget = 65536;
 

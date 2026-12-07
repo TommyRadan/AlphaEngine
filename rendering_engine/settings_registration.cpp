@@ -281,6 +281,10 @@ namespace rendering_engine
         graphics_section.add_flag("depth_prepass", &graphics_settings::depth_prepass)
             .with_env("ALPHAENGINE_DEPTH_PREPASS");
         graphics_section.add_flag("gpu_culling", &graphics_settings::gpu_culling).with_env("ALPHAENGINE_GPU_CULLING");
+        graphics_section.add_flag("ground_grid", &graphics_settings::ground_grid)
+            .with_env("ALPHAENGINE_GROUND_GRID")
+            .with_cli("--ground-grid", core::settings_cli_style::presence)
+            .with_help("  --ground-grid            draw the ground grid from the first frame (tools builds)\n");
         graphics_section.add_count("anisotropy", &graphics_settings::anisotropy, 1, graphics_settings::max_anisotropy)
             .with_env("ALPHAENGINE_ANISOTROPY")
             .with_cli("--anisotropy")
