@@ -231,6 +231,7 @@ so the components reach it through `scene::world()` rather than a global.
   and cut out where the graph is alpha-tested (its `alpha_test`,
   which a new instance starts with as the `ALPHA_TEST` keyword: the opacity below the `alpha_cutoff` output is discarded, in the image and in the shadow maps,
   where the shadow passes cast it through the graph's own caster, `material_template_descriptor::shadow_caster`, one pipeline per template layout and caster keywords,
+  an instanced draw's reading its instances' placement from the per-instance stream,
   `passes/shadow_casters.hpp`, while any other alpha-tested template casts through the pipeline that reads the standard material's block);
   in a tools build an edit of the graph reloads its shaders, and an edit of its parameters,
   texture slots or keywords registers the template again in place before the next frame records (`material_library::apply_graph_edits`, through `material_template::redeclare`,

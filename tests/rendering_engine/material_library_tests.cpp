@@ -18,6 +18,7 @@
 #include <assets/texture_sampler.hpp>
 #include <core/math/math.hpp>
 #include <rendering_engine/gpu/backend/null/null_device.hpp>
+#include <rendering_engine/gpu/buffer.hpp>
 #include <rendering_engine/gpu/shader_bindings.hpp>
 #include <rendering_engine/gpu/shader_hot_reload.hpp>
 #include <rendering_engine/gpu/texture.hpp>
@@ -27,6 +28,7 @@
 #include <rendering_engine/materials/material_template.hpp>
 #include <rendering_engine/materials/pipeline_variant.hpp>
 #include <rendering_engine/materials/standard_material.hpp>
+#include <rendering_engine/mesh_proxy.hpp>
 #include <rendering_engine/passes/local_shadow_pass.hpp>
 #include <rendering_engine/passes/pass.hpp>
 #include <rendering_engine/passes/scene_pass.hpp>
@@ -782,6 +784,30 @@ TEST_CASE("shadow casters: an alpha-tested graph casts through its own caster, t
     CHECK(alpha.template_casters.size() == 2);
     CHECK_FALSE(rendering_engine::alpha_tested_shadow_pipeline_for(alpha, item_of(*solid_leaf)).valid());
 
+    // An instanced draw of the graph casts through a caster of its own,
+    // which reads its instances' placement from the per-instance stream;
+    // the standard material's instanced draws cast opaque.
+    std::unique_ptr<rendering_engine::material> instanced_leaf = fixture.library.create_material("foliage");
+    REQUIRE(instanced_leaf->set_keyword("INSTANCED", true));
+    CHECK((rendering_engine::material_template::shadow_caster_keywords(instanced_leaf->variant_key().keywords) &
+           rendering_engine::keyword_bit(rendering_engine::material_keyword::instanced)) != 0);
+    gpu::buffer_descriptor stream{};
+    stream.size = 4 * sizeof(rendering_engine::mesh_instance);
+    stream.usage = gpu::buffer_usage_vertex;
+    rendering_engine::draw_item instanced_item = item_of(*instanced_leaf);
+    instanced_item.instance_buffer = fixture.device.create_buffer(stream);
+    REQUIRE(instanced_item.instance_buffer.valid());
+    rendering_engine::prepare_alpha_tested_shadow_pipeline(fixture.device, alpha, instanced_item);
+    REQUIRE(alpha.template_casters.size() == 3);
+    const gpu::pipeline instanced_caster = rendering_engine::alpha_tested_shadow_pipeline_for(alpha, instanced_item);
+    CHECK(instanced_caster.valid());
+    CHECK(instanced_caster != graph_caster);
+    CHECK(fixture.device.pipeline_errors().empty());
+    rendering_engine::draw_item instanced_standard = item_of(*standard);
+    instanced_standard.instance_buffer = instanced_item.instance_buffer;
+    CHECK_FALSE(rendering_engine::alpha_tested_shadow_pipeline_for(alpha, instanced_standard).valid());
+    fixture.device.destroy(instanced_item.instance_buffer);
+
     // The standard material casts through the shared pipeline, built
     // against its layout.
     rendering_engine::prepare_alpha_tested_shadow_pipeline(fixture.device, alpha, item_of(*standard));
@@ -804,7 +830,7 @@ TEST_CASE("shadow casters: an alpha-tested graph casts through its own caster, t
     const std::size_t before = fixture.device.pipeline_count();
     rendering_engine::destroy_alpha_tested_shadow_pipeline(fixture.device, alpha);
     CHECK(alpha.template_casters.empty());
-    CHECK(fixture.device.pipeline_count() == before - 3);
+    CHECK(fixture.device.pipeline_count() == before - 4);
 }
 
 TEST_CASE("shadow casters: the light block carries the camera's position and the clock beside the light's matrix")

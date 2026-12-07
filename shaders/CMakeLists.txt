@@ -31,6 +31,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     include/grid.hlsli
     include/gtao.hlsli
     include/ibl_common.hlsli
+    include/instance_matrix.hlsli
     include/light_clusters.hlsli
     include/lights.hlsli
     include/lit_shading.hlsli
