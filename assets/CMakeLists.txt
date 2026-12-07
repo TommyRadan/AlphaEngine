@@ -53,6 +53,8 @@ target_sources(alpha_assets PRIVATE
     mesh_optimize.hpp
     morph_targets.cpp
     morph_targets.hpp
+    particle_effect.cpp
+    particle_effect.hpp
     png_encode.cpp
     png_encode.hpp
     reflection_capture.cpp

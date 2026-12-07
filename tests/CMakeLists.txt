@@ -44,6 +44,7 @@ target_sources(alpha_tests PRIVATE
     assets/mesh_generators_tests.cpp
     assets/mesh_optimize_tests.cpp
     assets/morph_targets_tests.cpp
+    assets/particle_effect_tests.cpp
     assets/png_encode_tests.cpp
     assets/reflection_capture_tests.cpp
     assets/skin_bounds_tests.cpp
@@ -108,6 +109,7 @@ target_sources(alpha_tests PRIVATE
     rendering_engine/memory_category_tests.cpp
     rendering_engine/metal_argument_layout_tests.cpp
     rendering_engine/motion_vectors_tests.cpp
+    rendering_engine/particle_tests.cpp
     rendering_engine/pass_view_state_tests.cpp
     rendering_engine/pipeline_formats_tests.cpp
     rendering_engine/pipeline_variant_tests.cpp

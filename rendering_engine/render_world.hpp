@@ -26,6 +26,7 @@
 #include <rendering_engine/lighting/atmosphere.hpp>
 #include <rendering_engine/lighting/clouds.hpp>
 #include <rendering_engine/mesh_proxy.hpp>
+#include <rendering_engine/particles/particle_proxy.hpp>
 #include <rendering_engine/render_proxies.hpp>
 #include <rendering_engine/scene_index.hpp>
 #include <rendering_engine/ui_proxy.hpp>
@@ -49,6 +50,9 @@ namespace rendering_engine
      *   are packed into the lights UBO in (@ref enabled_lights);
      * - the decal proxies (@ref decal_proxy), in creation order, which
      *   orders decals of equal sort order (@ref decals);
+     * - the particle effect proxies (@ref particle_proxy), in creation
+     *   order, the order their emitters are simulated and drawn in
+     *   (@ref particle_effects);
      * - the camera proxies (@ref camera_proxy) and the arbitration that picks
      *   the camera a frame renders with (@ref active_camera);
      * - the debug-draw list (@ref debug_draw_list): what the immediate-mode
@@ -361,6 +365,28 @@ namespace rendering_engine
         void collect_drawn_decals(std::vector<const decal_proxy*>& out) const;
 
         /**
+         * @brief Adds a particle effect proxy holding @p proxy, under an
+         *        @c id no proxy of this world had before, and returns its
+         *        handle. Between frames only.
+         */
+        particle_proxy_handle create_particle_effect(const particle_proxy& proxy);
+
+        /** @brief Removes the particle effect proxy @p effect names. No-op for a stale handle. */
+        void destroy_particle_effect(particle_proxy_handle effect);
+
+        /** @brief The proxy @p effect names, or @c nullptr for a stale handle. */
+        particle_proxy* particle_effect(particle_proxy_handle effect) noexcept;
+
+        /** @copydoc particle_effect(particle_proxy_handle) */
+        const particle_proxy* particle_effect(particle_proxy_handle effect) const noexcept;
+
+        /** @brief Every particle effect proxy, active or not, in creation order. */
+        std::span<const particle_proxy> particle_effects() const noexcept
+        {
+            return m_particle_effects.values();
+        }
+
+        /**
          * @brief Adds a reflection probe proxy holding @p proxy and returns
          *        its handle. Between frames only.
          */
@@ -604,6 +630,9 @@ namespace rendering_engine
         core::dense_pool<light_proxy, light_proxy_tag> m_lights;
         std::vector<light_proxy_handle> m_enabled_lights;
         core::dense_pool<decal_proxy, decal_proxy_tag> m_decals;
+        core::dense_pool<particle_proxy, particle_proxy_tag> m_particle_effects;
+        // The id the next particle effect proxy gets.
+        uint64_t m_next_particle_effect_id{1};
         core::dense_pool<camera_proxy, camera_proxy_tag> m_cameras;
         core::dense_pool<reflection_probe_proxy, reflection_probe_proxy_tag> m_reflection_probes;
         core::dense_pool<irradiance_volume_proxy, irradiance_volume_proxy_tag> m_irradiance_volumes;

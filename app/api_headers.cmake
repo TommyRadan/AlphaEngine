@@ -35,6 +35,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     assets/mesh_generators.hpp
     assets/navmesh_build.hpp
     assets/navmesh_data.hpp
+    assets/particle_effect.hpp
     assets/physics_material.hpp
     assets/ragdoll.hpp
     assets/reflection_capture.hpp
@@ -152,6 +153,8 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     rendering_engine/mesh_lod.hpp
     rendering_engine/mesh_proxy.hpp
     rendering_engine/morph_deformer.hpp
+    rendering_engine/particles/particle_proxy.hpp
+    rendering_engine/particles/particle_spawner.hpp
     rendering_engine/passes/frame_graph.hpp
     rendering_engine/passes/frame_resources.hpp
     rendering_engine/passes/pass.hpp
