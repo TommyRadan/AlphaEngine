@@ -36,7 +36,7 @@ There is no `docs/` tree: reference material lives in doxygen comments next to t
   Clang builds the same way with `-DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS=-stdlib=libc++`; CI builds both.
   The default build makes the module libraries and the tools a game's build runs, `alpha_cook` and `alpha_shaderc`; the engine defines no executable of a game.
   `cmake --build build --target alpha_tests` builds the unit tests, which the default build leaves out.
-- **As a subproject of a game:** a game adds the engine with `add_subdirectory(<engine root> alpha)` (a git submodule, say) and defines its executable with `alpha_add_game(<name> [PROJECT <project.json> [CONTENT <dir>]] [VARIANTS <variants.json>] [SOURCES ...] [NO_MAIN] [PLUGINS <plugin>...] [MODULE_LIBRARIES <library>...])` (`cmake/AlphaEngineGame.cmake`),
+- **As a subproject of a game:** a game adds the engine with `add_subdirectory(<engine root> alpha)` (a git submodule, say) and defines its executable with `alpha_add_game(<name> [PROJECT <project.json> [CONTENT <dir>]] [VARIANTS <variants.json>] [SOURCES ...] [NO_MAIN] [SERVER] [PLUGINS <plugin>...] [MODULE_LIBRARIES <library>...])` (`cmake/AlphaEngineGame.cmake`),
   which links `AlphaEngine::Engine`,
   the public API (the `<alpha/...>` headers and the engine headers they reach, and no other engine header) and everything it needs to link, and the engine's `main`, compiles the game's table of precompiled shader variants from the engine's manifest and the game's (`variants.json` beside `project.json`),
   holds the game's sources to the `<alpha/...>` headers, gives a game with no `SOURCES` an empty `app::register_modules`,
@@ -116,6 +116,13 @@ There is no `docs/` tree: reference material lives in doxygen comments next to t
 - **Unit tests:** `cmake --build build --target alpha_tests && ./Binaries/alpha_tests` builds and runs them (doctest; `--test-case=<pattern>` runs a subset, `--help` lists the options).
   They need no window, GPU, audio device or network; see `tests/CLAUDE.md`.
 - **Output:** `Binaries/` (`Binaries/<Configuration>/` with the Visual Studio generator) holds the libraries, `alpha_cook`, `alpha_shaderc` and the unit tests, `alpha_tests`.
+- **A dedicated server:** `--backend null` (`graphics.backend` `null`) runs any game's executable headless, with no window, GPU or audio device:
+  the null GPU backend (`rendering_engine/gpu/backend/null/`) under the renderer, SDL's events subsystem alone in place of the window,
+  every stage of the frame but the render extraction and the renderer, paced at `graphics.headless_frame_rate` (see `runtime/CLAUDE.md`).
+  `alpha_add_game(<server> SERVER ...)` defines a game's server executable, which runs headless whatever its settings name and reads its own project file, `<server>.project.json`,
+  so it shares the directory of its game (`tests/consumer/lua_game` builds one).
+  A build with every GPU backend off has the null backend alone, and links no GPU or windowing library.
+  `scripts/server.Dockerfile` builds a Linux container image of a server, packaged with `alpha_package_game(<server>)`.
 - **Running a game:** a game's executable (`alpha_add_game()`) runs the project whose `project.json` the build wrote beside it,
   or `--project <path>` (a project file, or the directory holding its `project.json`; `ALPHAENGINE_PROJECT` does the same).
   The engine's own example games are `tests/consumer/` (one of a scene and Lua alone, one with a native game module and a material whose shader is in its content);
