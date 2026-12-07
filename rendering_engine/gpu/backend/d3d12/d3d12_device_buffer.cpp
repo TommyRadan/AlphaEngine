@@ -22,6 +22,7 @@
 #include <rendering_engine/gpu/backend/d3d12/d3d12_device.hpp>
 
 #include <algorithm>
+#include <cstdlib>
 #include <array>
 #include <cstring>
 #include <optional>
@@ -293,6 +294,12 @@ namespace rendering_engine::gpu::backend::d3d12
         const uint32_t slot = m_frame.frame_slot();
         const uint64_t completed = m_frame.completed_fence_value();
         wait_first = slot < count && region_in_flight(stamps[slot], record.created_fence, completed);
+        static const bool old_wait = std::getenv("ALPHAENGINE_DIAG_OLD_WAIT") != nullptr;
+        if (old_wait)
+        {
+            wait_first = slot < count && stamps[slot] > completed;
+            return 1u << slot;
+        }
         return regions_to_write(
             std::span<const uint64_t>{stamps.data(), count}, slot, record.created_fence, completed);
     }
@@ -340,7 +347,9 @@ namespace rendering_engine::gpu::backend::d3d12
         }
         // Only a frame still executing that read this copy makes the copy
         // wait.
-        if (region_in_flight(m_frame.slot_fence_value(slot), record.created_fence, m_frame.completed_fence_value()))
+        static const bool old_wait = std::getenv("ALPHAENGINE_DIAG_OLD_WAIT") != nullptr;
+        if (old_wait ||
+            region_in_flight(m_frame.slot_fence_value(slot), record.created_fence, m_frame.completed_fence_value()))
         {
             PROFILE_SCOPE("d3d12: ensure region slot wait");
             m_frame.wait_current_slot();
