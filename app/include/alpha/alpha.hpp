@@ -25,6 +25,7 @@
  * - alpha/ui.hpp — panels, labels and the window
  * - alpha/localization.hpp — string tables, the locale and text looked up by key
  * - alpha/ai.hpp — behaviour trees: the tree asset and component, the blackboard, tasks and conditions
+ * - alpha/gameplay.hpp — game modes, the game's state, player controllers, pawns, spawn points, the camera manager
  * - alpha/render_passes.hpp — render passes of a game's own
  * - alpha/debug_draw.hpp — immediate-mode debug geometry
  * - alpha/scripting.hpp — Lua behaviours (with @c ALPHA_WITH_SCRIPTING)
@@ -68,6 +69,7 @@
 #include <alpha/components.hpp>
 #include <alpha/debug_draw.hpp>
 #include <alpha/deprecated.hpp>
+#include <alpha/gameplay.hpp>
 #include <alpha/input.hpp>
 #include <alpha/localization.hpp>
 #include <alpha/log.hpp>

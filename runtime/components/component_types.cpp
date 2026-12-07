@@ -75,6 +75,13 @@
  *   (runtime/components/save_component.hpp).
  * - @c "streaming_source": the radius, in metres, a streamed world loads
  *   its cells within (runtime/components/streaming_source_component.hpp).
+ * - @c "pawn": the player that possesses it as the game starts, how fast it
+ *   walks, jumps and turns (in degrees per second), whether it walks
+ *   relative to the gameplay camera and its jump action; the input it is
+ *   handed is not saved. @c "spawn_point": the player it is reserved for,
+ *   its tag and whether it is enabled. @c "game_mode": the prefab players
+ *   spawn as, as an asset reference (a @c .prefab.json), and how many
+ *   players the mode starts with (runtime/gameplay/game_framework.hpp).
  */
 
 #include <runtime/components/component_types.hpp>
@@ -124,6 +131,7 @@
 #include <runtime/components/character_controller_component.hpp>
 #include <runtime/components/collider_component.hpp>
 #include <runtime/components/decal_component.hpp>
+#include <runtime/components/game_mode_component.hpp>
 #include <runtime/components/irradiance_volume_component.hpp>
 #include <runtime/components/joint_component.hpp>
 #include <runtime/components/light_component.hpp>
@@ -131,6 +139,7 @@
 #include <runtime/components/nav_agent_component.hpp>
 #include <runtime/components/nav_link_component.hpp>
 #include <runtime/components/navmesh_component.hpp>
+#include <runtime/components/pawn_component.hpp>
 #include <runtime/components/perception_component.hpp>
 #include <runtime/components/placeholder_component.hpp>
 #include <runtime/components/prefab_instance_component.hpp>
@@ -139,6 +148,7 @@
 #include <runtime/components/rigidbody_component.hpp>
 #include <runtime/components/save_component.hpp>
 #include <runtime/components/sequence_player_component.hpp>
+#include <runtime/components/spawn_point_component.hpp>
 #include <runtime/components/streaming_source_component.hpp>
 #include <runtime/components/terrain_component.hpp>
 #include <runtime/components/ui_element_component.hpp>
@@ -2345,4 +2355,22 @@ void runtime::register_component_types(type_registry& registry)
 
     registry.register_component<runtime::streaming_source_component>("streaming_source")
         .field("radius", &runtime::streaming_source_component::radius);
+
+    registry.register_component<runtime::pawn_component>("pawn")
+        .field("auto_possess", &runtime::pawn_component::auto_possess)
+        .field("move_speed", &runtime::pawn_component::move_speed)
+        .field("jump_speed", &runtime::pawn_component::jump_speed)
+        .field("turn_rate", &runtime::pawn_component::turn_rate)
+        .field("view_relative", &runtime::pawn_component::view_relative)
+        .field("jump_action", &runtime::pawn_component::jump_action);
+
+    registry.register_component<runtime::spawn_point_component>("spawn_point")
+        .field("player", &runtime::spawn_point_component::player)
+        .field("tag", &runtime::spawn_point_component::tag)
+        .field("enabled", &runtime::spawn_point_component::enabled);
+
+    registry.register_component<runtime::game_mode_component>("game_mode")
+        .field("pawn_prefab", &runtime::game_mode_component::pawn_prefab)
+        .asset("prefab")
+        .field("players", &runtime::game_mode_component::players);
 }

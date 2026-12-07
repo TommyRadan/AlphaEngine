@@ -263,6 +263,7 @@ namespace runtime
         register_scripting(registry, out.scripting);
         register_modules(registry, out.modules);
         register_localization(registry, out.localization);
+        gameplay::register_settings(registry, out.gameplay);
 #if ALPHA_WITH_PHYSICS
         physics::register_settings(registry, out.physics);
 #endif
@@ -302,6 +303,7 @@ namespace runtime
         text += registry.help_lines_for("scripting");
         text += registry.help_lines_for("modules");
         text += registry.help_lines_for("localization");
+        text += registry.help_lines_for("gameplay");
         text += core::settings_meta_options_help();
         text += "\n";
         text += k_post_processing_header;

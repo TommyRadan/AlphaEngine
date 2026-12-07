@@ -16,6 +16,7 @@ target_sources(alpha_world PRIVATE
     decal_component.hpp
     drawn_bounds.cpp
     drawn_bounds.hpp
+    game_mode_component.hpp
     light_component.cpp
     light_component.hpp
     irradiance_volume_component.cpp
@@ -24,6 +25,8 @@ target_sources(alpha_world PRIVATE
     reflection_probe_component.hpp
     mesh_component.cpp
     mesh_component.hpp
+    pawn_component.cpp
+    pawn_component.hpp
     placeholder_component.hpp
     prefab_instance_component.hpp
     renderable_component.cpp
@@ -31,6 +34,7 @@ target_sources(alpha_world PRIVATE
     sequence_player_component.cpp
     sequence_player_component.hpp
     save_component.hpp
+    spawn_point_component.hpp
     streaming_source_component.hpp
     terrain_component.cpp
     terrain_component.hpp
