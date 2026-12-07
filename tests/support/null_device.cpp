@@ -4,6 +4,7 @@
 #include <tests/support/null_device.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <memory>
 #include <span>
@@ -240,11 +241,20 @@ namespace tests
 
     gpu::pipeline null_device::create_pipeline(const gpu::pipeline_descriptor& descriptor)
     {
-        const std::vector<gpu::shader_module> stages{descriptor.vertex_shader,
-                                                     descriptor.fragment_shader,
-                                                     descriptor.geometry_shader,
-                                                     descriptor.tessellation_control_shader,
-                                                     descriptor.tessellation_evaluation_shader};
+        // As a backend does: a mesh pipeline must be one, on a device with
+        // mesh shaders.
+        if (std::string problems = gpu::mesh_pipeline_problems(descriptor); !problems.empty())
+        {
+            m_pipeline_errors.push_back(std::move(problems));
+            return {};
+        }
+        if (gpu::is_mesh_pipeline(descriptor) && !m_features.mesh_shader)
+        {
+            m_pipeline_errors.emplace_back("the device has no mesh shaders");
+            return {};
+        }
+        const std::array<gpu::shader_module, gpu::graphics_stage_count> all = gpu::graphics_stages(descriptor);
+        const std::vector<gpu::shader_module> stages(all.begin(), all.end());
         if (std::string problems =
                 binding_mismatches(descriptor.bind_group_layouts, stages, descriptor.push_constant_ranges);
             !problems.empty())

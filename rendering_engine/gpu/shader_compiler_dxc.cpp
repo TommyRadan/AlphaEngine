@@ -538,6 +538,10 @@ namespace rendering_engine::gpu::detail
                 return L"ds_6_5";
             case shader_stage::compute:
                 return L"cs_6_5";
+            case shader_stage::task:
+                return L"as_6_5";
+            case shader_stage::mesh:
+                return L"ms_6_5";
             }
             return L"vs_6_5";
         }
@@ -558,6 +562,10 @@ namespace rendering_engine::gpu::detail
                 return L"ds_6_0";
             case shader_stage::compute:
                 return L"cs_6_0";
+            case shader_stage::task:
+                return L"as_6_5";
+            case shader_stage::mesh:
+                return L"ms_6_5";
             }
             return L"vs_6_0";
         }

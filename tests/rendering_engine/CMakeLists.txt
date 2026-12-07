@@ -37,6 +37,7 @@ target_sources(alpha_tests PRIVATE
     material_records_tests.cpp
     memory_category_tests.cpp
     mesh_lod_tests.cpp
+    mesh_pipeline_tests.cpp
     metal_argument_layout_tests.cpp
     morph_deformer_tests.cpp
     motion_vectors_tests.cpp

@@ -202,15 +202,15 @@ namespace rendering_engine::gpu::backend::vulkan
     // What compiling a graphics pipeline variant needs besides the
     // formats, resolved on the main thread so a compile job reads no
     // device table: the descriptor, the layout and the shader modules of
-    // the vertex, fragment, geometry, tessellation control and
-    // tessellation evaluation stages (null where the stage is unused).
+    // the stages in the order @c gpu::graphics_stages gives them (null
+    // where the stage is unused).
     // Shared by the pipeline record and its in-flight compile jobs, and
     // replaced, not changed, when a hot reload swaps a module.
     struct vk_graphics_build_inputs
     {
         pipeline_descriptor descriptor;
         VkPipelineLayout layout{VK_NULL_HANDLE};
-        std::array<VkShaderModule, 5> modules{};
+        std::array<VkShaderModule, graphics_stage_count> modules{};
     };
 
     struct vk_pipeline

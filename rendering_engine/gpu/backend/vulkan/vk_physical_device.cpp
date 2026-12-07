@@ -136,6 +136,7 @@ namespace rendering_engine::gpu::backend::vulkan
             bool has_acceleration_structure = false;
             bool has_ray_query = false;
             bool has_deferred_host_operations = false;
+            bool has_mesh_shader = false;
             for (const auto& e : exts)
             {
                 if (std::strcmp(e.extensionName, VK_KHR_SWAPCHAIN_EXTENSION_NAME) == 0)
@@ -169,6 +170,10 @@ namespace rendering_engine::gpu::backend::vulkan
                 else if (std::strcmp(e.extensionName, VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME) == 0)
                 {
                     has_deferred_host_operations = true;
+                }
+                else if (std::strcmp(e.extensionName, VK_EXT_MESH_SHADER_EXTENSION_NAME) == 0)
+                {
+                    has_mesh_shader = true;
                 }
             }
             if (!has_swap)
@@ -212,6 +217,7 @@ namespace rendering_engine::gpu::backend::vulkan
                 m_has_portability_subset = has_portability_subset;
                 m_has_ray_query_extensions =
                     has_acceleration_structure && has_ray_query && has_deferred_host_operations;
+                m_has_mesh_shader_extension = has_mesh_shader;
             }
         }
         if (best == VK_NULL_HANDLE)
@@ -304,6 +310,7 @@ namespace rendering_engine::gpu::backend::vulkan
     {
         m_has_portability_subset = false;
         m_has_ray_query_extensions = false;
+        m_has_mesh_shader_extension = false;
         m_has_memory_budget = false;
         m_has_device_fault = false;
         m_has_hdr_metadata = false;
@@ -349,6 +356,11 @@ namespace rendering_engine::gpu::backend::vulkan
     bool vk_physical_device::has_ray_query_extensions() const noexcept
     {
         return m_has_ray_query_extensions;
+    }
+
+    bool vk_physical_device::has_mesh_shader_extension() const noexcept
+    {
+        return m_has_mesh_shader_extension;
     }
     bool vk_physical_device::has_portability_subset() const noexcept
     {

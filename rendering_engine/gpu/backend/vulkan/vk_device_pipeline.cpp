@@ -164,13 +164,23 @@ namespace rendering_engine::gpu::backend::vulkan
                         "tessellationShader feature; refusing to build it");
                 return VK_NULL_HANDLE;
             }
+            const bool mesh = is_mesh_pipeline(descriptor);
+            if (mesh && !features.mesh_shader)
+            {
+                LOG_ERR("vk_device: pipeline attaches a mesh shader but the device has no mesh shaders; refusing to "
+                        "build it");
+                return VK_NULL_HANDLE;
+            }
 
             std::vector<VkPipelineShaderStageCreateInfo> stages;
-            constexpr std::array<VkShaderStageFlagBits, 5> stage_bits{VK_SHADER_STAGE_VERTEX_BIT,
-                                                                      VK_SHADER_STAGE_FRAGMENT_BIT,
-                                                                      VK_SHADER_STAGE_GEOMETRY_BIT,
-                                                                      VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT,
-                                                                      VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT};
+            constexpr std::array<VkShaderStageFlagBits, graphics_stage_count> stage_bits{
+                VK_SHADER_STAGE_VERTEX_BIT,
+                VK_SHADER_STAGE_FRAGMENT_BIT,
+                VK_SHADER_STAGE_GEOMETRY_BIT,
+                VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT,
+                VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT,
+                VK_SHADER_STAGE_TASK_BIT_EXT,
+                VK_SHADER_STAGE_MESH_BIT_EXT};
             for (size_t i = 0; i < stage_bits.size(); ++i)
             {
                 if (inputs.modules[i] == VK_NULL_HANDLE)
@@ -345,8 +355,10 @@ namespace rendering_engine::gpu::backend::vulkan
             gpi.pNext = &rendering;
             gpi.stageCount = static_cast<uint32_t>(stages.size());
             gpi.pStages = stages.data();
-            gpi.pVertexInputState = &vi;
-            gpi.pInputAssemblyState = &ia;
+            // A mesh pipeline has no vertex input or input assembly: its
+            // mesh stage writes the primitives.
+            gpi.pVertexInputState = mesh ? nullptr : &vi;
+            gpi.pInputAssemblyState = mesh ? nullptr : &ia;
             gpi.pTessellationState = uses_tess ? &ts : nullptr;
             gpi.pViewportState = &vp;
             gpi.pRasterizationState = &rs;
@@ -378,11 +390,17 @@ namespace rendering_engine::gpu::backend::vulkan
         {
             return {};
         }
-        const std::array<shader_module, 5> stages{descriptor.vertex_shader,
-                                                  descriptor.fragment_shader,
-                                                  descriptor.geometry_shader,
-                                                  descriptor.tessellation_control_shader,
-                                                  descriptor.tessellation_evaluation_shader};
+        if (const std::string problems = mesh_pipeline_problems(descriptor); !problems.empty())
+        {
+            LOG_ERR("vk_device::create_pipeline: %s; the pipeline is not created", problems.c_str());
+            return {};
+        }
+        if (is_mesh_pipeline(descriptor) && !features().mesh_shader)
+        {
+            LOG_ERR("vk_device::create_pipeline: the device has no mesh shaders; the mesh pipeline is not created");
+            return {};
+        }
+        const std::array<shader_module, graphics_stage_count> stages = graphics_stages(descriptor);
         if (const std::string problems =
                 binding_mismatches(descriptor.bind_group_layouts, stages, descriptor.push_constant_ranges);
             !problems.empty())
@@ -429,11 +447,7 @@ namespace rendering_engine::gpu::backend::vulkan
         // against all of them.
         inputs->descriptor.vertex_buffers = vertex_input_of(record.descriptor).buffers;
         inputs->layout = record.layout;
-        const std::array<shader_module, 5> modules{record.descriptor.vertex_shader,
-                                                   record.descriptor.fragment_shader,
-                                                   record.descriptor.geometry_shader,
-                                                   record.descriptor.tessellation_control_shader,
-                                                   record.descriptor.tessellation_evaluation_shader};
+        const std::array<shader_module, graphics_stage_count> modules = graphics_stages(record.descriptor);
         for (size_t i = 0; i < modules.size(); ++i)
         {
             if (!modules[i].valid())
@@ -948,9 +962,8 @@ namespace rendering_engine::gpu::backend::vulkan
         }
         const auto uses_staged = [&is_staged](const pipeline_descriptor& descriptor)
         {
-            return is_staged(descriptor.vertex_shader) || is_staged(descriptor.fragment_shader) ||
-                   is_staged(descriptor.geometry_shader) || is_staged(descriptor.tessellation_control_shader) ||
-                   is_staged(descriptor.tessellation_evaluation_shader);
+            const std::array<shader_module, graphics_stage_count> stages = graphics_stages(descriptor);
+            return std::any_of(stages.begin(), stages.end(), is_staged);
         };
 
         // 3. Rebuild every pipeline built from a replaced module: the
@@ -1005,11 +1018,7 @@ namespace rendering_engine::gpu::backend::vulkan
                 {
                     return;
                 }
-                const std::array<shader_module, 5> stages{record.descriptor.vertex_shader,
-                                                          record.descriptor.fragment_shader,
-                                                          record.descriptor.geometry_shader,
-                                                          record.descriptor.tessellation_control_shader,
-                                                          record.descriptor.tessellation_evaluation_shader};
+                const std::array<shader_module, graphics_stage_count> stages = graphics_stages(record.descriptor);
                 if (const std::string problems = binding_mismatches(
                         record.descriptor.bind_group_layouts, stages, record.descriptor.push_constant_ranges);
                     !problems.empty())

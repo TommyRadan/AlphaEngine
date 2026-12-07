@@ -149,6 +149,12 @@ namespace rendering_engine::gpu
         // supportsRaytracing. Without
         // it no structure is created and a caller takes its fallback.
         bool ray_query{false};
+        // Mesh pipelines (@c pipeline_descriptor::mesh_shader, with an
+        // optional task stage) and @c render_pass_encoder::draw_mesh_tasks:
+        // Vulkan's VK_EXT_mesh_shader with both its task and mesh stages.
+        // Without it a mesh pipeline is refused and a caller draws through
+        // vertex pipelines.
+        bool mesh_shader{false};
     };
 
     // Numeric limits of the device, filled beside @ref device_features.

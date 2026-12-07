@@ -19,6 +19,29 @@ namespace rendering_engine::gpu
 {
     render_pass_encoder::~render_pass_encoder() = default;
 
+    void render_pass_encoder::draw_mesh_tasks(uint32_t /*x*/, uint32_t /*y*/, uint32_t /*z*/)
+    {
+        LOG_ERR("draw_mesh_tasks: this device has no mesh shaders");
+    }
+
+    void render_pass_encoder::draw_mesh_tasks_indirect(buffer /*indirect_buffer*/,
+                                                       size_t /*offset*/,
+                                                       uint32_t /*draw_count*/,
+                                                       uint32_t /*stride*/)
+    {
+        LOG_ERR("draw_mesh_tasks_indirect: this device has no mesh shaders");
+    }
+
+    void render_pass_encoder::draw_mesh_tasks_indirect_count(buffer /*indirect_buffer*/,
+                                                             size_t /*offset*/,
+                                                             buffer /*count_buffer*/,
+                                                             size_t /*count_offset*/,
+                                                             uint32_t /*max_draw_count*/,
+                                                             uint32_t /*stride*/)
+    {
+        LOG_ERR("draw_mesh_tasks_indirect_count: this device has no mesh shaders");
+    }
+
     compute_pass_encoder::~compute_pass_encoder() = default;
 
     command_encoder::~command_encoder() = default;

@@ -866,6 +866,18 @@ namespace rendering_engine::gpu::backend::vulkan
     {
         return m_device.cmd_bind_vertex_buffers2();
     }
+    PFN_vkCmdDrawMeshTasksEXT vk_device::cmd_draw_mesh_tasks() const noexcept
+    {
+        return m_device.cmd_draw_mesh_tasks();
+    }
+    PFN_vkCmdDrawMeshTasksIndirectEXT vk_device::cmd_draw_mesh_tasks_indirect() const noexcept
+    {
+        return m_device.cmd_draw_mesh_tasks_indirect();
+    }
+    PFN_vkCmdDrawMeshTasksIndirectCountEXT vk_device::cmd_draw_mesh_tasks_indirect_count() const noexcept
+    {
+        return m_device.cmd_draw_mesh_tasks_indirect_count();
+    }
 
     VkCommandBuffer vk_device::acquire_compute_command_buffer()
     {

@@ -232,6 +232,12 @@ namespace rendering_engine::gpu
         tessellation_control,
         tessellation_evaluation,
         compute,
+        // The mesh pipeline's stages (@c device_features::mesh_shader):
+        // a task stage, optional, whose workgroups launch mesh workgroups,
+        // and the mesh stage, which writes the vertices and primitives a
+        // workgroup rasterises in place of the vertex stage.
+        task,
+        mesh,
     };
 
     // Bitmask of shader stages, used by @c bind_group_layout_entry to
@@ -244,6 +250,8 @@ namespace rendering_engine::gpu
     constexpr shader_stages shader_stages_tessellation_control = 1u << 3;
     constexpr shader_stages shader_stages_tessellation_evaluation = 1u << 4;
     constexpr shader_stages shader_stages_compute = 1u << 5;
+    constexpr shader_stages shader_stages_task = 1u << 6;
+    constexpr shader_stages shader_stages_mesh = 1u << 7;
     // What a rasterisation pipeline's bindings default to: the vertex
     // and fragment stages every built-in material and pass uses. A
     // layout read by a geometry or tessellation stage widens it.

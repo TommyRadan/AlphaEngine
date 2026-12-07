@@ -84,6 +84,8 @@ namespace rendering_engine::gpu::backend::metal
             case shader_stage::geometry:
             case shader_stage::tessellation_control:
             case shader_stage::tessellation_evaluation:
+            case shader_stage::task:
+            case shader_stage::mesh:
                 break;
             }
             return std::nullopt;

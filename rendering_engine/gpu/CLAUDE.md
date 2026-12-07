@@ -32,6 +32,10 @@ The backend-agnostic RHI:
   submitted at once after every earlier frame, signalling a timeline semaphore of its own that the graphics submission reading its results waits,
   and that the frame's last submission waits anyway;
   storage buffers are shared between the two families, and the barriers a compute-only queue records keep to its stages),
+- mesh pipelines (`pipeline_descriptor::mesh_shader`, behind an optional `task_shader`, in place of the vertex stage and with no vertex buffers, `mesh_pipeline_problems` device-free and unit-tested,
+  drawn with `render_pass_encoder::draw_mesh_tasks` and its indirect and draw-count forms; `gpu::shader_stage::task` and `mesh` compile from `as_main` and `ms_main` at shader model 6.5;
+  `device_features::mesh_shader` says whether the device has them, and without it a mesh pipeline is refused and a caller draws through vertex pipelines;
+  the Vulkan backend's are `VK_EXT_mesh_shader` with its task and mesh stages, enabled where the device has both, lavapipe included, and Direct3D 12 and Metal report none),
 - draw-count indirect draws (`render_pass_encoder::draw_indexed_indirect_count`, `device_features::draw_indirect_count`;
   without it every record up to the maximum is issued, and the writer zeroes the ones past the count),
 - readback of what a finished frame copied into a `stream_data` buffer (`device::read_buffer`), hardware ray tracing (`acceleration_structure.hpp`,
