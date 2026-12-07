@@ -24,6 +24,7 @@
 #include <core/math/mat4.hpp>
 #include <core/math/vec3.hpp>
 #include <core/math/vec4.hpp>
+#include <rendering_engine/gpu/acceleration_structure.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/lighting/packed_lights.hpp>
 #include <rendering_engine/passes/resource_store.hpp>
@@ -519,6 +520,18 @@ namespace rendering_engine
         // r, the view depth it was computed at in g), published on a frame
         // it runs; the scene pass binds it for the lit materials.
         inline constexpr resource_key<gpu::texture> ambient_occlusion{"ambient_occlusion"};
+
+        // The ray-tracing scene's top-level acceleration structure
+        // (lighting/ray_tracing_scene.hpp), built at the head of the frame
+        // and published by the renderer at the top of every view while
+        // ray-traced shadows run; the ray-traced shadow pass traces it.
+        inline constexpr resource_key<gpu::acceleration_structure> ray_tracing_scene{"ray_tracing_scene"};
+
+        // The ray-traced shadow pass's result (the sun's visibility in r,
+        // the view depth it was traced at in g, the light's index in b),
+        // published on a frame it runs; the scene pass binds it for the lit
+        // materials.
+        inline constexpr resource_key<gpu::texture> ray_traced_shadows{"ray_traced_shadows"};
 
         // The renderer's reflection probes, published at the top of every
         // view; the light cluster pass assigns them and the scene pass binds

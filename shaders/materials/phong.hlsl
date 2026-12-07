@@ -18,6 +18,7 @@
 #include "include/lights.hlsli"
 #include "include/light_clusters.hlsli"
 #include "include/shadows.hlsli"
+#include "include/ray_traced_shadows.hlsli"
 #include "include/fog.hlsli"
 #include "include/ambient_occlusion.hlsli"
 #include "include/baked_lighting.hlsli"
@@ -98,7 +99,7 @@ float4 ps_main(vertex_output input) : SV_Target0
         float3 L = normalize(-u_lights.directional[i].direction.xyz);
         float nDotL = max(dot(N, L), 0.0);
         float3 radiance = u_lights.directional[i].color.rgb;
-        float shadow = directional_shadow(input.worldPosition, i, N, L);
+        float shadow = sun_shadow(input.position, input.worldPosition, i, N, L);
         result += shadow * nDotL * radiance * diffuseAlbedo;
         if (nDotL > 0.0)
         {
