@@ -20,6 +20,10 @@
  * - @c "light": kind (none / ambient / directional / point / spot), colour,
  *   intensity, shadow casting, range, attenuation and cone angles. The light
  *   is placed by its node, so it has no position or direction of its own.
+ * - @c "particles": the particle effect as an asset reference (its
+ *   @c .particles.json file), whether it plays as it attaches, the effect's
+ *   particle budget and its seed. The effect is placed by its node; its
+ *   parameters start from the effect's defaults.
  * - @c "mesh": the mesh as an asset reference (runtime/scene_assets.hpp)
  *   and the material as an object — @c "standard", @c "phong",
  *   @c "basic" or @c "graph" (an instance of a material graph's template,
@@ -153,6 +157,7 @@
 #include <runtime/components/nav_agent_component.hpp>
 #include <runtime/components/nav_link_component.hpp>
 #include <runtime/components/navmesh_component.hpp>
+#include <runtime/components/particle_component.hpp>
 #include <runtime/components/pawn_component.hpp>
 #include <runtime/components/perception_component.hpp>
 #include <runtime/components/placeholder_component.hpp>
@@ -183,6 +188,7 @@ namespace
     using runtime::graph_material_description;
     using runtime::light_component;
     using runtime::mesh_component;
+    using runtime::particle_component;
     using runtime::standard_material_description;
 
     // A saved rotation is restored bit for bit; one further than this from
@@ -1658,6 +1664,21 @@ namespace
             .field("speed", &component::speed, &component::set_speed);
     }
 
+    void register_particles(runtime::type_registry& registry)
+    {
+        auto particles = registry.register_component<particle_component>("particles");
+        particles
+            .field(
+                "effect",
+                [](const particle_component& c) { return c.effect_path(); },
+                [](particle_component& c, const std::string& path, const runtime::engine_services* services)
+                { c.set_effect(path, services != nullptr ? services->assets : nullptr); })
+            .asset("particle_effect");
+        particles.field("auto_play", &particle_component::auto_play, &particle_component::set_auto_play);
+        particles.field("max_particles", &particle_component::max_particles, &particle_component::set_max_particles);
+        particles.field("seed", &particle_component::seed, &particle_component::set_seed);
+    }
+
     void register_mesh(runtime::type_registry& registry)
     {
         registry.register_component<mesh_component>("mesh")
@@ -2453,6 +2474,7 @@ void runtime::register_component_types(type_registry& registry)
     register_irradiance_volume(registry);
     register_decal(registry);
     register_terrain(registry);
+    register_particles(registry);
     register_mesh(registry);
     register_behavior_tree(registry);
     register_sequence_player(registry);

@@ -163,6 +163,7 @@ target_sources(alpha_tests PRIVATE
     runtime/mesh_lightmap_tests.cpp
     runtime/morph_weights_tests.cpp
     runtime/node_handle_tests.cpp
+    runtime/particle_component_tests.cpp
     runtime/prefab_tests.cpp
     runtime/root_motion_tests.cpp
     runtime/scene_guid_reference_tests.cpp

@@ -37,6 +37,7 @@
 #include <rendering_engine/resources/asset_cache.hpp>
 #include <runtime/components/animator_component.hpp>
 #include <runtime/components/behavior_tree_component.hpp>
+#include <runtime/components/particle_component.hpp>
 #include <runtime/components/sequence_player_component.hpp>
 #include <runtime/engine_settings.hpp>
 #include <runtime/frame_capture.hpp>
@@ -982,6 +983,18 @@ namespace runtime
             always,
             [this](const frame_time&) { navigation->draw_debug(); });
 #endif
+        // The particle effects' emitters spawn on game time, after the
+        // frame's scripts played, stopped and steered them; a paused game
+        // spawns nothing, and its particles stand still.
+        add(stage::update,
+            "particles",
+            order::particles,
+            game,
+            [this](const frame_time& frame)
+            {
+                each_visited<particle_component>(
+                    *scenes, [&frame](node&, particle_component& particles) { particles.advance(frame.delta); });
+            });
         add(stage::update,
             "deferred_commands",
             order::deferred_commands,

@@ -226,6 +226,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/components/nav_agent_component.hpp
     runtime/components/nav_link_component.hpp
     runtime/components/navmesh_component.hpp
+    runtime/components/particle_component.hpp
     runtime/components/pawn_component.hpp
     runtime/components/perception_component.hpp
     runtime/components/ragdoll_component.hpp

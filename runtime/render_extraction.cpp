@@ -10,6 +10,7 @@
 #include <runtime/components/irradiance_volume_component.hpp>
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/mesh_component.hpp>
+#include <runtime/components/particle_component.hpp>
 #include <runtime/components/reflection_probe_component.hpp>
 #include <runtime/components/renderable_component.hpp>
 #include <runtime/components/terrain_component.hpp>
@@ -34,6 +35,7 @@ void runtime::extract_render_proxies(scene_manager& scenes)
                                                  { volume.extract(owner); });
         target.each<camera_component>([](node& owner, camera_component& camera) { camera.extract(owner); });
         target.each<decal_component>([](node& owner, decal_component& decal) { decal.extract(owner); });
+        target.each<particle_component>([](node& owner, particle_component& particles) { particles.extract(owner); });
         target.each<mesh_component>([](node& owner, mesh_component& mesh) { mesh.extract(owner); });
         // After the cameras, whose eye picks the terrain's tiles.
         target.each<terrain_component>([](node& owner, terrain_component& terrain) { terrain.extract(owner); });

@@ -4,8 +4,8 @@
 /**
  * @file components.hpp
  * @brief The engine's components that make a node visible or animated: meshes, renderables, lights, cameras,
- * decals, UI elements and animators, and the sequence player that plays a cutscene's timeline on them (audio and
- * physics have headers of their own).
+ * decals, particle effects, UI elements and animators, and the sequence player that plays a cutscene's timeline on
+ * them (audio and physics have headers of their own).
  *
  * @par Stability
  * Unstable: may change in a minor release (app/CLAUDE.md).
@@ -21,6 +21,7 @@
 #include <runtime/components/irradiance_volume_component.hpp>
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/mesh_component.hpp>
+#include <runtime/components/particle_component.hpp>
 #include <runtime/components/reflection_probe_component.hpp>
 #include <runtime/components/renderable_component.hpp>
 #include <runtime/components/sequence_player_component.hpp>
@@ -35,8 +36,10 @@ namespace alpha
     using runtime::decal_component;
     using runtime::irradiance_volume_component;
     using runtime::light_component;
+    using runtime::load_particle_effect;
     using runtime::load_sequence;
     using runtime::mesh_component;
+    using runtime::particle_component;
     using runtime::playback;
     using runtime::reflection_probe_component;
     using runtime::renderable_component;

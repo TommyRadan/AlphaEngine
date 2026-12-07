@@ -151,6 +151,7 @@ namespace runtime
         inline constexpr int behavior_trees = 490; ///< Every behaviour tree's tick, before navigation steps the agents.
         inline constexpr int navigation = 500;     ///< The navigation mesh's changed tiles and the crowd's agents.
         inline constexpr int navigation_debug = 510;    ///< The navigation mesh's debug drawing (tools builds).
+        inline constexpr int particles = 600;           ///< Every particle effect's emitters spawn on game time.
         inline constexpr int world_streaming = 1050;    ///< The streamed world's cells (runtime/world_streaming.hpp).
         inline constexpr int script_scene_loads = 1100; ///< The scene loads scripts asked for, after the drain.
         inline constexpr int save_games = 1150;     ///< Finished save game writes and reads (runtime/save_game.hpp).
