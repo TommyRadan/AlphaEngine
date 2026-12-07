@@ -4,12 +4,14 @@
 #include <rendering_engine/resources/gltf_model.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <utility>
 
 #include <assets/color.hpp>
+#include <assets/texture_sampler.hpp>
 #include <assets/vertex.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
@@ -71,7 +73,8 @@ namespace rendering_engine
         }
 
         // The cache textures a material's slots bind, each in the colour
-        // space its slot samples it in; null for an empty slot.
+        // space its slot samples it in (null for an empty slot), and the
+        // sampling each is read with.
         struct material_maps
         {
             std::shared_ptr<texture_asset> base_color;
@@ -89,8 +92,11 @@ namespace rendering_engine
             std::shared_ptr<texture_asset> clearcoat_roughness;
             std::shared_ptr<texture_asset> clearcoat_normal;
 
+            gltf_map_samplers samplers;
+
             // The occlusion texture samples the packed metallic-roughness
-            // image, whose R channel then is the occlusion.
+            // image with its sampling, so the packed R channel is the
+            // occlusion.
             bool occlusion_is_packed{false};
         };
 
@@ -117,9 +123,12 @@ namespace rendering_engine
                 maps.clearcoat_roughness = slot(material.clearcoat->roughness_texture, assets::color_space::linear);
                 maps.clearcoat_normal = slot(material.clearcoat->normal_texture, assets::color_space::linear);
             }
+            maps.samplers = gltf_material_samplers(document, material);
             const std::size_t occlusion_image = texture_image(document, material.occlusion_texture);
-            maps.occlusion_is_packed = occlusion_image != assets::gltf_npos &&
-                                       occlusion_image == texture_image(document, material.metallic_roughness_texture);
+            maps.occlusion_is_packed =
+                occlusion_image != assets::gltf_npos &&
+                occlusion_image == texture_image(document, material.metallic_roughness_texture) &&
+                maps.samplers.occlusion == maps.samplers.metallic_roughness;
             return maps;
         }
 
@@ -159,38 +168,40 @@ namespace rendering_engine
             }
 
             // Each map binds the cache's texture, shared with the model's
-            // textures and followed by a debug hot reload.
+            // textures and followed by a debug hot reload, read with its
+            // glTF texture's sampling.
+            const gltf_map_samplers& samplers = maps.samplers;
             if (maps.base_color != nullptr)
             {
-                material->set_albedo_map(maps.base_color);
+                material->set_albedo_map(maps.base_color, samplers.base_color);
             }
             if (maps.normal != nullptr)
             {
-                material->set_normal_map(maps.normal);
+                material->set_normal_map(maps.normal, samplers.normal);
             }
             if (maps.emissive != nullptr)
             {
-                material->set_emissive_map(maps.emissive);
+                material->set_emissive_map(maps.emissive, samplers.emissive);
             }
             if (maps.specular != nullptr)
             {
-                material->set_specular_map(maps.specular);
+                material->set_specular_map(maps.specular, samplers.specular);
             }
             if (maps.specular_color != nullptr)
             {
-                material->set_specular_color_map(maps.specular_color);
+                material->set_specular_color_map(maps.specular_color, samplers.specular_color);
             }
             if (maps.clearcoat != nullptr)
             {
-                material->set_clearcoat_map(maps.clearcoat);
+                material->set_clearcoat_map(maps.clearcoat, samplers.clearcoat);
             }
             if (maps.clearcoat_roughness != nullptr)
             {
-                material->set_clearcoat_roughness_map(maps.clearcoat_roughness);
+                material->set_clearcoat_roughness_map(maps.clearcoat_roughness, samplers.clearcoat_roughness);
             }
             if (maps.clearcoat_normal != nullptr)
             {
-                material->set_clearcoat_normal_map(maps.clearcoat_normal);
+                material->set_clearcoat_normal_map(maps.clearcoat_normal, samplers.clearcoat_normal);
             }
 
             // glTF's packed R occlusion / G roughness / B metallic layout is
@@ -202,11 +213,11 @@ namespace rendering_engine
             const bool has_occlusion = maps.occlusion != nullptr;
             if (has_packed)
             {
-                material->set_orm_map(maps.metallic_roughness);
+                material->set_orm_map(maps.metallic_roughness, samplers.metallic_roughness);
             }
             if (has_occlusion && !maps.occlusion_is_packed)
             {
-                material->set_occlusion_map(maps.occlusion);
+                material->set_occlusion_map(maps.occlusion, samplers.occlusion);
             }
             // Without an occlusion texture the packed map's R channel holds
             // whatever the author left there (often, not always, white), so
@@ -228,6 +239,64 @@ namespace rendering_engine
             return mesh != nullptr && mesh->format == assets::vertex_format::position_uv_normal_tangent_skin;
         }
     } // namespace
+
+    gltf_map_samplers gltf_material_samplers(const assets::gltf_document& document,
+                                             const assets::gltf_material& description)
+    {
+        const auto sampler_of = [&document](std::size_t texture)
+        { return texture < document.textures.size() ? document.textures[texture].sampler : assets::texture_sampler{}; };
+
+        gltf_map_samplers samplers;
+        samplers.base_color = sampler_of(description.base_color_texture);
+        samplers.metallic_roughness = sampler_of(description.metallic_roughness_texture);
+        samplers.normal = sampler_of(description.normal_texture);
+        samplers.occlusion = sampler_of(description.occlusion_texture);
+        samplers.emissive = sampler_of(description.emissive_texture);
+        // The standard material reads its extension maps through one
+        // sampler binding, the first bound one's, so each later one takes
+        // that map's sampling.
+        struct extension_map
+        {
+            const char* name;
+            std::size_t texture;
+            assets::texture_sampler* sampler;
+        };
+        const assets::gltf_specular specular = description.specular.value_or(assets::gltf_specular{});
+        const assets::gltf_clearcoat clearcoat = description.clearcoat.value_or(assets::gltf_clearcoat{});
+        const std::array<extension_map, 5> extension_maps = {{
+            {"specularTexture", specular.texture, &samplers.specular},
+            {"specularColorTexture", specular.color_texture, &samplers.specular_color},
+            {"clearcoatTexture", clearcoat.texture, &samplers.clearcoat},
+            {"clearcoatRoughnessTexture", clearcoat.roughness_texture, &samplers.clearcoat_roughness},
+            {"clearcoatNormalTexture", clearcoat.normal_texture, &samplers.clearcoat_normal},
+        }};
+        const extension_map* first = nullptr;
+        for (const extension_map& map : extension_maps)
+        {
+            *map.sampler = sampler_of(map.texture);
+            if (texture_image(document, map.texture) == assets::gltf_npos)
+            {
+                continue;
+            }
+            if (first == nullptr)
+            {
+                first = &map;
+                continue;
+            }
+            if (*map.sampler != *first->sampler)
+            {
+                LOG_WRN("gltf: material '%s' of '%s' gives %s another sampler than %s; it is read with %s's, as the "
+                        "material samples its extension maps through one sampler",
+                        description.name.c_str(),
+                        core::os::generic_path_to_utf8(document.path).c_str(),
+                        map.name,
+                        first->name,
+                        first->name);
+                *map.sampler = *first->sampler;
+            }
+        }
+        return samplers;
+    }
 
     material_params gltf_material_params(const assets::gltf_material& description)
     {

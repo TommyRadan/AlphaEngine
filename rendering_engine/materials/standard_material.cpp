@@ -331,6 +331,12 @@ namespace rendering_engine
         set_slot_asset(m_albedo_map, std::move(texture));
     }
 
+    void standard_material::set_albedo_map(std::shared_ptr<texture_asset> texture,
+                                           const assets::texture_sampler& sampler)
+    {
+        set_slot_asset(m_albedo_map, std::move(texture), sampler);
+    }
+
     void standard_material::clear_albedo_map()
     {
         clear_slot(m_albedo_map);
@@ -344,6 +350,12 @@ namespace rendering_engine
     void standard_material::set_normal_map(std::shared_ptr<texture_asset> texture)
     {
         set_slot_asset(m_normal_map, std::move(texture));
+    }
+
+    void standard_material::set_normal_map(std::shared_ptr<texture_asset> texture,
+                                           const assets::texture_sampler& sampler)
+    {
+        set_slot_asset(m_normal_map, std::move(texture), sampler);
     }
 
     void standard_material::clear_normal_map()
@@ -361,6 +373,12 @@ namespace rendering_engine
         set_slot_asset(m_metalness_map, std::move(texture));
     }
 
+    void standard_material::set_metalness_map(std::shared_ptr<texture_asset> texture,
+                                              const assets::texture_sampler& sampler)
+    {
+        set_slot_asset(m_metalness_map, std::move(texture), sampler);
+    }
+
     void standard_material::clear_metalness_map()
     {
         clear_slot(m_metalness_map);
@@ -374,6 +392,12 @@ namespace rendering_engine
     void standard_material::set_roughness_map(std::shared_ptr<texture_asset> texture)
     {
         set_slot_asset(m_roughness_map, std::move(texture));
+    }
+
+    void standard_material::set_roughness_map(std::shared_ptr<texture_asset> texture,
+                                              const assets::texture_sampler& sampler)
+    {
+        set_slot_asset(m_roughness_map, std::move(texture), sampler);
     }
 
     void standard_material::clear_roughness_map()
@@ -391,6 +415,12 @@ namespace rendering_engine
         set_slot_asset(m_occlusion_map, std::move(texture));
     }
 
+    void standard_material::set_occlusion_map(std::shared_ptr<texture_asset> texture,
+                                              const assets::texture_sampler& sampler)
+    {
+        set_slot_asset(m_occlusion_map, std::move(texture), sampler);
+    }
+
     void standard_material::clear_occlusion_map()
     {
         clear_slot(m_occlusion_map);
@@ -404,6 +434,11 @@ namespace rendering_engine
     void standard_material::set_orm_map(std::shared_ptr<texture_asset> texture)
     {
         set_slot_asset(m_orm_map, std::move(texture));
+    }
+
+    void standard_material::set_orm_map(std::shared_ptr<texture_asset> texture, const assets::texture_sampler& sampler)
+    {
+        set_slot_asset(m_orm_map, std::move(texture), sampler);
     }
 
     void standard_material::clear_orm_map()
@@ -489,6 +524,12 @@ namespace rendering_engine
         set_slot_asset(m_clearcoat_map, std::move(texture));
     }
 
+    void standard_material::set_clearcoat_map(std::shared_ptr<texture_asset> texture,
+                                              const assets::texture_sampler& sampler)
+    {
+        set_slot_asset(m_clearcoat_map, std::move(texture), sampler);
+    }
+
     void standard_material::clear_clearcoat_map()
     {
         clear_slot(m_clearcoat_map);
@@ -502,6 +543,12 @@ namespace rendering_engine
     void standard_material::set_clearcoat_roughness_map(std::shared_ptr<texture_asset> texture)
     {
         set_slot_asset(m_clearcoat_roughness_map, std::move(texture));
+    }
+
+    void standard_material::set_clearcoat_roughness_map(std::shared_ptr<texture_asset> texture,
+                                                        const assets::texture_sampler& sampler)
+    {
+        set_slot_asset(m_clearcoat_roughness_map, std::move(texture), sampler);
     }
 
     void standard_material::clear_clearcoat_roughness_map()
@@ -519,6 +566,12 @@ namespace rendering_engine
         set_slot_asset(m_clearcoat_normal_map, std::move(texture));
     }
 
+    void standard_material::set_clearcoat_normal_map(std::shared_ptr<texture_asset> texture,
+                                                     const assets::texture_sampler& sampler)
+    {
+        set_slot_asset(m_clearcoat_normal_map, std::move(texture), sampler);
+    }
+
     void standard_material::clear_clearcoat_normal_map()
     {
         clear_slot(m_clearcoat_normal_map);
@@ -532,6 +585,12 @@ namespace rendering_engine
     void standard_material::set_specular_map(std::shared_ptr<texture_asset> texture)
     {
         set_slot_asset(m_specular_map, std::move(texture));
+    }
+
+    void standard_material::set_specular_map(std::shared_ptr<texture_asset> texture,
+                                             const assets::texture_sampler& sampler)
+    {
+        set_slot_asset(m_specular_map, std::move(texture), sampler);
     }
 
     void standard_material::clear_specular_map()
@@ -549,6 +608,12 @@ namespace rendering_engine
         set_slot_asset(m_specular_color_map, std::move(texture));
     }
 
+    void standard_material::set_specular_color_map(std::shared_ptr<texture_asset> texture,
+                                                   const assets::texture_sampler& sampler)
+    {
+        set_slot_asset(m_specular_color_map, std::move(texture), sampler);
+    }
+
     void standard_material::clear_specular_color_map()
     {
         clear_slot(m_specular_color_map);
@@ -562,6 +627,12 @@ namespace rendering_engine
     void standard_material::set_emissive_map(std::shared_ptr<texture_asset> texture)
     {
         set_slot_asset(m_emissive_map, std::move(texture));
+    }
+
+    void standard_material::set_emissive_map(std::shared_ptr<texture_asset> texture,
+                                             const assets::texture_sampler& sampler)
+    {
+        set_slot_asset(m_emissive_map, std::move(texture), sampler);
     }
 
     void standard_material::clear_emissive_map()
@@ -584,6 +655,14 @@ namespace rendering_engine
         release_map(slot.owned);
         slot.asset.reset();
         slot.generation = 0;
+        // The native sampler stays in the device's sampler cache, so a bind
+        // group that still names it reads it until it is rebuilt.
+        if (slot.sampler.valid())
+        {
+            device().destroy(slot.sampler);
+            slot.sampler = {};
+        }
+        slot.sampling = {};
     }
 
     void standard_material::set_slot_image(map_slot& slot, const assets::image& image, assets::color_space space)
@@ -593,7 +672,9 @@ namespace rendering_engine
         rebuild_bind_group();
     }
 
-    void standard_material::set_slot_asset(map_slot& slot, std::shared_ptr<texture_asset> texture)
+    void standard_material::set_slot_asset(map_slot& slot,
+                                           std::shared_ptr<texture_asset> texture,
+                                           const assets::texture_sampler& sampling)
     {
         if (texture == nullptr)
         {
@@ -602,7 +683,59 @@ namespace rendering_engine
         }
         release_slot(slot);
         slot.asset = std::move(texture);
+        slot.sampling = sampling;
+        if (sampling != assets::texture_sampler{})
+        {
+            auto& gpu = device();
+            slot.sampler =
+                gpu.create_sampler(map_sampler_descriptor(sampling, gpu.texture_anisotropy(), gpu.texture_lod_bias()));
+        }
         rebuild_bind_group();
+    }
+
+    gpu::sampler_descriptor
+    standard_material::map_sampler_descriptor(const assets::texture_sampler& sampler, float anisotropy, float lod_bias)
+    {
+        const auto address = [](assets::texture_wrap wrap)
+        {
+            switch (wrap)
+            {
+            case assets::texture_wrap::clamp_to_edge:
+                return gpu::address_mode::clamp_edge;
+            case assets::texture_wrap::mirrored_repeat:
+                return gpu::address_mode::mirrored_repeat;
+            case assets::texture_wrap::repeat:
+                break;
+            }
+            return gpu::address_mode::repeat;
+        };
+        const auto filter = [](assets::texture_filter value)
+        { return value == assets::texture_filter::nearest ? gpu::filter_mode::nearest : gpu::filter_mode::linear; };
+
+        gpu::sampler_descriptor descriptor{};
+        descriptor.address_u = address(sampler.wrap_u);
+        descriptor.address_v = address(sampler.wrap_v);
+        descriptor.address_w = gpu::address_mode::repeat;
+        descriptor.mag_filter = filter(sampler.mag_filter);
+        descriptor.min_filter = filter(sampler.min_filter);
+        switch (sampler.mip_filter)
+        {
+        case assets::texture_mip_filter::none:
+            descriptor.mipmap = gpu::mipmap_mode::none;
+            break;
+        case assets::texture_mip_filter::nearest:
+            descriptor.mipmap = gpu::mipmap_mode::nearest;
+            break;
+        case assets::texture_mip_filter::linear:
+            descriptor.mipmap = gpu::mipmap_mode::linear;
+            break;
+        }
+        const bool trilinear = sampler.mag_filter == assets::texture_filter::linear &&
+                               sampler.min_filter == assets::texture_filter::linear &&
+                               sampler.mip_filter == assets::texture_mip_filter::linear;
+        descriptor.max_anisotropy = trilinear ? anisotropy : 1.0f;
+        descriptor.lod_bias = sampler.mip_filter != assets::texture_mip_filter::none ? lod_bias : 0.0f;
+        return descriptor;
     }
 
     void standard_material::clear_slot(map_slot& slot)
@@ -846,7 +979,7 @@ namespace rendering_engine
         set_keywords(mask);
     }
 
-    gpu::texture standard_material::extension_sampler_carrier() const
+    const standard_material::map_slot* standard_material::extension_sampler_slot() const
     {
         for (const map_slot* slot : {&m_specular_map,
                                      &m_specular_color_map,
@@ -856,10 +989,10 @@ namespace rendering_engine
         {
             if (slot->bound())
             {
-                return slot->handle();
+                return slot;
             }
         }
-        return gpu::texture{};
+        return nullptr;
     }
 
     void standard_material::rebuild_bind_group()
@@ -882,20 +1015,21 @@ namespace rendering_engine
         // The specular slot carries the extension maps' sampler: when the
         // specular map is unbound it holds the first extension map that
         // is bound, whose sampler the others are read through; its keyword
-        // is off then, so only that sampler is read from it.
-        const std::array<std::pair<uint32_t, gpu::texture>, 11> maps = {{
-            {gpu::shader_bindings::material_albedo_map, m_albedo_map.handle()},
-            {gpu::shader_bindings::material_normal_map, m_normal_map.handle()},
-            {gpu::shader_bindings::material_metalness_map,
-             m_orm_map.bound() ? m_orm_map.handle() : m_metalness_map.handle()},
-            {gpu::shader_bindings::material_roughness_map, m_roughness_map.handle()},
-            {gpu::shader_bindings::material_emissive_map, m_emissive_map.handle()},
-            {gpu::shader_bindings::material_occlusion_map, m_occlusion_map.handle()},
-            {gpu::shader_bindings::material_specular_map, extension_sampler_carrier()},
-            {gpu::shader_bindings::material_specular_color_map, m_specular_color_map.handle()},
-            {gpu::shader_bindings::material_clearcoat_map, m_clearcoat_map.handle()},
-            {gpu::shader_bindings::material_clearcoat_roughness_map, m_clearcoat_roughness_map.handle()},
-            {gpu::shader_bindings::material_clearcoat_normal_map, m_clearcoat_normal_map.handle()},
+        // is off then, so only that sampler is read from it. The other
+        // extension slots have no sampler of their own.
+        const map_slot* const extension = extension_sampler_slot();
+        const std::array<std::tuple<uint32_t, const map_slot*, bool>, 11> maps = {{
+            {gpu::shader_bindings::material_albedo_map, &m_albedo_map, true},
+            {gpu::shader_bindings::material_normal_map, &m_normal_map, true},
+            {gpu::shader_bindings::material_metalness_map, m_orm_map.bound() ? &m_orm_map : &m_metalness_map, true},
+            {gpu::shader_bindings::material_roughness_map, &m_roughness_map, true},
+            {gpu::shader_bindings::material_emissive_map, &m_emissive_map, true},
+            {gpu::shader_bindings::material_occlusion_map, &m_occlusion_map, true},
+            {gpu::shader_bindings::material_specular_map, extension, true},
+            {gpu::shader_bindings::material_specular_color_map, &m_specular_color_map, false},
+            {gpu::shader_bindings::material_clearcoat_map, &m_clearcoat_map, false},
+            {gpu::shader_bindings::material_clearcoat_roughness_map, &m_clearcoat_roughness_map, false},
+            {gpu::shader_bindings::material_clearcoat_normal_map, &m_clearcoat_normal_map, false},
         }};
         // Remember which texture of each shared asset the group now
         // samples, so refresh_texture_assets notices when it is replaced.
@@ -914,13 +1048,23 @@ namespace rendering_engine
         {
             slot->generation = slot->asset != nullptr ? slot->asset->generation : 0;
         }
-        for (const auto& [binding, texture] : maps)
+        for (const auto& [binding, slot, own_sampler] : maps)
         {
             gpu::binding_value tex_slot{};
             tex_slot.binding = binding;
             tex_slot.kind = gpu::binding_kind::texture;
-            tex_slot.texture_value = texture;
+            tex_slot.texture_value = slot != nullptr ? slot->handle() : gpu::texture{};
             bg_descriptor.entries.push_back(tex_slot);
+            // A map read with a sampling other than the default binds the
+            // instance's sampler in place of its texture's own.
+            if (own_sampler && slot != nullptr && slot->sampler.valid())
+            {
+                gpu::binding_value sampler_slot{};
+                sampler_slot.binding = binding;
+                sampler_slot.kind = gpu::binding_kind::sampler;
+                sampler_slot.sampler_value = slot->sampler;
+                bg_descriptor.entries.push_back(sampler_slot);
+            }
         }
 
         // IBL set: bind the environment's cubes, or invalid handles when
@@ -991,14 +1135,17 @@ namespace rendering_engine
             return;
         }
         // The same params and, for each map the group binds, its texture's
-        // and its sampler's slots in the bindless tables; an unbound map
-        // names the device's placeholder of its dimension, as the group
-        // binds it (though its keyword, or for the environment's the IBL
-        // flag, keeps it from being read).
+        // and its sampler's slots in the bindless tables (the instance's
+        // sampler for a map read with a sampling other than the default,
+        // else its texture's own); an unbound map names the device's
+        // placeholder of its dimension, as the group binds it (though its
+        // keyword, or for the environment's the IBL flag, keeps it from
+        // being read).
+        const map_slot* const metalness_slot = m_orm_map.bound() ? &m_orm_map : &m_metalness_map;
         const std::array<gpu::texture, record_map_count> record_maps = {
             m_albedo_map.handle(),
             m_normal_map.handle(),
-            m_orm_map.bound() ? m_orm_map.handle() : m_metalness_map.handle(),
+            metalness_slot->handle(),
             m_roughness_map.handle(),
             m_emissive_map.handle(),
             m_occlusion_map.handle(),
@@ -1011,6 +1158,22 @@ namespace rendering_engine
             m_clearcoat_roughness_map.handle(),
             m_clearcoat_normal_map.handle(),
         };
+        const std::array<const map_slot*, record_map_count> record_slots = {
+            &m_albedo_map,
+            &m_normal_map,
+            metalness_slot,
+            &m_roughness_map,
+            &m_emissive_map,
+            &m_occlusion_map,
+            nullptr,
+            nullptr,
+            nullptr,
+            &m_specular_map,
+            &m_specular_color_map,
+            &m_clearcoat_map,
+            &m_clearcoat_roughness_map,
+            &m_clearcoat_normal_map,
+        };
         standard_record record{};
         record.params = payload;
         auto& gpu = device();
@@ -1021,8 +1184,11 @@ namespace rendering_engine
                 record_maps[i].valid()
                     ? record_maps[i]
                     : gpu.placeholder_texture(cube ? gpu::texture_dimension::cube : gpu::texture_dimension::d2);
+            const map_slot* const slot = record_slots[i];
             record.maps[2 * i] = gpu.texture_bindless_index(map);
-            record.maps[2 * i + 1] = gpu.texture_sampler_bindless_index(map);
+            record.maps[2 * i + 1] = slot != nullptr && slot->sampler.valid()
+                                         ? gpu.sampler_bindless_index(slot->sampler)
+                                         : gpu.texture_sampler_bindless_index(map);
         }
         write_record(std::as_bytes(std::span{&record, 1}));
     }

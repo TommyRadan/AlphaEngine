@@ -4,14 +4,19 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include <assets/image.hpp>
+#include <assets/texture_sampler.hpp>
 #include <core/math/math.hpp>
+#include <rendering_engine/gpu/shader_bindings.hpp>
 #include <rendering_engine/gpu/shader_hot_reload.hpp>
+#include <rendering_engine/gpu/texture.hpp>
 #include <rendering_engine/material_library.hpp>
 #include <rendering_engine/materials/material.hpp>
 #include <rendering_engine/materials/material_parameters.hpp>
@@ -25,6 +30,7 @@
 #include <rendering_engine/render_proxies.hpp>
 #include <rendering_engine/renderables/draw_data.hpp>
 #include <rendering_engine/renderables/draw_item.hpp>
+#include <rendering_engine/resources/texture_asset.hpp>
 #include <tests/support/material_fixture.hpp>
 #include <tests/support/null_device.hpp>
 #include <tests/support/test_support.hpp>
@@ -417,4 +423,94 @@ TEST_CASE("shadow casters: the shadow passes' pipelines bind what their shaders 
         CHECK(device.pipeline_count() >= 6);
     }
     CHECK(device.pipeline_errors().empty());
+}
+
+TEST_CASE("material library: a standard material map read with a sampling of its own binds a sampler beside it")
+{
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+    library_fixture fixture;
+    fixture.device.set_texture_anisotropy(4.0f);
+    std::unique_ptr<rendering_engine::material> made = fixture.library.create_material("standard");
+    auto* const standard = dynamic_cast<rendering_engine::standard_material*>(made.get());
+    REQUIRE(standard != nullptr);
+
+    const auto cached_texture = [&fixture]
+    {
+        auto asset = std::make_shared<rendering_engine::texture_asset>(fixture.device);
+        gpu::texture_descriptor descriptor{};
+        descriptor.width = 4;
+        descriptor.height = 4;
+        asset->texture = fixture.device.create_texture(descriptor);
+        return asset;
+    };
+    // The sampler the material's group binds at @p binding, or none.
+    const auto sampler_at = [&](uint32_t binding)
+    {
+        const gpu::bind_group_descriptor* group = fixture.device.find_bind_group(standard->per_material_bind_group());
+        REQUIRE(group != nullptr);
+        gpu::sampler found{};
+        for (const gpu::binding_value& entry : group->entries)
+        {
+            if (entry.binding == binding && entry.kind == gpu::binding_kind::sampler)
+            {
+                found = entry.sampler_value;
+            }
+        }
+        return found;
+    };
+
+    // The default sampling binds no sampler: the map reads its texture's own.
+    const std::size_t samplers_before = fixture.device.sampler_count();
+    standard->set_albedo_map(cached_texture(), assets::texture_sampler{});
+    CHECK_FALSE(sampler_at(gpu::shader_bindings::material_albedo_map).valid());
+    CHECK(fixture.device.sampler_count() == samplers_before);
+
+    assets::texture_sampler pixelated;
+    pixelated.wrap_u = assets::texture_wrap::clamp_to_edge;
+    pixelated.mag_filter = assets::texture_filter::nearest;
+    standard->set_albedo_map(cached_texture(), pixelated);
+    const gpu::sampler albedo = sampler_at(gpu::shader_bindings::material_albedo_map);
+    REQUIRE(albedo.valid());
+    const gpu::sampler_descriptor* descriptor = fixture.device.find_sampler(albedo);
+    REQUIRE(descriptor != nullptr);
+    CHECK(*descriptor == rendering_engine::standard_material::map_sampler_descriptor(
+                             pixelated, 4.0f, fixture.device.texture_lod_bias()));
+
+    // The extension maps share the specular slot's sampler: the first
+    // bound one's, here the specular map's; the others bind none of their own.
+    assets::texture_sampler clamped;
+    clamped.wrap_v = assets::texture_wrap::clamp_to_edge;
+    standard->set_specular_map(cached_texture(), clamped);
+    standard->set_specular_color_map(cached_texture(), pixelated);
+    standard->set_clearcoat_map(cached_texture(), pixelated);
+    standard->set_clearcoat_roughness_map(cached_texture(), pixelated);
+    standard->set_clearcoat_normal_map(cached_texture(), pixelated);
+    const gpu::sampler specular = sampler_at(gpu::shader_bindings::material_specular_map);
+    REQUIRE(specular.valid());
+    CHECK(fixture.device.find_sampler(specular)->address_v == gpu::address_mode::clamp_edge);
+    for (const uint32_t binding : {gpu::shader_bindings::material_specular_color_map,
+                                   gpu::shader_bindings::material_clearcoat_map,
+                                   gpu::shader_bindings::material_clearcoat_roughness_map,
+                                   gpu::shader_bindings::material_clearcoat_normal_map})
+    {
+        CHECK_FALSE(sampler_at(binding).valid());
+    }
+
+    // Without the specular maps, the clear coat map comes first: the
+    // specular slot carries its sampler.
+    standard->clear_specular_map();
+    standard->clear_specular_color_map();
+    const gpu::sampler clearcoat = sampler_at(gpu::shader_bindings::material_specular_map);
+    REQUIRE(clearcoat.valid());
+    CHECK(fixture.device.find_sampler(clearcoat)->mag_filter == gpu::filter_mode::nearest);
+
+    // Binding the map again with the default, or clearing it, frees its sampler.
+    standard->set_albedo_map(cached_texture());
+    CHECK_FALSE(sampler_at(gpu::shader_bindings::material_albedo_map).valid());
+    CHECK(fixture.device.find_sampler(albedo) == nullptr);
+    standard->clear_clearcoat_map();
+    standard->clear_clearcoat_roughness_map();
+    standard->clear_clearcoat_normal_map();
+    made.reset();
+    CHECK(fixture.device.sampler_count() == samplers_before);
 }

@@ -84,6 +84,10 @@ namespace rendering_engine::gpu::backend::d3d12
         memory_heap create_memory_heap(const memory_heap_descriptor& descriptor) override;
         memory_usage memory_stats() const override;
         void set_texture_anisotropy(float level) override;
+        float texture_anisotropy() const noexcept override
+        {
+            return m_texture_anisotropy;
+        }
         sampler create_sampler(const sampler_descriptor& descriptor) override;
         shader_module create_shader_module(const shader_module_descriptor& descriptor) override;
         bind_group_layout create_bind_group_layout(const bind_group_layout_descriptor& descriptor) override;

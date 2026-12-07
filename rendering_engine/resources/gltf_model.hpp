@@ -15,6 +15,7 @@
 #include <vector>
 
 #include <assets/gltf_importer.hpp>
+#include <assets/texture_sampler.hpp>
 #include <core/export.hpp>
 #include <rendering_engine/materials/pipeline_variant.hpp>
 
@@ -120,16 +121,51 @@ namespace rendering_engine
      * @ref standard_material from the renderer's shared standard template
      * (@c renderer::create_standard_material): factors are quantised to
      * the material's 8-bit colours, each slot binds the cached texture of
-     * its image in the colour space the slot samples it in, the packed
+     * its image in the colour space the slot samples it in, read with the
+     * sampling @ref gltf_material_samplers gives it (one upload of an image
+     * serves every sampler that reads it), the packed
      * metallic-roughness texture binds as the ORM map, an occlusion texture
-     * that is a different image binds as the occlusion map while one that
-     * is the same image is read from the packed R, and a material with a
+     * that is a different image, or the same one with another sampler,
+     * binds as the occlusion map while one that is the same image with the
+     * same sampler is read from the packed R, and a material with a
      * packed map but no occlusion texture gets occlusion strength 0 so its
      * R channel is ignored. A material skinned primitives use gets a
      * skinned twin as well. The geometry and pixels are released from the
      * document the model keeps.
      */
     ALPHA_API gltf_model upload_gltf(assets::gltf_document document, asset_cache& cache, renderer& renderer);
+
+    /** @brief The sampling each map of a glTF material is read with, by the slot that binds it. */
+    struct gltf_map_samplers
+    {
+        assets::texture_sampler base_color;
+        assets::texture_sampler metallic_roughness;
+        assets::texture_sampler normal;
+        assets::texture_sampler occlusion;
+        assets::texture_sampler emissive;
+        assets::texture_sampler specular;
+        assets::texture_sampler specular_color;
+        assets::texture_sampler clearcoat;
+        assets::texture_sampler clearcoat_roughness;
+        assets::texture_sampler clearcoat_normal;
+    };
+
+    /**
+     * @brief The sampling the standard material reads each map of
+     *        @p description with: the sampler of the texture its slot
+     *        names in @p document, the default for an empty slot.
+     *
+     * The material reads its glTF extension maps (specular, specular
+     * colour, clear coat, clear coat roughness, clear coat normal) through
+     * one sampler binding, the first bound one's in that order
+     * (@c standard_material::set_specular_map), so of the extension
+     * textures the description names with an image, each after the first
+     * takes the first one's sampling, with a warning when its own differs.
+     * Every device then reads them alike, whether it binds a sampler per
+     * map or not.
+     */
+    ALPHA_API gltf_map_samplers gltf_material_samplers(const assets::gltf_document& document,
+                                                       const assets::gltf_material& description);
 
     /**
      * @brief The base material parameters a glTF material description asks
