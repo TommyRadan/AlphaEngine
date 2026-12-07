@@ -183,6 +183,8 @@ namespace runtime
             number(description.sheen_color.y);
             number(description.sheen_color.z);
             number(description.sheen_roughness);
+            number(description.anisotropy_strength);
+            number(description.anisotropy_rotation);
             number(description.tangents);
             number(description.skinned);
             text(description.albedo_map);
@@ -273,7 +275,9 @@ namespace runtime
                                 .clearcoat_factor = description.clearcoat_factor,
                                 .clearcoat_roughness = description.clearcoat_roughness,
                                 .sheen_color = description.sheen_color,
-                                .sheen_roughness = description.sheen_roughness});
+                                .sheen_roughness = description.sheen_roughness,
+                                .anisotropy_strength = description.anisotropy_strength,
+                                .anisotropy_rotation = description.anisotropy_rotation});
             target.set_tangents(description.tangents);
             target.set_skinned(description.skinned);
             // Each binder takes an image or a shared texture, whichever bind_map hands it.

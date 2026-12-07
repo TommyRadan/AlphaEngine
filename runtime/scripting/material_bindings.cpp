@@ -183,6 +183,14 @@ namespace
             {
                 standard->set_sheen_roughness(number());
             }
+            else if (name == "anisotropy_strength")
+            {
+                standard->set_anisotropy_strength(number());
+            }
+            else if (name == "anisotropy_rotation")
+            {
+                standard->set_anisotropy_rotation(number());
+            }
             else if (name == "alpha_cutoff")
             {
                 standard->set_alpha_cutoff(number());

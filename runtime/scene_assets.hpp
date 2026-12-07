@@ -149,6 +149,10 @@ namespace runtime
         // (rendering_engine::standard_material::set_sheen_color).
         core::math::vec3 sheen_color{0.0f, 0.0f, 0.0f};
         float sheen_roughness{0.0f};
+        // The anisotropy's strength and its rotation in radians, none by
+        // default (rendering_engine::standard_material::set_anisotropy_strength).
+        float anisotropy_strength{0.0f};
+        float anisotropy_rotation{0.0f};
         bool tangents{true};
         bool skinned{false};
         std::string albedo_map;
