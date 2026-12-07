@@ -686,6 +686,13 @@ namespace rendering_engine
         {
             set_shadow_tiles(std::span(local_shadows->lights).first(local_shadows->light_count), m_local_lights);
         }
+        // The spot and point lights the virtual shadow map shadows name their
+        // first face, as -2 - the face, where an atlas light names its tile.
+        if (shadow != nullptr && shadow->virtual_local_count != 0)
+        {
+            set_shadow_tiles(std::span(shadow->virtual_local_lights).first(shadow->virtual_local_count),
+                             m_local_lights);
+        }
         m_frame_offsets[1] = gpu::upload(gpu, &lights_payload, sizeof(gpu_lights)).dynamic_offset();
         const size_t local_count = std::min<size_t>(m_local_lights.size(), m_local_light_budget);
         if (local_count != 0)
@@ -784,8 +791,13 @@ namespace rendering_engine
             // their culling tallies over so the overlay reads one struct.
             m_stats->shadow_culled = shadow != nullptr ? shadow->culled : 0u;
             m_stats->local_shadow_culled = local_shadows != nullptr ? local_shadows->culled : 0u;
-            m_stats->local_shadows = local_shadows != nullptr ? local_shadows->light_count : 0u;
-            m_stats->local_shadows_dropped = local_shadows != nullptr ? local_shadows->unshadowed : 0u;
+            m_stats->local_shadows = (local_shadows != nullptr ? local_shadows->light_count : 0u) +
+                                     (shadow != nullptr ? shadow->virtual_local_count : 0u);
+            // With the virtual shadow map the atlas counts every shadow-casting
+            // spot and point light as unshadowed; the ones with faces are not.
+            const uint32_t virtual_locals = shadow != nullptr ? shadow->virtual_local_count : 0u;
+            const uint32_t unshadowed = local_shadows != nullptr ? local_shadows->unshadowed : 0u;
+            m_stats->local_shadows_dropped = unshadowed > virtual_locals ? unshadowed - virtual_locals : 0u;
             m_stats->local_shadow_tiles_rendered = local_shadows != nullptr ? local_shadows->tiles_rendered : 0u;
             m_stats->local_shadow_tiles_kept = local_shadows != nullptr ? local_shadows->tiles_kept : 0u;
             if (ctx.selected_lights != nullptr)
