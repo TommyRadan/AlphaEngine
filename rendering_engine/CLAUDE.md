@@ -293,6 +293,9 @@ so the components reach it through `scene::world()` rather than a global.
   the residency of virtual textures' pages (`virtual_texture_residency.hpp`, device-free and unit-tested: the feedback texels decoded into the pages a frame wanted,
   a cache of the physical atlas's slots evicted least recently used, a page loaded only after the pages above it,
   and each texture's page table, which names for every page the slot of itself or of its nearest resident ancestor),
+  the residency of virtual geometry's cluster pages (`cluster_page_residency.hpp`, device-free and unit-tested: the root pages always held, a page asked for loaded once the pages it depends on are held, most wanted first,
+  and the least recently used page no held page depends on evicted for it within the budget;
+  the per-group table the level-of-detail selection reads, and the selection's rule, `cluster_selection_rule`, which draws a cluster in place of its finer group until that group is held, so the surface stays closed whatever is held),
   and tools-build texture hot reload.
   Every file loader also takes a `core::guid`, looked up in the `assets::asset_database` the engine installs (`set_database`), so a reference by GUID survives a rename;
   the path loaders stay.
