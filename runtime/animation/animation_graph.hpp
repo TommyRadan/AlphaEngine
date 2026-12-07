@@ -257,21 +257,38 @@ namespace runtime::animation
     };
 
     /**
-     * @brief Where a two-bone chain's tip stands on the ground: a ray cast
-     *        down through the physics world at the tip each step, and the
-     *        tip moved by how far the ground under it lies above or below
-     *        the character's own floor (so a foot keeps its animated swing),
-     *        turned to the ground's slope when @ref align is set.
+     * @brief Where a two-bone chain's tip stands on the ground: rays cast
+     *        down through the physics world each step, under the tip and,
+     *        when @ref heel and @ref toe reach them, under the heel and the
+     *        toe, and the tip moved by how far the ground under the foot
+     *        lies above or below the character's own floor (so a foot keeps
+     *        its animated swing), turned to the ground's slope when
+     *        @ref align is set.
+     *
+     * The ground under the foot is the highest of the planes the rays meet,
+     * each taken where it lies under the tip: a foot whose toe is on a tread
+     * its tip has passed, or whose heel is still on one, stands on that
+     * tread, and on a slope each ray's plane is the slope under the tip, so
+     * the rays ahead and behind do not lift the foot off it.
      */
     struct ik_ground
     {
         bool enabled{false};
-        // How far above and below the tip the ray reaches, in metres.
+        // How far above and below the foot the rays reach, in metres.
         float ray_up{0.5f};
         float ray_down{0.75f};
+        // The way the foot points, from its heel to its toe, in the
+        // skeleton's model space in its bind pose (glTF's front, +Z, by
+        // default); the heel and the toe follow the foot as it turns from
+        // its bind pose, along the ground.
+        core::math::vec3 forward{0.0f, 0.0f, 1.0f};
+        // How far behind and ahead of the tip (the ankle) the heel and the
+        // toe reach along forward, in metres; none, no ray.
+        float heel{0.0f};
+        float toe{0.0f};
         // Whether the tip turns to lie along the ground's slope.
         bool align{true};
-        // The collision layers the ray sees (the character's own left out).
+        // The collision layers the rays see (the character's own left out).
         uint32_t layer_mask{0xffffffffu};
     };
 
@@ -314,7 +331,11 @@ namespace runtime::animation
      * the slope under a moving foot and with the node the ground belongs to
      * (a lift), so a planted foot stays on the ground. A step in the ground
      * under a foot eases in at @ref speed per second, as does a foot with no
-     * ground under it back to its animated place relative to the floor.
+     * ground under it back to its animated place relative to the floor; a
+     * foot coming down to land closes the rest of the way in step with its
+     * fall towards the planted foot's height (the lowest foot's, as
+     * animated), so it lands on the ground it meets, even a tread whose edge
+     * it swung over just before.
      */
     struct foot_placement_settings
     {
@@ -378,9 +399,10 @@ namespace runtime::animation
      * FABRIK), and as the type takes a @c "bend" direction, a
      * @c "forward" axis, a @c "max_angle" in degrees, @c "iterations",
      * @c "tolerance", and a @c "ground" object (@c "ray_up", @c "ray_down",
-     * @c "align", @c "layer_mask") for foot placement; an optional
-     * @c "foot_placement" object gives the @c "pelvis" joint, its
-     * @c "max_drop", the easing @c "speed" and the @c "up" axis.
+     * @c "forward", @c "heel", @c "toe", @c "align", @c "layer_mask") for
+     * foot placement; an optional @c "foot_placement" object gives the
+     * @c "pelvis" joint, its @c "max_drop", the easing @c "speed" and the
+     * @c "up" axis.
      */
     struct ALPHA_API animation_graph
     {
