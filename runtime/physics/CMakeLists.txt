@@ -18,4 +18,8 @@ target_sources(alpha_world PRIVATE
     physics_world.hpp
     ragdoll.cpp
     ragdoll.hpp
+    soft_body.cpp
+    soft_body.hpp
+    soft_body_simulation.cpp
+    soft_body_simulation.hpp
 )
