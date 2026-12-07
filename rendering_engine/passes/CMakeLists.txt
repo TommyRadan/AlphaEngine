@@ -32,6 +32,8 @@ target_sources(alpha_render PRIVATE
     pass_view_state.hpp
     projection_jitter.cpp
     projection_jitter.hpp
+    ray_traced_shadow_pass.cpp
+    ray_traced_shadow_pass.hpp
     resource_store.cpp
     resource_store.hpp
     scene_pass.cpp

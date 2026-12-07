@@ -51,6 +51,7 @@ namespace rendering_engine
     struct ui_material;
     struct temporal_upscaler;
     class baked_lighting;
+    class ray_tracing_scene;
     class reflection_probe_atlas;
     struct particle_system;
 
@@ -413,6 +414,12 @@ namespace rendering_engine
         bool depth_prepass_enabled() const;
 
         /**
+         * @brief Whether the sun's shadow is ray traced: @c graphics_settings::ray_traced_shadows was on at
+         *        @ref init and the device has ray queries (see @ref ray_traced_shadow_pass).
+         */
+        bool ray_traced_shadows_active() const noexcept;
+
+        /**
          * @brief This frame's scene / draw statistics (mesh proxy count,
          *        draw calls, instances, triangles, vertices).
          *
@@ -657,6 +664,11 @@ namespace rendering_engine
         // The lightmaps and lightmap UVs the frame's meshes are drawn with
         // (lighting/baked_lighting.hpp), updated before the draws are built.
         std::unique_ptr<baked_lighting> m_baked_lighting;
+
+        // The scene's acceleration structures (lighting/ray_tracing_scene.hpp),
+        // built at the head of every frame while ray-traced shadows run; null
+        // otherwise.
+        std::unique_ptr<ray_tracing_scene> m_ray_tracing;
 
         // The atmosphere's model, built for m_atmosphere_settings (the
         // settings as handed in; the model holds them as it sanitised

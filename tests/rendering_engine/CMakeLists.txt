@@ -48,6 +48,7 @@ target_sources(alpha_tests PRIVATE
     pipeline_variant_tests.cpp
     procedural_sky_tests.cpp
     range_allocator_tests.cpp
+    ray_traced_shadows_tests.cpp
     reflection_probe_tests.cpp
     resource_state_tests.cpp
     sampler_cache_tests.cpp

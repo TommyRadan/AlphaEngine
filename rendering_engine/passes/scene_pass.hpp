@@ -179,6 +179,9 @@ namespace rendering_engine
             // The lit materials darken their ambient light by it, on a
             // frame the ambient occlusion pass ran.
             io.read_optional(frame_resources::ambient_occlusion, gpu::resource_state::shader_read);
+            // The lit materials take the sun's shadow from it, on a frame the
+            // ray-traced shadow pass ran.
+            io.read_optional(frame_resources::ray_traced_shadows, gpu::resource_state::shader_read);
             // The lit materials blend the probes the light clusters list.
             io.read_optional(frame_resources::reflection_probes);
             // The lit materials blend the decals of their fragment's cluster
@@ -257,10 +260,11 @@ namespace rendering_engine
 
         // (Re)builds @p state's per-frame group when it does not exist yet
         // or a shadow map, a light cluster or decal buffer, the ambient
-        // occlusion, the probes, the decal atlas, the reflection history or
-        // the baked lighting differs from the one it was built with; a null
-        // shadow binds nothing for that kind, an invalid
-        // @p ambient_occlusion the pass's texel of no occlusion, null
+        // occlusion, the ray-traced shadows, the probes, the decal atlas, the
+        // reflection history or the baked lighting differs from the one it
+        // was built with; a null shadow binds nothing for that kind, an
+        // invalid @p ambient_occlusion or @p ray_traced_shadows the pass's
+        // texel of no occlusion, null
         // @p reflection_probes no probes, an invalid @p decal_atlas the
         // pass's empty array, a null @p reflections the texel of no history
         // and a null @p baked_lighting the pass's empty pages and data.
@@ -270,6 +274,7 @@ namespace rendering_engine
                                       const directional_shadow_data* shadow,
                                       const local_shadow_data* local_shadows,
                                       gpu::texture ambient_occlusion,
+                                      gpu::texture ray_traced_shadows,
                                       const reflection_probe_data* reflection_probes,
                                       gpu::texture decal_atlas,
                                       const screen_space_reflection_data* reflections,

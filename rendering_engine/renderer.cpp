@@ -28,6 +28,7 @@
 #include <rendering_engine/graphics_settings.hpp>
 #include <rendering_engine/lighting/baked_lighting.hpp>
 #include <rendering_engine/lighting/environment_probe.hpp>
+#include <rendering_engine/lighting/ray_tracing_scene.hpp>
 #include <rendering_engine/lighting/reflection_probe_atlas.hpp>
 #include <rendering_engine/materials/grid_material.hpp>
 #include <rendering_engine/materials/standard_material.hpp>
@@ -54,6 +55,7 @@
 #include <rendering_engine/passes/post/velocity_pass.hpp>
 #include <rendering_engine/passes/post/volumetric_fog_pass.hpp>
 #include <rendering_engine/passes/projection_jitter.hpp>
+#include <rendering_engine/passes/ray_traced_shadow_pass.hpp>
 #include <rendering_engine/passes/scene_pass.hpp>
 #include <rendering_engine/passes/screen_space_reflection_pass.hpp>
 #include <rendering_engine/passes/shadow_pass.hpp>
@@ -410,6 +412,19 @@ void rendering_engine::renderer::init(const render_services& services)
     // can flip it at runtime.
     auto depth_pre = std::make_unique<depth_prepass>(device);
     m_depth_prepass_enabled = graphics.depth_prepass;
+    if (graphics.ray_traced_shadows)
+    {
+        if (device.features().ray_query && device.features().compute)
+        {
+            m_ray_tracing = std::make_unique<ray_tracing_scene>(device);
+            LOG_INF("renderer: the sun's shadow is ray traced");
+        }
+        else
+        {
+            LOG_WRN("renderer: ray-traced shadows asked for, but the device has no ray queries; the shadow maps "
+                    "stay");
+        }
+    }
     m_split_submit = graphics.split_submit;
     // The passes that can run on the async compute queue run there when
     // the device has one of its own (auto) or always (on), as work on the
@@ -528,6 +543,9 @@ void rendering_engine::renderer::init(const render_services& services)
     // scene pass what it shades the ambient light with; it dispatches
     // nothing until post_settings::ambient_occlusion enables it.
     add_pass(std::make_unique<ambient_occlusion_pass>(device), pass_placement::in(render_stage::scene));
+    // The sun's ray-traced shadow, from the same depth, for the scene pass;
+    // it dispatches nothing while the renderer builds no ray-tracing scene.
+    add_pass(std::make_unique<ray_traced_shadow_pass>(device), pass_placement::in(render_stage::scene));
     // The screen-space reflections hand the scene pass the view's previous
     // frame to trace through, and the history pass records this frame into
     // it once the sky is drawn; both do nothing until
@@ -650,6 +668,7 @@ void rendering_engine::renderer::quit()
     m_particles.reset();
     m_reflection_probes.reset();
     m_baked_lighting.reset();
+    m_ray_tracing.reset();
     m_pass_list_changed = false;
     m_overlay = nullptr;
     m_frame_lights.clear();
@@ -886,6 +905,12 @@ void rendering_engine::renderer::render()
     // The morphed meshes' vertex streams, written before any view draws
     // them (and skins them, in the passes' vertex stages).
     m_mesh_draws.record_morphs(*encoder);
+    // The scene's acceleration structures, built before any view traces
+    // them.
+    if (m_ray_tracing != nullptr)
+    {
+        m_ray_tracing->update(m_world, *encoder, m_frame_index);
+    }
     // The decals' maps reach the atlas before any view samples it.
     resolve_decals(*encoder);
     // The particle effects take their places in the particle buffer and
@@ -1094,8 +1119,10 @@ void rendering_engine::renderer::begin_view(frame_context& ctx,
     {
         ctx.post.ambient_occlusion = *v.proxy->ambient_occlusion;
     }
-    ctx.depth_prepass =
-        m_depth_prepass_enabled || (ambient_occlusion_active(ctx.post.ambient_occlusion) && gpu.features().compute);
+    // So do ray-traced shadows, which trace from that depth.
+    ctx.depth_prepass = m_depth_prepass_enabled ||
+                        (ambient_occlusion_active(ctx.post.ambient_occlusion) && gpu.features().compute) ||
+                        m_ray_tracing != nullptr;
 
     // The lights the view's camera shades with: the local lights out of
     // its frustum culled, the rest held to the budget by relevance from
@@ -1203,6 +1230,12 @@ void rendering_engine::renderer::begin_view(frame_context& ctx,
     store.publish(frame_resources::ldr_color, resources.ldr_color());
     store.publish(frame_resources::reflection_probes, m_reflection_probes->data());
     store.publish(frame_resources::particles, particle_data{m_particles.get()});
+    if (const gpu::acceleration_structure scene =
+            m_ray_tracing != nullptr ? m_ray_tracing->top_level() : gpu::acceleration_structure{};
+        scene.valid())
+    {
+        store.publish(frame_resources::ray_tracing_scene, scene);
+    }
     if (m_grading_lut != nullptr)
     {
         store.publish(frame_resources::grading_lut, m_grading_lut->texture);
@@ -1645,6 +1678,11 @@ void rendering_engine::renderer::set_depth_prepass(bool enabled)
         LOG_INF("Rendering Engine: depth pre-pass %s", enabled ? "enabled" : "disabled");
     }
     m_depth_prepass_enabled = enabled;
+}
+
+bool rendering_engine::renderer::ray_traced_shadows_active() const noexcept
+{
+    return m_ray_tracing != nullptr;
 }
 
 bool rendering_engine::renderer::depth_prepass_enabled() const

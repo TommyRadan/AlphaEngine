@@ -43,6 +43,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     include/per_draw.hlsli
     include/per_frame.hlsli
     include/per_material.hlsli
+    include/ray_traced_shadows.hlsli
     include/reflection_probes.hlsli
     include/reprojection.hlsli
     include/screen_space_reflection_trace.hlsli
@@ -110,6 +111,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/particle_scan.hlsl
     passes/particle_simulate.hlsl
     passes/particle_sort.hlsl
+    passes/ray_traced_shadows.hlsl
     passes/reactive_mask.hlsl
     passes/reflection_probe_downsample.hlsl
     passes/reflection_probe_prefilter.hlsl
