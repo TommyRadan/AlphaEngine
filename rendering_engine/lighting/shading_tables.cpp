@@ -125,7 +125,7 @@ namespace rendering_engine
                 uint16_t* out = &texels[(static_cast<std::size_t>(y) * tile_size + x) * 4];
                 out[0] = core::math::float_to_half(scale_bias.x);
                 out[1] = core::math::float_to_half(scale_bias.y);
-                out[2] = core::math::float_to_half(0.0f);
+                out[2] = core::math::float_to_half(sheen_albedo(n_dot_v, roughness));
                 out[3] = core::math::float_to_half(1.0f);
             }
         }
