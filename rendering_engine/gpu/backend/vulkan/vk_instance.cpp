@@ -372,6 +372,10 @@ namespace rendering_engine::gpu::backend::vulkan
     {
         return m_api_version;
     }
+    bool vk_instance::validation_enabled() const noexcept
+    {
+        return m_validation_enabled;
+    }
     bool vk_instance::debug_utils_enabled() const noexcept
     {
         return m_debug_utils_enabled;

@@ -1633,6 +1633,22 @@ return probe
     CHECK(text(*probe, "environment").find("render.set_environment takes an environment") != std::string::npos);
 }
 
+TEST_CASE("lua: render.device is nil while the engine does not render")
+{
+    engine_fixture fixture;
+    runtime::lua_behavior* probe = fixture.attach("probe", "probe.lua", R"(
+local probe = { properties = { device = "" } }
+function probe:on_start()
+    self.device = type(render.device())
+end
+return probe
+)");
+    REQUIRE(probe != nullptr);
+    fixture.frame();
+    CHECK_FALSE(probe->has_failed());
+    CHECK(text(*probe, "device") == "nil");
+}
+
 TEST_CASE("lua: lines and points check their vertex lists and material, then need a running engine")
 {
     engine_fixture fixture;

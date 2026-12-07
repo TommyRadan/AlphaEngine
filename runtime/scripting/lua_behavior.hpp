@@ -551,7 +551,14 @@
  *   @c create_texture(width, height) makes a render texture (@c width,
  *   @c height), which a camera's @c target renders into and
  *   @c material:set_texture samples; each of them keeps it alive. All of
- *   them need a running renderer.
+ *   them need a running renderer. @c device() tells what the graphics
+ *   device renders on, from rendering_engine/gpu/device.hpp's
+ *   @c device_info: @c backend (@c "vulkan", @c "d3d12" or @c "metal"),
+ *   @c software (a software rasterizer, WARP or lavapipe, whose GPU work
+ *   runs on the CPU beside the engine's threads) and @c validation (the
+ *   API's validation checks every call), or @c nil while the engine does
+ *   not render; a script that checks a time budget reads it to know what
+ *   the time stands for.
  * - @c engine — @c quit() asks the engine to quit, as closing the window
  *   does: the frame loop ends after the frame (and @c "quit" reaches the
  *   listeners in the next input stage); @c environment(name) reads one of

@@ -58,6 +58,11 @@ namespace rendering_engine::gpu::backend::vulkan
         m_instance.create_surface(surface);
         m_physical_device.pick_physical_device(m_instance);
         m_physical_device.resolve_depth_formats();
+        VkPhysicalDeviceProperties properties{};
+        vkGetPhysicalDeviceProperties(m_physical_device.handle(), &properties);
+        m_info.backend = backend_type::vulkan;
+        m_info.software = properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU;
+        m_info.validation = m_instance.validation_enabled();
         m_device.create_logical_device(m_features);
         query_capabilities();
         m_pipeline_cache.create(m_physical_device.handle(), m_device.handle());

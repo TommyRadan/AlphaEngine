@@ -5,8 +5,9 @@
  * @file render_bindings.cpp
  * @brief The @c render table: the renderer's scene-wide settings a script
  *        sets — the distance fog and the image-based-lighting environment
- *        with its sky background — and the render textures cameras render
- *        into (runtime/scripting/lua_behavior.hpp lists the API).
+ *        with its sky background —, the render textures cameras render
+ *        into and what the graphics device renders on
+ *        (runtime/scripting/lua_behavior.hpp lists the API).
  *
  * The renderer holds the environment it draws with by pointer, so the host
  * keeps the one a script set alive until another replaces it, and clears it
@@ -27,6 +28,7 @@
 #include <core/math/math.hpp>
 #include <platform/window.hpp>
 #include <rendering_engine/fog.hpp>
+#include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/lighting/environment_probe.hpp>
 #include <rendering_engine/lighting/procedural_sky.hpp>
 #include <rendering_engine/render_texture.hpp>
@@ -45,11 +47,17 @@ namespace
         std::shared_ptr<rendering_engine::environment_probe> probe;
     };
 
+    // Whether the engine renders: its renderer and GPU device are up, on a window.
+    bool renderer_running(const runtime::engine_services* services)
+    {
+        return services != nullptr && services->renderer != nullptr && services->gpu != nullptr &&
+               services->window != nullptr && services->window->sdl_window() != nullptr;
+    }
+
     // The renderer, when the engine renders; an error naming @p what otherwise.
     rendering_engine::renderer& renderer_of(const runtime::engine_services* services, const char* what)
     {
-        if (services == nullptr || services->renderer == nullptr || services->gpu == nullptr ||
-            services->window == nullptr || services->window->sdl_window() == nullptr)
+        if (!renderer_running(services))
         {
             raise(std::string{what} + " needs a running renderer");
         }
@@ -73,6 +81,20 @@ namespace
                                                     : "vec3"));
         }
         out = value.as<T>();
+    }
+
+    const char* backend_name(rendering_engine::gpu::backend_type backend)
+    {
+        switch (backend)
+        {
+        case rendering_engine::gpu::backend_type::d3d12:
+            return "d3d12";
+        case rendering_engine::gpu::backend_type::metal:
+            return "metal";
+        case rendering_engine::gpu::backend_type::vulkan:
+            break;
+        }
+        return "vulkan";
     }
 
     rendering_engine::fog_settings fog_from(const sol::table& table)
@@ -206,5 +228,20 @@ void runtime::scripting::bind_render(script_host::state& host)
         }
         renderer_of(owner->services, "render.set_environment").set_environment(probe.get());
         owner->environment = std::move(probe);
+    };
+    // What the graphics device renders on, or nil when the engine does not render (a headless host).
+    render["device"] = [owner](sol::this_state state) -> sol::object
+    {
+        if (!renderer_running(owner->services))
+        {
+            return sol::make_object(state, sol::lua_nil);
+        }
+        const rendering_engine::gpu::device_info& info = owner->services->gpu->info();
+        sol::state_view lua{state};
+        sol::table device = lua.create_table(0, 3);
+        device["backend"] = backend_name(info.backend);
+        device["software"] = info.software;
+        device["validation"] = info.validation;
+        return device;
     };
 }

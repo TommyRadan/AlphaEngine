@@ -230,6 +230,9 @@ namespace rendering_engine::gpu::backend::d3d12
             throw std::runtime_error{"d3d12_device::init: device creation failed"};
         }
         LOG_INF("d3d12: adapter '%s'%s", m_adapter_name.c_str(), m_software_adapter ? " (software)" : "");
+        m_info.backend = backend_type::d3d12;
+        m_info.software = m_software_adapter;
+        m_info.validation = debug_layer;
         if (debug_layer)
         {
             m_messages.attach(m_device.Get());
