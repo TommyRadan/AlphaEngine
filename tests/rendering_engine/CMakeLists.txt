@@ -26,6 +26,7 @@ target_sources(alpha_tests PRIVATE
     draw_records_tests.cpp
     draw_sort_tests.cpp
     draw_state_tests.cpp
+    foliage_tests.cpp
     frame_graph_tests.cpp
     frame_regions_tests.cpp
     fsr2_tests.cpp

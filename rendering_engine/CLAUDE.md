@@ -428,6 +428,9 @@ so the components reach it through `scene::world()` rather than a global.
   the light cluster pass packs them (`packed_decals.hpp`, whose binning functions are the C++ twins of the kernel's and are unit-tested) and lists each one whose box,
   bounded in view space, meets a cluster in the light-index list past every cluster's lights (each cluster's `z` and `w`),
   and `standard` blends its fragment's cluster's decals into its albedo, normal, roughness and metalness before it lights them (`shaders/include/decals.hlsli`).
+- **`foliage/`** — foliage layers drawn as GPU-driven instances:
+  a layer's plants bucketed into square cells of a grid by type, and each cell's level of detail picked by the distance from the viewer to its bounds,
+  or the cell culled past its type's draw distance, with hysteresis so a cell at a switch keeps its level (`foliage_cells.hpp`, device-free and unit-tested on a million plants).
 - **`terrain/`** — heightmap terrains: the quadtree over a terrain's heightfield and the tiles a viewer picks from it, each the same grid of quads, finer near the viewer,
   with hysteresis so a tile at the threshold keeps its level (`terrain_lod.hpp`, device-free and unit-tested);
   the terrain material, four layers blended by a splat map's channels with holes cut out,
