@@ -81,6 +81,14 @@ namespace rendering_engine
         // as handed to it.
         uint64_t gpu_triangles{0};
 
+        // The instances of the instanced draws the scene pass's instance
+        // culling tested on the GPU, and those it dropped (outside the view,
+        // or past their draw's instance cull distance), as read back from
+        // the newest frame whose results are on the CPU, a few frames
+        // behind (see @c instance_culling::last_kept); 0 without it.
+        uint32_t gpu_instances{0};
+        uint32_t gpu_instances_culled{0};
+
         // Draw calls the scene pass issued this frame: one per direct
         // draw, and one per GPU-culled batch and phase, whatever number of
         // draws the culling kept in it.

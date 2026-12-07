@@ -166,9 +166,11 @@ and `standard` (`shaders/include/screen_space_reflections.hlsli`) projects each 
 and blends the colour at the hit, at the mip its roughness spreads it over, over the reflection probes' and the environment's specular, which keep whatever the trace misses.
 Each view keeps its own culling, with its visibility history and depth pyramid, in the passes' view states.
 The scene pass culls each instance of its instanced draws too (`passes/instance_culling.hpp`): one workgroup per draw tests every instance's box (the geometry's bounds,
-`mesh_draw::geometry_bounds`, placed by the instance's matrix) against the view frustum and writes the survivors, in their order,
+`mesh_draw::geometry_bounds`, placed by the instance's matrix) against the view frustum,
+and against the draw's distance from the camera when it has one (`mesh_description::instance_cull_distance`, a foliage cell's draw distance), and writes the survivors, in their order,
 into a stream and an indexed-indirect record of the view's own, which the pass's copy of the draw issues in place of the proxy's,
 so an instanced mesh of thousands draws only the instances in view.
+How many it tested and kept is read back a few frames later into the primary view's `render_stats` (`gpu_instances`, `gpu_instances_culled`).
 A batch spans the instances of one material variant where the template **draws by index** (`material_template::draws_by_index`: a template with a `material_record_size` —
 `standard`, and every template that declares parameters or textures, a game's included —
 on a device with the bindless tier): the template keeps every instance's parameters and the bindless indices of its maps in one table (`materials/material_records.hpp`,

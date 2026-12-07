@@ -103,6 +103,12 @@ namespace rendering_engine
         // (@ref mesh_proxy::instances) as one indexed-indirect draw.
         bool instanced{false};
 
+        // For an instanced draw: the distance from the camera, in metres,
+        // past which the scene pass's GPU culling drops an instance
+        // (passes/instance_culling.hpp), measured to the nearest point of
+        // the instance's box; 0 for none.
+        float instance_cull_distance{0.0f};
+
         // Whether the geometry's vertex format is checked against the
         // material's before anything is drawn (see @ref validate_vertex_format).
         bool check_format{true};

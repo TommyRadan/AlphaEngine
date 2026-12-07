@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2015-2026 Tomislav Radanovic
 
-// Culls the instances of one instanced draw against the view frustum
+// Culls the instances of one instanced draw against the view frustum and
+// past a distance of the camera
 // (rendering_engine/passes/instance_culling.hpp). One workgroup walks the
 // draw's instance records 256 at a time: each invocation tests its
 // instance's box (the geometry's bounds placed by the instance's model
-// matrix) against the six planes, a scan over the workgroup numbers the
-// survivors, and they are written, in their original order, after the ones
-// earlier chunks kept. The kept count goes into the draw's indexed-indirect
-// record, so the draw issues the survivors alone, in the order it would have
-// drawn them.
+// matrix) against the six planes and, for a draw with a cull distance, the
+// distance from the camera to its nearest point, a scan over the workgroup
+// numbers the survivors, and they are written, in their original order,
+// after the ones earlier chunks kept. The kept count goes into the draw's
+// indexed-indirect record, so the draw issues the survivors alone, in the
+// order it would have drawn them.
 
 #include "include/bindings.hlsli"
 
@@ -27,6 +29,9 @@ struct Params
     // The geometry's object-space bounds.
     float4 boundsMin;
     float4 boundsMax;
+    // xyz the camera's world position, w the distance past which an
+    // instance is culled, 0 for none.
+    float4 camera;
     // x instances, y index count, z first index, w base vertex.
     uint4 counts;
 };
@@ -64,6 +69,16 @@ bool visible(float4x4 model)
     {
         float4 plane = u_params.planes[i];
         if (dot(plane.xyz, world_centre) + dot(abs(plane.xyz), world_half) + plane.w < 0.0)
+        {
+            return false;
+        }
+    }
+    float reach = u_params.camera.w;
+    if (reach > 0.0)
+    {
+        // The camera's offset from the nearest point of the box.
+        float3 outside = max(abs(u_params.camera.xyz - world_centre) - world_half, (float3)(0.0));
+        if (dot(outside, outside) > reach * reach)
         {
             return false;
         }

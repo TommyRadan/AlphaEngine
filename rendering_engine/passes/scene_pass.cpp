@@ -976,6 +976,8 @@ namespace rendering_engine
         // frame without a camera repeats the last view it had.
         upload_frame_blocks(state, ctx, shadow, local_shadows);
         m_view_projection = state.globals.view_projection;
+        m_camera_position = core::math::vec3{
+            state.globals.camera_position.x, state.globals.camera_position.y, state.globals.camera_position.z};
         scene_view_data view{};
         view.frame_layout = m_frame_layout;
         view.frame_group = m_frame_bind_group;
@@ -1036,6 +1038,7 @@ namespace rendering_engine
         m_collected_bounded.clear();
         m_collected_geometry_bounds.clear();
         m_collected_draws.clear();
+        m_collected_instance_distances.clear();
         m_sort_entries.clear();
         m_material_ranks.clear();
         for (const mesh_draw& draw : ctx.scene_draws)
@@ -1061,6 +1064,7 @@ namespace rendering_engine
                 m_collected_bounded.push_back(has_bounds ? 1 : 0);
                 m_collected_geometry_bounds.push_back(draw.geometry_bounds);
                 m_collected_draws.push_back(&draw);
+                m_collected_instance_distances.push_back(draw.instance_cull_distance);
             }
 
             float view_depth = 0.0f;
@@ -1164,6 +1168,11 @@ namespace rendering_engine
                     calls += segment.batch && m_two_phase ? 2u : 1u;
                 }
                 m_stats->draw_calls = calls;
+            }
+            if (m_instance_culling != nullptr)
+            {
+                m_stats->gpu_instances = m_instance_culling->last_tested();
+                m_stats->gpu_instances_culled = m_instance_culling->last_tested() - m_instance_culling->last_kept();
             }
             // The binds a serial walk of the shading pass issues (see
             // @ref dispatch); a parallel walk adds a pipeline and a
@@ -1464,14 +1473,17 @@ namespace rendering_engine
         }
         // Every instanced draw the view keeps, in either queue, issues only
         // the instances its frustum holds, culled against the view the pass
-        // rasterises with, jitter included.
-        m_instance_culling->begin(m_view_projection);
+        // rasterises with, jitter included, and within its distance of the
+        // camera.
+        m_instance_culling->begin(m_view_projection, m_camera_position);
         for (std::size_t i = 0; i < m_items.size(); ++i)
         {
             draw_item& item = m_items[i];
             if (item.instance_buffer.valid() && item.indirect_buffer.valid())
             {
-                m_instance_culling->add(item, m_collected_geometry_bounds[m_sort_entries[i].index]);
+                const std::size_t collected = m_sort_entries[i].index;
+                m_instance_culling->add(
+                    item, m_collected_geometry_bounds[collected], m_collected_instance_distances[collected]);
             }
         }
     }

@@ -199,6 +199,7 @@ namespace rendering_engine
                 if (drawable)
                 {
                     draw.geometry_bounds = geometry->bounds;
+                    draw.instance_cull_distance = source.instance_cull_distance;
                     item.indirect_buffer = resources.indirect_buffer;
                     item.instance_buffer = resources.instance_buffer;
                     item.instance_stride = static_cast<uint32_t>(sizeof(mesh_instance));
