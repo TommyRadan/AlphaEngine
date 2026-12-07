@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2015-2026 Tomislav Radanovic
+
+# The unit tests of assets/, one file per area; tests/CMakeLists.txt adds this
+# directory.
+target_sources(alpha_tests PRIVATE
+    asset_database_tests.cpp
+    behavior_tree_tests.cpp
+    bvh_tests.cpp
+    cook_tests.cpp
+    cooked_model_material_tests.cpp
+    cooked_model_sampler_tests.cpp
+    fracture_tests.cpp
+    gltf_importer_tests.cpp
+    glyph_cache_tests.cpp
+    hlod_build_tests.cpp
+    irradiance_volume_tests.cpp
+    ktx2_layout_tests.cpp
+    lightmap_bake_tests.cpp
+    lightmap_tests.cpp
+    lightmap_uv_tests.cpp
+    material_graph_tests.cpp
+    mesh_generators_tests.cpp
+    mesh_optimize_tests.cpp
+    morph_targets_tests.cpp
+    particle_effect_tests.cpp
+    png_encode_tests.cpp
+    reflection_capture_tests.cpp
+    scatter_tests.cpp
+    sequence_tests.cpp
+    skin_bounds_tests.cpp
+    string_table_tests.cpp
+    terrain_edit_tests.cpp
+    terrain_tests.cpp
+    text_shaping_tests.cpp
+    texture_decode_tests.cpp
+    virtual_texture_tests.cpp
+    visual_script_tests.cpp
+    world_layout_tests.cpp
+)
+
+# The tests of the optional features the build has (cmake/features.cmake).
+if(ALPHAENGINE_WITH_AUDIO)
+    target_sources(alpha_tests PRIVATE
+        audio_encode_tests.cpp
+    )
+endif()
+if(ALPHAENGINE_WITH_PHYSICS)
+    target_sources(alpha_tests PRIVATE
+        navmesh_build_tests.cpp
+        navmesh_data_tests.cpp
+        physics_material_tests.cpp
+        ragdoll_tests.cpp
+    )
+endif()

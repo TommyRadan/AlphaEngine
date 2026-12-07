@@ -1,0 +1,100 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2015-2026 Tomislav Radanovic
+
+# The unit tests of runtime/, one file per area; tests/CMakeLists.txt adds this
+# directory.
+target_sources(alpha_tests PRIVATE
+    animation_graph_tests.cpp
+    animator_graph_tests.cpp
+    animator_pose_tests.cpp
+    behavior_tree_tests.cpp
+    decal_component_tests.cpp
+    game_module_tests.cpp
+    gameplay_tests.cpp
+    graph_material_tests.cpp
+    hlod_scene_tests.cpp
+    ik_tests.cpp
+    lighting_bake_tests.cpp
+    localization_tests.cpp
+    mesh_lightmap_tests.cpp
+    module_objects_tests.cpp
+    module_state_tests.cpp
+    morph_weights_tests.cpp
+    node_handle_tests.cpp
+    particle_component_tests.cpp
+    prefab_tests.cpp
+    root_motion_tests.cpp
+    save_game_tests.cpp
+    scatter_component_tests.cpp
+    scene_guid_reference_tests.cpp
+    scene_lifetime_tests.cpp
+    scene_serializer_tests.cpp
+    scene_tests.cpp
+    scheduler_tests.cpp
+    standard_material_description_tests.cpp
+    terrain_component_tests.cpp
+    tool_tests.cpp
+    transform_hierarchy_tests.cpp
+    ui_instance_tests.cpp
+    world_streaming_tests.cpp
+)
+
+# The tests of the optional features the build has (cmake/features.cmake).
+if(ALPHAENGINE_WITH_AUDIO)
+    target_sources(alpha_tests PRIVATE
+        audio_middleware_tests.cpp
+        audio_reverb_zone_tests.cpp
+    )
+endif()
+if(ALPHAENGINE_WITH_PHYSICS)
+    target_sources(alpha_tests PRIVATE
+        character_controller_tests.cpp
+        destruction_tests.cpp
+        joint_tests.cpp
+        navigation_tests.cpp
+        perception_tests.cpp
+        physics_fixture.hpp
+        physics_layers_tests.cpp
+        physics_material_world_tests.cpp
+        physics_query_tests.cpp
+        physics_world_tests.cpp
+        ragdoll_component_tests.cpp
+        ragdoll_tests.cpp
+        ragdoll_world_tests.cpp
+        terrain_collision_tests.cpp
+    )
+endif()
+if(ALPHAENGINE_WITH_NETWORKING)
+    target_sources(alpha_tests PRIVATE
+        networking_tests.cpp
+        replication_codec_tests.cpp
+        replication_tests.cpp
+    )
+endif()
+# Audio occlusion casts its rays through the physics world.
+if(ALPHAENGINE_WITH_AUDIO AND ALPHAENGINE_WITH_PHYSICS)
+    target_sources(alpha_tests PRIVATE
+        audio_occlusion_tests.cpp
+    )
+endif()
+# The behaviour and camera tests run Lua behaviours beside native ones.
+if(ALPHAENGINE_WITH_SCRIPTING)
+    target_sources(alpha_tests PRIVATE
+        behavior_tests.cpp
+        camera_cut_tests.cpp
+        gameplay_lua_tests.cpp
+        irradiance_volume_component_tests.cpp
+        reflection_probe_component_tests.cpp
+        script_debugger_tests.cpp
+        script_memory_tests.cpp
+        sequence_player_tests.cpp
+    )
+endif()
+# The Lua API's tests and the reflection tests cover the physics, audio and
+# scripting types as well.
+if(ALPHAENGINE_WITH_PHYSICS AND ALPHAENGINE_WITH_AUDIO AND ALPHAENGINE_WITH_SCRIPTING)
+    target_sources(alpha_tests PRIVATE
+        lua_api_tests.cpp
+        reflection_tests.cpp
+    )
+endif()
