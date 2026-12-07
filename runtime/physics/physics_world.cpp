@@ -2845,6 +2845,12 @@ namespace runtime::physics
         {
             JPH::BodyInterface& bodies = system->GetBodyInterface();
             rigidbody_state& state = *record.rigidbody;
+            // Woken first, so a force that does not wake the body pushes it
+            // in the step it is woken in.
+            if (state.wake_requested)
+            {
+                bodies.ActivateBody(record.body);
+            }
             if (state.velocity_dirty)
             {
                 bodies.SetLinearAndAngularVelocity(
@@ -2868,15 +2874,17 @@ namespace runtime::physics
             }
             for (const point_force& entry : state.forces_at)
             {
-                bodies.AddForce(record.body, to_jolt(entry.force), to_jolt_position(entry.point));
+                // A waking force also restarts the body's time before it
+                // may sleep, so a body it holds at rest never sleeps; one
+                // that does not wake the body is dropped while it sleeps.
+                bodies.AddForce(record.body,
+                                to_jolt(entry.force),
+                                to_jolt_position(entry.point),
+                                entry.wake ? JPH::EActivation::Activate : JPH::EActivation::DontActivate);
             }
             for (const point_force& entry : state.impulses_at)
             {
                 bodies.AddImpulse(record.body, to_jolt(entry.force), to_jolt_position(entry.point));
-            }
-            if (state.wake_requested)
-            {
-                bodies.ActivateBody(record.body);
             }
         }
 
