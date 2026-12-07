@@ -98,6 +98,88 @@ namespace assets
         float parent_error{std::numeric_limits<float>::max()};
     };
 
+    /** @brief The group of a cluster that was simplified from none: one of the full level's. */
+    inline constexpr uint32_t no_cluster_group = 0xffffffffu;
+
+    /**
+     * @brief A group of a cluster hierarchy's clusters
+     *        (@ref mesh_data::cluster_hierarchy) that share a parent: the
+     *        clusters one simplification replaced, streamed together.
+     *
+     * Its clusters are @ref cluster_paging::members
+     * [@ref first_member, @ref first_member + @ref member_count). The
+     * clusters made from it, which a renderer draws in its place, lie in its
+     * @ref parents, coarser groups; a renderer may hold the group only while
+     * they are held, so a coarser surface is always there to fall back to.
+     */
+    struct cluster_group
+    {
+        uint32_t first_member{0};
+        uint32_t member_count{0};
+        uint32_t page{0};
+        // The groups holding the clusters simplified from this one, as
+        // indices into cluster_paging::groups; empty for a root group.
+        std::vector<uint32_t> parents;
+    };
+
+    /**
+     * @brief One page of a cluster hierarchy: whole groups
+     *        (@ref cluster_group) whose geometry a renderer streams in and
+     *        out together.
+     *
+     * Its payload (@ref bytes in memory, or @ref size bytes at @ref offset of
+     * the cooked model's page section, assets/cooked_model.hpp) is
+     * @ref geometry_words 32-bit words, then @ref vertex_count vertex records
+     * of the geometry's @ref mesh_data::vertex_stride: the vertices the
+     * page's clusters use, each once, in the order they first use them. Each
+     * cluster's geometry (at its @ref cluster_paging::geometry word) is a word
+     * holding how many vertices it uses, then each as a page vertex index, in
+     * the order its triangles first use them, then its triangles, a word each
+     * with the three corners as positions in that list in its low three
+     * bytes: the form a mesh shader draws a cluster from.
+     */
+    struct cluster_page
+    {
+        uint32_t first_group{0};
+        uint32_t group_count{0};
+        uint32_t vertex_count{0};
+        uint32_t geometry_words{0};
+        // The pages holding the parents of this page's groups, each before
+        // this one; empty for a root page, which a renderer always holds.
+        std::vector<uint32_t> dependencies;
+        // Where the payload lies in the cooked model's page section, and how
+        // long it is.
+        uint64_t offset{0};
+        uint32_t size{0};
+        // The payload, when it is in memory; empty once read from a cooked
+        // model, whose page section holds it.
+        std::vector<std::byte> bytes;
+    };
+
+    /**
+     * @brief A cluster hierarchy cut into pages (assets/cluster_pages.hpp):
+     *        its groups, which clusters each holds, and the pages they fill.
+     */
+    struct cluster_paging
+    {
+        // Per cluster of the hierarchy: its group, the group it was
+        // simplified from (@ref no_cluster_group for the full level's) and
+        // where its geometry starts among its page's geometry words.
+        std::vector<uint32_t> group;
+        std::vector<uint32_t> source;
+        std::vector<uint32_t> geometry;
+        // The hierarchy's clusters, group after group.
+        std::vector<uint32_t> members;
+        // The groups, page after page, coarsest first.
+        std::vector<cluster_group> groups;
+        std::vector<cluster_page> pages;
+
+        bool empty() const noexcept
+        {
+            return pages.empty();
+        }
+    };
+
     /**
      * @brief One morph target (blend shape) of indexed geometry: an offset
      *        per vertex of each channel it moves, added to the base vertex
@@ -194,6 +276,10 @@ namespace assets
         // their own and their parents' errors (@ref mesh_cluster). Empty for
         // geometry without one.
         std::vector<mesh_cluster> cluster_hierarchy;
+        // The hierarchy cut into pages a renderer streams
+        // (assets/cluster_pages.hpp); empty for geometry without a hierarchy,
+        // or whose hierarchy is not paged.
+        cluster_paging cluster_pages;
 
         /**
          * @brief Bounds of the positions in @ref vertex_bytes, reading a

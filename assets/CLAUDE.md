@@ -88,7 +88,10 @@ It holds:
     unless the meta sets `clusters` to false,
     with their level-of-detail hierarchy over them (`cluster_hierarchy.hpp`: groups of clusters that share vertices, meshoptimizer's partitioner, each simplified to half its triangles with its border locked and cut into new clusters, level after level until one group is left, the indices of each coarser cluster appended,
     every cluster with its own and its parent group's error and sphere, so errors grow and spheres nest up the hierarchy and a renderer that draws a cluster when its own error is small enough and its parent's is not draws one closed surface, `mesh_data::cluster_hierarchy`,
-    for geometry of 16 clusters or more, unless the meta sets `cluster_lods` to false; the asset cache gives loose glTF models and procedural meshes the same))
+    for geometry of 16 clusters or more, unless the meta sets `cluster_lods` to false; the asset cache gives loose glTF models and procedural meshes the same),
+    the hierarchy cut into pages a renderer streams (`cluster_pages.hpp`: the clusters that share a parent form a group, whose parents are the groups holding the clusters simplified from it, packed whole into pages coarsest first so a page depends only on pages before it,
+    each page's payload its clusters' geometry words, in the form a mesh shader draws, and its vertex records, `mesh_data::cluster_pages`, unless the meta sets `cluster_pages` to false;
+    the cooked model holds the payloads in a page section after its document, which `read_cooked_model` leaves in the file, so a renderer reads each page as a range))
     and, for a model whose meta sets `lightmap`,
     given lightmap UVs first (`lightmap_uv.hpp`, through xatlas: the glTF's `TEXCOORD_1` when it has one inside [0, 1], else charts cut, flattened and packed into the unit square for a lightmap of about the meta's `lightmap_resolution`,
     the vertices on their seams split and the morph targets with them, the same every time, in `mesh_data::lightmap_uvs`, a stream beside the vertex records that the optimiser moves with them and every level of detail shares),
