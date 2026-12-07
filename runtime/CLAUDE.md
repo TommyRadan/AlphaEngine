@@ -183,6 +183,14 @@ and switched back to kinematic it blends from the pose it left back to the anima
 and blends back.
 Lua reaches it through `node:ragdoll()`.
 
+A `vehicle_component` (`"vehicle"`, `runtime/components/vehicle_component.hpp`) makes its node's dynamic body a wheeled vehicle on Jolt's vehicle constraint, from pairs of wheels on axles.
+Its settings (`runtime::physics::vehicle_settings`) hold each axle's wheels, suspension, steering, brakes, anti-roll bar and whether it is driven,
+and the engine, the automatic or manual gearbox and the differentials.
+The world makes the vehicle at the first step where the body is in the simulation, and again on any change of its settings.
+Before each step it hands the vehicle its input (throttle, steering, brake, handbrake and, with the manual gearbox, the gear);
+after each it reports the speed, the engine's speed, the gear and each wheel, and poses the child nodes the axles name as their wheels.
+Lua sets the input and reads how the vehicle drives through its component methods (`set_input`, `forward_speed`, `wheel`, ...).
+
 **Destruction**: a `destructible_component` (`"destructible"`, `runtime/components/destructible_component.hpp`: its fracture,
 a `.fracture.json` asset loaded by `load_fracture` — the cooked pieces in cooked content, else fractured as it loads (`assets/fracture.hpp`) — and shared while held, the contact impulse that breaks it,
 its pieces' density, lifetime and burst speed) breaks its node when a contact meets it with at least that impulse (`physics::collision_event::impulse`,
