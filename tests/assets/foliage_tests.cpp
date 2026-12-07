@@ -257,7 +257,8 @@ namespace
                 "scatter": { "density": 3, "scale": [0.5, 1.5], "height": [1, 30], "max_slope": 25,
                              "layer": 2, "sink": 0.1, "seed": 9 }
             },
-            { "levels": [ { "mesh": "gltf:models/rock.glb#mesh0/prim0" } ] }
+            { "levels": [ { "mesh": "gltf:models/rock.glb#mesh0/prim0" } ],
+              "collision": { "radius": 0.6, "height": 1.2 } }
         ]
     })";
 
@@ -325,6 +326,10 @@ TEST_CASE("foliage layer descriptions read every setting of their types")
     CHECK(rock.cull_distance == doctest::Approx(100.0f));
     CHECK(rock.casts_shadow);
     CHECK_FALSE(rock.scatter.has_value());
+    CHECK_FALSE(grass.collision.has_value());
+    REQUIRE(rock.collision.has_value());
+    CHECK(*rock.collision == assets::foliage_collision{0.6f, 1.2f});
+    CHECK(layer->collision_layer == 0);
     const std::vector<assets::foliage_scatter_rule> rules = layer->scatter_rules();
     REQUIRE(rules.size() == 1);
     CHECK(rules[0] == *grass.scatter);
@@ -349,6 +354,12 @@ TEST_CASE("foliage layer descriptions say what is wrong with one that does not r
           "area: 'max' is not beyond 'min' along both axes");
     CHECK(error_of(meadow_with("{ \"mesh\": \"gltf:models/rock.glb#mesh0/prim0\" }", "{ \"lod\": 1 }")) ==
           "type 1, level 0: it names no mesh");
+    CHECK(error_of(meadow_with("\"radius\": 0.6", "\"radius\": 0")).find("type 1, collision: 'radius'") !=
+          std::string::npos);
+    CHECK(error_of(meadow_with("\"radius\": 0.6", "\"width\": 0.6")) ==
+          "type 1, collision: 'width' is not a key of the format");
+    CHECK(error_of(meadow_with("\"cell_size\": 16", "\"cell_size\": 16, \"collision_layer\": 32"))
+              .find("'collision_layer'") != std::string::npos);
     CHECK(error_of(meadow_with("\"billboard\": true", "\"billboard\": 1")) ==
           "type 0, level 2: 'billboard' is not a boolean");
     CHECK(error_of(meadow_with("\"casts_shadow\": false", "\"casts_shadow\": \"no\"")) ==

@@ -333,6 +333,56 @@ namespace runtime::physics
         world* attached{nullptr};
     };
 
+    /**
+     * @brief An upright capsule of an @ref instance_collider_state, in world
+     *        space: standing on @ref base, its lowest point, up the world's
+     *        +Z.
+     */
+    struct instance_capsule
+    {
+        /** @brief The capsule's lowest point, where it stands. */
+        core::math::vec3 base{};
+
+        /** @brief The radius of its cylinder and of its caps. */
+        float radius{0.25f};
+
+        /** @brief Its height from @ref base to its top, caps included; one under twice the radius is a sphere. */
+        float height{2.0f};
+    };
+
+    /**
+     * @brief Static collision for many instances of one node, such as the
+     *        trees of a @ref runtime::foliage_component: upright capsules in
+     *        groups, each group one static body made of all its capsules, on
+     *        one collision layer.
+     *
+     * The owner fills @ref groups and bumps @ref revision whenever it
+     * changes them or @ref layer, and the world builds the bodies again at
+     * its next step; none are built before that step. A query that hits one
+     * reports the owner. The bodies collide as any static body does, with
+     * the default friction and no bounce, but report no collision or
+     * trigger events, show in no debug draw and are left out of
+     * @ref world::body_count. Main-thread only.
+     */
+    struct instance_collider_state
+    {
+        /** @brief The capsules, a static body per group (a group of nearby capsules keeps its body small). */
+        std::vector<std::vector<instance_capsule>> groups;
+
+        /** @brief The collision layer of every body (@ref collider_settings::layer). */
+        std::uint32_t layer{0};
+
+        /** @brief Bumped by the owner when @ref groups or @ref layer change. */
+        std::uint64_t revision{0};
+
+        // The owning node's effective-active state: an inactive set has no bodies.
+        bool active{true};
+
+        // Set while registered with a world.
+        runtime::node* owner{nullptr};
+        world* attached{nullptr};
+    };
+
     /** @brief What a @ref runtime::joint_component lets its two bodies do. */
     enum class joint_type
     {

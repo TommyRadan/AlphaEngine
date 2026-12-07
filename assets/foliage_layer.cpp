@@ -236,7 +236,8 @@ namespace assets
                              "flutter",
                              "casts_shadow",
                              "tint_variation",
-                             "scatter"},
+                             "scatter",
+                             "collision"},
                             where,
                             error))
             {
@@ -323,6 +324,22 @@ namespace assets
                 }
                 type.scatter = rule;
             }
+            if (const auto collision = object.find("collision"); collision != object.end())
+            {
+                const std::string collision_where = where + ", collision";
+                if (!collision->is_object())
+                {
+                    return fail(error, where, "'collision' is not an object");
+                }
+                foliage_collision capsule{};
+                if (!check_keys(*collision, {"radius", "height"}, collision_where, error) ||
+                    !read_number(*collision, "radius", 1.0e-3, 1.0e3, capsule.radius, collision_where, error) ||
+                    !read_number(*collision, "height", 1.0e-3, 1.0e4, capsule.height, collision_where, error))
+                {
+                    return false;
+                }
+                type.collision = capsule;
+            }
             return true;
         }
     } // namespace
@@ -348,7 +365,7 @@ namespace assets
             fail(error, {}, "not a JSON object");
             return std::nullopt;
         }
-        if (!check_keys(document, {"format", "version", "cell_size", "area", "types"}, {}, error))
+        if (!check_keys(document, {"format", "version", "cell_size", "area", "collision_layer", "types"}, {}, error))
         {
             return std::nullopt;
         }
@@ -366,7 +383,8 @@ namespace assets
         }
 
         foliage_layer layer;
-        if (!read_number(document, "cell_size", 1.0, 4096.0, layer.cell_size, {}, error))
+        if (!read_number(document, "cell_size", 1.0, 4096.0, layer.cell_size, {}, error) ||
+            !read_integer(document, "collision_layer", 0, 31, layer.collision_layer, {}, error))
         {
             return std::nullopt;
         }

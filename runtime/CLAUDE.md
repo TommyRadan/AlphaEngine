@@ -170,6 +170,8 @@ moved each fixed step before the bodies are simulated;
 a `heightfield` collider is the surface of its node's `terrain_component` (a Jolt `HeightFieldShape`, the splat map's holes cut out),
 whose samples a brush the terrain applies (`terrain_component::apply_brush`, which a tool calls, rebuilding the tiles it reaches, and `save`,
 which writes the edited maps back to their files) change at the next step (`edited_since`);
+a foliage layer's plants of the types with a `collision` collide as upright capsules, a static compound body per cell of the layer's grid
+(`runtime::physics::instance_collider_state`, built at the next step after the layer places them, which a query reports as the layer's node and which report no collision events);
 a collider names a physics material (`runtime::physics::physics_material`, `runtime/physics/physics_material.hpp`, loaded from a `.physmat.json` asset by `load_material` and shared while held,
 or made in code) whose friction and restitution combine with the other body's by the combine modes the two name, set on each body and read by Jolt's combine callbacks, and every body,
 trigger and character is on one of 32 collision layers, whose names and pair matrix (`runtime::physics::collision_layers`,
