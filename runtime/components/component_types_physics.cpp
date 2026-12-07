@@ -4,9 +4,8 @@
 /**
  * @file component_types_physics.cpp
  * @brief Registers the physics components: bodies, colliders, character
- *        controllers, joints, ragdolls, destructibles, vehicles and soft
- *        bodies (with
- *        the engine's physics).
+ *        controllers, joints, ragdolls, destructibles, vehicles, soft
+ *        bodies and what floats (with the engine's physics).
  *
  * - @c "rigidbody": body type, mass, friction, restitution, damping,
  *   gravity scale and, for a dynamic body, its current velocities; saved
@@ -51,6 +50,8 @@
  *   wind (its velocity, drag and turbulence), the collision layer and, for
  *   cloth on a character, the joint it is skinned to, how far its free side
  *   swings and its back stop. The particles' positions are not saved.
+ * - @c "buoyancy": the box that stands for its node's body in the water
+ *   (its size and centre) and the water's drag on it.
  */
 
 #include <runtime/components/component_types_areas.hpp>
@@ -67,6 +68,7 @@
 #include <vector>
 
 #include <core/os/os.hpp>
+#include <runtime/components/buoyancy_component.hpp>
 #include <runtime/components/character_controller_component.hpp>
 #include <runtime/components/collider_component.hpp>
 #include <runtime/components/destructible_component.hpp>
@@ -735,6 +737,14 @@ namespace
         soft_body_field(body, "back_stop_radius", &physics::soft_body_settings::back_stop_radius).when(skinned);
     }
 
+    void register_buoyancy(runtime::type_registry& registry)
+    {
+        using component = runtime::buoyancy_component;
+        registry.register_component<component>("buoyancy")
+            .field("size", &component::size)
+            .field("center", &component::center)
+            .field("drag", &component::drag);
+    }
 } // namespace
 
 void runtime::register_physics_body_component_types(type_registry& registry)
@@ -751,4 +761,5 @@ void runtime::register_physics_joint_component_types(type_registry& registry)
     register_destructible(registry);
     register_vehicle(registry);
     register_soft_body(registry);
+    register_buoyancy(registry);
 }

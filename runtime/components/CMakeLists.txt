@@ -79,6 +79,8 @@ if(ALPHAENGINE_WITH_AUDIO AND ALPHAENGINE_WITH_PHYSICS)
 endif()
 if(ALPHAENGINE_WITH_PHYSICS)
     target_sources(alpha_world PRIVATE
+        buoyancy_component.cpp
+        buoyancy_component.hpp
         character_controller_component.cpp
         character_controller_component.hpp
         collider_component.cpp

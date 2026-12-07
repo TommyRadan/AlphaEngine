@@ -30,7 +30,8 @@
  * one of a little more than an eighth to a quarter, or of three quarters to
  * seven eighths, can also come to rest tipped on an edge.
  *
- * Device-free and free of the physics engine.
+ * Device-free and free of the physics engine: @c runtime::buoyancy_component
+ * applies the forces to its node's rigidbody each fixed step.
  */
 
 #pragma once

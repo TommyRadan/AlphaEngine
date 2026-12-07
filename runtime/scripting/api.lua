@@ -292,6 +292,8 @@ function node:ragdoll() end
 function node:soft_body() end
 ---@return destructible?
 function node:destructible() end
+---@return buoyancy?
+function node:buoyancy() end
 ---@return audio_source?
 function node:audio_source() end
 --- The node's audio middleware event (an "audio_event" component), or nil.
@@ -741,6 +743,7 @@ function foliage:stats() end
 ---@field refraction number how far its waves shift what is seen through it, a share of the picture's height
 ---@field foam_width number the water's depth, in metres, below which foam shows along a shore (0 for none)
 ---@field foam_strength number how white the foam is where the water is shallowest (0-1)
+---@field density number kilograms per cubic metre, which what floats in it displaces
 local water = {}
 --- The 1-based wave's direction (degrees from +X towards +Y), wavelength and amplitude (metres) and steepness (0-1).
 ---@param index integer 1 to 4
@@ -833,6 +836,15 @@ function rigidbody:add_impulse_at(impulse, point) end
 ---@param impulse vec3
 function rigidbody:add_angular_impulse(impulse) end
 function rigidbody:wake_up() end
+
+--- Floats its node's dynamic rigidbody on the scene's water: a box around the node stands for the body, and
+--- the water under it lifts it and drags it each fixed step.
+---@class buoyancy
+---@field size vec3 the box's sides in metres, along the node's axes, before its scale
+---@field center vec3 the box's centre in the node's own space
+---@field drag number the rate, per second, at which the speed of a body wholly under water decays
+---@field submerged number read only: the share, 0 to 1, of the box under water at the last fixed step
+local buoyancy = {}
 
 ---@class character_controller
 ---@field radius number
