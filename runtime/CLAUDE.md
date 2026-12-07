@@ -327,6 +327,11 @@ run by `advance_animators`): world positions or nodes game code names (`set_ik_t
 and, for a two-bone chain that stands on the ground, foot placement, which casts a ray down through the physics world under the foot, moves it by how far that ground lies from the character's floor,
 lays it along the slope and lowers the pelvis for the lowest foot (`foot_placement_settings`).
 
+**Clip events** (`animation_clip::events`: a time, a name and a data string, footsteps and hits, authored in the model's meta, `assets/model_animation.hpp`, and carried by the cooked model)
+fire once each time a playhead crosses them, across loops, backwards and through blends and cross-fades
+(a blend space's heaviest child alone, each state or clip layer with its share of the weight; `animation_clip::collect_events`, `graph_instance::events`, `animator_component::events`),
+emitted after the step's transitions as `runtime::animation_clip_event`s, which a script on the animator's node hears as its `on_animation_event` hook.
+
 Lua 5.4 is embedded through sol2 under `runtime/scripting/`: `runtime::lua_behavior` is an ordinary `behavior` whose hooks forward to a script loaded through the VFS.
 
 **Lightmap baking** (`runtime/lighting_bake.hpp`): `runtime::bake_lighting(scene, options)` gathers the scene's effectively active, still (no rigid body other than a static one, character controller,
@@ -422,7 +427,7 @@ The engine's systems (each named, with its order, in `runtime::engine_order`), s
    **`physics`** hands every ragdoll its targets from its animator's latest pose (`runtime::drive_ragdolls`) and steps the simulation (`runtime::physics::world::step`);
    **`post_physics`** breaks the destructible nodes the step's contacts broke and takes back the debris whose time is up (`runtime::debris_pool::update`, with the engine's physics),
    advances every animator by the step (on the job pool, one animator per job:
-   its clips or its animation graph's evaluation) and then emits the transitions their graphs took, then applies every scene's deferred commands and pending unloads (`scene_manager::apply_deferred`).
+   its clips or its animation graph's evaluation) and then emits the transitions their graphs took and the clip events they crossed, then applies every scene's deferred commands and pending unloads (`scene_manager::apply_deferred`).
 3. **`update`** — interpolate the simulated nodes between the last two steps (`runtime::physics::world::interpolate`) so they move smoothly at the render rate;
    in tools builds poll the scripts for hot reload and, when its port is set, serve the script debugger's client (`scripting.debugger_port`, the Debug Adapter Protocol,
    `runtime/scripting/script_debugger.hpp`);

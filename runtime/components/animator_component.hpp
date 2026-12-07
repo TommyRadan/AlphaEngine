@@ -248,6 +248,17 @@ namespace runtime
         std::span<const animation::graph_transition_event> graph_transitions() const noexcept;
 
         /**
+         * @brief The clip events (footsteps, hits) the latest @ref advance
+         *        crossed: the graph's while one plays
+         *        (@ref animation::graph_instance::events), else the clip
+         *        layers', where every layer with weight fires the events its
+         *        playhead crossed over the step, once per crossing, loops
+         *        included (@ref animation::animation_clip::collect_events),
+         *        oldest layer first.
+         */
+        std::span<const animation::fired_clip_event> events() const noexcept;
+
+        /**
          * @brief Hands the root motion the graph measures each fixed step
          *        (@ref animation::graph_instance::root_motion) to @p target,
          *        the node the model hangs under (the parent its glTF was
@@ -467,6 +478,23 @@ namespace runtime
     };
 
     /**
+     * @brief A clip event an animator crossed (a footstep, a hit), emitted on
+     *        the engine's event bus by @ref advance_animators on the main
+     *        thread, after every animator has advanced and after the step's
+     *        @ref animation_transition_event s; a script on the animator's node
+     *        hears it as its @c on_animation_event(name, data, weight, clip)
+     *        hook.
+     *
+     * The event and its clip stay alive for as long as the listener runs.
+     */
+    struct animation_clip_event
+    {
+        /** @brief The node the animator sits on. */
+        node* owner{nullptr};
+        animation::fired_clip_event fired{};
+    };
+
+    /**
      * @brief Advances every animator the latest walk of each of @p scenes'
      *        scenes reached by @p delta_seconds, after handing each its IK
      *        targets on the calling thread
@@ -476,8 +504,9 @@ namespace runtime
      *        thread and in walk order, applies each one's root motion
      *        (@ref animator_component::apply_root_motion) and emits each
      *        transition their graphs took as an
-     *        @ref animation_transition_event on @p events (none without a
-     *        bus). The engine runs it once per fixed step, in the
+     *        @ref animation_transition_event and then each clip event they
+     *        crossed as an @ref animation_clip_event on @p events (none
+     *        without a bus). The engine runs it once per fixed step, in the
      *        @c post_physics stage.
      */
     ALPHA_API void

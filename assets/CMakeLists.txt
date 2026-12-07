@@ -55,6 +55,8 @@ target_sources(alpha_assets PRIVATE
     mesh_generators.hpp
     mesh_optimize.cpp
     mesh_optimize.hpp
+    model_animation.cpp
+    model_animation.hpp
     morph_targets.cpp
     morph_targets.hpp
     particle_effect.cpp

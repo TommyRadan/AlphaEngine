@@ -108,7 +108,14 @@ namespace runtime
                     tracks.push_back(animation::joint_track{
                         track.node, track.translation, track.rotation, track.scale, track.weights});
                 }
-                clips.push_back(std::make_shared<const animation::animation_clip>(source.name, std::move(tracks)));
+                std::vector<animation::clip_event> events;
+                events.reserve(source.events.size());
+                for (const assets::gltf_animation_event& event : source.events)
+                {
+                    events.push_back(animation::clip_event{event.time, event.name, event.data});
+                }
+                clips.push_back(std::make_shared<const animation::animation_clip>(
+                    source.name, std::move(tracks), std::move(events)));
             }
             return clips;
         }

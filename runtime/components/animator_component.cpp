@@ -189,6 +189,10 @@ namespace runtime
         std::vector<std::size_t> override_slot;
         std::vector<bool> override_written;
 
+        // The clip events the latest step crossed.
+        std::vector<animation::fired_clip_event> fired;
+        std::vector<const animation::clip_event*> crossed;
+
         // Set whenever the sampled pose may differ from the one last
         // written; apply() is a no-op otherwise.
         bool needs_apply{true};
@@ -403,6 +407,33 @@ namespace runtime
                     }
                 }
                 needs_apply = needs_apply || interpolating(l);
+            }
+        }
+
+        // The events the clip layers' playheads crossed over the latest
+        // step, each layer with weight (at either end of the step) firing
+        // its own.
+        void collect_layer_events()
+        {
+            float total = 0.0f;
+            for (const layer& l : layers)
+            {
+                total += l.weight;
+            }
+            for (const layer& l : layers)
+            {
+                const animation_clip* c = clip_at(l.clip);
+                if (c == nullptr || (l.weight <= 0.0f && l.previous_weight <= 0.0f))
+                {
+                    continue;
+                }
+                const float share = layers.size() == 1 || total <= weight_epsilon ? 1.0f : l.weight / total;
+                crossed.clear();
+                c->collect_events(l.previous_time, l.time, l.mode == playback::loop, crossed);
+                for (const animation::clip_event* event : crossed)
+                {
+                    fired.push_back(animation::fired_clip_event{event, c, share});
+                }
             }
         }
 
@@ -1248,12 +1279,29 @@ namespace runtime
     {
         if (m_impl)
         {
-            m_impl->advance(std::max(delta_seconds, 0.0));
-            if (m_impl->graph.is_valid())
+            impl& state = *m_impl;
+            state.fired.clear();
+            state.advance(std::max(delta_seconds, 0.0));
+            if (state.graph.is_valid())
             {
-                m_impl->advance_graph(std::max(delta_seconds, 0.0));
+                state.advance_graph(std::max(delta_seconds, 0.0));
+                const std::span<const animation::fired_clip_event> crossed = state.graph.events();
+                state.fired.assign(crossed.begin(), crossed.end());
+            }
+            else
+            {
+                state.collect_layer_events();
             }
         }
+    }
+
+    std::span<const animation::fired_clip_event> animator_component::events() const noexcept
+    {
+        if (!m_impl)
+        {
+            return {};
+        }
+        return m_impl->fired;
     }
 
     void animator_component::apply(double alpha)
@@ -1433,6 +1481,16 @@ namespace runtime
         {
             return;
         }
+        // Gathered before any listener runs: a listener may add components,
+        // which can move the animators within their pool.
+        std::vector<animation_clip_event> crossed;
+        for (const entry& stepped : animators)
+        {
+            for (const animation::fired_clip_event& fired : stepped.animator->events())
+            {
+                crossed.push_back(animation_clip_event{stepped.owner, fired});
+            }
+        }
         for (const entry& stepped : animators)
         {
             const animation::graph_instance* graph = stepped.animator->graph();
@@ -1445,6 +1503,10 @@ namespace runtime
                 events->emit<animation_transition_event>(
                     animation_transition_event{stepped.owner, graph->graph().get(), taken});
             }
+        }
+        for (const animation_clip_event& event : crossed)
+        {
+            events->emit<animation_clip_event>(event);
         }
     }
 } // namespace runtime

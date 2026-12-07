@@ -86,6 +86,15 @@ namespace runtime::animation
      * had reached and never pops. A blend space's weights follow its
      * parameters at every step.
      *
+     * Each @ref advance also gathers the events the clips it played
+     * crossed (@ref events): every active state of a layer whose weight is
+     * above 0 fires the events its motion's playhead crosses over the step,
+     * once per crossing, loops included (@ref animation_clip::collect_events).
+     * A blend space plays its children in step on one playhead, so only the
+     * child with the largest weight fires (its events stand for the others',
+     * which mark the same moments at the same fraction of their length): a
+     * walk and a run blended fire each footstep once.
+     *
      * @ref evaluate then writes the layered pose: each layer's active
      * states, and the clips under each, blended by their weights
      * (translation and scale linearly, rotation by sign-aligned normalised
@@ -163,6 +172,14 @@ namespace runtime::animation
          *        it took them (at most one per layer).
          */
         std::span<const graph_transition_event> transitions_taken() const noexcept;
+
+        /**
+         * @brief The events the clips crossed during the latest
+         *        @ref advance, layer by layer and, within a layer, state by
+         *        state in the order they became active, each in the order its
+         *        playhead crossed them; empty for a layer of weight 0.
+         */
+        std::span<const fired_clip_event> events() const noexcept;
 
         /**
          * @brief The root motion the latest @ref advance measured, in the
@@ -281,6 +298,8 @@ namespace runtime::animation
         root_delta motion_root_delta(std::size_t motion, float from, float to) const;
         root_delta segment_delta(const animation_clip& clip, float from_time, float to_time) const;
         void measure_root_motion();
+        void collect_events();
+        void motion_events(std::size_t motion, float from, float to, float weight, std::size_t layer);
         void apply_ik(std::vector<core::math::trs>& pose);
         float motion_length(std::size_t motion) const;
         bool motion_loops(std::size_t motion) const;
@@ -303,6 +322,8 @@ namespace runtime::animation
         std::vector<float> m_parameters;
         std::vector<layer_state> m_layers;
         std::vector<graph_transition_event> m_taken;
+        std::vector<fired_clip_event> m_fired;
+        std::vector<const clip_event*> m_crossed;
         std::size_t m_root_joint{no_joint};
         core::math::trs m_root_motion{};
 

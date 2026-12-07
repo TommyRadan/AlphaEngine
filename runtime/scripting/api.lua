@@ -1865,5 +1865,6 @@ function log.error(...) end
 ---@field on_trigger_enter? fun(self: behaviour, other: node)
 ---@field on_trigger_exit? fun(self: behaviour, other: node)
 ---@field on_animation_state? fun(self: behaviour, layer: string, state: string, previous: string) the node's animator graph took a transition
+---@field on_animation_event? fun(self: behaviour, name: string, data: string?, weight: number, clip: string) a clip of the node's animator crossed an event
 ---@field on_save? fun(self: behaviour): any state a save game keeps (plain data, math values and tables of them)
 ---@field on_load? fun(self: behaviour, state: any, game_version: integer) after on_start, with what on_save returned

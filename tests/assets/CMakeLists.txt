@@ -22,6 +22,7 @@ target_sources(alpha_tests PRIVATE
     material_graph_tests.cpp
     mesh_generators_tests.cpp
     mesh_optimize_tests.cpp
+    model_animation_tests.cpp
     morph_targets_tests.cpp
     particle_effect_tests.cpp
     png_encode_tests.cpp

@@ -24,6 +24,7 @@
 #include <assets/image.hpp>
 #include <assets/lightmap_uv.hpp>
 #include <assets/mesh_optimize.hpp>
+#include <assets/model_animation.hpp>
 #include <core/job_pool.hpp>
 #include <core/log.hpp>
 #include <core/os/directory_watcher.hpp>
@@ -206,6 +207,35 @@ namespace rendering_engine
             return settings;
         }
 
+        // The animation settings of the model @p path's meta in @p database
+        // (the events its animations fire), read on the main thread when its
+        // load is queued, or none for a model without a meta or with unusable
+        // settings, which are warned about. A cooked model carries its own.
+        std::optional<assets::model_animation_settings> animation_settings_of(const assets::asset_database* database,
+                                                                              const std::filesystem::path& path)
+        {
+            if (database == nullptr || path.is_absolute())
+            {
+                return std::nullopt;
+            }
+            const assets::asset_record* record =
+                database->find(core::os::generic_path_to_utf8(path.lexically_normal()));
+            if (record == nullptr || record->importer != "model")
+            {
+                return std::nullopt;
+            }
+            std::string error;
+            std::optional<assets::model_animation_settings> settings =
+                assets::read_model_animation_settings(record->settings, error);
+            if (!settings.has_value())
+            {
+                LOG_WRN("asset_cache: %s: %s; its animations fire no events",
+                        core::os::path_to_utf8(path).c_str(),
+                        error.c_str());
+            }
+            return settings;
+        }
+
         // The glTF at @p path imported as it is, given lightmap UVs as the
         // cook would when @p lightmap asks for them, so a lightmap baked from
         // loose content fits the cooked build: every primitive or, when one
@@ -214,10 +244,20 @@ namespace rendering_engine
         // content is culled cluster by cluster as a cooked build is.
         assets::gltf_document import_loose_model(const std::filesystem::path& path,
                                                  const std::optional<assets::model_lightmap_settings>& lightmap,
+                                                 const std::optional<assets::model_animation_settings>& animation,
                                                  assets::gltf_import_options options)
         {
             options.lightmap_uvs = lightmap.has_value() && lightmap->enabled;
             assets::gltf_document document = assets::import_gltf(path, options);
+            if (animation.has_value())
+            {
+                for (const std::string& clip : assets::apply_animation_events(document, *animation))
+                {
+                    LOG_WRN("asset_cache: '%s' has no animation named '%s'; its events are dropped",
+                            core::os::path_to_utf8(path).c_str(),
+                            clip.c_str());
+                }
+            }
             if (options.lightmap_uvs)
             {
                 std::string error;
@@ -247,11 +287,12 @@ namespace rendering_engine
                                            const std::optional<std::filesystem::path>& cooked,
                                            const assets::asset_database* database,
                                            const std::optional<assets::model_lightmap_settings>& lightmap,
+                                           const std::optional<assets::model_animation_settings>& animation,
                                            const assets::gltf_import_options& options)
         {
             if (!cooked.has_value())
             {
-                return import_loose_model(path, lightmap, options);
+                return import_loose_model(path, lightmap, animation, options);
             }
             std::string bytes;
             std::string error;
@@ -791,10 +832,14 @@ namespace rendering_engine
             LOG_FTL("asset_cache::load_gltf called with no renderer installed (before init or after quit)");
             throw std::logic_error{"asset_cache::load_gltf called with no renderer installed"};
         }
-        return upload_gltf(
-            import_model(path, cooked_file(path), m_database, lightmap_settings_of(m_database, path), options),
-            *this,
-            *m_renderer);
+        return upload_gltf(import_model(path,
+                                        cooked_file(path),
+                                        m_database,
+                                        lightmap_settings_of(m_database, path),
+                                        animation_settings_of(m_database, path),
+                                        options),
+                           *this,
+                           *m_renderer);
     }
 
     std::shared_ptr<gltf_asset> asset_cache::load_gltf_async(const std::filesystem::path& path,
@@ -818,6 +863,7 @@ namespace rendering_engine
             std::optional<std::filesystem::path> cooked;
             const assets::asset_database* database{nullptr};
             std::optional<assets::model_lightmap_settings> lightmap;
+            std::optional<assets::model_animation_settings> animation;
             assets::gltf_import_options options;
             std::optional<assets::gltf_document> document;
             std::string error;
@@ -827,6 +873,7 @@ namespace rendering_engine
         state->cooked = cooked_file(path);
         state->database = m_database;
         state->lightmap = lightmap_settings_of(m_database, path);
+        state->animation = animation_settings_of(m_database, path);
         state->options = options;
 
         auto job = std::make_shared<pending_job>();
@@ -834,8 +881,8 @@ namespace rendering_engine
         {
             try
             {
-                state->document =
-                    import_model(state->path, state->cooked, state->database, state->lightmap, state->options);
+                state->document = import_model(
+                    state->path, state->cooked, state->database, state->lightmap, state->animation, state->options);
             }
             catch (const std::exception& e)
             {

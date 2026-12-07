@@ -88,6 +88,7 @@ It holds:
     unless the meta sets `clusters` to false) and, for a model whose meta sets `lightmap`,
     given lightmap UVs first (`lightmap_uv.hpp`, through xatlas: the glTF's `TEXCOORD_1` when it has one inside [0, 1], else charts cut, flattened and packed into the unit square for a lightmap of about the meta's `lightmap_resolution`,
     the vertices on their seams split and the morph targets with them, the same every time, in `mesh_data::lightmap_uvs`, a stream beside the vertex records that the optimiser moves with them and every level of detail shares),
+    its animations given the events its meta lists (`model_animation.hpp`: `animation.events`, by animation name, which a tools build's loose import applies as well),
   - each audio asset whose meta's `format` is `vorbis` or `opus` encoded to it (`audio_encode.hpp`, with the engine's audio only, on libvorbis and libopus: a WAV or Ogg source decoded to float samples,
     resampled to 48 kHz for Opus through a windowed sinc (around the seam, for a clip whose meta sets `loop`),
     and written as Ogg Vorbis at the meta's `quality` or Ogg Opus at its `bitrate`, byte for byte the same for the same input),

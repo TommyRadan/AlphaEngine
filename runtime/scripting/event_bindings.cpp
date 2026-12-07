@@ -13,7 +13,8 @@
  * input stage, outside the scene walks; a custom event is emitted by a
  * script and reaches its listeners at once, inside the emitting call. The
  * transitions an animator's graph takes reach the scripts on its node as
- * their @c on_animation_state hook, after the fixed step's animators have
+ * their @c on_animation_state hook, and the clip events its clips cross as
+ * their @c on_animation_event hook, after the fixed step's animators have
  * advanced.
  */
 
@@ -193,6 +194,24 @@ void runtime::scripting::bind_events(script_host::state& host)
             payload["sequence"] = runtime::scripting::make_node_ref(*event.player);
             payload["time"] = event.time;
             owner->emit(event.name, payload);
+        }));
+    // on_animation_event(name, data, weight, clip) on the scripts of the animator's node; data is nil when empty.
+    host.bus_subscriptions.push_back(host.events->subscribe<runtime::animation_clip_event>(
+        [owner](const runtime::animation_clip_event& event)
+        {
+            if (event.owner == nullptr || event.fired.event == nullptr)
+            {
+                return;
+            }
+            const runtime::animation::clip_event& fired = *event.fired.event;
+            sol::state_view lua_view{owner->lua};
+            const sol::object args[] = {
+                sol::make_object(lua_view, fired.name),
+                fired.data.empty() ? sol::make_object(lua_view, sol::lua_nil) : sol::make_object(lua_view, fired.data),
+                sol::make_object(lua_view, event.fired.weight),
+                event.fired.clip != nullptr ? sol::make_object(lua_view, event.fired.clip->name())
+                                            : sol::make_object(lua_view, sol::lua_nil)};
+            owner->dispatch(*event.owner, "on_animation_event", args);
         }));
     forward<core::quit_requested>(host,
                                   "quit",

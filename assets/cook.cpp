@@ -41,6 +41,7 @@
 #include <assets/mesh_data.hpp>
 #include <assets/mesh_generators.hpp>
 #include <assets/mesh_optimize.hpp>
+#include <assets/model_animation.hpp>
 #include <assets/particle_effect.hpp>
 #include <assets/reflection_capture.hpp>
 #include <assets/scatter.hpp>
@@ -177,9 +178,20 @@ namespace assets
             {
                 throw std::runtime_error{error};
             }
+            const std::optional<model_animation_settings> animation = read_model_animation_settings(settings, error);
+            if (!animation.has_value())
+            {
+                throw std::runtime_error{error};
+            }
             gltf_import_options import_options;
             import_options.lightmap_uvs = lightmap->enabled;
             gltf_document document = import_gltf(source, import_options);
+            // The meta's animation events go into the cooked model, which a
+            // cooked build reads them from.
+            for (const std::string& clip : apply_animation_events(document, *animation))
+            {
+                LOG_WRN("cook: %s: no animation is named '%s'; its events are dropped", label.c_str(), clip.c_str());
+            }
             if (lightmap->enabled)
             {
                 const std::optional<std::size_t> generated =

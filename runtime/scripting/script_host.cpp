@@ -315,6 +315,7 @@ namespace
         "on_trigger_enter",
         "on_trigger_exit",
         "on_animation_state",
+        "on_animation_event",
     };
 
     // Whether @p table, or a table its metatables' __index chain leads to, holds a function named @p name.
@@ -394,6 +395,7 @@ namespace
             {"on_trigger_enter", "lua on_trigger_enter"},
             {"on_trigger_exit", "lua on_trigger_exit"},
             {"on_animation_state", "lua on_animation_state"},
+            {"on_animation_event", "lua on_animation_event"},
         };
         const std::string_view name{hook};
         for (const auto& [known, zone] : k_zones)
