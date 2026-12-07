@@ -135,6 +135,9 @@ the component that draws them is `runtime/components/scatter_component.hpp`.
 `terrain_edit.hpp` edits them: brushes that raise, lower, smooth or flatten the heightmap and paint a layer or cut a hole in the splat map around a point,
 returning the samples and texels they changed (`apply_terrain_brush`), and the heights a heightfield collider is built from,
 with the splat map's holes cut out (`terrain_collision_heights`, `is_terrain_sample_hole`).
+A foliage layer's CPU data is `foliage.hpp`: its plants (a position, a yaw, a scale and a type each),
+scattered over a ground by rules of density, height, slope and splat layer, each candidate drawn from a hash of its grid cell so a part of an area gets the plants the whole does
+(`scatter_foliage`, over a terrain's `terrain_foliage_surface` or any other `foliage_surface`), erased within a brush (`erase_foliage`) and kept in a `.foliage` file (`encode_foliage`, `decode_foliage`).
 It also reads and writes square RGBA16F textures with their mip chains as KTX2 files (`half_float_texture.hpp`),
 the form of a reflection probe's baked capture (`reflection_capture.hpp`: the levels of a probe's prefiltered octahedral capture,
 a `.probe.ktx2` asset its own `reflection_capture` importer claims apart from textures,
