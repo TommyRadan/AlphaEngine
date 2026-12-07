@@ -68,6 +68,34 @@
 //                      runs, its diffuse and its other light written
 //                      apart on a checkerboard for the diffusion to blur
 //                      (include/subsurface.hlsli)
+//   USE_TRANSMISSION   light through the surface, of the material's
+//                      transmission factor (KHR_materials_transmission),
+//                      read from the copy of the opaque scene colour
+//   USE_TRANSMISSION_MAP
+//                      the transmission factor scaled by
+//                      transmissionMap.r (its transmissionTexture), with
+//                      USE_TRANSMISSION
+//   USE_VOLUME         the transmitted light refracted through a volume of
+//                      the material's thickness and attenuated by its
+//                      attenuation colour and distance
+//                      (KHR_materials_volume), with USE_TRANSMISSION
+//   USE_THICKNESS_MAP  the thickness scaled by thicknessMap.g (its
+//                      thicknessTexture), with USE_VOLUME
+//   USE_DIFFUSE_TRANSMISSION
+//                      diffuse light through a thin surface lit from
+//                      behind, of the material's diffuse transmission
+//                      factor and colour
+//                      (KHR_materials_diffuse_transmission)
+//   USE_DIFFUSE_TRANSMISSION_MAP
+//                      the diffuse transmission factor scaled by
+//                      diffuseTransmissionMap.a (its
+//                      diffuseTransmissionTexture), with
+//                      USE_DIFFUSE_TRANSMISSION
+//   USE_DIFFUSE_TRANSMISSION_COLOR_MAP
+//                      the diffuse transmission colour scaled by
+//                      diffuseTransmissionColorMap.rgb (its
+//                      diffuseTransmissionColorTexture), with
+//                      USE_DIFFUSE_TRANSMISSION
 //   HAS_TANGENTS       the vertex stage forwards a tangent frame
 //   SKINNED            the joint indices (location 4) and weights (5) of
 //                      the skinned record move the vertex by the draw's
@@ -119,12 +147,16 @@ struct StandardRecord
     float4 sheen;
     float4 anisotropy;
     float4 subsurface;
+    float4 transmission;
+    float4 attenuation;
+    float4 diffuseTransmission;
     // A texture (even) and a sampler (odd) index per map, in the order
     // albedo, normal, metalness / ORM, roughness, emissive, occlusion,
     // irradiance, prefiltered, BRDF table, specular, specular colour,
     // clear coat, clear coat roughness, clear coat normal, sheen colour,
-    // sheen roughness, anisotropy.
-    uint4 maps[9];
+    // sheen roughness, anisotropy, an unused pair, transmission, thickness,
+    // diffuse transmission, diffuse transmission colour.
+    uint4 maps[11];
 };
 
 [[vk::binding(BINDING_MATERIAL_RECORDS, 2)]] StructuredBuffer<StandardRecord> u_records;
@@ -177,8 +209,16 @@ uint map_index(uint component)
 #define sheenRoughnessMap_sampler record_sampler(15u)
 #define anisotropyMap record_texture_2d(16u)
 #define anisotropyMap_sampler record_sampler(16u)
+#define transmissionMap record_texture_2d(18u)
+#define transmissionMap_sampler record_sampler(18u)
+#define thicknessMap record_texture_2d(19u)
+#define thicknessMap_sampler record_sampler(19u)
+#define diffuseTransmissionMap record_texture_2d(20u)
+#define diffuseTransmissionMap_sampler record_sampler(20u)
+#define diffuseTransmissionColorMap record_texture_2d(21u)
+#define diffuseTransmissionColorMap_sampler record_sampler(21u)
 #else
-// A constant buffer, nine float4 rows, 144 bytes
+// A constant buffer, twelve float4 rows, 192 bytes
 // (standard_material::material_ubo_size).
 struct Material
 {
@@ -191,6 +231,11 @@ struct Material
     float4 sheen;     // rgb sheen colour (linear), a sheen roughness
     float4 anisotropy; // x anisotropy strength, y and z the cosine and sine of its rotation, w scattering profile
     float4 subsurface; // rgb scattering colour, a scattering radius (world units)
+    // x transmission factor, y thickness, z inverse attenuation distance
+    // (0 for none), w index of refraction
+    float4 transmission;
+    float4 attenuation;         // rgb attenuation colour (linear)
+    float4 diffuseTransmission; // rgb diffuse transmission colour (linear), a its factor
 };
 
 [[vk::binding(BINDING_MATERIAL_PARAMS, 2)]] ConstantBuffer<Material> u_material;
@@ -229,6 +274,10 @@ MATERIAL_MAP(Texture2D, brdfLut, BINDING_MATERIAL_BRDF_LUT);
 [[vk::binding(BINDING_MATERIAL_SHEEN_COLOR_MAP, 2)]] Texture2D sheenColorMap;
 [[vk::binding(BINDING_MATERIAL_SHEEN_ROUGHNESS_MAP, 2)]] Texture2D sheenRoughnessMap;
 [[vk::binding(BINDING_MATERIAL_ANISOTROPY_MAP, 2)]] Texture2D anisotropyMap;
+[[vk::binding(BINDING_MATERIAL_TRANSMISSION_MAP, 2)]] Texture2D transmissionMap;
+[[vk::binding(BINDING_MATERIAL_THICKNESS_MAP, 2)]] Texture2D thicknessMap;
+[[vk::binding(BINDING_MATERIAL_DIFFUSE_TRANSMISSION_MAP, 2)]] Texture2D diffuseTransmissionMap;
+[[vk::binding(BINDING_MATERIAL_DIFFUSE_TRANSMISSION_COLOR_MAP, 2)]] Texture2D diffuseTransmissionColorMap;
 #define specularMap_sampler extensionMap_sampler
 #define specularColorMap_sampler extensionMap_sampler
 #define clearcoatMap_sampler extensionMap_sampler
@@ -237,6 +286,10 @@ MATERIAL_MAP(Texture2D, brdfLut, BINDING_MATERIAL_BRDF_LUT);
 #define sheenColorMap_sampler extensionMap_sampler
 #define sheenRoughnessMap_sampler extensionMap_sampler
 #define anisotropyMap_sampler extensionMap_sampler
+#define transmissionMap_sampler extensionMap_sampler
+#define thicknessMap_sampler extensionMap_sampler
+#define diffuseTransmissionMap_sampler extensionMap_sampler
+#define diffuseTransmissionColorMap_sampler extensionMap_sampler
 #endif
 
 // The maps above are the environment's lit_shading reads (irradianceMap,
@@ -392,6 +445,32 @@ float4 ps_main(vertex_output input, bool front_facing : SV_IsFrontFace) : SV_Tar
     surface.subsurface_color = u_material.subsurface.rgb;
     surface.subsurface_radius = u_material.subsurface.a;
     surface.subsurface_profile = u_material.anisotropy.w;
+    // KHR_materials_transmission, KHR_materials_volume and
+    // KHR_materials_diffuse_transmission.
+    surface.ior = u_material.transmission.w;
+    surface.transmission = u_material.transmission.x;
+    surface.thickness = u_material.transmission.y;
+    surface.attenuation_color = u_material.attenuation.rgb;
+    surface.inverse_attenuation_distance = u_material.transmission.z;
+    surface.diffuse_transmission = u_material.diffuseTransmission.a;
+    surface.diffuse_transmission_color = u_material.diffuseTransmission.rgb;
+#ifdef USE_TRANSMISSION
+#ifdef USE_TRANSMISSION_MAP
+    surface.transmission *= transmissionMap.Sample(transmissionMap_sampler, input.texCoord).r;
+#endif
+#if defined(USE_VOLUME) && defined(USE_THICKNESS_MAP)
+    surface.thickness *= thicknessMap.Sample(thicknessMap_sampler, input.texCoord).g;
+#endif
+#endif
+#ifdef USE_DIFFUSE_TRANSMISSION
+#ifdef USE_DIFFUSE_TRANSMISSION_MAP
+    surface.diffuse_transmission *= diffuseTransmissionMap.Sample(diffuseTransmissionMap_sampler, input.texCoord).a;
+#endif
+#ifdef USE_DIFFUSE_TRANSMISSION_COLOR_MAP
+    surface.diffuse_transmission_color *=
+        diffuseTransmissionColorMap.Sample(diffuseTransmissionColorMap_sampler, input.texCoord).rgb;
+#endif
+#endif
 #ifdef USE_EMISSIVE_MAP
     surface.emissive *= emissiveMap.Sample(emissiveMap_sampler, input.texCoord).rgb;
 #endif

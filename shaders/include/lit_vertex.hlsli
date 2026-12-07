@@ -17,6 +17,9 @@
 //   INSTANCED             each instance's model matrix (locations 6-9) and
 //                         tint (10) come from the per-instance stream and
 //                         place the vertex instead of the draw's
+//   USE_VOLUME            the length of each axis of the model matrix is
+//                         handed to the fragment stage, which scales the
+//                         volume's thickness by it
 //   AE_MATERIAL_BY_INDEX  the draw's material slot is handed to the
 //                         fragment stage, which reads its material's record
 //                         at it
@@ -69,6 +72,12 @@ struct vertex_output
 #ifdef INSTANCED
     // The instance's tint, which multiplies the base colour.
     [[vk::location(5)]] nointerpolation float4 tint : INSTANCE_TINT;
+#endif
+#ifdef USE_VOLUME
+    // The length of each axis of the draw's model matrix, which scales the
+    // volume's thickness, given in the mesh's units, into world units
+    // (include/transmission.hlsli).
+    [[vk::location(6)]] nointerpolation float3 modelScale : MODEL_SCALE;
 #endif
 #ifdef AE_MATERIAL_BY_INDEX
     // The draw's material slot, which the fragment stage has no instance
@@ -135,6 +144,11 @@ vertex_output lit_vertex(vertex_input input)
 #endif
     float4 world = mul(modelMatrix, localPosition);
     output.worldPosition = world.xyz;
+#ifdef USE_VOLUME
+    // A row of the transpose is a column of the matrix, an axis.
+    float3x3 axes = transpose((float3x3)modelMatrix);
+    output.modelScale = float3(length(axes[0]), length(axes[1]), length(axes[2]));
+#endif
     output.worldNormal = mul(normalMatrix, localNormal);
 #ifdef HAS_TANGENTS
     // The tangent is a direction along the surface, so it rides

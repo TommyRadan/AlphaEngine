@@ -253,6 +253,19 @@ namespace assets
         core::math::vec3 attenuation_color{1.0f, 1.0f, 1.0f};
     };
 
+    /** @brief A glTF material's @c KHR_materials_diffuse_transmission: diffuse light through a thin surface. */
+    struct gltf_diffuse_transmission
+    {
+        /** @brief How much light passes through diffusely, 0 to 1 (@c diffuseTransmissionFactor). */
+        float factor{0.0f};
+        /** @brief Its A channel scales @ref factor (@c diffuseTransmissionTexture). */
+        std::size_t texture{gltf_npos};
+        /** @brief The colour of the light that passes, linear (@c diffuseTransmissionColorFactor). */
+        core::math::vec3 color_factor{1.0f, 1.0f, 1.0f};
+        /** @brief Its RGB scales @ref color_factor; sRGB (@c diffuseTransmissionColorTexture). */
+        std::size_t color_texture{gltf_npos};
+    };
+
     /**
      * @brief Everything the importer knows about one glTF material: its
      *        factors and the textures of its slots.
@@ -305,15 +318,14 @@ namespace assets
         // The KHR_materials_* extensions the importer reads, each set when
         // the material uses it; their textures name entries of
         // gltf_document::textures as the slots above do. A model's standard
-        // material draws the ior and the specular
-        // (rendering_engine/resources/gltf_model.cpp); the others it reads
-        // but does not draw.
+        // material draws every one (rendering_engine/resources/gltf_model.cpp).
         std::optional<gltf_clearcoat> clearcoat;
         std::optional<gltf_sheen> sheen;
         std::optional<gltf_anisotropy> anisotropy;
         std::optional<gltf_specular> specular;
         std::optional<gltf_transmission> transmission;
         std::optional<gltf_volume> volume;
+        std::optional<gltf_diffuse_transmission> diffuse_transmission;
         // KHR_materials_ior: the index of refraction of its dielectric
         // part; 1.5 when absent (an F0 of 0.04).
         std::optional<float> ior;

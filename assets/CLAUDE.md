@@ -110,8 +110,8 @@ It holds:
     optionally packed into one archive (`cook_options::archive`, `alpha_cook --archive`: `<output>/content.apak`, which the project file names as its content root and whose manifest the database reads inside it);
 - the glTF 2.0 importer (`gltf_importer.hpp`, via the vendored `cgltf`), whose `import_gltf` produces a `gltf_document` —
   - `mesh_data` per primitive keyed by the file's canonical identity,
-  - material descriptions (factors plus texture references, and the `KHR_materials_*` extensions it reads — clearcoat, sheen, anisotropy, specular, ior, transmission, volume
-    — of which the renderer does not draw  transmission or volume),
+  - material descriptions (factors plus texture references, and the `KHR_materials_*` extensions it reads — clearcoat, sheen, anisotropy, specular, ior, transmission, volume, diffuse transmission
+    — all of which the renderer draws),
   - textures (each with its sampler's wrap modes and filters, `texture_sampler.hpp`) and image references with their decoded pixels,
   - the node hierarchy with each node's default morph-target weights,
   - skins,

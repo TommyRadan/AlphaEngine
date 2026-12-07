@@ -6,6 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <optional>
 
@@ -138,6 +139,12 @@ namespace rendering_engine
             float anisotropy_rotation{0.0f};
             core::math::vec3 subsurface_color{0.0f, 0.0f, 0.0f};
             float subsurface_radius{0.0f};
+            float transmission_factor{0.0f};
+            float thickness{0.0f};
+            float attenuation_distance{std::numeric_limits<float>::infinity()};
+            core::math::vec3 attenuation_color{1.0f, 1.0f, 1.0f};
+            float diffuse_transmission_factor{0.0f};
+            core::math::vec3 diffuse_transmission_color{1.0f, 1.0f, 1.0f};
         };
 
         // Sets every scalar surface value at once, in one upload of the
@@ -337,6 +344,77 @@ namespace rendering_engine
         void set_sheen_roughness_map(std::shared_ptr<texture_asset> texture, const assets::texture_sampler& sampler);
         void clear_sheen_roughness_map();
 
+        // The transmission (KHR_materials_transmission): how much of the
+        // light its dielectric part does not reflect passes through the
+        // surface, 0 (none, the default) to 1, refracting the opaque scene
+        // behind it (the copy the scene pass makes of it), blurred by its
+        // roughness and tinted by its base colour, and letting the
+        // directional, point and spot lights behind it through. A metal
+        // lets nothing through. A factor above 0 draws the material through
+        // the transmission's variant, after the opaque queue (see
+        // @ref material::reads_scene_color); a transparent material draws
+        // it in the transparent queue, which the copy does not hold.
+        void set_transmission_factor(float factor);
+        float transmission_factor() const noexcept;
+
+        // The volume under a transmissive surface (KHR_materials_volume):
+        // its thickness in the mesh's units (scaled by the draw's model
+        // matrix), 0 (the default) for a thin wall that bends no light, and
+        // the colour white light turns after crossing the attenuation
+        // distance of it (linear, each component 0 to 1, white by default)
+        // through the medium. An attenuation distance of 0 or less, or
+        // infinite (the default), attenuates nothing. A thickness above 0
+        // draws a transmissive material through the volume's variant.
+        void set_thickness(float thickness);
+        float thickness() const noexcept;
+        void set_attenuation_distance(float distance);
+        float attenuation_distance() const noexcept;
+        void set_attenuation_color(const core::math::vec3& color);
+        const core::math::vec3& attenuation_color() const noexcept;
+
+        // The diffuse transmission (KHR_materials_diffuse_transmission), for
+        // thin surfaces lit from behind (leaves, paper): how much of the
+        // light its dielectric part neither reflects nor transmits passes
+        // through it diffusely, 0 (none, the default) to 1, and the colour of
+        // that light (linear, each component 0 to 1, white by default). The
+        // surface below loses what passes. A factor above 0 draws the
+        // material through the diffuse transmission's variant; it reads no
+        // scene colour and stays in the opaque queue.
+        void set_diffuse_transmission_factor(float factor);
+        float diffuse_transmission_factor() const noexcept;
+        void set_diffuse_transmission_color(const core::math::vec3& color);
+        const core::math::vec3& diffuse_transmission_color() const noexcept;
+
+        // Bind the maps of the transmission, the volume and the diffuse
+        // transmission, each read only in its lobe's variant: the
+        // transmission map's R scales the transmission factor, the thickness
+        // map's G the thickness (data: linear by default), the diffuse
+        // transmission map's A the diffuse transmission factor (data: linear
+        // by default) and the diffuse transmission colour map's RGB its
+        // colour (colour: sRGB by default). They are glTF extension maps,
+        // sharing the extension maps' sampler (see @ref set_specular_map),
+        // after the sheen roughness map in its order.
+        void set_transmission_map(const assets::image& image, assets::color_space space = assets::color_space::linear);
+        void set_transmission_map(std::shared_ptr<texture_asset> texture);
+        void set_transmission_map(std::shared_ptr<texture_asset> texture, const assets::texture_sampler& sampler);
+        void clear_transmission_map();
+        void set_thickness_map(const assets::image& image, assets::color_space space = assets::color_space::linear);
+        void set_thickness_map(std::shared_ptr<texture_asset> texture);
+        void set_thickness_map(std::shared_ptr<texture_asset> texture, const assets::texture_sampler& sampler);
+        void clear_thickness_map();
+        void set_diffuse_transmission_map(const assets::image& image,
+                                          assets::color_space space = assets::color_space::linear);
+        void set_diffuse_transmission_map(std::shared_ptr<texture_asset> texture);
+        void set_diffuse_transmission_map(std::shared_ptr<texture_asset> texture,
+                                          const assets::texture_sampler& sampler);
+        void clear_diffuse_transmission_map();
+        void set_diffuse_transmission_color_map(const assets::image& image,
+                                                assets::color_space space = assets::color_space::srgb);
+        void set_diffuse_transmission_color_map(std::shared_ptr<texture_asset> texture);
+        void set_diffuse_transmission_color_map(std::shared_ptr<texture_asset> texture,
+                                                const assets::texture_sampler& sampler);
+        void clear_diffuse_transmission_color_map();
+
         // Bind the clear coat's maps (data: linear by default), read only
         // while the clear coat factor is above 0: the clear coat map's R
         // scales the factor, the clear coat roughness map's G the
@@ -371,9 +449,10 @@ namespace rendering_engine
         // without the bindless tier, each is sampled through the sampling
         // state of the first one bound, in the order specular, specular
         // colour, clear coat, clear coat roughness, clear coat normal, sheen
-        // colour, sheen roughness, anisotropy (its texture's own, or the
-        // sampler its sampling names), so they take a single sampler binding
-        // between them; a later map whose own
+        // colour, sheen roughness, anisotropy, transmission, thickness,
+        // diffuse transmission, diffuse transmission colour (its texture's
+        // own, or the sampler its sampling names), so they take a single
+        // sampler binding between them; a later map whose own
         // sampling state differs is still read with the first one's. With
         // the bindless tier, each keeps its own.
         void set_specular_map(const assets::image& image, assets::color_space space = assets::color_space::linear);
@@ -519,6 +598,12 @@ namespace rendering_engine
         core::math::vec3 m_subsurface_color{0.0f, 0.0f, 0.0f};
         float m_subsurface_radius{0.0f};
         uint32_t m_subsurface_profile{0};
+        float m_transmission_factor{0.0f};
+        float m_thickness{0.0f};
+        float m_attenuation_distance{std::numeric_limits<float>::infinity()};
+        core::math::vec3 m_attenuation_color{1.0f, 1.0f, 1.0f};
+        float m_diffuse_transmission_factor{0.0f};
+        core::math::vec3 m_diffuse_transmission_color{1.0f, 1.0f, 1.0f};
         float m_ibl_intensity{1.0f};
         bool m_tangents{true};
         bool m_skinned{false};
@@ -559,7 +644,7 @@ namespace rendering_engine
 
         // The floats of the per-material block (iblParams, specular and the
         // rest; see standard_material.cpp).
-        static constexpr std::size_t param_count = 36;
+        static constexpr std::size_t param_count = 48;
 
         gpu::buffer m_material_ubo{};
         // What the per-material block holds, so an upload that would write
@@ -580,6 +665,10 @@ namespace rendering_engine
         map_slot m_sheen_color_map{};
         map_slot m_sheen_roughness_map{};
         map_slot m_anisotropy_map{};
+        map_slot m_transmission_map{};
+        map_slot m_thickness_map{};
+        map_slot m_diffuse_transmission_map{};
+        map_slot m_diffuse_transmission_color_map{};
 
         // Image-based-lighting source, or null for the flat ambient
         // fallback. Non-owning: the caller keeps the @ref environment

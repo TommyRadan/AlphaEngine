@@ -53,6 +53,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     include/sheen.hlsli
     include/subsurface.hlsli
     include/texture_size.hlsli
+    include/transmission.hlsli
     include/virtual_texture.hlsli
     materials/basic.hlsl
     materials/grid.hlsl

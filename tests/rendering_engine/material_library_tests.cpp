@@ -470,6 +470,164 @@ TEST_CASE("material library: the anisotropy's map is read only in the anisotropy
     CHECK(fixture.device.pipeline_errors().empty());
 }
 
+TEST_CASE("material library: a transmissive standard material reads the scene colour, after the opaque queue")
+{
+    namespace re = rendering_engine;
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+    library_fixture fixture;
+
+    std::unique_ptr<re::material> created = fixture.library.create_material("standard");
+    auto* standard = dynamic_cast<re::standard_material*>(created.get());
+    REQUIRE(standard != nullptr);
+    const uint64_t transmission = re::keyword_bit(re::material_keyword::use_transmission);
+    const uint64_t volume = re::keyword_bit(re::material_keyword::use_volume);
+    CHECK_FALSE(standard->reads_scene_color());
+    CHECK(standard->draws_in_depth_prepass());
+
+    // A thickness alone draws no volume: it is read only through the
+    // transmission.
+    standard->set_thickness(0.5f);
+    CHECK((standard->variant_key().keywords & (transmission | volume)) == 0);
+
+    // A factor above 0 selects the transmission's variant, which reads the
+    // scene colour copy and so stays out of the depth pre-pass, and with
+    // the thickness the volume's; both build against the material's
+    // layouts and the scene pass's.
+    standard->set_transmission_factor(0.8f);
+    CHECK((standard->variant_key().keywords & transmission) != 0);
+    CHECK((standard->variant_key().keywords & volume) != 0);
+    CHECK(standard->reads_scene_color());
+    CHECK_FALSE(standard->draws_in_depth_prepass());
+    CHECK(standard->transmission_factor() == 0.8f);
+    CHECK(standard->pipeline().valid());
+    CHECK(fixture.device.pipeline_errors().empty());
+
+    // A thin wall: no volume.
+    standard->set_thickness(0.0f);
+    CHECK((standard->variant_key().keywords & transmission) != 0);
+    CHECK((standard->variant_key().keywords & volume) == 0);
+    CHECK(standard->pipeline().valid());
+    CHECK(fixture.device.pipeline_errors().empty());
+
+    // Under a clear coat and a sheen as well, skinned and instanced.
+    standard->set_thickness(1.0f);
+    standard->set_clearcoat_factor(1.0f);
+    standard->set_sheen_color({0.5f, 0.5f, 0.5f});
+    CHECK(standard->pipeline().valid());
+    standard->set_skinned(true);
+    CHECK(standard->pipeline().valid());
+    standard->set_skinned(false);
+    standard->set_instanced(true);
+    CHECK(standard->pipeline().valid());
+    CHECK(fixture.device.pipeline_errors().empty());
+    standard->set_instanced(false);
+
+    // The values are held to their ranges: the factor 0 to 1, the
+    // thickness 0 or more, the attenuation distance above 0 (infinite, no
+    // attenuation, otherwise) and the colour 0 to 1 a component.
+    standard->set_transmission_factor(4.0f);
+    CHECK(standard->transmission_factor() == 1.0f);
+    standard->set_thickness(-1.0f);
+    CHECK(standard->thickness() == 0.0f);
+    standard->set_attenuation_distance(0.25f);
+    CHECK(standard->attenuation_distance() == 0.25f);
+    standard->set_attenuation_distance(0.0f);
+    CHECK(std::isinf(standard->attenuation_distance()));
+    standard->set_attenuation_color({2.0f, 0.5f, std::numeric_limits<float>::quiet_NaN()});
+    CHECK(standard->attenuation_color().x == 1.0f);
+    CHECK(standard->attenuation_color().y == 0.5f);
+    CHECK(standard->attenuation_color().z == 1.0f);
+
+    // A transparent material keeps its queue: the scene pass draws it after
+    // the transmissive ones, though its variant reads the copy too.
+    standard->set_transparent(true);
+    CHECK(standard->reads_scene_color());
+    CHECK_FALSE(standard->draws_in_depth_prepass());
+    standard->set_transparent(false);
+
+    // set_surface sets them with the other scalars; a factor of 0 drops the
+    // variant again.
+    standard->set_surface({.transmission_factor = 0.5f, .thickness = 2.0f, .attenuation_distance = -1.0f});
+    CHECK((standard->variant_key().keywords & (transmission | volume)) == (transmission | volume));
+    CHECK(std::isinf(standard->attenuation_distance()));
+    standard->set_surface({});
+    CHECK((standard->variant_key().keywords & (transmission | volume)) == 0);
+    CHECK_FALSE(standard->reads_scene_color());
+}
+
+TEST_CASE("material library: a standard material with a diffuse transmission stays in the opaque queue")
+{
+    namespace re = rendering_engine;
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+    library_fixture fixture;
+
+    std::unique_ptr<re::material> created = fixture.library.create_material("standard");
+    auto* standard = dynamic_cast<re::standard_material*>(created.get());
+    REQUIRE(standard != nullptr);
+    const uint64_t diffuse = re::keyword_bit(re::material_keyword::use_diffuse_transmission);
+    standard->set_diffuse_transmission_color({0.4f, 0.9f, 0.1f});
+    CHECK((standard->variant_key().keywords & diffuse) == 0);
+    standard->set_diffuse_transmission_factor(0.6f);
+    CHECK((standard->variant_key().keywords & diffuse) != 0);
+    CHECK(standard->diffuse_transmission_factor() == 0.6f);
+    CHECK(standard->diffuse_transmission_color().y == 0.9f);
+    CHECK_FALSE(standard->reads_scene_color());
+    CHECK(standard->draws_in_depth_prepass());
+    CHECK(standard->pipeline().valid());
+    CHECK(fixture.device.pipeline_errors().empty());
+
+    // With the transmission as well.
+    standard->set_transmission_factor(0.5f);
+    CHECK(standard->pipeline().valid());
+    CHECK(fixture.device.pipeline_errors().empty());
+    standard->set_transmission_factor(0.0f);
+
+    standard->set_diffuse_transmission_factor(-1.0f);
+    CHECK((standard->variant_key().keywords & diffuse) == 0);
+}
+
+TEST_CASE(
+    "material library: the transmission's, the volume's and the diffuse transmission's maps are read in their variants")
+{
+    namespace re = rendering_engine;
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+    library_fixture fixture;
+
+    std::unique_ptr<re::material> created = fixture.library.create_material("standard");
+    auto* standard = dynamic_cast<re::standard_material*>(created.get());
+    REQUIRE(standard != nullptr);
+    const uint64_t transmission_map = re::keyword_bit(re::material_keyword::use_transmission_map);
+    const uint64_t thickness_map = re::keyword_bit(re::material_keyword::use_thickness_map);
+    const uint64_t diffuse_maps = re::keyword_bit(re::material_keyword::use_diffuse_transmission_map) |
+                                  re::keyword_bit(re::material_keyword::use_diffuse_transmission_color_map);
+    const assets::image pixel{1, 1, assets::color{255, 255, 255, 255}};
+    standard->set_transmission_map(pixel);
+    standard->set_thickness_map(pixel);
+    standard->set_diffuse_transmission_map(pixel);
+    standard->set_diffuse_transmission_color_map(pixel);
+    // Without their lobes, the maps stay bound but unread.
+    CHECK((standard->variant_key().keywords & (transmission_map | thickness_map | diffuse_maps)) == 0);
+
+    standard->set_transmission_factor(1.0f);
+    CHECK((standard->variant_key().keywords & transmission_map) != 0);
+    // The thickness map waits for a volume.
+    CHECK((standard->variant_key().keywords & thickness_map) == 0);
+    standard->set_thickness(0.1f);
+    CHECK((standard->variant_key().keywords & thickness_map) != 0);
+    standard->set_diffuse_transmission_factor(0.5f);
+    CHECK((standard->variant_key().keywords & diffuse_maps) == diffuse_maps);
+    CHECK(standard->pipeline().valid());
+    CHECK(fixture.device.pipeline_errors().empty());
+
+    standard->clear_thickness_map();
+    CHECK((standard->variant_key().keywords & thickness_map) == 0);
+    standard->clear_diffuse_transmission_color_map();
+    CHECK((standard->variant_key().keywords & diffuse_maps) ==
+          re::keyword_bit(re::material_keyword::use_diffuse_transmission_map));
+    CHECK(standard->pipeline().valid());
+    CHECK(fixture.device.pipeline_errors().empty());
+}
+
 TEST_CASE("material library: an alpha-tested graph's instances start cut out, with a shadow caster of the graph")
 {
     const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};

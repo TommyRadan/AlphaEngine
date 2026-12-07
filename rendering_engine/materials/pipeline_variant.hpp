@@ -215,6 +215,36 @@ namespace rendering_engine
         // pre-pass. Set while the standard material's transmission factor
         // is above 0.
         use_transmission = 1u << 25,
+
+        // The transmission's map, sampled only in its variant: its R scales
+        // the transmission factor. It reads through the material's shared
+        // extension sampler.
+        use_transmission_map = 1u << 26,
+
+        // The standard material's volume (KHR_materials_volume), with
+        // @c use_transmission: the transmitted light refracts through a
+        // volume of the material's thickness and is attenuated by its
+        // attenuation colour and distance. Set while the thickness is above
+        // 0; without it the surface is a thin wall.
+        use_volume = 1u << 27,
+
+        // The volume's map, sampled only in its variant: its G scales the
+        // thickness. It reads through the material's shared extension
+        // sampler.
+        use_thickness_map = 1u << 28,
+
+        // The standard material's diffuse transmission
+        // (KHR_materials_diffuse_transmission): diffuse light through a thin
+        // surface lit from behind (leaves, paper), of the material's diffuse
+        // transmission factor and colour. Set while the factor is above 0.
+        use_diffuse_transmission = 1u << 29,
+
+        // The diffuse transmission's maps, sampled only in its variant: the
+        // diffuse transmission map's A scales its factor, the diffuse
+        // transmission colour map's RGB its colour. They read through the
+        // material's shared extension sampler.
+        use_diffuse_transmission_map = 1u << 30,
+        use_diffuse_transmission_color_map = 1u << 31,
     };
 
     constexpr uint64_t keyword_bit(material_keyword keyword)
@@ -222,7 +252,7 @@ namespace rendering_engine
         return static_cast<uint64_t>(keyword);
     }
 
-    constexpr uint32_t material_keyword_count = 26;
+    constexpr uint32_t material_keyword_count = 32;
 
     // Every keyword, in bit order.
     constexpr std::array<material_keyword, material_keyword_count> all_material_keywords = {
@@ -252,7 +282,30 @@ namespace rendering_engine
         material_keyword::use_anisotropy_map,
         material_keyword::use_subsurface,
         material_keyword::use_transmission,
+        material_keyword::use_transmission_map,
+        material_keyword::use_volume,
+        material_keyword::use_thickness_map,
+        material_keyword::use_diffuse_transmission,
+        material_keyword::use_diffuse_transmission_map,
+        material_keyword::use_diffuse_transmission_color_map,
     };
+
+    // The engine's keywords keep to bits 0 to 31, below a template's own,
+    // which start at bit 32 (@ref template_keyword_bit); bit 31 is the last
+    // of them.
+    static_assert(
+        []
+        {
+            for (const material_keyword keyword : all_material_keywords)
+            {
+                if (keyword_bit(keyword) >= (uint64_t{1} << 32))
+                {
+                    return false;
+                }
+            }
+            return material_keyword_count <= 32;
+        }(),
+        "the engine's material keywords keep to bits 0 to 31");
 
     // The preprocessor symbol @p keyword defines (@c "USE_ALBEDO_MAP", ...).
     constexpr const char* keyword_define(material_keyword keyword)
@@ -311,6 +364,18 @@ namespace rendering_engine
             return "USE_SUBSURFACE";
         case material_keyword::use_transmission:
             return "USE_TRANSMISSION";
+        case material_keyword::use_transmission_map:
+            return "USE_TRANSMISSION_MAP";
+        case material_keyword::use_volume:
+            return "USE_VOLUME";
+        case material_keyword::use_thickness_map:
+            return "USE_THICKNESS_MAP";
+        case material_keyword::use_diffuse_transmission:
+            return "USE_DIFFUSE_TRANSMISSION";
+        case material_keyword::use_diffuse_transmission_map:
+            return "USE_DIFFUSE_TRANSMISSION_MAP";
+        case material_keyword::use_diffuse_transmission_color_map:
+            return "USE_DIFFUSE_TRANSMISSION_COLOR_MAP";
         }
         return "";
     }

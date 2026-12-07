@@ -92,6 +92,10 @@ namespace rendering_engine::gpu::shader_bindings
     constexpr uint32_t material_sheen_color_map = 37;
     constexpr uint32_t material_sheen_roughness_map = 38;
     constexpr uint32_t material_anisotropy_map = 39;
+    constexpr uint32_t material_transmission_map = 41;
+    constexpr uint32_t material_thickness_map = 42;
+    constexpr uint32_t material_diffuse_transmission_map = 43;
+    constexpr uint32_t material_diffuse_transmission_color_map = 44;
 
     // Set 2 of a template drawing by index (materials/material_template.hpp):
     // the template's table of instance records, in place of an instance's
@@ -198,8 +202,8 @@ namespace rendering_engine::gpu::shader_bindings
     // pass: the buffer the lit materials read the directional virtual
     // shadow map through, its clipmap and each level's page table
     // (passes/virtual_shadow_map.hpp, include/shadows.hlsli), whose pages
-    // live in the depth texture at shadow_map. Past the standard material's
-    // extension maps, which end at 39.
+    // live in the depth texture at shadow_map. Between the standard
+    // material's anisotropy map at 39 and its transmission maps from 41.
     constexpr uint32_t virtual_shadow = 40;
 
     // Set 0 as well, published by the ray-traced shadow pass and bound by

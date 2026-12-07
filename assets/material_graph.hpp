@@ -160,7 +160,7 @@ namespace assets
      *        sets (rendering_engine/materials/pipeline_variant.hpp), which a
      *        graph may switch on beside its own.
      */
-    inline constexpr std::array<std::string_view, 26> material_graph_engine_keywords = {
+    inline constexpr std::array<std::string_view, 32> material_graph_engine_keywords = {
         "USE_ALBEDO_MAP",
         "USE_NORMAL_MAP",
         "USE_METALLIC_MAP",
@@ -187,6 +187,12 @@ namespace assets
         "USE_ANISOTROPY_MAP",
         "USE_SUBSURFACE",
         "USE_TRANSMISSION",
+        "USE_TRANSMISSION_MAP",
+        "USE_VOLUME",
+        "USE_THICKNESS_MAP",
+        "USE_DIFFUSE_TRANSMISSION",
+        "USE_DIFFUSE_TRANSMISSION_MAP",
+        "USE_DIFFUSE_TRANSMISSION_COLOR_MAP",
     };
 
     /**
