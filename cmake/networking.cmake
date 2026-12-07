@@ -61,6 +61,13 @@ target_include_directories(yojimbo SYSTEM PUBLIC
 # Vendored code: its warnings are upstream's to fix.
 target_compile_options(yojimbo PRIVATE $<IF:$<C_COMPILER_ID:MSVC>,/w,-w>)
 target_compile_definitions(yojimbo PRIVATE $<$<C_COMPILER_ID:MSVC>:_CRT_SECURE_NO_WARNINGS>)
+# libsodium, as yojimbo bundles it, hands memcpy a null source with a length
+# of 0 when a packet has no additional data, which UBSan reports though no
+# byte is read: under the engine's sanitizers (ALPHAENGINE_SANITIZE) yojimbo
+# builds without that one check, keeping the rest of UBSan and AddressSanitizer.
+if(ALPHAENGINE_SANITIZE MATCHES "undefined")
+    target_compile_options(yojimbo PRIVATE -fno-sanitize=nonnull-attribute)
+endif()
 if(WIN32)
     target_link_libraries(yojimbo PUBLIC ws2_32 iphlpapi)
 else()
