@@ -144,5 +144,6 @@ TEST_CASE("cluster geometry: a patched cluster record reaches the GPU at the flu
 
     // A cluster past the allocation's is refused.
     CHECK_FALSE(arena.patch_cluster(*placed, static_cast<uint32_t>(mesh.clusters.size()), cluster_word::flags, 1u));
-    arena.free(*placed);
+    // clang-tidy 18 takes a member function named free for the C library's free.
+    arena.free(*placed); // NOLINT(clang-analyzer-unix.Malloc)
 }
