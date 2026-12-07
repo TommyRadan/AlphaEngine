@@ -18,6 +18,7 @@
 #include <rendering_engine/gpu/shader_hot_reload.hpp>
 #include <rendering_engine/gpu/texture.hpp>
 #include <rendering_engine/lighting/light_selection.hpp>
+#include <rendering_engine/materials/material.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <rendering_engine/renderables/draw_data.hpp>
 
@@ -410,6 +411,42 @@ namespace rendering_engine
             *m_device, m_light_layout, m_draw_layout, depth, blend, rasterizer, depth_bias);
         m_alpha_tested =
             make_alpha_tested_shadow_pipeline(m_light_layout, m_draw_layout, depth, blend, rasterizer, depth_bias);
+        m_colored = make_colored_shadow_pipeline(m_light_layout, m_draw_layout);
+    }
+
+    void shadow_pass::create_transmittance_map()
+    {
+        if (m_transmittance_texture.valid())
+        {
+            return;
+        }
+        auto& gpu = *m_device;
+        const uint32_t size = std::max(m_resolution / translucent_shadow_downscale, 1u);
+        gpu::texture_descriptor array_descriptor{};
+        array_descriptor.dimension = gpu::texture_dimension::d2_array;
+        array_descriptor.format = translucent_shadow_format;
+        array_descriptor.width = size;
+        array_descriptor.height = size;
+        array_descriptor.array_layers = static_cast<uint32_t>(m_cascade_count);
+        array_descriptor.usage = gpu::texture_usage_default | gpu::texture_usage_render_attachment;
+        array_descriptor.min_filter = gpu::filter_mode::nearest;
+        array_descriptor.mag_filter = gpu::filter_mode::nearest;
+        array_descriptor.mipmap_filter = gpu::mipmap_mode::none;
+        array_descriptor.address_u = gpu::address_mode::clamp_edge;
+        array_descriptor.address_v = gpu::address_mode::clamp_edge;
+        array_descriptor.address_w = gpu::address_mode::clamp_edge;
+        m_transmittance_texture = gpu.create_texture(array_descriptor);
+        gpu.set_debug_name(m_transmittance_texture, "directional shadow transmittance");
+
+        for (int cascade = 0; cascade < m_cascade_count; ++cascade)
+        {
+            gpu::render_target_descriptor target_descriptor{};
+            target_descriptor.width = size;
+            target_descriptor.height = size;
+            target_descriptor.color.push_back(
+                {translucent_shadow_format, m_transmittance_texture, 0, static_cast<uint32_t>(cascade)});
+            m_transmittance_targets[cascade] = gpu.create_render_target(target_descriptor);
+        }
     }
 
     shadow_pass::~shadow_pass()
@@ -418,6 +455,7 @@ namespace rendering_engine
         destroy_instanced_shadow_pipeline(*m_device, m_instanced);
         destroy_skinned_shadow_pipeline(*m_device, m_skinned);
         destroy_alpha_tested_shadow_pipeline(*m_device, m_alpha_tested);
+        destroy_alpha_tested_shadow_pipeline(*m_device, m_colored);
         if (m_pipeline.valid())
         {
             gpu.destroy(m_pipeline);
@@ -463,6 +501,19 @@ namespace rendering_engine
             gpu.destroy(m_depth_texture);
             m_depth_texture = {};
         }
+        for (auto& target : m_transmittance_targets)
+        {
+            if (target.valid())
+            {
+                gpu.destroy(target);
+                target = {};
+            }
+        }
+        if (m_transmittance_texture.valid())
+        {
+            gpu.destroy(m_transmittance_texture);
+            m_transmittance_texture = {};
+        }
     }
 
     void shadow_pass::set_caster_mask(uint32_t mask) noexcept
@@ -502,6 +553,8 @@ namespace rendering_engine
         m_item_bounds.clear();
         m_item_bounded.clear();
         m_item_clusters.clear();
+        m_colored_items.clear();
+        m_colored_cascades.clear();
         m_culling->begin();
 
         if (caster != nullptr)
@@ -606,6 +659,21 @@ namespace rendering_engine
                     }
                 }
 
+                // A coloured caster goes to the transmittance map instead
+                // of the depth, where its template can draw it there; one
+                // that cannot casts dithered.
+                if (draw.drawable && draw.item.mat != nullptr &&
+                    draw.item.mat->translucent_shadow() == translucent_shadow_mode::colored)
+                {
+                    prepare_alpha_tested_shadow_pipeline(*m_device, m_colored, draw.item);
+                    if (alpha_tested_shadow_pipeline_for(m_colored, draw.item).valid())
+                    {
+                        m_colored_items.push_back(draw.item);
+                        m_colored_cascades.push_back(reached);
+                        continue;
+                    }
+                }
+
                 caster_range range{};
                 range.first = m_items.size();
                 range.cascades = reached;
@@ -664,12 +732,19 @@ namespace rendering_engine
                               shadow_lod_eye(ctx));
         }
 
+        if (!m_colored_items.empty())
+        {
+            create_transmittance_map();
+        }
+
         // Published every frame, caster or not: the scene pass binds the
         // map either way, and the active flag tells the lit shaders
         // whether to sample it.
         directional_shadow_data published{};
         published.map = m_depth_texture;
         published.sampler = m_compare_sampler;
+        published.transmittance = m_transmittance_texture;
+        published.transmittance_active = m_has_shadow && !m_colored_items.empty() && m_transmittance_texture.valid();
         published.active = m_has_shadow;
         published.cascade_count = m_active_cascades;
         published.light_index = m_shadow_light_index;
@@ -737,6 +812,41 @@ namespace rendering_engine
                 }
             }
 
+            pass_encoder->end();
+        }
+        record_transmittance(encoder);
+    }
+
+    void shadow_pass::record_transmittance(gpu::command_encoder& encoder)
+    {
+        // Every active cascade's layer is cleared to let all the light
+        // through, then takes the coloured casters that reach it; the
+        // layers are left alone on a frame without any, which the lit
+        // shaders then do not read.
+        if (m_colored_items.empty() || !m_transmittance_texture.valid())
+        {
+            return;
+        }
+        for (int cascade = 0; cascade < m_active_cascades; ++cascade)
+        {
+            gpu::render_pass_descriptor descriptor{};
+            descriptor.target = m_transmittance_targets[cascade];
+            descriptor.color[0].load = gpu::load_op::clear;
+            descriptor.color[0].clear_color = {1.0f, 1.0f, 1.0f, 1.0f};
+            descriptor.use_depth = false;
+            auto pass_encoder = encoder.begin_render_pass(descriptor);
+
+            // Only the coloured pipelines: every item here has one.
+            shadow_caster_dispatch dispatch(
+                *pass_encoder, {}, {}, {}, m_light_bind_group, m_light_offsets[cascade], &m_colored);
+            const uint32_t bit = 1u << static_cast<uint32_t>(cascade);
+            for (std::size_t i = 0; i < m_colored_items.size(); ++i)
+            {
+                if ((m_colored_cascades[i] & bit) != 0)
+                {
+                    dispatch.draw(m_colored_items[i]);
+                }
+            }
             pass_encoder->end();
         }
     }

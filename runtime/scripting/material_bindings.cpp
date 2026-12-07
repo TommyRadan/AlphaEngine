@@ -25,6 +25,7 @@
 #include <cmath>
 #include <cstdint>
 #include <exception>
+#include <initializer_list>
 #include <memory>
 #include <string>
 #include <utility>
@@ -494,6 +495,34 @@ namespace
         raise("a blending mode is 'none', 'normal', 'additive', 'subtractive' or 'multiply', not '" + name + "'");
     }
 
+    const char* translucent_shadow_name(rendering_engine::translucent_shadow_mode mode)
+    {
+        switch (mode)
+        {
+        case rendering_engine::translucent_shadow_mode::opaque:
+            return "opaque";
+        case rendering_engine::translucent_shadow_mode::dithered:
+            return "dithered";
+        case rendering_engine::translucent_shadow_mode::colored:
+            return "colored";
+        }
+        return "opaque";
+    }
+
+    rendering_engine::translucent_shadow_mode translucent_shadow_from(const std::string& name)
+    {
+        for (const auto mode : {rendering_engine::translucent_shadow_mode::opaque,
+                                rendering_engine::translucent_shadow_mode::dithered,
+                                rendering_engine::translucent_shadow_mode::colored})
+        {
+            if (name == translucent_shadow_name(mode))
+            {
+                return mode;
+            }
+        }
+        raise("a translucent shadow is 'opaque', 'dithered' or 'colored', not '" + name + "'");
+    }
+
     // A render-state flag of the material, read and written through its params.
     template<typename Set>
     auto flag_property(bool rendering_engine::material_params::*member, Set set)
@@ -593,6 +622,11 @@ namespace
         type["fog"] = flag_property(&rendering_engine::material_params::fog, &rendering_engine::material::set_fog);
         type["order_independent"] = flag_property(&rendering_engine::material_params::order_independent,
                                                   &rendering_engine::material::set_order_independent);
+        type["translucent_shadow"] =
+            sol::property([](const material_handle& self)
+                          { return std::string{translucent_shadow_name(self.instance->params().translucent_shadow)}; },
+                          [](const material_handle& self, const std::string& name)
+                          { self.instance->set_translucent_shadow(translucent_shadow_from(name)); });
         type["reactive"] =
             sol::property([](const material_handle& self) { return self.instance->reactive(); },
                           [](const material_handle& self, float value) { self.instance->set_reactive(value); });

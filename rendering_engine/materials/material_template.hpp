@@ -249,6 +249,17 @@ namespace rendering_engine
         // the sorted transparent queue (@ref material_template::order_independent).
         bool order_independent{false};
 
+        // Whether a transparent instance of the template may cast a
+        // translucent shadow (@ref material_params::translucent_shadow):
+        // its shadow caster (@ref shadow_caster), or without one the shadow
+        // passes' own alpha-tested pipeline, which reads the standard
+        // material's block, also compiles with @c AE_SHADOW_DITHER, where it
+        // discards what does not cover the texel's dither threshold, and
+        // with @c AE_SHADOW_COLOR, where its @c ps_main returns the
+        // transmittance map's texel (@c shaders/include/translucent_shadow.hlsli).
+        // Left clear, every instance casts opaque.
+        bool translucent_shadow{false};
+
         // The shader the shadow passes cast an alpha-tested instance
         // (@c ALPHA_TEST) of the template with, by shader-library path,
         // with the defines every variant of it compiles with; an empty
@@ -431,11 +442,22 @@ namespace rendering_engine
 
         // The template's shadow caster for @p keywords: its path, and the
         // defines of the template's declarations and of the keywords
-        // @ref shadow_caster_keywords keeps of @p keywords. A caster binds
-        // the instance's own group, never the record table, so it is not
-        // compiled with @c AE_MATERIAL_BY_INDEX. Empty (no path) for a
+        // @ref shadow_caster_keywords keeps of @p keywords, and for a
+        // translucent shadow @p translucent's (@c AE_SHADOW_DITHER,
+        // @c AE_SHADOW_COLOR; @ref translucent_shadow_defines). A caster
+        // binds the instance's own group, never the record table, so it is
+        // not compiled with @c AE_MATERIAL_BY_INDEX. Empty (no path) for a
         // template without one.
-        gpu::shader_variant shadow_caster_variant(uint64_t keywords) const;
+        gpu::shader_variant
+        shadow_caster_variant(uint64_t keywords,
+                              translucent_shadow_mode translucent = translucent_shadow_mode::opaque) const;
+
+        // Whether a transparent instance may cast a translucent shadow
+        // (@ref material_template_descriptor::translucent_shadow).
+        bool casts_translucent_shadows() const noexcept
+        {
+            return m_descriptor.translucent_shadow;
+        }
 
         // Builds the pipeline of every key @ref material_template_descriptor::prewarm
         // names, at the default params, plus the one with no keyword: the

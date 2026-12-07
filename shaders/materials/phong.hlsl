@@ -98,7 +98,8 @@ float4 ps_main(vertex_output input) : SV_Target0
     {
         float3 L = normalize(-u_lights.directional[i].direction.xyz);
         float nDotL = max(dot(N, L), 0.0);
-        float3 radiance = u_lights.directional[i].color.rgb;
+        float3 radiance =
+            u_lights.directional[i].color.rgb * directional_shadow_transmittance(input.worldPosition, i);
         float shadow = sun_shadow(input.position, input.worldPosition, i, N, L);
         result += shadow * nDotL * radiance * diffuseAlbedo;
         if (nDotL > 0.0)

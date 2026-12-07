@@ -15,7 +15,11 @@
 // quad. With AE_SHADOW_CASTER the stages are the graph's shadow caster
 // (include/material_graph_caster.hlsli): the caster placed in the light's
 // view, and a fragment stage that evaluates the graph and discards below
-// the cutoff, writing no colour. The ORDER_INDEPENDENT variant writes the
+// the cutoff, writing no colour; a transparent instance's translucent
+// shadow (include/translucent_shadow.hlsli) is cast through the same
+// stages, dithered by the graph's opacity with AE_SHADOW_DITHER, or written
+// into the transmittance map by its base colour and opacity with
+// AE_SHADOW_COLOR. The ORDER_INDEPENDENT variant writes the
 // order-independent transparency targets in place of the scene colour
 // (include/order_independent.hlsli).
 
@@ -26,16 +30,34 @@ vertex_output vs_main(vertex_input input)
     return caster_vertex(input);
 }
 
+#ifdef AE_SHADOW_COLOR
+
+float4 ps_main(vertex_output input) : SV_Target0
+{
+    ae_material_fragment(input);
+    graph_surface surface = graph_default_surface(input);
+    evaluate_graph_surface(input, surface);
+    return translucent_shadow_texel(surface.base_color, surface.opacity, input.position);
+}
+
+#else
+
 void ps_main(vertex_output input)
 {
     ae_material_fragment(input);
     graph_surface surface = graph_default_surface(input);
     evaluate_graph_surface(input, surface);
+#ifdef AE_SHADOW_DITHER
+    if (surface.opacity <= translucent_shadow_dither_threshold(input.position.xy))
+#else
     if (surface.opacity < surface.alpha_cutoff)
+#endif
     {
         discard;
     }
 }
+
+#endif
 
 #else
 

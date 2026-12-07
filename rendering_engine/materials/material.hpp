@@ -126,6 +126,15 @@ namespace rendering_engine
         // pipeline, which binds @ref per_material_bind_group.
         bool is_alpha_tested() const;
 
+        // How the instance casts its shadow: its
+        // @ref material_params::translucent_shadow while it is transparent,
+        // not alpha-tested (an alpha-tested caster is cut out instead) and
+        // of a template that can cast one
+        // (@ref material_template::casts_translucent_shadows), @c opaque
+        // otherwise. The shadow passes cast a translucent one through their
+        // alpha-tested pipelines, which bind @ref per_material_bind_group.
+        translucent_shadow_mode translucent_shadow() const;
+
         // The depth-only twin of @ref pipeline(bool) the depth pre-pass
         // draws this instance with (@ref depth_prepass_variant): the same
         // vertex module and rasterizer state, no fragment stage. Looked
@@ -192,6 +201,7 @@ namespace rendering_engine
         void set_depth_test(bool depth_test);
         void set_depth_write(bool depth_write);
         void set_order_independent(bool order_independent);
+        void set_translucent_shadow(translucent_shadow_mode mode);
 
         // Whether the scene fog blends over this surface (on by default).
         // Off, a lit material rebinds to the @c NO_FOG variant of its

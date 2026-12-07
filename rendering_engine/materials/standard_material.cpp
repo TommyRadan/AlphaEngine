@@ -294,6 +294,10 @@ namespace rendering_engine
         // (shaders/include/order_independent.hlsli), as may the material
         // graphs, whose templates start from this descriptor.
         descriptor.order_independent = true;
+        // A transparent instance may cast a translucent shadow through the
+        // shadow passes' own alpha-tested pipeline, which reads this
+        // block, and the material graphs through their own casters.
+        descriptor.translucent_shadow = true;
 
         descriptor.topology = gpu::primitive_topology::triangles;
         return descriptor;

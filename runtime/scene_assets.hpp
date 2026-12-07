@@ -268,7 +268,7 @@ namespace runtime
      * @c graph (the graph's content path, or its GUID beside it), the
      * instance's @c alpha_test and @c tangents keywords, the render state
      * (@c transparent, @c double_sided, @c blending, @c wireframe,
-     * @c depth_test, @c depth_write, @c fog, @c order_independent), then one field for each
+     * @c depth_test, @c depth_write, @c fog, @c order_independent, @c translucent_shadow), then one field for each
      * declaration of the graph: a parameter as a number or a @c vec2 to
      * @c vec4 by its width, a 2D texture slot as a texture reference, decoded
      * in the colour space its meta names (sRGB without one), and a keyword of

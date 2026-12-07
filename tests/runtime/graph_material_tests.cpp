@@ -204,11 +204,16 @@ TEST_CASE("graph materials: a scene file draws a mesh with a graph material name
     graph_fixture fixture;
     const nlohmann::json red = nlohmann::json::array({1.0, 0.0, 0.0, 1.0});
     const nlohmann::json guid_reference{{"guid", fixture.hedge_guid().to_string()}};
-    runtime::scene& scene = load(
-        fixture,
-        scene_of({graph_material(hedge_path, {{"tint", red}, {"USE_GLOW", true}, {"double_sided", true}}),
-                  graph_material(guid_reference, {{"tint", red}, {"USE_GLOW", true}, {"double_sided", true}}),
-                  graph_material(guid_reference, {{"cutoff", 0.25}, {"alpha_test", false}, {"tangents", false}})}));
+    runtime::scene& scene =
+        load(fixture,
+             scene_of({graph_material(hedge_path, {{"tint", red}, {"USE_GLOW", true}, {"double_sided", true}}),
+                       graph_material(guid_reference, {{"tint", red}, {"USE_GLOW", true}, {"double_sided", true}}),
+                       graph_material(guid_reference,
+                                      {{"cutoff", 0.25},
+                                       {"alpha_test", false},
+                                       {"tangents", false},
+                                       {"transparent", true},
+                                       {"translucent_shadow", "colored"}})}));
 
     const std::shared_ptr<rendering_engine::material> by_path = material_of(scene, 0);
     const std::shared_ptr<rendering_engine::material> by_guid = material_of(scene, 1);
@@ -237,6 +242,10 @@ TEST_CASE("graph materials: a scene file draws a mesh with a graph material name
     CHECK_FALSE(other->has_keyword("HAS_TANGENTS"));
     CHECK_FALSE(other->is_alpha_tested());
     CHECK(other->pipeline().valid());
+    // A transparent instance casts the shadow the file names.
+    CHECK(other->params().translucent_shadow == rendering_engine::translucent_shadow_mode::colored);
+    CHECK(other->translucent_shadow() == rendering_engine::translucent_shadow_mode::colored);
+    CHECK(by_path->translucent_shadow() == rendering_engine::translucent_shadow_mode::opaque);
     CHECK(fixture.device.pipeline_errors().empty());
 
     const runtime::graph_material_description* description = runtime::find_graph_material_description(*by_path);

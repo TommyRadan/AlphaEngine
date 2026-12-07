@@ -27,7 +27,9 @@
 //   288   float4 params            x enabled, y cascade count, z caster light
 //                                index, w PCF taps per side
 //   304   float4 blend             x cross-fade band before each split, as a
-//                                fraction of the cascade's depth range
+//                                fraction of the cascade's depth range, y 1
+//                                while the transmittance map holds coloured
+//                                casters
 struct Shadow
 {
     float4x4 lightViewProj[SHADOW_MAX_CASCADES];
@@ -44,6 +46,12 @@ struct Shadow
 // texels in hardware and returns the bilinearly weighted lit fraction.
 [[vk::binding(BINDING_SHADOW_MAP, 0)]] Texture2DArray shadowMap_texture;
 [[vk::binding(BINDING_SHADOW_MAP + BINDING_SAMPLER_OFFSET, 0)]] SamplerComparisonState shadowMap_sampler;
+
+// The cascades' transmittance map (passes/translucent_shadow.hpp), a layer
+// per cascade at a texel per two of the cascade's a side: the light the
+// coloured translucent casters let through in rgb, the nearest one's
+// light-space depth in a. Read texel by texel, through no sampler.
+[[vk::binding(BINDING_SHADOW_TRANSMITTANCE, 0)]] Texture2DArray shadowTransmittance;
 
 // The directional virtual shadow map (rendering_engine::virtual_shadow_map,
 // passes/virtual_shadow_map.hpp), which replaces the cascades while the
@@ -389,6 +397,23 @@ float cascade_shadow(int cascade, float3 worldPosition, float slope)
     return lit / float(taps * taps);
 }
 
+// The cascade the fragment at worldPosition, viewDepth in front of the
+// camera, takes its directional shadow from: the first whose split lies at
+// or beyond its view depth (past the last split the last cascade still
+// covers what its box holds).
+int shadow_cascade(float viewDepth)
+{
+    int count = clamp(int(u_shadow.params.y), 1, SHADOW_MAX_CASCADES);
+    for (int i = 0; i < count - 1; ++i)
+    {
+        if (viewDepth <= u_shadow.splitDepths[i])
+        {
+            return i;
+        }
+    }
+    return count - 1;
+}
+
 // Directional shadow term for the fragment at worldPosition, lit by
 // directional light lightIndex along L with shading normal N: the virtual
 // shadow map's while it is active (virtual_shadow_filtered), otherwise the
@@ -414,15 +439,7 @@ float directional_shadow(float3 worldPosition, int lightIndex, float3 N, float3 
     }
     int count = clamp(int(u_shadow.params.y), 1, SHADOW_MAX_CASCADES);
     float viewDepth = -mul(u_frame.viewMatrix, float4(worldPosition, 1.0)).z;
-    int cascade = count - 1;
-    for (int i = 0; i < count - 1; ++i)
-    {
-        if (viewDepth <= u_shadow.splitDepths[i])
-        {
-            cascade = i;
-            break;
-        }
-    }
+    int cascade = shadow_cascade(viewDepth);
 
     float slope = 1.0 - dot(N, L);
     float shadow = cascade_shadow(cascade, worldPosition, slope);
@@ -439,6 +456,54 @@ float directional_shadow(float3 worldPosition, int lightIndex, float3 N, float3 
         }
     }
     return shadow;
+}
+
+// The light of directional light lightIndex the coloured translucent
+// casters between it and the fragment at worldPosition let through, per
+// channel (rendering_engine::translucent_shadow_tint): the transmittance
+// map of the fragment's cascade where the fragment lies past the nearest
+// caster there by more than the cascade's receiver bias, bilinearly
+// weighted over the four nearest texels, and all of it elsewhere, for any
+// other light, while the virtual shadow map stands in for the cascades
+// (it casts them dithered) and while no coloured caster was drawn.
+float3 directional_shadow_transmittance(float3 worldPosition, int lightIndex)
+{
+    if (virtual_shadow_active() || u_shadow.params.x == 0.0 || u_shadow.blend.y == 0.0 ||
+        lightIndex != int(u_shadow.params.z))
+    {
+        return (float3)(1.0);
+    }
+    float viewDepth = -mul(u_frame.viewMatrix, float4(worldPosition, 1.0)).z;
+    int cascade = shadow_cascade(viewDepth);
+    float4 lightClip = mul(u_shadow.lightViewProj[cascade], float4(worldPosition, 1.0));
+    float3 proj = lightClip.xyz / lightClip.w;
+    proj.xy = ndc_to_uv(proj.xy);
+    if (proj.z > 1.0 || proj.x < 0.0 || proj.x > 1.0 || proj.y < 0.0 || proj.y > 1.0)
+    {
+        return (float3)(1.0);
+    }
+    float reference = proj.z - max(u_shadow.cascadeBias[cascade], 1e-3);
+    uint width;
+    uint height;
+    uint layers;
+    shadowTransmittance.GetDimensions(width, height, layers);
+    float2 texel = proj.xy * float2(width, height) - 0.5;
+    float2 base = floor(texel);
+    float2 weight = texel - base;
+    int2 last = int2(width, height) - 1;
+    float3 light = (float3)(0.0);
+    for (int y = 0; y < 2; ++y)
+    {
+        for (int x = 0; x < 2; ++x)
+        {
+            int2 coord = clamp(int2(base) + int2(x, y), int2(0, 0), last);
+            float4 stored = shadowTransmittance.Load(int4(coord, cascade, 0));
+            float3 through = reference > stored.a ? stored.rgb : (float3)(1.0);
+            float share = (x == 0 ? 1.0 - weight.x : weight.x) * (y == 0 ? 1.0 - weight.y : weight.y);
+            light += through * share;
+        }
+    }
+    return light;
 }
 
 // The cube face of a point light that holds direction d from the light:

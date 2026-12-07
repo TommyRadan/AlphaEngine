@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <initializer_list>
 #include <memory>
@@ -24,6 +25,7 @@
 #include <rendering_engine/materials/material.hpp>
 #include <rendering_engine/materials/material_template.hpp>
 #include <rendering_engine/passes/scene_color_copy.hpp>
+#include <rendering_engine/passes/translucent_shadow.hpp>
 #include <rendering_engine/passes/view_globals.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <rendering_engine/renderables/draw_data.hpp>
@@ -67,6 +69,9 @@ namespace rendering_engine
         // The directional virtual shadow map's clipmap and page tables,
         // whose pages are the texture at shadow_map_binding while it runs.
         constexpr uint32_t virtual_shadow_binding = gpu::shader_bindings::virtual_shadow;
+        // The cascades' transmittance map, the light the coloured
+        // translucent casters let through (passes/translucent_shadow.hpp).
+        constexpr uint32_t shadow_transmittance_binding = gpu::shader_bindings::shadow_transmittance;
 
         // std140 layout of the per-frame Shadow block (the directional
         // cascades): mat4 lightViewProj[max_shadow_cascades] at offset 0
@@ -74,8 +79,9 @@ namespace rendering_engine
         // depth), vec4 cascadeBias at 272 (each cascade's receiver bias),
         // vec4 params at 288 (x enabled, y cascade count, z caster index,
         // w PCF taps per side) and vec4 blend at 304 (x the cross-fade
-        // band as a fraction of a cascade's depth range). mat4 and vec4
-        // are 16-byte aligned, so there is no padding. 320 bytes total.
+        // band as a fraction of a cascade's depth range, y 1 while the
+        // transmittance map holds coloured casters). mat4 and vec4 are
+        // 16-byte aligned, so there is no padding. 320 bytes total.
         constexpr size_t shadow_ubo_floats = static_cast<size_t>(max_shadow_cascades) * 16 + 4 * 4;
         constexpr size_t shadow_ubo_size = shadow_ubo_floats * sizeof(float);
         static_assert(max_shadow_cascades <= 4, "splitDepths / cascadeBias hold one vec4 lane per cascade");
@@ -192,6 +198,7 @@ namespace rendering_engine
         // not published).
         gpu::texture bound_shadow_map{};
         gpu::sampler bound_shadow_sampler{};
+        gpu::texture bound_shadow_transmittance{};
         gpu::texture bound_shadow_atlas{};
         gpu::buffer bound_shadow_tiles{};
         gpu::buffer bound_virtual_shadow{};
@@ -246,7 +253,7 @@ namespace rendering_engine
         // Room for every entry below up front: without it, GCC 13 at -O3
         // reports a stringop-overflow in the vector's growth path that
         // cannot happen.
-        descriptor.entries.reserve(22);
+        descriptor.entries.reserve(24);
         descriptor.entries.push_back(frame_block(view_globals_binding));
         descriptor.entries.push_back(frame_block(lights_binding));
         descriptor.entries.push_back({local_lights_binding, gpu::binding_kind::storage_buffer});
@@ -298,6 +305,12 @@ namespace rendering_engine
         gpu::bind_group_layout_entry scene_color_copy_entry{scene_color_copy_binding, gpu::binding_kind::texture};
         scene_color_copy_entry.own_sampler = false;
         descriptor.entries.push_back(scene_color_copy_entry);
+        // The transmittance map is read texel by texel (Load), through no
+        // sampler.
+        gpu::bind_group_layout_entry transmittance_entry{shadow_transmittance_binding, gpu::binding_kind::texture};
+        transmittance_entry.dimension = gpu::texture_dimension::d2_array;
+        transmittance_entry.own_sampler = false;
+        descriptor.entries.push_back(transmittance_entry);
         return descriptor;
     }
 
@@ -351,6 +364,22 @@ namespace rendering_engine
         no_virtual_descriptor.initial_data = no_virtual_shadow.data();
         m_no_virtual_shadow = gpu.create_buffer(no_virtual_descriptor);
         gpu.set_debug_name(m_no_virtual_shadow, "scene no virtual shadow");
+
+        // The transmittance map's stand-in: one texel letting all the light
+        // through, in half floats.
+        gpu::texture_descriptor no_transmittance_descriptor{};
+        no_transmittance_descriptor.dimension = gpu::texture_dimension::d2_array;
+        no_transmittance_descriptor.format = translucent_shadow_format;
+        no_transmittance_descriptor.width = 1;
+        no_transmittance_descriptor.height = 1;
+        no_transmittance_descriptor.array_layers = 1;
+        no_transmittance_descriptor.min_filter = gpu::filter_mode::nearest;
+        no_transmittance_descriptor.mag_filter = gpu::filter_mode::nearest;
+        m_no_shadow_transmittance = gpu.create_texture(no_transmittance_descriptor);
+        constexpr uint16_t half_one = 0x3c00;
+        const std::array<uint16_t, 4> no_transmittance{half_one, half_one, half_one, half_one};
+        gpu.write_texture(m_no_shadow_transmittance, no_transmittance.data(), sizeof(no_transmittance));
+        gpu.set_debug_name(m_no_shadow_transmittance, "scene no shadow transmittance");
 
         // Red 1 is full visibility and green 0 a view depth no fragment
         // has (include/ambient_occlusion.hlsli).
@@ -456,6 +485,11 @@ namespace rendering_engine
             gpu.destroy(m_no_virtual_shadow);
             m_no_virtual_shadow = {};
         }
+        if (m_no_shadow_transmittance.valid())
+        {
+            gpu.destroy(m_no_shadow_transmittance);
+            m_no_shadow_transmittance = {};
+        }
         if (m_no_ambient_occlusion.valid())
         {
             gpu.destroy(m_no_ambient_occlusion);
@@ -532,6 +566,8 @@ namespace rendering_engine
         const gpu::buffer shadow_tiles = local_shadows != nullptr ? local_shadows->tiles : m_no_shadow_tiles;
         const gpu::buffer virtual_shadow =
             shadow != nullptr && shadow->virtual_pages.valid() ? shadow->virtual_pages : m_no_virtual_shadow;
+        const gpu::texture shadow_transmittance =
+            shadow != nullptr && shadow->transmittance.valid() ? shadow->transmittance : m_no_shadow_transmittance;
         const gpu::texture occlusion = ambient_occlusion.valid() ? ambient_occlusion : m_no_ambient_occlusion;
         // The texel of no occlusion is also a texel of no traced shadow: red
         // 1, green a view depth no fragment has.
@@ -560,6 +596,7 @@ namespace rendering_engine
             clusters.probe_indices == state.bound_clusters.probe_indices && shadow_map == state.bound_shadow_map &&
             shadow_sampler == state.bound_shadow_sampler && shadow_atlas == state.bound_shadow_atlas &&
             shadow_tiles == state.bound_shadow_tiles && virtual_shadow == state.bound_virtual_shadow &&
+            shadow_transmittance == state.bound_shadow_transmittance &&
             clusters.params == state.bound_clusters.params && clusters.clusters == state.bound_clusters.clusters &&
             clusters.indices == state.bound_clusters.indices)
         {
@@ -645,6 +682,12 @@ namespace rendering_engine
         virtual_shadow_slot.buffer_value = virtual_shadow;
         frame_bind_group_descriptor.entries.push_back(virtual_shadow_slot);
 
+        gpu::binding_value transmittance_slot{};
+        transmittance_slot.binding = shadow_transmittance_binding;
+        transmittance_slot.kind = gpu::binding_kind::texture;
+        transmittance_slot.texture_value = shadow_transmittance;
+        frame_bind_group_descriptor.entries.push_back(transmittance_slot);
+
         gpu::binding_value atlas_slot{};
         atlas_slot.binding = local_shadow_atlas_binding;
         atlas_slot.kind = gpu::binding_kind::texture;
@@ -716,6 +759,7 @@ namespace rendering_engine
 
         state.bound_shadow_map = shadow_map;
         state.bound_shadow_sampler = shadow_sampler;
+        state.bound_shadow_transmittance = shadow_transmittance;
         state.bound_shadow_atlas = shadow_atlas;
         state.bound_shadow_tiles = shadow_tiles;
         state.bound_virtual_shadow = virtual_shadow;
@@ -832,6 +876,7 @@ namespace rendering_engine
             shadow_payload[params_offset + 2] = static_cast<float>(shadow->light_index);
             shadow_payload[params_offset + 3] = static_cast<float>(shadow->pcf_kernel);
             shadow_payload[blend_offset] = shadow->cascade_blend;
+            shadow_payload[blend_offset + 1] = shadow->transmittance_active ? 1.0f : 0.0f;
         }
         m_frame_offsets[2] = gpu::upload(gpu, shadow_payload.data(), shadow_ubo_size).dynamic_offset();
 

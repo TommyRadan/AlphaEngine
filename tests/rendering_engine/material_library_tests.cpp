@@ -894,6 +894,99 @@ TEST_CASE("shadow casters: an alpha-tested graph casts through its own caster, t
     CHECK(fixture.device.pipeline_count() == before - 4);
 }
 
+TEST_CASE("shadow casters: a transparent material casts dithered, or coloured into a coloured target")
+{
+    using rendering_engine::translucent_shadow_mode;
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+    library_fixture fixture;
+    REQUIRE(fixture.library.register_graph(foliage_path) != nullptr);
+    const shadow_layouts layouts{fixture.device};
+    rendering_engine::alpha_tested_shadow_pipeline depth =
+        rendering_engine::make_alpha_tested_shadow_pipeline(layouts.light, layouts.draw, {}, {}, {}, {});
+    rendering_engine::alpha_tested_shadow_pipeline colored =
+        rendering_engine::make_colored_shadow_pipeline(layouts.light, layouts.draw);
+    CHECK(colored.colored);
+    CHECK(colored.blend.op == gpu::blend_op::min);
+    CHECK_FALSE(colored.depth.test_enabled);
+
+    const auto translucent = [&fixture](const char* name, bool transparent, translucent_shadow_mode mode)
+    {
+        std::unique_ptr<rendering_engine::material> instance = fixture.library.create_material(name);
+        REQUIRE(instance != nullptr);
+        rendering_engine::material_params params = instance->params();
+        params.transparent = transparent;
+        params.translucent_shadow = mode;
+        instance->set_params(params);
+        return instance;
+    };
+
+    // Coloured glass casts dithered into a depth target, and draws its
+    // transmittance into a coloured one, each through its own stages.
+    std::unique_ptr<rendering_engine::material> glass = translucent("standard", true, translucent_shadow_mode::colored);
+    CHECK(glass->translucent_shadow() == translucent_shadow_mode::colored);
+    rendering_engine::prepare_alpha_tested_shadow_pipeline(fixture.device, depth, item_of(*glass));
+    CHECK(depth.dithered_pipeline.valid());
+    CHECK_FALSE(depth.pipeline.valid());
+    CHECK(rendering_engine::alpha_tested_shadow_pipeline_for(depth, item_of(*glass)) == depth.dithered_pipeline);
+    rendering_engine::prepare_alpha_tested_shadow_pipeline(fixture.device, colored, item_of(*glass));
+    CHECK(colored.pipeline.valid());
+    CHECK_FALSE(colored.dithered_pipeline.valid());
+    CHECK(rendering_engine::alpha_tested_shadow_pipeline_for(colored, item_of(*glass)) == colored.pipeline);
+    CHECK(fixture.device.pipeline_errors().empty());
+
+    // A dithered caster is no coloured target's.
+    std::unique_ptr<rendering_engine::material> fading =
+        translucent("standard", true, translucent_shadow_mode::dithered);
+    rendering_engine::prepare_alpha_tested_shadow_pipeline(fixture.device, colored, item_of(*fading));
+    CHECK_FALSE(rendering_engine::alpha_tested_shadow_pipeline_for(colored, item_of(*fading)).valid());
+    CHECK(rendering_engine::alpha_tested_shadow_pipeline_for(depth, item_of(*fading)) == depth.dithered_pipeline);
+    CHECK(rendering_engine::shadow_batch_key(item_of(*fading), &depth)[0] == 2);
+
+    // An opaque surface, a transparent one that asks for none, and one of
+    // a template without translucent shadows cast opaque.
+    for (const auto& opaque : {translucent("standard", false, translucent_shadow_mode::colored),
+                               translucent("standard", true, translucent_shadow_mode::opaque),
+                               translucent("basic", true, translucent_shadow_mode::colored)})
+    {
+        CHECK(opaque->translucent_shadow() == translucent_shadow_mode::opaque);
+        rendering_engine::prepare_alpha_tested_shadow_pipeline(fixture.device, depth, item_of(*opaque));
+        rendering_engine::prepare_alpha_tested_shadow_pipeline(fixture.device, colored, item_of(*opaque));
+        CHECK_FALSE(rendering_engine::alpha_tested_shadow_pipeline_for(depth, item_of(*opaque)).valid());
+        CHECK_FALSE(rendering_engine::alpha_tested_shadow_pipeline_for(colored, item_of(*opaque)).valid());
+    }
+
+    // A graph casts its translucent shadow through its own caster,
+    // compiled for it, and an alpha-tested instance is cut out instead.
+    std::unique_ptr<rendering_engine::material> leaf = translucent("foliage", true, translucent_shadow_mode::colored);
+    REQUIRE(leaf->set_keyword("ALPHA_TEST", false));
+    CHECK(leaf->translucent_shadow() == translucent_shadow_mode::colored);
+    rendering_engine::prepare_alpha_tested_shadow_pipeline(fixture.device, depth, item_of(*leaf));
+    rendering_engine::prepare_alpha_tested_shadow_pipeline(fixture.device, colored, item_of(*leaf));
+    REQUIRE(depth.template_casters.size() == 1);
+    REQUIRE(colored.template_casters.size() == 1);
+    CHECK(depth.template_casters.front().translucent == translucent_shadow_mode::dithered);
+    CHECK(colored.template_casters.front().translucent == translucent_shadow_mode::colored);
+    CHECK(depth.template_casters.front().pipeline.valid());
+    CHECK(colored.template_casters.front().pipeline.valid());
+    CHECK(rendering_engine::alpha_tested_shadow_pipeline_for(depth, item_of(*leaf)) ==
+          depth.template_casters.front().pipeline);
+    CHECK(rendering_engine::alpha_tested_shadow_pipeline_for(colored, item_of(*leaf)) ==
+          colored.template_casters.front().pipeline);
+    std::unique_ptr<rendering_engine::material> cut = translucent("foliage", true, translucent_shadow_mode::colored);
+    REQUIRE(cut->is_alpha_tested());
+    CHECK(cut->translucent_shadow() == translucent_shadow_mode::opaque);
+    rendering_engine::prepare_alpha_tested_shadow_pipeline(fixture.device, depth, item_of(*cut));
+    REQUIRE(depth.template_casters.size() == 2);
+    CHECK(depth.template_casters.back().translucent == translucent_shadow_mode::opaque);
+    CHECK_FALSE(rendering_engine::alpha_tested_shadow_pipeline_for(colored, item_of(*cut)).valid());
+    CHECK(fixture.device.pipeline_errors().empty());
+
+    rendering_engine::destroy_alpha_tested_shadow_pipeline(fixture.device, colored);
+    rendering_engine::destroy_alpha_tested_shadow_pipeline(fixture.device, depth);
+    CHECK_FALSE(depth.dithered_pipeline.valid());
+    CHECK_FALSE(colored.pipeline.valid());
+}
+
 TEST_CASE("shadow casters: the light block carries the camera's position and the clock beside the light's matrix")
 {
     rendering_engine::camera_proxy camera{};

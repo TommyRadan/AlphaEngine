@@ -427,6 +427,11 @@ namespace rendering_engine
         // shadow map on a frame no virtual shadow pass publishes its own.
         gpu::buffer m_no_virtual_shadow{};
 
+        // What the per-frame group binds as the shadow transmittance map
+        // before the directional shadow pass has one: a one-layer array,
+        // never read while the shadow block says it holds no caster.
+        gpu::texture m_no_shadow_transmittance{};
+
         // The texel the per-frame group binds as the ambient occlusion on a
         // frame no ambient occlusion pass publishes it: full visibility at a
         // view depth no surface has, so the lit materials darken nothing.

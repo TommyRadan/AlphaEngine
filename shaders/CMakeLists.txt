@@ -56,6 +56,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     include/subsurface.hlsli
     include/texture_size.hlsli
     include/traced_lights.hlsli
+    include/translucent_shadow.hlsli
     include/transmission.hlsli
     include/virtual_texture.hlsli
     materials/basic.hlsl

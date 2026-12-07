@@ -1236,6 +1236,7 @@ function assets.path_of(guid) end
 ---@field depth_write boolean
 ---@field fog boolean
 ---@field order_independent boolean a transparent surface blends order-independently instead of in the sorted queue
+---@field translucent_shadow "opaque"|"dithered"|"colored" how a transparent surface casts its shadow: as an opaque one, dithered by its opacity, or filtering the light by its colour
 ---@field reactive number how far a temporal upscaler trusts the current frame where the surface is drawn, 0 to 1 (0: not at all)
 local material = {}
 --- A parameter the template declares, or a built-in template's own setting (a standard material's

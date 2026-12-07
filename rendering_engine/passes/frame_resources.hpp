@@ -213,6 +213,17 @@ namespace rendering_engine
         // tiles (@ref set_shadow_tiles).
         uint32_t virtual_local_count{0};
         std::array<local_shadow_light, max_virtual_local_shadow_lights> virtual_local_lights{};
+
+        // The transmittance map beside the cascades, one layer each
+        // (passes/translucent_shadow.hpp): the light the coloured
+        // translucent casters let through and their depth. Invalid until
+        // the cascaded pass first meets such a caster, and from the virtual
+        // shadow pass, which casts them dithered.
+        gpu::texture transmittance{};
+
+        // Whether @ref transmittance holds this frame's coloured casters,
+        // so the lit shaders read it.
+        bool transmittance_active{false};
     };
 
     /** @brief Upper bound of the local lights one view shadows through the atlas. */

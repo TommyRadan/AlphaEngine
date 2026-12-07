@@ -372,7 +372,9 @@ float3 shade_lit_surface(lit_surface surface,
     for (int i = 0; i < u_lights.counts.x; ++i)
     {
         float3 L = normalize(-u_lights.directional[i].direction.xyz);
-        float3 radiance = u_lights.directional[i].color.rgb;
+        // Through any coloured glass between the light and the surface.
+        float3 radiance =
+            u_lights.directional[i].color.rgb * directional_shadow_transmittance(input.worldPosition, i);
         float shadow = sun_shadow(input.position, input.worldPosition, i, N, L);
 #ifdef AE_ANISOTROPIC
         Lo += shadow * brdf_anisotropic(
