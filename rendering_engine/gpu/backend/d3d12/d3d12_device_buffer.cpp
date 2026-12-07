@@ -26,6 +26,7 @@
 #include <D3D12MemAlloc.h>
 
 #include <core/log.hpp>
+#include <core/profiler.hpp>
 
 namespace rendering_engine::gpu::backend::d3d12
 {
@@ -60,6 +61,7 @@ namespace rendering_engine::gpu::backend::d3d12
 
     bool d3d12_device::create_buffer_resource(d3d12_buffer& record, uint64_t bytes, const wchar_t* name)
     {
+        PROFILE_SCOPE("d3d12: create buffer resource");
         D3D12MA::ALLOCATION_DESC allocation_desc{};
         bool mapped = false;
         if (record.hint == buffer_usage_hint::static_data)
@@ -241,7 +243,10 @@ namespace rendering_engine::gpu::backend::d3d12
         // first what it missed since it was last written (bar the span this
         // write replaces), then the new bytes; the other copies now lag by
         // this span.
-        m_frame.wait_current_slot();
+        {
+            PROFILE_SCOPE("d3d12: write_buffer slot wait");
+            m_frame.wait_current_slot();
+        }
         const uint32_t slot = m_frame.frame_slot();
         sync_host_region(*record, slot, offset, offset + size);
         std::memcpy(record->mapped + record->region_offset(slot) + offset, data, size);
@@ -295,7 +300,10 @@ namespace rendering_engine::gpu::backend::d3d12
         {
             return;
         }
-        m_frame.wait_current_slot();
+        {
+            PROFILE_SCOPE("d3d12: ensure region slot wait");
+            m_frame.wait_current_slot();
+        }
         sync_host_region(record, m_frame.frame_slot(), 0, 0);
     }
 
