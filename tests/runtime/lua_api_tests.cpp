@@ -37,9 +37,11 @@
 #include <runtime/components/audio_source_component.hpp>
 #include <runtime/components/behavior_component.hpp>
 #include <runtime/components/behavior_tree_component.hpp>
+#include <runtime/components/collider_component.hpp>
 #include <runtime/components/decal_component.hpp>
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/navmesh_component.hpp>
+#include <runtime/components/ragdoll_component.hpp>
 #include <runtime/components/reflection_probe_component.hpp>
 #include <runtime/components/renderable_component.hpp>
 #include <runtime/components/ui_element_component.hpp>
@@ -50,6 +52,7 @@
 #include <runtime/navigation/navigation_world.hpp>
 #include <runtime/node.hpp>
 #include <runtime/physics/physics_world.hpp>
+#include <runtime/physics/ragdoll.hpp>
 #include <runtime/reflection.hpp>
 #include <runtime/render_extraction.hpp>
 #include <runtime/scene.hpp>
@@ -1119,6 +1122,110 @@ return builder
     CHECK(number(*builder, "door_angle") == doctest::Approx(-90.0f).epsilon(0.05));
     CHECK(number(*builder, "platform") == doctest::Approx(1.5f).epsilon(0.05));
     CHECK(number(*builder, "handle_position") == doctest::Approx(number(*builder, "platform")));
+}
+
+TEST_CASE("lua: a script knocks a ragdoll down, reads where its parts lie and stands it up again")
+{
+    engine_fixture fixture{{}, true};
+    namespace math = core::math;
+
+    runtime::node& floor = fixture.scene().create_node(core::string_id{"floor"});
+    floor.transform.set_position(math::vec3{0.0f, 0.0f, -0.5f});
+    floor.add_component(runtime::collider_component::box(math::vec3{20.0f, 20.0f, 0.5f}));
+
+    // A figure of hips and a head, standing on +Z, with a ragdoll asset of a part on each.
+    std::vector<runtime::animation::skeleton_joint> joints(2);
+    joints[0].name = "hips";
+    joints[0].bind_pose.translation = math::vec3{0.0f, 0.0f, 1.0f};
+    joints[1].name = "head";
+    joints[1].parent = 0;
+    joints[1].bind_pose.translation = math::vec3{0.0f, 0.0f, 0.6f};
+    auto skeleton = std::make_shared<const runtime::animation::skeleton>(std::move(joints));
+    runtime::node& figure = fixture.scene().create_node(core::string_id{"figure"});
+    runtime::node& hips = fixture.scene().create_node(core::string_id{"hips"}, &figure);
+    hips.transform.set_position(math::vec3{0.0f, 0.0f, 1.0f});
+    runtime::node& head = fixture.scene().create_node(core::string_id{"head"}, &hips);
+    head.transform.set_position(math::vec3{0.0f, 0.0f, 0.6f});
+    runtime::animator_component animator{skeleton, {}};
+    animator.bind_node(0, hips);
+    animator.bind_node(1, head);
+    hips.add_component(std::move(animator));
+    const std::filesystem::path asset = fixture.directory.write_file("figure.ragdoll.json", R"({
+        "forward": [1, 0, 0], "up": [0, 0, 1],
+        "parts": [ { "joint": "hips", "shape": "box", "half_extents": [0.15, 0.15, 0.1], "mass": 20 },
+                   { "joint": "head", "radius": 0.1, "mass": 10 } ] })");
+    hips.add_component(runtime::ragdoll_component{runtime::physics::load_ragdoll(asset)});
+
+    const std::string path = fixture.directory
+                                 .write_file("knock.lua", R"(
+local knock = { properties = { layer = -1, pinned = false, refused = false, was_simulated = false, mode = "",
+                               blend = -1, lying = -1, no_hand = false, recovered = false, after = "",
+                               blending = -1, standing = -1, done = -1 } }
+function knock:on_start()
+    local ragdoll = self.node:find("hips"):ragdoll()
+    ragdoll.layer = 2
+    self.layer = ragdoll.layer
+    ragdoll.pinned = true
+    self.pinned = ragdoll.pinned
+    ragdoll.pinned = false
+    self.refused = not pcall(function() ragdoll.mode = "floppy" end)
+    self.steps = 0
+end
+function knock:on_fixed_update(dt)
+    local ragdoll = self.node:find("hips"):ragdoll()
+    self.steps = self.steps + 1
+    if self.steps == 10 then
+        self.was_simulated = ragdoll.simulated
+        ragdoll:set_mode("simulated")
+        ragdoll:add_impulse(vec3(-12, 0, 0), ragdoll:part_position("head"))
+    elseif self.steps == 200 then
+        self.mode = ragdoll.mode
+        self.blend = ragdoll.blend
+        self.lying = ragdoll:part_position("head").z
+        self.no_hand = ragdoll:part_position("hand") == nil
+        self.recovered = ragdoll:recover(0.5)
+        self.after = ragdoll.mode
+    elseif self.steps == 216 then
+        self.blending = ragdoll.blend
+    elseif self.steps == 260 then
+        self.done = ragdoll.blend
+        self.standing = ragdoll:part_position("head").z
+    end
+end
+return knock
+)")
+                                 .string();
+    runtime::lua_behavior* script = runtime::add_behavior<runtime::lua_behavior>(figure, *fixture.engine.scripts, path);
+    REQUIRE(script != nullptr);
+
+    // The engine's fixed stage with the ragdolls' targets and the animators, then a frame posing the model.
+    fixture.frame();
+    for (int step = 0; step < 270; ++step)
+    {
+        fixture.engine.scenes->fixed_update();
+        runtime::drive_ragdolls(*fixture.engine.scenes, 1.0 / 64.0);
+        fixture.engine.physics->step(1.0 / 64.0);
+        runtime::advance_animators(*fixture.engine.scenes, nullptr, nullptr, 1.0 / 64.0);
+        fixture.engine.scenes->apply_deferred();
+        runtime::pose_ragdolls(*fixture.engine.scenes, 1.0);
+        hips.get_component<runtime::animator_component>()->apply(1.0);
+        fixture.frame();
+    }
+
+    CHECK_FALSE(script->has_failed());
+    CHECK(number(*script, "layer") == 2.0);
+    CHECK(flag(*script, "pinned"));
+    CHECK(flag(*script, "refused"));
+    CHECK(flag(*script, "was_simulated"));
+    CHECK(text(*script, "mode") == "simulated");
+    CHECK(number(*script, "blend") == 1.0);
+    CHECK(number(*script, "lying") < 0.6);
+    CHECK(flag(*script, "no_hand"));
+    CHECK(flag(*script, "recovered"));
+    CHECK(text(*script, "after") == "kinematic");
+    CHECK(number(*script, "blending") == doctest::Approx(0.5).epsilon(0.1));
+    CHECK(number(*script, "done") == 0.0);
+    CHECK(number(*script, "standing") == doctest::Approx(1.6).epsilon(0.02));
 }
 
 TEST_CASE("lua: scripts emit and hear custom events, and a script's subscriptions go with it")

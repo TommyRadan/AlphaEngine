@@ -63,6 +63,7 @@
 #if ALPHA_WITH_PHYSICS
 #include <runtime/components/character_controller_component.hpp>
 #include <runtime/components/joint_component.hpp>
+#include <runtime/components/ragdoll_component.hpp>
 #include <runtime/components/rigidbody_component.hpp>
 #endif
 
@@ -396,6 +397,16 @@ namespace
         runtime::joint_component& resolve() const
         {
             return component_of<runtime::joint_component>(owner, "joint");
+        }
+    };
+
+    struct ragdoll_ref
+    {
+        node_ref owner;
+
+        runtime::ragdoll_component& resolve() const
+        {
+            return component_of<runtime::ragdoll_component>(owner, "ragdoll");
         }
     };
 
@@ -807,6 +818,12 @@ namespace
         {"position", runtime::physics::motor_mode::position},
     }};
 
+    constexpr std::array<std::pair<const char*, runtime::physics::ragdoll_mode>, 3> k_ragdoll_modes{{
+        {"kinematic", runtime::physics::ragdoll_mode::kinematic},
+        {"simulated", runtime::physics::ragdoll_mode::simulated},
+        {"powered", runtime::physics::ragdoll_mode::powered},
+    }};
+
     // The name of @p value in @p names, or of its first entry.
     template<typename E, std::size_t N>
     std::string name_of(const std::array<std::pair<const char*, E>, N>& names, E value)
@@ -912,6 +929,75 @@ namespace
             {
                 runtime::joint_component& joint = self.resolve();
                 joint.set_motor(value_of(k_motor_modes, mode, "motor mode"), target.value_or(joint.motor_target()));
+            });
+    }
+
+    // A float setting of the ragdoll as a read-write property.
+    template<typename Get, typename Set>
+    auto ragdoll_setting(Get get, Set set)
+    {
+        return sol::property([get](const ragdoll_ref& self) { return (self.resolve().*get)(); },
+                             [set](const ragdoll_ref& self, float value) { (self.resolve().*set)(value); });
+    }
+
+    void bind_ragdoll(sol::table& types)
+    {
+        using ragdoll = runtime::ragdoll_component;
+        sol::usertype<ragdoll_ref> type = types.new_usertype<ragdoll_ref>("ragdoll", sol::no_constructor);
+        type["mode"] =
+            sol::property([](const ragdoll_ref& self) { return name_of(k_ragdoll_modes, self.resolve().mode()); },
+                          [](const ragdoll_ref& self, const std::string& name)
+                          { self.resolve().set_mode(value_of(k_ragdoll_modes, name, "ragdoll mode")); });
+        type["pinned"] = sol::property([](const ragdoll_ref& self) { return self.resolve().pinned(); },
+                                       [](const ragdoll_ref& self, bool pinned) { self.resolve().set_pinned(pinned); });
+        type["motor_frequency"] = ragdoll_setting(&ragdoll::motor_frequency, &ragdoll::set_motor_frequency);
+        type["motor_damping"] = ragdoll_setting(&ragdoll::motor_damping, &ragdoll::set_motor_damping);
+        type["motor_max_torque"] = ragdoll_setting(&ragdoll::motor_max_torque, &ragdoll::set_motor_max_torque);
+        type["layer"] = sol::property([](const ragdoll_ref& self) { return self.resolve().layer(); },
+                                      [](const ragdoll_ref& self, double layer)
+                                      {
+                                          if (!(layer >= 0.0) || layer > 31.0 || std::floor(layer) != layer)
+                                          {
+                                              raise("a ragdoll's layer is an integer from 0 to 31");
+                                          }
+                                          self.resolve().set_layer(static_cast<std::uint32_t>(layer));
+                                      });
+        type["simulated"] =
+            sol::readonly_property([](const ragdoll_ref& self) { return self.resolve().is_simulated(); });
+        type["sleeping"] = sol::readonly_property([](const ragdoll_ref& self) { return self.resolve().is_sleeping(); });
+        type["speed"] = sol::readonly_property([](const ragdoll_ref& self) { return self.resolve().speed(); });
+        type["blend"] = sol::readonly_property([](const ragdoll_ref& self) { return self.resolve().blend(); });
+        type["set_mode"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const ragdoll_ref& self, const std::string& mode, sol::optional<float> blend_seconds) {
+                self.resolve().set_mode(value_of(k_ragdoll_modes, mode, "ragdoll mode"), blend_seconds.value_or(0.0f));
+            });
+        type["recover"] =
+            runtime::scripting::function_member(type.lua_state(),
+                                                [](const ragdoll_ref& self, sol::optional<float> blend_seconds)
+                                                { return self.resolve().recover(blend_seconds.value_or(0.0f)); });
+        type["add_impulse"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const ragdoll_ref& self, const math::vec3& impulse, sol::optional<math::vec3> point)
+            {
+                if (point)
+                {
+                    self.resolve().add_impulse_at(impulse, *point);
+                }
+                else
+                {
+                    self.resolve().add_impulse(impulse);
+                }
+            });
+        type["set_velocity"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const ragdoll_ref& self, const math::vec3& velocity) { self.resolve().set_velocity(velocity); });
+        type["part_position"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const ragdoll_ref& self, const std::string& joint) -> sol::optional<math::vec3>
+            {
+                const std::optional<math::vec3> position = self.resolve().part_position(joint);
+                return position ? sol::optional<math::vec3>{*position} : sol::nullopt;
             });
     }
 
@@ -1280,6 +1366,9 @@ namespace
         type["joint"] = runtime::scripting::function_member(
             type.lua_state(),
             [](const node_ref& self) { return component_ref<runtime::joint_component, joint_ref>(self); });
+        type["ragdoll"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const node_ref& self) { return component_ref<runtime::ragdoll_component, ragdoll_ref>(self); });
 #endif
 #if ALPHA_WITH_AUDIO
         type["audio_source"] = runtime::scripting::function_member(
@@ -1673,6 +1762,7 @@ void runtime::scripting::bind_world(sol::state& lua,
     bind_rigidbody(types);
     bind_character_controller(types);
     bind_joint(types);
+    bind_ragdoll(types);
 #endif
 #if ALPHA_WITH_AUDIO
     bind_audio_source(types);
