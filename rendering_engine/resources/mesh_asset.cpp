@@ -163,7 +163,8 @@ namespace rendering_engine
                                                                              data.vertex_bytes.size(),
                                                                              data.vertex_stride,
                                                                              data.indices.data(),
-                                                                             data.indices.size());
+                                                                             data.indices.size(),
+                                                                             data.clusters);
             if (placed.has_value())
             {
                 asset->arena = arena;
@@ -177,6 +178,10 @@ namespace rendering_engine
                 {
                     asset->lods = data.lods;
                     asset->index_count = data.lods.front().index_count;
+                }
+                if (placed->clusters.size != 0)
+                {
+                    asset->first_cluster = static_cast<uint32_t>(placed->clusters.offset);
                 }
                 return asset;
             }

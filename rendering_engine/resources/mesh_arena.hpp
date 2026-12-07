@@ -11,9 +11,13 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <vector>
 
+#include <assets/mesh_data.hpp>
+
 #include <core/export.hpp>
+#include <core/math/vec4.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/resources/range_allocator.hpp>
 
@@ -25,6 +29,27 @@ namespace rendering_engine
     }
 
     /**
+     * @brief One cluster of a mesh's full level as the GPU culling reads it,
+     *        in the std430 layout of @c CullCluster (include/gpu_cull.hlsli):
+     *        its object-space box, with the first of its indices (relative
+     *        to the mesh's first index) in the minimum's w and its index
+     *        count in the maximum's w, as the bits of a uint; and its
+     *        backface cone, the apex with the cutoff in w and the axis.
+     */
+    struct gpu_cluster
+    {
+        core::math::vec4 bounds_min{};
+        core::math::vec4 bounds_max{};
+        core::math::vec4 cone_apex{};
+        core::math::vec4 cone_axis{};
+    };
+
+    static_assert(sizeof(gpu_cluster) == 64, "a cluster is four vec4s");
+
+    /** @brief @p cluster as @ref gpu_cluster holds it. */
+    ALPHA_API gpu_cluster pack_cluster(const assets::mesh_cluster& cluster) noexcept;
+
+    /**
      * @brief Where one mesh's geometry lives in a @ref mesh_arena: the page,
      *        and its vertex and index ranges in that page's buffers.
      */
@@ -33,6 +58,9 @@ namespace rendering_engine
         uint32_t page{0};
         range_allocator::range vertices{};
         range_allocator::range indices{};
+        // The mesh's clusters in the arena's cluster buffer, in clusters;
+        // empty for a mesh without them.
+        range_allocator::range clusters{};
     };
 
     /**
@@ -49,6 +77,12 @@ namespace rendering_engine
      * has, a new page is opened, sized to the mesh when the mesh is larger
      * than @ref page_vertex_bytes or @ref page_index_bytes. Pages stay open
      * once made, so a range a mesh frees is reused by the next that fits.
+     *
+     * The arena also keeps every placed mesh's clusters
+     * (@c assets::mesh_data::clusters) in one storage buffer, which the GPU
+     * culling reads them from by a mesh's first cluster: it grows, keeping
+     * every mesh's place, when a mesh's clusters do not fit, so its handle
+     * changes then (@ref cluster_buffer).
      *
      * Owned through a @c std::shared_ptr by the asset cache and by every mesh
      * placed in it, so the buffers outlive the last mesh that draws from
@@ -76,13 +110,16 @@ namespace rendering_engine
         /**
          * @brief Places @p vertex_bytes of vertices of @p vertex_stride bytes
          *        and @p indices 32-bit indices, writing both through the
-         *        device, or nothing when a page cannot be created.
+         *        device, and @p clusters in the cluster buffer, or nothing
+         *        when a page cannot be created. A mesh whose clusters the
+         *        cluster buffer cannot take is placed without them.
          */
         std::optional<mesh_arena_allocation> place(const void* vertex_data,
                                                    uint64_t vertex_bytes,
                                                    uint32_t vertex_stride,
                                                    const uint32_t* indices,
-                                                   uint64_t index_count);
+                                                   uint64_t index_count,
+                                                   std::span<const assets::mesh_cluster> clusters = {});
 
         /** @brief Returns @p allocation's ranges to their page. */
         void free(const mesh_arena_allocation& allocation);
@@ -97,6 +134,16 @@ namespace rendering_engine
         gpu::buffer index_buffer(uint32_t page) const noexcept
         {
             return m_pages[page].index_buffer;
+        }
+
+        /**
+         * @brief The storage buffer of every placed mesh's clusters
+         *        (@ref gpu_cluster records), or an invalid handle before any
+         *        mesh with clusters was placed.
+         */
+        gpu::buffer cluster_buffer() const noexcept
+        {
+            return m_cluster_buffer;
         }
 
         /** @brief Number of pages opened. */
@@ -121,7 +168,16 @@ namespace rendering_engine
         // cannot create its buffers.
         bool open_page(uint64_t vertex_bytes, uint64_t index_bytes);
 
+        // Places @p clusters in the cluster buffer, growing it when they do
+        // not fit; empty when it cannot.
+        range_allocator::range place_clusters(std::span<const assets::mesh_cluster> clusters);
+
         gpu::device* m_device;
         std::vector<page> m_pages;
+        // The cluster buffer, its allocator (in clusters) and the records it
+        // holds, kept on the CPU so a grown buffer starts with them.
+        gpu::buffer m_cluster_buffer{};
+        range_allocator m_clusters;
+        std::vector<gpu_cluster> m_cluster_records;
     };
 } // namespace rendering_engine

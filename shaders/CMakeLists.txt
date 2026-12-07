@@ -89,6 +89,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/fullscreen.hlsl
     passes/fxaa.hlsl
     passes/gpu_cull.hlsl
+    passes/gpu_cull_clusters.hlsl
     passes/gpu_cull_compact.hlsl
     passes/gtao.hlsl
     passes/gtao_temporal.hlsl

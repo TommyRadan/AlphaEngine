@@ -84,6 +84,26 @@ namespace rendering_engine
         m_free.emplace(start, end - start);
     }
 
+    void range_allocator::grow(uint64_t capacity)
+    {
+        if (capacity <= m_capacity)
+        {
+            return;
+        }
+        uint64_t start = m_capacity;
+        if (!m_free.empty())
+        {
+            const auto last = std::prev(m_free.end());
+            if (last->first + last->second == m_capacity)
+            {
+                start = last->first;
+                m_free.erase(last);
+            }
+        }
+        m_free.emplace(start, capacity - start);
+        m_capacity = capacity;
+    }
+
     uint64_t range_allocator::largest_free() const noexcept
     {
         uint64_t largest = 0;

@@ -91,3 +91,41 @@ TEST_CASE("cull plan: every view's batches share the member and record buffers")
     CHECK(plan.members().empty());
     CHECK(plan.record_count() == 0);
 }
+
+TEST_CASE("cull plan: a draw with clusters takes a record slot per cluster")
+{
+    cull_candidate clustered = eligible(1, 1);
+    clustered.cluster_count = 5;
+    clustered.first_cluster = 40;
+    clustered.cone_cull = true;
+    clustered.world = math::mat4{2.0f};
+    clustered.world.m[12] = 3.0f;
+    clustered.world.m[13] = 4.0f;
+    const std::vector<cull_candidate> candidates{eligible(1, 0), clustered, eligible(1, 2), eligible(2, 3)};
+    cull_plan plan;
+    plan.add_view(candidates, 0);
+
+    REQUIRE(plan.batches().size() == 2);
+    CHECK(plan.batches()[0].member_count == 3);
+    CHECK(plan.batches()[0].record_count == 7);
+    CHECK(plan.batches()[1].first_record == 7);
+    CHECK(plan.batches()[1].record_count == 1);
+    CHECK(plan.record_count() == 8);
+
+    REQUIRE(plan.members().size() == 4);
+    const auto slot = [&plan](std::size_t member)
+    { return std::bit_cast<uint32_t>(plan.members()[member].bounds_max.w); };
+    CHECK(slot(0) == 0u);
+    CHECK(slot(1) == 1u);
+    CHECK(slot(2) == 6u);
+    CHECK(slot(3) == 7u);
+    const auto& member = plan.members()[1];
+    CHECK(member.first_cluster == 40);
+    CHECK(member.cluster_count == 5);
+    CHECK(member.cluster_flags == rendering_engine::cull_cluster_flags::cone);
+    CHECK(member.world_rows[0].x == 2.0f);
+    CHECK(member.world_rows[0].w == 3.0f);
+    CHECK(member.world_rows[1].w == 4.0f);
+    CHECK(member.world_rows[2].z == 2.0f);
+    CHECK(plan.members()[0].cluster_count == 0);
+}

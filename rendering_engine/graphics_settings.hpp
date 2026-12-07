@@ -181,6 +181,17 @@ namespace rendering_engine
          */
         bool gpu_culling{true};
 
+        /**
+         * @brief Whether the GPU culling culls a mesh's clusters one by one.
+         *
+         * With @ref gpu_culling, a placed, rigid mesh drawn at its full level of detail whose geometry has clusters
+         * (cooked models, @c assets::mesh_data::clusters) is culled cluster by cluster: each cluster against the
+         * view's frustum, its backface cone and the depth pyramid, and each one kept drawn as an indirect record of
+         * its own, so a large mesh draws only the parts of it in view. Off, such a mesh is culled whole, as any
+         * other draw is. On by default.
+         */
+        bool cluster_culling{true};
+
         /** @brief Upper bound of @ref anisotropy, the most samples any desktop GPU's anisotropic filter takes. */
         static constexpr unsigned int max_anisotropy = 16;
 

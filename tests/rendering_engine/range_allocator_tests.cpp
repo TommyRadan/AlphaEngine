@@ -108,3 +108,34 @@ TEST_CASE("range allocator: a random sequence of allocations and frees keeps ran
     CHECK(allocator.free_range_count() == 1);
     CHECK(allocator.largest_free() == allocator.capacity());
 }
+
+TEST_CASE("range allocator: growing keeps every range and frees the new bytes")
+{
+    rendering_engine::range_allocator allocator(100);
+    const auto first = allocator.allocate(60);
+    const auto second = allocator.allocate(30);
+    REQUIRE(first.has_value());
+    REQUIRE(second.has_value());
+    CHECK_FALSE(allocator.allocate(20).has_value());
+
+    // The 10 free bytes at the end merge with the new ones.
+    allocator.grow(150);
+    CHECK(allocator.capacity() == 150);
+    CHECK(allocator.free_range_count() == 1);
+    CHECK(allocator.largest_free() == 60);
+    const auto third = allocator.allocate(60);
+    REQUIRE(third.has_value());
+    CHECK(third->offset == 90);
+
+    // A full span grows by a free range of its own.
+    allocator.grow(200);
+    CHECK(allocator.largest_free() == 50);
+    allocator.grow(120);
+    CHECK(allocator.capacity() == 200);
+    allocator.free(*first);
+    allocator.free(*second);
+    allocator.free(*third);
+    CHECK(allocator.used() == 0);
+    CHECK(allocator.free_range_count() == 1);
+    CHECK(allocator.largest_free() == 200);
+}

@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2015-2026 Tomislav Radanovic
 
-// Gathers the kept members of each batch of a pass's cull plan into the
-// batch's indirect records, in member order, and writes how many there are
-// (see rendering_engine::gpu_culling). One workgroup per batch walks its
-// members a workgroup's width at a time, numbering the kept ones with a
-// prefix sum in shared memory, so the records come out in the order the
-// pass would have drawn them, whatever order the invocations run in. The
-// records past the count are zeroed (no instances), so a device that issues
-// every record up to the maximum draws nothing for them.
+// Gathers the kept record slots of each batch of a pass's cull plan into the
+// batch's indirect records, in slot order, and writes how many there are
+// and how many triangles they draw (see rendering_engine::gpu_culling). One
+// workgroup per batch walks its slots a workgroup's width at a time,
+// numbering the kept ones with a prefix sum in shared memory, so the records
+// come out in the order the pass would have drawn them, whatever order the
+// invocations run in. A slot's verdict (gpu_cull_clusters.hlsl) names its
+// member, and a slot of a member with clusters draws the cluster at its
+// place among the member's. The records past the count are zeroed (no
+// instances), so a device that issues every record up to the maximum draws
+// nothing for them.
 
 #include "include/gpu_cull.hlsli"
 
@@ -19,8 +22,10 @@
 [[vk::binding(BINDING_CULL_VERDICTS, 0)]] StructuredBuffer<uint> verdicts;
 [[vk::binding(BINDING_CULL_RECORDS, 0)]] RWStructuredBuffer<IndirectRecord> records;
 [[vk::binding(BINDING_CULL_COUNTS, 0)]] RWStructuredBuffer<uint> counts;
+[[vk::binding(BINDING_CULL_CLUSTERS, 0)]] StructuredBuffer<CullCluster> clusters;
 
 groupshared uint s_scan[WIDTH];
+groupshared uint s_triangles;
 
 [numthreads(WIDTH, 1, 1)]
 void cs_main(uint3 group_id : SV_GroupID, uint3 local_id : SV_GroupThreadID)
@@ -34,12 +39,18 @@ void cs_main(uint3 group_id : SV_GroupID, uint3 local_id : SV_GroupThreadID)
     }
     CullBatch batch = batches[batchIndex];
     uint lane = local_id.x;
+    if (lane == 0u)
+    {
+        s_triangles = 0u;
+    }
+    GroupMemoryBarrierWithGroupSync();
 
     uint written = 0u;
-    for (uint base = 0u; base < batch.memberCount; base += WIDTH)
+    for (uint base = 0u; base < batch.recordCount; base += WIDTH)
     {
         uint slot = base + lane;
-        uint kept = slot < batch.memberCount ? verdicts[batch.firstMember + slot] : 0u;
+        uint verdict = slot < batch.recordCount ? verdicts[u_cull.counts.x + batch.firstRecord + slot] : 0u;
+        uint kept = verdict != 0u ? 1u : 0u;
         s_scan[lane] = kept;
         GroupMemoryBarrierWithGroupSync();
         // Inclusive Hillis-Steele scan over the workgroup.
@@ -54,26 +65,36 @@ void cs_main(uint3 group_id : SV_GroupID, uint3 local_id : SV_GroupThreadID)
         uint total = s_scan[WIDTH - 1u];
         if (kept != 0u)
         {
-            CullMember member = members[batch.firstMember + slot];
+            CullMember member = members[verdict - 1u];
             IndirectRecord record;
             record.indexCount = member.indexCount;
-            record.instanceCount = 1u;
             record.firstIndex = member.firstIndex;
+            if (member.clusterCount != 0u)
+            {
+                uint local = batch.firstRecord + slot - asuint(member.boundsMax.w);
+                CullCluster cluster = clusters[member.firstCluster + local];
+                record.indexCount = asuint(cluster.boundsMax.w);
+                record.firstIndex = member.firstIndex + asuint(cluster.boundsMin.w);
+            }
+            record.instanceCount = 1u;
             record.vertexOffset = member.baseVertex;
             record.firstInstance = member.drawIndex;
             records[batch.firstRecord + position] = record;
+            InterlockedAdd(s_triangles, record.indexCount / 3u);
         }
         written += total;
         // Every lane has read the scan before the next chunk overwrites it.
         GroupMemoryBarrierWithGroupSync();
     }
 
-    for (uint rest = written + lane; rest < batch.memberCount; rest += WIDTH)
+    for (uint rest = written + lane; rest < batch.recordCount; rest += WIDTH)
     {
         records[batch.firstRecord + rest] = (IndirectRecord)0;
     }
     if (lane == 0u)
     {
         counts[batchIndex] = written;
+        // The triangle counts follow the record counts, one per batch.
+        counts[u_cull.counts.y + batchIndex] = s_triangles;
     }
 }

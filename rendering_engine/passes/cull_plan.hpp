@@ -18,6 +18,7 @@
 #include <vector>
 
 #include <core/math/aabb.hpp>
+#include <core/math/mat4.hpp>
 #include <core/math/vec4.hpp>
 
 namespace rendering_engine
@@ -36,6 +37,14 @@ namespace rendering_engine
      * An @ref eligible draw is an indexed, non-instanced draw with world
      * bounds, whose record a culling dispatch can name by its draw index
      * (its first instance); every other draw is issued directly.
+     *
+     * A draw with clusters (@ref cluster_count above 0: the full level of
+     * rigid geometry whose clusters are in the cluster buffer the culling
+     * binds, from @ref first_cluster) is culled cluster by cluster as well,
+     * each cluster's box placed by @ref world, and each cluster it keeps
+     * becomes an indirect record of its own over the cluster's indices;
+     * with @ref cone_cull, a cluster whose triangles all face away from the
+     * view is dropped too.
      */
     struct cull_candidate
     {
@@ -46,13 +55,27 @@ namespace rendering_engine
         uint32_t first_index{0};
         int32_t base_vertex{0};
         uint32_t draw_index{0};
+        uint32_t first_cluster{0};
+        uint32_t cluster_count{0};
+        bool cone_cull{false};
+        core::math::mat4 world{};
     };
+
+    /** @brief Bits of @ref gpu_cull_member::cluster_flags. */
+    namespace cull_cluster_flags
+    {
+        // The member's clusters may be culled by their backface cones.
+        inline constexpr uint32_t cone = 1u << 0;
+    } // namespace cull_cluster_flags
 
     /**
      * @brief One draw's record in the culling input, in the std430 layout of
-     *        @c CullMember in shaders/passes/gpu_cull.hlsl: its world
-     *        box (the view it is tested against in the minimum's w, as the
-     *        bits of a uint) and the indexed draw it becomes if kept.
+     *        @c CullMember in shaders/include/gpu_cull.hlsli: its world
+     *        box (the view it is tested against in the minimum's w, and
+     *        its first record slot in the maximum's w, as the bits of a
+     *        uint), the indexed draw it becomes if kept, its clusters
+     *        (the first, the count, @ref cull_cluster_flags) and the first
+     *        three rows of its world matrix, which place them.
      */
     struct gpu_cull_member
     {
@@ -62,15 +85,23 @@ namespace rendering_engine
         uint32_t first_index{0};
         int32_t base_vertex{0};
         uint32_t draw_index{0};
+        uint32_t first_cluster{0};
+        uint32_t cluster_count{0};
+        uint32_t cluster_flags{0};
+        uint32_t padding{0};
+        std::array<core::math::vec4, 3> world_rows{};
     };
 
-    static_assert(sizeof(gpu_cull_member) == 48, "a cull member is two vec4s and a uvec4");
+    static_assert(sizeof(gpu_cull_member) == 112, "a cull member is two vec4s, two uvec4s and three vec4s");
 
     /**
      * @brief One batch, in the std430 layout of @c CullBatch: its members
-     *        [first_member, first_member + member_count) and the first of
-     *        its member_count indirect records, which the compaction fills
-     *        with the kept members in order and zeroes past their count.
+     *        [first_member, first_member + member_count) and its
+     *        record_count indirect records from first_record, one per
+     *        member without clusters and one per cluster of a member with
+     *        them (a member's records start at its first record slot), which
+     *        the compaction fills with what the culling kept, in order, and
+     *        zeroes past their count.
      */
     struct gpu_cull_batch
     {
@@ -78,9 +109,11 @@ namespace rendering_engine
         uint32_t member_count{0};
         uint32_t first_record{0};
         uint32_t view{0};
+        uint32_t record_count{0};
+        std::array<uint32_t, 3> padding{};
     };
 
-    static_assert(sizeof(gpu_cull_batch) == 16, "a cull batch is a uvec4");
+    static_assert(sizeof(gpu_cull_batch) == 32, "a cull batch is two uvec4s");
 
     /**
      * @brief One step of a pass's walk: a direct draw of the candidate at
@@ -137,7 +170,11 @@ namespace rendering_engine
             return std::span<const cull_segment>(m_segments).subspan(m_walks[walk].first, m_walks[walk].count);
         }
 
-        /** @brief Number of indirect records every batch together needs. */
+        /**
+         * @brief Number of indirect records every batch together needs: a
+         *        slot per member without clusters, and per cluster of a
+         *        member with them.
+         */
         uint32_t record_count() const noexcept
         {
             return m_record_count;

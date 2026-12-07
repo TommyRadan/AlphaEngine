@@ -17,6 +17,7 @@
 #include <vector>
 
 #include <core/math/mat4.hpp>
+#include <core/math/vec3.hpp>
 #include <core/math/vec4.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/passes/cull_plan.hpp>
@@ -37,7 +38,7 @@ namespace rendering_engine
      *        shadow pass renders atlas tiles at most
      *        (@c max_local_shadow_tiles): 8 spot tiles, 4 x 6 point tiles and
      *        2 x 6 area light tiles. The views block (@ref gpu_cull_views,
-     *        8,480 bytes at 48) is a uniform buffer every backend binds from
+     *        9,312 bytes at 48) is a uniform buffer every backend binds from
      *        the upload ring at a dynamic offset, inside Vulkan's guaranteed
      *        16 KiB uniform range and Direct3D 12's 64 KiB constant buffer
      *        view.
@@ -60,15 +61,40 @@ namespace rendering_engine
         second = 2,
     };
 
+    /**
+     * @brief How a view tests a cluster's backface cone, in the w of
+     *        @ref gpu_cull_view::eye.
+     */
+    enum class cull_cone_test : uint32_t
+    {
+        // No cone test (a shadow view, whose casters may draw either face).
+        none = 0,
+        // From an eye at a point (a perspective view).
+        point = 1,
+        // Along a direction (an orthographic view).
+        direction = 2,
+    };
+
+    /**
+     * @brief One view's eye for the clusters' cone test: the eye's position
+     *        or the view's direction, and how to test.
+     */
+    struct cull_eye
+    {
+        core::math::vec3 position{};
+        cull_cone_test test{cull_cone_test::none};
+    };
+
     /** @brief One view, in the std140 layout of @c CullView (include/gpu_cull.hlsli). */
     struct gpu_cull_view
     {
         core::math::mat4 view_projection{};
         std::array<core::math::vec4, 6> planes{};
         std::array<uint32_t, 4> flags{};
+        core::math::vec4 eye{};
     };
 
-    static_assert(sizeof(gpu_cull_view) == 176, "a cull view is a mat4, six vec4s and a uvec4");
+    static_assert(sizeof(gpu_cull_view) == 192, "a cull view is a mat4, six vec4s, a uvec4 and a vec4");
 
     /** @brief The views block, in the std140 layout of @c CullViews. */
     struct gpu_cull_views
@@ -76,9 +102,10 @@ namespace rendering_engine
         std::array<gpu_cull_view, max_cull_views> views{};
         std::array<uint32_t, 4> counts{};
         std::array<uint32_t, 4> pyramid{};
+        core::math::mat4 previous_view_projection{};
     };
 
-    static_assert(sizeof(gpu_cull_views) == 176 * max_cull_views + 32, "the views block has no padding");
+    static_assert(sizeof(gpu_cull_views) == 192 * max_cull_views + 96, "the views block has no padding");
 
     /**
      * @brief Culls one pass's cull plan on the GPU and draws what survives.
@@ -89,17 +116,23 @@ namespace rendering_engine
      * its render pass, issues each batch with @ref draw: one
      * @c draw_indexed_indirect_count over the batch's records, its draw
      * count read from the buffer the dispatch wrote. A dispatch tests every
-     * member against its view (shaders/passes/gpu_cull.hlsl), then
-     * gathers each batch's kept members, in order, into the batch's records
-     * (gpu_cull_compact.hlsl); a draw names its record by its first
-     * instance. The records and counts come in two sets, so a two-phase
+     * member against its view (shaders/passes/gpu_cull.hlsl), then the
+     * clusters of every member that has them (gpu_cull_clusters.hlsl:
+     * frustum, backface cone and depth pyramid), each cluster a record slot
+     * of its own, then gathers each batch's kept slots, in order, into the
+     * batch's records (gpu_cull_compact.hlsl); a draw names its record by
+     * its first instance. The records and counts come in two sets, so a two-phase
      * pass draws its first phase from one while the second phase's dispatch
      * writes the other.
      *
      * With @c history, the culling keeps one visibility word per draw
      * record (the resident draw records' slots, @ref set_history_slots)
      * across frames, for two-phase occlusion culling; it starts at zero, so
-     * a draw first seen is drawn in the second phase.
+     * a draw first seen is drawn in the second phase. A first phase tests
+     * the clusters of the draws it keeps against the previous frame's depth
+     * pyramid, through that frame's view-projection, when the pyramid it is
+     * handed was built the frame before; the second phase draws the clusters
+     * that test missed and this frame's pyramid does not hide.
      *
      * @ref supported is false on a device without compute or indirect draws:
      * the pass then draws directly, as it would without GPU culling.
@@ -118,7 +151,7 @@ namespace rendering_engine
         /** @brief Whether the device can cull on the GPU and draw indirect. */
         bool supported() const noexcept
         {
-            return m_cull_pipeline.valid() && m_compact_pipeline.valid();
+            return m_cull_pipeline.valid() && m_compact_pipeline.valid() && m_clusters_pipeline.valid();
         }
 
         /** @brief Makes room for history words of draw records [0, @p slots). */
@@ -126,15 +159,28 @@ namespace rendering_engine
 
         /**
          * @brief Uploads @p plan's members and batches for this frame, with
-         *        @p view_projections, one per view the plan's batches name.
-         *        Main thread, inside the device's frame.
+         *        @p view_projections, one per view the plan's batches name,
+         *        and @p eyes, the views' eyes for the clusters' cone test
+         *        (none for a view past its end). Main thread, inside the
+         *        device's frame.
          */
-        void upload(const cull_plan& plan, std::span<const core::math::mat4> view_projections);
+        void upload(const cull_plan& plan,
+                    std::span<const core::math::mat4> view_projections,
+                    std::span<const cull_eye> eyes = {});
+
+        /**
+         * @brief The buffer the plan's clusters are read from (the mesh
+         *        arena's, @ref mesh_arena::cluster_buffer), or an invalid
+         *        handle for a plan without clusters. Set before @ref cull.
+         */
+        void set_cluster_buffer(gpu::buffer clusters);
 
         /**
          * @brief Records the culling of this frame's plan in @p phase into
          *        record set @p record_set (0 or 1), testing the second
-         *        phase against @p pyramid when it is given.
+         *        phase against @p pyramid when it is given, and the first
+         *        phase's clusters against it when it holds the previous
+         *        frame's pyramid.
          */
         void cull(gpu::command_encoder& encoder, cull_phase phase, uint32_t record_set, const depth_pyramid* pyramid);
 
@@ -152,20 +198,30 @@ namespace rendering_engine
         }
 
         /**
-         * @brief How many members the culling dropped in the newest frame
-         *        whose results are back on the CPU: its members less the
-         *        draws its compaction counted (both phases' together), read
-         *        @ref upload's frame slot ago. 0 before any frame is back.
+         * @brief How many record slots the culling dropped in the newest
+         *        frame whose results are back on the CPU: a slot per member
+         *        without clusters and per cluster of a member with them, less
+         *        the records its compaction counted (both phases' together),
+         *        read @ref upload's frame slot ago. 0 before any frame is back.
          */
         uint32_t last_culled() const noexcept
         {
             return m_last_culled;
         }
 
+        /**
+         * @brief How many triangles the records the culling kept drew in the
+         *        same frame as @ref last_culled.
+         */
+        uint64_t last_triangles() const noexcept
+        {
+            return m_last_triangles;
+        }
+
     private:
         // Grows @p buffer to hold @p bytes; true when it was reallocated.
         bool ensure(gpu::buffer& buffer, std::size_t& capacity, std::size_t bytes, uint32_t usage, const char* label);
-        void rebuild_groups(gpu::texture pyramid);
+        void rebuild_groups(gpu::texture pyramid, gpu::buffer clusters);
 
         gpu::device* m_device;
         const char* m_name;
@@ -176,6 +232,18 @@ namespace rendering_engine
         gpu::bind_group_layout m_layout{};
         gpu::pipeline m_cull_pipeline{};
         gpu::pipeline m_compact_pipeline{};
+        gpu::shader_module m_clusters_shader{};
+        gpu::pipeline m_clusters_pipeline{};
+        // A cluster bound when the plan names no cluster buffer.
+        gpu::buffer m_empty_clusters{};
+        gpu::buffer m_cluster_buffer{};
+        gpu::buffer m_group_clusters{};
+        // The pyramid the last second phase tested, the view-projection of
+        // that frame, and whether that was the frame before this one.
+        gpu::texture m_previous_pyramid{};
+        core::math::mat4 m_previous_view_projection{};
+        bool m_pyramid_built_this_frame{false};
+        bool m_previous_pyramid_valid{false};
         // A 1x1 pyramid bound when the dispatch tests none.
         gpu::texture m_empty_pyramid{};
 
@@ -199,25 +267,28 @@ namespace rendering_engine
         bool m_groups_stale{true};
 
         // One buffer per frame slot that each frame's counts are copied
-        // into, the capacity of each (in counts per record set), and what
-        // the frame that last used the slot copied: its member count and
-        // the counts of each set, which @ref upload reads back once the
-        // slot comes round again.
+        // into, the capacity of each (in words per record set: a batch's
+        // record count and its triangle count), and what the frame that
+        // last used the slot copied: its record slot count and the batch
+        // count of each set, which @ref upload reads back once the slot
+        // comes round again.
         struct readback_slot
         {
             gpu::buffer buffer{};
             std::size_t capacity{0};
-            uint32_t members{0};
+            uint32_t slots{0};
             std::array<uint32_t, 2> counts{};
         };
         std::vector<readback_slot> m_readback;
         uint32_t m_last_culled{0};
+        uint64_t m_last_triangles{0};
         std::vector<uint32_t> m_readback_scratch;
 
         // This frame's views (their flags set per dispatch), member count
         // and batches, whose first records and sizes the draws read.
         gpu_cull_views m_views{};
         uint32_t m_member_count{0};
+        uint32_t m_slot_count{0};
         std::vector<gpu_cull_batch> m_frame_batches;
     };
 } // namespace rendering_engine

@@ -23,6 +23,7 @@
 #include <assets/gltf_importer.hpp>
 #include <assets/image.hpp>
 #include <assets/lightmap_uv.hpp>
+#include <assets/mesh_optimize.hpp>
 #include <core/job_pool.hpp>
 #include <core/log.hpp>
 #include <core/os/directory_watcher.hpp>
@@ -209,6 +210,8 @@ namespace rendering_engine
         // cook would when @p lightmap asks for them, so a lightmap baked from
         // loose content fits the cooked build: every primitive or, when one
         // cannot be unwrapped, none, as the cook refuses the whole model.
+        // Its primitives get their clusters as the cook gives them, so loose
+        // content is culled cluster by cluster as a cooked build is.
         assets::gltf_document import_loose_model(const std::filesystem::path& path,
                                                  const std::optional<assets::model_lightmap_settings>& lightmap,
                                                  assets::gltf_import_options options)
@@ -228,6 +231,10 @@ namespace rendering_engine
                         primitive.geometry.lightmap_uvs.clear();
                     }
                 }
+            }
+            for (assets::gltf_primitive& primitive : document.primitives)
+            {
+                assets::build_clusters(primitive.geometry);
             }
             return document;
         }
@@ -1072,8 +1079,10 @@ namespace rendering_engine
         }
 
         // Miss: build the geometry (outside the lock — a builder may reach
-        // back into the cache) and upload it once.
-        const assets::mesh_data data = builder();
+        // back into the cache) and upload it once, cut into clusters when it
+        // is large enough to cull by parts.
+        assets::mesh_data data = builder();
+        assets::build_clusters(data);
         if (data.vertex_stride == 0 || data.vertex_bytes.size() < data.vertex_stride)
         {
             LOG_ERR("asset_cache: mesh builder for '%s' produced no geometry (stride %u, %zu bytes); nothing uploaded",

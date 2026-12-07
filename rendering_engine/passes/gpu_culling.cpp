@@ -4,6 +4,7 @@
 #include <rendering_engine/passes/gpu_culling.hpp>
 
 #include <algorithm>
+#include <array>
 #include <vector>
 
 #include <core/log.hpp>
@@ -23,7 +24,7 @@ namespace
 {
     namespace gpu = rendering_engine::gpu;
 
-    // The kernels' workgroup width (local_size_x of both).
+    // The kernels' workgroup width (local_size_x of each).
     constexpr uint32_t workgroup_width = 64;
 
     // The most workgroups a dispatch may have along one dimension: the
@@ -67,6 +68,7 @@ namespace rendering_engine
 
         m_cull_shader = compile(gpu, "passes/gpu_cull.hlsl");
         m_compact_shader = compile(gpu, "passes/gpu_cull_compact.hlsl");
+        m_clusters_shader = compile(gpu, "passes/gpu_cull_clusters.hlsl");
 
         const auto entry = [](uint32_t binding, gpu::binding_kind kind)
         {
@@ -83,7 +85,8 @@ namespace rendering_engine
                                        gpu::shader_bindings::cull_verdicts,
                                        gpu::shader_bindings::cull_records,
                                        gpu::shader_bindings::cull_counts,
-                                       gpu::shader_bindings::cull_history})
+                                       gpu::shader_bindings::cull_history,
+                                       gpu::shader_bindings::cull_clusters})
         {
             layout.entries.push_back(entry(binding, gpu::binding_kind::storage_buffer));
         }
@@ -96,6 +99,16 @@ namespace rendering_engine
         m_cull_pipeline = gpu.create_compute_pipeline(pipeline);
         pipeline.compute_shader = m_compact_shader;
         m_compact_pipeline = gpu.create_compute_pipeline(pipeline);
+        pipeline.compute_shader = m_clusters_shader;
+        m_clusters_pipeline = gpu.create_compute_pipeline(pipeline);
+
+        gpu::buffer_descriptor clusters{};
+        clusters.size = 64;
+        clusters.usage = gpu::buffer_usage_storage;
+        clusters.hint = gpu::buffer_usage_hint::static_data;
+        const std::vector<uint8_t> zeros(clusters.size, 0);
+        clusters.initial_data = zeros.data();
+        m_empty_clusters = gpu.create_buffer(clusters);
 
         gpu::texture_descriptor empty{};
         empty.format = gpu::texture_format::r32_float;
@@ -119,7 +132,7 @@ namespace rendering_engine
                 gpu.destroy(group);
             }
         }
-        std::vector<gpu::buffer> buffers{m_members, m_batches, m_verdicts, m_history};
+        std::vector<gpu::buffer> buffers{m_members, m_batches, m_verdicts, m_history, m_empty_clusters};
         for (const readback_slot& slot : m_readback)
         {
             buffers.push_back(slot.buffer);
@@ -137,7 +150,7 @@ namespace rendering_engine
         {
             gpu.destroy(m_empty_pyramid);
         }
-        for (gpu::pipeline pipeline : {m_cull_pipeline, m_compact_pipeline})
+        for (gpu::pipeline pipeline : {m_cull_pipeline, m_compact_pipeline, m_clusters_pipeline})
         {
             if (pipeline.valid())
             {
@@ -148,7 +161,7 @@ namespace rendering_engine
         {
             gpu.destroy(m_layout);
         }
-        for (gpu::shader_module shader : {m_cull_shader, m_compact_shader})
+        for (gpu::shader_module shader : {m_cull_shader, m_compact_shader, m_clusters_shader})
         {
             if (shader.valid())
             {
@@ -218,7 +231,14 @@ namespace rendering_engine
         m_groups_stale = true;
     }
 
-    void gpu_culling::upload(const cull_plan& plan, std::span<const core::math::mat4> view_projections)
+    void gpu_culling::set_cluster_buffer(gpu::buffer clusters)
+    {
+        m_cluster_buffer = clusters;
+    }
+
+    void gpu_culling::upload(const cull_plan& plan,
+                             std::span<const core::math::mat4> view_projections,
+                             std::span<const cull_eye> eyes)
     {
         if (!supported())
         {
@@ -233,31 +253,42 @@ namespace rendering_engine
             m_readback.resize(gpu.frames_in_flight());
         }
         readback_slot& slot = m_readback[gpu.frame_slot()];
-        if (slot.buffer.valid() && slot.members != 0)
+        if (slot.buffer.valid() && slot.slots != 0)
         {
             uint32_t drawn = 0;
+            uint64_t triangles = 0;
             for (uint32_t set = 0; set < 2; ++set)
             {
-                m_readback_scratch.assign(slot.counts[set], 0);
-                if (slot.counts[set] != 0 && gpu.read_buffer(slot.buffer,
-                                                             m_readback_scratch.data(),
-                                                             m_readback_scratch.size() * sizeof(uint32_t),
-                                                             set * slot.capacity * sizeof(uint32_t)))
+                // The set's record counts, then its triangle counts.
+                const uint32_t batches = slot.counts[set];
+                m_readback_scratch.assign(std::size_t{batches} * 2, 0);
+                if (batches != 0 && gpu.read_buffer(slot.buffer,
+                                                    m_readback_scratch.data(),
+                                                    m_readback_scratch.size() * sizeof(uint32_t),
+                                                    set * slot.capacity * sizeof(uint32_t)))
                 {
-                    for (const uint32_t count : m_readback_scratch)
+                    for (uint32_t batch = 0; batch < batches; ++batch)
                     {
-                        drawn += count;
+                        drawn += m_readback_scratch[batch];
+                        triangles += m_readback_scratch[batches + batch];
                     }
                 }
             }
-            m_last_culled = slot.members > drawn ? slot.members - drawn : 0;
+            m_last_culled = slot.slots > drawn ? slot.slots - drawn : 0;
+            m_last_triangles = triangles;
         }
-        slot.members = 0;
+        slot.slots = 0;
         slot.counts = {};
+
+        // The pyramid a second phase built last frame is what this frame's
+        // first phase may test against.
+        m_previous_pyramid_valid = m_pyramid_built_this_frame;
+        m_pyramid_built_this_frame = false;
 
         const std::span<const gpu_cull_member> members = plan.members();
         const std::span<const gpu_cull_batch> batches = plan.batches();
         m_member_count = static_cast<uint32_t>(members.size());
+        m_slot_count = plan.record_count();
         m_frame_batches.assign(batches.begin(), batches.end());
 
         ensure(m_members,
@@ -270,9 +301,10 @@ namespace rendering_engine
                batches.size_bytes(),
                gpu::buffer_usage_storage | gpu::buffer_usage_copy_dst,
                "gpu cull batches");
+        // A word per member, then a word per record slot.
         ensure(m_verdicts,
                m_verdicts_capacity,
-               members.size() * sizeof(uint32_t),
+               (members.size() + m_slot_count) * sizeof(uint32_t),
                gpu::buffer_usage_storage,
                "gpu cull verdicts");
         for (uint32_t set = 0; set < 2; ++set)
@@ -282,9 +314,10 @@ namespace rendering_engine
                    static_cast<std::size_t>(plan.record_count()) * record_stride,
                    gpu::buffer_usage_storage | gpu::buffer_usage_indirect,
                    set == 0 ? "gpu cull records" : "gpu cull second-phase records");
+            // A record count per batch, then a triangle count per batch.
             ensure(m_counts[set],
                    m_counts_capacity[set],
-                   batches.size() * sizeof(uint32_t),
+                   batches.size() * 2 * sizeof(uint32_t),
                    gpu::buffer_usage_storage | gpu::buffer_usage_indirect | gpu::buffer_usage_copy_src,
                    set == 0 ? "gpu cull counts" : "gpu cull second-phase counts");
         }
@@ -308,14 +341,21 @@ namespace rendering_engine
             {
                 entry.planes[plane] = planes.planes[plane];
             }
+            if (view < eyes.size())
+            {
+                entry.eye = core::math::vec4{eyes[view].position, static_cast<float>(eyes[view].test)};
+            }
         }
         m_views.counts[0] = m_member_count;
         m_views.counts[1] = static_cast<uint32_t>(batches.size());
-        // The compaction's workgroups along x, which it numbers its batches by.
-        m_views.counts[2] = std::min(static_cast<uint32_t>(batches.size()), max_groups_x);
+        // The workgroups along x of the dispatches of a workgroup per batch
+        // or member, which they number their batches and members by: a
+        // dispatch of more spans rows of this many.
+        m_views.counts[2] = max_groups_x;
+        m_views.counts[3] = m_slot_count;
     }
 
-    void gpu_culling::rebuild_groups(gpu::texture pyramid)
+    void gpu_culling::rebuild_groups(gpu::texture pyramid, gpu::buffer clusters)
     {
         auto& gpu = *m_device;
         for (uint32_t set = 0; set < 2; ++set)
@@ -347,9 +387,12 @@ namespace rendering_engine
             texture.kind = gpu::binding_kind::texture;
             texture.texture_value = pyramid;
             descriptor.entries.push_back(texture);
+            descriptor.entries.push_back(
+                buffer_slot(gpu::shader_bindings::cull_clusters, gpu::binding_kind::storage_buffer, clusters));
             m_groups[set] = gpu.create_bind_group(descriptor);
         }
         m_group_pyramid = pyramid;
+        m_group_clusters = clusters;
         m_groups_stale = false;
     }
 
@@ -363,12 +406,17 @@ namespace rendering_engine
             return;
         }
         auto& gpu = *m_device;
+        const bool has_pyramid = pyramid != nullptr && pyramid->texture().valid() && pyramid->levels() != 0;
+        // A first phase tests its clusters against the pyramid the second
+        // phase built the frame before, if that is the one it is handed.
         const bool test_pyramid =
-            phase == cull_phase::second && pyramid != nullptr && pyramid->texture().valid() && pyramid->levels() != 0;
+            has_pyramid && (phase == cull_phase::second || (phase == cull_phase::first && m_previous_pyramid_valid &&
+                                                            pyramid->texture() == m_previous_pyramid));
         const gpu::texture pyramid_texture = test_pyramid ? pyramid->texture() : m_empty_pyramid;
-        if (m_groups_stale || pyramid_texture != m_group_pyramid)
+        const gpu::buffer clusters = m_cluster_buffer.valid() ? m_cluster_buffer : m_empty_clusters;
+        if (m_groups_stale || pyramid_texture != m_group_pyramid || clusters != m_group_clusters)
         {
-            rebuild_groups(pyramid_texture);
+            rebuild_groups(pyramid_texture, clusters);
         }
 
         for (gpu_cull_view& view : m_views.views)
@@ -380,6 +428,14 @@ namespace rendering_engine
                            0u,
                            test_pyramid ? pyramid->width() : 0u,
                            test_pyramid ? pyramid->height() : 0u};
+        m_views.previous_view_projection = m_previous_view_projection;
+        if (phase == cull_phase::second && test_pyramid)
+        {
+            // What the next frame's first phase tests through.
+            m_previous_pyramid = pyramid->texture();
+            m_previous_view_projection = m_views.views[0].view_projection;
+            m_pyramid_built_this_frame = true;
+        }
         const gpu::upload_allocation views = gpu::upload(gpu, &m_views, sizeof(gpu_cull_views));
         if (!views.valid())
         {
@@ -393,15 +449,29 @@ namespace rendering_engine
         pass->dispatch((m_member_count + workgroup_width - 1) / workgroup_width, 1, 1);
         pass->end();
 
-        // The compaction reads every verdict the test wrote; the pass
-        // boundary orders the two.
+        // Each kernel reads what the one before wrote; the pass boundaries
+        // order them.
+        const auto rows = [](uint32_t count)
+        {
+            const uint32_t x = std::min(count, max_groups_x);
+            return std::array<uint32_t, 2>{x, (count + x - 1) / x};
+        };
+        if (m_member_count != 0)
+        {
+            const std::array<uint32_t, 2> groups = rows(m_member_count);
+            auto clusters_pass = encoder.begin_compute_pass();
+            clusters_pass->set_pipeline(m_clusters_pipeline);
+            clusters_pass->set_bind_group(0, m_groups[record_set], {&offset, 1});
+            clusters_pass->dispatch(groups[0], groups[1], 1);
+            clusters_pass->end();
+        }
+
         const auto batch_count = static_cast<uint32_t>(m_frame_batches.size());
-        const uint32_t groups_x = std::min(batch_count, max_groups_x);
-        const uint32_t groups_y = (batch_count + groups_x - 1) / groups_x;
+        const std::array<uint32_t, 2> batch_groups = rows(batch_count);
         auto compact = encoder.begin_compute_pass();
         compact->set_pipeline(m_compact_pipeline);
         compact->set_bind_group(0, m_groups[record_set], {&offset, 1});
-        compact->dispatch(groups_x, groups_y, 1);
+        compact->dispatch(batch_groups[0], batch_groups[1], 1);
         compact->end();
 
         // The counts go to this frame slot's readback buffer, which
@@ -410,13 +480,13 @@ namespace rendering_engine
         // of its own: the frame's members are counted once, by its final
         // dispatch.
         readback_slot& slot = m_readback[gpu.frame_slot()];
-        if (!slot.buffer.valid() || slot.capacity < batch_count)
+        if (!slot.buffer.valid() || slot.capacity < std::size_t{batch_count} * 2)
         {
             if (slot.buffer.valid())
             {
                 gpu.destroy(slot.buffer);
             }
-            slot.capacity = std::max<std::size_t>(batch_count + batch_count / 2, 16);
+            slot.capacity = std::max<std::size_t>(std::size_t{batch_count} * 3, 32);
             gpu::buffer_descriptor descriptor{};
             descriptor.size = 2 * slot.capacity * sizeof(uint32_t);
             descriptor.usage = gpu::buffer_usage_copy_dst;
@@ -431,11 +501,11 @@ namespace rendering_engine
                                           0,
                                           slot.buffer,
                                           record_set * slot.capacity * sizeof(uint32_t),
-                                          batch_count * sizeof(uint32_t));
+                                          std::size_t{batch_count} * 2 * sizeof(uint32_t));
             slot.counts[record_set] = batch_count;
             if (phase != cull_phase::first)
             {
-                slot.members = m_member_count;
+                slot.slots = m_slot_count;
             }
         }
     }
@@ -447,7 +517,7 @@ namespace rendering_engine
                                             static_cast<std::size_t>(entry.first_record) * record_stride,
                                             m_counts[record_set],
                                             static_cast<std::size_t>(batch) * sizeof(uint32_t),
-                                            entry.member_count,
+                                            entry.record_count,
                                             record_stride);
     }
 } // namespace rendering_engine

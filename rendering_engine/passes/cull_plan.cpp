@@ -54,9 +54,27 @@ namespace rendering_engine
             member.first_index = candidate.first_index;
             member.base_vertex = candidate.base_vertex;
             member.draw_index = candidate.draw_index;
+            member.bounds_max.w = std::bit_cast<float>(m_record_count);
+            uint32_t records = 1;
+            if (candidate.cluster_count > 0)
+            {
+                member.first_cluster = candidate.first_cluster;
+                member.cluster_count = candidate.cluster_count;
+                member.cluster_flags = candidate.cone_cull ? cull_cluster_flags::cone : 0u;
+                // The rows of the column-major world matrix.
+                for (int row = 0; row < 3; ++row)
+                {
+                    member.world_rows[static_cast<std::size_t>(row)] = core::math::vec4{candidate.world.m[0 + row],
+                                                                                        candidate.world.m[4 + row],
+                                                                                        candidate.world.m[8 + row],
+                                                                                        candidate.world.m[12 + row]};
+                }
+                records = candidate.cluster_count;
+            }
             m_members.push_back(member);
             ++m_batches.back().member_count;
-            ++m_record_count;
+            m_batches.back().record_count += records;
+            m_record_count += records;
         }
 
         added.count = m_segments.size() - added.first;

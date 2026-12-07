@@ -68,6 +68,21 @@ namespace rendering_engine
         // draw.
         core::math::aabb geometry_bounds{};
 
+        // The draw's clusters, when it draws the full level of rigid,
+        // placed geometry whose clusters are on the GPU
+        // (@ref mesh_asset::has_gpu_clusters): the buffer they are in, the
+        // first of them and how many, and the world matrix the GPU culling
+        // places them by. @ref cluster_count is 0 for any other draw, which
+        // is culled whole.
+        gpu::buffer cluster_buffer{};
+        uint32_t first_cluster{0};
+        uint32_t cluster_count{0};
+        core::math::mat4 world{};
+
+        // Whether the world matrix scales every axis alike, so a cluster's
+        // backface cone holds in world space as it does in the geometry's.
+        bool uniform_scale{false};
+
         // The proxy's handle index: the id the render world's spatial index
         // (@ref render_world::spatial_index) holds a bounded scene proxy
         // under, and so the slot of a query's marks that says whether it
@@ -167,6 +182,16 @@ namespace rendering_engine
                    const baked_lighting* baked_lighting = nullptr);
 
         /**
+         * @brief Whether the draws @ref build makes carry their clusters
+         *        (@ref mesh_draw::cluster_count), for the passes' GPU culling
+         *        to cull them one by one (graphics_settings::cluster_culling).
+         */
+        void set_cluster_culling(bool enabled) noexcept
+        {
+            m_cluster_culling = enabled;
+        }
+
+        /**
          * @brief This frame's draws for the scene, depth pre-pass and shadow
          *        passes, in the world's proxy order.
          */
@@ -198,6 +223,7 @@ namespace rendering_engine
         void release(gpu::device& device);
 
     private:
+        bool m_cluster_culling{true};
         // What the renderer keeps for the proxy whose handle has index i,
         // at m_resources[i]; @ref generation tells which proxy of that slot
         // they belong to.

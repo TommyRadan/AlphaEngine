@@ -820,6 +820,7 @@ void rendering_engine::renderer::render()
     {
         m_baked_lighting->update(m_world);
     }
+    m_mesh_draws.set_cluster_culling(m_services.graphics == nullptr || m_services.graphics->cluster_culling);
     m_mesh_draws.build(m_world, gpu, lod, m_baked_lighting.get());
     m_ui_draws.build(m_world, gpu);
 
