@@ -174,6 +174,12 @@ namespace rendering_engine
         use_clearcoat_map = 1u << 16,
         use_clearcoat_roughness_map = 1u << 17,
         use_clearcoat_normal_map = 1u << 18,
+
+        // The standard material's sheen (KHR_materials_sheen): a lobe for
+        // cloth that scatters light back at grazing angles, of the
+        // material's sheen colour and roughness, over the surface below
+        // it. Set while the sheen colour is above black.
+        use_sheen = 1u << 19,
     };
 
     constexpr uint64_t keyword_bit(material_keyword keyword)
@@ -181,7 +187,7 @@ namespace rendering_engine
         return static_cast<uint64_t>(keyword);
     }
 
-    constexpr uint32_t material_keyword_count = 19;
+    constexpr uint32_t material_keyword_count = 20;
 
     // Every keyword, in bit order.
     constexpr std::array<material_keyword, material_keyword_count> all_material_keywords = {
@@ -204,6 +210,7 @@ namespace rendering_engine
         material_keyword::use_clearcoat_map,
         material_keyword::use_clearcoat_roughness_map,
         material_keyword::use_clearcoat_normal_map,
+        material_keyword::use_sheen,
     };
 
     // The preprocessor symbol @p keyword defines (@c "USE_ALBEDO_MAP", ...).
@@ -249,6 +256,8 @@ namespace rendering_engine
             return "USE_CLEARCOAT_ROUGHNESS_MAP";
         case material_keyword::use_clearcoat_normal_map:
             return "USE_CLEARCOAT_NORMAL_MAP";
+        case material_keyword::use_sheen:
+            return "USE_SHEEN";
         }
         return "";
     }

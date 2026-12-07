@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -235,6 +236,55 @@ TEST_CASE("material library: the clear coat's maps are read only in the clear co
     standard->clear_clearcoat_roughness_map();
     CHECK((standard->variant_key().keywords & re::keyword_bit(re::material_keyword::use_clearcoat_roughness_map)) == 0);
     CHECK(standard->pipeline().valid());
+}
+
+TEST_CASE("material library: a standard material with a sheen draws through the sheen's variant")
+{
+    namespace re = rendering_engine;
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+    library_fixture fixture;
+
+    std::unique_ptr<re::material> created = fixture.library.create_material("standard");
+    auto* standard = dynamic_cast<re::standard_material*>(created.get());
+    REQUIRE(standard != nullptr);
+    const uint64_t sheen = re::keyword_bit(re::material_keyword::use_sheen);
+    CHECK((standard->variant_key().keywords & sheen) == 0);
+
+    // The roughness alone leaves the variant; a colour above black selects
+    // the sheen's, whose shaders build against the material's layouts.
+    standard->set_sheen_roughness(0.4f);
+    CHECK((standard->variant_key().keywords & sheen) == 0);
+    standard->set_sheen_color({0.0f, 0.0f, 0.5f});
+    CHECK((standard->variant_key().keywords & sheen) != 0);
+    CHECK(standard->sheen_color().z == 0.5f);
+    CHECK(standard->sheen_roughness() == 0.4f);
+    CHECK(standard->pipeline().valid());
+    CHECK(fixture.device.pipeline_errors().empty());
+
+    // Under a clear coat as well.
+    standard->set_clearcoat_factor(1.0f);
+    CHECK((standard->variant_key().keywords & sheen) != 0);
+    CHECK(standard->pipeline().valid());
+    CHECK(fixture.device.pipeline_errors().empty());
+    standard->set_clearcoat_factor(0.0f);
+
+    // Held to 0 to 1 a component; black drops the variant again.
+    standard->set_sheen_color({2.0f, -1.0f, std::numeric_limits<float>::quiet_NaN()});
+    CHECK(standard->sheen_color().x == 1.0f);
+    CHECK(standard->sheen_color().y == 0.0f);
+    CHECK(standard->sheen_color().z == 0.0f);
+    standard->set_sheen_roughness(3.0f);
+    CHECK(standard->sheen_roughness() == 1.0f);
+    standard->set_sheen_color({0.0f, 0.0f, 0.0f});
+    CHECK((standard->variant_key().keywords & sheen) == 0);
+
+    // set_surface sets the sheen with the other scalars, held the same way.
+    standard->set_surface({.sheen_color = {0.2f, 0.3f, 0.4f}, .sheen_roughness = -2.0f});
+    CHECK((standard->variant_key().keywords & sheen) != 0);
+    CHECK(standard->sheen_color().y == 0.3f);
+    CHECK(standard->sheen_roughness() == 0.0f);
+    standard->set_surface({});
+    CHECK((standard->variant_key().keywords & sheen) == 0);
 }
 
 TEST_CASE("material library: an alpha-tested graph's instances start cut out, with a shadow caster of the graph")

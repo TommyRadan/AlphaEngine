@@ -132,6 +132,8 @@ namespace rendering_engine
             core::math::vec3 specular_color{1.0f, 1.0f, 1.0f};
             float clearcoat_factor{0.0f};
             float clearcoat_roughness{0.0f};
+            core::math::vec3 sheen_color{0.0f, 0.0f, 0.0f};
+            float sheen_roughness{0.0f};
         };
 
         // Sets every scalar surface value at once, in one upload of the
@@ -255,6 +257,19 @@ namespace rendering_engine
         float clearcoat_factor() const noexcept;
         void set_clearcoat_roughness(float roughness);
         float clearcoat_roughness() const noexcept;
+
+        // The sheen (KHR_materials_sheen), for cloth: a lobe that scatters
+        // light back at grazing angles over the surface below it, which
+        // loses the light the sheen reflects. Its colour, linear, each
+        // component 0 to 1, says how much of each primary the sheen
+        // reflects, black (the default) none; its perceptual roughness
+        // runs from 0 (the default, a sheen close to the surface's
+        // silhouette) to 1. A colour above black draws the material
+        // through the sheen's variant.
+        void set_sheen_color(const core::math::vec3& color);
+        const core::math::vec3& sheen_color() const noexcept;
+        void set_sheen_roughness(float roughness);
+        float sheen_roughness() const noexcept;
 
         // Bind the clear coat's maps (data: linear by default), read only
         // while the clear coat factor is above 0: the clear coat map's R
@@ -426,6 +441,8 @@ namespace rendering_engine
         core::math::vec3 m_specular_color{1.0f, 1.0f, 1.0f};
         float m_clearcoat_factor{0.0f};
         float m_clearcoat_roughness{0.0f};
+        core::math::vec3 m_sheen_color{0.0f, 0.0f, 0.0f};
+        float m_sheen_roughness{0.0f};
         float m_ibl_intensity{1.0f};
         bool m_tangents{true};
         bool m_skinned{false};
@@ -466,7 +483,7 @@ namespace rendering_engine
 
         // The floats of the per-material block (iblParams, specular and the
         // rest; see standard_material.cpp).
-        static constexpr std::size_t param_count = 24;
+        static constexpr std::size_t param_count = 28;
 
         gpu::buffer m_material_ubo{};
         // What the per-material block holds, so an upload that would write
