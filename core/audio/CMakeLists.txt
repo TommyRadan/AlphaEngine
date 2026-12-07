@@ -8,6 +8,8 @@ target_sources(alpha_core PRIVATE
     audio_attenuation.hpp
     audio_effects.cpp
     audio_effects.hpp
+    audio_hrtf.cpp
+    audio_hrtf.hpp
     audio_backend.hpp
     audio_settings.cpp
     audio_settings.hpp
