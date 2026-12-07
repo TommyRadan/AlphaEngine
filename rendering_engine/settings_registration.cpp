@@ -75,6 +75,20 @@ namespace rendering_engine
             return std::nullopt;
         }
 
+        std::optional<hdr_output_mode> parse_hdr_output_mode(std::string_view text)
+        {
+            text = core::trim(text);
+            for (const hdr_output_mode mode :
+                 {hdr_output_mode::off, hdr_output_mode::automatic, hdr_output_mode::hdr10, hdr_output_mode::scrgb})
+            {
+                if (core::equals_ignoring_case(text, hdr_output_mode_name(mode)))
+                {
+                    return mode;
+                }
+            }
+            return std::nullopt;
+        }
+
         std::optional<d3d12_adapter> parse_d3d12_adapter(std::string_view text)
         {
             text = core::trim(text);
@@ -265,6 +279,23 @@ namespace rendering_engine
         graphics_section.add_flag("temporal_aa", &graphics_settings::temporal_aa).with_env("ALPHAENGINE_TAA");
         graphics_section
             .add_choice(
+                "hdr_output",
+                [](std::string_view s) { return parse_hdr_output_mode(s).has_value(); },
+                [](graphics_settings& s, std::string_view text) { s.hdr_output = *parse_hdr_output_mode(text); },
+                [](const graphics_settings& s) -> std::string { return hdr_output_mode_name(s.hdr_output); },
+                "off, auto, hdr10 or scrgb")
+            .with_env("ALPHAENGINE_HDR_OUTPUT")
+            .with_cli("--hdr-output")
+            .with_help("  --hdr-output <mode>      display output: off (sdr), auto (hdr while the display's hdr\n"
+                       "                           mode is on), hdr10 or scrgb\n");
+        graphics_section
+            .add_number("paper_white", &graphics_settings::paper_white, 0.0f, graphics_settings::max_paper_white)
+            .with_env("ALPHAENGINE_PAPER_WHITE")
+            .with_cli("--paper-white")
+            .with_help("  --paper-white <nits>     sdr white in hdr output, the ui's brightness; 0 takes the\n"
+                       "                           display's sdr white level, else 200\n");
+        graphics_section
+            .add_choice(
                 "upscaler",
                 [](std::string_view s) { return parse_upscaler_kind(s).has_value(); },
                 [](graphics_settings& s, std::string_view text) { s.upscaler = *parse_upscaler_kind(text); },
@@ -411,7 +442,7 @@ namespace rendering_engine
                         "gpu_culling=%s anisotropy=%u frames_in_flight=%u parallel_draw_threshold=%u "
                         "local_light_budget=%u lod_error_pixels=%.2f split_submit=%s async_compute=%s "
                         "reflection_probe_resolution=%u reflection_probe_budget=%u decal_budget=%u decal_atlas_size=%u "
-                        "particle_budget=%u lightmap_page_size=%u lightmap_pages=%u",
+                        "particle_budget=%u lightmap_page_size=%u lightmap_pages=%u hdr_output=%s paper_white=%.0f",
                         graphics_backend_name(s.backend),
                         d3d12_adapter_name(s.adapter),
                         debug_layer_mode_name(s.debug_layer),
@@ -434,7 +465,9 @@ namespace rendering_engine
                         s.decal_atlas_size,
                         s.particle_budget,
                         s.lightmap_page_size,
-                        s.lightmap_pages);
+                        s.lightmap_pages,
+                        hdr_output_mode_name(s.hdr_output),
+                        static_cast<double>(s.paper_white));
             });
 
         core::typed_section<camera_settings> camera_section = core::add_typed_section(registry, "camera", camera);

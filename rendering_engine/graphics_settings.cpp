@@ -19,6 +19,22 @@ namespace rendering_engine
         return "unknown";
     }
 
+    const char* hdr_output_mode_name(hdr_output_mode mode) noexcept
+    {
+        switch (mode)
+        {
+        case hdr_output_mode::off:
+            return "off";
+        case hdr_output_mode::automatic:
+            return "auto";
+        case hdr_output_mode::hdr10:
+            return "hdr10";
+        case hdr_output_mode::scrgb:
+            return "scrgb";
+        }
+        return "unknown";
+    }
+
     const char* d3d12_adapter_name(d3d12_adapter adapter) noexcept
     {
         switch (adapter)

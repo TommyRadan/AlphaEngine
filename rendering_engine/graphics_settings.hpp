@@ -62,6 +62,18 @@ namespace rendering_engine
     /** @brief The lowercase name of @p mode (`auto`, `on`, `off`). */
     ALPHA_API const char* async_compute_mode_name(async_compute_mode mode) noexcept;
 
+    /** @brief How the frame is encoded for the display (@ref graphics_settings::hdr_output). */
+    enum class hdr_output_mode
+    {
+        off,       /**< SDR, the frame written straight into the swapchain as it always is. */
+        automatic, /**< HDR10, else scRGB, while the display's HDR mode is on; SDR otherwise. */
+        hdr10,     /**< HDR10 (PQ, Rec. 2020) where the display offers it, SDR otherwise. */
+        scrgb,     /**< scRGB (linear, Rec. 709) where the display offers it, SDR otherwise. */
+    };
+
+    /** @brief The lowercase name of @p mode (`off`, `auto`, `hdr10`, `scrgb`). */
+    ALPHA_API const char* hdr_output_mode_name(hdr_output_mode mode) noexcept;
+
     /** @brief The temporal upscaler that resolves the scene to the output resolution (@ref graphics_settings). */
     enum class upscaler_kind
     {
@@ -314,6 +326,25 @@ namespace rendering_engine
          *        created when a drawn mesh first names a lightmap. Read once during rendering-engine init.
          */
         unsigned int lightmap_pages{4};
+
+        /**
+         * @brief How the frame is encoded for the display. With anything but @ref hdr_output_mode::off the post
+         *        chain, the UI and the tool overlays draw into a composition target, and a display output pass
+         *        encodes it for the swapchain in the encoding the device presents in (rendering_engine/
+         *        display_output.hpp); a display without the encoding leaves the swapchain in SDR, and the pass
+         *        then clamps to SDR white. Read every frame, so a change applies from the next one.
+         */
+        hdr_output_mode hdr_output{hdr_output_mode::off};
+
+        /** @brief Upper bound of @ref paper_white. */
+        static constexpr float max_paper_white = 10000.0f;
+
+        /**
+         * @brief The luminance, in nits, of SDR white in HDR output: the brightness of the UI and of the
+         *        tonemapped image's white. 0 takes the display's SDR white level where the platform reports one,
+         *        else 200. Read every frame.
+         */
+        float paper_white{0.0f};
 
         /** @brief Upper bound of @ref lod_error_pixels. */
         static constexpr float max_lod_error_pixels = 64.0f;
