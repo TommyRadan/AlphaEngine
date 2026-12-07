@@ -284,6 +284,8 @@ function node:character_controller() end
 function node:joint() end
 ---@return ragdoll?
 function node:ragdoll() end
+---@return soft_body?
+function node:soft_body() end
 ---@return audio_source?
 function node:audio_source() end
 --- The node's pawn component, which a player possesses (gameplay), or nil.
@@ -789,6 +791,30 @@ function ragdoll:set_velocity(velocity) end
 ---@param joint string
 ---@return vec3?
 function ragdoll:part_position(joint) end
+
+---@class soft_body
+---@field pin "none"|"min_x"|"max_x"|"min_y"|"max_y"|"min_z"|"max_z" the side of the mesh pinned to the node
+---@field wind vec3 metres per second, world space
+---@field wind_drag number how hard the wind pushes
+---@field wind_turbulence number 0 steady to 1 gusting from calm to twice as strong
+---@field pressure number the gas inside a closed mesh, 0 for none
+---@field gravity_factor number
+---@field linear_damping number
+---@field simulated boolean read only: the body is in the simulation
+---@field sleeping boolean read only
+---@field particle_count integer read only
+local soft_body = {}
+--- Adds velocity to every particle that is not pinned at the next step.
+---@param velocity vec3 metres per second
+function soft_body:add_velocity(velocity) end
+--- Wakes the body at the next step.
+function soft_body:wake() end
+--- Builds the body again, at rest at the node, at the next step.
+function soft_body:rebuild() end
+--- Particle index's (from 1) world position after the last step, or nil.
+---@param index integer
+---@return vec3?
+function soft_body:particle_position(index) end
 
 ---@class audio_source
 ---@field playing boolean read only

@@ -108,7 +108,7 @@
  *   only); @c look_at(target[, up]); @c parent (assignable, @c nil for the
  *   scene root), @c children(), @c find(name), @c scene(); @c light(),
  *   @c camera(), @c decal(), @c terrain(), @c particles(), @c rigidbody(), @c character_controller(), @c joint(),
- *   @c ragdoll(), @c audio_source(), @c pawn(), @c spawn_point() (@c nil when the node has none);
+ *   @c ragdoll(), @c soft_body(), @c audio_source(), @c pawn(), @c spawn_point() (@c nil when the node has none);
  *   @c script([path]) (the @c self of the node's first scripted behaviour, or of the first running the script at
  *   @p path; @c nil when there is none), @c scripts() (every scripted behaviour's @c self, in the order they were
  *   added),
@@ -429,7 +429,13 @@
  *   @c recover([blend_seconds]) (stands the model up where it lies and
  *   blends back; false when it cannot), @c add_impulse(i[, point]),
  *   @c set_velocity(v) and @c part_position(joint) (@c nil without a part
- *   there or bodies); an audio source: @c play(), @c stop(),
+ *   there or bodies); a soft body: @c pin (@c "none", @c "min_x",
+ *   @c "max_x", @c "min_y", @c "max_y", @c "min_z" or @c "max_z"),
+ *   @c wind, @c wind_drag, @c wind_turbulence, @c pressure,
+ *   @c gravity_factor, @c linear_damping, the read-only @c simulated,
+ *   @c sleeping and @c particle_count, @c add_velocity(v), @c wake(),
+ *   @c rebuild() and @c particle_position(i) (from 1; @c nil out of range
+ *   or before it is simulated); an audio source: @c play(), @c stop(),
  *   @c playing, @c gain, @c pitch, @c bus (the mixer bus it plays into,
  *   by name), @c min_distance, @c max_distance, @c rolloff, @c curve
  *   (@c "linear", @c "inverse", @c "exponential" or @c "custom") and

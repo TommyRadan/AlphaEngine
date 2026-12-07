@@ -81,6 +81,8 @@ if(ALPHAENGINE_WITH_PHYSICS)
         ragdoll_component.hpp
         rigidbody_component.cpp
         rigidbody_component.hpp
+        soft_body_component.cpp
+        soft_body_component.hpp
     )
 endif()
 

@@ -66,6 +66,7 @@
 #include <runtime/components/joint_component.hpp>
 #include <runtime/components/ragdoll_component.hpp>
 #include <runtime/components/rigidbody_component.hpp>
+#include <runtime/components/soft_body_component.hpp>
 #endif
 
 namespace
@@ -423,6 +424,16 @@ namespace
         runtime::ragdoll_component& resolve() const
         {
             return component_of<runtime::ragdoll_component>(owner, "ragdoll");
+        }
+    };
+
+    struct soft_body_ref
+    {
+        node_ref owner;
+
+        runtime::soft_body_component& resolve() const
+        {
+            return component_of<runtime::soft_body_component>(owner, "soft_body");
         }
     };
 
@@ -1026,6 +1037,70 @@ namespace
             });
     }
 
+    constexpr std::array<std::pair<const char*, runtime::physics::soft_body_pin>, 7> k_soft_body_pins{{
+        {"none", runtime::physics::soft_body_pin::none},
+        {"min_x", runtime::physics::soft_body_pin::min_x},
+        {"max_x", runtime::physics::soft_body_pin::max_x},
+        {"min_y", runtime::physics::soft_body_pin::min_y},
+        {"max_y", runtime::physics::soft_body_pin::max_y},
+        {"min_z", runtime::physics::soft_body_pin::min_z},
+        {"max_z", runtime::physics::soft_body_pin::max_z},
+    }};
+
+    // A float setting of the soft body as a read-write property.
+    auto soft_body_setting(float runtime::physics::soft_body_settings::*member)
+    {
+        return sol::property([member](const soft_body_ref& self) { return self.resolve().settings().*member; },
+                             [member](const soft_body_ref& self, float value)
+                             {
+                                 runtime::physics::soft_body_settings settings = self.resolve().settings();
+                                 settings.*member = value;
+                                 self.resolve().set_settings(settings);
+                             });
+    }
+
+    void bind_soft_body(sol::table& types)
+    {
+        using settings = runtime::physics::soft_body_settings;
+        sol::usertype<soft_body_ref> type = types.new_usertype<soft_body_ref>("soft_body", sol::no_constructor);
+        type["pin"] =
+            sol::property([](const soft_body_ref& self) { return name_of(k_soft_body_pins, self.resolve().pin()); },
+                          [](const soft_body_ref& self, const std::string& name)
+                          { self.resolve().set_pin(value_of(k_soft_body_pins, name, "soft body pin")); });
+        type["wind"] =
+            sol::property([](const soft_body_ref& self) { return self.resolve().wind(); },
+                          [](const soft_body_ref& self, const math::vec3& wind) { self.resolve().set_wind(wind); });
+        type["wind_drag"] = soft_body_setting(&settings::wind_drag);
+        type["wind_turbulence"] = soft_body_setting(&settings::wind_turbulence);
+        type["pressure"] = soft_body_setting(&settings::pressure);
+        type["gravity_factor"] = soft_body_setting(&settings::gravity_factor);
+        type["linear_damping"] = soft_body_setting(&settings::linear_damping);
+        type["simulated"] =
+            sol::readonly_property([](const soft_body_ref& self) { return self.resolve().is_simulated(); });
+        type["sleeping"] =
+            sol::readonly_property([](const soft_body_ref& self) { return self.resolve().is_sleeping(); });
+        type["particle_count"] =
+            sol::readonly_property([](const soft_body_ref& self) { return self.resolve().particle_count(); });
+        type["add_velocity"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const soft_body_ref& self, const math::vec3& velocity) { self.resolve().add_velocity(velocity); });
+        type["wake"] = runtime::scripting::function_member(type.lua_state(),
+                                                           [](const soft_body_ref& self) { self.resolve().wake(); });
+        type["rebuild"] = runtime::scripting::function_member(
+            type.lua_state(), [](const soft_body_ref& self) { self.resolve().rebuild(); });
+        type["particle_position"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const soft_body_ref& self, std::size_t index) -> sol::optional<math::vec3>
+            {
+                const runtime::soft_body_component& body = self.resolve();
+                if (index < 1 || index > body.particle_count() || !body.is_simulated())
+                {
+                    return sol::nullopt;
+                }
+                return body.particle_position(index - 1);
+            });
+    }
+
     void bind_character_controller(sol::table& types)
     {
         using character = runtime::character_controller_component;
@@ -1394,6 +1469,9 @@ namespace
         type["ragdoll"] = runtime::scripting::function_member(
             type.lua_state(),
             [](const node_ref& self) { return component_ref<runtime::ragdoll_component, ragdoll_ref>(self); });
+        type["soft_body"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const node_ref& self) { return component_ref<runtime::soft_body_component, soft_body_ref>(self); });
 #endif
 #if ALPHA_WITH_AUDIO
         type["audio_source"] = runtime::scripting::function_member(
@@ -1788,6 +1866,7 @@ void runtime::scripting::bind_world(sol::state& lua,
     bind_character_controller(types);
     bind_joint(types);
     bind_ragdoll(types);
+    bind_soft_body(types);
 #endif
 #if ALPHA_WITH_AUDIO
     bind_audio_source(types);

@@ -278,11 +278,13 @@ std::shared_ptr<const runtime::lightmap_asset> runtime::load_lightmap(const std:
 rendering_engine::mesh_description runtime::mesh_component::describe() const
 {
     rendering_engine::mesh_description description{};
-    description.mesh = m_private ? m_private_mesh : m_mesh;
+    description.mesh = m_deformed ? m_deformed_mesh : m_private ? m_private_mesh : m_mesh;
     description.mat = m_material;
     if (description.mesh != nullptr)
     {
-        description.bounds = m_private ? m_bounds : std::optional<core::math::aabb>{description.mesh->bounds};
+        description.bounds = m_deformed  ? m_deformed_bounds
+                             : m_private ? m_bounds
+                                         : std::optional<core::math::aabb>{description.mesh->bounds};
         // A mesh with morph targets is culled by the box its targets reach;
         // local_bounds() stays the shape at rest.
         if (description.bounds.has_value())
@@ -314,6 +316,32 @@ void runtime::mesh_component::create_proxy(const node& owner)
     // weights.
     m_written_joints_revision = 0;
     m_written_morph_revision = 0;
+}
+
+void runtime::mesh_component::set_deformed_mesh(rendering_engine::gpu::device& device, const assets::mesh_data& mesh)
+{
+    m_deformed_mesh = rendering_engine::upload_mesh(device, mesh, mesh.format);
+    m_deformed_bounds = mesh.bounds.has_value() ? mesh.bounds : mesh.compute_bounds();
+    m_deformed = true;
+    if (m_world != nullptr && m_proxy.valid())
+    {
+        m_world->set_mesh_source(m_proxy, describe());
+    }
+}
+
+void runtime::mesh_component::clear_deformed_mesh()
+{
+    if (!m_deformed)
+    {
+        return;
+    }
+    m_deformed = false;
+    m_deformed_mesh = nullptr;
+    m_deformed_bounds.reset();
+    if (m_world != nullptr && m_proxy.valid())
+    {
+        m_world->set_mesh_source(m_proxy, describe());
+    }
 }
 
 void runtime::mesh_component::set_lightmap(std::shared_ptr<const lightmap_asset> lightmap)
