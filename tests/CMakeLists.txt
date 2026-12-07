@@ -213,6 +213,7 @@ if(ALPHAENGINE_WITH_PHYSICS)
         runtime/ragdoll_component_tests.cpp
         runtime/ragdoll_tests.cpp
         runtime/ragdoll_world_tests.cpp
+        runtime/soft_body_tests.cpp
         runtime/terrain_collision_tests.cpp
     )
 endif()

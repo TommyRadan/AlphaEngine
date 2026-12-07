@@ -8,7 +8,7 @@
  *
  * The simulation is Jolt Physics, but no Jolt type appears in this header
  * or any other engine header — the library is included only by the
- * implementation (physics_world.cpp), the way GLM is confined to
+ * implementation (physics_world.cpp, soft_body_simulation.cpp), the way GLM is confined to
  * core/math. Everything here speaks @ref core::math types.
  */
 
@@ -27,6 +27,7 @@
 #include <core/math/vec3.hpp>
 #include <runtime/physics/physics_body.hpp>
 #include <runtime/physics/physics_layers.hpp>
+#include <runtime/physics/soft_body.hpp>
 
 namespace core
 {
@@ -186,13 +187,36 @@ namespace runtime::physics
      * and leave it out when told to ignore that node or the ragdoll's own;
      * contact events name that node too and go to the state's listeners.
      *
+     * **Soft bodies.** A @ref soft_body_state registered with @ref attach
+     * gets a soft body (runtime/physics/soft_body.hpp): a particle per
+     * position of its mesh, at rest where its owner's world matrix puts
+     * them, held together by a constraint along each edge of its triangles,
+     * across each quad they make and between neighbouring triangles, and,
+     * for a closed mesh with a pressure, by the gas inside it; a particle
+     * that is not pinned also keeps within its rest distance of the nearest
+     * pinned one. It is built at the start of the next step, in the order
+     * the states were attached, and built again, at rest, when its mesh or
+     * a setting that shapes its constraints (the mass, the compliances, the
+     * bend, the layer) changes, a rebuild is requested or its owner moved
+     * more than 2 metres in one step; it leaves the simulation at once when
+     * its node is disabled or its state detached. Each step, before
+     * simulating, its pinned particles move to where the owner's world
+     * matrix now puts them, the wind pushes each triangle along its normal
+     * by the part of the wind that meets it, and the velocity change
+     * queued on the state applies to the other particles. It collides with
+     * the bodies of the layers its own meets, and the queries see it as its
+     * owner; it reports no contact events. After each step the state
+     * reports every particle's position in world space and whether the
+     * body sleeps.
+     *
      * **Debug draw.** @ref debug_lines describes every collider — green
      * dynamic (dim when asleep), blue kinematic, grey static, yellow
      * trigger — every character, cyan on walkable ground and orange
      * otherwise, every ragdoll part like a body with its anchor joined to
      * its parent part's in magenta, every joint in magenta (its two
      * anchors joined, its axis and, for a hinge, its angle) with its limits
-     * in yellow, and the last step's contact points in red. Tools builds
+     * in yellow, every soft body's triangle edges in violet (dim when
+     * asleep), and the last step's contact points in red. Tools builds
      * draw it on top of the scene through the debug-draw functions
      * (@ref draw_debug, physics_debug_draw.hpp), which the editor calls
      * every frame while its Helpers panel's Physics toggle is on. The world
@@ -394,6 +418,9 @@ namespace runtime::physics
         /** @brief Number of ragdolls currently in the simulation. */
         std::size_t ragdoll_count() const noexcept;
 
+        /** @brief Number of soft bodies currently in the simulation. */
+        std::size_t soft_body_count() const noexcept;
+
         /**
          * @brief Appends the debug wireframe — every collider, character and
          *        joint plus the last step's contact points — as line-segment
@@ -456,6 +483,16 @@ namespace runtime::physics
          *        once the node is enabled.
          */
         void refresh_active(ragdoll_state& state);
+        /** @brief Registers @p state as a soft body of @p owner. */
+        void attach(runtime::node& owner, soft_body_state& state);
+        /** @brief Unregisters @p state; its soft body leaves the simulation at once. */
+        void detach(soft_body_state& state);
+        /**
+         * @brief Takes @p state's soft body out of the simulation at once
+         *        after its node was disabled; it is built again at the next
+         *        step once the node is enabled.
+         */
+        void refresh_active(soft_body_state& state);
         /** @brief Adds or removes @p owner's body after a component's active flag changed. */
         void refresh_active(runtime::node& owner);
 

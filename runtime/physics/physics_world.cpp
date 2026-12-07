@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2015-2026 Tomislav Radanovic
 
-// The one translation unit that includes Jolt. The root CMakeLists.txt gives
-// this file (and only this file) Jolt's compile definitions, instruction-set
-// flags and include path, so every JPH_* define here matches the library.
+// One of the two translation units that include Jolt, with
+// soft_body_simulation.cpp. The root CMakeLists.txt gives these files (and
+// only these) Jolt's compile definitions, instruction-set flags and include
+// path, so every JPH_* define here matches the library.
 
 #define LOG_CATEGORY "physics"
 
@@ -79,6 +80,7 @@
 #include <runtime/components/terrain_component.hpp>
 #include <runtime/node.hpp>
 #include <runtime/physics/ragdoll.hpp>
+#include <runtime/physics/soft_body_simulation.hpp>
 
 namespace runtime::physics
 {
@@ -2069,6 +2071,8 @@ namespace runtime::physics
         std::unique_ptr<JPH::TempAllocatorImpl> temp_allocator;
         std::unique_ptr<pool_job_system> job_system;
         std::unique_ptr<JPH::PhysicsSystem> system;
+        // The soft bodies, simulated beside the rest (soft_body_simulation.cpp).
+        soft_body_simulation soft_bodies;
 
         // Records in the order their nodes were first registered, so bodies
         // are created, added and synced in an order that does not depend on
@@ -3015,7 +3019,7 @@ namespace runtime::physics
                 return node;
             }
             const auto character = characters_by_body.find(id);
-            return character != characters_by_body.end() ? character->second->owner : nullptr;
+            return character != characters_by_body.end() ? character->second->owner : soft_bodies.owner_of(id);
         }
 
         // Whether body @p id belongs to one of @p nodes: its node is one, or,
@@ -4185,6 +4189,7 @@ namespace runtime::physics
             pending.clear();
             contact_points.clear();
             (void)contacts.take();
+            soft_bodies.clear(system.get());
             system.reset();
             job_system.reset();
             temp_allocator.reset();
@@ -4276,6 +4281,8 @@ namespace runtime::physics
         }
         self.sync_joints();
         self.sync_ragdolls(step_seconds);
+        self.soft_bodies.sync_in(
+            *self.system, step_seconds, [](std::uint32_t layer) -> std::uint32_t { return object_layer(layer, true); });
         self.sync_characters();
         self.update_characters(step_seconds);
         if (self.system->GetNumBodies() > 0)
@@ -4286,6 +4293,7 @@ namespace runtime::physics
         self.sync_out();
         self.report_joints();
         self.report_ragdolls();
+        self.soft_bodies.sync_out(*self.system);
         self.finish_rides();
         self.process_contacts();
         ++self.revision;
@@ -4721,6 +4729,11 @@ namespace runtime::physics
                                                       { return !entry->released && entry->ragdoll != nullptr; }));
     }
 
+    std::size_t world::soft_body_count() const noexcept
+    {
+        return m_impl->soft_bodies.count();
+    }
+
     std::size_t world::joint_count() const noexcept
     {
         std::size_t count = 0;
@@ -5022,6 +5035,8 @@ namespace runtime::physics
             }
         }
 
+        self.soft_bodies.debug_lines(positions, colors);
+
         const math::vec3 contact_color{1.0f, 0.2f, 0.2f};
         for (const math::vec3& point : self.contact_points)
         {
@@ -5296,6 +5311,44 @@ namespace runtime::physics
         if (!state.active)
         {
             self.destroy_ragdoll(*it->second);
+        }
+    }
+
+    void world::attach(runtime::node& owner, soft_body_state& state)
+    {
+        if (state.attached != nullptr)
+        {
+            state.attached->detach(state);
+        }
+        state.owner = &owner;
+        impl& self = *m_impl;
+        if (!self.initialized)
+        {
+            LOG_WRN("Physics: soft body attached before the physics world is up; it is not built");
+            return;
+        }
+        self.soft_bodies.attach(owner, state);
+        state.attached = this;
+    }
+
+    void world::detach(soft_body_state& state)
+    {
+        if (state.attached != this)
+        {
+            return;
+        }
+        state.attached = nullptr;
+        if (m_impl->system != nullptr)
+        {
+            m_impl->soft_bodies.detach(*m_impl->system, state);
+        }
+    }
+
+    void world::refresh_active(soft_body_state& state)
+    {
+        if (m_impl->system != nullptr && state.attached == this)
+        {
+            m_impl->soft_bodies.refresh_active(*m_impl->system, state);
         }
     }
 } // namespace runtime::physics
