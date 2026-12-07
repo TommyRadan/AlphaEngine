@@ -158,7 +158,7 @@ jobs:
               Tee-Object -FilePath "capture\$variant.log" | Out-Null
             $code = $LASTEXITCODE
             Write-Host "::endgroup::"
-            Write-Host "===== $variant: exit $code"
+            Write-Host "===== ${variant} exit ${code}"
             Select-String -Path "capture\$variant.log" -Pattern "streamed world:|Frame limit" | ForEach-Object { $_.Line -replace '^.*\| ', '' }
             python .github\diag\trace_stream.py "capture\$variant.trace.json"
           }
