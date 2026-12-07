@@ -726,6 +726,92 @@ namespace rendering_engine::gpu::backend::vulkan
                                       stride);
     }
 
+    void vk_render_pass_encoder::draw_mesh_tasks(uint32_t x, uint32_t y, uint32_t z)
+    {
+        if (!inline_recording() || x == 0 || y == 0 || z == 0)
+        {
+            return;
+        }
+        const PFN_vkCmdDrawMeshTasksEXT draw_tasks = m_device.cmd_draw_mesh_tasks();
+        if (draw_tasks == nullptr)
+        {
+            LOG_ERR("draw_mesh_tasks: this device has no mesh shaders");
+            return;
+        }
+        draw_tasks(m_cmd, x, y, z);
+    }
+
+    void vk_render_pass_encoder::draw_mesh_tasks_indirect(buffer indirect_buffer,
+                                                          size_t offset,
+                                                          uint32_t draw_count,
+                                                          uint32_t stride)
+    {
+        if (!inline_recording() || draw_count == 0)
+        {
+            return;
+        }
+        const PFN_vkCmdDrawMeshTasksIndirectEXT draw_tasks = m_device.cmd_draw_mesh_tasks_indirect();
+        auto* buf = m_device.lookup_buffer(indirect_buffer);
+        if (draw_tasks == nullptr)
+        {
+            LOG_ERR("draw_mesh_tasks_indirect: this device has no mesh shaders");
+            return;
+        }
+        if (buf == nullptr || buf->object == VK_NULL_HANDLE)
+        {
+            return;
+        }
+        m_device.ensure_host_region_current(*buf);
+        const VkDeviceSize base = m_device.host_region_offset(*buf) + offset;
+        if (draw_count > 1 && !m_device.features().multi_draw_indirect)
+        {
+            // As for indexed draws, a drawCount above one needs
+            // multiDrawIndirect; the records are issued one at a time.
+            for (uint32_t i = 0; i < draw_count; ++i)
+            {
+                draw_tasks(m_cmd, buf->object, base + static_cast<VkDeviceSize>(i) * stride, 1, stride);
+            }
+            return;
+        }
+        draw_tasks(m_cmd, buf->object, base, draw_count, stride);
+    }
+
+    void vk_render_pass_encoder::draw_mesh_tasks_indirect_count(buffer indirect_buffer,
+                                                                size_t offset,
+                                                                buffer count_buffer,
+                                                                size_t count_offset,
+                                                                uint32_t max_draw_count,
+                                                                uint32_t stride)
+    {
+        if (!inline_recording() || max_draw_count == 0)
+        {
+            return;
+        }
+        const PFN_vkCmdDrawMeshTasksIndirectCountEXT draw_tasks = m_device.cmd_draw_mesh_tasks_indirect_count();
+        if (!m_device.features().draw_indirect_count || draw_tasks == nullptr)
+        {
+            // Every record up to the maximum; the writer zeroes the
+            // workgroup counts of the ones past the count.
+            draw_mesh_tasks_indirect(indirect_buffer, offset, max_draw_count, stride);
+            return;
+        }
+        auto* buf = m_device.lookup_buffer(indirect_buffer);
+        auto* count = m_device.lookup_buffer(count_buffer);
+        if (buf == nullptr || buf->object == VK_NULL_HANDLE || count == nullptr || count->object == VK_NULL_HANDLE)
+        {
+            return;
+        }
+        m_device.ensure_host_region_current(*buf);
+        m_device.ensure_host_region_current(*count);
+        draw_tasks(m_cmd,
+                   buf->object,
+                   m_device.host_region_offset(*buf) + offset,
+                   count->object,
+                   m_device.host_region_offset(*count) + count_offset,
+                   max_draw_count,
+                   stride);
+    }
+
     void vk_render_pass_encoder::end()
     {
         if (!m_in_pass)

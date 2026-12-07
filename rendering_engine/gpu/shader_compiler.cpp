@@ -70,6 +70,10 @@ namespace rendering_engine::gpu
                 return "tessellation evaluation";
             case shader_stage::compute:
                 return "compute";
+            case shader_stage::task:
+                return "task";
+            case shader_stage::mesh:
+                return "mesh";
             }
             return "unknown";
         }
@@ -518,7 +522,9 @@ namespace rendering_engine::gpu
                                          shader_stage::geometry,
                                          shader_stage::tessellation_control,
                                          shader_stage::tessellation_evaluation,
-                                         shader_stage::compute})
+                                         shader_stage::compute,
+                                         shader_stage::task,
+                                         shader_stage::mesh})
         {
             if (name == stage_name(stage))
             {
@@ -574,6 +580,10 @@ namespace rendering_engine::gpu
             return "ds_main";
         case shader_stage::compute:
             return "cs_main";
+        case shader_stage::task:
+            return "as_main";
+        case shader_stage::mesh:
+            return "ms_main";
         }
         return "main";
     }

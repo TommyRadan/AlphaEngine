@@ -450,6 +450,10 @@ namespace rendering_engine::gpu
                 return "tessellation evaluation";
             case shader_stage::compute:
                 return "compute";
+            case shader_stage::task:
+                return "task";
+            case shader_stage::mesh:
+                return "mesh";
             }
             return "unknown";
         }
@@ -471,6 +475,10 @@ namespace rendering_engine::gpu
             return shader_stages_tessellation_evaluation;
         case shader_stage::compute:
             return shader_stages_compute;
+        case shader_stage::task:
+            return shader_stages_task;
+        case shader_stage::mesh:
+            return shader_stages_mesh;
         }
         return 0;
     }

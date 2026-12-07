@@ -70,7 +70,16 @@ namespace rendering_engine::gpu::backend::vulkan
         acceleration_query.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR;
         VkPhysicalDeviceRayQueryFeaturesKHR ray_query_query{};
         ray_query_query.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR;
+        // Task and mesh shaders, asked about where the GPU lists
+        // VK_EXT_mesh_shader.
+        VkPhysicalDeviceMeshShaderFeaturesEXT mesh_query{};
+        mesh_query.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT;
         void** query_tail = &vulkan12_query.pNext;
+        if (m_physical_device.has_mesh_shader_extension())
+        {
+            *query_tail = &mesh_query;
+            query_tail = &mesh_query.pNext;
+        }
         if (m_physical_device.has_device_fault())
         {
             *query_tail = &fault_query;
@@ -170,6 +179,19 @@ namespace rendering_engine::gpu::backend::vulkan
             LOG_INF("Vulkan ray queries unavailable on this device (no acceleration structures); ray-traced "
                     "effects take their fallbacks");
         }
+        // Mesh pipelines need both stages; a device with neither draws
+        // through vertex pipelines alone.
+        m_mesh_shader_enabled = m_physical_device.has_mesh_shader_extension() && mesh_query.meshShader == VK_TRUE &&
+                                mesh_query.taskShader == VK_TRUE;
+        grants.mesh_shader = m_mesh_shader_enabled;
+        if (m_mesh_shader_enabled)
+        {
+            device_extensions.push_back(VK_EXT_MESH_SHADER_EXTENSION_NAME);
+        }
+        else
+        {
+            LOG_INF("Vulkan mesh shaders unavailable on this device; clusters are drawn through indirect draws");
+        }
         if (m_physical_device.has_portability_subset())
         {
             // A device that lists the portability subset is a layered
@@ -254,6 +276,17 @@ namespace rendering_engine::gpu::backend::vulkan
             *feature_tail = &acceleration_feature;
             acceleration_feature.pNext = &ray_query_feature;
         }
+        VkPhysicalDeviceMeshShaderFeaturesEXT mesh_feature{};
+        mesh_feature.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT;
+        mesh_feature.taskShader = VK_TRUE;
+        mesh_feature.meshShader = VK_TRUE;
+        if (m_mesh_shader_enabled)
+        {
+            // After the ray query chain, whose last link is the ray query
+            // features when it is there.
+            void** mesh_tail = m_ray_query_enabled ? &ray_query_feature.pNext : feature_tail;
+            *mesh_tail = &mesh_feature;
+        }
         VkPhysicalDeviceFeatures2 features2{};
         features2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
         features2.features = features;
@@ -309,6 +342,21 @@ namespace rendering_engine::gpu::backend::vulkan
             m_ray_query_enabled = false;
             grants.ray_query = false;
         }
+        if (m_mesh_shader_enabled)
+        {
+            m_cmd_draw_mesh_tasks =
+                reinterpret_cast<PFN_vkCmdDrawMeshTasksEXT>(vkGetDeviceProcAddr(m_device, "vkCmdDrawMeshTasksEXT"));
+            m_cmd_draw_mesh_tasks_indirect = reinterpret_cast<PFN_vkCmdDrawMeshTasksIndirectEXT>(
+                vkGetDeviceProcAddr(m_device, "vkCmdDrawMeshTasksIndirectEXT"));
+            m_cmd_draw_mesh_tasks_indirect_count = reinterpret_cast<PFN_vkCmdDrawMeshTasksIndirectCountEXT>(
+                vkGetDeviceProcAddr(m_device, "vkCmdDrawMeshTasksIndirectCountEXT"));
+            if (m_cmd_draw_mesh_tasks == nullptr || m_cmd_draw_mesh_tasks_indirect == nullptr)
+            {
+                LOG_ERR("Vulkan mesh shader entry points missing; mesh shaders left off");
+                m_mesh_shader_enabled = false;
+                grants.mesh_shader = false;
+            }
+        }
         m_set_hdr_metadata =
             hdr_metadata
                 ? reinterpret_cast<PFN_vkSetHdrMetadataEXT>(vkGetDeviceProcAddr(m_device, "vkSetHdrMetadataEXT"))
@@ -318,7 +366,7 @@ namespace rendering_engine::gpu::backend::vulkan
             "Vulkan logical device created (memory_budget: %s, device_fault: %s, "
             "portability_subset: %s; features: fillModeNonSolid %s, geometryShader %s, tessellationShader %s, "
             "multiDrawIndirect %s, drawIndirectCount %s, samplerAnisotropy %s, depthBiasClamp %s, independentBlend %s, "
-            "descriptor indexing %s, ray queries %s)",
+            "descriptor indexing %s, ray queries %s, mesh shaders %s)",
             m_memory_budget_enabled ? "on" : "off",
             m_device_fault_enabled ? "on" : "off",
             grants.portability_subset ? "on" : "off",
@@ -331,7 +379,8 @@ namespace rendering_engine::gpu::backend::vulkan
             grants.depth_bias_clamp ? "on" : "off",
             grants.independent_blend ? "on" : "off",
             grants.bindless ? "on" : "off",
-            grants.ray_query ? "on" : "off");
+            grants.ray_query ? "on" : "off",
+            grants.mesh_shader ? "on" : "off");
     }
 
     bool vk_logical_device::load_ray_query_functions()
@@ -552,6 +601,18 @@ namespace rendering_engine::gpu::backend::vulkan
     PFN_vkCmdBindVertexBuffers2 vk_logical_device::cmd_bind_vertex_buffers2() const noexcept
     {
         return m_cmd_bind_vertex_buffers2;
+    }
+    PFN_vkCmdDrawMeshTasksEXT vk_logical_device::cmd_draw_mesh_tasks() const noexcept
+    {
+        return m_cmd_draw_mesh_tasks;
+    }
+    PFN_vkCmdDrawMeshTasksIndirectEXT vk_logical_device::cmd_draw_mesh_tasks_indirect() const noexcept
+    {
+        return m_cmd_draw_mesh_tasks_indirect;
+    }
+    PFN_vkCmdDrawMeshTasksIndirectCountEXT vk_logical_device::cmd_draw_mesh_tasks_indirect_count() const noexcept
+    {
+        return m_cmd_draw_mesh_tasks_indirect_count;
     }
     PFN_vkCmdPipelineBarrier2 vk_logical_device::cmd_pipeline_barrier2() const noexcept
     {

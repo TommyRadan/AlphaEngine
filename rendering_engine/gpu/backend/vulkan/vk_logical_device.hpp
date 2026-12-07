@@ -91,6 +91,12 @@ namespace rendering_engine::gpu::backend::vulkan
         // create_logical_device.
         PFN_vkCmdBindVertexBuffers2 cmd_bind_vertex_buffers2() const noexcept;
         PFN_vkCmdPipelineBarrier2 cmd_pipeline_barrier2() const noexcept;
+        // VK_EXT_mesh_shader's draws, null without mesh shaders
+        // (@c device_features::mesh_shader); the count form may be null
+        // with them on a driver that exports none.
+        PFN_vkCmdDrawMeshTasksEXT cmd_draw_mesh_tasks() const noexcept;
+        PFN_vkCmdDrawMeshTasksIndirectEXT cmd_draw_mesh_tasks_indirect() const noexcept;
+        PFN_vkCmdDrawMeshTasksIndirectCountEXT cmd_draw_mesh_tasks_indirect_count() const noexcept;
         PFN_vkQueueSubmit2 queue_submit2() const noexcept;
 
         // True once a queue operation reported VK_ERROR_DEVICE_LOST.
@@ -124,6 +130,10 @@ namespace rendering_engine::gpu::backend::vulkan
         bool m_memory_budget_enabled{false};
         bool m_device_fault_enabled{false};
         PFN_vkCmdBindVertexBuffers2 m_cmd_bind_vertex_buffers2{nullptr};
+        PFN_vkCmdDrawMeshTasksEXT m_cmd_draw_mesh_tasks{nullptr};
+        PFN_vkCmdDrawMeshTasksIndirectEXT m_cmd_draw_mesh_tasks_indirect{nullptr};
+        PFN_vkCmdDrawMeshTasksIndirectCountEXT m_cmd_draw_mesh_tasks_indirect_count{nullptr};
+        bool m_mesh_shader_enabled{false};
         PFN_vkCmdPipelineBarrier2 m_cmd_pipeline_barrier2{nullptr};
         PFN_vkQueueSubmit2 m_queue_submit2{nullptr};
         PFN_vkGetDeviceFaultInfoEXT m_get_device_fault_info{nullptr};

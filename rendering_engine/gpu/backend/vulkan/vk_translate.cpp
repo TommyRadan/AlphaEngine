@@ -227,6 +227,10 @@ namespace rendering_engine::gpu::backend::vulkan
             return VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT;
         case shader_stage::compute:
             return VK_SHADER_STAGE_COMPUTE_BIT;
+        case shader_stage::task:
+            return VK_SHADER_STAGE_TASK_BIT_EXT;
+        case shader_stage::mesh:
+            return VK_SHADER_STAGE_MESH_BIT_EXT;
         }
         return VK_SHADER_STAGE_VERTEX_BIT;
     }
@@ -257,6 +261,14 @@ namespace rendering_engine::gpu::backend::vulkan
         if ((stages & shader_stages_compute) != 0u)
         {
             out |= VK_SHADER_STAGE_COMPUTE_BIT;
+        }
+        if ((stages & shader_stages_task) != 0u)
+        {
+            out |= VK_SHADER_STAGE_TASK_BIT_EXT;
+        }
+        if ((stages & shader_stages_mesh) != 0u)
+        {
+            out |= VK_SHADER_STAGE_MESH_BIT_EXT;
         }
         return out != 0u ? out : (VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT);
     }

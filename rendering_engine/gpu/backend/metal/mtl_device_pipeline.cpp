@@ -424,6 +424,12 @@ namespace rendering_engine::gpu::backend::metal
             LOG_ERR("metal: create_pipeline: geometry and tessellation stages are not supported");
             return {};
         }
+        if (is_mesh_pipeline(descriptor) || descriptor.task_shader.valid())
+        {
+            // The device reports no mesh shaders (device_features::mesh_shader).
+            LOG_ERR("metal: create_pipeline: mesh pipelines are not supported");
+            return {};
+        }
         const mtl_shader_module* vertex = m_shader_modules.lookup(descriptor.vertex_shader.id);
         const mtl_shader_module* fragment = m_shader_modules.lookup(descriptor.fragment_shader.id);
         if (vertex == nullptr || vertex->stage != shader_stage::vertex ||

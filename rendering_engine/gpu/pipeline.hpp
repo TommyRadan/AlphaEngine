@@ -10,9 +10,12 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <string>
 #include <vector>
 
+#include <core/export.hpp>
 #include <rendering_engine/gpu/bind_group.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu/render_target.hpp>
@@ -241,6 +244,15 @@ namespace rendering_engine::gpu
         shader_module tessellation_control_shader{};
         shader_module tessellation_evaluation_shader{};
 
+        // A mesh pipeline (@c device_features::mesh_shader): a mesh stage,
+        // optionally behind a task stage, in place of the vertex stage and
+        // the stages after it, drawn with
+        // @c render_pass_encoder::draw_mesh_tasks. Such a pipeline sets no
+        // @ref vertex_shader, @ref geometry_shader or tessellation stage
+        // and no @ref vertex_buffers, and draws triangles.
+        shader_module task_shader{};
+        shader_module mesh_shader{};
+
         std::vector<vertex_buffer_layout> vertex_buffers;
 
         primitive_topology topology{primitive_topology::triangles};
@@ -293,6 +305,40 @@ namespace rendering_engine::gpu
         // bound group should declare identical ranges, used or not.
         std::vector<push_constant_range> push_constant_ranges;
     };
+
+    /** @brief The number of stages a graphics pipeline can have (@ref graphics_stages). */
+    constexpr std::size_t graphics_stage_count = 7;
+
+    /**
+     * @brief @p descriptor's stages, in the order vertex, fragment,
+     *        geometry, tessellation control, tessellation evaluation, task
+     *        and mesh; a stage it does not set is an invalid handle.
+     */
+    inline std::array<shader_module, graphics_stage_count> graphics_stages(const pipeline_descriptor& descriptor)
+    {
+        return {descriptor.vertex_shader,
+                descriptor.fragment_shader,
+                descriptor.geometry_shader,
+                descriptor.tessellation_control_shader,
+                descriptor.tessellation_evaluation_shader,
+                descriptor.task_shader,
+                descriptor.mesh_shader};
+    }
+
+    /** @brief Whether @p descriptor is a mesh pipeline (it sets a mesh stage). */
+    inline bool is_mesh_pipeline(const pipeline_descriptor& descriptor)
+    {
+        return descriptor.mesh_shader.valid();
+    }
+
+    /**
+     * @brief Why @p descriptor is not a valid mesh pipeline, or empty when it
+     *        is one or is no mesh pipeline: a task stage without a mesh
+     *        stage, or a mesh stage beside a vertex, geometry or
+     *        tessellation stage, vertex buffers or a topology other than
+     *        triangles.
+     */
+    ALPHA_API std::string mesh_pipeline_problems(const pipeline_descriptor& descriptor);
 
     // Compute-pipeline descriptor. Returned as the same
     // @c pipeline handle as graphics pipelines but bound only

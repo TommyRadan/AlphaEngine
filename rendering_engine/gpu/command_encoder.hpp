@@ -164,6 +164,33 @@ namespace rendering_engine::gpu
                                                  uint32_t max_draw_count,
                                                  uint32_t stride) = 0;
 
+        // Launch @p x by @p y by @p z workgroups of the bound mesh
+        // pipeline's first stage (its task stage, else its mesh stage),
+        // on a device with @c device_features::mesh_shader
+        // (@c vkCmdDrawMeshTasksEXT). A backend without mesh shaders
+        // logs the call and draws nothing.
+        virtual void draw_mesh_tasks(uint32_t x, uint32_t y = 1, uint32_t z = 1);
+
+        // Issue @p draw_count mesh-task launches whose workgroup counts
+        // are read from @p indirect_buffer at byte @p offset, @p stride
+        // bytes apart, each three uint32s, x, y and z (the shape of
+        // @c VkDrawMeshTasksIndirectCommandEXT, 12 bytes).
+        virtual void
+        draw_mesh_tasks_indirect(buffer indirect_buffer, size_t offset, uint32_t draw_count, uint32_t stride);
+
+        // As @ref draw_mesh_tasks_indirect, as many launches as the 32-bit
+        // count at byte @p count_offset of @p count_buffer says, but no
+        // more than @p max_draw_count; without
+        // @c device_features::draw_indirect_count every one of the
+        // @p max_draw_count records is issued, so the writer keeps every
+        // record past the count at zero workgroups.
+        virtual void draw_mesh_tasks_indirect_count(buffer indirect_buffer,
+                                                    size_t offset,
+                                                    buffer count_buffer,
+                                                    size_t count_offset,
+                                                    uint32_t max_draw_count,
+                                                    uint32_t stride);
+
         // Parallel recording. On a pass begun with
         // @c render_pass_descriptor::parallel, opens one secondary
         // encoder that records draws for this pass into a command

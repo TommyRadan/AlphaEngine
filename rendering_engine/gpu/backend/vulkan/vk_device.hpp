@@ -332,6 +332,10 @@ namespace rendering_engine::gpu::backend::vulkan
         // with @c vertex_layout.stride==0 (the engine's shorthand for
         // "stride supplied per draw") get the real stride at bind time.
         PFN_vkCmdBindVertexBuffers2 cmd_bind_vertex_buffers2() const noexcept;
+        // VK_EXT_mesh_shader's draws; null without mesh shaders.
+        PFN_vkCmdDrawMeshTasksEXT cmd_draw_mesh_tasks() const noexcept;
+        PFN_vkCmdDrawMeshTasksIndirectEXT cmd_draw_mesh_tasks_indirect() const noexcept;
+        PFN_vkCmdDrawMeshTasksIndirectCountEXT cmd_draw_mesh_tasks_indirect_count() const noexcept;
         // The VK_EXT_debug_utils label entry points, null when the
         // extension was not enabled (the encoder then records no
         // labels).

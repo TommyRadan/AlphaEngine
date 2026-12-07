@@ -292,6 +292,12 @@ namespace rendering_engine::gpu::backend::d3d12
 
     pipeline d3d12_device::create_pipeline(const pipeline_descriptor& descriptor)
     {
+        if (is_mesh_pipeline(descriptor) || descriptor.task_shader.valid())
+        {
+            // The device reports no mesh shaders (device_features::mesh_shader).
+            LOG_ERR("d3d12: create_pipeline: mesh pipelines are not supported");
+            return {};
+        }
         d3d12_pipeline record{};
         record.compute = false;
         record.graphics = descriptor;

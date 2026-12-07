@@ -82,6 +82,12 @@ namespace tests
             m_features.compute = runs;
         }
 
+        /** @brief Whether the device reports mesh shaders (off by default). */
+        void set_mesh_shaders(bool meshes) noexcept
+        {
+            m_features.mesh_shader = meshes;
+        }
+
         /** @brief Whether the device reports indirect draws (off by default). */
         void set_draws_indirect(bool draws) noexcept
         {
