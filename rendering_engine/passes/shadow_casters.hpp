@@ -144,7 +144,9 @@ namespace rendering_engine
      * graph's) casts through a pipeline of its caster's stages, one per
      * per-material layout and caster keywords
      * (@ref material_template::shadow_caster_keywords), in
-     * @ref template_casters. Any other alpha-tested caster takes the
+     * @ref template_casters; an instanced draw of such a template casts
+     * through one compiled with @c INSTANCED, which reads its per-instance
+     * stream at vertex slot 1. Any other alpha-tested caster takes the
      * pipeline that reads the standard material's block: it reads the
      * texture coordinate beside the position
      * (@c shaders/passes/shadow_alpha.hlsl) and discards in a fragment
@@ -218,7 +220,8 @@ namespace rendering_engine
 
     // The pipeline @p alpha cuts @p item out with: its template's own
     // caster, or the standard one; invalid when the item is no rigid,
-    // alpha-tested single draw, or none was prepared for it, and it casts
+    // alpha-tested single draw (or instanced draw of a template with a
+    // caster of its own), or none was prepared for it, and it casts
     // opaque.
     gpu::pipeline alpha_tested_shadow_pipeline_for(const alpha_tested_shadow_pipeline& alpha, const draw_item& item);
 
@@ -255,9 +258,10 @@ namespace rendering_engine
      * offsets. A single draw pushes its draw index and binds the draw-data
      * group at slot 1 (@ref bind_per_draw), reading the very record the
      * scene pass does, joint palette included. A rigid single draw whose material is
-     * alpha-tested draws with the alpha-tested pipeline prepared for it
-     * (@ref alpha_tested_shadow_pipeline_for), with its per-material group
-     * at slot 2. Items that carry neither a
+     * alpha-tested, or an instanced one whose template casts through a
+     * caster of its own, draws with the alpha-tested pipeline prepared for
+     * it (@ref alpha_tested_shadow_pipeline_for), with its per-material
+     * group at slot 2. Items that carry neither a
      * draw record nor an instance stream have no model matrix to cast
      * with, and are skipped.
      */

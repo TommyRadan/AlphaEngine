@@ -18,6 +18,8 @@
 #include <rendering_engine/materials/instanced_material.hpp>
 #include <rendering_engine/materials/material.hpp>
 #include <rendering_engine/materials/material_template.hpp>
+#include <rendering_engine/materials/pipeline_variant.hpp>
+#include <rendering_engine/mesh_proxy.hpp>
 #include <rendering_engine/passes/gpu_culling.hpp>
 #include <rendering_engine/passes/pass.hpp>
 #include <rendering_engine/render_proxies.hpp>
@@ -60,13 +62,20 @@ namespace
     // pipeline (the light group is at 0, the draw-data group at 1).
     constexpr uint32_t alpha_material_slot = 2;
 
-    // Whether @p item is a single draw the alpha-tested pipeline can cut
-    // out: its material is alpha-tested, rigid, and has a per-material
-    // group to bind.
+    // The location of an instanced caster's first model-matrix column,
+    // where a template's caster reads it (include/material_graph_caster.hlsli),
+    // as the lit stage does.
+    constexpr uint32_t caster_instance_location = 6;
+
+    // Whether @p item is a draw the alpha-tested pipeline can cut out: its
+    // material is alpha-tested, rigid, and has a per-material group to
+    // bind, and it is a single draw or, for a template with a caster of
+    // its own, which reads the per-instance stream, an instanced one.
     bool cuts_out(const rendering_engine::draw_item& item)
     {
-        return item.mat != nullptr && !item.instance_buffer.valid() && item.mat->is_alpha_tested() &&
-               !item.mat->is_skinned() && item.mat->per_material_bind_group().valid();
+        return item.mat != nullptr && item.mat->is_alpha_tested() && !item.mat->is_skinned() &&
+               item.mat->per_material_bind_group().valid() &&
+               (!item.instance_buffer.valid() || item.mat->get_template().has_shadow_caster());
     }
 
     // The caster of @p alpha for @p item's template layout and caster
@@ -290,6 +299,22 @@ namespace rendering_engine
                 pipeline_descriptor.vertex_shader = caster.vertex_shader;
                 pipeline_descriptor.fragment_shader = caster.fragment_shader;
                 pipeline_descriptor.vertex_buffers.push_back(vertex_layout);
+                if ((caster.keywords & keyword_bit(material_keyword::instanced)) != 0)
+                {
+                    // Slot 1: the instance's model matrix, the four columns
+                    // at the front of each mesh_instance record, at the
+                    // locations the template's lit stage reads them at.
+                    gpu::vertex_buffer_layout instance_layout{};
+                    instance_layout.stride = static_cast<uint32_t>(sizeof(mesh_instance));
+                    instance_layout.step_mode = gpu::vertex_step_mode::instance;
+                    const auto vec4_size = static_cast<uint32_t>(4 * sizeof(float));
+                    for (uint32_t column = 0; column < 4; ++column)
+                    {
+                        instance_layout.attributes.push_back(
+                            {caster_instance_location + column, 4, gpu::scalar_type::float32, column * vec4_size});
+                    }
+                    pipeline_descriptor.vertex_buffers.push_back(instance_layout);
+                }
                 pipeline_descriptor.depth = alpha.depth;
                 pipeline_descriptor.blend = alpha.blend;
                 pipeline_descriptor.rasterizer = alpha.rasterizer;
@@ -478,11 +503,11 @@ namespace rendering_engine
 
         // Switch pipelines only when the item kind changes; the light group
         // is re-bound with it since every pipeline takes it at slot 0.
-        // A skinned caster keeps the skinned pipeline; only a rigid single
-        // draw can take the alpha-tested one.
-        const gpu::pipeline alpha_tested = instanced || skinned || m_alpha == nullptr
-                                               ? gpu::pipeline{}
-                                               : alpha_tested_shadow_pipeline_for(*m_alpha, item);
+        // A skinned caster keeps the skinned pipeline; a rigid single draw,
+        // or an instanced draw of a template with a caster of its own, can
+        // take the alpha-tested one.
+        const gpu::pipeline alpha_tested =
+            skinned || m_alpha == nullptr ? gpu::pipeline{} : alpha_tested_shadow_pipeline_for(*m_alpha, item);
         gpu::pipeline wanted = instanced ? m_instanced_pipeline : (skinned ? m_skinned_pipeline : m_single_pipeline);
         if (alpha_tested.valid())
         {

@@ -246,7 +246,9 @@ namespace rendering_engine
         // cast through the shadow passes' own alpha-tested pipeline, which
         // reads the standard material's block. Its @c vs_main places the
         // caster through the shadow light block at group 0
-        // (@c include/shadow_light.hlsli), from its draw record at group 1,
+        // (@c include/shadow_light.hlsli), from its draw record at group 1
+        // or, compiled with @c INSTANCED, from its instance's record at
+        // locations 6 to 9 of the per-instance stream at vertex slot 1,
         // and reads the position, texture coordinate and normal at
         // locations 0, 1 and 2; its @c ps_main discards what is cut out,
         // reading the instance's own group at group 2. It is compiled with
@@ -405,9 +407,10 @@ namespace rendering_engine
 
         // The keywords of @p keywords a shadow caster is compiled with:
         // all but those of the vertex stream and the shading a caster has
-        // none of (@c has_tangents, @c skinned, @c instanced, @c wireframe,
-        // @c no_fog), so instances that differ in those alone cast with
-        // one caster.
+        // none of (@c has_tangents, @c skinned, @c wireframe, @c no_fog),
+        // so instances that differ in those alone cast with one caster. An
+        // instanced instance (@c instanced) casts through a caster placed
+        // by its per-instance stream.
         static uint64_t shadow_caster_keywords(uint64_t keywords) noexcept;
 
         // The template's shadow caster for @p keywords: its path, and the

@@ -27,6 +27,9 @@
 //                         pipeline (ms_main below), which draws a cluster the
 //                         GPU culling kept: it reads the cluster's vertices
 //                         from the mesh arena and runs lit_vertex on each
+//   AE_VERTEX_DISPLACEMENT the material moves each vertex in the world once
+//                         it is placed: its source defines displace_vertex,
+//                         declared below, after including this file
 #ifndef AE_LIT_VERTEX_HLSLI
 #define AE_LIT_VERTEX_HLSLI
 
@@ -93,18 +96,20 @@ struct vertex_output
 };
 
 #ifdef INSTANCED
-// The inverse-transpose of m: its columns are the cross products of the
-// pairs of m's columns over its determinant.
-float3x3 inverse_transpose(float3x3 m)
-{
-    float3x3 columns = transpose(m);
-    float3 c0 = columns[0];
-    float3 c1 = columns[1];
-    float3 c2 = columns[2];
-    float3 r0 = cross(c1, c2);
-    float determinant = dot(c0, r0);
-    return transpose(float3x3(r0, cross(c2, c0), cross(c0, c1))) / determinant;
-}
+#include "include/instance_matrix.hlsli"
+#endif
+
+#ifdef AE_VERTEX_DISPLACEMENT
+// Moves the vertex at world_position, with the world normal world_normal,
+// as the material would have it: the vertex at local_position of geometry
+// placed by model_matrix, drawn for the camera at camera_position. Defined
+// by the material's source, after it includes the lit vertex stage; a
+// graph's shadow caster runs it as well (include/material_graph_caster.hlsli).
+void displace_vertex(inout float3 world_position,
+                     inout float3 world_normal,
+                     float3 local_position,
+                     float4x4 model_matrix,
+                     float3 camera_position);
 #endif
 
 // The vertex stage's whole work, which a lit surface's vs_main returns.
@@ -140,7 +145,7 @@ vertex_output lit_vertex(vertex_input input)
     // matrix, the inverse-transpose of its 3x3, is worked out per vertex,
     // as no per-instance record holds one.
     float4x4 modelMatrix =
-        transpose(float4x4(input.instanceModel0, input.instanceModel1, input.instanceModel2, input.instanceModel3));
+        instance_model_matrix(input.instanceModel0, input.instanceModel1, input.instanceModel2, input.instanceModel3);
     float3x3 normalMatrix = inverse_transpose((float3x3)modelMatrix);
     output.tint = input.instanceTint;
 #else
@@ -150,13 +155,17 @@ vertex_output lit_vertex(vertex_input input)
     float3x3 normalMatrix = (float3x3)draw.normalMatrix;
 #endif
     float4 world = mul(modelMatrix, localPosition);
+    float3 worldNormal = mul(normalMatrix, localNormal);
+#ifdef AE_VERTEX_DISPLACEMENT
+    displace_vertex(world.xyz, worldNormal, localPosition.xyz, modelMatrix, u_frame.cameraPosition.xyz);
+#endif
     output.worldPosition = world.xyz;
 #ifdef USE_VOLUME
     // A row of the transpose is a column of the matrix, an axis.
     float3x3 axes = transpose((float3x3)modelMatrix);
     output.modelScale = float3(length(axes[0]), length(axes[1]), length(axes[2]));
 #endif
-    output.worldNormal = mul(normalMatrix, localNormal);
+    output.worldNormal = worldNormal;
 #ifdef HAS_TANGENTS
     // The tangent is a direction along the surface, so it rides
     // the model matrix directly; the handedness sign passes

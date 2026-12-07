@@ -555,8 +555,8 @@ namespace rendering_engine
     uint64_t material_template::shadow_caster_keywords(uint64_t keywords) noexcept
     {
         constexpr uint64_t dropped = keyword_bit(material_keyword::has_tangents) |
-                                     keyword_bit(material_keyword::skinned) | keyword_bit(material_keyword::instanced) |
-                                     keyword_bit(material_keyword::wireframe) | keyword_bit(material_keyword::no_fog);
+                                     keyword_bit(material_keyword::skinned) | keyword_bit(material_keyword::wireframe) |
+                                     keyword_bit(material_keyword::no_fog);
         return keywords & ~dropped;
     }
 
