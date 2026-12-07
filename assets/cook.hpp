@@ -21,8 +21,9 @@
  *   (assets/cooked_model.hpp): the imported document, its image files named
  *   by path, so they load from their own cooked textures, each primitive
  *   reordered for the GPU and given its levels of detail and its clusters
- *   (assets/mesh_optimize.hpp) unless its meta sets @c optimize, @c lods
- *   or @c clusters to false, and, when its meta sets @c lightmap to true, given lightmap
+ *   (assets/mesh_optimize.hpp) with their level-of-detail hierarchy
+ *   (assets/cluster_hierarchy.hpp) unless its meta sets @c optimize,
+ *   @c lods, @c clusters or @c cluster_lods to false, and, when its meta sets @c lightmap to true, given lightmap
  *   UVs first: the file's @c TEXCOORD_1, else generated
  *   (assets/lightmap_uv.hpp) for a lightmap of about
  *   @c lightmap_resolution texels a side (64 by default);

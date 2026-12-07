@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <optional>
 #include <string>
 #include <type_traits>
@@ -67,6 +68,17 @@ namespace assets
      * triangle faces away, and the cluster can be culled as back faces, when
      * @c dot(normalize(cone_apex - e), cone_axis) @c >= @c cone_cutoff. A
      * cutoff of 1 or more never culls (the triangles face too many ways).
+     *
+     * In a cluster level-of-detail hierarchy (@ref mesh_data::cluster_hierarchy)
+     * a cluster also carries the error of the surface it stands for
+     * (@ref lod_error, in object-space units, inside the sphere at
+     * @ref lod_center of @ref lod_radius) and the same of the coarser group
+     * it was simplified into (@ref parent_error, @ref parent_center,
+     * @ref parent_radius; a root's parent error is the largest float). Up
+     * the hierarchy errors never shrink and spheres enclose their children's,
+     * so a renderer that draws a cluster exactly when its own error, seen
+     * from the camera, is small enough and its parent's is not, draws one
+     * closed surface.
      */
     struct mesh_cluster
     {
@@ -78,6 +90,12 @@ namespace assets
         core::math::vec3 cone_apex{};
         core::math::vec3 cone_axis{};
         float cone_cutoff{1.0f};
+        core::math::vec3 lod_center{};
+        float lod_radius{0.0f};
+        float lod_error{0.0f};
+        core::math::vec3 parent_center{};
+        float parent_radius{0.0f};
+        float parent_error{std::numeric_limits<float>::max()};
     };
 
     /**
@@ -168,6 +186,14 @@ namespace assets
         // each a run of the full level's indices, together all of them.
         // Empty for geometry without clusters, which a renderer culls whole.
         std::vector<mesh_cluster> clusters;
+        // The cluster level-of-detail hierarchy, when the geometry has one
+        // (the cook step builds it, assets/cluster_hierarchy.hpp): the
+        // clusters of every level, finest first, each a run of
+        // @ref indices — the full level's clusters (as in @ref clusters),
+        // then the coarser ones, whose runs follow every other index — with
+        // their own and their parents' errors (@ref mesh_cluster). Empty for
+        // geometry without one.
+        std::vector<mesh_cluster> cluster_hierarchy;
 
         /**
          * @brief Bounds of the positions in @ref vertex_bytes, reading a

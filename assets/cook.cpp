@@ -27,6 +27,7 @@
 #include <assets/animation_compression.hpp>
 #include <assets/asset_database.hpp>
 #include <assets/behavior_tree.hpp>
+#include <assets/cluster_hierarchy.hpp>
 #include <assets/color.hpp>
 #include <assets/cooked_model.hpp>
 #include <assets/engine_content.hpp>
@@ -208,6 +209,7 @@ namespace assets
             const bool optimize = settings.value("optimize", true);
             const bool lods = settings.value("lods", true);
             const bool clusters = settings.value("clusters", true);
+            const bool cluster_lods = settings.value("cluster_lods", true);
             for (gltf_primitive& primitive : document.primitives)
             {
                 if (optimize)
@@ -221,6 +223,10 @@ namespace assets
                 if (clusters)
                 {
                     build_clusters(primitive.geometry);
+                    if (cluster_lods)
+                    {
+                        build_cluster_hierarchy(primitive.geometry);
+                    }
                 }
             }
             // Each animation is compressed within the meta's error bound (or

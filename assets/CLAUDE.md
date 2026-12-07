@@ -85,7 +85,11 @@ It holds:
     each level simplified to half the one before (geometry with morph targets gets no coarser level, since simplification cannot follow them) while its error stays under a fraction of the mesh's extent,
     appended to the indices as a `mesh_lod` with its object-space error, `mesh_data::lods`, and its full level cut into clusters of at most 124 triangles over 64 vertices, meshoptimizer's meshlets,
     its triangles reordered so each cluster is a run of its indices, each with its box, bounding sphere and backface cone, `mesh_data::clusters`, for rigid geometry of 512 triangles or more,
-    unless the meta sets `clusters` to false) and, for a model whose meta sets `lightmap`,
+    unless the meta sets `clusters` to false,
+    with their level-of-detail hierarchy over them (`cluster_hierarchy.hpp`: groups of clusters that share vertices, meshoptimizer's partitioner, each simplified to half its triangles with its border locked and cut into new clusters, level after level until one group is left, the indices of each coarser cluster appended,
+    every cluster with its own and its parent group's error and sphere, so errors grow and spheres nest up the hierarchy and a renderer that draws a cluster when its own error is small enough and its parent's is not draws one closed surface, `mesh_data::cluster_hierarchy`,
+    for geometry of 16 clusters or more, unless the meta sets `cluster_lods` to false; the asset cache gives loose glTF models and procedural meshes the same))
+    and, for a model whose meta sets `lightmap`,
     given lightmap UVs first (`lightmap_uv.hpp`, through xatlas: the glTF's `TEXCOORD_1` when it has one inside [0, 1], else charts cut, flattened and packed into the unit square for a lightmap of about the meta's `lightmap_resolution`,
     the vertices on their seams split and the morph targets with them, the same every time, in `mesh_data::lightmap_uvs`, a stream beside the vertex records that the optimiser moves with them and every level of detail shares),
     its animations given the events its meta lists (`model_animation.hpp`: `animation.events`, by animation name, which a tools build's loose import applies as well)

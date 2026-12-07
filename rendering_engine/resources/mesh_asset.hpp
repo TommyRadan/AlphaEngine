@@ -92,6 +92,11 @@ namespace rendering_engine
         // kept on the CPU for the renderer's cluster culling; empty for
         // geometry without clusters.
         std::vector<assets::mesh_cluster> clusters;
+        // The clusters' level-of-detail hierarchy (copied from
+        // @c assets::mesh_data::cluster_hierarchy), each a run of the
+        // geometry's indices from @ref first_index; empty for geometry
+        // without one.
+        std::vector<assets::mesh_cluster> cluster_hierarchy;
         // Where the clusters sit in the arena's cluster buffer
         // (@ref mesh_arena::cluster_buffer), for the GPU culling; meaningful
         // only while @ref has_gpu_clusters.
