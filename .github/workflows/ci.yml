@@ -149,18 +149,18 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path capture | Out-Null
           $project = Join-Path (Get-Location) "projects\streamed_world"
-          foreach ($variant in @("new", "old", "new2")) {
+          foreach ($variant in @("new", "new2")) {
             if ($variant -eq "old") { $env:ALPHAENGINE_DIAG_OLD_WAIT = "1" } else { Remove-Item Env:ALPHAENGINE_DIAG_OLD_WAIT -ErrorAction SilentlyContinue }
             Write-Host "::group::run $variant"
             .\Binaries\AlphaSamples.exe --project $project --backend d3d12 --d3d12-adapter warp `
-              --d3d12-debug-layer on --width 640 --height 360 --frames 60 --fail-on-error `
+              --d3d12-debug-layer on --width 640 --height 360 --frames 80 --fail-on-error `
               --trace-out "capture\$variant.trace.json" --stats-out "capture\$variant.stats.jsonl" 2>&1 |
               Tee-Object -FilePath "capture\$variant.log" | Out-Null
             $code = $LASTEXITCODE
             Write-Host "::endgroup::"
             Write-Host "===== ${variant} exit ${code}"
             Select-String -Path "capture\$variant.log" -Pattern "streamed world:|Frame limit" | ForEach-Object { $_.Line -replace '^.*\| ', '' }
-            python .github\diag\trace_stream.py "capture\$variant.trace.json"
+            python alpha\.github\diag\trace_stream.py "capture\$variant.trace.json"
           }
           exit 0
 
