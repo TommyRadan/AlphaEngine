@@ -117,6 +117,10 @@ TEST_CASE("gltf material: each map is read with its texture's sampler, the defau
     CHECK(samplers.sheen_color == assets::texture_sampler{});
     CHECK(samplers.sheen_roughness == assets::texture_sampler{});
     CHECK(samplers.anisotropy == assets::texture_sampler{});
+    CHECK(samplers.transmission == assets::texture_sampler{});
+    CHECK(samplers.thickness == assets::texture_sampler{});
+    CHECK(samplers.diffuse_transmission == assets::texture_sampler{});
+    CHECK(samplers.diffuse_transmission_color == assets::texture_sampler{});
 }
 
 TEST_CASE("gltf material: the extension maps take the first one's sampler, warned about when their own differs")
@@ -217,4 +221,20 @@ TEST_CASE("gltf material: the extension maps take the first one's sampler, warne
     samplers = rendering_engine::gltf_material_samplers(document, description);
     CHECK(samplers.anisotropy == clamped);
     CHECK_FALSE(warned("gives anisotropyTexture"));
+
+    // The transmission's, the volume's and the diffuse transmission's maps
+    // come after the sheen's, in that order.
+    description.anisotropy.reset();
+    description.transmission = assets::gltf_transmission{.texture = 0};
+    description.volume = assets::gltf_volume{.thickness_texture = 1};
+    description.diffuse_transmission = assets::gltf_diffuse_transmission{.texture = 2, .color_texture = 1};
+    core::logging::clear_recent_messages();
+    samplers = rendering_engine::gltf_material_samplers(document, description);
+    CHECK(samplers.transmission == clamped);
+    CHECK(samplers.thickness == clamped);
+    CHECK(samplers.diffuse_transmission == clamped);
+    CHECK(samplers.diffuse_transmission_color == clamped);
+    CHECK(warned("gives thicknessTexture another sampler than transmissionTexture"));
+    CHECK(warned("gives diffuseTransmissionColorTexture another sampler than transmissionTexture"));
+    CHECK_FALSE(warned("gives diffuseTransmissionTexture"));
 }

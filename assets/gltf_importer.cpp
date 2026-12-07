@@ -951,6 +951,11 @@ namespace assets
                 {
                     mark(material.volume.thickness_texture, used_as_data);
                 }
+                if (material.has_diffuse_transmission)
+                {
+                    mark(material.diffuse_transmission.diffuse_transmission_texture, used_as_alpha_data);
+                    mark(material.diffuse_transmission.diffuse_transmission_color_texture, used_as_srgb_color);
+                }
             }
 
             // Each sampler is read once, however many textures name it.
@@ -1096,26 +1101,19 @@ namespace assets
                                                   : read.attenuation_distance;
                 volume.attenuation_color = to_vec3(read.attenuation_color);
             }
+            if (material.has_diffuse_transmission)
+            {
+                const cgltf_diffuse_transmission& read = material.diffuse_transmission;
+                gltf_diffuse_transmission& diffuse = description.diffuse_transmission.emplace();
+                diffuse.factor = read.diffuse_transmission_factor;
+                diffuse.texture = slot_texture(ctx, read.diffuse_transmission_texture, "diffuseTransmissionTexture");
+                diffuse.color_factor = to_vec3(read.diffuse_transmission_color_factor);
+                diffuse.color_texture =
+                    slot_texture(ctx, read.diffuse_transmission_color_texture, "diffuseTransmissionColorTexture");
+            }
             if (material.has_ior)
             {
                 description.ior = material.ior.ior;
-            }
-            std::string used;
-            const auto note = [&used](bool has, const char* name)
-            {
-                if (has)
-                {
-                    used.append(used.empty() ? "" : ", ").append(name);
-                }
-            };
-            note(material.has_transmission, "KHR_materials_transmission");
-            note(material.has_volume, "KHR_materials_volume");
-            if (!used.empty())
-            {
-                LOG_INF("gltf: material '%s' of '%s' uses %s, read but not drawn",
-                        description.name.c_str(),
-                        ctx.path_name(),
-                        used.c_str());
             }
         }
 

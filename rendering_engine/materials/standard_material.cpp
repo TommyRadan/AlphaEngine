@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstddef>
 #include <initializer_list>
+#include <limits>
 #include <span>
 #include <tuple>
 #include <utility>
@@ -24,7 +25,7 @@
 
 namespace
 {
-    // std140 layout for the per-material params UBO, nine vec4 rows:
+    // std140 layout for the per-material params UBO, twelve vec4 rows:
     //   0  baseColor   (rgb tint, a alpha)
     //   16 emissive    (rgb colour, a intensity)
     //   32 params      (x metalness, y roughness, z opacity, w occlusion strength)
@@ -37,25 +38,30 @@ namespace
     //                   of its rotation; w the number of the scattering
     //                   profile, subsurface_profiles.hpp)
     //   128 subsurface (rgb scattering colour; a scattering radius)
-    // 144 bytes total. Which maps are sampled is a compile-time keyword,
+    //   144 transmission (x transmission factor, y thickness, z inverse
+    //                   attenuation distance, 0 for none; w ior)
+    //   160 attenuation (rgb attenuation colour, linear)
+    //   176 diffuseTransmission (rgb diffuse transmission colour, linear;
+    //                   a diffuse transmission factor)
+    // 192 bytes total. Which maps are sampled is a compile-time keyword,
     // not a flag in here.
-    constexpr size_t material_ubo_size = 144;
+    constexpr size_t material_ubo_size = 192;
     constexpr size_t material_param_count = material_ubo_size / sizeof(float);
 
     // The record standard.hlsl reads when the template draws by index
     // (StandardRecord): the params block above, then a texture and a
     // sampler index of the bindless tables per map, in the order of
     // record_maps, padded to a multiple of 16.
-    constexpr std::size_t record_map_count = 17;
+    constexpr std::size_t record_map_count = 22;
     // The two cube maps among them, the environment's.
     constexpr std::size_t irradiance_map = 6;
     constexpr std::size_t prefiltered_map = 7;
     struct standard_record
     {
         std::array<float, material_param_count> params{};
-        std::array<uint32_t, 36> maps{};
+        std::array<uint32_t, 44> maps{};
     };
-    static_assert(sizeof(standard_record) == 288, "a standard record is nine vec4s and nine uvec4s");
+    static_assert(sizeof(standard_record) == 368, "a standard record is twelve vec4s and eleven uvec4s");
     static_assert(2 * record_map_count <= std::tuple_size_v<decltype(standard_record::maps)>);
 
     // Attribute location of the tangent in the position+uv+normal+tangent
@@ -144,6 +150,30 @@ namespace
     float held_subsurface_radius(float radius)
     {
         return std::isfinite(radius) ? std::max(radius, 0.0f) : 0.0f;
+    }
+
+    // A volume's thickness as set_thickness holds it: 0 or more, 0 for a
+    // value that is not finite.
+    float held_thickness(float thickness)
+    {
+        return std::isfinite(thickness) ? std::max(thickness, 0.0f) : 0.0f;
+    }
+
+    // An attenuation distance as set_attenuation_distance holds it: above 0,
+    // infinite (no attenuation) for 0 or less or a value that is not a
+    // number.
+    float held_attenuation_distance(float distance)
+    {
+        return distance > 0.0f ? distance : std::numeric_limits<float>::infinity();
+    }
+
+    // A colour each component of which is 0 to 1, 1 for one that is not
+    // finite: an attenuation colour or a diffuse transmission colour, as
+    // their setters hold them.
+    core::math::vec3 held_unit_color(const core::math::vec3& color)
+    {
+        const auto component = [](float value) { return std::isfinite(value) ? std::clamp(value, 0.0f, 1.0f) : 1.0f; };
+        return core::math::vec3{component(color.x), component(color.y), component(color.z)};
     }
 } // namespace
 
@@ -244,7 +274,11 @@ namespace rendering_engine
                                        gpu::shader_bindings::material_clearcoat_normal_map,
                                        gpu::shader_bindings::material_sheen_color_map,
                                        gpu::shader_bindings::material_sheen_roughness_map,
-                                       gpu::shader_bindings::material_anisotropy_map})
+                                       gpu::shader_bindings::material_anisotropy_map,
+                                       gpu::shader_bindings::material_transmission_map,
+                                       gpu::shader_bindings::material_thickness_map,
+                                       gpu::shader_bindings::material_diffuse_transmission_map,
+                                       gpu::shader_bindings::material_diffuse_transmission_color_map})
         {
             gpu::bind_group_layout_entry entry{binding, gpu::binding_kind::texture};
             entry.own_sampler = false;
@@ -287,6 +321,10 @@ namespace rendering_engine
         // references.
         release_per_material_bind_group();
         release_slot(m_anisotropy_map);
+        release_slot(m_diffuse_transmission_color_map);
+        release_slot(m_diffuse_transmission_map);
+        release_slot(m_thickness_map);
+        release_slot(m_transmission_map);
         release_slot(m_sheen_roughness_map);
         release_slot(m_sheen_color_map);
         release_slot(m_clearcoat_normal_map);
@@ -359,6 +397,12 @@ namespace rendering_engine
         m_subsurface_color = held_sheen_color(values.subsurface_color);
         m_subsurface_radius = held_subsurface_radius(values.subsurface_radius);
         update_subsurface_profile();
+        m_transmission_factor = held_clearcoat_value(values.transmission_factor);
+        m_thickness = held_thickness(values.thickness);
+        m_attenuation_distance = held_attenuation_distance(values.attenuation_distance);
+        m_attenuation_color = held_unit_color(values.attenuation_color);
+        m_diffuse_transmission_factor = held_clearcoat_value(values.diffuse_transmission_factor);
+        m_diffuse_transmission_color = held_unit_color(values.diffuse_transmission_color);
         update_keywords();
         upload_params();
     }
@@ -640,6 +684,159 @@ namespace rendering_engine
         const uint32_t profile = standard_subsurface_profiles().acquire(m_subsurface_color, m_subsurface_radius);
         standard_subsurface_profiles().release(m_subsurface_profile);
         m_subsurface_profile = profile;
+    }
+
+    void standard_material::set_transmission_factor(float factor)
+    {
+        m_transmission_factor = held_clearcoat_value(factor);
+        update_keywords();
+        upload_params();
+    }
+
+    float standard_material::transmission_factor() const noexcept
+    {
+        return m_transmission_factor;
+    }
+
+    void standard_material::set_thickness(float thickness)
+    {
+        m_thickness = held_thickness(thickness);
+        update_keywords();
+        upload_params();
+    }
+
+    float standard_material::thickness() const noexcept
+    {
+        return m_thickness;
+    }
+
+    void standard_material::set_attenuation_distance(float distance)
+    {
+        m_attenuation_distance = held_attenuation_distance(distance);
+        upload_params();
+    }
+
+    float standard_material::attenuation_distance() const noexcept
+    {
+        return m_attenuation_distance;
+    }
+
+    void standard_material::set_attenuation_color(const core::math::vec3& color)
+    {
+        m_attenuation_color = held_unit_color(color);
+        upload_params();
+    }
+
+    const core::math::vec3& standard_material::attenuation_color() const noexcept
+    {
+        return m_attenuation_color;
+    }
+
+    void standard_material::set_diffuse_transmission_factor(float factor)
+    {
+        m_diffuse_transmission_factor = held_clearcoat_value(factor);
+        update_keywords();
+        upload_params();
+    }
+
+    float standard_material::diffuse_transmission_factor() const noexcept
+    {
+        return m_diffuse_transmission_factor;
+    }
+
+    void standard_material::set_diffuse_transmission_color(const core::math::vec3& color)
+    {
+        m_diffuse_transmission_color = held_unit_color(color);
+        upload_params();
+    }
+
+    const core::math::vec3& standard_material::diffuse_transmission_color() const noexcept
+    {
+        return m_diffuse_transmission_color;
+    }
+
+    void standard_material::set_transmission_map(const assets::image& image, assets::color_space space)
+    {
+        set_slot_image(m_transmission_map, image, space);
+    }
+
+    void standard_material::set_transmission_map(std::shared_ptr<texture_asset> texture)
+    {
+        set_slot_asset(m_transmission_map, std::move(texture));
+    }
+
+    void standard_material::set_transmission_map(std::shared_ptr<texture_asset> texture,
+                                                 const assets::texture_sampler& sampler)
+    {
+        set_slot_asset(m_transmission_map, std::move(texture), sampler);
+    }
+
+    void standard_material::clear_transmission_map()
+    {
+        clear_slot(m_transmission_map);
+    }
+
+    void standard_material::set_thickness_map(const assets::image& image, assets::color_space space)
+    {
+        set_slot_image(m_thickness_map, image, space);
+    }
+
+    void standard_material::set_thickness_map(std::shared_ptr<texture_asset> texture)
+    {
+        set_slot_asset(m_thickness_map, std::move(texture));
+    }
+
+    void standard_material::set_thickness_map(std::shared_ptr<texture_asset> texture,
+                                              const assets::texture_sampler& sampler)
+    {
+        set_slot_asset(m_thickness_map, std::move(texture), sampler);
+    }
+
+    void standard_material::clear_thickness_map()
+    {
+        clear_slot(m_thickness_map);
+    }
+
+    void standard_material::set_diffuse_transmission_map(const assets::image& image, assets::color_space space)
+    {
+        set_slot_image(m_diffuse_transmission_map, image, space);
+    }
+
+    void standard_material::set_diffuse_transmission_map(std::shared_ptr<texture_asset> texture)
+    {
+        set_slot_asset(m_diffuse_transmission_map, std::move(texture));
+    }
+
+    void standard_material::set_diffuse_transmission_map(std::shared_ptr<texture_asset> texture,
+                                                         const assets::texture_sampler& sampler)
+    {
+        set_slot_asset(m_diffuse_transmission_map, std::move(texture), sampler);
+    }
+
+    void standard_material::clear_diffuse_transmission_map()
+    {
+        clear_slot(m_diffuse_transmission_map);
+    }
+
+    void standard_material::set_diffuse_transmission_color_map(const assets::image& image, assets::color_space space)
+    {
+        set_slot_image(m_diffuse_transmission_color_map, image, space);
+    }
+
+    void standard_material::set_diffuse_transmission_color_map(std::shared_ptr<texture_asset> texture)
+    {
+        set_slot_asset(m_diffuse_transmission_color_map, std::move(texture));
+    }
+
+    void standard_material::set_diffuse_transmission_color_map(std::shared_ptr<texture_asset> texture,
+                                                               const assets::texture_sampler& sampler)
+    {
+        set_slot_asset(m_diffuse_transmission_color_map, std::move(texture), sampler);
+    }
+
+    void standard_material::clear_diffuse_transmission_color_map()
+    {
+        clear_slot(m_diffuse_transmission_color_map);
     }
 
     void standard_material::set_clearcoat_map(const assets::image& image, assets::color_space space)
@@ -956,7 +1153,11 @@ namespace rendering_engine
                                      &m_clearcoat_normal_map,
                                      &m_sheen_color_map,
                                      &m_sheen_roughness_map,
-                                     &m_anisotropy_map})
+                                     &m_anisotropy_map,
+                                     &m_transmission_map,
+                                     &m_thickness_map,
+                                     &m_diffuse_transmission_map,
+                                     &m_diffuse_transmission_color_map})
         {
             if (slot->asset != nullptr)
             {
@@ -967,7 +1168,7 @@ namespace rendering_engine
 
     bool standard_material::refresh_texture_assets()
     {
-        const std::array<const map_slot*, 15> slots = {&m_albedo_map,
+        const std::array<const map_slot*, 19> slots = {&m_albedo_map,
                                                        &m_normal_map,
                                                        &m_metalness_map,
                                                        &m_roughness_map,
@@ -981,7 +1182,11 @@ namespace rendering_engine
                                                        &m_clearcoat_normal_map,
                                                        &m_sheen_color_map,
                                                        &m_sheen_roughness_map,
-                                                       &m_anisotropy_map};
+                                                       &m_anisotropy_map,
+                                                       &m_transmission_map,
+                                                       &m_thickness_map,
+                                                       &m_diffuse_transmission_map,
+                                                       &m_diffuse_transmission_color_map};
         const bool stale = std::any_of(
             slots.begin(),
             slots.end(),
@@ -1200,6 +1405,37 @@ namespace rendering_engine
         {
             mask |= keyword_bit(material_keyword::use_subsurface);
         }
+        // The transmission's map and the volume are read only in its
+        // variant, the volume's map only in the volume's.
+        if (m_transmission_factor > 0.0f)
+        {
+            mask |= keyword_bit(material_keyword::use_transmission);
+            if (m_transmission_map.bound())
+            {
+                mask |= keyword_bit(material_keyword::use_transmission_map);
+            }
+            if (m_thickness > 0.0f)
+            {
+                mask |= keyword_bit(material_keyword::use_volume);
+                if (m_thickness_map.bound())
+                {
+                    mask |= keyword_bit(material_keyword::use_thickness_map);
+                }
+            }
+        }
+        // The diffuse transmission's maps are read only in its variant.
+        if (m_diffuse_transmission_factor > 0.0f)
+        {
+            mask |= keyword_bit(material_keyword::use_diffuse_transmission);
+            if (m_diffuse_transmission_map.bound())
+            {
+                mask |= keyword_bit(material_keyword::use_diffuse_transmission_map);
+            }
+            if (m_diffuse_transmission_color_map.bound())
+            {
+                mask |= keyword_bit(material_keyword::use_diffuse_transmission_color_map);
+            }
+        }
         set_keywords(mask);
     }
 
@@ -1212,7 +1448,11 @@ namespace rendering_engine
                                      &m_clearcoat_normal_map,
                                      &m_sheen_color_map,
                                      &m_sheen_roughness_map,
-                                     &m_anisotropy_map})
+                                     &m_anisotropy_map,
+                                     &m_transmission_map,
+                                     &m_thickness_map,
+                                     &m_diffuse_transmission_map,
+                                     &m_diffuse_transmission_color_map})
         {
             if (slot->bound())
             {
@@ -1245,7 +1485,7 @@ namespace rendering_engine
         // is off then, so only that sampler is read from it. The other
         // extension slots have no sampler of their own.
         const map_slot* const extension = extension_sampler_slot();
-        const std::array<std::tuple<uint32_t, const map_slot*, bool>, 14> maps = {{
+        const std::array<std::tuple<uint32_t, const map_slot*, bool>, 18> maps = {{
             {gpu::shader_bindings::material_albedo_map, &m_albedo_map, true},
             {gpu::shader_bindings::material_normal_map, &m_normal_map, true},
             {gpu::shader_bindings::material_metalness_map, m_orm_map.bound() ? &m_orm_map : &m_metalness_map, true},
@@ -1260,6 +1500,10 @@ namespace rendering_engine
             {gpu::shader_bindings::material_sheen_color_map, &m_sheen_color_map, false},
             {gpu::shader_bindings::material_sheen_roughness_map, &m_sheen_roughness_map, false},
             {gpu::shader_bindings::material_anisotropy_map, &m_anisotropy_map, false},
+            {gpu::shader_bindings::material_transmission_map, &m_transmission_map, false},
+            {gpu::shader_bindings::material_thickness_map, &m_thickness_map, false},
+            {gpu::shader_bindings::material_diffuse_transmission_map, &m_diffuse_transmission_map, false},
+            {gpu::shader_bindings::material_diffuse_transmission_color_map, &m_diffuse_transmission_color_map, false},
         }};
         // Remember which texture of each shared asset the group now
         // samples, so refresh_texture_assets notices when it is replaced.
@@ -1277,7 +1521,11 @@ namespace rendering_engine
                                &m_clearcoat_normal_map,
                                &m_sheen_color_map,
                                &m_sheen_roughness_map,
-                               &m_anisotropy_map})
+                               &m_anisotropy_map,
+                               &m_transmission_map,
+                               &m_thickness_map,
+                               &m_diffuse_transmission_map,
+                               &m_diffuse_transmission_color_map})
         {
             slot->generation = slot->asset != nullptr ? slot->asset->generation : 0;
         }
@@ -1368,6 +1616,17 @@ namespace rendering_engine
         payload[33] = m_subsurface_color.y;
         payload[34] = m_subsurface_color.z;
         payload[35] = m_subsurface_radius;
+        payload[36] = m_transmission_factor;
+        payload[37] = m_thickness;
+        payload[38] = std::isfinite(m_attenuation_distance) ? 1.0f / m_attenuation_distance : 0.0f;
+        payload[39] = m_ior;
+        payload[40] = m_attenuation_color.x;
+        payload[41] = m_attenuation_color.y;
+        payload[42] = m_attenuation_color.z;
+        payload[44] = m_diffuse_transmission_color.x;
+        payload[45] = m_diffuse_transmission_color.y;
+        payload[46] = m_diffuse_transmission_color.z;
+        payload[47] = m_diffuse_transmission_factor;
 
         if (m_uploaded != payload)
         {
@@ -1405,6 +1664,11 @@ namespace rendering_engine
             m_sheen_color_map.handle(),
             m_sheen_roughness_map.handle(),
             m_anisotropy_map.handle(),
+            gpu::texture{},
+            m_transmission_map.handle(),
+            m_thickness_map.handle(),
+            m_diffuse_transmission_map.handle(),
+            m_diffuse_transmission_color_map.handle(),
         };
         const std::array<const map_slot*, record_map_count> record_slots = {
             &m_albedo_map,
@@ -1424,6 +1688,11 @@ namespace rendering_engine
             &m_sheen_color_map,
             &m_sheen_roughness_map,
             &m_anisotropy_map,
+            nullptr,
+            &m_transmission_map,
+            &m_thickness_map,
+            &m_diffuse_transmission_map,
+            &m_diffuse_transmission_color_map,
         };
         standard_record record{};
         record.params = payload;

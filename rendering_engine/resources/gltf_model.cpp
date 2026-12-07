@@ -98,6 +98,14 @@ namespace rendering_engine
             // KHR_materials_anisotropy's anisotropyTexture (its RG direction
             // and B strength, linear).
             std::shared_ptr<texture_asset> anisotropy;
+            // KHR_materials_transmission's transmissionTexture (its R),
+            // KHR_materials_volume's thicknessTexture (its G) and
+            // KHR_materials_diffuse_transmission's diffuseTransmissionTexture
+            // (its A) and diffuseTransmissionColorTexture (its RGB, sRGB).
+            std::shared_ptr<texture_asset> transmission;
+            std::shared_ptr<texture_asset> thickness;
+            std::shared_ptr<texture_asset> diffuse_transmission;
+            std::shared_ptr<texture_asset> diffuse_transmission_color;
 
             gltf_map_samplers samplers;
 
@@ -138,6 +146,20 @@ namespace rendering_engine
             if (material.anisotropy.has_value())
             {
                 maps.anisotropy = slot(material.anisotropy->texture, assets::color_space::linear);
+            }
+            if (material.transmission.has_value())
+            {
+                maps.transmission = slot(material.transmission->texture, assets::color_space::linear);
+            }
+            if (material.volume.has_value())
+            {
+                maps.thickness = slot(material.volume->thickness_texture, assets::color_space::linear);
+            }
+            if (material.diffuse_transmission.has_value())
+            {
+                maps.diffuse_transmission = slot(material.diffuse_transmission->texture, assets::color_space::linear);
+                maps.diffuse_transmission_color =
+                    slot(material.diffuse_transmission->color_texture, assets::color_space::srgb);
             }
             maps.samplers = gltf_material_samplers(document, material);
             const std::size_t occlusion_image = texture_image(document, material.occlusion_texture);
@@ -194,6 +216,24 @@ namespace rendering_engine
                 material->set_anisotropy_strength(description.anisotropy->strength);
                 material->set_anisotropy_rotation(description.anisotropy->rotation);
             }
+            // KHR_materials_transmission, KHR_materials_volume (whose
+            // thickness and attenuation only a transmissive surface reads)
+            // and KHR_materials_diffuse_transmission.
+            if (description.transmission.has_value())
+            {
+                material->set_transmission_factor(description.transmission->factor);
+            }
+            if (description.volume.has_value())
+            {
+                material->set_thickness(description.volume->thickness_factor);
+                material->set_attenuation_distance(description.volume->attenuation_distance);
+                material->set_attenuation_color(description.volume->attenuation_color);
+            }
+            if (description.diffuse_transmission.has_value())
+            {
+                material->set_diffuse_transmission_factor(description.diffuse_transmission->factor);
+                material->set_diffuse_transmission_color(description.diffuse_transmission->color_factor);
+            }
 
             // Each map binds the cache's texture, shared with the model's
             // textures and followed by a debug hot reload, read with its
@@ -242,6 +282,23 @@ namespace rendering_engine
             if (maps.anisotropy != nullptr)
             {
                 material->set_anisotropy_map(maps.anisotropy, samplers.anisotropy);
+            }
+            if (maps.transmission != nullptr)
+            {
+                material->set_transmission_map(maps.transmission, samplers.transmission);
+            }
+            if (maps.thickness != nullptr)
+            {
+                material->set_thickness_map(maps.thickness, samplers.thickness);
+            }
+            if (maps.diffuse_transmission != nullptr)
+            {
+                material->set_diffuse_transmission_map(maps.diffuse_transmission, samplers.diffuse_transmission);
+            }
+            if (maps.diffuse_transmission_color != nullptr)
+            {
+                material->set_diffuse_transmission_color_map(maps.diffuse_transmission_color,
+                                                             samplers.diffuse_transmission_color);
             }
 
             // glTF's packed R occlusion / G roughness / B metallic layout is
@@ -305,7 +362,11 @@ namespace rendering_engine
         const assets::gltf_clearcoat clearcoat = description.clearcoat.value_or(assets::gltf_clearcoat{});
         const assets::gltf_sheen sheen = description.sheen.value_or(assets::gltf_sheen{});
         const assets::gltf_anisotropy anisotropy = description.anisotropy.value_or(assets::gltf_anisotropy{});
-        const std::array<extension_map, 8> extension_maps = {{
+        const assets::gltf_transmission transmission = description.transmission.value_or(assets::gltf_transmission{});
+        const assets::gltf_volume volume = description.volume.value_or(assets::gltf_volume{});
+        const assets::gltf_diffuse_transmission diffuse =
+            description.diffuse_transmission.value_or(assets::gltf_diffuse_transmission{});
+        const std::array<extension_map, 12> extension_maps = {{
             {"specularTexture", specular.texture, &samplers.specular},
             {"specularColorTexture", specular.color_texture, &samplers.specular_color},
             {"clearcoatTexture", clearcoat.texture, &samplers.clearcoat},
@@ -314,6 +375,10 @@ namespace rendering_engine
             {"sheenColorTexture", sheen.color_texture, &samplers.sheen_color},
             {"sheenRoughnessTexture", sheen.roughness_texture, &samplers.sheen_roughness},
             {"anisotropyTexture", anisotropy.texture, &samplers.anisotropy},
+            {"transmissionTexture", transmission.texture, &samplers.transmission},
+            {"thicknessTexture", volume.thickness_texture, &samplers.thickness},
+            {"diffuseTransmissionTexture", diffuse.texture, &samplers.diffuse_transmission},
+            {"diffuseTransmissionColorTexture", diffuse.color_texture, &samplers.diffuse_transmission_color},
         }};
         const extension_map* first = nullptr;
         for (const extension_map& map : extension_maps)

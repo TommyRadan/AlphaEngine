@@ -88,6 +88,14 @@ float4 ps_main(vertex_output input, bool front_facing : SV_IsFrontFace) : SV_Tar
     lit.subsurface_color = ((float3)(0.0));
     lit.subsurface_radius = 0.0;
     lit.subsurface_profile = 0.0;
+    // Nor does any light pass through it.
+    lit.ior = 1.5;
+    lit.transmission = 0.0;
+    lit.thickness = 0.0;
+    lit.attenuation_color = ((float3)(1.0));
+    lit.inverse_attenuation_distance = 0.0;
+    lit.diffuse_transmission = 0.0;
+    lit.diffuse_transmission_color = ((float3)(1.0));
 
     float4 environment = material_param(environment);
     float3 color = shade_lit_surface(lit, input, front_facing, environment.x > 0.5, environment.y);

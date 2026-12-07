@@ -272,13 +272,18 @@ TEST_CASE("gltf importer: the KHR_materials extensions are read, their colour te
             "KHR_materials_volume": {"thicknessFactor": 0.2, "thicknessTexture": {"index": 1},
                                      "attenuationDistance": 0.5, "attenuationColor": [0.6, 0.8, 0.9]}}},
         {"name": "clear_glass", "extensions": {"KHR_materials_volume": {"thicknessFactor": 1.0}}},
-        {"name": "plain"}
+        {"name": "plain"},
+        {"name": "leaf", "extensions": {
+            "KHR_materials_diffuse_transmission": {"diffuseTransmissionFactor": 0.4,
+                                                   "diffuseTransmissionTexture": {"index": 1},
+                                                   "diffuseTransmissionColorFactor": [0.5, 0.9, 0.2],
+                                                   "diffuseTransmissionColorTexture": {"index": 0}}}}
     ])");
     text.erase(text.rfind('}'));
     text += R"(,
     "extensionsUsed": ["KHR_materials_clearcoat", "KHR_materials_specular", "KHR_materials_ior",
                        "KHR_materials_sheen", "KHR_materials_anisotropy", "KHR_materials_transmission",
-                       "KHR_materials_volume"],
+                       "KHR_materials_volume", "KHR_materials_diffuse_transmission"],
     "images": [{"uri": "pixel.png"}],
     "textures": [{"source": 0}, {"source": 0}]
 })";
@@ -293,14 +298,15 @@ TEST_CASE("gltf importer: the KHR_materials extensions are read, their colour te
     // is not noted.
     CHECK_FALSE(logged("material 'car_paint' of"));
     CHECK_FALSE(logged("KHR_materials_clearcoat"));
-    // The sheen and the anisotropy are drawn, so the velvet is not noted;
-    // the glass is, for its transmission and volume.
+    // Every extension is drawn, so no material is noted.
     CHECK_FALSE(logged("material 'velvet' of"));
+    CHECK_FALSE(logged("material 'glass' of"));
+    CHECK_FALSE(logged("material 'leaf' of"));
+    CHECK_FALSE(logged("read but not drawn"));
     CHECK_FALSE(logged("KHR_materials_sheen"));
     CHECK_FALSE(logged("KHR_materials_anisotropy"));
-    CHECK(logged("uses KHR_materials_transmission, KHR_materials_volume, read but not drawn"));
     CHECK_FALSE(logged("material 'plain' of"));
-    REQUIRE(document.materials.size() == 5);
+    REQUIRE(document.materials.size() == 6);
     REQUIRE(document.textures.size() == 2);
     CHECK(document.textures[0].space == assets::color_space::srgb);
     CHECK(document.textures[1].space == assets::color_space::linear);
@@ -354,7 +360,15 @@ TEST_CASE("gltf importer: the KHR_materials extensions are read, their colour te
     CHECK_FALSE(plain.specular.has_value());
     CHECK_FALSE(plain.transmission.has_value());
     CHECK_FALSE(plain.volume.has_value());
+    CHECK_FALSE(plain.diffuse_transmission.has_value());
     CHECK_FALSE(plain.ior.has_value());
+
+    const assets::gltf_material& leaf = document.materials[5];
+    REQUIRE(leaf.diffuse_transmission.has_value());
+    CHECK(leaf.diffuse_transmission->factor == doctest::Approx(0.4f));
+    CHECK(leaf.diffuse_transmission->texture == 1);
+    CHECK(leaf.diffuse_transmission->color_factor.y == doctest::Approx(0.9f));
+    CHECK(leaf.diffuse_transmission->color_texture == 0);
 }
 
 TEST_CASE("gltf importer: an alpha-channel slot shares a colour texture without a warning, as the spec packs them")

@@ -27,11 +27,11 @@ TEST_CASE("standard material: the dielectric reflectance of an index of refracti
     CHECK(standard_material::dielectric_f0(1.6f) > standard_material::dielectric_f0(1.5f));
 }
 
-TEST_CASE("standard material: its record holds nine parameter rows and the maps' indices")
+TEST_CASE("standard material: its record holds twelve parameter rows and the maps' indices")
 {
     const rendering_engine::material_template_descriptor descriptor =
         rendering_engine::standard_material::template_descriptor({});
-    CHECK(descriptor.material_record_size == 288);
+    CHECK(descriptor.material_record_size == 368);
 }
 
 TEST_CASE("standard material: its pipelines hold at most 16 samplers per stage, the extension maps sharing one")
@@ -48,8 +48,9 @@ TEST_CASE("standard material: its pipelines hold at most 16 samplers per stage, 
     CHECK(frame + material <= 16);
     CHECK(gpu::sampler_binding_count(descriptor.draw_layout) == 0);
 
-    // The specular colour map, the clear coat's maps, the sheen's maps and
-    // the anisotropy's map read through the specular map's sampler.
+    // The specular colour map and the clear coat's, the sheen's, the
+    // anisotropy's and the transmission's maps read through the specular
+    // map's sampler.
     int found = 0;
     for (const gpu::bind_group_layout_entry& entry : descriptor.material_layout.entries)
     {
@@ -59,7 +60,11 @@ TEST_CASE("standard material: its pipelines hold at most 16 samplers per stage, 
             entry.binding == gpu::shader_bindings::material_clearcoat_normal_map ||
             entry.binding == gpu::shader_bindings::material_sheen_color_map ||
             entry.binding == gpu::shader_bindings::material_sheen_roughness_map ||
-            entry.binding == gpu::shader_bindings::material_anisotropy_map)
+            entry.binding == gpu::shader_bindings::material_anisotropy_map ||
+            entry.binding == gpu::shader_bindings::material_transmission_map ||
+            entry.binding == gpu::shader_bindings::material_thickness_map ||
+            entry.binding == gpu::shader_bindings::material_diffuse_transmission_map ||
+            entry.binding == gpu::shader_bindings::material_diffuse_transmission_color_map)
         {
             ++found;
             CHECK_FALSE(entry.own_sampler);
@@ -69,7 +74,7 @@ TEST_CASE("standard material: its pipelines hold at most 16 samplers per stage, 
             CHECK(entry.own_sampler);
         }
     }
-    CHECK(found == 7);
+    CHECK(found == 11);
 }
 
 TEST_CASE("standard material: a map's default sampling is its cached texture's own sampler, any other is read as named")

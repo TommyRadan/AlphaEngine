@@ -480,6 +480,7 @@ namespace assets
             "L",
             "LIGHT_CLUSTERS_WRITE",
             "MAX_DIRECTIONAL",
+            "MODEL_SCALE",
             "N",
             "NDF",
             "NORMAL",

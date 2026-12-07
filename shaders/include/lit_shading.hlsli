@@ -15,10 +15,12 @@
 // transformed cosines (include/area_lights.hlsli), image-based ambient
 // from the environment tables when one is attached, its diffuse light from the draw's lightmap
 // where it has one (include/baked_lighting.hlsli), occluded by the
-// surface's own occlusion or the screen's, a sheen over the lit surface
-// where USE_SHEEN is set, the diffuse light pre-integrated over the
-// surface's curvature by its scattering profile where USE_SUBSURFACE is
-// set (include/subsurface.hlsli), emissive, a clear coat over all of it where
+// surface's own occlusion or the screen's, the light that passes through
+// it where USE_TRANSMISSION or USE_DIFFUSE_TRANSMISSION is set
+// (include/transmission.hlsli), a sheen over the lit surface where
+// USE_SHEEN is set, the diffuse light pre-integrated over the surface's
+// curvature by its scattering profile where USE_SUBSURFACE is set
+// (include/subsurface.hlsli), emissive, a clear coat over all of it where
 // USE_CLEARCOAT is set, and distance fog unless NO_FOG is set.
 //
 // The includer declares the environment's maps before it includes this
@@ -48,6 +50,7 @@
 #include "include/screen_space_reflections.hlsli"
 #include "include/subsurface.hlsli"
 #include "include/lit_vertex.hlsli"
+#include "include/transmission.hlsli"
 
 // The anisotropic lobe needs the tangent frame, which the anisotropy's
 // direction lies along; without it the lobe stays isotropic.
@@ -100,6 +103,28 @@ struct lit_surface
     // The profile's number in the profile table, which the screen-space
     // diffusion reads it by, 0 for none (include/subsurface.hlsli).
     float subsurface_profile;
+    // The index of refraction of its dielectric part (KHR_materials_ior),
+    // which bends the light that passes through it.
+    float ior;
+    // How much of the light its dielectric part does not reflect passes
+    // through it, 0 to 1 (KHR_materials_transmission's transmissionFactor),
+    // drawn only where USE_TRANSMISSION is set: the scene behind it,
+    // refracted and blurred by its roughness, tinted by its albedo.
+    float transmission;
+    // The thickness of the volume under it in the mesh's units, 0 for a thin
+    // wall, and the colour white light turns after crossing 1 /
+    // inverse_attenuation_distance of it, an inverse distance of 0 absorbing
+    // nothing (KHR_materials_volume), read only where USE_VOLUME is set.
+    float thickness;
+    float3 attenuation_color;
+    float inverse_attenuation_distance;
+    // How much of the light its dielectric part neither reflects nor
+    // transmits passes through it diffusely, 0 to 1, and the colour of that
+    // light (KHR_materials_diffuse_transmission), for thin surfaces lit from
+    // behind (leaves, paper), drawn only where USE_DIFFUSE_TRANSMISSION is
+    // set.
+    float diffuse_transmission;
+    float3 diffuse_transmission_color;
 };
 
 // Geometric specular anti-aliasing (Tokuyoshi & Kaplanyan 2019,
@@ -285,6 +310,35 @@ float3 shade_lit_surface(lit_surface surface,
     float3 anisotropyB = cross(N, anisotropyT);
     R = reflect(-V, anisotropic_bent_normal(N, V, anisotropyB, anisotropy, roughness));
 #endif
+
+    // The light that passes through the dielectric part leaves its diffuse
+    // reflection the rest: the specular transmission takes its share of the
+    // light the surface does not reflect, and the diffuse transmission its
+    // share of what remains (the glTF layering).
+    float3 diffuseAlbedo = albedo;
+#if defined(USE_TRANSMISSION) || defined(USE_DIFFUSE_TRANSMISSION)
+    float3 transmittedLo = ((float3)(0.0));
+#endif
+#ifdef USE_TRANSMISSION
+    float transmission = saturate(surface.transmission);
+    diffuseAlbedo *= 1.0 - transmission;
+#ifdef USE_VOLUME
+    float3 transmissionRay = transmission_ray(N, V, max(surface.thickness, 0.0), surface.ior, input.modelScale);
+#else
+    float3 transmissionRay = ((float3)(0.0));
+#endif
+#else
+    float transmission = 0.0;
+#endif
+#ifdef USE_DIFFUSE_TRANSMISSION
+    float diffuseTransmission = saturate(surface.diffuse_transmission) * (1.0 - transmission);
+    diffuseAlbedo *= 1.0 - saturate(surface.diffuse_transmission);
+    // What the surface's Fresnel at the view's angle leaves of its
+    // dielectric part, for the diffuse light it lets through.
+    float3 diffuseTransmissionWeight = diffuseTransmission * surface.diffuse_transmission_color *
+                                       (((float3)(1.0)) - fresnel_schlick(clamp(dot(N, V), 1e-4, 1.0), F0, f90)) *
+                                       (1.0 - metalness);
+#endif
 #ifdef USE_CLEARCOAT
     // The clear coat keeps its own normal and roughness, which the decals
     // leave as they are, clamped and widened as the base's are.
@@ -322,20 +376,30 @@ float3 shade_lit_surface(lit_surface surface,
         float shadow = sun_shadow(input.position, input.worldPosition, i, N, L);
 #ifdef AE_ANISOTROPIC
         Lo += shadow * brdf_anisotropic(
-            N, V, L, radiance, albedo, metalness, roughness, F0, f90, anisotropyT, anisotropyB, anisotropy);
+            N, V, L, radiance, diffuseAlbedo, metalness, roughness, F0, f90, anisotropyT, anisotropyB, anisotropy);
 #else
-        Lo += shadow * brdf(N, V, L, radiance, albedo, metalness, roughness, F0, f90);
+        Lo += shadow * brdf(N, V, L, radiance, diffuseAlbedo, metalness, roughness, F0, f90);
+#endif
+#ifdef USE_TRANSMISSION
+        transmittedLo += shadow * transmission * (1.0 - metalness) *
+                         volume_attenuation(transmission_btdf(N, V, L, radiance, albedo, roughness, surface.ior, F0, f90),
+                                            length(transmissionRay),
+                                            surface.attenuation_color,
+                                            surface.inverse_attenuation_distance);
+#endif
+#ifdef USE_DIFFUSE_TRANSMISSION
+        transmittedLo += shadow * diffuseTransmissionWeight * diffuse_transmission_btdf(N, L, radiance, ((float3)(1.0)));
 #endif
 #ifdef USE_SUBSURFACE
         if (subsurfaceSplit)
         {
             subsurfaceLightDiffuse +=
-                subsurface_light_diffuse(N, V, L, radiance, albedo, metalness, F0, f90, shadow);
+                subsurface_light_diffuse(N, V, L, radiance, diffuseAlbedo, metalness, F0, f90, shadow);
         }
         else
         {
             Lo += subsurface_light_delta(
-                N, V, L, radiance, albedo, metalness, F0, f90, shadow, subsurfaceSpread, surface.subsurface_color);
+                N, V, L, radiance, diffuseAlbedo, metalness, F0, f90, shadow, subsurfaceSpread, surface.subsurface_color);
         }
 #endif
 #ifdef USE_SHEEN
@@ -388,20 +452,35 @@ float3 shade_lit_surface(lit_surface surface,
             float shadow = point_shadow(input.worldPosition, i, N, L);
 #ifdef AE_ANISOTROPIC
             Lo += shadow * brdf_anisotropic(
-                N, V, L, radiance, albedo, metalness, roughness, F0, f90, anisotropyT, anisotropyB, anisotropy);
+                N, V, L, radiance, diffuseAlbedo, metalness, roughness, F0, f90, anisotropyT, anisotropyB, anisotropy);
 #else
-            Lo += shadow * brdf(N, V, L, radiance, albedo, metalness, roughness, F0, f90);
+            Lo += shadow * brdf(N, V, L, radiance, diffuseAlbedo, metalness, roughness, F0, f90);
+#endif
+#ifdef USE_TRANSMISSION
+            // The light reaches the volume's far side where the ray leaves.
+            float3 transmittedL = normalize(toLight - transmissionRay);
+            transmittedLo +=
+                shadow * transmission * (1.0 - metalness) *
+                volume_attenuation(
+                    transmission_btdf(N, V, transmittedL, radiance, albedo, roughness, surface.ior, F0, f90),
+                    length(transmissionRay),
+                    surface.attenuation_color,
+                    surface.inverse_attenuation_distance);
+#endif
+#ifdef USE_DIFFUSE_TRANSMISSION
+            transmittedLo +=
+                shadow * diffuseTransmissionWeight * diffuse_transmission_btdf(N, L, radiance, ((float3)(1.0)));
 #endif
 #ifdef USE_SUBSURFACE
             if (subsurfaceSplit)
             {
                 subsurfaceLightDiffuse +=
-                    subsurface_light_diffuse(N, V, L, radiance, albedo, metalness, F0, f90, shadow);
+                    subsurface_light_diffuse(N, V, L, radiance, diffuseAlbedo, metalness, F0, f90, shadow);
             }
             else
             {
                 Lo += subsurface_light_delta(
-                    N, V, L, radiance, albedo, metalness, F0, f90, shadow, subsurfaceSpread, surface.subsurface_color);
+                    N, V, L, radiance, diffuseAlbedo, metalness, F0, f90, shadow, subsurfaceSpread, surface.subsurface_color);
             }
 #endif
 #ifdef USE_SHEEN
@@ -425,11 +504,11 @@ float3 shade_lit_surface(lit_surface surface,
                                        index - u_lights.counts.y - u_lights.counts.z,
                                        N,
                                        toLight / max(dist, 0.0001));
-            Lo += light.color.rgb * window * shadow * (areaKD * albedo * area.diffuse + specular);
+            Lo += light.color.rgb * window * shadow * (areaKD * diffuseAlbedo * area.diffuse + specular);
 #ifdef USE_SUBSURFACE
             if (subsurfaceSplit)
             {
-                subsurfaceLightDiffuse += light.color.rgb * window * shadow * areaKD * albedo * area.diffuse;
+                subsurfaceLightDiffuse += light.color.rgb * window * shadow * areaKD * diffuseAlbedo * area.diffuse;
             }
 #endif
 #ifdef USE_SHEEN
@@ -464,20 +543,34 @@ float3 shade_lit_surface(lit_surface surface,
             float shadow = spot_shadow(input.worldPosition, i, N, L);
 #ifdef AE_ANISOTROPIC
             Lo += shadow * brdf_anisotropic(
-                N, V, L, radiance, albedo, metalness, roughness, F0, f90, anisotropyT, anisotropyB, anisotropy);
+                N, V, L, radiance, diffuseAlbedo, metalness, roughness, F0, f90, anisotropyT, anisotropyB, anisotropy);
 #else
-            Lo += shadow * brdf(N, V, L, radiance, albedo, metalness, roughness, F0, f90);
+            Lo += shadow * brdf(N, V, L, radiance, diffuseAlbedo, metalness, roughness, F0, f90);
+#endif
+#ifdef USE_TRANSMISSION
+            float3 transmittedL = normalize(toLight - transmissionRay);
+            transmittedLo +=
+                shadow * transmission * (1.0 - metalness) *
+                volume_attenuation(
+                    transmission_btdf(N, V, transmittedL, radiance, albedo, roughness, surface.ior, F0, f90),
+                    length(transmissionRay),
+                    surface.attenuation_color,
+                    surface.inverse_attenuation_distance);
+#endif
+#ifdef USE_DIFFUSE_TRANSMISSION
+            transmittedLo +=
+                shadow * diffuseTransmissionWeight * diffuse_transmission_btdf(N, L, radiance, ((float3)(1.0)));
 #endif
 #ifdef USE_SUBSURFACE
             if (subsurfaceSplit)
             {
                 subsurfaceLightDiffuse +=
-                    subsurface_light_diffuse(N, V, L, radiance, albedo, metalness, F0, f90, shadow);
+                    subsurface_light_diffuse(N, V, L, radiance, diffuseAlbedo, metalness, F0, f90, shadow);
             }
             else
             {
                 Lo += subsurface_light_delta(
-                    N, V, L, radiance, albedo, metalness, F0, f90, shadow, subsurfaceSpread, surface.subsurface_color);
+                    N, V, L, radiance, diffuseAlbedo, metalness, F0, f90, shadow, subsurfaceSpread, surface.subsurface_color);
             }
 #endif
 #ifdef USE_SHEEN
@@ -509,7 +602,7 @@ float3 shade_lit_surface(lit_surface surface,
                               N,
                               V,
                               R,
-                              albedo,
+                              diffuseAlbedo,
                               metalness,
                               roughness,
                               F0,
@@ -521,12 +614,21 @@ float3 shade_lit_surface(lit_surface surface,
         {
             float3 ambientKD = (1.0 - fresnel_schlick_roughness(max(dot(N, V), 0.0), F0, f90, roughness)) *
                                (1.0 - metalness);
-            subsurfaceAmbientDiffuse = ambientKD * albedo * ibl_intensity *
+            subsurfaceAmbientDiffuse = ambientKD * diffuseAlbedo * ibl_intensity *
                                        scene_diffuse_irradiance(input.worldPosition,
                                                                 N,
                                                                 BAKED_LIGHTING_COORD(input),
                                                                 irradianceMap.Sample(irradianceMap_sampler, N).rgb);
         }
+#endif
+#ifdef USE_DIFFUSE_TRANSMISSION
+        // The environment behind the surface, through it.
+        ambient += diffuseTransmissionWeight *
+                   scene_diffuse_irradiance(input.worldPosition,
+                                            -N,
+                                            BAKED_LIGHTING_COORD(input),
+                                            irradianceMap.Sample(irradianceMap_sampler, -N).rgb) *
+                   ibl_intensity;
 #endif
 #ifdef USE_SHEEN
         sheenAmbient = scene_diffuse_irradiance(input.worldPosition,
@@ -548,14 +650,38 @@ float3 shade_lit_surface(lit_surface surface,
         // diffuse fades out as metalness rises.
         float3 flatIrradiance =
             scene_diffuse_irradiance(input.worldPosition, N, BAKED_LIGHTING_COORD(input), u_lights.ambient.rgb);
-        ambient = flatIrradiance * albedo * (1.0 - metalness);
+        ambient = flatIrradiance * diffuseAlbedo * (1.0 - metalness);
 #ifdef USE_SUBSURFACE
         subsurfaceAmbientDiffuse = ambient;
+#endif
+#ifdef USE_DIFFUSE_TRANSMISSION
+        ambient += diffuseTransmissionWeight * scene_diffuse_irradiance(input.worldPosition,
+                                                                        -N,
+                                                                        BAKED_LIGHTING_COORD(input),
+                                                                        u_lights.ambient.rgb);
 #endif
 #ifdef USE_SHEEN
         sheenAmbient = flatIrradiance * sheenColor * sheenAlbedo;
 #endif
     }
+#ifdef USE_TRANSMISSION
+    // The opaque scene behind the surface, refracted through it: what its
+    // specular does not reflect at the view's angle passes, tinted by its
+    // albedo. It is light the surface lets through, not ambient light, so
+    // no occlusion darkens it.
+    float2 transmissionBrdf = shading_table_brdf(clamp(dot(N, V), 1e-4, 1.0), roughness);
+    float3 transmissionSpecular = F0 * transmissionBrdf.x + f90 * transmissionBrdf.y;
+    transmittedLo += transmission * (1.0 - metalness) * (((float3)(1.0)) - transmissionSpecular) * albedo *
+                     transmission_scene_light(input.worldPosition,
+                                              transmissionRay,
+                                              roughness,
+                                              surface.ior,
+                                              surface.attenuation_color,
+                                              surface.inverse_attenuation_distance);
+#endif
+#if defined(USE_TRANSMISSION) || defined(USE_DIFFUSE_TRANSMISSION)
+    Lo += transmittedLo;
+#endif
 #ifdef USE_SHEEN
     // What the sheen reflects at the view's angle no longer reaches the
     // surface below, nor leaves it (the glTF albedo scaling, at the view's
