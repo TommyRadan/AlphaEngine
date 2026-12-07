@@ -864,6 +864,153 @@ return builder
     CHECK(text(*zone, "other") == "box");
 }
 
+TEST_CASE("lua: a visual switch's plate opens a visual door, and each graph records the nodes it ran")
+{
+    engine_fixture fixture{{}, true};
+    // The plate: a node entering its trigger whose name is the box's counts a press and emits the event.
+    fixture.directory.write_file("plate.vscript.json", R"({
+        "format": "alphaengine.visual_script",
+        "version": 1,
+        "variables": [ { "name": "presses", "type": "number", "default": 0 } ],
+        "nodes": [
+            { "id": "enter", "type": "on_trigger_enter", "next": { "out": "is_box" } },
+            { "id": "box", "type": "constant", "value": "box" },
+            { "id": "other_name", "type": "node_name", "inputs": { "node": "enter.other" } },
+            { "id": "named", "type": "equal", "inputs": { "a": "other_name", "b": "box" } },
+            { "id": "is_box", "type": "branch", "inputs": { "condition": "named" }, "next": { "true": "count" } },
+            { "id": "presses", "type": "get_variable", "variable": "presses" },
+            { "id": "one_more", "type": "add", "inputs": { "a": "presses", "b": 1 } },
+            { "id": "count", "type": "set_variable", "variable": "presses", "inputs": { "value": "one_more" },
+              "next": { "out": "toggle" } },
+            { "id": "toggle", "type": "emit_event", "event": "door_toggle" }
+        ]
+    })");
+    // The door: the event flips it open, sliding it up by its offset, or shut.
+    fixture.directory.write_file("door.vscript.json", R"({
+        "format": "alphaengine.visual_script",
+        "version": 1,
+        "variables": [
+            { "name": "open", "type": "bool", "default": false },
+            { "name": "offset", "type": "vec3", "default": [0, 0, 3] },
+            { "name": "arrived", "type": "bool", "default": false }
+        ],
+        "nodes": [
+            { "id": "listen", "type": "on_event", "event": "door_toggle", "next": { "out": "flip" } },
+            { "id": "flip", "type": "flip_flop", "next": { "a": "open_it", "b": "shut_it" } },
+            { "id": "open_it", "type": "set_variable", "variable": "open", "inputs": { "value": true },
+              "next": { "out": "slide" } },
+            { "id": "here", "type": "node_position", "inputs": {} },
+            { "id": "offset", "type": "get_variable", "variable": "offset" },
+            { "id": "up", "type": "add", "inputs": { "a": "here", "b": "offset" } },
+            { "id": "slide", "type": "move_to", "inputs": { "position": "up", "seconds": 0 },
+              "next": { "completed": "done" } },
+            { "id": "done", "type": "set_variable", "variable": "arrived", "inputs": { "value": true } },
+            { "id": "shut_it", "type": "set_variable", "variable": "open", "inputs": { "value": false } }
+        ]
+    })");
+    const std::string root = fixture.directory.path().generic_string();
+    runtime::lua_behavior* builder = fixture.attach("builder", "builder.lua", R"(
+local builder = { properties = { root = "" } }
+function builder:on_start()
+    local scene = self.node:scene()
+    local ground = scene:create_node("ground")
+    ground.position = vec3(0, 0, -0.5)
+    ground:add_component("collider", { fit_to_mesh = false, half_extents = vec3(10, 10, 0.5) })
+
+    local plate = scene:create_node("plate")
+    plate.position = vec3(0, 0, 0.5)
+    plate:add_component("collider", { fit_to_mesh = false, half_extents = vec3(1, 1, 0.5), trigger = true })
+    plate:add_script(self.root .. "/plate.vscript.json")
+
+    local box = scene:create_node("box")
+    box.position = vec3(0, 0, 2)
+    box:add_component("rigidbody", { type = "dynamic" })
+    box:add_component("collider", { fit_to_mesh = false, half_extents = vec3(0.25, 0.25, 0.25) })
+
+    local door = scene:create_node("door")
+    door.position = vec3(5, 0, 1)
+    door:add_script(self.root .. "/door.vscript.json")
+end
+return builder
+)");
+    REQUIRE(builder != nullptr);
+    REQUIRE(builder->set_property("root", runtime::field_value{root}));
+
+    // The builder's frame makes the nodes, the next starts their scripts (the door listens from its on_start), then
+    // the box falls onto the plate, and a last frame carries the door's slide to its end.
+    fixture.frame();
+    fixture.frame();
+    fixture.step(120);
+    fixture.frame();
+
+    const auto script_on = [&](const char* name) -> runtime::lua_behavior*
+    {
+        runtime::node* found = fixture.scene().find(core::string_id{name});
+        REQUIRE(found != nullptr);
+        auto* holder = found->get_component<runtime::behavior_component>();
+        REQUIRE(holder != nullptr);
+        return holder->get_as<runtime::lua_behavior>();
+    };
+    runtime::lua_behavior* plate = script_on("plate");
+    runtime::lua_behavior* door = script_on("door");
+    REQUIRE(plate != nullptr);
+    REQUIRE(door != nullptr);
+    CHECK_FALSE(plate->has_failed());
+    CHECK_FALSE(door->has_failed());
+
+    CHECK(number(*plate, "presses") == doctest::Approx(1.0f));
+    const std::optional<runtime::field_value> open = door->property("open");
+    REQUIRE(open.has_value());
+    CHECK(std::get<bool>(*open));
+    const std::optional<runtime::field_value> arrived = door->property("arrived");
+    REQUIRE(arrived.has_value());
+    CHECK(std::get<bool>(*arrived));
+    runtime::node* door_node = fixture.scene().find(core::string_id{"door"});
+    REQUIRE(door_node != nullptr);
+    CHECK(door_node->transform.get_position().z == doctest::Approx(4.0f));
+
+    // Each graph's record: the nodes it ran, in order, and none it did not.
+    const std::optional<runtime::visual_script_trace> door_trace = door->read_visual_script_trace();
+    REQUIRE(door_trace.has_value());
+    const auto step_of = [](const runtime::visual_script_trace& trace, const char* id) -> std::uint64_t
+    {
+        for (const auto& [node, step] : trace.nodes)
+        {
+            if (node == id)
+            {
+                return step;
+            }
+        }
+        return 0;
+    };
+    CHECK(step_of(*door_trace, "listen") > 0);
+    CHECK(step_of(*door_trace, "flip") > step_of(*door_trace, "listen"));
+    CHECK(step_of(*door_trace, "slide") > step_of(*door_trace, "open_it"));
+    CHECK(step_of(*door_trace, "done") > step_of(*door_trace, "slide"));
+    CHECK(step_of(*door_trace, "shut_it") == 0);
+    CHECK(door_trace->step == step_of(*door_trace, "done"));
+    const std::optional<runtime::visual_script_trace> plate_trace = plate->read_visual_script_trace();
+    REQUIRE(plate_trace.has_value());
+    CHECK(step_of(*plate_trace, "toggle") > step_of(*plate_trace, "enter"));
+    // A Lua script has no such record.
+    CHECK_FALSE(builder->read_visual_script_trace().has_value());
+}
+
+TEST_CASE("lua: a visual script that does not generate is logged with the node at fault and leaves its behaviour idle")
+{
+    engine_fixture fixture;
+    const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+    runtime::lua_behavior* broken = fixture.attach("broken", "broken.vscript.json", R"({
+        "format": "alphaengine.visual_script",
+        "version": 1,
+        "nodes": [ { "id": "start", "type": "on_start", "next": { "out": "missing" } } ]
+    })");
+    REQUIRE(broken != nullptr);
+    fixture.frame();
+    CHECK_FALSE(broken->is_loaded());
+    CHECK_FALSE(broken->read_visual_script_trace().has_value());
+}
+
 TEST_CASE("lua: a script walks a character controller and reads the ground it stands on")
 {
     engine_fixture fixture{{}, true};

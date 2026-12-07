@@ -10,12 +10,14 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <optional>
 #include <stdexcept>
 #include <string_view>
 #include <system_error>
 #include <utility>
 
 #include <alpha/config.hpp>
+#include <assets/visual_script.hpp>
 #include <core/log.hpp>
 #include <core/math/math.hpp>
 #include <core/memory_tracking.hpp>
@@ -638,6 +640,18 @@ bool runtime::script_host::state::load(scripting::script_class& script)
     {
         LOG_ERR("script '%s' did not load: %s", script.path.c_str(), error.c_str());
         return false;
+    }
+    // A visual script is a graph, whose Lua is generated here, as it is
+    // loaded, so it reloads as its file changes as any script does.
+    if (assets::is_visual_script_path(script.path))
+    {
+        std::optional<assets::visual_script_program> program = assets::generate_visual_script(text, script.path, error);
+        if (!program.has_value())
+        {
+            LOG_ERR("script '%s' did not load: %s", script.path.c_str(), error.c_str());
+            return false;
+        }
+        text = std::move(program->source);
     }
     // Editors may save a UTF-8 byte-order mark, which the Lua parser rejects.
     constexpr std::string_view k_byte_order_mark = "\xEF\xBB\xBF";

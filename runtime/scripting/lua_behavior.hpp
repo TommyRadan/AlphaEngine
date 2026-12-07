@@ -14,7 +14,10 @@
  * runtime::add_behavior<runtime::lua_behavior>(prop, *services.scripts, "scripts/bob.lua");
  * @endcode
  *
- * **The script** is a file read through the VFS. It returns a table — the
+ * **The script** is a file read through the VFS, or a visual script, a
+ * graph of events, flow and data (a @c .vscript.json file,
+ * assets/visual_script.hpp) whose Lua the host generates as it loads it
+ * and which runs as the rest of this file says. It returns a table — the
  * script's class — with any of the hooks @c on_start, @c on_enable,
  * @c on_disable, @c on_fixed_update(dt), @c on_update(dt) and
  * @c on_destroy, each called with @c self, when and as often as the native
@@ -590,6 +593,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <core/export.hpp>
@@ -599,6 +603,15 @@
 
 namespace runtime
 {
+    /** @brief What a visual script's instance has run: see @ref lua_behavior::read_visual_script_trace. */
+    struct visual_script_trace
+    {
+        /** @brief How many nodes the instance has run, the step the latest one ran at. */
+        std::uint64_t step{0};
+        /** @brief Each node that has run, by id, with the step it last ran at. */
+        std::vector<std::pair<std::string, std::uint64_t>> nodes;
+    };
+
     /**
      * @brief A behaviour that runs a Lua script; see the file notes.
      *
@@ -668,6 +681,16 @@ namespace runtime
          *        @c std::nullopt when the script declares no such property.
          */
         std::optional<field_value> property(std::string_view name) const;
+
+        /**
+         * @brief What the visual script this behaviour runs
+         *        (assets/visual_script.hpp) has run: the instance's step
+         *        count and the step at which each node of a flow last ran
+         *        (an event when it fired), for a tool to show while the game
+         *        plays; @c std::nullopt when it runs no visual script, or
+         *        none that has loaded. Its variables are its properties.
+         */
+        std::optional<visual_script_trace> read_visual_script_trace() const;
 
         /**
          * @brief Writes @p value into the property @p name of @c self; false

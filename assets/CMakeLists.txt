@@ -72,6 +72,8 @@ target_sources(alpha_assets PRIVATE
     texture_decode.cpp
     texture_decode.hpp
     vertex.hpp
+    visual_script.cpp
+    visual_script.hpp
 )
 
 # The navigation mesh builder, with the engine's physics, whose colliders a

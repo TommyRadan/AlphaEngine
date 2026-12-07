@@ -13,6 +13,7 @@
 #include <utility>
 
 #include <assets/material_graph.hpp>
+#include <assets/visual_script.hpp>
 #include <core/hash.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
@@ -235,6 +236,10 @@ namespace assets
         if (file_name.ends_with(material_graph_extension))
         {
             return "material_graph";
+        }
+        if (is_visual_script_path(file_name))
+        {
+            return "visual_script";
         }
         struct claim
         {
