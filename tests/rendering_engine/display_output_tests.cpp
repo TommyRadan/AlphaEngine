@@ -133,3 +133,63 @@ TEST_CASE("display output: the paper white is the setting, else the display's SD
     CHECK(rendering_engine::resolve_paper_white(0.0f, gpu::display_capabilities{}) ==
           doctest::Approx(rendering_engine::default_paper_white_nits));
 }
+
+TEST_CASE("display output: the peak is the setting, else the display's, else 1000 nits, over the paper white")
+{
+    gpu::display_capabilities reported;
+    reported.peak_nits = 1600.0f;
+    CHECK(rendering_engine::resolve_hdr_peak(800.0f, reported) == doctest::Approx(800.0f));
+    CHECK(rendering_engine::resolve_hdr_peak(0.0f, reported) == doctest::Approx(1600.0f));
+    CHECK(rendering_engine::resolve_hdr_peak(0.0f, gpu::display_capabilities{}) ==
+          doctest::Approx(rendering_engine::default_hdr_peak_nits));
+    CHECK(rendering_engine::hdr_headroom(1000.0f, 200.0f) == doctest::Approx(5.0f));
+    // A peak at or below the paper white leaves the SDR curve.
+    CHECK(rendering_engine::hdr_headroom(150.0f, 200.0f) == doctest::Approx(1.0f));
+    CHECK(rendering_engine::hdr_headroom(1000.0f, 0.0f) == doctest::Approx(1.0f));
+}
+
+TEST_CASE("display output: the HDR tonemap keeps the SDR curve below the knee and rises to the peak above it")
+{
+    using rendering_engine::tonemap_operator;
+    constexpr float headroom = 5.0f;
+    for (const tonemap_operator op : {tonemap_operator::aces, tonemap_operator::reinhard, tonemap_operator::none})
+    {
+        INFO("operator " << static_cast<int>(op));
+        float previous = 0.0f;
+        bool reached_knee = false;
+        for (int i = 0; i <= 400; ++i)
+        {
+            const float exposure = 0.05f * static_cast<float>(i) * static_cast<float>(i) / 100.0f;
+            const math::vec3 grey{exposure, exposure, exposure};
+            const math::vec3 sdr = rendering_engine::hdr_tonemap(grey, op, 1.0f);
+            const math::vec3 hdr = rendering_engine::hdr_tonemap(grey, op, headroom);
+            // Monotonic, never below the SDR curve, never above the peak.
+            CHECK(hdr.x >= previous);
+            CHECK(hdr.x >= sdr.x - 1e-6f);
+            CHECK(hdr.x <= headroom + 1e-4f);
+            previous = hdr.x;
+            if (sdr.x <= rendering_engine::hdr_tonemap_knee)
+            {
+                CHECK(hdr.x == sdr.x);
+            }
+            else
+            {
+                reached_knee = true;
+            }
+        }
+        CHECK(reached_knee);
+        // Where the SDR curve reaches SDR white (Reinhard only approaches it),
+        // the HDR curve reaches the peak.
+        const math::vec3 white = rendering_engine::hdr_tonemap(math::vec3{1e4f, 1e4f, 1e4f}, op, headroom);
+        CHECK(white.x == doctest::Approx(headroom).epsilon(1e-3));
+    }
+
+    // A bright colour keeps its hue: its channels keep their ratios.
+    const math::vec3 orange_sdr =
+        rendering_engine::hdr_tonemap(math::vec3{8.0f, 2.0f, 0.5f}, tonemap_operator::aces, 1.0f);
+    const math::vec3 orange_hdr =
+        rendering_engine::hdr_tonemap(math::vec3{8.0f, 2.0f, 0.5f}, tonemap_operator::aces, headroom);
+    CHECK(orange_hdr.x > 1.0f);
+    CHECK(orange_hdr.y / orange_hdr.x == doctest::Approx(orange_sdr.y / orange_sdr.x));
+    CHECK(orange_hdr.z / orange_hdr.x == doctest::Approx(orange_sdr.z / orange_sdr.x));
+}

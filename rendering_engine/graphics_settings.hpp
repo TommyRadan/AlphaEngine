@@ -357,6 +357,16 @@ namespace rendering_engine
          */
         float paper_white{0.0f};
 
+        /** @brief Upper bound of @ref hdr_peak. */
+        static constexpr float max_hdr_peak = 10000.0f;
+
+        /**
+         * @brief The brightest the tonemapper takes a highlight in HDR output, in nits: the scene maps up to it over
+         *        the paper white, and the HDR10 metadata names it. 0 takes the display's peak luminance where the
+         *        platform reports one, else 1000. Read every frame.
+         */
+        float hdr_peak{0.0f};
+
         /** @brief Upper bound of @ref lod_error_pixels. */
         static constexpr float max_lod_error_pixels = 64.0f;
 

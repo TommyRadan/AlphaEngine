@@ -61,6 +61,51 @@ namespace rendering_engine
         return capabilities.sdr_white_nits > 0.0f ? capabilities.sdr_white_nits : default_paper_white_nits;
     }
 
+    float resolve_hdr_peak(float setting, const gpu::display_capabilities& capabilities) noexcept
+    {
+        if (setting > 0.0f)
+        {
+            return setting;
+        }
+        return capabilities.peak_nits > 0.0f ? capabilities.peak_nits : default_hdr_peak_nits;
+    }
+
+    float hdr_headroom(float peak_nits, float paper_white_nits) noexcept
+    {
+        if (!(paper_white_nits > 0.0f))
+        {
+            return 1.0f;
+        }
+        return std::max(peak_nits / paper_white_nits, 1.0f);
+    }
+
+    core::math::vec3 hdr_tonemap(const core::math::vec3& exposed, tonemap_operator op, float headroom) noexcept
+    {
+        // The SDR curve per channel (tonemap.hlsl's aces_filmic and
+        // reinhard), clamped to [0, 1].
+        const auto curve = [op](float x)
+        {
+            float mapped = x;
+            if (op == tonemap_operator::aces)
+            {
+                mapped = (x * (2.51f * x + 0.03f)) / (x * (2.43f * x + 0.59f) + 0.14f);
+            }
+            else if (op == tonemap_operator::reinhard)
+            {
+                mapped = x / (1.0f + x);
+            }
+            return std::clamp(mapped, 0.0f, 1.0f);
+        };
+        const core::math::vec3 sdr{curve(exposed.x), curve(exposed.y), curve(exposed.z)};
+        const float brightest = std::max({sdr.x, sdr.y, sdr.z});
+        if (!(headroom > 1.0f) || !(brightest > hdr_tonemap_knee))
+        {
+            return sdr;
+        }
+        const float past = (brightest - hdr_tonemap_knee) / (1.0f - hdr_tonemap_knee);
+        return sdr * (1.0f + (headroom - 1.0f) * past * past / brightest);
+    }
+
     float pq_encode(float nits) noexcept
     {
         const float y = std::clamp(nits / pq_peak_nits, 0.0f, 1.0f);
