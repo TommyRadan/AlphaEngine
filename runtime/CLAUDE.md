@@ -104,7 +104,8 @@ The renderer sees a scene's meshes, lights and cameras only through **render ext
 - `foliage_component`
 - `ui_element_component` pools and has each write its proxy in the scene's `render_world`
   — a terrain's tiles picked from the active camera every frame (`rendering_engine::terrain_renderer`, the terrain extracted after the cameras);
-  a foliage layer's plants (a `.foliage.json` description's types, read from a `.foliage` file or scattered by its rules over the node's terrain)
+  a foliage layer's plants (a `.foliage.json` description's types, read from a `.foliage` file or scattered by its rules over the node's terrain,
+  and painted and erased by a tool's brush, `foliage_component::paint` / `erase`, over the terrain or the colliders below, then written back with `save`)
   drawn as one instanced draw per cell of a type within its draw distance, at the level of detail the cell's distance from the active camera calls for
   (its far level a billboard, a card facing the camera, where the layer says so) and swaying in the component's wind
   (`rendering_engine::foliage_renderer`, the layer extracted after the terrains, which it stands on);

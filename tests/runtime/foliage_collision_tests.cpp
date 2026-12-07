@@ -298,3 +298,48 @@ TEST_CASE("foliage component: the plants of a type with a collision stand as cap
     grove.remove_component<runtime::foliage_component>();
     CHECK_FALSE(fixture.hit_from_above(grove, 100.0f + tree->position.x, tree->position.y).has_value());
 }
+
+TEST_CASE("foliage component: a brush paints onto the colliders below a layer with no terrain")
+{
+    grove_fixture fixture;
+    runtime::scene& scene = fixture.scenes.persistent_scene();
+
+    // A slab whose top is 2 metres up, beside open ground with nothing below.
+    runtime::node& slab = scene.create_node(core::string_id{"slab"});
+    slab.transform.set_position(math::vec3{0.0f, 0.0f, 1.5f});
+    scene.propagate_transforms();
+    physics::collider_state shape;
+    shape.settings.fit_to_mesh = false;
+    shape.settings.half_extents = math::vec3{10.0f, 10.0f, 0.5f};
+    fixture.physics.attach(slab, shape);
+
+    // The layer stands a metre up; its own capsules are left out of the
+    // ground a brush paints on.
+    runtime::node& grove = scene.create_node(core::string_id{"grove"});
+    grove.transform.set_position(math::vec3{0.0f, 0.0f, 1.0f});
+    scene.propagate_transforms();
+    std::string error;
+    std::optional<assets::foliage_layer> layer = assets::parse_foliage_layer(k_grove, &error);
+    REQUIRE_MESSAGE(layer.has_value(), error);
+    layer->area.reset();
+    runtime::foliage_component made;
+    made.set_layer(std::move(*layer));
+    runtime::foliage_component* foliage = grove.add_component(std::move(made));
+    REQUIRE(foliage != nullptr);
+    fixture.step();
+
+    const std::size_t placed = foliage->paint(grove, math::vec2{0.0f, 0.0f}, 4.0f, 0);
+    REQUIRE(placed > 0);
+    for (const assets::foliage_instance& plant : foliage->instances())
+    {
+        // In the layer's space, a metre below the slab's top.
+        CHECK(plant.position.z == doctest::Approx(1.0f).epsilon(0.01));
+    }
+    foliage->extract(grove);
+    fixture.step();
+    CHECK(foliage->paint(grove, math::vec2{0.0f, 0.0f}, 4.0f, 0) == placed);
+
+    // Past the slab's edge there is no ground to stand on.
+    CHECK(foliage->paint(grove, math::vec2{40.0f, 0.0f}, 4.0f, 0) == 0);
+    fixture.physics.detach(shape);
+}

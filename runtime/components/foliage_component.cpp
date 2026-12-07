@@ -7,6 +7,7 @@
 #include <cmath>
 #include <exception>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <utility>
 
@@ -33,6 +34,7 @@
 #if ALPHA_WITH_PHYSICS
 #include <map>
 
+#include <core/math/ray.hpp>
 #include <runtime/physics/physics_body.hpp>
 #include <runtime/physics/physics_world.hpp>
 #endif
@@ -44,15 +46,15 @@ namespace
 {
     namespace names = rendering_engine::foliage_material_names;
 
-    // Reads the file @p reference names, a GUID (looked up in @p services'
-    // asset database) or a VFS path, into @p bytes; false with @p error
-    // saying why when it cannot.
-    bool read_reference(const std::string& reference,
-                        const runtime::engine_services* services,
-                        std::vector<std::byte>& bytes,
-                        std::string& error)
+    // The VFS path of the file @p reference names, a GUID (looked up in
+    // @p services' asset database) or a VFS path; false with @p error
+    // saying why when it names none.
+    bool path_of(const std::string& reference,
+                 const runtime::engine_services* services,
+                 std::string& path,
+                 std::string& error)
     {
-        std::string path = reference;
+        path = reference;
         if (const std::optional<core::guid> id = core::guid::parse(reference))
         {
             const assets::asset_database* database = services != nullptr ? services->asset_database : nullptr;
@@ -65,7 +67,19 @@ namespace
             }
             path = *found;
         }
-        return core::default_vfs().read_file(core::os::utf8_path(path), bytes, &error);
+        return true;
+    }
+
+    // Reads the file @p reference names (@ref path_of) into @p bytes; false
+    // with @p error saying why when it cannot.
+    bool read_reference(const std::string& reference,
+                        const runtime::engine_services* services,
+                        std::vector<std::byte>& bytes,
+                        std::string& error)
+    {
+        std::string path;
+        return path_of(reference, services, path, error) &&
+               core::default_vfs().read_file(core::os::utf8_path(path), bytes, &error);
     }
 
     // The point the levels are picked from: the active camera's eye, or,
@@ -299,6 +313,140 @@ std::size_t runtime::foliage_component::scatter(node& owner)
     m_instances_due = true;
     m_colliders_due = true;
     return m_instances->size();
+}
+
+std::size_t runtime::foliage_component::paint(node& owner, const core::math::vec2& centre, float radius, uint32_t type)
+{
+    if (type >= m_layer.types.size() || !(radius > 0.0f))
+    {
+        return 0;
+    }
+    assets::foliage_scatter_rule rule = m_layer.types[type].scatter.value_or(assets::foliage_scatter_rule{});
+    rule.type = type;
+    if (!m_layer.types[type].scatter.has_value())
+    {
+        rule.density = 1.0f;
+    }
+
+    // The ground under the disc: the terrain on the node, else the
+    // colliders straight below in the world, else level ground.
+    assets::foliage_surface surface;
+    const terrain_component* terrain = owner.get_component<terrain_component>();
+    std::optional<assets::terrain_heightfield> field;
+    if (terrain != nullptr && terrain->heightmap().valid())
+    {
+        field = terrain->heightfield();
+        const assets::image& splat = terrain->splat_map();
+        surface = assets::terrain_foliage_surface(*field, splat.get_pixels() != nullptr ? &splat : nullptr);
+    }
+#if ALPHA_WITH_PHYSICS
+    else if (const engine_services* services = services_of(owner); services != nullptr && services->physics != nullptr)
+    {
+        const physics::world* world = services->physics;
+        const core::math::mat4 to_world = owner.world_matrix();
+        const core::math::mat4 to_local = core::math::inverse(to_world);
+        const runtime::node* self = &owner;
+        surface = [world, to_world, to_local, self](float x, float y, assets::foliage_ground& ground)
+        {
+            const core::math::vec4 point = to_world * core::math::vec4{x, y, 0.0f, 1.0f};
+            constexpr float reach = 10000.0f;
+            const std::optional<physics::raycast_hit> hit =
+                world->raycast(core::math::ray{core::math::vec3{point.x, point.y, point.z + reach},
+                                               core::math::vec3{0.0f, 0.0f, -1.0f}},
+                               2.0f * reach,
+                               false,
+                               physics::world::all_layers,
+                               std::span<const runtime::node* const>{&self, 1});
+            if (!hit.has_value())
+            {
+                return false;
+            }
+            const core::math::vec4 local = to_local * core::math::vec4{hit->point.x, hit->point.y, hit->point.z, 1.0f};
+            const core::math::vec4 normal =
+                to_local * core::math::vec4{hit->normal.x, hit->normal.y, hit->normal.z, 0.0f};
+            ground.height = local.z;
+            ground.normal = core::math::normalize(core::math::vec3{normal.x, normal.y, normal.z});
+            return true;
+        };
+    }
+#endif
+    else
+    {
+        surface = [](float, float, assets::foliage_ground& ground)
+        {
+            ground.height = 0.0f;
+            return true;
+        };
+    }
+
+    const assets::foliage_area square{core::math::vec2{centre.x - radius, centre.y - radius},
+                                      core::math::vec2{centre.x + radius, centre.y + radius}};
+    std::vector<assets::foliage_instance> placed = assets::scatter_foliage(surface, std::span{&rule, 1}, square);
+    std::erase_if(placed,
+                  [&](const assets::foliage_instance& plant)
+                  {
+                      const float dx = plant.position.x - centre.x;
+                      const float dy = plant.position.y - centre.y;
+                      return dx * dx + dy * dy > radius * radius;
+                  });
+
+    // The plants change from here on: a copy, which the renderer's view of
+    // the old ones does not see until the next extraction hands it over.
+    auto plants = std::make_shared<std::vector<assets::foliage_instance>>(*m_instances);
+    (void)assets::erase_foliage(*plants, centre, radius, type);
+    plants->insert(plants->end(), placed.begin(), placed.end());
+    m_instances = std::move(plants);
+    m_scattered = false;
+    m_scatter_due = false;
+    m_instances_due = true;
+    m_colliders_due = true;
+    return placed.size();
+}
+
+std::size_t
+runtime::foliage_component::erase(const core::math::vec2& centre, float radius, std::optional<uint32_t> type)
+{
+    auto plants = std::make_shared<std::vector<assets::foliage_instance>>(*m_instances);
+    const std::size_t removed = assets::erase_foliage(*plants, centre, radius, type);
+    if (removed == 0)
+    {
+        return 0;
+    }
+    m_instances = std::move(plants);
+    m_scattered = false;
+    m_scatter_due = false;
+    m_instances_due = true;
+    m_colliders_due = true;
+    return removed;
+}
+
+bool runtime::foliage_component::save(const engine_services* services, std::string* error)
+{
+    const auto fail = [error](const std::string& reason)
+    {
+        LOG_WRN("runtime::foliage_component::save: %s", reason.c_str());
+        if (error != nullptr)
+        {
+            *error = reason;
+        }
+        return false;
+    };
+    if (m_instances_reference.empty())
+    {
+        return fail("the plants have no file to be written to");
+    }
+    std::string path;
+    std::string reason;
+    if (!path_of(m_instances_reference, services, path, reason))
+    {
+        return fail("the plants' file '" + m_instances_reference + "' has no path: " + reason);
+    }
+    const std::vector<std::byte> bytes = assets::encode_foliage(*m_instances);
+    if (!core::default_vfs().write_file(core::os::utf8_path(path), bytes.data(), bytes.size(), &reason))
+    {
+        return fail("the plants could not be written to '" + path + "': " + reason);
+    }
+    return true;
 }
 
 rendering_engine::material* runtime::foliage_component::material(std::size_t type, std::size_t level) const noexcept

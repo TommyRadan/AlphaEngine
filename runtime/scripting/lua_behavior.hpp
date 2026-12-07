@@ -447,7 +447,10 @@
  *   assigning one reads it, an error when it does not read, and @c ""
  *   clears it, the plants then scattered by the description's rules),
  *   @c instance_count (read only), @c wind_direction, @c wind_strength,
- *   @c wind_frequency, @c scatter() and @c stats(); a reflection
+ *   @c wind_frequency, @c scatter(), @c stats(), @c paint(x, y, radius,
+ *   type) and @c erase(x, y, radius[, type]) (a brush over a disc of the
+ *   node's space, returning the plants placed or removed) and @c save()
+ *   (writes the plants to their @c instances file); a reflection
  *   probe (@c node:reflection_probe()): @c size, @c blend_distance,
  *   @c intensity, @c priority, @c baked_capture (the path of the
  *   @c .probe.ktx2 it takes in place of capturing; assigning one loads it,

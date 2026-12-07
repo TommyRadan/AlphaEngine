@@ -698,6 +698,23 @@ local foliage = {}
 --- Scatters the description's rules again, over the node's terrain or the description's area.
 ---@return integer placed the plants it placed
 function foliage:scatter() end
+--- Paints plants of a type over a disc of the node's space: the type's plants within it replaced by those its rule
+--- places over the ground there (the same plants each time a spot is painted).
+---@param x number the disc's centre along the node's X
+---@param y number the disc's centre along the node's Y
+---@param radius number the disc's radius, in metres
+---@param type string the name of the type of plant
+---@return integer placed the plants it placed
+function foliage:paint(x, y, radius, type) end
+--- Removes the plants within a disc of the node's space.
+---@param x number the disc's centre along the node's X
+---@param y number the disc's centre along the node's Y
+---@param radius number the disc's radius, in metres
+---@param type? string the name of the only type of plant to remove; every type when absent
+---@return integer removed the plants it removed
+function foliage:erase(x, y, radius, type) end
+--- Writes the plants to the .foliage file they are saved by (its `instances`); an error when it cannot.
+function foliage:save() end
 --- What the last frame drew.
 ---@return foliage_stats
 function foliage:stats() end
