@@ -315,16 +315,20 @@ namespace rendering_engine::gpu::backend::vulkan
             // Materials author their pipelines with @c stride==0 and
             // pass the real stride per draw via @c set_vertex_buffer, so
             // the stride is dynamic (core 1.3) and the encoder supplies
-            // it through @c vkCmdBindVertexBuffers2. The stencil
-            // reference is dynamic on every pipeline so one pipeline
-            // serves any mask value.
+            // it through @c vkCmdBindVertexBuffers2. A pipeline that
+            // reads no vertex buffer leaves the stride static: a dynamic
+            // one would have to be set in the command buffer before its
+            // first draw, which may come before any vertex buffer is
+            // bound there. The stencil reference is dynamic on every
+            // pipeline so one pipeline serves any mask value.
             const std::array<VkDynamicState, 4> dyn_states{VK_DYNAMIC_STATE_VIEWPORT,
                                                            VK_DYNAMIC_STATE_SCISSOR,
                                                            VK_DYNAMIC_STATE_STENCIL_REFERENCE,
                                                            VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE};
             VkPipelineDynamicStateCreateInfo dyn{};
             dyn.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
-            dyn.dynamicStateCount = static_cast<uint32_t>(dyn_states.size());
+            dyn.dynamicStateCount =
+                static_cast<uint32_t>(vk_bindings.empty() ? dyn_states.size() - 1 : dyn_states.size());
             dyn.pDynamicStates = dyn_states.data();
 
             // The attachments the pipeline renders into under dynamic
