@@ -25,6 +25,7 @@
 #include <assets/ktx2_writer.hpp>
 #include <assets/mesh_generators.hpp>
 #include <assets/texture_decode.hpp>
+#include <assets/virtual_texture.hpp>
 #include <assets/world_layout.hpp>
 #include <core/guid.hpp>
 #include <core/log.hpp>
@@ -956,4 +957,43 @@ TEST_CASE("cook: a model meta whose lightmap settings are not usable fails the m
         CHECK_FALSE(assets::cook_project(source.path(), output.path(), &report));
     }
     CHECK(report.failed == std::vector<std::string>{"models/crate.gltf"});
+}
+
+TEST_CASE("cook: a texture whose meta asks for a virtual texture cooks into its pages")
+{
+    tests::temporary_directory source;
+    copy_crate_content(source.path() / "content");
+    source.write_file(
+        "content/textures/crate.png.meta",
+        R"({"format": "alphaengine.meta", "version": 1, "guid": ")" + core::guid::generate().to_string() +
+            R"(", "importer": "texture", "settings": {"virtual": true, "page_size": 32, "page_border": 2}})");
+    source.write_file("project.json", R"({"format": "alphaengine.project", "version": 1, "name": "Crate"})");
+
+    tests::temporary_directory output;
+    assets::cook_report report;
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::error};
+        REQUIRE(assets::cook_project(source.path(), output.path(), &report));
+    }
+    CHECK(report.ok());
+    CHECK(report.textures == 1);
+    assets::asset_database database{output.path() / "content"};
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::error};
+        database.scan();
+    }
+    const std::optional<std::string> cooked = database.cooked_path_of("textures/crate.png");
+    REQUIRE(cooked.has_value());
+    CHECK(cooked->ends_with(".vtex"));
+    std::vector<std::byte> bytes;
+    REQUIRE(core::os::read_file(output.path() / "content" / *cooked, bytes));
+    const std::optional<assets::virtual_texture_layout> layout =
+        assets::read_virtual_texture_layout(bytes.data(), bytes.size());
+    REQUIRE(layout.has_value());
+    const assets::image png{core::os::path_to_utf8(source.path() / "content/textures/crate.png")};
+    CHECK(layout->width == png.get_width());
+    CHECK(layout->height == png.get_height());
+    CHECK(layout->page_size == 32);
+    CHECK(layout->border == 2);
+    CHECK(bytes.size() == layout->file_size());
 }

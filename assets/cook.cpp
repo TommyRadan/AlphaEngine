@@ -46,6 +46,7 @@
 #include <assets/string_table.hpp>
 #include <assets/terrain.hpp>
 #include <assets/texture_decode.hpp>
+#include <assets/virtual_texture.hpp>
 #include <assets/visual_script.hpp>
 #include <assets/world_layout.hpp>
 #if ALPHA_WITH_PHYSICS
@@ -124,6 +125,29 @@ namespace assets
             const image pixels{core::os::path_to_utf8(source)};
             return encode_ktx2_rgba8(
                 pixels, space == "linear" ? color_space::linear : color_space::srgb, settings.value("mipmaps", true));
+        }
+
+        // The texture at @p source cooked to a virtual texture file
+        // (assets/virtual_texture.hpp), cut into the meta's page_size and
+        // page_border; empty on failure.
+        std::vector<std::byte> cook_virtual_texture(const std::filesystem::path& source,
+                                                    const std::string& label,
+                                                    const nlohmann::json& settings)
+        {
+            const std::string space = settings.value("color_space", std::string{"srgb"});
+            const std::uint32_t page_size = settings.value("page_size", default_virtual_page_size);
+            const std::uint32_t border = settings.value("page_border", default_virtual_page_border);
+            const image pixels{core::os::path_to_utf8(source)};
+            std::vector<std::byte> bytes = encode_virtual_texture(
+                pixels, space == "linear" ? color_space::linear : color_space::srgb, page_size, border);
+            if (bytes.empty())
+            {
+                LOG_ERR("cook: %s: cannot be cut into virtual texture pages of %u texels with a border of %u",
+                        label.c_str(),
+                        page_size,
+                        border);
+            }
+            return bytes;
         }
 
         // The model at @p source cooked to a cooked model, its image files
@@ -1011,7 +1035,13 @@ namespace assets
                     std::vector<std::byte> bytes;
                     std::string_view extension;
                     std::size_t* count = nullptr;
-                    if (record.importer == "texture")
+                    if (record.importer == "texture" && record.settings.value("virtual", false))
+                    {
+                        bytes = cook_virtual_texture(file, label, record.settings);
+                        extension = ".vtex";
+                        count = &report.textures;
+                    }
+                    else if (record.importer == "texture")
                     {
                         bytes = cook_texture(file, label, record.settings);
                         extension = ".ktx2";
