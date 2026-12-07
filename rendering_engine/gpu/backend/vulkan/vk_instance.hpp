@@ -53,6 +53,9 @@ namespace rendering_engine::gpu::backend::vulkan
         uint32_t api_version() const noexcept;
         // VK_EXT_debug_utils is enabled on the instance.
         bool debug_utils_enabled() const noexcept;
+        // The engine enabled the Khronos validation layer (a tools build
+        // that finds it).
+        bool validation_enabled() const noexcept;
         // The object-name entry point resolved (and with it the labels).
         bool object_names_loaded() const noexcept;
         PFN_vkCmdBeginDebugUtilsLabelEXT cmd_begin_debug_label() const noexcept;

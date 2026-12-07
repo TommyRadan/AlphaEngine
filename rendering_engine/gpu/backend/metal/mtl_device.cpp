@@ -9,6 +9,7 @@
 #include <cstring>
 #include <optional>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 #include <Foundation/Foundation.hpp>
@@ -18,6 +19,7 @@
 #include <QuartzCore/QuartzCore.hpp>
 
 #include <core/log.hpp>
+#include <core/os/os.hpp>
 #include <rendering_engine/gpu/backend/metal/mtl_command_encoder.hpp>
 #include <rendering_engine/gpu/backend/metal/mtl_overlay_renderer.hpp>
 #include <rendering_engine/gpu/backend/metal/mtl_translate.hpp>
@@ -101,6 +103,10 @@ namespace rendering_engine::gpu::backend::metal
             throw std::runtime_error{"metal: the command queue could not be created"};
         }
         LOG_INF("metal: device '%s'", m_device->name()->utf8String());
+        m_info.backend = backend_type::metal;
+        // Metal's API validation is turned on from outside the process, by
+        // the environment variable the Metal framework reads.
+        m_info.validation = core::os::environment_variable("MTL_DEBUG_LAYER") == "1";
 
         if (surface.create_metal_view == nullptr || surface.metal_layer == nullptr)
         {
