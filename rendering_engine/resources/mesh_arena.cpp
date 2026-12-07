@@ -102,13 +102,17 @@ namespace rendering_engine
 
         gpu::buffer_descriptor vertex_descriptor{};
         vertex_descriptor.size = static_cast<size_t>(vertex_capacity);
-        vertex_descriptor.usage = gpu::buffer_usage_vertex | gpu::buffer_usage_copy_dst;
+        // The geometry is also what the ray-tracing scene's structures are
+        // built from; a device without ray queries ignores the usage.
+        vertex_descriptor.usage =
+            gpu::buffer_usage_vertex | gpu::buffer_usage_copy_dst | gpu::buffer_usage_acceleration_structure_input;
         vertex_descriptor.hint = gpu::buffer_usage_hint::static_data;
         opened.vertex_buffer = m_device->create_buffer(vertex_descriptor);
 
         gpu::buffer_descriptor index_descriptor{};
         index_descriptor.size = static_cast<size_t>(index_capacity);
-        index_descriptor.usage = gpu::buffer_usage_index | gpu::buffer_usage_copy_dst;
+        index_descriptor.usage =
+            gpu::buffer_usage_index | gpu::buffer_usage_copy_dst | gpu::buffer_usage_acceleration_structure_input;
         index_descriptor.hint = gpu::buffer_usage_hint::static_data;
         opened.index_buffer = m_device->create_buffer(index_descriptor);
 

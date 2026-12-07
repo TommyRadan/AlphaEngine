@@ -76,6 +76,7 @@ target_sources(alpha_tests PRIVATE
     platform/sdl_input_tests.cpp
     rendering_engine/acceleration_structure_tests.cpp
     rendering_engine/ambient_occlusion_tests.cpp
+    rendering_engine/ray_traced_shadows_tests.cpp
     rendering_engine/atmosphere_tests.cpp
     rendering_engine/screen_space_reflection_tests.cpp
     rendering_engine/asset_cache_guid_tests.cpp

@@ -193,6 +193,13 @@ namespace rendering_engine::gpu::shader_bindings
     // in the per_frame block.
     constexpr uint32_t screen_space_reflection_history = 31;
 
+    // Set 0 as well, published by the ray-traced shadow pass and bound by
+    // the scene pass: the sun's ray-traced shadow at each pixel
+    // (passes/ray_traced_shadow_pass.hpp, include/ray_traced_shadows.hlsli),
+    // past the material sets' extension maps, since every number up to 31
+    // is spent in set 0.
+    constexpr uint32_t ray_traced_shadows = 40;
+
     // Set 0 of the GPU culling kernels, which bind it alone
     // (passes/gpu_culling.hpp, shaders/passes/gpu_cull*.hlsl): the
     // views a dispatch tests against, the members and batches of the
