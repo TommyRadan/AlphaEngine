@@ -13,6 +13,7 @@
 #include <type_traits>
 #include <utility>
 
+#include <assets/texture_sampler.hpp>
 #include <core/log.hpp>
 #include <core/math/aabb.hpp>
 #include <core/math/curve.hpp>
@@ -335,6 +336,41 @@ namespace assets
             }
         }
 
+        // A texture's sampler: its two wrap modes and three filters, a byte
+        // each.
+        void write_sampler(writer& out, const texture_sampler& sampler)
+        {
+            out.put<uint8_t>(static_cast<uint8_t>(sampler.wrap_u));
+            out.put<uint8_t>(static_cast<uint8_t>(sampler.wrap_v));
+            out.put<uint8_t>(static_cast<uint8_t>(sampler.mag_filter));
+            out.put<uint8_t>(static_cast<uint8_t>(sampler.min_filter));
+            out.put<uint8_t>(static_cast<uint8_t>(sampler.mip_filter));
+        }
+
+        // The next byte of @p in as an enumerator of @p Enum, whose last
+        // enumerator is @p last; refused when it names none.
+        template<typename Enum>
+        Enum read_enumerator(reader& in, Enum last)
+        {
+            const auto value = in.get<uint8_t>();
+            if (value > static_cast<uint8_t>(last))
+            {
+                throw std::runtime_error{"a texture's sampler holds a value this build does not know"};
+            }
+            return static_cast<Enum>(value);
+        }
+
+        texture_sampler read_sampler(reader& in)
+        {
+            texture_sampler sampler;
+            sampler.wrap_u = read_enumerator(in, texture_wrap::mirrored_repeat);
+            sampler.wrap_v = read_enumerator(in, texture_wrap::mirrored_repeat);
+            sampler.mag_filter = read_enumerator(in, texture_filter::linear);
+            sampler.min_filter = read_enumerator(in, texture_filter::linear);
+            sampler.mip_filter = read_enumerator(in, texture_mip_filter::linear);
+            return sampler;
+        }
+
         void write_material(writer& out, const gltf_material& material)
         {
             out.text(material.name);
@@ -526,6 +562,7 @@ namespace assets
         {
             out.index(texture.image);
             out.put<uint8_t>(static_cast<uint8_t>(texture.space));
+            write_sampler(out, texture.sampler);
         }
 
         out.put<uint32_t>(static_cast<uint32_t>(document.images.size()));
@@ -651,6 +688,10 @@ namespace assets
             {
                 texture.image = in.index();
                 texture.space = static_cast<color_space>(in.get<uint8_t>());
+                if (version >= 6)
+                {
+                    texture.sampler = read_sampler(in);
+                }
             }
 
             document.images.resize(in.count(1));

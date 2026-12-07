@@ -42,6 +42,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     assets/string_table.hpp
     assets/tangent.hpp
     assets/texture_decode.hpp
+    assets/texture_sampler.hpp
     assets/vertex.hpp
     core/audio/audio.hpp
     core/audio/audio_attenuation.hpp

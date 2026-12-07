@@ -11,9 +11,9 @@
  * primitive's vertex records, indices, bounds, material, levels of detail
  * (@ref mesh_data::lods), morph targets (@ref mesh_data::morph_targets) and
  * lightmap UVs (@ref mesh_data::lightmap_uvs),
- * the materials, the textures, the skins and the animation tracks with their
- * weight curves — as little-endian binary after the magic
- * @c "AEMODEL\0" and a format version. Its images come in two kinds: one
+ * the materials, the textures with their samplers, the skins and the
+ * animation tracks with their weight curves — as little-endian binary after
+ * the magic @c "AEMODEL\0" and a format version. Its images come in two kinds: one
  * with a file of its own is written as that file's path relative to the
  * content root, which a reader resolves (to the cooked texture, in a cooked
  * build) and decodes; one embedded in the glTF (a GLB chunk, a data URI) is
@@ -44,10 +44,12 @@ namespace assets
      * @brief The format version @ref write_cooked_model writes; @ref read_cooked_model
      *        reads it and every earlier one (version 1 has no levels of detail,
      *        versions 1 and 2 no morph targets or weights, versions 1 to 3
-     *        no lightmap UVs, and versions 1 to 4 no material extensions:
-     *        the @c KHR_materials_* data of @ref gltf_material).
+     *        no lightmap UVs, versions 1 to 4 no material extensions:
+     *        the @c KHR_materials_* data of @ref gltf_material, and versions
+     *        1 to 5 no texture samplers, so their textures read with the
+     *        default @ref gltf_texture::sampler).
      */
-    inline constexpr uint32_t cooked_model_version = 5;
+    inline constexpr uint32_t cooked_model_version = 6;
 
     /**
      * @brief @p document in the cooked model format.

@@ -158,14 +158,15 @@ TEST_CASE("cooked model: an earlier version reads without extensions, and a file
     CHECK_FALSE(read.materials[0].ior.has_value());
 
     const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
-    // A version 4 header over version 5 materials, version 5 materials
-    // without the byte, a version this build does not read, and a presence
-    // byte with an unknown extension are refused.
+    // A version 4 header over later materials, later materials without the
+    // byte, a version this build does not read, and a presence byte with an
+    // unknown extension are refused.
     CHECK_THROWS_AS(assets::read_cooked_model(as_text(with_version(current, 4)), "models/materials.glb", none),
                     std::runtime_error);
     CHECK_THROWS_AS(assets::read_cooked_model(as_text(without_presence), "models/materials.glb", none),
                     std::runtime_error);
-    CHECK_THROWS_AS(assets::read_cooked_model(as_text(with_version(current, 6)), "models/materials.glb", none),
+    CHECK_THROWS_AS(assets::read_cooked_model(
+                        as_text(with_version(current, assets::cooked_model_version + 1)), "models/materials.glb", none),
                     std::runtime_error);
     std::vector<std::byte> unknown = current;
     unknown[presence_at] = std::byte{0x80};
