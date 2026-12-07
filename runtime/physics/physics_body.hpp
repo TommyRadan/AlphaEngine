@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -199,11 +200,23 @@ namespace runtime::physics
     };
 
     /**
+     * @brief Where a physics step left a dynamic body: its pose, which its
+     *        node's pose, blended between the last two steps, trails by up
+     *        to a step, and its centre of mass in the world.
+     */
+    struct simulated_pose
+    {
+        core::math::vec3 position{};
+        core::math::quat rotation{};
+        core::math::vec3 center_of_mass{};
+    };
+
+    /**
      * @brief Heap state owned by a @ref runtime::rigidbody_component.
      *
      * The component writes settings, velocities and accumulated forces here;
      * the world reads them before each step and writes the simulated
-     * velocities and sleep state back after it. Main-thread only.
+     * velocities, pose and sleep state back after it. Main-thread only.
      */
     struct ALPHA_API rigidbody_state
     {
@@ -226,6 +239,9 @@ namespace runtime::physics
 
         // Reported by the world after every step.
         bool sleeping{false};
+        // A dynamic body's, after every step it moved in; nothing before its
+        // first step, or for a body of another type.
+        std::optional<simulated_pose> pose;
 
         // The owning node's effective-active state, from on_active_changed.
         bool active{true};

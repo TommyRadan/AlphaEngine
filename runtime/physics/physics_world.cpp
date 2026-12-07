@@ -1090,6 +1090,10 @@ namespace runtime::physics
             record.current_position = position;
             record.current_rotation = rotation;
             record.interpolating = false;
+            if (record.rigidbody != nullptr)
+            {
+                record.rigidbody->pose.reset();
+            }
         }
 
         // A character controller's Jolt character: what it was built with and
@@ -3004,6 +3008,13 @@ namespace runtime::physics
                     record.rigidbody->linear_velocity = from_jolt(linear);
                     record.rigidbody->angular_velocity = from_jolt(angular);
                     record.rigidbody->sleeping = !awake;
+                    if (record.built_type == body_type::dynamic_body && (awake || record.was_active))
+                    {
+                        record.rigidbody->pose =
+                            simulated_pose{record.current_position,
+                                           record.current_rotation,
+                                           from_jolt_position(bodies.GetCenterOfMassPosition(record.body))};
+                    }
                 }
                 record.was_active = awake;
             }

@@ -9,6 +9,7 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 
 #include <core/export.hpp>
 #include <core/math/vec3.hpp>
@@ -108,6 +109,15 @@ namespace runtime
         bool is_sleeping() const;
         /** @brief Wakes the body at the next step. */
         void wake_up();
+
+        /**
+         * @brief Where the last physics step left a dynamic body, which the
+         *        node's pose trails by up to a step; nothing before its first
+         *        step, or for a static or kinematic body. A node game code
+         *        moves takes its body with it at the next step, so until then
+         *        this is where the body was.
+         */
+        std::optional<physics::simulated_pose> simulated_pose() const;
 
         /**
          * @brief Calls @p listener for every collision this node's body is in,
