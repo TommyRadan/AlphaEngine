@@ -29,6 +29,7 @@ target_sources(alpha_tests PRIVATE
     assets/cook_tests.cpp
     assets/cooked_model_material_tests.cpp
     assets/cooked_model_sampler_tests.cpp
+    assets/fracture_tests.cpp
     assets/sequence_tests.cpp
     assets/string_table_tests.cpp
     assets/text_shaping_tests.cpp

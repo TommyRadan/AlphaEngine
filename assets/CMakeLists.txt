@@ -21,6 +21,8 @@ target_sources(alpha_assets PRIVATE
     cooked_model.hpp
     engine_content.cpp
     engine_content.hpp
+    fracture.cpp
+    fracture.hpp
     gltf_importer.cpp
     gltf_importer.hpp
     glyph_cache.cpp

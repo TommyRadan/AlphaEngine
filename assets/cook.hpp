@@ -53,6 +53,9 @@
  *   are, checked as they are read (its version, every tile there and
  *   Detour's), with a warning when it was baked from a scene the content
  *   does not have; without the engine's physics it is copied;
+ * - every **fracture** (@c .fracture.json, assets/fracture.hpp) cut into
+ *   its pieces, as @c cooked/<guid>.afrac, so cooked content breaks
+ *   without fracturing anything;
  * - every **world** of the game's (@c .world.json, assets/world_layout.hpp)
  *   at its own path, once it parses, and, when it gives an HLOD distance,
  *   with each cell given an HLOD (assets/hlod_build.hpp) built from its
@@ -134,6 +137,8 @@ namespace assets
         std::size_t string_tables{0};
         /** @brief Baked navigation meshes checked and shipped, with the engine's physics. */
         std::size_t navmeshes{0};
+        /** @brief Fracture assets cut into their pieces (@c cooked/<guid>.afrac). */
+        std::size_t fractures{0};
         /** @brief Baked reflection probe captures checked and shipped. */
         std::size_t reflection_captures{0};
         /** @brief The worlds' cells given an HLOD (assets/hlod_build.hpp), each a cooked model and a scene. */
