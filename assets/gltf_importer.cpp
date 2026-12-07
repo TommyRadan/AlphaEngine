@@ -789,9 +789,90 @@ namespace assets
             }
         }
 
+        // The wrap mode a sampler's wrapS or wrapT (@p field) names: repeat,
+        // warned about, for a value glTF does not define.
+        texture_wrap read_wrap(const import_context& ctx, std::size_t sampler, const char* field, cgltf_wrap_mode value)
+        {
+            switch (value)
+            {
+            case cgltf_wrap_mode_repeat:
+                return texture_wrap::repeat;
+            case cgltf_wrap_mode_clamp_to_edge:
+                return texture_wrap::clamp_to_edge;
+            case cgltf_wrap_mode_mirrored_repeat:
+                return texture_wrap::mirrored_repeat;
+            }
+            LOG_WRN("gltf: sampler %zu of '%s' has %s %d, which glTF does not define; it repeats",
+                    sampler,
+                    ctx.path_name(),
+                    field,
+                    static_cast<int>(value));
+            return texture_wrap::repeat;
+        }
+
+        // The sampling glTF sampler @p index asks for. A filter the file
+        // leaves out is the viewer's choice, the default's linear filtering;
+        // a value glTF does not define is warned about and read the same way.
+        texture_sampler read_sampler(const import_context& ctx, std::size_t index)
+        {
+            const cgltf_sampler& source = ctx.data.samplers[index];
+            texture_sampler sampler;
+            sampler.wrap_u = read_wrap(ctx, index, "wrapS", source.wrap_s);
+            sampler.wrap_v = read_wrap(ctx, index, "wrapT", source.wrap_t);
+
+            if (source.mag_filter == cgltf_filter_type_nearest)
+            {
+                sampler.mag_filter = texture_filter::nearest;
+            }
+            else if (source.mag_filter != cgltf_filter_type_undefined && source.mag_filter != cgltf_filter_type_linear)
+            {
+                LOG_WRN("gltf: sampler %zu of '%s' has magFilter %d, which glTF does not define; it filters linearly",
+                        index,
+                        ctx.path_name(),
+                        static_cast<int>(source.mag_filter));
+            }
+
+            // minFilter names the minification filter and the mip filter at
+            // once; NEAREST and LINEAR read the base level alone.
+            const auto minify = [&sampler](texture_filter filter, texture_mip_filter mip)
+            {
+                sampler.min_filter = filter;
+                sampler.mip_filter = mip;
+            };
+            switch (source.min_filter)
+            {
+            case cgltf_filter_type_undefined:
+                return sampler;
+            case cgltf_filter_type_nearest:
+                minify(texture_filter::nearest, texture_mip_filter::none);
+                return sampler;
+            case cgltf_filter_type_linear:
+                minify(texture_filter::linear, texture_mip_filter::none);
+                return sampler;
+            case cgltf_filter_type_nearest_mipmap_nearest:
+                minify(texture_filter::nearest, texture_mip_filter::nearest);
+                return sampler;
+            case cgltf_filter_type_linear_mipmap_nearest:
+                minify(texture_filter::linear, texture_mip_filter::nearest);
+                return sampler;
+            case cgltf_filter_type_nearest_mipmap_linear:
+                minify(texture_filter::nearest, texture_mip_filter::linear);
+                return sampler;
+            case cgltf_filter_type_linear_mipmap_linear:
+                minify(texture_filter::linear, texture_mip_filter::linear);
+                return sampler;
+            }
+            LOG_WRN("gltf: sampler %zu of '%s' has minFilter %d, which glTF does not define; it filters linearly",
+                    index,
+                    ctx.path_name(),
+                    static_cast<int>(source.min_filter));
+            return sampler;
+        }
+
         // One entry per glTF image and texture, in the colour space the
-        // materials sampling each texture expect; every image a texture
-        // references is decoded once (external files included).
+        // materials sampling each texture expect and with its sampler;
+        // every image a texture references is decoded once (external files
+        // included).
         void import_textures(import_context& ctx)
         {
             gltf_document& document = ctx.document;
@@ -872,12 +953,23 @@ namespace assets
                 }
             }
 
+            // Each sampler is read once, however many textures name it.
+            std::vector<texture_sampler> samplers(ctx.data.samplers_count);
+            for (std::size_t i = 0; i < ctx.data.samplers_count; ++i)
+            {
+                samplers[i] = read_sampler(ctx, i);
+            }
+
             document.textures.resize(ctx.data.textures_count);
             std::vector<bool> decode_tried(ctx.data.images_count, false);
             for (std::size_t t = 0; t < ctx.data.textures_count; ++t)
             {
                 const cgltf_texture& texture = ctx.data.textures[t];
                 gltf_texture& imported = document.textures[t];
+                if (texture.sampler != nullptr)
+                {
+                    imported.sampler = samplers[cgltf_sampler_index(&ctx.data, texture.sampler)];
+                }
                 if ((usage[t] & used_as_base_color) != 0)
                 {
                     imported.space = ctx.options.base_color_space;

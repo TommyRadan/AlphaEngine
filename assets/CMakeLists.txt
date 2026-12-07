@@ -77,6 +77,7 @@ target_sources(alpha_assets PRIVATE
     text_shaping.hpp
     texture_decode.cpp
     texture_decode.hpp
+    texture_sampler.hpp
     vertex.hpp
     visual_script.cpp
     visual_script.hpp

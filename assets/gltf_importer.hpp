@@ -5,8 +5,9 @@
  * @file gltf_importer.hpp
  * @brief glTF 2.0 importer: turns a .gltf / .glb file into a CPU
  *        description — geometry per primitive (static and skinned, with
- *        its morph targets), material descriptions, texture and image references with their
- *        decoded pixels, the node hierarchy, skins and animations.
+ *        its morph targets), material descriptions, textures with their
+ *        samplers, image references with their decoded pixels, the node
+ *        hierarchy, skins and animations.
  */
 
 #pragma once
@@ -21,6 +22,7 @@
 #include <assets/color.hpp>
 #include <assets/image.hpp>
 #include <assets/mesh_data.hpp>
+#include <assets/texture_sampler.hpp>
 #include <core/export.hpp>
 #include <core/math/curve.hpp>
 #include <core/math/math.hpp>
@@ -133,7 +135,10 @@ namespace assets
         std::optional<image> pixels;
     };
 
-    /** @brief One glTF texture: the image it samples and the colour space its materials sample it in. */
+    /**
+     * @brief One glTF texture: the image it samples, the colour space its
+     *        materials sample it in and its sampler.
+     */
     struct gltf_texture
     {
         // Index into @ref gltf_document::images, or @ref gltf_npos when the
@@ -147,6 +152,14 @@ namespace assets
         // slot that reads alpha alone (sheen roughness, specular) shares a
         // colour texture without conflict, sRGB leaving alpha linear.
         color_space space{color_space::srgb};
+
+        // The texture's glTF sampler: wrapS and wrapT as the U and V wrap
+        // modes, magFilter, and minFilter as the minification and mip
+        // filters (NEAREST and LINEAR read the base level alone). A texture
+        // without a sampler, or a filter the file leaves to the viewer, gets
+        // the default: repeat, and linear filtering within and between
+        // levels.
+        texture_sampler sampler{};
     };
 
     // How a glTF material's alpha is read (the material's @c alphaMode):

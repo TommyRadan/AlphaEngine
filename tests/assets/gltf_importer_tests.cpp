@@ -81,6 +81,28 @@ namespace
         return text;
     }
 
+    // The triangle above with one image, the samplers in @p samplers_json (a JSON array) and one texture per entry
+    // of @p texture_samplers, each naming that sampler (or none, for -1).
+    std::string triangle_with_samplers_gltf(const std::string& samplers_json, const std::vector<int>& texture_samplers)
+    {
+        std::string textures;
+        for (const int sampler : texture_samplers)
+        {
+            textures += textures.empty() ? "" : ", ";
+            textures +=
+                sampler < 0 ? R"({"source": 0})" : R"({"source": 0, "sampler": )" + std::to_string(sampler) + "}";
+        }
+        std::string text = triangle_gltf();
+        text.erase(text.rfind('}'));
+        text += R"(,
+    "images": [{"uri": "pixel.png"}],
+    "samplers": )" +
+                samplers_json + R"(,
+    "textures": [)" +
+                textures + "]\n}";
+        return text;
+    }
+
     // Whether the log ring holds a message from the glTF importer holding @p text.
     bool logged(std::string_view text)
     {
@@ -359,4 +381,87 @@ TEST_CASE("gltf importer: an alpha-channel slot shares a colour texture without 
     CHECK(document.textures[0].space == assets::color_space::srgb);
     CHECK(document.textures[1].space == assets::color_space::srgb);
     CHECK(document.textures[2].space == assets::color_space::linear);
+}
+
+TEST_CASE("gltf importer: each texture carries its sampler's wrap modes and filters, the default without one")
+{
+    tests::temporary_directory directory;
+    directory.write_file("pixel.png", pixel_png());
+    // Every wrap mode and every minFilter, a nearest magFilter, a sampler
+    // that leaves its filters to the viewer and a texture without one.
+    const std::filesystem::path file = directory.write_file("samplers.gltf",
+                                                            triangle_with_samplers_gltf(R"([
+        {"wrapS": 33071, "wrapT": 33648, "magFilter": 9728, "minFilter": 9728},
+        {"wrapS": 33648, "wrapT": 10497, "magFilter": 9729, "minFilter": 9729},
+        {"minFilter": 9984},
+        {"minFilter": 9985},
+        {"minFilter": 9986},
+        {"minFilter": 9987, "magFilter": 9729},
+        {}
+    ])",
+                                                                                        {0, 1, 2, 3, 4, 5, 6, -1}));
+
+    const tests::scoped_log_level loud{core::logging::verbosity::warn};
+    core::logging::clear_recent_messages();
+    const assets::gltf_document document = assets::import_gltf(file);
+    CHECK_FALSE(importer_warned());
+    REQUIRE(document.textures.size() == 8);
+
+    using assets::texture_filter;
+    using assets::texture_mip_filter;
+    using assets::texture_wrap;
+    const assets::texture_sampler& clamped = document.textures[0].sampler;
+    CHECK(clamped.wrap_u == texture_wrap::clamp_to_edge);
+    CHECK(clamped.wrap_v == texture_wrap::mirrored_repeat);
+    CHECK(clamped.mag_filter == texture_filter::nearest);
+    CHECK(clamped.min_filter == texture_filter::nearest);
+    CHECK(clamped.mip_filter == texture_mip_filter::none);
+
+    const assets::texture_sampler& mirrored = document.textures[1].sampler;
+    CHECK(mirrored.wrap_u == texture_wrap::mirrored_repeat);
+    CHECK(mirrored.wrap_v == texture_wrap::repeat);
+    CHECK(mirrored.mag_filter == texture_filter::linear);
+    CHECK(mirrored.min_filter == texture_filter::linear);
+    CHECK(mirrored.mip_filter == texture_mip_filter::none);
+
+    // The mipmapped minFilters: NEAREST_MIPMAP_NEAREST, LINEAR_MIPMAP_NEAREST
+    // and NEAREST_MIPMAP_LINEAR, each with the default wrap and magFilter.
+    const assets::texture_sampler& nearest_nearest = document.textures[2].sampler;
+    CHECK(nearest_nearest.min_filter == texture_filter::nearest);
+    CHECK(nearest_nearest.mip_filter == texture_mip_filter::nearest);
+    CHECK(nearest_nearest.mag_filter == texture_filter::linear);
+    CHECK(nearest_nearest.wrap_u == texture_wrap::repeat);
+    const assets::texture_sampler& linear_nearest = document.textures[3].sampler;
+    CHECK(linear_nearest.min_filter == texture_filter::linear);
+    CHECK(linear_nearest.mip_filter == texture_mip_filter::nearest);
+    const assets::texture_sampler& nearest_linear = document.textures[4].sampler;
+    CHECK(nearest_linear.min_filter == texture_filter::nearest);
+    CHECK(nearest_linear.mip_filter == texture_mip_filter::linear);
+
+    // LINEAR_MIPMAP_LINEAR with a linear magFilter, filters left to the
+    // viewer, and no sampler at all are each the default.
+    CHECK(document.textures[5].sampler == assets::texture_sampler{});
+    CHECK(document.textures[6].sampler == assets::texture_sampler{});
+    CHECK(document.textures[7].sampler == assets::texture_sampler{});
+}
+
+TEST_CASE("gltf importer: a sampler value glTF does not define is warned about and read as the default")
+{
+    tests::temporary_directory directory;
+    directory.write_file("pixel.png", pixel_png());
+    const std::filesystem::path file = directory.write_file(
+        "bad_sampler.gltf",
+        triangle_with_samplers_gltf(R"([{"wrapS": 12345, "wrapT": 33071, "magFilter": 9987, "minFilter": 1}])", {0}));
+
+    const tests::scoped_log_level loud{core::logging::verbosity::warn};
+    core::logging::clear_recent_messages();
+    const assets::gltf_document document = assets::import_gltf(file);
+    CHECK(logged("has wrapS 12345, which glTF does not define"));
+    CHECK(logged("has magFilter 9987, which glTF does not define"));
+    CHECK(logged("has minFilter 1, which glTF does not define"));
+    REQUIRE(document.textures.size() == 1);
+    // The values it knows are kept.
+    assets::texture_sampler expected{};
+    expected.wrap_v = assets::texture_wrap::clamp_to_edge;
+    CHECK(document.textures[0].sampler == expected);
 }
