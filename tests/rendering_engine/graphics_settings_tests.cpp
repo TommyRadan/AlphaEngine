@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include <alpha/config.hpp>
 #include <core/settings_registry.hpp>
 #include <rendering_engine/camera/camera_settings.hpp>
 #include <rendering_engine/gpu/device.hpp>
@@ -146,10 +147,14 @@ TEST_CASE("graphics settings: the backend, the d3d12 adapter and the d3d12 debug
 TEST_CASE("graphics settings: the backend names metal, by any case, the default on apple platforms")
 {
     registered_graphics s;
-#if defined(__APPLE__)
-    CHECK(s.graphics.backend == rendering_engine::graphics_backend::metal);
-#else
-    CHECK(s.graphics.backend == rendering_engine::graphics_backend::vulkan);
+    // The build's default backend (graphics_settings.hpp): Metal on Apple
+    // platforms, else Vulkan, else Direct3D 12, else, in a build with no GPU
+    // backend, the null one.
+    CHECK(s.graphics.backend == rendering_engine::default_graphics_backend);
+#if defined(__APPLE__) && ALPHA_WITH_METAL
+    CHECK(rendering_engine::default_graphics_backend == rendering_engine::graphics_backend::metal);
+#elif ALPHA_WITH_VULKAN
+    CHECK(rendering_engine::default_graphics_backend == rendering_engine::graphics_backend::vulkan);
 #endif
     CHECK(s.registry.help_lines_for("graphics").find("--backend <name>") != std::string::npos);
 
