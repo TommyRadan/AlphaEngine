@@ -287,6 +287,35 @@ TEST_CASE("material library: a standard material with a sheen draws through the 
     CHECK((standard->variant_key().keywords & sheen) == 0);
 }
 
+TEST_CASE("material library: the sheen's maps are read only in the sheen's variant")
+{
+    namespace re = rendering_engine;
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+    library_fixture fixture;
+
+    std::unique_ptr<re::material> created = fixture.library.create_material("standard");
+    auto* standard = dynamic_cast<re::standard_material*>(created.get());
+    REQUIRE(standard != nullptr);
+    const uint64_t maps = re::keyword_bit(re::material_keyword::use_sheen_color_map) |
+                          re::keyword_bit(re::material_keyword::use_sheen_roughness_map);
+    const assets::image pixel{1, 1, assets::color{255, 255, 255, 255}};
+    standard->set_sheen_color_map(pixel);
+    standard->set_sheen_roughness_map(pixel);
+    // Without a sheen, its maps stay bound but unread.
+    CHECK((standard->variant_key().keywords & maps) == 0);
+
+    standard->set_sheen_color({1.0f, 1.0f, 1.0f});
+    CHECK((standard->variant_key().keywords & maps) == maps);
+    CHECK(standard->pipeline().valid());
+    CHECK(fixture.device.pipeline_errors().empty());
+
+    standard->clear_sheen_color_map();
+    CHECK((standard->variant_key().keywords & re::keyword_bit(re::material_keyword::use_sheen_color_map)) == 0);
+    CHECK((standard->variant_key().keywords & re::keyword_bit(re::material_keyword::use_sheen_roughness_map)) != 0);
+    CHECK(standard->pipeline().valid());
+    CHECK(fixture.device.pipeline_errors().empty());
+}
+
 TEST_CASE("material library: an alpha-tested graph's instances start cut out, with a shadow caster of the graph")
 {
     const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
@@ -535,13 +564,17 @@ TEST_CASE("material library: a standard material map read with a sampling of its
     standard->set_clearcoat_map(cached_texture(), pixelated);
     standard->set_clearcoat_roughness_map(cached_texture(), pixelated);
     standard->set_clearcoat_normal_map(cached_texture(), pixelated);
+    standard->set_sheen_color_map(cached_texture(), pixelated);
+    standard->set_sheen_roughness_map(cached_texture(), pixelated);
     const gpu::sampler specular = sampler_at(gpu::shader_bindings::material_specular_map);
     REQUIRE(specular.valid());
     CHECK(fixture.device.find_sampler(specular)->address_v == gpu::address_mode::clamp_edge);
     for (const uint32_t binding : {gpu::shader_bindings::material_specular_color_map,
                                    gpu::shader_bindings::material_clearcoat_map,
                                    gpu::shader_bindings::material_clearcoat_roughness_map,
-                                   gpu::shader_bindings::material_clearcoat_normal_map})
+                                   gpu::shader_bindings::material_clearcoat_normal_map,
+                                   gpu::shader_bindings::material_sheen_color_map,
+                                   gpu::shader_bindings::material_sheen_roughness_map})
     {
         CHECK_FALSE(sampler_at(binding).valid());
     }
@@ -561,6 +594,17 @@ TEST_CASE("material library: a standard material map read with a sampling of its
     standard->clear_clearcoat_map();
     standard->clear_clearcoat_roughness_map();
     standard->clear_clearcoat_normal_map();
+
+    // Without the clear coat's maps, the sheen colour map comes first.
+    assets::texture_sampler mirrored;
+    mirrored.wrap_u = assets::texture_wrap::mirrored_repeat;
+    standard->set_sheen_color_map(cached_texture(), mirrored);
+    const gpu::sampler sheen = sampler_at(gpu::shader_bindings::material_specular_map);
+    REQUIRE(sheen.valid());
+    CHECK(fixture.device.find_sampler(sheen)->address_u == gpu::address_mode::mirrored_repeat);
+    CHECK_FALSE(sampler_at(gpu::shader_bindings::material_sheen_color_map).valid());
+    standard->clear_sheen_color_map();
+    standard->clear_sheen_roughness_map();
     made.reset();
     CHECK(fixture.device.sampler_count() == samplers_before);
 }

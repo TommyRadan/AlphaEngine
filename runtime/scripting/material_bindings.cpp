@@ -329,6 +329,10 @@ namespace
         {"clearcoat_normal_map",
          &rendering_engine::standard_material::set_clearcoat_normal_map,
          assets::color_space::linear},
+        {"sheen_color_map", &rendering_engine::standard_material::set_sheen_color_map, assets::color_space::srgb},
+        {"sheen_roughness_map",
+         &rendering_engine::standard_material::set_sheen_roughness_map,
+         assets::color_space::linear},
     };
 
     const standard_map* find_standard_map(const rendering_engine::material& material, const std::string& name)

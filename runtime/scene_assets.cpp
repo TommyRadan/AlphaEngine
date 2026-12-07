@@ -197,6 +197,8 @@ namespace runtime
             text(description.clearcoat_map);
             text(description.clearcoat_roughness_map);
             text(description.clearcoat_normal_map);
+            text(description.sheen_color_map);
+            text(description.sheen_roughness_map);
             return key;
         }
 
@@ -335,6 +337,16 @@ namespace runtime
                      "clear coat normal",
                      linear,
                      [&target](auto&& map) { target.set_clearcoat_normal_map(std::forward<decltype(map)>(map)); });
+            bind_map(cache,
+                     description.sheen_color_map,
+                     "sheen colour",
+                     srgb,
+                     [&target](auto&& map) { target.set_sheen_color_map(std::forward<decltype(map)>(map)); });
+            bind_map(cache,
+                     description.sheen_roughness_map,
+                     "sheen roughness",
+                     linear,
+                     [&target](auto&& map) { target.set_sheen_roughness_map(std::forward<decltype(map)>(map)); });
             return made;
         }
 

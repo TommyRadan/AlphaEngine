@@ -88,6 +88,8 @@ namespace rendering_engine::gpu::shader_bindings
     constexpr uint32_t material_clearcoat_map = 34;
     constexpr uint32_t material_clearcoat_roughness_map = 35;
     constexpr uint32_t material_clearcoat_normal_map = 36;
+    constexpr uint32_t material_sheen_color_map = 37;
+    constexpr uint32_t material_sheen_roughness_map = 38;
 
     // Set 2 of a template drawing by index (materials/material_template.hpp):
     // the template's table of instance records, in place of an instance's

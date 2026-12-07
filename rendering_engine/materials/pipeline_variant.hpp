@@ -180,6 +180,13 @@ namespace rendering_engine
         // material's sheen colour and roughness, over the surface below
         // it. Set while the sheen colour is above black.
         use_sheen = 1u << 19,
+
+        // The sheen's maps, sampled only in the sheen's variant: the sheen
+        // colour map's RGB scales its colour, the sheen roughness map's A
+        // its roughness. They read through the material's shared extension
+        // sampler.
+        use_sheen_color_map = 1u << 20,
+        use_sheen_roughness_map = 1u << 21,
     };
 
     constexpr uint64_t keyword_bit(material_keyword keyword)
@@ -187,7 +194,7 @@ namespace rendering_engine
         return static_cast<uint64_t>(keyword);
     }
 
-    constexpr uint32_t material_keyword_count = 20;
+    constexpr uint32_t material_keyword_count = 22;
 
     // Every keyword, in bit order.
     constexpr std::array<material_keyword, material_keyword_count> all_material_keywords = {
@@ -211,6 +218,8 @@ namespace rendering_engine
         material_keyword::use_clearcoat_roughness_map,
         material_keyword::use_clearcoat_normal_map,
         material_keyword::use_sheen,
+        material_keyword::use_sheen_color_map,
+        material_keyword::use_sheen_roughness_map,
     };
 
     // The preprocessor symbol @p keyword defines (@c "USE_ALBEDO_MAP", ...).
@@ -258,6 +267,10 @@ namespace rendering_engine
             return "USE_CLEARCOAT_NORMAL_MAP";
         case material_keyword::use_sheen:
             return "USE_SHEEN";
+        case material_keyword::use_sheen_color_map:
+            return "USE_SHEEN_COLOR_MAP";
+        case material_keyword::use_sheen_roughness_map:
+            return "USE_SHEEN_ROUGHNESS_MAP";
         }
         return "";
     }
