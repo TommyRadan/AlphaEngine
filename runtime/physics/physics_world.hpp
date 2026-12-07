@@ -27,6 +27,7 @@
 #include <core/math/vec3.hpp>
 #include <runtime/physics/physics_body.hpp>
 #include <runtime/physics/physics_layers.hpp>
+#include <runtime/physics/physics_vehicle.hpp>
 
 namespace core
 {
@@ -394,10 +395,13 @@ namespace runtime::physics
         /** @brief Number of ragdolls currently in the simulation. */
         std::size_t ragdoll_count() const noexcept;
 
+        /** @brief Number of vehicles currently in the simulation. */
+        std::size_t vehicle_count() const noexcept;
+
         /**
-         * @brief Appends the debug wireframe — every collider, character and
-         *        joint plus the last step's contact points — as line-segment
-         *        pairs.
+         * @brief Appends the debug wireframe — every collider, character,
+         *        joint and vehicle's wheels plus the last step's contact
+         *        points — as line-segment pairs.
          */
         void debug_lines(std::vector<core::math::vec3>& positions, std::vector<core::math::vec3>& colors) const;
 
@@ -415,8 +419,8 @@ namespace runtime::physics
         std::uint64_t revision() const noexcept;
 
         // Called by rigidbody_component / collider_component /
-        // character_controller_component / joint_component from their
-        // hooks; not meant for game code.
+        // character_controller_component / joint_component /
+        // vehicle_component from their hooks; not meant for game code.
 
         /** @brief Registers @p state as the rigidbody of @p owner. */
         void attach(runtime::node& owner, rigidbody_state& state);
@@ -456,6 +460,16 @@ namespace runtime::physics
          *        once the node is enabled.
          */
         void refresh_active(ragdoll_state& state);
+        /** @brief Registers @p state as a vehicle of @p owner, made at the next step on its node's body. */
+        void attach(runtime::node& owner, vehicle_state& state);
+        /** @brief Unregisters @p state; its vehicle leaves the simulation at once. */
+        void detach(vehicle_state& state);
+        /**
+         * @brief Takes @p state's vehicle out of the simulation at once after
+         *        its active flag went off; one that went on is made again at
+         *        the next step.
+         */
+        void refresh_active(vehicle_state& state);
         /** @brief Adds or removes @p owner's body after a component's active flag changed. */
         void refresh_active(runtime::node& owner);
 

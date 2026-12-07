@@ -37,7 +37,7 @@ namespace runtime
 #if ALPHA_WITH_PHYSICS
     /// The rigidbody, the collider and the character controller.
     void register_physics_body_component_types(type_registry& registry);
-    /// The joint, the ragdoll and the destructible.
+    /// The joint, the ragdoll, the destructible and the vehicle.
     void register_physics_joint_component_types(type_registry& registry);
     /// The navigation mesh, the navigation agent and the navigation link.
     void register_navigation_component_types(type_registry& registry);

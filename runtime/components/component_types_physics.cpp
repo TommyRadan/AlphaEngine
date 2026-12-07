@@ -4,8 +4,8 @@
 /**
  * @file component_types_physics.cpp
  * @brief Registers the physics components: bodies, colliders, character
- *        controllers, joints, ragdolls and destructibles (with the engine's
- *        physics).
+ *        controllers, joints, ragdolls, destructibles and vehicles (with
+ *        the engine's physics).
  *
  * - @c "rigidbody": body type, mass, friction, restitution, damping,
  *   gravity scale and, for a dynamic body, its current velocities; saved
@@ -33,16 +33,29 @@
  *   @c .fracture.json; one made in code has no path and is not saved), the
  *   impulse that breaks it, its pieces' density, lifetime and burst speed.
  *   Whether it broke is not saved: a broken node is a disabled one.
+ * - @c "vehicle": its axles, by count and then entry (@c axle_count, then
+ *   @c axle_1 .. @c axle_n, each a @c "vehicle_axle" object: the wheels'
+ *   place, size and child nodes, the suspension, the steering, the brakes,
+ *   whether it is driven and its anti-roll bar), the engine, the gearbox
+ *   (@c gear_count, then each forward gear's ratio, @c gear_1 .. @c gear_n),
+ *   the differentials and how the wheels feel the ground; the counts are the
+ *   type's own fields and the entries the fields an object carries beyond
+ *   them, so a reader knows the entries once it has read the counts. Every
+ *   angle is in degrees. What the game asks of it (its input) and how it
+ *   drives are not saved.
  */
 
 #include <runtime/components/component_types_areas.hpp>
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <initializer_list>
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
+#include <variant>
 #include <vector>
 
 #include <core/os/os.hpp>
@@ -52,6 +65,7 @@
 #include <runtime/components/joint_component.hpp>
 #include <runtime/components/ragdoll_component.hpp>
 #include <runtime/components/rigidbody_component.hpp>
+#include <runtime/components/vehicle_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/reflection.hpp>
 #include <runtime/scene_assets.hpp>
@@ -425,6 +439,206 @@ namespace
         destructible.field(
             "burst_speed", &destructible_component::burst_speed, &destructible_component::set_burst_speed);
     }
+
+    using runtime::vehicle_component;
+
+    // The most axles and forward gears a saved vehicle has.
+    constexpr std::int64_t k_max_axles = 16;
+    constexpr std::int64_t k_max_gears = 16;
+
+    // A field of the settings at @p member, read and written through a
+    // copy of the settings.
+    template<typename V>
+    runtime::type_builder<vehicle_component>&
+    add_setting(runtime::type_builder<vehicle_component>& type, std::string name, V physics::vehicle_settings::*member)
+    {
+        return type.field(
+            std::move(name),
+            [member](const vehicle_component& vehicle) { return vehicle.settings().*member; },
+            [member](vehicle_component& vehicle, const V& value)
+            {
+                physics::vehicle_settings settings = vehicle.settings();
+                settings.*member = value;
+                vehicle.set_settings(settings);
+            });
+    }
+
+    const runtime::type_info* axle_type()
+    {
+        return runtime::default_type_registry().find("vehicle_axle");
+    }
+
+    // The field @c axle_<index + 1>: axle @p index as a @c "vehicle_axle" object.
+    runtime::field_info axle_field(std::size_t index)
+    {
+        runtime::field_info field;
+        field.name = "axle_" + std::to_string(index + 1);
+        field.kind = runtime::field_kind::object;
+        field.get = [index](const void* object) -> runtime::field_value
+        {
+            const auto& vehicle = *static_cast<const vehicle_component*>(object);
+            const runtime::type_info* type = axle_type();
+            if (type == nullptr || index >= vehicle.settings().axles.size())
+            {
+                return runtime::field_value{std::in_place_type<runtime::object_value>};
+            }
+            return runtime::field_value{std::in_place_type<runtime::object_value>,
+                                        type->snapshot(&vehicle.settings().axles[index])};
+        };
+        field.set = [index](void* object, const runtime::field_value& value, const runtime::engine_services* services)
+        {
+            auto& vehicle = *static_cast<vehicle_component*>(object);
+            const auto* axle = std::get_if<runtime::object_value>(&value);
+            const runtime::type_info* type = axle_type();
+            if (axle == nullptr || type == nullptr || axle->type != "vehicle_axle" ||
+                index >= vehicle.settings().axles.size())
+            {
+                return false;
+            }
+            physics::vehicle_settings settings = vehicle.settings();
+            if (!type->apply(&settings.axles[index], *axle, services))
+            {
+                return false;
+            }
+            vehicle.set_settings(settings);
+            return true;
+        };
+        return field;
+    }
+
+    // The field @c gear_<index + 1>: forward gear @p index's ratio.
+    runtime::field_info gear_field(std::size_t index)
+    {
+        runtime::field_info field;
+        field.name = "gear_" + std::to_string(index + 1);
+        field.kind = runtime::field_kind::number;
+        field.get = [index](const void* object) -> runtime::field_value
+        {
+            const auto& ratios = static_cast<const vehicle_component*>(object)->settings().gear_ratios;
+            return runtime::field_value{std::in_place_type<float>, index < ratios.size() ? ratios[index] : 0.0f};
+        };
+        field.set = [index](void* object, const runtime::field_value& value, const runtime::engine_services*)
+        {
+            auto& vehicle = *static_cast<vehicle_component*>(object);
+            float ratio = 0.0f;
+            if (const float* number = std::get_if<float>(&value))
+            {
+                ratio = *number;
+            }
+            else if (const std::int64_t* whole = std::get_if<std::int64_t>(&value))
+            {
+                ratio = static_cast<float>(*whole);
+            }
+            else
+            {
+                return false;
+            }
+            if (index >= vehicle.settings().gear_ratios.size())
+            {
+                return false;
+            }
+            physics::vehicle_settings settings = vehicle.settings();
+            settings.gear_ratios[index] = ratio;
+            vehicle.set_settings(settings);
+            return true;
+        };
+        return field;
+    }
+
+    std::vector<runtime::field_info> list_fields(const vehicle_component& vehicle)
+    {
+        std::vector<runtime::field_info> fields;
+        const physics::vehicle_settings& settings = vehicle.settings();
+        for (std::size_t index = 0; index < settings.gear_ratios.size(); ++index)
+        {
+            fields.push_back(gear_field(index));
+        }
+        for (std::size_t index = 0; index < settings.axles.size(); ++index)
+        {
+            fields.push_back(axle_field(index));
+        }
+        return fields;
+    }
+
+    // Resizes the axles to @p count, the ones added a default axle; false out of range.
+    bool set_axle_count(vehicle_component& vehicle, std::int64_t count)
+    {
+        if (count < 0 || count > k_max_axles)
+        {
+            return false;
+        }
+        physics::vehicle_settings settings = vehicle.settings();
+        settings.axles.resize(static_cast<std::size_t>(count));
+        vehicle.set_settings(settings);
+        return true;
+    }
+
+    // Resizes the forward gears to @p count, a gear added at the ratio of the
+    // last one before it (1 for the first); false out of range.
+    bool set_gear_count(vehicle_component& vehicle, std::int64_t count)
+    {
+        if (count < 1 || count > k_max_gears)
+        {
+            return false;
+        }
+        physics::vehicle_settings settings = vehicle.settings();
+        const float fill = settings.gear_ratios.empty() ? 1.0f : settings.gear_ratios.back();
+        settings.gear_ratios.resize(static_cast<std::size_t>(count), fill);
+        vehicle.set_settings(settings);
+        return true;
+    }
+
+    void register_vehicle(runtime::type_registry& registry)
+    {
+        using physics::vehicle_axle;
+        using physics::vehicle_settings;
+
+        registry.register_object<vehicle_axle>("vehicle_axle")
+            .field("position", &vehicle_axle::position)
+            .field("wheel_radius", &vehicle_axle::wheel_radius)
+            .field("wheel_width", &vehicle_axle::wheel_width)
+            .field("suspension_min_length", &vehicle_axle::suspension_min_length)
+            .field("suspension_max_length", &vehicle_axle::suspension_max_length)
+            .field("suspension_frequency", &vehicle_axle::suspension_frequency)
+            .field("suspension_damping", &vehicle_axle::suspension_damping)
+            .field("max_steer_angle", &vehicle_axle::max_steer_angle)
+            .field("driven", &vehicle_axle::driven)
+            .field("max_brake_torque", &vehicle_axle::max_brake_torque)
+            .field("max_handbrake_torque", &vehicle_axle::max_handbrake_torque)
+            .field("anti_roll_bar", &vehicle_axle::anti_roll_bar)
+            .field("left_wheel", &vehicle_axle::left_wheel)
+            .field("right_wheel", &vehicle_axle::right_wheel);
+
+        auto vehicle = registry.register_component<vehicle_component>("vehicle");
+        vehicle.field(
+            "axle_count",
+            [](const vehicle_component& v) { return static_cast<std::int64_t>(v.settings().axles.size()); },
+            set_axle_count);
+        add_setting(vehicle, "max_engine_torque", &vehicle_settings::max_engine_torque);
+        add_setting(vehicle, "min_rpm", &vehicle_settings::min_rpm);
+        add_setting(vehicle, "max_rpm", &vehicle_settings::max_rpm);
+        add_setting(vehicle, "transmission", &vehicle_settings::transmission)
+            .enumerators({{"automatic", static_cast<std::int64_t>(physics::transmission_mode::automatic)},
+                          {"manual", static_cast<std::int64_t>(physics::transmission_mode::manual)}});
+        vehicle.field(
+            "gear_count",
+            [](const vehicle_component& v) { return static_cast<std::int64_t>(v.settings().gear_ratios.size()); },
+            set_gear_count);
+        add_setting(vehicle, "reverse_gear_ratio", &vehicle_settings::reverse_gear_ratio);
+        add_setting(vehicle, "shift_up_rpm", &vehicle_settings::shift_up_rpm);
+        add_setting(vehicle, "shift_down_rpm", &vehicle_settings::shift_down_rpm);
+        add_setting(vehicle, "shift_time", &vehicle_settings::shift_time);
+        add_setting(vehicle, "clutch_release_time", &vehicle_settings::clutch_release_time);
+        add_setting(vehicle, "clutch_strength", &vehicle_settings::clutch_strength);
+        add_setting(vehicle, "differential_ratio", &vehicle_settings::differential_ratio);
+        add_setting(vehicle, "limited_slip_ratio", &vehicle_settings::limited_slip_ratio);
+        add_setting(vehicle, "max_pitch_roll_angle", &vehicle_settings::max_pitch_roll_angle);
+        add_setting(vehicle, "wheel_cast", &vehicle_settings::cast)
+            .enumerators({{"ray", static_cast<std::int64_t>(physics::wheel_cast::ray)},
+                          {"sphere", static_cast<std::int64_t>(physics::wheel_cast::sphere)},
+                          {"cylinder", static_cast<std::int64_t>(physics::wheel_cast::cylinder)}});
+        vehicle.instance_fields(list_fields);
+    }
 } // namespace
 
 void runtime::register_physics_body_component_types(type_registry& registry)
@@ -439,4 +653,5 @@ void runtime::register_physics_joint_component_types(type_registry& registry)
     register_joint(registry);
     register_ragdoll(registry);
     register_destructible(registry);
+    register_vehicle(registry);
 }

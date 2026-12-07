@@ -46,6 +46,7 @@
 #include <runtime/components/renderable_component.hpp>
 #include <runtime/components/rigidbody_component.hpp>
 #include <runtime/components/ui_element_component.hpp>
+#include <runtime/components/vehicle_component.hpp>
 #include <runtime/engine.hpp>
 #include <runtime/engine_settings.hpp>
 #include <runtime/node.hpp>
@@ -312,6 +313,7 @@ TEST_CASE("reflection: every built-in component type is registered under its sce
         {"character_controller", typeid(runtime::character_controller_component)},
         {"joint", typeid(runtime::joint_component)},
         {"ragdoll", typeid(runtime::ragdoll_component)},
+        {"vehicle", typeid(runtime::vehicle_component)},
         {"audio_source", typeid(runtime::audio_source_component)},
         {"audio_listener", typeid(runtime::audio_listener_component)},
         {"lua_behavior", typeid(runtime::lua_behavior)},
@@ -527,6 +529,22 @@ TEST_CASE("reflection: every built-in component saves, loads and clones to the s
              settings.motor_target_rotation = core::math::quat{0.9238795f, 0.3826834f, 0.0f, 0.0f};
              settings.motor_max_force = 2000.0f;
              n.add_component(runtime::joint_component{settings});
+         }},
+        {"vehicle with three axles and a manual gearbox",
+         [](runtime::node& n)
+         {
+             runtime::physics::vehicle_settings settings;
+             runtime::physics::vehicle_axle middle = runtime::physics::default_rear_axle();
+             middle.position = {0.0f, 0.9f, 0.1f};
+             middle.wheel_radius = 0.5f;
+             middle.left_wheel = "middle left";
+             middle.right_wheel = "middle right";
+             settings.axles.insert(settings.axles.begin() + 1, middle);
+             settings.transmission = runtime::physics::transmission_mode::manual;
+             settings.gear_ratios = {4.0f, 2.5f, 1.5f, 1.0f, 0.8f, 0.7f};
+             settings.cast = runtime::physics::wheel_cast::ray;
+             settings.max_pitch_roll_angle = 45.0f;
+             n.add_component(runtime::vehicle_component{settings});
          }},
         {"stereo audio source",
          [](runtime::node& n)
