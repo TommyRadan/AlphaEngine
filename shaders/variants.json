@@ -42,6 +42,8 @@
     {"path": "materials/standard.hlsl", "stage": "mesh", "defines": [["HAS_TANGENTS", ""], ["AE_MESH_SHADER", ""]]},
     {"path": "materials/standard.hlsl", "stage": "mesh", "defines": [["USE_ALBEDO_MAP", ""], ["HAS_TANGENTS", ""], ["AE_MATERIAL_BY_INDEX", ""], ["AE_MESH_SHADER", ""]]},
     {"path": "materials/standard.hlsl", "stage": "mesh", "defines": [["USE_ALBEDO_MAP", ""], ["HAS_TANGENTS", ""], ["AE_MESH_SHADER", ""]]},
+    {"path": "materials/standard.hlsl", "stage": "mesh", "defines": [["USE_ALBEDO_MAP", ""], ["HAS_TANGENTS", ""], ["USE_SUBSURFACE", ""], ["AE_MATERIAL_BY_INDEX", ""], ["AE_MESH_SHADER", ""]]},
+    {"path": "materials/standard.hlsl", "stage": "mesh", "defines": [["USE_ALBEDO_MAP", ""], ["HAS_TANGENTS", ""], ["USE_SUBSURFACE", ""], ["AE_MESH_SHADER", ""]]},
     {"path": "materials/standard.hlsl", "stage": "mesh", "defines": [["USE_EMISSIVE_MAP", ""], ["HAS_TANGENTS", ""], ["AE_MATERIAL_BY_INDEX", ""], ["AE_MESH_SHADER", ""]]},
     {"path": "materials/standard.hlsl", "stage": "mesh", "defines": [["USE_EMISSIVE_MAP", ""], ["HAS_TANGENTS", ""], ["AE_MESH_SHADER", ""]]},
     {"path": "materials/standard.hlsl", "stage": "vertex", "defines": [["HAS_TANGENTS", ""]]},
