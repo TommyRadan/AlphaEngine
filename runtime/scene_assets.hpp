@@ -157,6 +157,18 @@ namespace runtime
         // (rendering_engine::standard_material::set_subsurface_color).
         core::math::vec3 subsurface_color{0.0f, 0.0f, 0.0f};
         float subsurface_radius{0.0f};
+        // The transmission, none by default
+        // (rendering_engine::standard_material::set_transmission_factor),
+        // the volume under it, a thin wall by default, with its attenuation
+        // distance, 0 for none, and linear attenuation colour
+        // (set_thickness), and the diffuse transmission, none by default,
+        // with its linear colour (set_diffuse_transmission_factor).
+        float transmission_factor{0.0f};
+        float thickness{0.0f};
+        float attenuation_distance{0.0f};
+        core::math::vec3 attenuation_color{1.0f, 1.0f, 1.0f};
+        float diffuse_transmission_factor{0.0f};
+        core::math::vec3 diffuse_transmission_color{1.0f, 1.0f, 1.0f};
         bool tangents{true};
         bool skinned{false};
         // Whether the material draws an instanced mesh, each instance placed
@@ -178,6 +190,10 @@ namespace runtime
         std::string sheen_color_map;
         std::string sheen_roughness_map;
         std::string anisotropy_map;
+        std::string transmission_map;
+        std::string thickness_map;
+        std::string diffuse_transmission_map;
+        std::string diffuse_transmission_color_map;
     };
 
     /**

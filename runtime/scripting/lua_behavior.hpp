@@ -249,7 +249,10 @@
  *   @c clearcoat_factor, @c clearcoat_roughness, @c sheen_color (a linear
  *   @c vec3), @c sheen_roughness, @c anisotropy_strength,
  *   @c anisotropy_rotation (in radians), @c subsurface_color (a @c vec3),
- *   @c subsurface_radius; a phong material's
+ *   @c subsurface_radius, @c transmission_factor, @c thickness,
+ *   @c attenuation_distance, @c attenuation_color (a linear @c vec3),
+ *   @c diffuse_transmission_factor, @c diffuse_transmission_color (a linear
+ *   @c vec3); a phong material's
  *   @c diffuse, @c specular, @c shininess; a basic material's
  *   @c color — as a number, a vector, or a colour as a @c vec3 or @c vec4;
  *   a name the template has not, or a value of another kind, is an error),
