@@ -487,7 +487,8 @@ so the components reach it through `scene::world()` rather than a global.
   has the scene's environment bound on its instances by the material library.
 - **`water/`** — water surfaces: up to four Gerstner waves summed on the CPU as the water material's vertex stage sums them, with the height and normal of the surface over a world point found by Newton's method (`water_waves.hpp`, device-free and unit-tested);
   the grids a lake and an ocean are drawn on, their texture coordinate's `x` the spacing the vertex stage leaves out the waves too short for (`water_mesh.hpp`);
-  the water material, transparent and lit as the standard material with the reflectance of water, its reflections the environment's, the reflection probes' and the screen-space reflections', registered with the material library by the first water (`water_material.hpp`, `shaders/materials/water.hlsl`);
+  the water material, transparent and lit as the standard material with the reflectance of water, its reflections the environment's, the reflection probes' and the screen-space reflections',
+  over the opaque scene behind it (the scene colour copy), refracted by the waves, absorbed colour by colour along the view's path through the water and foaming where it grows shallow, registered with the material library by the first water (`water_material.hpp`, `shaders/materials/water.hlsl`);
   and `water_renderer`, which draws a lake placed by its node and an ocean around the viewer, snapped to its grid's spacing, as one mesh proxy (`water_renderer.hpp`).
 - **`particles/`** — GPU particles.
   A particle effect asset (`assets/particle_effect.hpp`, `.particles.json`) is a list of emitters;

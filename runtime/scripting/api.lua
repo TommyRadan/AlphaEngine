@@ -735,8 +735,12 @@ function foliage:stats() end
 ---@field body string "lake" or "ocean"
 ---@field size vec2 a lake's sides in metres, in its node's X and Y
 ---@field cell_size number the spacing of the grid it is drawn on, in metres
----@field color vec4 the colour its body scatters back (rgb) and how much it hides, seen straight on (a)
+---@field color vec4 the colour its body scatters back (rgb) and how much it hides, seen straight on, where the scene behind it is not known (a)
 ---@field roughness number
+---@field absorption vec3 what a metre of it absorbs of each colour of what lies behind it
+---@field refraction number how far its waves shift what is seen through it, a share of the picture's height
+---@field foam_width number the water's depth, in metres, below which foam shows along a shore (0 for none)
+---@field foam_strength number how white the foam is where the water is shallowest (0-1)
 local water = {}
 --- The 1-based wave's direction (degrees from +X towards +Y), wavelength and amplitude (metres) and steepness (0-1).
 ---@param index integer 1 to 4

@@ -6,7 +6,16 @@
 // (rendering_engine/water/water_waves.hpp) at the instance's clock, lit as
 // the standard material lights its surfaces (include/lit_shading.hlsli)
 // with the reflectance of water, over the body colour the water scatters
-// back.
+// back and the scene behind it.
+//
+// Where the scene pass copied the opaque scene behind the water
+// (include/scene_color_copy.hlsli), the fragment stage sees it through the
+// water: shifted by the surface's normal, unless what the shift reaches
+// lies in front of the water; dimmed, colour by colour, by what the water
+// absorbs along the view's path through it, the body colour scattering back
+// in its place; and covered in foam where the water above it grows shallow.
+// Where no opaque surface lies behind it, without a copy, and from below,
+// the water blends over what lies behind it by how much its body hides.
 //
 // The vertex stage leaves out each wave too short for the grid around the
 // vertex, whose spacing the vertex's texture coordinate's x holds, and
@@ -26,12 +35,16 @@
 #define brdfLut_sampler material_sampler(environment_brdf)
 
 #include "include/lit_shading.hlsli"
+#include "include/scene_color_copy.hlsli"
 
 static const float WATER_GRAVITY = 9.81;
 static const float WATER_TWO_PI = 6.28318530718;
 // The reflectance of water (an index of refraction of 1.33) at normal
 // incidence.
 static const float WATER_F0 = 0.02;
+// The colour and roughness of foam.
+static const float3 WATER_FOAM_COLOR = float3(0.9, 0.92, 0.92);
+static const float WATER_FOAM_ROUGHNESS = 0.7;
 
 // What the waves add up to at a point of the still surface: the offset
 // (xy along the waves, z up) and the sums the normal is built from.
@@ -130,6 +143,41 @@ float3 water_normal(water_sums sums)
     return normalize(float3(-sums.slope, 1.0 - sums.gather));
 }
 
+// A pattern in [0, 1] drifting over the still surface, which breaks the
+// foam's edge into patches.
+float water_foam_pattern(float2 position, float time)
+{
+    float a = sin(position.x * 1.7 + time * 0.9) * sin(position.y * 2.3 - time * 0.7);
+    float b = sin((position.x + position.y) * 3.1 - time * 1.3) * sin((position.x - position.y) * 2.7 + time * 1.1);
+    return saturate(0.5 + 0.3 * a + 0.2 * b);
+}
+
+// What the fragment sees through the water: whether an opaque surface lies
+// behind it, the scene behind it and the length of the view's path under
+// the water to it.
+struct water_view_through
+{
+    bool present;
+    float3 color;
+    float path;
+};
+
+// The scene behind seen through the fragment at svPosition, viewDepth in
+// front of the eye and pathScale metres of the view's path per metre of
+// view depth, its view shifted by shift pixels where the shift reaches a
+// surface behind the water.
+water_view_through water_look_through(float2 svPosition, float viewDepth, float pathScale, float2 shift)
+{
+    float4 here = scene_behind_at(svPosition);
+    float4 shifted = scene_behind_at(svPosition + shift * saturate((here.a - viewDepth) * pathScale));
+    float4 behind = shifted.a > viewDepth ? shifted : here;
+    water_view_through through;
+    through.present = scene_behind_present(here);
+    through.color = behind.rgb;
+    through.path = max(behind.a - viewDepth, 0.0) * pathScale;
+    return through;
+}
+
 vertex_output vs_main(vertex_input input)
 {
     vertex_output output = lit_vertex(input);
@@ -160,14 +208,11 @@ float4 ps_main(vertex_output input, bool front_facing : SV_IsFrontFace) : SV_Tar
 
     float4 body = material_param(body);
     float4 surface = material_param(surface);
-    float3 V = normalize(input.cameraPosition - input.worldPosition);
+    float3 toEye = input.cameraPosition - input.worldPosition;
+    float3 V = normalize(toEye);
     float fresnel = fresnel_schlick(saturate(dot(N, V)), ((float3)(WATER_F0)), 1.0).x;
-    // What lies behind shows through what the surface neither reflects
-    // nor hides in its body.
-    float opacity = 1.0 - (1.0 - fresnel) * (1.0 - saturate(body.a));
 
     lit_surface lit;
-    lit.albedo = body.rgb * saturate(body.a);
     lit.metalness = 0.0;
     lit.roughness = surface.x;
     lit.occlusion = 1.0;
@@ -178,10 +223,44 @@ float4 ps_main(vertex_output input, bool front_facing : SV_IsFrontFace) : SV_Tar
     lit.clearcoat = 0.0;
     lit.clearcoat_roughness = 0.0;
     lit.clearcoat_normal = N;
-
     float4 environment = material_param(environment);
+
+    float viewDepth = -mul(u_frame.viewMatrix, float4(input.worldPosition, 1.0)).z;
+    // The view's path under the water runs as much farther than the view
+    // depth grows as the eye's distance to the fragment exceeds its depth.
+    float pathScale = length(toEye) / max(viewDepth, 1e-4);
+    // The normal's tilt across the picture shifts the view through the
+    // water, by up to the refraction's share of the picture's height, less
+    // over shallows, so a shore does not show what lies above the water.
+    float3 viewNormal = mul((float3x3)u_frame.viewMatrix, N);
+    float2 shift = float2(viewNormal.x, -viewNormal.y) * (surface.w * u_frame.viewport.y);
+    water_view_through through = water_look_through(input.position.xy, viewDepth, pathScale, shift);
+    bool seesBehind = front_facing && viewDepth > 0.0 && through.present;
+
+    float3 transmittance = exp(-material_param(absorption).rgb * through.path);
+    // The foam where the water over what lies behind it is shallow,
+    // broken into patches.
+    float4 foamParams = material_param(foam);
+    float column = through.path * abs(V.z);
+    float shore = 1.0 - saturate(column / max(foamParams.x, 1e-3));
+    float patches = saturate((shore - 0.6 * water_foam_pattern(still, time)) / 0.4);
+    float foam = select(seesBehind, saturate(foamParams.y) * patches, 0.0);
+
+    // Over an opaque surface, the body scatters back what the water absorbs
+    // of the light that reaches it, the foam covers both, and what lies
+    // behind shows through what the surface does not reflect, unlit by the
+    // water's lights (as its emission, ahead of the fog). Elsewhere what lies
+    // behind shows through what the surface neither reflects nor hides in its
+    // body, by the blend, which weighs the colour by the opacity so the
+    // reflection is not dimmed by it. The two pick their inputs, not a branch
+    // of their own: lavapipe faults on the lit shading in both sides of a
+    // branch that a draw's pixels split on.
+    lit.albedo = select(seesBehind,
+                        lerp(body.rgb * (1.0 - transmittance), WATER_FOAM_COLOR, foam),
+                        body.rgb * saturate(body.a));
+    lit.roughness = lerp(surface.x, WATER_FOAM_ROUGHNESS, foam);
+    lit.emissive = select(seesBehind, through.color * transmittance * ((1.0 - fresnel) * (1.0 - foam)), (float3)0.0);
     float3 color = shade_lit_surface(lit, input, front_facing, environment.x > 0.5, environment.y);
-    // The blend weighs the colour by the opacity, and the reflection is
-    // not to be dimmed by it.
+    float opacity = select(seesBehind, 1.0, 1.0 - (1.0 - fresnel) * (1.0 - saturate(body.a)));
     return float4(color / max(opacity, 1e-3), opacity);
 }

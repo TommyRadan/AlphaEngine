@@ -7,7 +7,8 @@
  *        four Gerstner waves (water_waves.hpp) in its vertex stage, lit as
  *        the standard material lights its surfaces, its reflections those
  *        of the scene's environment, its reflection probes and its
- *        screen-space reflections, over a body colour seen through it.
+ *        screen-space reflections, over the scene behind it, refracted,
+ *        absorbed by its body and foaming over shallows.
  *
  * The template (@ref water_material_template) runs the standard material's
  * vertex stage and lighting (@c shaders/include/lit_vertex.hlsli,
@@ -15,7 +16,9 @@
  * stages; it declares the environment's parameter and texture slots, so
  * the material library binds the scene's environment on its instances.
  * Its instances draw in the transparent queue, after every opaque
- * surface, and cast no shadow.
+ * surface, cast no shadow and read the opaque scene behind them, the copy
+ * the scene pass makes of its colour and depth
+ * (@ref material_template_descriptor::reads_scene_color).
  *
  * The vertex stage moves each vertex of the still surface by the waves at
  * the instance's clock (@ref set_water_clock), leaving out the waves
@@ -23,6 +26,17 @@
  * vertex's texture coordinate's @c x holds; the fragment stage lights the
  * surface with the normal of every wave, and of a few ripples shorter
  * still, each faded out as it grows too short for the pixel.
+ *
+ * Over the scene behind it, the fragment stage shows that scene shifted by
+ * the normal's tilt across the picture (@ref water_look::refraction), but
+ * never to a surface in front of the water; dims it colour by colour by
+ * what the water absorbs along the view's path through it
+ * (@ref water_look::absorption), the body colour scattering back in its
+ * place; and covers it in foam where the water above it is shallower than
+ * @ref water_look::foam_width. Where no opaque surface lies behind it,
+ * without the copy (a device without compute) and seen from below, the
+ * surface blends over what lies behind it by how much its body hides (the
+ * @c a of @ref water_look::body).
  */
 
 #pragma once
@@ -32,6 +46,7 @@
 #include <string_view>
 
 #include <core/export.hpp>
+#include <core/math/vec3.hpp>
 #include <core/math/vec4.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/materials/material_template.hpp>
@@ -61,26 +76,57 @@ namespace rendering_engine
         /**
          * @brief The water's body (@c float4): the linear colour it scatters
          *        back in @c rgb and how much of what lies behind it it hides,
-         *        seen straight on, in @c a.
+         *        seen straight on without the scene behind, in @c a.
          */
         inline constexpr std::string_view body = "body";
 
         /**
          * @brief The surface (@c float4): its perceptual roughness in @c x,
-         *        the slope of its ripples in @c y (0 for none) and the
-         *        wavelength of the longest, in metres, in @c z.
+         *        the slope of its ripples in @c y (0 for none), the
+         *        wavelength of the longest, in metres, in @c z and the
+         *        refraction, a share of the picture's height, in @c w.
          */
         inline constexpr std::string_view surface = "surface";
 
         /** @brief The clock (@c float4): the seconds the waves have moved for, in @c x. */
         inline constexpr std::string_view clock = "clock";
+
+        /** @brief What a metre of the water absorbs of each colour (@c float4, @c rgb). */
+        inline constexpr std::string_view absorption = "absorption";
+
+        /** @brief The shore's foam (@c float4): the water's depth it shows below in @c x, its strength in @c y. */
+        inline constexpr std::string_view foam = "foam";
     } // namespace water_material_names
 
     /** @brief How a water surface looks, besides its waves; what @ref set_water_look writes to an instance. */
     struct water_look
     {
-        /** @brief The linear colour the water scatters back, and how much it hides seen straight on, in @c a. */
+        /**
+         * @brief The linear colour the water scatters back, and how much it
+         *        hides seen straight on, in @c a, where the scene behind it
+         *        is not known.
+         */
         core::math::vec4 body{0.02f, 0.10f, 0.12f, 0.6f};
+
+        /**
+         * @brief What a metre of the water absorbs of each colour of what
+         *        lies behind it: the light that comes through a path of
+         *        @c d metres is @c exp(-absorption * d) of it.
+         */
+        core::math::vec3 absorption{0.45f, 0.09f, 0.06f};
+
+        /**
+         * @brief How far the waves shift what is seen through the water, a
+         *        share of the picture's height at a surface turned fully
+         *        across the view.
+         */
+        float refraction{0.02f};
+
+        /** @brief The depth of the water, in metres, below which foam shows along a shore; 0 for none. */
+        float foam_width{0.5f};
+
+        /** @brief How white the foam is where the water is shallowest, 0 to 1. */
+        float foam_strength{0.8f};
 
         /** @brief The surface's perceptual roughness. */
         float roughness{0.04f};

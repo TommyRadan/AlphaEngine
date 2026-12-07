@@ -187,7 +187,7 @@ TEST_CASE("water grids: a lake's covers its size, an ocean's grows from its cent
     CHECK(vertex_at(ocean, centre + row - 1u).uv.x > 50.0f);
 }
 
-TEST_CASE("water material: the template draws transparent, lit with the scene's environment")
+TEST_CASE("water material: the template draws transparent over the scene behind, lit with the scene's environment")
 {
     const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
     rendering_engine::gpu::backend::null::null_device device;
@@ -199,6 +199,7 @@ TEST_CASE("water material: the template draws transparent, lit with the scene's 
         rendering_engine::water_material_template(rendering_engine::gpu::bind_group_layout{});
     CHECK_FALSE(rendering_engine::validate_material_template(descriptor).has_value());
     CHECK(descriptor.textures.size() == 3);
+    CHECK(descriptor.reads_scene_color);
 
     CHECK(library.find_template("water") == nullptr);
     const std::shared_ptr<rendering_engine::material_template> tmpl =
@@ -231,9 +232,18 @@ TEST_CASE("water material: the template draws transparent, lit with the scene's 
         rendering_engine::water_look look{};
         look.body = math::vec4{0.1f, 0.2f, 0.3f, 0.4f};
         look.roughness = 0.2f;
+        look.refraction = 0.05f;
+        look.absorption = math::vec3{0.7f, 0.2f, 0.1f};
+        look.foam_width = 1.5f;
+        look.foam_strength = 0.25f;
         rendering_engine::set_water_look(*water, look);
         CHECK(water->parameter("body")->z == doctest::Approx(0.3f));
         CHECK(water->parameter("surface")->x == doctest::Approx(0.2f));
+        CHECK(water->parameter("surface")->w == doctest::Approx(0.05f));
+        CHECK(water->parameter("absorption")->x == doctest::Approx(0.7f));
+        CHECK(water->parameter("absorption")->z == doctest::Approx(0.1f));
+        CHECK(water->parameter("foam")->x == doctest::Approx(1.5f));
+        CHECK(water->parameter("foam")->y == doctest::Approx(0.25f));
         CHECK(water->parameter("clock")->x == 0.0f);
         rendering_engine::set_water_clock(*water, 12.5);
         CHECK(water->parameter("clock")->x == doctest::Approx(12.5f));
