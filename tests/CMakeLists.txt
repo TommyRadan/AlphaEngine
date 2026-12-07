@@ -36,6 +36,7 @@ target_sources(alpha_tests PRIVATE
     assets/glyph_cache_tests.cpp
     assets/hlod_build_tests.cpp
     assets/ktx2_layout_tests.cpp
+    assets/virtual_texture_tests.cpp
     assets/lightmap_bake_tests.cpp
     assets/irradiance_volume_tests.cpp
     assets/lightmap_tests.cpp
@@ -136,6 +137,7 @@ target_sources(alpha_tests PRIVATE
     rendering_engine/temporal_upscaler_tests.cpp
     rendering_engine/terrain_tests.cpp
     rendering_engine/texture_residency_tests.cpp
+    rendering_engine/virtual_texture_residency_tests.cpp
     rendering_engine/transient_aliasing_tests.cpp
     rendering_engine/ui_clip_tests.cpp
     rendering_engine/ui_document_tests.cpp
