@@ -46,6 +46,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     assets/texture_decode.hpp
     assets/texture_sampler.hpp
     assets/vertex.hpp
+    assets/virtual_texture.hpp
     core/audio/audio.hpp
     core/audio/audio_attenuation.hpp
     core/audio/audio_backend.hpp
@@ -189,6 +190,9 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     rendering_engine/resources/streaming_settings.hpp
     rendering_engine/resources/texture_asset.hpp
     rendering_engine/resources/texture_streamer.hpp
+    rendering_engine/resources/virtual_texture.hpp
+    rendering_engine/resources/virtual_texture_residency.hpp
+    rendering_engine/resources/virtual_texturing_settings.hpp
     rendering_engine/scene_index.hpp
     rendering_engine/ui/document.hpp
     rendering_engine/ui/element.hpp

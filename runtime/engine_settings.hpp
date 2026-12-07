@@ -24,6 +24,7 @@
 #include <rendering_engine/passes/shadow_settings.hpp>
 #include <rendering_engine/post_process_settings.hpp>
 #include <rendering_engine/resources/streaming_settings.hpp>
+#include <rendering_engine/resources/virtual_texturing_settings.hpp>
 #include <runtime/gameplay/gameplay_settings.hpp>
 #if ALPHA_WITH_AUDIO
 #include <core/audio/audio_settings.hpp>
@@ -355,6 +356,7 @@ namespace runtime
         rendering_engine::camera_settings camera;
         rendering_engine::shadow_settings shadows;
         rendering_engine::streaming_settings streaming;
+        rendering_engine::virtual_texturing_settings virtual_texturing;
         rendering_engine::post_process_settings post;
         core::input_settings input;
 #if ALPHA_WITH_AUDIO

@@ -37,6 +37,8 @@
 #include <rendering_engine/resources/mesh_asset.hpp>
 #include <rendering_engine/resources/texture_asset.hpp>
 #include <rendering_engine/resources/texture_streamer.hpp>
+#include <rendering_engine/resources/virtual_texture.hpp>
+#include <rendering_engine/resources/virtual_texturing_settings.hpp>
 
 namespace assets
 {
@@ -201,6 +203,31 @@ namespace rendering_engine
 
         /** @brief What the texture streamer holds and did in the latest @ref update_streaming. */
         const streaming_stats& streaming() const noexcept;
+
+        /**
+         * @brief How virtual textures stream their pages
+         *        (@ref virtual_texture_system), from the next @ref init on;
+         *        virtual texturing is off until set.
+         */
+        void set_virtual_texturing(const virtual_texturing_settings& settings);
+
+        /** @brief The virtual textures' pages and page tables, which the feedback pass updates every frame. */
+        virtual_texture_system& virtual_textures() noexcept
+        {
+            return m_virtual_textures;
+        }
+
+        /**
+         * @brief A virtual texture of the texture @p path names: its cooked
+         *        @c .vtex file where the asset database maps it to one (a
+         *        texture whose meta sets @c virtual), read a page at a time,
+         *        or else the image decoded and cut into pages in memory, of
+         *        the meta's @c page_size and @c page_border, in @p space. Null,
+         *        logged, when virtual texturing is off or it cannot be made.
+         *        Not cached: each call makes a texture of its own.
+         */
+        std::shared_ptr<virtual_texture> load_virtual_texture(const std::filesystem::path& path,
+                                                              assets::color_space space);
 
         /**
          * @brief Returns the texture decoded from @p path, loading it on a miss.
@@ -614,6 +641,8 @@ namespace rendering_engine
         core::async_io* m_io{nullptr};
         streaming_settings m_streaming_settings{.enabled = false};
         texture_streamer m_streamer;
+        virtual_texturing_settings m_virtual_texturing_settings{.enabled = false};
+        virtual_texture_system m_virtual_textures;
         std::shared_ptr<texture_asset> m_placeholder;
         mutable std::mutex m_pending_mutex;
         std::condition_variable m_pending_changed;

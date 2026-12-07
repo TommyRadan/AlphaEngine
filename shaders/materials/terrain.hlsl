@@ -7,12 +7,20 @@
 // of the splat map's four channels, with a roughness per layer, lit as the
 // standard material lights its surfaces through include/material_graph.hlsli.
 //
+// With VIRTUAL_ALBEDO a virtual texture spread once across the terrain
+// (include/virtual_texture.hlsli) gives the albedo in place of the layers'
+// blend; the layers' roughness stays. Its page table is bound in the first
+// layer's slot and its atlas in the second's, which it does not sample.
+//
 // A splat map texel whose four weights are all 0 is a hole
 // (assets/terrain.hpp): its opacity is 0, so the alpha-tested variant
 // (ALPHA_TEST) and the shadow caster (AE_SHADOW_CASTER) cut it out, and
 // every other texel is opaque. The caster reads the splat map alone.
 
 #include "include/material_graph.hlsli"
+#ifdef VIRTUAL_ALBEDO
+#include "include/virtual_texture.hlsli"
+#endif
 
 void evaluate_graph_surface(vertex_output input, inout graph_surface surface)
 {
@@ -21,6 +29,16 @@ void evaluate_graph_surface(vertex_output input, inout graph_surface surface)
     surface.opacity = total >= 0.5 ? 1.0 : 0.0;
 #ifndef AE_SHADOW_CASTER
     weights /= max(total, 1e-4);
+#ifdef VIRTUAL_ALBEDO
+    surface.base_color = sample_virtual_texture(material_texture_2d(layer_albedo0),
+                                                material_texture_2d(layer_albedo1),
+                                                material_sampler(layer_albedo1),
+                                                input.texCoord,
+                                                material_param(virtual_albedo_layout),
+                                                material_param(virtual_albedo_pages),
+                                                0.0)
+                             .rgb;
+#else
     // The point's distance from the terrain's -X, +Y corner, in metres, by
     // which every layer tiles.
     float2 metres = input.texCoord * material_param(terrain).x;
@@ -33,6 +51,7 @@ void evaluate_graph_surface(vertex_output input, inout graph_surface surface)
                          weights.y * layer1 * material_param(layer_color1).rgb +
                          weights.z * layer2 * material_param(layer_color2).rgb +
                          weights.w * layer3 * material_param(layer_color3).rgb;
+#endif
     surface.roughness = saturate(dot(weights, material_param(layer_roughness)));
 #endif
 }

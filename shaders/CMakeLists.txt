@@ -51,6 +51,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     include/shadows.hlsli
     include/sheen.hlsli
     include/texture_size.hlsli
+    include/virtual_texture.hlsli
     materials/basic.hlsl
     materials/grid.hlsl
     materials/instanced.hlsl
@@ -124,6 +125,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/taa_resolve.hlsl
     passes/tonemap.hlsl
     passes/velocity.hlsl
+    passes/virtual_texture_feedback.hlsl
     passes/volumetric_clouds.hlsl
     passes/volumetric_clouds_composite.hlsl
     passes/volumetric_clouds_temporal.hlsl

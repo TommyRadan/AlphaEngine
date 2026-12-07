@@ -139,6 +139,7 @@ target_sources(alpha_tests PRIVATE
     rendering_engine/terrain_tests.cpp
     rendering_engine/texture_residency_tests.cpp
     rendering_engine/virtual_texture_residency_tests.cpp
+    rendering_engine/virtual_texture_tests.cpp
     rendering_engine/transient_aliasing_tests.cpp
     rendering_engine/ui_clip_tests.cpp
     rendering_engine/ui_document_tests.cpp

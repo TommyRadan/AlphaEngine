@@ -318,6 +318,8 @@ namespace runtime
         // Cooked textures stream within the configured budget once the
         // cache is initialised on the device.
         assets->set_streaming(settings->streaming);
+        // Virtual textures stream their pages on the same thread.
+        assets->set_virtual_texturing(settings->virtual_texturing);
 #if ALPHA_WITH_AUDIO
         // Long clips stream from disk on the I/O thread too.
         audio->set_io(io.get());

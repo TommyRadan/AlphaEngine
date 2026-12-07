@@ -237,6 +237,7 @@ TEST_CASE("terrain material: the template registers on the first terrain and bui
         rendering_engine::terrain_material_template(rendering_engine::gpu::bind_group_layout{});
     CHECK_FALSE(rendering_engine::validate_material_template(descriptor).has_value());
     CHECK(descriptor.textures.size() == 8);
+    CHECK(descriptor.keywords == std::vector<std::string>{"VIRTUAL_ALBEDO"});
 
     CHECK(library.find_template("terrain") == nullptr);
     const std::shared_ptr<rendering_engine::material_template> tmpl =
