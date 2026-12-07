@@ -58,9 +58,12 @@ namespace rendering_engine
         /**
          * @brief Builds the pool and the caster pipelines; @p settings supplies the clipmap's levels, extent,
          *        depth range, pool size, page budget, biases, PCF kernel and the shadowed local light counts,
-         *        fixed for the pass's lifetime.
+         *        fixed for the pass's lifetime. @p use_gpu_culling renders the pages through GPU culling
+         *        (@ref shadow_culling), which culls clustered casters cluster by cluster, where the device supports it.
          */
-        virtual_shadow_pass(gpu::device& device, const rendering_engine::shadow_settings& settings);
+        virtual_shadow_pass(gpu::device& device,
+                            const rendering_engine::shadow_settings& settings,
+                            bool use_gpu_culling = false);
         ~virtual_shadow_pass() override;
 
         virtual_shadow_pass(const virtual_shadow_pass&) = delete;
@@ -121,8 +124,8 @@ namespace rendering_engine
         };
 
         // One page to render: its slot's corner in the pool, its light
-        // block's offset, its casters (indices into m_items) and the
-        // pipelines they draw with.
+        // block's offset, its casters (a run of m_page_items, each an index
+        // into m_casters), the pipelines they draw with and its view.
         struct page_render
         {
             uint32_t x{0};
@@ -131,6 +134,7 @@ namespace rendering_engine
             std::size_t first{0};
             std::size_t count{0};
             const caster_pipelines* pipelines{nullptr};
+            core::math::mat4 view_projection{};
         };
 
         void create_pipelines(caster_pipelines& out,
@@ -152,6 +156,7 @@ namespace rendering_engine
         void publish(const frame_context& ctx, const view_state& state) const;
 
         gpu::device* m_device{nullptr};
+        bool m_use_gpu_culling{false};
 
         // Configuration, fixed at construction.
         uint32_t m_levels{1};
@@ -219,7 +224,13 @@ namespace rendering_engine
         std::vector<core::math::vec4> m_caster_rects;
         std::vector<core::math::aabb> m_caster_bounds;
         std::vector<uint8_t> m_caster_bounded;
-        std::vector<draw_item> m_items;
+        std::vector<shadow_caster_clusters> m_caster_clusters;
+        std::vector<uint32_t> m_page_items;
+        std::vector<core::math::mat4> m_view_projections;
+        // The view prepared last, whose culling record() runs, and how many
+        // of its culling plans this frame uses.
+        view_state* m_state{nullptr};
+        std::size_t m_culling_groups{0};
         std::vector<page_render> m_pages;
         std::vector<uint32_t> m_words;
         bool m_clear_pool{false};

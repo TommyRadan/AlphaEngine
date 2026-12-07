@@ -409,7 +409,7 @@ void rendering_engine::renderer::init(const render_services& services)
     std::unique_ptr<pass> shadow;
     if (shadow_config.virtual_shadow_maps)
     {
-        shadow = std::make_unique<virtual_shadow_pass>(device, shadow_config);
+        shadow = std::make_unique<virtual_shadow_pass>(device, shadow_config, graphics.gpu_culling);
     }
     else
     {

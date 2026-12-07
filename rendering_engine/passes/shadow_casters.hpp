@@ -329,6 +329,22 @@ namespace rendering_engine
      * Inactive (the pass draws as before) when the setting is off, the
      * device cannot, or no view has a batch.
      */
+    /**
+     * @brief A shadow caster's clusters, for a shadow pass's GPU culling to
+     *        cull one by one: the buffer they are in (the mesh arena's), the
+     *        first and how many, and the world matrix that places them
+     *        (@ref mesh_draw::cluster_buffer, @ref mesh_draw::first_cluster,
+     *        @ref mesh_draw::cluster_count, @ref mesh_draw::world). A count of
+     *        0 culls the caster whole.
+     */
+    struct shadow_caster_clusters
+    {
+        gpu::buffer buffer{};
+        uint32_t first{0};
+        uint32_t count{0};
+        core::math::mat4 world{};
+    };
+
     class shadow_culling
     {
     public:
@@ -345,14 +361,19 @@ namespace rendering_engine
 
         /**
          * @brief Adds the next view: @p items[@p reaching[k]] for each k, in
-         *        that order, each with @p bounds and @p bounded at the same
-         *        index of @p items.
+         *        that order, each with @p bounds and @p bounded and, when
+         *        @p clusters is not empty, its clusters, at the same index of
+         *        @p items. A caster with clusters in the plan's cluster buffer
+         *        (the first such caster's) is culled cluster by cluster against
+         *        the view's frustum, with no backface test, since a shadow view
+         *        draws either face.
          */
         void add_view(std::span<const draw_item> items,
                       std::span<const uint32_t> reaching,
                       std::span<const core::math::aabb> bounds,
                       std::span<const uint8_t> bounded,
-                      const alpha_tested_shadow_pipeline* alpha);
+                      const alpha_tested_shadow_pipeline* alpha,
+                      std::span<const shadow_caster_clusters> clusters = {});
 
         /** @brief Uploads the plan with one view-projection per view added. */
         void upload(std::span<const core::math::mat4> view_projections);
@@ -372,6 +393,12 @@ namespace rendering_engine
         /** @brief Draw calls view @p view's walk issues. */
         uint32_t draw_calls(uint32_t view) const;
 
+        /** @brief This frame's plan: its members (with their clusters) and batches. */
+        const cull_plan& plan() const noexcept
+        {
+            return m_plan;
+        }
+
     private:
         std::unique_ptr<gpu_culling> m_culling;
         cull_plan m_plan;
@@ -379,6 +406,9 @@ namespace rendering_engine
         // Per view: its walk in the plan and the items its candidates are.
         std::vector<std::size_t> m_walks;
         std::vector<std::vector<uint32_t>> m_view_items;
+        // The buffer this frame's clusters are in; invalid while no caster
+        // brings clusters.
+        gpu::buffer m_cluster_buffer{};
         bool m_active{false};
     };
 
