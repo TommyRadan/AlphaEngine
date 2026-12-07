@@ -106,6 +106,16 @@ namespace rendering_engine::gpu::backend::d3d12
         /** @brief The last fence value the GPU has reached. */
         uint64_t completed_fence_value() const noexcept;
 
+        /**
+         * @brief The fence value of the last execution of the frame that last
+         *        recorded into @p slot (0 when none has): once the GPU reaches
+         *        it, nothing that frame recorded runs any more.
+         */
+        uint64_t slot_fence_value(uint32_t slot) const noexcept
+        {
+            return slot < m_slots.size() ? m_slots[slot].fence_value : 0;
+        }
+
         /** @brief Signals the fence now and returns the value, for work outside a frame. */
         uint64_t signal();
 
