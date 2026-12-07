@@ -376,6 +376,34 @@ namespace rendering_engine::gpu::backend::d3d12
         }
     }
 
+    void d3d12_command_encoder::build_bottom_level(acceleration_structure target,
+                                                   acceleration_structure_build_mode mode)
+    {
+        if (ID3D12GraphicsCommandList* cmd = list())
+        {
+            m_device.record_bottom_level_build(cmd, m_states, target, mode);
+        }
+    }
+
+    void d3d12_command_encoder::build_top_level(acceleration_structure target,
+                                                std::span<const acceleration_structure_instance> instances,
+                                                acceleration_structure_build_mode mode)
+    {
+        if (ID3D12GraphicsCommandList* cmd = list())
+        {
+            m_device.record_top_level_build(cmd, target, instances, mode);
+        }
+    }
+
+    void d3d12_command_encoder::compact_acceleration_structure(acceleration_structure target,
+                                                               acceleration_structure source)
+    {
+        if (ID3D12GraphicsCommandList* cmd = list())
+        {
+            m_device.record_acceleration_structure_compaction(cmd, target, source);
+        }
+    }
+
     void d3d12_command_encoder::enter_states(std::span<const texture_state_use> uses)
     {
         // The holds of the previous call have served their purpose if no

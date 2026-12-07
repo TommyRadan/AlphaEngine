@@ -520,6 +520,28 @@ namespace rendering_engine::gpu::detail
 
         // -- arguments --------------------------------------------------------
 
+        // The profile of @p stage at shader model 6.5, which inline ray
+        // tracing needs in DXIL.
+        const wchar_t* ray_query_profile(shader_stage stage)
+        {
+            switch (stage)
+            {
+            case shader_stage::vertex:
+                return L"vs_6_5";
+            case shader_stage::fragment:
+                return L"ps_6_5";
+            case shader_stage::geometry:
+                return L"gs_6_5";
+            case shader_stage::tessellation_control:
+                return L"hs_6_5";
+            case shader_stage::tessellation_evaluation:
+                return L"ds_6_5";
+            case shader_stage::compute:
+                return L"cs_6_5";
+            }
+            return L"vs_6_5";
+        }
+
         const wchar_t* target_profile(shader_stage stage)
         {
             switch (stage)
@@ -724,7 +746,8 @@ namespace rendering_engine::gpu::detail
                 compile.emplace_back(argument);
             }
             compile.emplace_back(L"-T");
-            compile.emplace_back(target_profile(stage));
+            compile.emplace_back(dxil_needs_ray_query(rewritten.source) ? ray_query_profile(stage)
+                                                                        : target_profile(stage));
             compile.emplace_back(L"-E");
             compile.push_back(widen(entry_point));
             return to_words(run_dxc(rewritten.source, compile, DXC_OUT_OBJECT), "DXC produced no DXIL");

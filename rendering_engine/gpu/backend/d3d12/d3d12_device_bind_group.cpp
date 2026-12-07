@@ -178,8 +178,27 @@ namespace rendering_engine::gpu::backend::d3d12
                     copy(index, view);
                     break;
                 }
-                case binding_kind::sampler:
                 case binding_kind::acceleration_structure:
+                {
+                    const binding_value* value = entry_at(slot.entry.binding, binding_kind::acceleration_structure);
+                    const D3D12_GPU_VIRTUAL_ADDRESS address =
+                        value != nullptr ? acceleration_structure_address(value->acceleration_structure_value) : 0;
+                    if (address == 0)
+                    {
+                        LOG_ERR("d3d12: bind group slot %u names no live acceleration structure", slot.entry.binding);
+                        copy(index, m_null_srv);
+                        break;
+                    }
+                    D3D12_SHADER_RESOURCE_VIEW_DESC view{};
+                    view.Format = DXGI_FORMAT_UNKNOWN;
+                    view.ViewDimension = D3D12_SRV_DIMENSION_RAYTRACING_ACCELERATION_STRUCTURE;
+                    view.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+                    view.RaytracingAccelerationStructure.Location = address;
+                    // The view names the structure by address alone.
+                    m_device->CreateShaderResourceView(nullptr, &view, m_view_heap.cpu(index));
+                    break;
+                }
+                case binding_kind::sampler:
                     break;
                 }
             }

@@ -107,8 +107,13 @@ namespace rendering_engine::gpu::backend::d3d12
         void destroy(pipeline handle) override;
         void destroy(bind_group handle) override;
         void destroy(query_set handle) override;
-        // No acceleration structures yet: the device reports no ray queries.
-        void destroy(acceleration_structure /*handle*/) override {}
+        void destroy(acceleration_structure handle) override;
+
+        // Acceleration structures (d3d12_device_acceleration_structure.cpp).
+        acceleration_structure
+        create_acceleration_structure(const acceleration_structure_descriptor& descriptor) override;
+        uint64_t acceleration_structure_compacted_size(acceleration_structure source) override;
+        acceleration_structure create_compacted_acceleration_structure(acceleration_structure source) override;
         void destroy(memory_heap handle) override;
 
         void write_buffer(buffer buffer_handle, const void* data, size_t size, size_t offset) override;
@@ -292,6 +297,28 @@ namespace rendering_engine::gpu::backend::d3d12
                                   bind_group group,
                                   uint32_t group_index);
 
+        /**
+         * @brief Records on @p list a build or refit of the bottom-level
+         *        structure @p target from its geometry, the geometry's
+         *        buffers moved into shader-resource state through @p states
+         *        first, with UAV barriers around it.
+         */
+        void record_bottom_level_build(ID3D12GraphicsCommandList* list,
+                                       resource_state_tracker& states,
+                                       acceleration_structure target,
+                                       acceleration_structure_build_mode mode);
+        /** @brief The same for the top-level structure @p target over @p instances. */
+        void record_top_level_build(ID3D12GraphicsCommandList* list,
+                                    acceleration_structure target,
+                                    std::span<const acceleration_structure_instance> instances,
+                                    acceleration_structure_build_mode mode);
+        /** @brief Records on @p list the compacting copy of @p source into @p target. */
+        void record_acceleration_structure_compaction(ID3D12GraphicsCommandList* list,
+                                                      acceleration_structure target,
+                                                      acceleration_structure source);
+        /** @brief The GPU address of a live structure, 0 for none. */
+        D3D12_GPU_VIRTUAL_ADDRESS acceleration_structure_address(acceleration_structure handle);
+
         /** @brief The vertex-buffer slot the instance index is bound at. */
         static constexpr uint32_t instance_index_slot = 15;
 
@@ -315,6 +342,22 @@ namespace rendering_engine::gpu::backend::d3d12
         }
 
     private:
+        // Helpers of d3d12_device_acceleration_structure.cpp.
+        bool create_owned_buffer(d3d12_owned_buffer& out,
+                                 uint64_t size,
+                                 D3D12_HEAP_TYPE heap,
+                                 D3D12_RESOURCE_STATES state,
+                                 bool unordered_access,
+                                 const wchar_t* name);
+        bool allocate_acceleration_structure(d3d12_acceleration_structure& record,
+                                             uint64_t storage_size,
+                                             uint64_t scratch_size);
+        void release_acceleration_structure(d3d12_acceleration_structure& record, bool now);
+        void destroy_acceleration_structures();
+        // After a build of @p record on @p list: its post-build compacted
+        // size, written and copied to its read-back buffer.
+        void record_compacted_size(ID3D12GraphicsCommandList4* list, d3d12_acceleration_structure& record);
+
         bool create_adapter(bool debug_layer);
         bool create_allocator();
         void create_default_textures();
@@ -365,6 +408,9 @@ namespace rendering_engine::gpu::backend::d3d12
         com_ptr<IDXGIFactory4> m_factory;
         com_ptr<IDXGIAdapter1> m_adapter;
         com_ptr<ID3D12Device> m_device;
+        // The DXR interface, where the device has inline ray tracing
+        // (raytracing tier 1.1 and shader model 6.5); null otherwise.
+        com_ptr<ID3D12Device5> m_device5;
         com_ptr<ID3D12CommandQueue> m_queue;
         std::string m_adapter_name;
         bool m_software_adapter{false};
@@ -397,6 +443,7 @@ namespace rendering_engine::gpu::backend::d3d12
         handle_pool<d3d12_query_set> m_query_sets;
         handle_pool<d3d12_memory_heap> m_memory_heaps;
         handle_pool<d3d12_render_target> m_render_targets;
+        handle_pool<d3d12_acceleration_structure> m_acceleration_structures;
 
         D3D12MA::Allocator* m_allocator{nullptr};
         // Host-visible memory the GPU may also write: write-combined

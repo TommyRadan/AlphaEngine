@@ -65,6 +65,14 @@ namespace rendering_engine::gpu
     /** @brief The semantic a vertex stage's instance index is read through. */
     constexpr std::string_view dxil_instance_index_semantic = "AE_INSTANCE_INDEX";
 
+    /**
+     * @brief Whether @p source, HLSL after the preprocessor, traces rays
+     *        inline (names @c RayQuery or @c RaytracingAccelerationStructure
+     *        as an identifier), which a DXIL compile needs shader model 6.5
+     *        for; every other shader compiles for 6.0.
+     */
+    bool dxil_needs_ray_query(std::string_view source);
+
     /** @brief What @ref rewrite_for_dxil did besides the rewrite itself. */
     struct dxil_rewrite_result
     {

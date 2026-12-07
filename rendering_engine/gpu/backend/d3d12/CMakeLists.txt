@@ -21,6 +21,7 @@ if(ALPHAENGINE_WITH_D3D12)
         d3d12_descriptor_heap.hpp
         d3d12_device.cpp
         d3d12_device.hpp
+        d3d12_device_acceleration_structure.cpp
         d3d12_device_bind_group.cpp
         d3d12_device_buffer.cpp
         d3d12_device_pipeline.cpp

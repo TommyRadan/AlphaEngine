@@ -59,6 +59,11 @@ namespace rendering_engine::gpu::backend::d3d12
         copy_buffer_to_texture(buffer src, size_t src_offset, texture dst, const texture_copy_region& region) override;
         void
         copy_texture_to_buffer(texture src, const texture_copy_region& region, buffer dst, size_t dst_offset) override;
+        void build_bottom_level(acceleration_structure target, acceleration_structure_build_mode mode) override;
+        void build_top_level(acceleration_structure target,
+                             std::span<const acceleration_structure_instance> instances,
+                             acceleration_structure_build_mode mode) override;
+        void compact_acceleration_structure(acceleration_structure target, acceleration_structure source) override;
         void push_debug_group(const char* name) override;
         void pop_debug_group() override;
         void reset_queries(query_set set, uint32_t first, uint32_t count) override;
