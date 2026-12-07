@@ -636,8 +636,9 @@ namespace runtime::physics
     };
 
     /**
-     * @brief Heap state of a ragdoll, owned by what drives it: its bodies
-     *        and constraints as its definition describes them
+     * @brief Heap state of a ragdoll, owned by what drives it (a
+     *        @c runtime::ragdoll_component, from its animator's pose): its
+     *        bodies and constraints as its definition describes them
      *        (runtime/physics/ragdoll.hpp).
      *
      * The owner writes the definition, the settings and, before each step,
