@@ -25,6 +25,11 @@
  *   every live mesh whose material was built from an identical
  *   description. Both are held as the shared mesh and material, which a
  *   clone shares.
+ * - @c "terrain": the heightmap and the splat map as asset references
+ *   (each a GUID or a path), the side and height scale in metres, each
+ *   layer's albedo as an asset reference and its tint, the layers' scales
+ *   and roughness, the distance its tiles split at and the shadow flag.
+ *   The terrain is placed by its node.
  * - @c "renderable" and @c "ui_element": registered so they have names,
  *   but what they hold (a mesh source or a UI element built in code) has
  *   no data form yet, so a populated one is saved as a placeholder and left
@@ -135,6 +140,7 @@
 #include <runtime/components/save_component.hpp>
 #include <runtime/components/sequence_player_component.hpp>
 #include <runtime/components/streaming_source_component.hpp>
+#include <runtime/components/terrain_component.hpp>
 #include <runtime/components/ui_element_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/engine_settings.hpp>
@@ -1431,6 +1437,62 @@ namespace
             [](decal_component& c, bool value) { c.settings().enabled = value; });
     }
 
+    // A terrain layer's albedo field: the path it was loaded from, which
+    // setting loads through the scene's asset cache.
+    template<uint32_t Layer>
+    void add_terrain_layer_fields(runtime::type_builder<runtime::terrain_component>& type)
+    {
+        using component = runtime::terrain_component;
+        const std::string prefix = "layer" + std::to_string(Layer);
+        type.field(
+                prefix + "_albedo",
+                [](const component& c) { return c.layer_albedo_path(Layer); },
+                [](component& c, const std::string& path, const runtime::engine_services* services)
+                { c.set_layer_albedo(Layer, path, services != nullptr ? services->assets : nullptr); })
+            .asset("texture");
+        type.field(
+                prefix + "_color",
+                [](const component& c) { return c.layers().colors[Layer]; },
+                [](component& c, const math::vec4& value) { c.layers().colors[Layer] = value; })
+            .color();
+    }
+
+    void register_terrain(runtime::type_registry& registry)
+    {
+        using component = runtime::terrain_component;
+        auto terrain = registry.register_component<component>("terrain");
+        terrain
+            .field(
+                "heightmap",
+                [](const component& c) { return c.heightmap_reference(); },
+                [](component& c, const std::string& reference, const runtime::engine_services* services)
+                { c.set_heightmap(reference, services); })
+            .asset("heightmap")
+            .field(
+                "splat_map",
+                [](const component& c) { return c.splat_map_reference(); },
+                [](component& c, const std::string& reference, const runtime::engine_services* services)
+                { c.set_splat_map(reference, services); })
+            .asset("splatmap")
+            .field("size", &component::size)
+            .field("height_scale", &component::height_scale);
+        add_terrain_layer_fields<0>(terrain);
+        add_terrain_layer_fields<1>(terrain);
+        add_terrain_layer_fields<2>(terrain);
+        add_terrain_layer_fields<3>(terrain);
+        terrain
+            .field(
+                "layer_scale",
+                [](const component& c) { return c.layers().scale; },
+                [](component& c, const math::vec4& value) { c.layers().scale = value; })
+            .field(
+                "layer_roughness",
+                [](const component& c) { return c.layers().roughness; },
+                [](component& c, const math::vec4& value) { c.layers().roughness = value; })
+            .field("lod_distance", &component::lod_distance)
+            .field("casts_shadow", &component::casts_shadow);
+    }
+
     // A behaviour tree field's value: the tree and the asset reference a
     // scene file saves for it.
     struct behavior_tree_asset
@@ -2240,6 +2302,7 @@ void runtime::register_component_types(type_registry& registry)
     register_reflection_probe(registry);
     register_irradiance_volume(registry);
     register_decal(registry);
+    register_terrain(registry);
     register_mesh(registry);
     register_behavior_tree(registry);
     register_sequence_player(registry);

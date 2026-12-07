@@ -1,0 +1,280 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+/**
+ * @file terrain_component.hpp
+ * @brief Component that makes a node a heightmap terrain.
+ */
+
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+
+#include <assets/image.hpp>
+#include <assets/terrain.hpp>
+#include <core/export.hpp>
+#include <core/math/vec3.hpp>
+#include <core/math/vec4.hpp>
+#include <rendering_engine/terrain/terrain_material.hpp>
+#include <rendering_engine/terrain/terrain_renderer.hpp>
+
+namespace rendering_engine
+{
+    struct asset_cache;
+    struct material;
+    struct render_world;
+    struct texture_asset;
+} // namespace rendering_engine
+
+namespace runtime
+{
+    struct engine_services;
+    struct node;
+
+    /** @brief How a terrain's layers look: each one's tint, the metres its albedo repeats across, its roughness. */
+    struct terrain_layers
+    {
+        /** @brief Each layer's tint (linear RGB, alpha unused), which multiplies its albedo. */
+        std::array<core::math::vec4, rendering_engine::terrain_layer_count> colors{
+            core::math::vec4{1.0f, 1.0f, 1.0f, 1.0f},
+            core::math::vec4{1.0f, 1.0f, 1.0f, 1.0f},
+            core::math::vec4{1.0f, 1.0f, 1.0f, 1.0f},
+            core::math::vec4{1.0f, 1.0f, 1.0f, 1.0f}};
+
+        /** @brief The metres across one repeat of each layer's albedo, a layer per component. */
+        core::math::vec4 scale{8.0f, 8.0f, 8.0f, 8.0f};
+
+        /** @brief Each layer's perceptual roughness, a layer per component. */
+        core::math::vec4 roughness{0.9f, 0.9f, 0.9f, 0.9f};
+
+        friend bool operator==(const terrain_layers&, const terrain_layers&) = default;
+    };
+
+    /**
+     * @brief Makes its node a terrain: a heightmap (assets/terrain.hpp)
+     *        @ref size metres across, centred on the node and rising
+     *        @ref height_scale metres along its +Z, drawn in tiles finer
+     *        near the camera (rendering_engine/terrain/terrain_renderer.hpp)
+     *        with up to four layers blended by a splat map, holes where its
+     *        four weights are all 0
+     *        (rendering_engine/terrain/terrain_material.hpp).
+     *
+     * The heightmap and the splat map are assets of their own (a
+     * @c .heightmap.png or @c .r16, a @c .splatmap.png), which the
+     * component reads through the VFS (@ref set_heightmap,
+     * @ref set_splat_map) and keeps on the CPU, where its queries read
+     * them (@ref height_at, @ref is_hole); scene files save each by the
+     * reference it was set from, a GUID or a path. Each layer's albedo is a
+     * shared texture asset, saved by its path (@ref set_layer_albedo).
+     *
+     * The render extraction (@ref extract) brings the terrain's tiles in
+     * @c owner.scene()->world() up to the active camera each frame: on the
+     * first, it makes the terrain's material instance (registering the
+     * terrain template with the renderer's material library on the first
+     * terrain), and on any frame it uploads the splat map, the layers and
+     * the heightmap set since the last. Every setting and map set anywhere
+     * (an inspector, a script) reaches the next frame. @ref on_destroy,
+     * called before the component is freed with its node (or removed),
+     * removes the tiles. A terrain is meant to be placed by a node turned
+     * about its Z axis alone, as the queries assume.
+     */
+    struct ALPHA_API terrain_component
+    {
+        terrain_component();
+        ~terrain_component();
+
+        terrain_component(terrain_component&&) noexcept;
+        terrain_component& operator=(terrain_component&&) noexcept;
+        terrain_component(const terrain_component&) = delete;
+        terrain_component& operator=(const terrain_component&) = delete;
+
+        /** @brief A terrain with this one's settings, maps and layers, which builds its own tiles and material. */
+        terrain_component clone() const;
+
+        /** @brief Notes the node's scene's render world, which the tiles go into. */
+        void on_attach(node& owner);
+
+        /** @brief Removes the tiles. Called before the component is freed. */
+        void on_destroy();
+
+        /**
+         * @brief Brings the tiles up to the active camera of the node's
+         *        scene, after uploading what changed since the last call.
+         *        Called once per frame by the render extraction; a terrain
+         *        with no render world, GPU or renderer does nothing.
+         */
+        void extract(const node& owner);
+
+        /** @brief Hides the tiles while the node is inactive. Called by @ref node::set_active. */
+        void on_active_changed(node& owner, bool active);
+
+        /**
+         * @brief Reads the heightmap @p reference names, a GUID or a VFS
+         *        path (@c assets::decode_heightmap: a 16-bit PNG, or raw
+         *        R16 for a @c .r16 file), looked up in @p services' asset
+         *        database for a GUID, and keeps @p reference to save it by;
+         *        an empty reference clears the heightmap.
+         *
+         * @return false, leaving the heightmap as it was, when it does not
+         *         read (logged).
+         */
+        bool set_heightmap(const std::string& reference, const engine_services* services);
+
+        /** @brief Sets the heightmap to @p heights, saved by @p reference (empty: not saved). */
+        void set_heightmap(assets::heightmap heights, std::string reference = {});
+
+        /** @brief The heightmap, empty when none is set. */
+        const assets::heightmap& heightmap() const noexcept;
+
+        /** @brief The reference the heightmap was set from, or empty. */
+        const std::string& heightmap_reference() const noexcept
+        {
+            return m_heightmap_reference;
+        }
+
+        /**
+         * @brief Reads the splat map @p reference names, a GUID or a VFS
+         *        path of an image (an RGBA PNG, each channel a layer's
+         *        weight), as @ref set_heightmap reads the heightmap; an empty
+         *        reference clears it, which weighs the four layers alike
+         *        everywhere.
+         *
+         * @return false, leaving the splat map as it was, when it does not
+         *         read (logged).
+         */
+        bool set_splat_map(const std::string& reference, const engine_services* services);
+
+        /** @brief Sets the splat map to @p splat, saved by @p reference (empty: not saved). */
+        void set_splat_map(assets::image splat, std::string reference = {});
+
+        /** @brief The splat map, empty when none is set. */
+        const assets::image& splat_map() const noexcept
+        {
+            return m_splat;
+        }
+
+        /** @brief The reference the splat map was set from, or empty. */
+        const std::string& splat_map_reference() const noexcept
+        {
+            return m_splat_reference;
+        }
+
+        /** @brief Whether the splat map has a hole: a texel whose four weights are all 0. */
+        bool has_holes() const noexcept
+        {
+            return m_has_holes;
+        }
+
+        /**
+         * @brief Loads the texture at @p path through @p cache, as sRGB, as
+         *        @p layer's albedo, and keeps @p path to save it by; an empty
+         *        path clears it, which draws the layer in its tint alone.
+         *
+         * @return false, leaving the layer as it was, for a layer past the
+         *         fourth or a texture that does not load (logged).
+         */
+        bool set_layer_albedo(uint32_t layer, const std::string& path, rendering_engine::asset_cache* cache);
+
+        /** @brief The path @p layer's albedo was loaded from, or empty. */
+        const std::string& layer_albedo_path(uint32_t layer) const noexcept;
+
+        /** @brief The layers' tints, scales and roughness, which every extraction hands the material. */
+        terrain_layers& layers() noexcept
+        {
+            return m_layers;
+        }
+
+        /** @copydoc layers() */
+        const terrain_layers& layers() const noexcept
+        {
+            return m_layers;
+        }
+
+        /** @brief The terrain's side, in metres; the tiles are built again when it changes. */
+        float size{1024.0f};
+
+        /** @brief The height of the heightmap's top above its bottom, in metres; the tiles are built again when it
+         * changes. */
+        float height_scale{128.0f};
+
+        /** @brief How near, in tile sides, a tile comes to the camera before it splits (@c terrain_draw_settings). */
+        float lod_distance{1.0f};
+
+        /** @brief Whether the terrain casts shadows. */
+        bool casts_shadow{true};
+
+        /** @brief The heightmap placed at @ref size and @ref height_scale, a view of the component's heightmap. */
+        assets::terrain_heightfield heightfield() const noexcept;
+
+        /** @brief Whether the terrain's point (@p x, @p y), in its node's space, lies in a hole of the splat map. */
+        bool is_hole(float x, float y) const noexcept;
+
+        /**
+         * @brief The height of the surface in the world under the world
+         *        point (@p x, @p y), with @p owner, the node the component
+         *        is attached to, placing it; nothing off the terrain, in a
+         *        hole or without a heightmap.
+         */
+        std::optional<float> height_at(const node& owner, float x, float y) const;
+
+        /** @brief The unit normal of the surface in the world under the world point (@p x, @p y), placed by @p owner.
+         */
+        core::math::vec3 normal_at(const node& owner, float x, float y) const;
+
+        /** @brief The tiles drawn since the last extraction. */
+        std::size_t tile_count() const noexcept
+        {
+            return m_renderer.tile_count();
+        }
+
+        /** @brief The terrain's tiles in its scene's render world. */
+        const rendering_engine::terrain_renderer& renderer() const noexcept
+        {
+            return m_renderer;
+        }
+
+        /** @brief The terrain's material instance, null until the first extraction makes it. */
+        rendering_engine::material* material() const noexcept
+        {
+            return m_material.get();
+        }
+
+    private:
+        // Makes the material, and uploads what changed since the last call.
+        void prepare(const engine_services& services);
+
+        // On the heap, so the view the tiles are built from stays valid as
+        // the component store relocates the component.
+        std::shared_ptr<assets::heightmap> m_heights;
+        std::string m_heightmap_reference;
+        assets::image m_splat;
+        std::string m_splat_reference;
+        bool m_has_holes{false};
+        terrain_layers m_layers{};
+        std::array<std::shared_ptr<rendering_engine::texture_asset>, rendering_engine::terrain_layer_count>
+            m_layer_textures{};
+        std::array<std::string, rendering_engine::terrain_layer_count> m_layer_paths{};
+
+        // The world the tiles live in (the owning scene's), and the tiles.
+        rendering_engine::render_world* m_world{nullptr};
+        rendering_engine::terrain_renderer m_renderer;
+        bool m_active{true};
+
+        // The GPU side, made by the first extraction: the material and the
+        // splat map's texture, and what was last handed to them.
+        std::unique_ptr<rendering_engine::material> m_material;
+        std::shared_ptr<rendering_engine::texture_asset> m_splat_texture;
+        bool m_material_failed{false};
+        bool m_heights_dirty{true};
+        bool m_splat_dirty{true};
+        bool m_layer_textures_dirty{true};
+        std::optional<terrain_layers> m_applied_layers;
+        float m_applied_size{0.0f};
+        float m_applied_height_scale{0.0f};
+    };
+} // namespace runtime

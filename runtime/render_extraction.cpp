@@ -12,6 +12,7 @@
 #include <runtime/components/mesh_component.hpp>
 #include <runtime/components/reflection_probe_component.hpp>
 #include <runtime/components/renderable_component.hpp>
+#include <runtime/components/terrain_component.hpp>
 #include <runtime/components/ui_element_component.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
@@ -34,6 +35,8 @@ void runtime::extract_render_proxies(scene_manager& scenes)
         target.each<camera_component>([](node& owner, camera_component& camera) { camera.extract(owner); });
         target.each<decal_component>([](node& owner, decal_component& decal) { decal.extract(owner); });
         target.each<mesh_component>([](node& owner, mesh_component& mesh) { mesh.extract(owner); });
+        // After the cameras, whose eye picks the terrain's tiles.
+        target.each<terrain_component>([](node& owner, terrain_component& terrain) { terrain.extract(owner); });
         target.each<renderable_component>([](node& owner, renderable_component& drawn) { drawn.extract(owner); });
         target.each<ui_element_component>([](node& owner, ui_element_component& ui) { ui.extract(owner); });
     }
