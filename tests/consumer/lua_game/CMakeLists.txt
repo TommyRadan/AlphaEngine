@@ -18,5 +18,8 @@ alpha_add_game(alpha_consumer_lua_server
     SERVER
     PROJECT project.json
     FEATURES scripting)
-# Packaged with its cooked content packed into one archive, content.apak.
+# Packaged with its cooked content packed into one archive, content.apak,
+# and its server likewise, on its own (scripts/server.Dockerfile builds a
+# container image of it).
 alpha_package_game(alpha_consumer_lua ARCHIVE)
+alpha_package_game(alpha_consumer_lua_server ARCHIVE)

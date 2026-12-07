@@ -7,8 +7,9 @@ The application layer, in namespace `app`, a module of its own above `runtime`: 
 the runner's entry point (`alpha_runner`, which `alpha_add_game()` links into a game's executable; see `cmake/AlphaEngineGame.cmake`), is those lines, with a call to `app::register_modules(application)`, the game's entry point, which offers the game's modules to the application's `runtime::game_module_registry` (`application::modules()`; `alpha_add_game()` writes an empty one for a game with no native code).
 Its constructor adds the platform's log sinks, initialises the log and installs the crash hook;
 `run()` picks the project (`app::select_project`, `app/project_selection.hpp`: `--project <path>`, which `app::split_project_option` takes out of the command line before the settings see it,
-then `ALPHAENGINE_PROJECT`, then `project.json` beside the executable, then a project the executable set with `set_default_project`),
+then `ALPHAENGINE_PROJECT`, then `<executable name>.project.json` beside the executable, its own, then `project.json` there, then a project the executable set with `set_default_project`),
 resolves the settings with the project's layers under the user's (`--help` is answered here, before any window),
+and for a dedicated server (`application::run_as_server`, which the `app::register_plugins` of an `alpha_add_game(... SERVER)` executable calls) puts the engine on the null graphics backend whatever they name, so it runs headless (`runtime::engine::is_headless`),
 loads the project's game module libraries (`app/module_libraries.hpp`: each one linked into the executable under its name, as the static engine builds them (`app/linked_module_libraries.hpp`),
 or else a shared library whose C entry point, `alpha_module_entry`, returns a descriptor — the engine version and build ID it was built against, its name and its registration function,
 `runtime/game_module_library.hpp`, which game code defines with `ALPHA_GAME_MODULE_LIBRARY(name)` in `<alpha/module.hpp>` — refusing one built against another engine version,
