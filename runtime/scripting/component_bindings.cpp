@@ -47,6 +47,7 @@
 
 #include <alpha/config.hpp>
 #if ALPHA_WITH_AUDIO
+#include <runtime/components/audio_event_component.hpp>
 #include <runtime/components/audio_source_component.hpp>
 #endif
 #if ALPHA_WITH_PHYSICS
@@ -618,6 +619,16 @@ namespace
         audio_source["is_playing"] = [](const component_ref& self)
         { return resolve_as<runtime::audio_source_component>(self).is_playing(); };
         methods["audio_source"] = audio_source;
+        sol::table audio_event = lua.create_table();
+        audio_event["play"] = [](const component_ref& self)
+        { resolve_as<runtime::audio_event_component>(self).play(); };
+        audio_event["stop"] = [](const component_ref& self)
+        { resolve_as<runtime::audio_event_component>(self).stop(); };
+        audio_event["is_playing"] = [](const component_ref& self)
+        { return resolve_as<runtime::audio_event_component>(self).is_playing(); };
+        audio_event["set_parameter"] = [](const component_ref& self, const std::string& name, float value)
+        { resolve_as<runtime::audio_event_component>(self).set_parameter(name, value); };
+        methods["audio_event"] = audio_event;
 #endif
 
         lua.registry()[k_methods_key] = methods;

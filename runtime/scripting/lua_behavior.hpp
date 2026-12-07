@@ -110,7 +110,7 @@
  *   only); @c look_at(target[, up]); @c parent (assignable, @c nil for the
  *   scene root), @c children(), @c find(name), @c scene(); @c light(),
  *   @c camera(), @c decal(), @c terrain(), @c particles(), @c rigidbody(), @c character_controller(), @c joint(),
- *   @c ragdoll(), @c destructible(), @c audio_source(), @c pawn(), @c spawn_point() (@c nil when the node has none);
+ *   @c ragdoll(), @c destructible(), @c audio_source(), @c audio_event(), @c pawn(), @c spawn_point() (@c nil when the node has none);
  *   @c script([path]) (the @c self of the node's first scripted behaviour, or of the first running the script at
  *   @p path; @c nil when there is none), @c scripts() (every scripted behaviour's @c self, in the order they were
  *   added),
@@ -159,7 +159,11 @@
  *   snapshot (each bus by name with a volume, or a table of @c volume and
  *   @c muted), @c apply_snapshot(name, [seconds]) blends to it and
  *   @c blending() tells whether a blend runs; @c save_settings() writes the
- *   built-in buses' volumes to the user's settings file for the next start.
+ *   built-in buses' volumes to the user's settings file for the next start;
+ *   @c middleware() names the audio middleware playing in place of the mixer
+ *   (runtime/audio_middleware.hpp; @c nil for none), @c load_bank(path) and
+ *   @c unload_bank(path) load and unload one of its banks by VFS path, and
+ *   @c set_parameter(name, value) sets one of its global parameters.
  * - @c saves — save games (runtime/save_game.hpp): @c save(slot) captures
  *   the loaded levels now and writes them to the slot in the background,
  *   @c load(slot) reads the slot in the background and loads it between
@@ -273,7 +277,7 @@
  *   scene file uses: @c "light", @c "camera", @c "decal", @c "particles", @c "mesh",
  *   @c "rigidbody",
  *   @c "collider", @c "character_controller", @c "joint",
- *   @c "audio_source", @c "audio_reverb_zone", ... and
+ *   @c "audio_source", @c "audio_reverb_zone", @c "audio_event", ... and
  *   any a game module
  *   registers), with the registered fields @p fields names set before it
  *   attaches, and returns a handle to it (an error when the node already
@@ -345,7 +349,9 @@
  *   @c set_action(name, down[, pressed[, released]]) and @c player() (the
  *   player possessing it, or @c nil); for an audio
  *   source, @c play(),
- *   @c stop() and @c is_playing(); for a sequence player
+ *   @c stop() and @c is_playing(); for an audio event (@c "audio_event"),
+ *   @c play(), @c stop(), @c is_playing() and @c set_parameter(name, value);
+ *   for a sequence player
  *   (@c "sequence_player"), @c play() (from where it is, from the start
  *   once it has finished), @c pause(), @c stop() (back to the start, the
  *   cameras it cut to put back), @c seek(time) (posing the sequence there
@@ -444,7 +450,10 @@
  *   distance and a gain); @c occlusion, @c occlusion_gain_db,
  *   @c occlusion_cutoff, @c occlusion_radius, @c occlusion_layers,
  *   @c occlusion_time and the read-only @c occlusion_amount (0 open to 1,
- *   from the physics rays).
+ *   from the physics rays); an audio event (the middleware's,
+ *   runtime/components/audio_event_component.hpp): @c play(), @c stop(),
+ *   @c set_parameter(name, value), @c parameter(name) (@c nil when it holds
+ *   none), the read-only @c playing, @c event and @c volume.
  * - @c input — @c is_action_down(name), @c was_action_pressed(name),
  *   @c was_action_released(name), @c get_axis(name) (player 0), @c mouse_position(),
  *   @c mouse_delta(), @c mouse_wheel_delta(), over the actions and axes

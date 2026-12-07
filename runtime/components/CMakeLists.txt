@@ -49,6 +49,8 @@ target_sources(alpha_world PRIVATE
 # The components of the optional features (cmake/features.cmake).
 if(ALPHAENGINE_WITH_AUDIO)
     target_sources(alpha_world PRIVATE
+        audio_event_component.cpp
+        audio_event_component.hpp
         audio_listener_component.cpp
         audio_listener_component.hpp
         audio_reverb_zone_component.cpp

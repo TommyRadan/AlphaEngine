@@ -161,6 +161,50 @@ namespace app
             details += registry.resolved_json().dump(2);
             return details;
         }
+
+#if ALPHA_WITH_AUDIO
+        // The middleware @p name names among @p offered, made; null for none,
+        // or (warned) one not offered or whose factory fails.
+        std::unique_ptr<runtime::audio_middleware>
+        make_audio_middleware(const std::string& name,
+                              const std::vector<std::pair<std::string, runtime::audio_middleware_factory>>& offered)
+        {
+            if (name.empty())
+            {
+                return nullptr;
+            }
+            std::string names;
+            for (const auto& [candidate, factory] : offered)
+            {
+                if (candidate != name)
+                {
+                    names += names.empty() ? candidate : ", " + candidate;
+                    continue;
+                }
+                try
+                {
+                    std::unique_ptr<runtime::audio_middleware> middleware = factory ? factory() : nullptr;
+                    if (middleware == nullptr)
+                    {
+                        LOG_WRN("Audio middleware '%s' made nothing; playing through the engine's mixer", name.c_str());
+                    }
+                    return middleware;
+                }
+                catch (const std::exception& e)
+                {
+                    LOG_WRN("Audio middleware '%s' cannot be made (%s); playing through the engine's mixer",
+                            name.c_str(),
+                            e.what());
+                    return nullptr;
+                }
+            }
+            LOG_WRN("Audio middleware '%s' is not offered by this executable (it offers %s); playing through the "
+                    "engine's mixer",
+                    name.c_str(),
+                    names.empty() ? "none" : names.c_str());
+            return nullptr;
+        }
+#endif
     } // namespace
 
     application::application(int argc, char* argv[]) : m_argc{argc}, m_argv{argv}
@@ -205,6 +249,21 @@ namespace app
     {
         m_plugin_content.push_back(plugin_content_root{std::move(name), std::move(root)});
     }
+
+#if ALPHA_WITH_AUDIO
+    void application::add_audio_middleware(std::string name, runtime::audio_middleware_factory factory)
+    {
+        for (const auto& [offered, unused] : m_audio_middleware)
+        {
+            if (offered == name)
+            {
+                LOG_WRN("Audio middleware '%s' is offered twice; the first one stays", name.c_str());
+                return;
+            }
+        }
+        m_audio_middleware.emplace_back(std::move(name), std::move(factory));
+    }
+#endif
 
     void application::set_default_project(project value)
     {
@@ -340,6 +399,13 @@ namespace app
         {
             engine.add_tool(std::move(tool));
         }
+#if ALPHA_WITH_AUDIO
+        if (std::unique_ptr<runtime::audio_middleware> middleware =
+                make_audio_middleware(engine.settings->audio_middleware.name, m_audio_middleware))
+        {
+            engine.set_audio_middleware(std::move(middleware));
+        }
+#endif
 
         runtime::scene* startup_scene = nullptr;
         try

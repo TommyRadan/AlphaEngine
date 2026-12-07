@@ -4,7 +4,8 @@
 /**
  * @file audio.hpp
  * @brief Sound: the @c core::audio mixer, its clips and buses (volume, mute, effects, ducking, snapshots), the
- *        audio settings, distance attenuation, and the audio source, listener and reverb zone components.
+ *        audio settings, distance attenuation, the audio source, listener, reverb zone and event components, and
+ *        the audio middleware a plugin plays in place of the mixer (runtime/audio_middleware.hpp).
  *
  * @par Stability
  * Unstable: may change in a minor release (app/CLAUDE.md).
@@ -26,6 +27,8 @@
 #include <core/audio/audio_effects.hpp>
 #include <core/audio/audio_settings.hpp>
 #include <core/audio/audio_types.hpp>
+#include <runtime/audio_middleware.hpp>
+#include <runtime/components/audio_event_component.hpp>
 #include <runtime/components/audio_listener_component.hpp>
 #include <runtime/components/audio_reverb_zone_component.hpp>
 #include <runtime/components/audio_source_component.hpp>
@@ -49,7 +52,14 @@ namespace alpha
     using core::audio_snapshot;
     using core::audio_voice_id;
     namespace audio_buses = core::audio_buses;
+    using runtime::audio_3d_attributes;
+    using runtime::audio_event_component;
+    using runtime::audio_event_handle;
+    using runtime::audio_event_parameter;
     using runtime::audio_listener_component;
+    using runtime::audio_middleware;
+    using runtime::audio_middleware_context;
+    using runtime::audio_middleware_factory;
     using runtime::audio_reverb_zone_component;
     using runtime::audio_source_component;
     using runtime::reverb_preset;

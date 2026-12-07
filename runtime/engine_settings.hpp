@@ -323,6 +323,18 @@ namespace runtime
         std::string reload_key{"f5"};
     };
 
+    /** @brief Which audio middleware plays in place of the engine's mixer (runtime/audio_middleware.hpp). */
+    struct audio_middleware_settings
+    {
+        /**
+         * @brief The name of the middleware to play through, one a plugin of the executable offers
+         *        (@c app::application::add_audio_middleware, @c "fmod" say); empty for the engine's own mixer, and
+         *        a name no plugin offers plays through the mixer with a warning. Set from @c audio_middleware.name,
+         *        @c ALPHAENGINE_AUDIO_MIDDLEWARE or @c --audio-middleware.
+         */
+        std::string name;
+    };
+
     /** @brief Which locale's text the game shows (runtime/localization.hpp). */
     struct localization_settings
     {
@@ -359,6 +371,7 @@ namespace runtime
         core::input_settings input;
 #if ALPHA_WITH_AUDIO
         core::audio_settings audio;
+        audio_middleware_settings audio_middleware;
 #endif
         content_settings content;
         diagnostics_settings diagnostics;
@@ -383,9 +396,10 @@ namespace runtime
     /**
      * @brief Registers every module's settings section against @p registry, in the order that fixes the
      *        `--help` layout and the "resolved" log lines: window, graphics / camera / shadows, streaming, input,
-     *        audio, content, diagnostics, time, scripting, modules, localization, physics (with the engine's
-     *        physics), and finally post-processing (registered last so its many options print as their own
-     *        trailing `--help` block, matching the historical command-line layout).
+     *        audio and audio_middleware (with the engine's audio), content, diagnostics, time, scripting,
+     *        modules, localization, physics (with the engine's physics), and finally post-processing (registered
+     *        last so its many options print as their own trailing `--help` block, matching the historical
+     *        command-line layout).
      */
     ALPHA_API void register_engine_settings(core::settings_registry& registry, engine_settings& out);
 

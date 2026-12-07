@@ -22,6 +22,7 @@
 #include <vector>
 
 #include <core/audio/audio.hpp>
+#include <runtime/audio_middleware.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/engine_settings.hpp>
 
@@ -348,5 +349,39 @@ void runtime::scripting::bind_audio(script_host::state& host)
             return false;
         }
         return runtime::save_audio_settings(*owner->services->settings, mixer);
+    };
+
+    // The audio middleware playing in place of the mixer (runtime/audio_middleware.hpp), when one is.
+    const auto middleware_of = [owner]() -> runtime::audio_middleware*
+    { return owner->services != nullptr ? owner->services->audio_middleware : nullptr; };
+    audio["middleware"] = [middleware_of](sol::this_state state)
+    {
+        runtime::audio_middleware* middleware = middleware_of();
+        sol::state_view view{state};
+        return middleware != nullptr ? sol::make_object(view, std::string{middleware->name()})
+                                     : sol::make_object(view, sol::lua_nil);
+    };
+    audio["load_bank"] = [middleware_of](const std::string& path)
+    {
+        runtime::audio_middleware* middleware = middleware_of();
+        if (middleware == nullptr)
+        {
+            raise("there is no audio middleware to load the bank '" + path + "'");
+        }
+        return middleware->load_bank(path);
+    };
+    audio["unload_bank"] = [middleware_of](const std::string& path)
+    {
+        if (runtime::audio_middleware* middleware = middleware_of())
+        {
+            middleware->unload_bank(path);
+        }
+    };
+    audio["set_parameter"] = [middleware_of](const std::string& name, float value)
+    {
+        if (runtime::audio_middleware* middleware = middleware_of())
+        {
+            middleware->set_global_parameter(name, value);
+        }
     };
 }

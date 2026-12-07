@@ -49,6 +49,7 @@ namespace runtime
     struct node;
     struct save_games;
     struct scene_manager;
+    class audio_middleware;
     struct scheduler;
     struct script_host;
     class world_streamer;
@@ -105,6 +106,11 @@ namespace runtime
         core::event_bus* events{nullptr};
         /** @brief The audio mixer. */
         core::audio* audio{nullptr};
+        /**
+         * @brief The audio middleware playing in place of the mixer (runtime/audio_middleware.hpp); null while the
+         *        mixer plays, as it does unless a plugin's middleware is chosen and came up.
+         */
+        runtime::audio_middleware* audio_middleware{nullptr};
         /** @brief Actions and axes, polled from behaviours. */
         core::input* input{nullptr};
         /** @brief The window. */

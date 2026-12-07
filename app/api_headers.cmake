@@ -208,9 +208,11 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/animation/animation_graph.hpp
     runtime/animation/graph_instance.hpp
     runtime/animation/skeleton.hpp
+    runtime/audio_middleware.hpp
     runtime/behavior.hpp
     runtime/component.hpp
     runtime/components/animator_component.hpp
+    runtime/components/audio_event_component.hpp
     runtime/components/audio_listener_component.hpp
     runtime/components/audio_reverb_zone_component.hpp
     runtime/components/audio_source_component.hpp

@@ -31,12 +31,19 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <string>
+#include <utility>
 #include <vector>
+
+#include <alpha/config.hpp>
 
 #include <app/game_settings.hpp>
 #include <app/project.hpp>
 #include <core/export.hpp>
 #include <runtime/game_module.hpp>
+#if ALPHA_WITH_AUDIO
+#include <runtime/audio_middleware.hpp>
+#endif
 
 namespace runtime
 {
@@ -153,6 +160,22 @@ namespace app
          */
         void add_plugin_content(std::string name, std::filesystem::path root);
 
+#if ALPHA_WITH_AUDIO
+        /**
+         * @brief Offers the audio middleware @p name (@c "fmod", @c "wwise"),
+         *        made by @p factory, to play in place of the engine's mixer
+         *        (runtime/audio_middleware.hpp). @ref run makes the one the
+         *        settings name (`audio_middleware.name`, @c --audio-middleware)
+         *        and hands it to the engine before it starts; a name no
+         *        middleware is offered under, or a factory that throws, plays
+         *        through the mixer with a warning. Called from a plugin's
+         *        registration function (or @ref app::register_modules) before
+         *        @ref run; a name offered already keeps its first factory, with
+         *        a warning.
+         */
+        void add_audio_middleware(std::string name, runtime::audio_middleware_factory factory);
+#endif
+
         /** @brief The project @ref run falls back to when nothing names one (see the class notes). */
         void set_default_project(project value);
 
@@ -190,6 +213,9 @@ namespace app
         std::unique_ptr<game_settings> m_settings;
         bool m_allow_missing_modules{false};
         std::vector<plugin_content_root> m_plugin_content;
+#if ALPHA_WITH_AUDIO
+        std::vector<std::pair<std::string, runtime::audio_middleware_factory>> m_audio_middleware;
+#endif
         runtime::game_module_registry m_modules;
     };
 
