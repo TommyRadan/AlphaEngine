@@ -47,7 +47,11 @@ namespace rendering_engine
         m_pipeline_tried = true;
         if (!device.features().compute)
         {
-            LOG_WRN("morph targets: the device has no compute; morphed meshes draw their base shape");
+            // The null device draws nothing, so its draws need no morphing.
+            if (device.info().backend != gpu::backend_type::null)
+            {
+                LOG_WRN("morph targets: the device has no compute; morphed meshes draw their base shape");
+            }
             return false;
         }
         gpu::shader_module_descriptor shader{};

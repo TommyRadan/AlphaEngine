@@ -49,11 +49,12 @@ namespace
         std::shared_ptr<rendering_engine::environment_probe> probe;
     };
 
-    // Whether the engine renders: its renderer and GPU device are up, on a window.
+    // Whether the engine renders: its renderer and GPU device are up, on a window or headless (on the null device,
+    // which draws nothing).
     bool renderer_running(const runtime::engine_services* services)
     {
         return services != nullptr && services->renderer != nullptr && services->gpu != nullptr &&
-               services->window != nullptr && services->window->sdl_window() != nullptr;
+               services->window != nullptr && services->window->is_open();
     }
 
     // The renderer, when the engine renders; an error naming @p what otherwise.
