@@ -10,6 +10,8 @@
 #include <assets/mesh_data.hpp>
 #include <assets/mesh_generators.hpp>
 #include <assets/mesh_optimize.hpp>
+#include <rendering_engine/gpu/backend/null/null_device.hpp>
+#include <rendering_engine/passes/cluster_lod.hpp>
 #include <rendering_engine/resources/mesh_arena.hpp>
 
 namespace
@@ -85,4 +87,62 @@ TEST_CASE("cluster geometry: every cluster the cook builds fits a mesh shader")
     CHECK(std::bit_cast<uint32_t>(record.cone_axis.w) == 123u);
     CHECK(std::bit_cast<uint32_t>(rendering_engine::pack_cluster(mesh.clusters.front()).cone_axis.w) ==
           rendering_engine::no_cluster_geometry);
+}
+
+TEST_CASE("cluster geometry: a patched cluster record reaches the GPU at the flush, and its flags give its residency")
+{
+    rendering_engine::gpu::backend::null::null_device device;
+    rendering_engine::mesh_arena arena{device};
+    assets::mesh_data mesh = assets::mesh_generators::generate(assets::mesh_generators::sphere{32, 64});
+    assets::optimize_mesh(mesh);
+    assets::build_clusters(mesh);
+    REQUIRE(mesh.clusters.size() > 2);
+    const auto placed = arena.place(mesh.vertex_bytes.data(),
+                                    mesh.vertex_bytes.size(),
+                                    mesh.vertex_stride,
+                                    mesh.indices.data(),
+                                    mesh.indices.size(),
+                                    mesh.clusters);
+    REQUIRE(placed.has_value());
+    REQUIRE(placed->clusters.size == mesh.clusters.size());
+
+    // A placed cluster is held, its source too.
+    using rendering_engine::cluster_word;
+    CHECK(arena.cluster_word_of(*placed, 1, cluster_word::flags) == 0u);
+    const auto held = rendering_engine::cluster_residency_of_flags(0u);
+    CHECK(held.present);
+    CHECK_FALSE(held.source_absent);
+
+    const auto read_word = [&](uint32_t cluster, cluster_word word)
+    {
+        uint32_t value = 0;
+        const std::size_t at = ((placed->clusters.offset + cluster) * (sizeof(rendering_engine::gpu_cluster) / 4) +
+                                static_cast<uint32_t>(word)) *
+                               sizeof(uint32_t);
+        REQUIRE(device.read_buffer(arena.cluster_buffer(), &value, sizeof(value), at));
+        return value;
+    };
+
+    // A patch changes the CPU copy at once and the GPU's at the flush.
+    const uint32_t first_index = arena.cluster_word_of(*placed, 1, cluster_word::first_index);
+    CHECK(arena.patch_cluster(*placed, 1, cluster_word::flags, rendering_engine::cluster_absent));
+    CHECK(arena.patch_cluster(*placed, 2, cluster_word::flags, rendering_engine::cluster_source_absent));
+    CHECK(arena.patch_cluster(*placed, 2, cluster_word::first_index, 12345u));
+    CHECK(arena.cluster_word_of(*placed, 1, cluster_word::flags) == rendering_engine::cluster_absent);
+    CHECK(read_word(1, cluster_word::flags) == 0u);
+    arena.flush_cluster_patches();
+    CHECK(read_word(1, cluster_word::flags) == rendering_engine::cluster_absent);
+    CHECK(read_word(1, cluster_word::first_index) == first_index);
+    CHECK(read_word(2, cluster_word::flags) == rendering_engine::cluster_source_absent);
+    CHECK(read_word(2, cluster_word::first_index) == 12345u);
+
+    const auto absent = rendering_engine::cluster_residency_of_flags(rendering_engine::cluster_absent);
+    CHECK_FALSE(absent.present);
+    const auto standing_in = rendering_engine::cluster_residency_of_flags(rendering_engine::cluster_source_absent);
+    CHECK(standing_in.present);
+    CHECK(standing_in.source_absent);
+
+    // A cluster past the allocation's is refused.
+    CHECK_FALSE(arena.patch_cluster(*placed, static_cast<uint32_t>(mesh.clusters.size()), cluster_word::flags, 1u));
+    arena.free(*placed);
 }
