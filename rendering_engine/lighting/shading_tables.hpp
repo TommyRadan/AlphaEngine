@@ -4,7 +4,8 @@
 /**
  * @file shading_tables.hpp
  * @brief The lit materials' look-up tables in one texture: the split-sum
- *        environment BRDF table and the two LTC tables of the rect lights.
+ *        environment BRDF table with the sheen's directional albedo, and
+ *        the two LTC tables of the rect lights.
  */
 
 #pragma once
@@ -23,11 +24,12 @@ namespace rendering_engine
      *        (shaders/include/lit_shading.hlsli), so the tables take one
      *        texture entry of a material's group however many there are:
      *
-     * - tile 0, the split-sum environment BRDF table (scale, bias), indexed
-     *   by (N.V, roughness) at its texel centres, built as the environment
-     *   probe builds its own (environment_probe.hpp): on the GPU where the
-     *   device prefilters with compute, else on the CPU, so the image-based
-     *   lighting is the same as with the probe's table;
+     * - tile 0, the split-sum environment BRDF table (scale, bias) and the
+     *   sheen's directional albedo (@ref sheen_albedo) in its third channel,
+     *   indexed by (N.V, roughness) at its texel centres, built as the
+     *   environment probe builds its own (environment_probe.hpp): on the GPU
+     *   where the device prefilters with compute, else on the CPU, so the
+     *   image-based lighting is the same as with the probe's table;
      * - tile 1, each LTC cell's inverse transform (ltc_tables.hpp);
      * - tile 2, each LTC cell's magnitudes.
      *

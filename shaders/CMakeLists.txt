@@ -47,6 +47,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     include/screen_space_reflections.hlsli
     include/shadow_light.hlsli
     include/shadows.hlsli
+    include/sheen.hlsli
     include/texture_size.hlsli
     materials/basic.hlsl
     materials/grid.hlsl

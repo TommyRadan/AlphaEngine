@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2015-2026 Tomislav Radanovic
 
-// Split-sum environment BRDF integration into a 2D rg table. The
+// Split-sum environment BRDF integration into the r and g channels of a 2D
+// table, and the sheen lobe's directional albedo into its b channel. The
 // geometry term uses the IBL remap k = a^2 / 2, which is why it is not
-// the direct-lighting geometry_schlick_ggx from include/brdf.hlsli.
+// the direct-lighting geometry_schlick_ggx from include/brdf.hlsli. The
+// lit shading reads the sheen's albedo from the shading tables alone
+// (rendering_engine/lighting/shading_tables.hpp); the environment probe's
+// own table carries it unread.
 
 #include "include/ibl_common.hlsli"
+#include "include/sheen.hlsli"
 
 [[vk::binding(0, 0)]] [[vk::image_format("rgba16f")]] RWTexture2D<float4> outLut;
 
@@ -48,6 +53,32 @@ float2 integrate_brdf(float nDotV, float roughness)
     return float2(scale, bias) / float(SAMPLE_COUNT);
 }
 
+// The directional albedo of the sheen lobe (include/sheen.hlsli) at N.V
+// for a perceptual sheen roughness, clamped as the lit shading clamps it:
+// what a white sheen reflects of a uniform, unit environment, integrated
+// over the hemisphere of light directions sampled uniformly, and at most
+// 1: Neubelt's visibility does not conserve energy at grazing angles,
+// where a smooth sheen's integral rises past 1.
+float integrate_sheen_albedo(float nDotV, float roughness)
+{
+    roughness = max(roughness, AE_SHEEN_MIN_ROUGHNESS);
+    float3 V = float3(sqrt(1.0 - nDotV * nDotV), 0.0, nDotV);
+    float albedo = 0.0;
+    const uint SAMPLE_COUNT = 1024u;
+    for (uint i = 0u; i < SAMPLE_COUNT; ++i)
+    {
+        float2 xi = hammersley(i, SAMPLE_COUNT);
+        float cosTheta = 1.0 - xi.x;
+        float sinTheta = sqrt(max(1.0 - cosTheta * cosTheta, 0.0));
+        float phi = 2.0 * PI * xi.y;
+        float3 L = float3(sinTheta * cos(phi), sinTheta * sin(phi), cosTheta);
+        float3 H = normalize(V + L);
+        albedo += sheen_distribution_charlie(H.z, roughness) * sheen_visibility_neubelt(cosTheta, nDotV) * cosTheta;
+    }
+    // The uniform hemisphere's density is 1 / (2 pi).
+    return min(albedo * 2.0 * PI / float(SAMPLE_COUNT), 1.0);
+}
+
 // The table's side, in texels: it fills the first SIZE x SIZE texels of
 // its target, the environment probe's whole table or the first tile of the
 // shading tables (rendering_engine/lighting/shading_tables.hpp).
@@ -64,5 +95,5 @@ void cs_main(uint3 dispatch_id : SV_DispatchThreadID)
     }
     float2 uv = (float2(p) + 0.5) / float2(size);
     float2 result = integrate_brdf(uv.x, uv.y);
-    outLut[p] = float4(result, 0.0, 1.0);
+    outLut[p] = float4(result, integrate_sheen_albedo(uv.x, uv.y), 1.0);
 }
