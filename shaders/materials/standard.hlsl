@@ -46,6 +46,8 @@
 //                      clearcoatNormalMap (its clearcoatNormalTexture),
 //                      with USE_CLEARCOAT; needs HAS_TANGENTS, else
 //                      ignored
+//   USE_SHEEN          a sheen over the surface, of the material's sheen
+//                      colour and roughness (KHR_materials_sheen)
 //   HAS_TANGENTS       the vertex stage forwards a tangent frame
 //   SKINNED            the joint indices (location 4) and weights (5) of
 //                      the skinned record move the vertex by the draw's
@@ -94,6 +96,7 @@ struct StandardRecord
     float4 iblParams;
     float4 specular;
     float4 clearcoat;
+    float4 sheen;
     // A texture (even) and a sampler (odd) index per map, in the order
     // albedo, normal, metalness / ORM, roughness, emissive, occlusion,
     // irradiance, prefiltered, BRDF table, specular, specular colour,
@@ -146,7 +149,7 @@ uint map_index(uint component)
 #define clearcoatNormalMap record_texture_2d(13u)
 #define clearcoatNormalMap_sampler record_sampler(13u)
 #else
-// A constant buffer, six float4 rows, 96 bytes
+// A constant buffer, seven float4 rows, 112 bytes
 // (standard_material::material_ubo_size).
 struct Material
 {
@@ -156,6 +159,7 @@ struct Material
     float4 iblParams; // x enabled, y intensity, z alpha cutoff (ALPHA_TEST), w dielectric F0 from the ior
     float4 specular;  // rgb specular colour (linear), a specular factor
     float4 clearcoat; // x clear coat factor, y clear coat roughness
+    float4 sheen;     // rgb sheen colour (linear), a sheen roughness
 };
 
 [[vk::binding(BINDING_MATERIAL_PARAMS, 2)]] ConstantBuffer<Material> u_material;
@@ -313,6 +317,9 @@ float4 ps_main(vertex_output input, bool front_facing : SV_IsFrontFace) : SV_Tar
 #endif
 #endif
     surface.clearcoat_normal = front_facing ? clearcoatNormal : -clearcoatNormal;
+    // KHR_materials_sheen.
+    surface.sheen_color = u_material.sheen.rgb;
+    surface.sheen_roughness = u_material.sheen.a;
 #ifdef USE_EMISSIVE_MAP
     surface.emissive *= emissiveMap.Sample(emissiveMap_sampler, input.texCoord).rgb;
 #endif
