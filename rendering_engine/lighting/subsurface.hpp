@@ -20,7 +20,7 @@
 namespace rendering_engine
 {
     /** @brief The widest spread, in radians, a channel is drawn with (@c AE_SUBSURFACE_MAX_SPREAD). */
-    inline constexpr float subsurface_max_spread = 1.0f;
+    inline constexpr float subsurface_max_spread = 0.5f;
 
     /** @brief The narrowest spread, in radians, a channel is drawn with (@c AE_SUBSURFACE_MIN_SPREAD). */
     inline constexpr float subsurface_min_spread = 1e-3f;
@@ -50,11 +50,4 @@ namespace rendering_engine
      *        channels that scatter farthest reach farthest into the shadow.
      */
     core::math::vec3 subsurface_shadow(float shadow, const core::math::vec3& color) noexcept;
-
-    /**
-     * @brief The shadow the scattered light takes at @p n_dot_l: @p shadow lifted towards 1 across the band of the
-     *        terminator the widest channel of @p spread covers, where the surface shades itself, which the spread
-     *        already integrates.
-     */
-    float subsurface_terminator_shadow(float shadow, float n_dot_l, const core::math::vec3& spread) noexcept;
 } // namespace rendering_engine

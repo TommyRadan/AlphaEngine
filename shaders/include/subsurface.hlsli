@@ -17,9 +17,9 @@
 #include "include/per_frame.hlsli"
 
 // The widest spread, in radians, the profile is drawn with: past it the
-// closed form below leaves the integral, and a profile that wide wraps
-// light around the whole surface.
-static const float AE_SUBSURFACE_MAX_SPREAD = 1.0;
+// closed form below leaves the integral, and the curvature, which spikes
+// in a crease, would wrap light deep into the shadow there.
+static const float AE_SUBSURFACE_MAX_SPREAD = 0.5;
 
 // The narrowest spread, so the closed form's division stays finite; a
 // spread this small draws the plain clamped cosine.
@@ -59,7 +59,7 @@ float subsurface_normal_cdf(float x)
 // around the terminator: with u the angle of L above the terminator
 // (sin u = N.L), the convolution's first-order closed form
 // e^(-s^2/2) (sin u Phi(u/s) + s phi(u/s) cos u), within 0.02 of the
-// integral up to a spread of half a radian and 0.08 at a whole one.
+// integral up to the widest spread drawn, half a radian.
 float subsurface_diffuse(float nDotL, float spread)
 {
     float sine = clamp(nDotL, -1.0, 1.0);
@@ -85,18 +85,6 @@ float3 subsurface_shadow(float shadow, float3 color)
     return pow(((float3)(s)), 1.0 / (1.0 + color));
 }
 
-// The shadow the scattered light takes: within the spread of the
-// terminator the surface shades itself, which the spread already
-// integrates, while the shadow map, whose biases stop at the terminator,
-// would cut the light that wraps past it. So the shadow lifts towards 1
-// across the band the widest channel spreads over, ahead of the
-// terminator and past it.
-float subsurface_terminator_shadow(float shadow, float nDotL, float3 spread)
-{
-    float band = sin(max(spread.x, max(spread.y, spread.z)));
-    return max(shadow, saturate(1.0 - nDotL / band));
-}
-
 // What scattering changes in one light's outgoing radiance against the
 // plain BRDF (include/brdf.hlsli) times its shadow: the diffuse term's
 // clamped cosine and shadow replaced by the spread ones, the Fresnel's
@@ -118,8 +106,10 @@ float3 subsurface_light_delta(float3 N,
     float3 H = halfway * rsqrt(max(dot(halfway, halfway), 1e-8));
     float3 F = F0 + (f90 - F0) * pow(clamp(1.0 - max(dot(H, V), 0.0), 0.0, 1.0), 5.0);
     float3 kD = (((float3)(1.0)) - F) * (1.0 - metalness);
-    float terminatorShadow = subsurface_terminator_shadow(shadow, nDotL, spread);
-    float3 scattered = subsurface_diffuse3(nDotL, spread) * subsurface_shadow(terminatorShadow, color);
+    // The shadow map's own shadow: the light that wraps past the
+    // terminator is cut where the map shadows it, since the map cannot
+    // tell the surface's shade of itself from another part's cast shadow.
+    float3 scattered = subsurface_diffuse3(nDotL, spread) * subsurface_shadow(shadow, color);
     float3 plain = ((float3)(max(nDotL, 0.0) * shadow));
     return kD * albedo / PI * radiance * (scattered - plain);
 }
