@@ -222,7 +222,7 @@ namespace
         const runtime::engine_services* services = runtime::services_of(target);
         // The window opens before the device and the renderer come up, and only in a running engine.
         if (services == nullptr || services->renderer == nullptr || services->gpu == nullptr ||
-            services->assets == nullptr || services->window == nullptr || services->window->sdl_window() == nullptr)
+            services->assets == nullptr || services->window == nullptr || !services->window->is_open())
         {
             raise("node '" + label_of(target) + "' belongs to no scene of a running engine, so it cannot draw UI");
         }
