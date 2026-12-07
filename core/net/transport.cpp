@@ -36,7 +36,7 @@ namespace core::net
 
         // yojimbo's log, and netcode's and reliable's, as the engine's: errors and warnings at their level, the rest
         // at debug, each without its trailing newline.
-        int log_printf(const char* format, ...)
+        ALPHAENGINE_PRINTF_FORMAT(1, 2) int log_printf(const char* format, ...)
         {
             char text[1024];
             va_list arguments;

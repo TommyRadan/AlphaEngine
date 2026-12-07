@@ -338,7 +338,7 @@ TEST_CASE("ragdoll world: an impulse without a point pushes the whole ragdoll, a
 
     // Up at the hand: the arm swings up about its shoulder, its hand rising far faster than the hips.
     const std::size_t arm = index_of(*state.definition, "arm");
-    const auto hand_of = [&state, arm](const std::vector<physics::ragdoll_part_pose>& poses)
+    const auto hand_of = [arm](const std::vector<physics::ragdoll_part_pose>& poses)
     { return poses[arm].position + poses[arm].rotation * math::vec3{0.0f, 0.4f, 0.0f}; };
     state.impulses.push_back(physics::ragdoll_impulse{math::vec3{0.0f, 0.0f, 2.0f}, hand_of(state.current), true});
     fixture.step();
