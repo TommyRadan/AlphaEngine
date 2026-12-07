@@ -52,6 +52,8 @@ target_sources(alpha_world PRIVATE
     terrain_component.hpp
     ui_element_component.cpp
     ui_element_component.hpp
+    water_component.cpp
+    water_component.hpp
 )
 
 # The components of the optional features (cmake/features.cmake).
