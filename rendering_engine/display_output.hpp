@@ -14,8 +14,8 @@
  * display output pass decodes it, scales it so SDR white is the paper
  * white, and encodes it for the swapchain: PQ over Rec. 2020 for HDR10,
  * linear Rec. 709 with 1 at 80 nits for scRGB, and for a swapchain that
- * fell back to SDR the composition clamped to SDR white, as the SDR
- * swapchain stores it.
+ * fell back to SDR the composition as the SDR swapchain stores it, a colour
+ * over SDR white scaled down by its brightest channel to keep its hue.
  */
 
 #pragma once

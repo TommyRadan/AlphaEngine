@@ -134,9 +134,13 @@ namespace rendering_engine
     {
         if (encoding == gpu::display_encoding::sdr)
         {
-            const core::math::vec3 clamped{std::clamp(composed.x, 0.0f, 1.0f),
-                                           std::clamp(composed.y, 0.0f, 1.0f),
-                                           std::clamp(composed.z, 0.0f, 1.0f)};
+            core::math::vec3 clamped{
+                std::max(composed.x, 0.0f), std::max(composed.y, 0.0f), std::max(composed.z, 0.0f)};
+            const float brightest = std::max(clamped.x, std::max(clamped.y, clamped.z));
+            if (brightest > 1.0f)
+            {
+                clamped = clamped / brightest;
+            }
             if (!swapchain_encodes_srgb)
             {
                 return clamped;
