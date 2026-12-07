@@ -145,6 +145,30 @@ TEST_CASE("project selection: a tool sees the project beside the executable, ove
     check_file_project(selected, beside, "beside", runtime::project_source::beside_executable);
 }
 
+TEST_CASE("project selection: the project file named after the executable comes before project.json")
+{
+    const project_directory beside{"shared"};
+    const tests::scoped_environment_variable environment{app::k_project_variable, std::nullopt};
+    beside.directory.write_file(
+        "game_server.project.json",
+        R"({"format": "alphaengine.project", "version": 1, "name": "server", "startup_scene": "scenes/start.scene.json"})");
+
+    std::string error;
+    const std::optional<app::selected_project> server =
+        app::select_project(std::nullopt, default_project(), beside.directory.path(), error, "game_server");
+    INFO(error);
+    REQUIRE(server.has_value());
+    CHECK(server->source == runtime::project_source::beside_executable);
+    CHECK(server->value.name == "server");
+
+    // Another executable in the same directory has no file of its own and
+    // takes project.json.
+    const std::optional<app::selected_project> game =
+        app::select_project(std::nullopt, default_project(), beside.directory.path(), error, "game");
+    REQUIRE(game.has_value());
+    CHECK(game->value.name == "shared");
+}
+
 TEST_CASE("project selection: a tool sees the project the executable set when nothing else names one")
 {
     const tests::temporary_directory executable_directory;
