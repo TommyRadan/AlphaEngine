@@ -37,6 +37,7 @@ namespace runtime
 namespace runtime::physics
 {
     struct world;
+    struct ragdoll_definition;
 
     /** @brief How a body moves. */
     enum class body_type
@@ -571,6 +572,130 @@ namespace runtime::physics
         // Set while registered with a world.
         runtime::node* owner{nullptr};
         world* attached{nullptr};
+    };
+
+    /** @brief How a ragdoll's bodies move. */
+    enum class ragdoll_mode
+    {
+        /**
+         * Every body is kinematic and follows its target pose: the ragdoll
+         * goes where the animation puts it, pushes the dynamic bodies it
+         * meets without being pushed back, and the queries see it.
+         */
+        kinematic,
+        /** Limp: every body is dynamic, moved by gravity, contacts and its joints' limits and friction alone. */
+        simulated,
+        /**
+         * Every body is dynamic and its joint's motor drives it towards its
+         * target pose relative to its parent part's: the ragdoll holds the
+         * animated pose while it is pushed about, and staggers back to it.
+         */
+        powered,
+    };
+
+    /** @brief How a ragdoll moves and what it collides with (see @ref ragdoll_state). */
+    struct ragdoll_settings
+    {
+        ragdoll_mode mode{ragdoll_mode::kinematic};
+        /**
+         * @brief Powered, keep the root part kinematic, following its target,
+         *        so the ragdoll stays on its feet and only its limbs and
+         *        upper body give way.
+         */
+        bool pinned{false};
+        /**
+         * @brief Frequency (Hz) of the powered motors' springs: how stiffly
+         *        the pose is held. Below half the fixed step's rate; the
+         *        lower it is, the further the limbs sag under their weight.
+         */
+        float motor_frequency{20.0f};
+        /** @brief Damping ratio of those springs: 0 bounces, 1 settles without overshoot. */
+        float motor_damping{1.0f};
+        /** @brief Largest torque, in newton metres, a powered motor turns with. */
+        float motor_max_torque{300.0f};
+        /** @brief The collision layer of every part (see @ref collider_settings::layer). */
+        std::uint32_t layer{0};
+    };
+
+    /** @brief Where a ragdoll part's body is, or is to be, in world space. */
+    struct ragdoll_part_pose
+    {
+        core::math::vec3 position{};
+        core::math::quat rotation{};
+    };
+
+    /** @brief An impulse a ragdoll takes at the next step. */
+    struct ragdoll_impulse
+    {
+        /** @brief Newton seconds, in world space. */
+        core::math::vec3 impulse{};
+        /** @brief Where it pushes, in world space, when @ref at_point is set: the part nearest takes it there. */
+        core::math::vec3 point{};
+        /** @brief Off: every dynamic part takes its share by mass, pushing the whole ragdoll without turning it. */
+        bool at_point{false};
+    };
+
+    /**
+     * @brief Heap state of a ragdoll, owned by what drives it: its bodies
+     *        and constraints as its definition describes them
+     *        (runtime/physics/ragdoll.hpp).
+     *
+     * The owner writes the definition, the settings and, before each step,
+     * every part's target pose (index-aligned with the definition's parts);
+     * the world reads them and writes back where each body is after the
+     * step. Main-thread only.
+     */
+    struct ALPHA_API ragdoll_state
+    {
+        std::shared_ptr<const ragdoll_definition> definition;
+        ragdoll_settings settings;
+        /** @brief The uniform scale of the model: lengths scale with it, masses with its cube. */
+        float scale{1.0f};
+
+        /**
+         * @brief Every part's target pose: where its body is built, where a
+         *        kinematic body is driven over the step, and, relative to its
+         *        parent part's, what a powered motor drives towards. No
+         *        ragdoll is built until there is one per part.
+         */
+        std::vector<ragdoll_part_pose> targets;
+        /** @brief Put every body at its target at the next step, at rest, rather than drive it there. */
+        bool teleport_requested{false};
+
+        // Applied to the dynamic bodies and cleared at the next step.
+        std::vector<ragdoll_impulse> impulses;
+        bool velocity_set{false};
+        core::math::vec3 velocity{};
+        bool wake_requested{false};
+
+        // Reported by the world after every step: whether the ragdoll is in
+        // the simulation, whether every body sleeps, the fastest body's
+        // speed, and every body's pose after the previous step and after
+        // the latest one.
+        bool simulated{false};
+        bool sleeping{false};
+        float speed{0.0f};
+        std::vector<ragdoll_part_pose> previous;
+        std::vector<ragdoll_part_pose> current;
+
+        /**
+         * @brief The node the queries and contact events name for each part
+         *        (the node its joint is bound to); an empty handle, or none,
+         *        names @ref owner.
+         */
+        std::vector<runtime::node_handle> part_nodes;
+
+        contact_listeners listeners;
+
+        // The owning node's effective-active state, from on_active_changed.
+        bool active{true};
+
+        // Set while registered with a world.
+        runtime::node* owner{nullptr};
+        world* attached{nullptr};
+
+        /** @brief Drops the impulses, velocity and wake request waiting for the next step. */
+        void clear_pending();
     };
 
     /** @brief Heap state owned by a @ref runtime::collider_component. */

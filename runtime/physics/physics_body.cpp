@@ -57,4 +57,13 @@ namespace runtime::physics
         impulses_at.clear();
         wake_requested = false;
     }
+
+    void ragdoll_state::clear_pending()
+    {
+        impulses.clear();
+        velocity_set = false;
+        velocity = core::math::vec3{};
+        wake_requested = false;
+        teleport_requested = false;
+    }
 } // namespace runtime::physics
