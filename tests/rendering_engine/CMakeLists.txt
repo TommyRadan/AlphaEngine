@@ -54,6 +54,7 @@ target_sources(alpha_tests PRIVATE
     reflection_probe_tests.cpp
     resource_state_tests.cpp
     sampler_cache_tests.cpp
+    scene_color_copy_tests.cpp
     scene_index_tests.cpp
     screen_space_reflection_tests.cpp
     shader_compiler_tests.cpp

@@ -209,6 +209,22 @@ namespace rendering_engine::gpu::shader_bindings
     // since every number up to 31 is spent in set 0.
     constexpr uint32_t ray_traced_shadows = 45;
 
+    // Set 0 as well, owned by the scene pass: the copy of the view's opaque
+    // scene colour with its mip chain, which the transmissive surfaces
+    // refract (passes/scene_color_copy.hpp, include/transmission.hlsli),
+    // at the top of the texture slots, clear of the material sets'
+    // extension maps. It brings no sampler of its own: it is read through
+    // the reflection history's, a clamped trilinear sampler.
+    constexpr uint32_t scene_color_copy = 63;
+
+    // Set 0 of the scene colour copy's kernels, which bind it alone
+    // (passes/scene_color_copy.hpp, shaders/passes/scene_color_*.hlsl): the
+    // scene colour the first level is copied from, the level a kernel
+    // averages and the level it writes.
+    constexpr uint32_t scene_color_copy_source = 0;
+    constexpr uint32_t scene_color_copy_previous = 1;
+    constexpr uint32_t scene_color_copy_target = 2;
+
     // Set 0 of the GPU culling kernels, which bind it alone
     // (passes/gpu_culling.hpp, shaders/passes/gpu_cull*.hlsl): the
     // views a dispatch tests against, the members and batches of the

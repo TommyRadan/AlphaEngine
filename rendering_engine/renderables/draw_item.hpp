@@ -18,15 +18,18 @@ namespace rendering_engine
 
     // The render queue a draw item's @ref draw_item::sort_key buckets it
     // into: opaque draws sort front-to-back so the depth test rejects
-    // hidden fragments early, transparent draws sort back-to-front so
-    // blending composites in the right order. The values occupy the top
-    // byte of the sort key, leaving room to add more queues later (e.g. a
-    // screen-space overlay queue that always draws last) without
-    // reshuffling the two that exist.
+    // hidden fragments early; transmissive draws, the surfaces that read
+    // the copy of the opaque scene colour (@ref material::reads_scene_color),
+    // follow them, grouped by state as the opaque ones are, once the scene
+    // pass has copied what the opaque queue drew; transparent draws sort
+    // back-to-front so blending composites in the right order. The values
+    // occupy the top byte of the sort key, leaving room to add more queues
+    // later without reshuffling the ones that exist.
     enum class render_queue : uint8_t
     {
         opaque = 0,
-        transparent = 1,
+        transmissive = 1,
+        transparent = 2,
     };
 
     // The largest material rank @ref make_sort_key keeps apart: a rank
@@ -42,7 +45,7 @@ namespace rendering_engine
     // pattern then orders the same as the float, so a plain ascending sort
     // over the whole key gives each queue the order it wants:
     //
-    // - opaque: [63:56] the queue, [55:32] the pipeline id (24 bits),
+    // - opaque and transmissive: [63:56] the queue, [55:32] the pipeline id (24 bits),
     //   [31:16] the material rank, [15:0] a coarse depth bucket (the top
     //   16 bits of the depth float: its exponent and 7 mantissa bits, a
     //   bucket under 1% of the depth wide). State comes first, so draws
@@ -55,7 +58,8 @@ namespace rendering_engine
     //   needs; the material rank does not reach the key and only breaks
     //   ties (see @ref sort_draw_entries).
     //
-    // The opaque queue sorts before the transparent one whatever the rest.
+    // The opaque queue sorts before the transmissive one, and both before
+    // the transparent one, whatever the rest.
     inline uint64_t
     make_sort_key(render_queue queue, float view_depth, uint64_t pipeline_id, uint32_t material_rank) noexcept
     {
@@ -69,6 +73,12 @@ namespace rendering_engine
         }
         const uint64_t rank = std::min(material_rank, max_material_rank);
         return queue_bits | ((pipeline_id & 0xFFFFFFu) << 32) | (rank << 16) | (depth_bits >> 16);
+    }
+
+    // The queue @p key, a key @ref make_sort_key packed, buckets its item into.
+    inline render_queue sort_key_queue(uint64_t key) noexcept
+    {
+        return static_cast<render_queue>(key >> 56);
     }
 
     // One item of a list a pass sorts: the item's @ref make_sort_key key,

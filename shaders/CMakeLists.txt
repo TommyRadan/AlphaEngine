@@ -119,6 +119,8 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/reflection_probe_downsample.hlsl
     passes/reflection_probe_prefilter.hlsl
     passes/reflection_probe_store.hlsl
+    passes/scene_color_copy.hlsl
+    passes/scene_color_downsample.hlsl
     passes/screen_space_reflection_downsample.hlsl
     passes/screen_space_reflection_history.hlsl
     passes/shadow.hlsl

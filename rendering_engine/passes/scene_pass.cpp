@@ -21,6 +21,7 @@
 #include <rendering_engine/lighting/reflection_probes.hpp>
 #include <rendering_engine/materials/material.hpp>
 #include <rendering_engine/materials/material_template.hpp>
+#include <rendering_engine/passes/scene_color_copy.hpp>
 #include <rendering_engine/passes/view_globals.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <rendering_engine/renderables/draw_data.hpp>
@@ -112,6 +113,9 @@ namespace rendering_engine
         // The screen-space reflection pass's history; its settings ride in
         // the view_globals block.
         constexpr uint32_t reflection_history_binding = gpu::shader_bindings::screen_space_reflection_history;
+        // The copy of the opaque scene colour the transmissive surfaces
+        // refract, read through the reflection history's sampler.
+        constexpr uint32_t scene_color_copy_binding = gpu::shader_bindings::scene_color_copy;
     } // namespace
 
     // What the pass keeps for one view: the view's point and spot lights
@@ -184,6 +188,7 @@ namespace rendering_engine
         baked_lighting_data bound_baked{};
         light_cluster_data bound_clusters{};
         gpu::texture bound_reflection_history{};
+        gpu::texture bound_scene_color_copy{};
 
         view_globals globals{};
         view_globals overlay_globals{};
@@ -195,6 +200,10 @@ namespace rendering_engine
         std::unique_ptr<depth_pyramid> pyramid;
         // The view's culling of each instance of its instanced draws.
         std::unique_ptr<instance_culling> instances;
+        // The copy of the view's opaque scene colour, made while the view's
+        // scene holds a surface that reads it and released once it holds
+        // none.
+        std::unique_ptr<scene_color_copy> color_copy;
     };
 
     gpu::bind_group_layout_descriptor scene_pass::frame_layout_descriptor()
@@ -211,7 +220,7 @@ namespace rendering_engine
         // Room for every entry below up front: without it, GCC 13 at -O3
         // reports a stringop-overflow in the vector's growth path that
         // cannot happen.
-        descriptor.entries.reserve(21);
+        descriptor.entries.reserve(22);
         descriptor.entries.push_back(frame_block(view_globals_binding));
         descriptor.entries.push_back(frame_block(lights_binding));
         descriptor.entries.push_back({local_lights_binding, gpu::binding_kind::storage_buffer});
@@ -256,6 +265,13 @@ namespace rendering_engine
         descriptor.entries.push_back(lightmap_entry);
         descriptor.entries.push_back({baked_lighting_data_binding, gpu::binding_kind::storage_buffer});
         descriptor.entries.push_back({virtual_shadow_binding, gpu::binding_kind::storage_buffer});
+        // The scene colour copy brings no sampler: the transmissive surfaces
+        // read it through the reflection history's, which the group always
+        // binds as the clamped trilinear sampler both want, so it counts for
+        // nothing against a stage's sampler limit.
+        gpu::bind_group_layout_entry scene_color_copy_entry{scene_color_copy_binding, gpu::binding_kind::texture};
+        scene_color_copy_entry.own_sampler = false;
+        descriptor.entries.push_back(scene_color_copy_entry);
         return descriptor;
     }
 
@@ -363,6 +379,29 @@ namespace rendering_engine
         const std::array<uint8_t, 4> no_history{0, 0, 0, 0};
         gpu.write_texture(m_no_reflection_history, no_history.data(), no_history.size());
         gpu.set_debug_name(m_no_reflection_history, "scene no reflection history");
+
+        // The scene colour copy's stand-in, a black texel, bound while no
+        // surface of the view reads the copy.
+        gpu::texture_descriptor no_scene_color_descriptor{};
+        no_scene_color_descriptor.format = gpu::texture_format::rgba8_unorm;
+        no_scene_color_descriptor.width = 1;
+        no_scene_color_descriptor.height = 1;
+        m_no_scene_color_copy = gpu.create_texture(no_scene_color_descriptor);
+        const std::array<uint8_t, 4> no_scene_color{0, 0, 0, 255};
+        gpu.write_texture(m_no_scene_color_copy, no_scene_color.data(), no_scene_color.size());
+        gpu.set_debug_name(m_no_scene_color_copy, "scene no scene colour copy");
+
+        // The sampler the reflection history and the scene colour copy are
+        // read through: linear within and between levels, clamped to the
+        // edge, the reflection history's own sampling.
+        gpu::sampler_descriptor screen_sampler_descriptor{};
+        screen_sampler_descriptor.min_filter = gpu::filter_mode::linear;
+        screen_sampler_descriptor.mag_filter = gpu::filter_mode::linear;
+        screen_sampler_descriptor.mipmap = gpu::mipmap_mode::linear;
+        screen_sampler_descriptor.address_u = gpu::address_mode::clamp_edge;
+        screen_sampler_descriptor.address_v = gpu::address_mode::clamp_edge;
+        screen_sampler_descriptor.address_w = gpu::address_mode::clamp_edge;
+        m_screen_sampler = gpu.create_sampler(screen_sampler_descriptor);
     }
 
     scene_pass::~scene_pass()
@@ -403,6 +442,16 @@ namespace rendering_engine
             gpu.destroy(m_no_lightmaps);
             m_no_lightmaps = {};
         }
+        if (m_no_scene_color_copy.valid())
+        {
+            gpu.destroy(m_no_scene_color_copy);
+            m_no_scene_color_copy = {};
+        }
+        if (m_screen_sampler.valid())
+        {
+            gpu.destroy(m_screen_sampler);
+            m_screen_sampler = {};
+        }
         if (m_no_baked_data.valid())
         {
             gpu.destroy(m_no_baked_data);
@@ -429,7 +478,8 @@ namespace rendering_engine
                                               const reflection_probe_data* reflection_probes,
                                               gpu::texture decal_atlas,
                                               const screen_space_reflection_data* reflections,
-                                              const baked_lighting_data* baked_lighting)
+                                              const baked_lighting_data* baked_lighting,
+                                              gpu::texture scene_color_copy)
     {
         // The shadow maps (and the directional comparison sampler) this
         // pass binds are owned by the shadow passes and reach it through
@@ -460,11 +510,13 @@ namespace rendering_engine
         {
             baked = baked_lighting_data{m_no_lightmaps, m_no_baked_data};
         }
+        const gpu::texture color_copy = scene_color_copy.valid() ? scene_color_copy : m_no_scene_color_copy;
         if (state.frame_bind_group.valid() && occlusion == state.bound_ambient_occlusion &&
-            traced == state.bound_ray_traced_shadows && baked.atlas == state.bound_baked.atlas &&
-            baked.data == state.bound_baked.data && decal_array == state.bound_decal_atlas &&
-            clusters.decals == state.bound_clusters.decals && reflection_history == state.bound_reflection_history &&
-            probes.probes == state.bound_probes.probes && probes.atlas == state.bound_probes.atlas &&
+            traced == state.bound_ray_traced_shadows && color_copy == state.bound_scene_color_copy &&
+            baked.atlas == state.bound_baked.atlas && baked.data == state.bound_baked.data &&
+            decal_array == state.bound_decal_atlas && clusters.decals == state.bound_clusters.decals &&
+            reflection_history == state.bound_reflection_history && probes.probes == state.bound_probes.probes &&
+            probes.atlas == state.bound_probes.atlas &&
             clusters.probe_clusters == state.bound_clusters.probe_clusters &&
             clusters.probe_indices == state.bound_clusters.probe_indices && shadow_map == state.bound_shadow_map &&
             shadow_sampler == state.bound_shadow_sampler && shadow_atlas == state.bound_shadow_atlas &&
@@ -602,6 +654,16 @@ namespace rendering_engine
         history_slot.kind = gpu::binding_kind::texture;
         history_slot.texture_value = reflection_history;
         frame_bind_group_descriptor.entries.push_back(history_slot);
+        gpu::binding_value history_sampler_slot{};
+        history_sampler_slot.binding = reflection_history_binding;
+        history_sampler_slot.kind = gpu::binding_kind::sampler;
+        history_sampler_slot.sampler_value = m_screen_sampler;
+        frame_bind_group_descriptor.entries.push_back(history_sampler_slot);
+        gpu::binding_value color_copy_slot{};
+        color_copy_slot.binding = scene_color_copy_binding;
+        color_copy_slot.kind = gpu::binding_kind::texture;
+        color_copy_slot.texture_value = color_copy;
+        frame_bind_group_descriptor.entries.push_back(color_copy_slot);
 
         gpu::binding_value lightmap_slot{};
         lightmap_slot.binding = baked_lighting_atlas_binding;
@@ -625,6 +687,7 @@ namespace rendering_engine
         state.bound_baked = baked;
         state.bound_clusters = clusters;
         state.bound_reflection_history = reflection_history;
+        state.bound_scene_color_copy = color_copy;
     }
 
     void scene_pass::upload_frame_blocks(view_state& state,
@@ -739,6 +802,48 @@ namespace rendering_engine
         }
     }
 
+    gpu::texture scene_pass::prepare_scene_color_copy(view_state& state, const frame_context& ctx)
+    {
+        // A surface the camera's mask lets through that reads the scene
+        // colour, of whatever the frame draws, keeps the view's copy; with
+        // none the copy is released, and the view spends nothing on it.
+        bool wanted = false;
+        if (ctx.active_camera != nullptr)
+        {
+            const uint32_t camera_mask = ctx.active_camera->culling_mask;
+            for (const mesh_draw& draw : ctx.scene_draws)
+            {
+                if (draw.drawable && (draw.layer_mask & camera_mask) != 0 && draw.item.mat != nullptr &&
+                    !draw.item.mat->params().transparent && draw.item.mat->reads_scene_color())
+                {
+                    wanted = true;
+                    break;
+                }
+            }
+        }
+        if (!wanted)
+        {
+            state.color_copy.reset();
+            return {};
+        }
+        if (state.color_copy == nullptr)
+        {
+            state.color_copy = std::make_unique<scene_color_copy>(*m_device);
+            if (!state.color_copy->supported() && !m_warned_no_color_copy)
+            {
+                LOG_WRN("scene_pass: the device cannot copy the scene colour; transmissive surfaces see black "
+                        "behind them");
+                m_warned_no_color_copy = true;
+            }
+        }
+        if (!state.color_copy->resize(ctx.viewport_width, ctx.viewport_height))
+        {
+            return {};
+        }
+        m_color_copy = state.color_copy.get();
+        return m_color_copy->texture();
+    }
+
     void scene_pass::prepare(const frame_context& ctx)
     {
         const resource_store& resources = *ctx.resources;
@@ -747,7 +852,11 @@ namespace rendering_engine
         // its target on a frame it lays the depth down; a frame it skips
         // clears the depth here again.
         m_depth_prepassed = resources.find(frame_resources::depth_prepass) != nullptr;
-        m_target = resources.get(frame_resources::scene_color).target;
+        const color_target& scene_color = resources.get(frame_resources::scene_color);
+        m_target = scene_color.target;
+        m_scene_color = scene_color.texture;
+        m_color_copy = nullptr;
+        m_copy_scene_color = false;
         m_items.clear();
         m_pipelines.clear();
         m_depth_item_end = 0;
@@ -765,6 +874,7 @@ namespace rendering_engine
         // not: the depth pre-pass, this pass and the passes that bind it
         // later in the frame all read it.
         view_state& state = ctx.view_state<view_state>(this, *this);
+        const gpu::texture color_copy = prepare_scene_color_copy(state, ctx);
         update_frame_bind_groups(state,
                                  resources.get(frame_resources::light_clusters),
                                  shadow,
@@ -774,7 +884,8 @@ namespace rendering_engine
                                  resources.find(frame_resources::reflection_probes),
                                  resources.get(frame_resources::decal_atlas),
                                  resources.find(frame_resources::screen_space_reflections),
-                                 resources.find(frame_resources::baked_lighting));
+                                 resources.find(frame_resources::baked_lighting),
+                                 color_copy);
         m_frame_bind_group = state.frame_bind_group;
         m_culling = state.culling.get();
         m_pyramid = state.pyramid.get();
@@ -914,8 +1025,9 @@ namespace rendering_engine
             for (std::size_t i = first_item; i < m_collected.size(); ++i)
             {
                 draw_item& item = m_collected[i];
-                const render_queue queue =
-                    item.mat->params().transparent ? render_queue::transparent : render_queue::opaque;
+                const render_queue queue = item.mat->params().transparent  ? render_queue::transparent
+                                           : item.mat->reads_scene_color() ? render_queue::transmissive
+                                                                           : render_queue::opaque;
                 const uint32_t rank =
                     m_material_ranks.try_emplace(item.mat, static_cast<uint32_t>(m_material_ranks.size()))
                         .first->second;
@@ -929,6 +1041,22 @@ namespace rendering_engine
         {
             m_items.push_back(m_collected[entry.index]);
         }
+
+        // The list sorts the opaque queue first. The scene colour is copied
+        // after it when a transmissive item follows it and the view holds a
+        // copy to make.
+        m_opaque_end = m_items.size();
+        for (std::size_t i = 0; i < m_items.size(); ++i)
+        {
+            if (sort_key_queue(m_items[i].sort_key) != render_queue::opaque)
+            {
+                m_opaque_end = i;
+                break;
+            }
+        }
+        m_copy_scene_color = m_color_copy != nullptr && m_opaque_end < m_items.size() &&
+                             sort_key_queue(m_items[m_opaque_end].sort_key) == render_queue::transmissive &&
+                             m_scene_color.valid();
 
         // Resolve, in list order, the pipeline each item binds in each
         // dispatch, so the dispatches — which may run on worker threads
@@ -1027,7 +1155,8 @@ namespace rendering_engine
             record_walk(encoder, descriptor, draw_phase::depth_prepass, walk_part::all, 0);
             return;
         }
-        record_phase(encoder, descriptor, draw_phase::depth_prepass);
+        // The pre-pass walks only the prefix that holds pre-passed items.
+        record_phase(encoder, descriptor, draw_phase::depth_prepass, 0, m_depth_item_end);
     }
 
     void scene_pass::record(gpu::command_encoder& encoder, const frame_context& /*ctx*/)
@@ -1057,9 +1186,23 @@ namespace rendering_engine
         {
             m_instance_culling->cull(encoder);
         }
+
+        // With a transmissive item to draw, the opaque queue is drawn, the
+        // pass ends, the scene colour it left is copied, and a pass that
+        // loads the colour and depth draws the rest of the list.
+        gpu::render_pass_descriptor resume = descriptor;
+        resume.color[0].load = gpu::load_op::load;
+        resume.depth.load = gpu::load_op::load;
         if (!m_gpu_culled)
         {
-            record_phase(encoder, descriptor, draw_phase::shading);
+            if (!m_copy_scene_color)
+            {
+                record_phase(encoder, descriptor, draw_phase::shading, 0, m_items.size());
+                return;
+            }
+            record_phase(encoder, descriptor, draw_phase::shading, 0, m_opaque_end);
+            m_color_copy->record(encoder, m_scene_color);
+            record_phase(encoder, resume, draw_phase::shading, m_opaque_end, m_items.size());
             return;
         }
         if (!m_two_phase)
@@ -1069,22 +1212,33 @@ namespace rendering_engine
             {
                 m_culling->cull(encoder, cull_phase::single, 0, nullptr);
             }
-            record_walk(encoder, descriptor, draw_phase::shading, walk_part::all, 0);
+            if (!m_copy_scene_color)
+            {
+                record_walk(encoder, descriptor, draw_phase::shading, walk_part::all, 0);
+                return;
+            }
+            record_walk(encoder, descriptor, draw_phase::shading, walk_part::opaque, 0);
+            m_color_copy->record(encoder, m_scene_color);
+            record_walk(encoder, resume, draw_phase::shading, walk_part::after_opaque, 0);
             return;
         }
 
         // Two phases: the opaque draws visible the frame before, the depth
         // pyramid of what they left, then the opaque draws it does not hide
-        // and the transparent queue, over the first phase's colour and
-        // depth.
+        // and the transmissive and transparent queues, over the first
+        // phase's colour and depth.
         m_culling->cull(encoder, cull_phase::first, 0, m_pyramid);
         record_walk(encoder, descriptor, draw_phase::shading, walk_part::opaque, 0);
         m_pyramid->build(encoder, m_scene_depth, m_depth_width, m_depth_height);
         m_culling->cull(encoder, cull_phase::second, 1, m_pyramid);
-        gpu::render_pass_descriptor second = descriptor;
-        second.color[0].load = gpu::load_op::load;
-        second.depth.load = gpu::load_op::load;
-        record_walk(encoder, second, draw_phase::shading, walk_part::rest, 1);
+        if (!m_copy_scene_color)
+        {
+            record_walk(encoder, resume, draw_phase::shading, walk_part::rest, 1);
+            return;
+        }
+        record_walk(encoder, resume, draw_phase::shading, walk_part::second_batches, 1);
+        m_color_copy->record(encoder, m_scene_color);
+        record_walk(encoder, resume, draw_phase::shading, walk_part::after_opaque, 1);
     }
 
     uint32_t scene_pass::plan_chunks(size_t draw_count) const
@@ -1109,16 +1263,16 @@ namespace rendering_engine
 
     void scene_pass::record_phase(gpu::command_encoder& encoder,
                                   gpu::render_pass_descriptor descriptor,
-                                  draw_phase phase) const
+                                  draw_phase phase,
+                                  size_t begin,
+                                  size_t end) const
     {
-        // The pre-pass walks only the prefix that holds pre-passed items;
-        // the shading pass the whole list.
-        const size_t count = phase == draw_phase::depth_prepass ? m_depth_item_end : m_items.size();
+        const size_t count = end - begin;
         const uint32_t chunks = plan_chunks(count);
         if (chunks <= 1)
         {
             auto pass_encoder = encoder.begin_render_pass(descriptor);
-            dispatch(*pass_encoder, phase, 0, count);
+            dispatch(*pass_encoder, phase, begin, end);
             pass_encoder->end();
             return;
         }
@@ -1157,8 +1311,8 @@ namespace rendering_engine
                 }
                 // Contiguous, evenly cut ranges, so the chunk order is the
                 // list order and every chunk gets the same share.
-                const size_t first = count * chunk / chunks;
-                const size_t last = count * (chunk + 1) / chunks;
+                const size_t first = begin + count * chunk / chunks;
+                const size_t last = begin + count * (chunk + 1) / chunks;
                 dispatch(*secondary, phase, first, last);
                 secondary->end();
             },
@@ -1279,17 +1433,6 @@ namespace rendering_engine
             return;
         }
 
-        // The list sorts the opaque queue first.
-        m_opaque_end = m_items.size();
-        for (std::size_t i = 0; i < m_items.size(); ++i)
-        {
-            if (m_items[i].mat->params().transparent)
-            {
-                m_opaque_end = i;
-                break;
-            }
-        }
-
         // An opaque, indexed, non-instanced draw with world bounds and a
         // record of its own can be culled on the GPU; a run of them that
         // binds the same pipelines, material, buffers and per-draw group
@@ -1397,6 +1540,7 @@ namespace rendering_engine
         // the direct draws that follow the opaque queue.
         const std::span<const cull_segment> segments = m_plan.segments(m_walk);
         const int rounds = part == walk_part::rest ? 2 : 1;
+        const bool walks_batches = part != walk_part::after_opaque;
         for (int round = 0; round < rounds; ++round)
         {
             for (const cull_segment& segment : segments)
@@ -1404,7 +1548,7 @@ namespace rendering_engine
                 std::size_t i = 0;
                 if (segment.batch)
                 {
-                    if (part == walk_part::rest && round != 0)
+                    if (!walks_batches || (part == walk_part::rest && round != 0))
                     {
                         continue;
                     }
@@ -1414,7 +1558,10 @@ namespace rendering_engine
                 {
                     i = segment.index;
                     const bool opaque = i < m_opaque_end;
-                    if ((part == walk_part::opaque && !opaque) || (part == walk_part::rest && (round == 0 || opaque)))
+                    const bool drawn = part == walk_part::all || (part == walk_part::opaque && opaque) ||
+                                       (part == walk_part::rest && round != 0 && !opaque) ||
+                                       (part == walk_part::after_opaque && !opaque);
+                    if (!drawn)
                     {
                         continue;
                     }
