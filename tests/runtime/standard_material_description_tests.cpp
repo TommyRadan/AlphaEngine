@@ -84,6 +84,28 @@ TEST_CASE("standard material description: the sheen's colour and roughness are f
     CHECK(std::get<float>(value) == 0.6f);
 }
 
+TEST_CASE(
+    "standard material description: the anisotropy's strength and rotation are fields, without anisotropy by default")
+{
+    const runtime::type_info* type = runtime::default_type_registry().find(std::string_view{"standard"});
+    REQUIRE(type != nullptr);
+    const runtime::standard_material_description description;
+    CHECK(description.anisotropy_strength == 0.0f);
+    CHECK(description.anisotropy_rotation == 0.0f);
+
+    runtime::standard_material_description changed;
+    const runtime::field_info* strength = type->find_field("anisotropy_strength");
+    REQUIRE(strength != nullptr);
+    CHECK(strength->set(&changed, runtime::field_value{0.7f}, nullptr));
+    CHECK(changed.anisotropy_strength == 0.7f);
+    const runtime::field_info* rotation = type->find_field("anisotropy_rotation");
+    REQUIRE(rotation != nullptr);
+    CHECK(rotation->set(&changed, runtime::field_value{1.25f}, nullptr));
+    const runtime::field_value value = rotation->get(&changed);
+    REQUIRE(std::holds_alternative<float>(value));
+    CHECK(std::get<float>(value) == 1.25f);
+}
+
 TEST_CASE("standard material description: the specular and specular colour maps are texture fields")
 {
     const runtime::type_info* type = runtime::default_type_registry().find(std::string_view{"standard"});

@@ -1159,6 +1159,8 @@ namespace
             .field("clearcoat_roughness", &description::clearcoat_roughness)
             .field("sheen_color", &description::sheen_color)
             .field("sheen_roughness", &description::sheen_roughness)
+            .field("anisotropy_strength", &description::anisotropy_strength)
+            .field("anisotropy_rotation", &description::anisotropy_rotation)
             .field("tangents", &description::tangents)
             .field("skinned", &description::skinned)
             .field("albedo_map", &description::albedo_map)

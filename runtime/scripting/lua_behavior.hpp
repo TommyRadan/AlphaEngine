@@ -222,7 +222,8 @@
  *   @c occlusion_strength, @c ibl_intensity, @c alpha_cutoff, @c ior,
  *   @c specular_factor, @c specular_color (a linear @c vec3),
  *   @c clearcoat_factor, @c clearcoat_roughness, @c sheen_color (a linear
- *   @c vec3), @c sheen_roughness; a phong material's
+ *   @c vec3), @c sheen_roughness, @c anisotropy_strength,
+ *   @c anisotropy_rotation (in radians); a phong material's
  *   @c diffuse, @c specular, @c shininess; a basic material's
  *   @c color — as a number, a vector, or a colour as a @c vec3 or @c vec4;
  *   a name the template has not, or a value of another kind, is an error),
