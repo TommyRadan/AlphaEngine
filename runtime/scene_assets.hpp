@@ -163,6 +163,8 @@ namespace runtime
         std::string clearcoat_map;
         std::string clearcoat_roughness_map;
         std::string clearcoat_normal_map;
+        std::string sheen_color_map;
+        std::string sheen_roughness_map;
     };
 
     /**

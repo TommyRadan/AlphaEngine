@@ -41,16 +41,16 @@ namespace
     // (StandardRecord): the params block above, then a texture and a
     // sampler index of the bindless tables per map, in the order of
     // record_maps, padded to a multiple of 16.
-    constexpr std::size_t record_map_count = 14;
+    constexpr std::size_t record_map_count = 16;
     // The two cube maps among them, the environment's.
     constexpr std::size_t irradiance_map = 6;
     constexpr std::size_t prefiltered_map = 7;
     struct standard_record
     {
         std::array<float, material_param_count> params{};
-        std::array<uint32_t, 28> maps{};
+        std::array<uint32_t, 32> maps{};
     };
-    static_assert(sizeof(standard_record) == 224, "a standard record is seven vec4s and seven uvec4s");
+    static_assert(sizeof(standard_record) == 240, "a standard record is seven vec4s and eight uvec4s");
     static_assert(2 * record_map_count <= std::tuple_size_v<decltype(standard_record::maps)>);
 
     // Attribute location of the tangent in the position+uv+normal+tangent
@@ -222,7 +222,9 @@ namespace rendering_engine
         material_layout.entries.push_back(specular_color_entry);
         for (const uint32_t binding : {gpu::shader_bindings::material_clearcoat_map,
                                        gpu::shader_bindings::material_clearcoat_roughness_map,
-                                       gpu::shader_bindings::material_clearcoat_normal_map})
+                                       gpu::shader_bindings::material_clearcoat_normal_map,
+                                       gpu::shader_bindings::material_sheen_color_map,
+                                       gpu::shader_bindings::material_sheen_roughness_map})
         {
             gpu::bind_group_layout_entry entry{binding, gpu::binding_kind::texture};
             entry.own_sampler = false;
@@ -263,6 +265,8 @@ namespace rendering_engine
         // Drop the bind group before the buffers / textures it
         // references.
         release_per_material_bind_group();
+        release_slot(m_sheen_roughness_map);
+        release_slot(m_sheen_color_map);
         release_slot(m_clearcoat_normal_map);
         release_slot(m_clearcoat_roughness_map);
         release_slot(m_clearcoat_map);
@@ -611,6 +615,48 @@ namespace rendering_engine
         clear_slot(m_clearcoat_normal_map);
     }
 
+    void standard_material::set_sheen_color_map(const assets::image& image, assets::color_space space)
+    {
+        set_slot_image(m_sheen_color_map, image, space);
+    }
+
+    void standard_material::set_sheen_color_map(std::shared_ptr<texture_asset> texture)
+    {
+        set_slot_asset(m_sheen_color_map, std::move(texture));
+    }
+
+    void standard_material::set_sheen_color_map(std::shared_ptr<texture_asset> texture,
+                                                const assets::texture_sampler& sampler)
+    {
+        set_slot_asset(m_sheen_color_map, std::move(texture), sampler);
+    }
+
+    void standard_material::clear_sheen_color_map()
+    {
+        clear_slot(m_sheen_color_map);
+    }
+
+    void standard_material::set_sheen_roughness_map(const assets::image& image, assets::color_space space)
+    {
+        set_slot_image(m_sheen_roughness_map, image, space);
+    }
+
+    void standard_material::set_sheen_roughness_map(std::shared_ptr<texture_asset> texture)
+    {
+        set_slot_asset(m_sheen_roughness_map, std::move(texture));
+    }
+
+    void standard_material::set_sheen_roughness_map(std::shared_ptr<texture_asset> texture,
+                                                    const assets::texture_sampler& sampler)
+    {
+        set_slot_asset(m_sheen_roughness_map, std::move(texture), sampler);
+    }
+
+    void standard_material::clear_sheen_roughness_map()
+    {
+        clear_slot(m_sheen_roughness_map);
+    }
+
     void standard_material::set_specular_map(const assets::image& image, assets::color_space space)
     {
         set_slot_image(m_specular_map, image, space);
@@ -796,7 +842,9 @@ namespace rendering_engine
                                      &m_specular_color_map,
                                      &m_clearcoat_map,
                                      &m_clearcoat_roughness_map,
-                                     &m_clearcoat_normal_map})
+                                     &m_clearcoat_normal_map,
+                                     &m_sheen_color_map,
+                                     &m_sheen_roughness_map})
         {
             if (slot->asset != nullptr)
             {
@@ -807,7 +855,7 @@ namespace rendering_engine
 
     bool standard_material::refresh_texture_assets()
     {
-        const std::array<const map_slot*, 12> slots = {&m_albedo_map,
+        const std::array<const map_slot*, 14> slots = {&m_albedo_map,
                                                        &m_normal_map,
                                                        &m_metalness_map,
                                                        &m_roughness_map,
@@ -818,7 +866,9 @@ namespace rendering_engine
                                                        &m_specular_color_map,
                                                        &m_clearcoat_map,
                                                        &m_clearcoat_roughness_map,
-                                                       &m_clearcoat_normal_map};
+                                                       &m_clearcoat_normal_map,
+                                                       &m_sheen_color_map,
+                                                       &m_sheen_roughness_map};
         const bool stale = std::any_of(
             slots.begin(),
             slots.end(),
@@ -1010,9 +1060,18 @@ namespace rendering_engine
                 mask |= keyword_bit(material_keyword::use_clearcoat_normal_map);
             }
         }
+        // The sheen's maps are read only in its variant.
         if (m_sheen_color.x > 0.0f || m_sheen_color.y > 0.0f || m_sheen_color.z > 0.0f)
         {
             mask |= keyword_bit(material_keyword::use_sheen);
+            if (m_sheen_color_map.bound())
+            {
+                mask |= keyword_bit(material_keyword::use_sheen_color_map);
+            }
+            if (m_sheen_roughness_map.bound())
+            {
+                mask |= keyword_bit(material_keyword::use_sheen_roughness_map);
+            }
         }
         set_keywords(mask);
     }
@@ -1023,7 +1082,9 @@ namespace rendering_engine
                                      &m_specular_color_map,
                                      &m_clearcoat_map,
                                      &m_clearcoat_roughness_map,
-                                     &m_clearcoat_normal_map})
+                                     &m_clearcoat_normal_map,
+                                     &m_sheen_color_map,
+                                     &m_sheen_roughness_map})
         {
             if (slot->bound())
             {
@@ -1056,7 +1117,7 @@ namespace rendering_engine
         // is off then, so only that sampler is read from it. The other
         // extension slots have no sampler of their own.
         const map_slot* const extension = extension_sampler_slot();
-        const std::array<std::tuple<uint32_t, const map_slot*, bool>, 11> maps = {{
+        const std::array<std::tuple<uint32_t, const map_slot*, bool>, 13> maps = {{
             {gpu::shader_bindings::material_albedo_map, &m_albedo_map, true},
             {gpu::shader_bindings::material_normal_map, &m_normal_map, true},
             {gpu::shader_bindings::material_metalness_map, m_orm_map.bound() ? &m_orm_map : &m_metalness_map, true},
@@ -1068,6 +1129,8 @@ namespace rendering_engine
             {gpu::shader_bindings::material_clearcoat_map, &m_clearcoat_map, false},
             {gpu::shader_bindings::material_clearcoat_roughness_map, &m_clearcoat_roughness_map, false},
             {gpu::shader_bindings::material_clearcoat_normal_map, &m_clearcoat_normal_map, false},
+            {gpu::shader_bindings::material_sheen_color_map, &m_sheen_color_map, false},
+            {gpu::shader_bindings::material_sheen_roughness_map, &m_sheen_roughness_map, false},
         }};
         // Remember which texture of each shared asset the group now
         // samples, so refresh_texture_assets notices when it is replaced.
@@ -1082,7 +1145,9 @@ namespace rendering_engine
                                &m_specular_color_map,
                                &m_clearcoat_map,
                                &m_clearcoat_roughness_map,
-                               &m_clearcoat_normal_map})
+                               &m_clearcoat_normal_map,
+                               &m_sheen_color_map,
+                               &m_sheen_roughness_map})
         {
             slot->generation = slot->asset != nullptr ? slot->asset->generation : 0;
         }
@@ -1199,6 +1264,8 @@ namespace rendering_engine
             m_clearcoat_map.handle(),
             m_clearcoat_roughness_map.handle(),
             m_clearcoat_normal_map.handle(),
+            m_sheen_color_map.handle(),
+            m_sheen_roughness_map.handle(),
         };
         const std::array<const map_slot*, record_map_count> record_slots = {
             &m_albedo_map,
@@ -1215,6 +1282,8 @@ namespace rendering_engine
             &m_clearcoat_map,
             &m_clearcoat_roughness_map,
             &m_clearcoat_normal_map,
+            &m_sheen_color_map,
+            &m_sheen_roughness_map,
         };
         standard_record record{};
         record.params = payload;

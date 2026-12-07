@@ -91,6 +91,10 @@ namespace rendering_engine
             std::shared_ptr<texture_asset> clearcoat;
             std::shared_ptr<texture_asset> clearcoat_roughness;
             std::shared_ptr<texture_asset> clearcoat_normal;
+            // KHR_materials_sheen's sheenColorTexture (its RGB, sRGB) and
+            // sheenRoughnessTexture (its A).
+            std::shared_ptr<texture_asset> sheen_color;
+            std::shared_ptr<texture_asset> sheen_roughness;
 
             gltf_map_samplers samplers;
 
@@ -122,6 +126,11 @@ namespace rendering_engine
                 maps.clearcoat = slot(material.clearcoat->texture, assets::color_space::linear);
                 maps.clearcoat_roughness = slot(material.clearcoat->roughness_texture, assets::color_space::linear);
                 maps.clearcoat_normal = slot(material.clearcoat->normal_texture, assets::color_space::linear);
+            }
+            if (material.sheen.has_value())
+            {
+                maps.sheen_color = slot(material.sheen->color_texture, assets::color_space::srgb);
+                maps.sheen_roughness = slot(material.sheen->roughness_texture, assets::color_space::linear);
             }
             maps.samplers = gltf_material_samplers(document, material);
             const std::size_t occlusion_image = texture_image(document, material.occlusion_texture);
@@ -209,6 +218,14 @@ namespace rendering_engine
             {
                 material->set_clearcoat_normal_map(maps.clearcoat_normal, samplers.clearcoat_normal);
             }
+            if (maps.sheen_color != nullptr)
+            {
+                material->set_sheen_color_map(maps.sheen_color, samplers.sheen_color);
+            }
+            if (maps.sheen_roughness != nullptr)
+            {
+                material->set_sheen_roughness_map(maps.sheen_roughness, samplers.sheen_roughness);
+            }
 
             // glTF's packed R occlusion / G roughness / B metallic layout is
             // the material's ORM convention, so the texture binds as-is. A
@@ -269,12 +286,15 @@ namespace rendering_engine
         };
         const assets::gltf_specular specular = description.specular.value_or(assets::gltf_specular{});
         const assets::gltf_clearcoat clearcoat = description.clearcoat.value_or(assets::gltf_clearcoat{});
-        const std::array<extension_map, 5> extension_maps = {{
+        const assets::gltf_sheen sheen = description.sheen.value_or(assets::gltf_sheen{});
+        const std::array<extension_map, 7> extension_maps = {{
             {"specularTexture", specular.texture, &samplers.specular},
             {"specularColorTexture", specular.color_texture, &samplers.specular_color},
             {"clearcoatTexture", clearcoat.texture, &samplers.clearcoat},
             {"clearcoatRoughnessTexture", clearcoat.roughness_texture, &samplers.clearcoat_roughness},
             {"clearcoatNormalTexture", clearcoat.normal_texture, &samplers.clearcoat_normal},
+            {"sheenColorTexture", sheen.color_texture, &samplers.sheen_color},
+            {"sheenRoughnessTexture", sheen.roughness_texture, &samplers.sheen_roughness},
         }};
         const extension_map* first = nullptr;
         for (const extension_map& map : extension_maps)

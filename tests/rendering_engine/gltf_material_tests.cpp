@@ -114,6 +114,8 @@ TEST_CASE("gltf material: each map is read with its texture's sampler, the defau
     CHECK(samplers.clearcoat == assets::texture_sampler{});
     CHECK(samplers.clearcoat_roughness == assets::texture_sampler{});
     CHECK(samplers.clearcoat_normal == assets::texture_sampler{});
+    CHECK(samplers.sheen_color == assets::texture_sampler{});
+    CHECK(samplers.sheen_roughness == assets::texture_sampler{});
 }
 
 TEST_CASE("gltf material: the extension maps take the first one's sampler, warned about when their own differs")
@@ -182,4 +184,22 @@ TEST_CASE("gltf material: the extension maps take the first one's sampler, warne
     CHECK(samplers.clearcoat_normal == pixelated);
     CHECK(warned("gives clearcoatNormalTexture another sampler than clearcoatRoughnessTexture"));
     CHECK_FALSE(warned("gives clearcoatRoughnessTexture"));
+
+    // The sheen's maps come after the clear coat's: they take the first
+    // clear coat map's sampler, and alone the sheen colour map comes first.
+    description.clearcoat = assets::gltf_clearcoat{.texture = 0};
+    description.sheen = assets::gltf_sheen{.color_texture = 1, .roughness_texture = 2};
+    core::logging::clear_recent_messages();
+    samplers = rendering_engine::gltf_material_samplers(document, description);
+    CHECK(samplers.sheen_color == clamped);
+    CHECK(samplers.sheen_roughness == clamped);
+    CHECK(warned("gives sheenColorTexture another sampler than clearcoatTexture"));
+    CHECK_FALSE(warned("gives sheenRoughnessTexture"));
+
+    description.clearcoat.reset();
+    core::logging::clear_recent_messages();
+    samplers = rendering_engine::gltf_material_samplers(document, description);
+    CHECK(samplers.sheen_color == pixelated);
+    CHECK(samplers.sheen_roughness == pixelated);
+    CHECK(warned("gives sheenRoughnessTexture another sampler than sheenColorTexture"));
 }
