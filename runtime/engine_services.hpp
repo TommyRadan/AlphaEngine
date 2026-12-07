@@ -65,6 +65,10 @@ namespace runtime::ai
 {
     struct perception_world;
 }
+namespace runtime::gameplay
+{
+    class game_framework;
+}
 
 namespace runtime
 {
@@ -127,6 +131,11 @@ namespace runtime
         runtime::localization* localization{nullptr};
         /** @brief The streamed world's cells around the streaming sources (runtime/world_streaming.hpp). */
         world_streamer* world{nullptr};
+        /**
+         * @brief The game mode, the game's state, its players and the camera
+         *        it is seen through (runtime/gameplay/game_framework.hpp).
+         */
+        gameplay::game_framework* gameplay{nullptr};
     };
 
     /**

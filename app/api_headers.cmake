@@ -210,6 +210,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/components/behavior_tree_component.hpp
     runtime/components/camera_component.hpp
     runtime/components/decal_component.hpp
+    runtime/components/game_mode_component.hpp
     runtime/components/character_controller_component.hpp
     runtime/components/collider_component.hpp
     runtime/components/joint_component.hpp
@@ -218,6 +219,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/components/nav_agent_component.hpp
     runtime/components/nav_link_component.hpp
     runtime/components/navmesh_component.hpp
+    runtime/components/pawn_component.hpp
     runtime/components/perception_component.hpp
     runtime/components/irradiance_volume_component.hpp
     runtime/components/reflection_probe_component.hpp
@@ -225,10 +227,16 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/components/rigidbody_component.hpp
     runtime/components/save_component.hpp
     runtime/components/sequence_player_component.hpp
+    runtime/components/spawn_point_component.hpp
     runtime/components/ui_element_component.hpp
     runtime/engine_services.hpp
     runtime/engine_settings.hpp
     runtime/game_module.hpp
+    runtime/gameplay/camera_manager.hpp
+    runtime/gameplay/game_framework.hpp
+    runtime/gameplay/game_mode.hpp
+    runtime/gameplay/gameplay_settings.hpp
+    runtime/gameplay/player_controller.hpp
     runtime/game_module_library.hpp
     runtime/gltf_instantiate.hpp
     runtime/localization.hpp

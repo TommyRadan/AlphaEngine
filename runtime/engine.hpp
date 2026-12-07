@@ -102,6 +102,10 @@ namespace runtime::ai
 {
     struct perception_world;
 }
+namespace runtime::gameplay
+{
+    class game_framework;
+}
 
 namespace runtime
 {
@@ -323,6 +327,10 @@ namespace runtime
         // The streamed world: its cells load and unload as additive scenes
         // above around the streaming sources (runtime/world_streaming.hpp).
         std::unique_ptr<runtime::world_streamer> world;
+        // The game mode, the game's state, its players and the camera it is
+        // seen through, over the scenes above
+        // (runtime/gameplay/game_framework.hpp).
+        std::unique_ptr<runtime::gameplay::game_framework> gameplay;
 
     private:
         // Adds the engine's own systems (see tick) to the scheduler.

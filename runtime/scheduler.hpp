@@ -122,10 +122,13 @@ namespace runtime
         inline constexpr int input_frame = -300;       ///< @c core::input latches the frame's cursor motion.
         inline constexpr int event_queue = -200;       ///< The events buffered since the last frame are delivered.
         inline constexpr int asset_uploads = -100;     ///< Finished asynchronous asset loads are uploaded.
+        inline constexpr int game_mode =
+            100; ///< The game mode is chosen and started (runtime/gameplay/game_framework.hpp).
 
         // stage::scripts_fixed
-        inline constexpr int input_step = -100; ///< @c core::input latches the step's pressed / released edges.
-        inline constexpr int fixed_update = 0;  ///< Every scene's @c on_fixed_update, in hierarchy order.
+        inline constexpr int input_step = -100;  ///< @c core::input latches the step's pressed / released edges.
+        inline constexpr int player_input = -50; ///< Each player's input is handed to the pawn it possesses.
+        inline constexpr int fixed_update = 0;   ///< Every scene's @c on_fixed_update, in hierarchy order.
 
         // stage::physics
         inline constexpr int physics_step = 0; ///< The rigid-body world steps.
@@ -156,6 +159,7 @@ namespace runtime
 
         // stage::transform_propagation
         inline constexpr int transform_propagation = 0; ///< Every scene settles its world matrices.
+        inline constexpr int gameplay_camera = 100;     ///< The gameplay camera goes to its view target's settled pose.
 
         // stage::audio
         inline constexpr int audio_poses = -100;       ///< Listener and source poses are handed to the mixer.

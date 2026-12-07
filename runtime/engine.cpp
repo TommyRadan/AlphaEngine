@@ -40,6 +40,7 @@
 #include <runtime/components/sequence_player_component.hpp>
 #include <runtime/engine_settings.hpp>
 #include <runtime/frame_capture.hpp>
+#include <runtime/gameplay/game_framework.hpp>
 #include <runtime/lighting_bake.hpp>
 #include <runtime/localization.hpp>
 #include <runtime/reflection.hpp>
@@ -368,6 +369,8 @@ namespace runtime
         m_services.localization = localization.get();
         world = std::make_unique<runtime::world_streamer>(*scenes, *io, *jobs);
         m_services.world = world.get();
+        gameplay = std::make_unique<runtime::gameplay::game_framework>();
+        m_services.gameplay = gameplay.get();
     }
 
     engine::~engine()
@@ -377,6 +380,7 @@ namespace runtime
         // go first.
         m_tools.reset();
         m_tool_context.reset();
+        gameplay.reset();
         world.reset();
         localization.reset();
         saves.reset();
@@ -589,6 +593,7 @@ namespace runtime
         scripts->init(m_services);
 #endif
         scenes->init();
+        gameplay->init(m_services, settings->gameplay);
         world->set_asset_database(asset_database.get());
         saves->init(m_services, save_directory(platform::pref_path("AlphaEngine", "AlphaEngine"), project().name));
 
@@ -626,6 +631,9 @@ namespace runtime
         // The saves in flight finish first: a write reaches its slot, and a
         // read is applied to the scenes, which are still up.
         saves->quit();
+        // The game mode ends while the scenes it runs over are up, and the
+        // gameplay camera goes with it.
+        gameplay->quit();
         // The streamed world's cells go with the scenes below; its reads
         // in flight are cancelled first.
         world->unload_world();
@@ -804,6 +812,13 @@ namespace runtime
         add(stage::input, "input_frame", order::input_frame, always, [this](const frame_time&) { input->end_frame(); });
         add(stage::input, "event_queue", order::event_queue, always, [this](const frame_time&) { events->flush(); });
         add(stage::input, "asset_uploads", order::asset_uploads, always, [this](const frame_time&) { assets->pump(); });
+        // The game mode, chosen once the frame's events are in, so a level
+        // loaded since the last frame runs its mode before its first step.
+        add(stage::input,
+            "game_mode",
+            order::game_mode,
+            game,
+            [this](const frame_time& frame) { gameplay->update(frame.delta); });
 
         // The fixed step: latch the step's pressed / released edges before
         // any game logic sees them, run every scene's on_fixed_update in
@@ -817,6 +832,12 @@ namespace runtime
             order::input_step,
             game,
             [this](const frame_time&) { input->begin_step(); });
+        // Each player's input reaches its pawn before any behaviour's step.
+        add(stage::scripts_fixed,
+            "player_input",
+            order::player_input,
+            game,
+            [this](const frame_time&) { gameplay->feed_input(); });
         add(stage::scripts_fixed,
             "fixed_update",
             order::fixed_update,
@@ -919,6 +940,13 @@ namespace runtime
             order::transform_propagation,
             always,
             [this](const frame_time&) { scenes->propagate_transforms(); });
+        // The gameplay camera, from the settled poses, paused or not, so it
+        // follows a target the tools move; its blend runs on game time.
+        add(stage::transform_propagation,
+            "gameplay_camera",
+            order::gameplay_camera,
+            always,
+            [this](const frame_time& frame) { gameplay->update_camera(frame.delta); });
 
         // Audio, from the settled poses; independent of the drawable, so it
         // keeps being fed while the window is minimized. The poses, the time

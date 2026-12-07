@@ -24,6 +24,7 @@
 #include <rendering_engine/passes/shadow_settings.hpp>
 #include <rendering_engine/post_process_settings.hpp>
 #include <rendering_engine/resources/streaming_settings.hpp>
+#include <runtime/gameplay/gameplay_settings.hpp>
 #if ALPHA_WITH_AUDIO
 #include <core/audio/audio_settings.hpp>
 #endif
@@ -327,6 +328,7 @@ namespace runtime
         scripting_settings scripting;
         module_settings modules;
         localization_settings localization;
+        gameplay::gameplay_settings gameplay;
 #if ALPHA_WITH_PHYSICS
         physics::physics_settings physics;
 #endif
