@@ -21,6 +21,7 @@
 #include <rendering_engine/fog.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu_profiler.hpp>
+#include <rendering_engine/lighting/atmosphere.hpp>
 #include <rendering_engine/lighting/light_selection.hpp>
 #include <rendering_engine/material_library.hpp>
 #include <rendering_engine/mesh_draws.hpp>
@@ -566,6 +567,39 @@ namespace rendering_engine
          */
         void set_fog(const fog_settings& fog);
 
+        /**
+         * @brief Sets the scene's atmosphere (see @ref atmosphere_settings).
+         *
+         * While it is enabled the renderer builds its model (again whenever
+         * the settings change, the tables spread over the job pool), draws
+         * the sky through it in place of the environment's cube map (the
+         * atmosphere pass and the skybox), colours every view's
+         * directional lights by the transmittance toward them from the
+         * view's camera, and lights the scene's ambient and reflections
+         * from an environment it builds from the same sky, at the ground,
+         * whenever the sun (the first enabled directional light) has moved
+         * by @ref atmosphere_settings::environment_update_angle or changed
+         * its illuminance, in place of the environment
+         * @ref set_environment sets, which it hands back once the
+         * atmosphere is disabled. Each takes effect from the next frame.
+         */
+        void set_atmosphere(const atmosphere_settings& atmosphere);
+
+        /** @brief The scene's atmosphere, as last set. */
+        const atmosphere_settings& atmosphere() const noexcept
+        {
+            return m_world.atmosphere();
+        }
+
+        /**
+         * @brief The environment the atmosphere built and lights the scene
+         *        with, or null while none is drawn.
+         */
+        const environment_probe* atmosphere_environment() const noexcept
+        {
+            return m_atmosphere_environment.get();
+        }
+
     private:
         // The members are declared in dependency order: each is destroyed
         // (and @ref quit releases it) before the ones declared above it.
@@ -599,6 +633,25 @@ namespace rendering_engine
         // The lightmaps and lightmap UVs the frame's meshes are drawn with
         // (lighting/baked_lighting.hpp), updated before the draws are built.
         std::unique_ptr<baked_lighting> m_baked_lighting;
+
+        // The atmosphere's model, built for m_atmosphere_settings (the
+        // settings as handed in; the model holds them as it sanitised
+        // them), and its revision, which moves with every model; null while
+        // the world's atmosphere is disabled (see @ref set_atmosphere).
+        std::unique_ptr<atmosphere_model> m_atmosphere;
+        atmosphere_settings m_atmosphere_settings{};
+        uint64_t m_atmosphere_revision{0};
+
+        // The environment built from the atmosphere's sky, the sun and the
+        // model revision it was built for; released in @ref quit after the
+        // materials that bind it.
+        std::unique_ptr<environment_probe> m_atmosphere_environment;
+        atmosphere_sun m_atmosphere_environment_sun{};
+        uint64_t m_atmosphere_environment_revision{0};
+
+        // The environment set_environment last set, which the world and
+        // the materials take while no atmosphere environment stands in.
+        const environment_probe* m_user_environment{nullptr};
 
         // The colour-grading LUT loaded for @ref m_grading_lut_path (null
         // when that is empty, failed to load or is not a strip LUT), and
@@ -814,5 +867,14 @@ namespace rendering_engine
         // by @ref render ahead of the frame; a path that fails is logged
         // and not retried until the path changes.
         void update_grading_lut();
+
+        // Builds the atmosphere's model when the world's settings changed
+        // and its environment when the sun moved, ahead of the frame (see
+        // @ref set_atmosphere), and drops both once it is disabled.
+        void update_atmosphere();
+
+        // Hands the world and the materials the atmosphere's environment,
+        // or the one set_environment set while there is none.
+        void apply_environment();
     };
 } // namespace rendering_engine

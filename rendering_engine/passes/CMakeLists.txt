@@ -47,6 +47,8 @@ target_sources(alpha_render PRIVATE
     shadow_pass.cpp
     shadow_pass.hpp
     shadow_settings.hpp
+    atmosphere_pass.cpp
+    atmosphere_pass.hpp
     skybox_pass.cpp
     skybox_pass.hpp
     transient_aliasing.cpp
