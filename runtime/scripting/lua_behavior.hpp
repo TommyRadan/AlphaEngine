@@ -108,9 +108,9 @@
  *   only); @c look_at(target[, up]); @c parent (assignable, @c nil for the
  *   scene root), @c children(), @c find(name), @c scene(); @c light(),
  *   @c camera(), @c decal(), @c terrain(), @c rigidbody(), @c character_controller(), @c joint(),
- *   @c audio_source() (@c nil when the node has none); @c script([path]) (the @c self of the node's first scripted
- * behaviour, or of the first running the script at @p path; @c nil when there is none), @c scripts() (every scripted
- * behaviour's @c self, in the order they were added),
+ *   @c audio_source(), @c pawn(), @c spawn_point() (@c nil when the node has none); @c script([path]) (the @c self of
+ * the node's first scripted behaviour, or of the first running the script at @p path; @c nil when there is none), @c
+ * scripts() (every scripted behaviour's @c self, in the order they were added),
  *   @c add_script(path[, properties]) (attaches the script at the VFS path
  *   @p path after the node's other behaviours, with the declared properties
  *   @p properties names set before it starts, and returns its @c self; a
@@ -330,7 +330,13 @@
  *   @c heard() (where it last saw the target it saw last and heard a
  *   noise it remembers, or @c nil), @c heard_source() (what made that
  *   noise, or @c nil) and @c forget(); a behaviour tree's leaves written in Lua are
- *   runtime/scripting/script_leaf.hpp's; for an audio
+ *   runtime/scripting/script_leaf.hpp's; for a pawn (@c "pawn"), the input
+ *   its player controller writes each fixed step, or a script writes:
+ *   @c move() and @c look() (a @c vec2), @c set_move(v) and @c set_look(v)
+ *   (a @c vec2, or @c x, @c y), @c action_down(name),
+ *   @c action_pressed(name), @c action_released(name),
+ *   @c set_action(name, down[, pressed[, released]]) and @c player() (the
+ *   player possessing it, or @c nil); for an audio
  *   source, @c play(),
  *   @c stop() and @c is_playing(); for a sequence player
  *   (@c "sequence_player"), @c play() (from where it is, from the start
@@ -466,6 +472,42 @@
  *   returns its tile count; an error when there is no mesh or the file is
  *   not written). An agent is a node with a @c "nav_agent" component,
  *   driven through its handle's methods (above).
+ * - @c gameplay — the gameplay framework (runtime/gameplay/game_framework.hpp):
+ *   @c started() (whether a game mode runs), @c mode() (its node, or
+ *   @c nil), @c state() (the game state: @c phase, a string, readable and
+ *   assignable, @c elapsed, the seconds of game time since the mode
+ *   started, and @c values, a blackboard as a behaviour tree's), the
+ *   players (@c player_count(), @c player(index) — 0-based, @c nil past the
+ *   last — @c players(), @c add_player(), @c controller_of(node), the
+ *   player possessing a pawn or @c nil, and @c start_players(), which
+ *   possesses the pawns set to auto-possess and, with a pawn prefab,
+ *   spawns the players still without one), @c spawn_points([tag]) (the enabled spawn points, with
+ *   that tag when given) and @c spawn(player[, point[, prefab]]) (spawns
+ *   the player's pawn at @p point, or where the game mode chooses, and
+ *   returns it, or @c nil); and the camera manager: @c view_target() (the
+ *   camera node the view follows, or @c nil), @c set_view_target(node[,
+ *   seconds[, easing]]) (blends the view to @p node's camera over
+ *   @p seconds, a cut without, along the easing curve named as
+ *   core::math::easing_name names it, @c "in_out_cubic" by default; an
+ *   unknown curve is an error; @c nil hands the view back to the scene's
+ *   cameras), @c blending(), @c blend_progress() and @c blend_alpha()
+ *   (the blend's share of its time, and of its way along the curve, 1
+ *   with no blend), @c view() (a table of @c position, @c rotation, @c fov,
+ *   @c near and @c far: the view last given, @c nil before the first view
+ *   target) and @c camera() (the
+ *   node whose camera draws the view, or @c nil). A player has @c index
+ *   and @c pawn(), @c possess(node) (false when the game mode refuses it
+ *   or the node is gone), @c unpossess(), @c spawn([point[, prefab]]),
+ *   @c input() and @c set_input(table) (the input actions its controller
+ *   reads: @c move_x, @c move_y, @c look_x, @c look_y and @c actions, a list
+ *   of names). A game mode written in Lua is the script on the game mode's
+ *   node (runtime/scripting/script_game_rules.hpp), whose functions
+ *   @c on_game_start(), @c on_game_end(), @c can_possess(player, pawn),
+ *   @c on_possessed(player, pawn), @c on_unpossessed(player, pawn),
+ *   @c choose_spawn_point(player, candidates), @c make_pawn(player, point,
+ *   prefab) and @c on_player_spawned(player, pawn) answer the framework's
+ *   rules hooks; a hook it lacks, or one that returns @c nil, keeps the
+ *   default rules.
  * - @c perception — with the engine's physics, AI perception
  *   (runtime/ai/perception.hpp): @c noise(position, radius[, source])
  *   makes a noise the @c "perception" components within @p radius (and

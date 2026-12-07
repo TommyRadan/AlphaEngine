@@ -210,6 +210,7 @@ if(ALPHAENGINE_WITH_SCRIPTING)
     target_sources(alpha_tests PRIVATE
         runtime/behavior_tests.cpp
         runtime/camera_cut_tests.cpp
+        runtime/gameplay_lua_tests.cpp
         runtime/irradiance_volume_component_tests.cpp
         runtime/reflection_probe_component_tests.cpp
         runtime/script_debugger_tests.cpp

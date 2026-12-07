@@ -1093,6 +1093,7 @@ void runtime::script_host::init(const engine_services& services)
     scripting::bind_renderables(*m_state);
     scripting::bind_saves(*m_state);
     scripting::bind_ai(*m_state);
+    scripting::bind_gameplay(*m_state);
 
     // Runs while paused too: a pause menu may load a level.
     m_scene_loads = systems.add(

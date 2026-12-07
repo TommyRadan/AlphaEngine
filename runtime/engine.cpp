@@ -71,6 +71,7 @@
 #include <runtime/components/audio_occlusion.hpp>
 #endif
 #if ALPHA_WITH_SCRIPTING
+#include <runtime/scripting/script_game_rules.hpp>
 #include <runtime/scripting/script_host.hpp>
 #endif
 
@@ -371,6 +372,11 @@ namespace runtime
         m_services.world = world.get();
         gameplay = std::make_unique<runtime::gameplay::game_framework>();
         m_services.gameplay = gameplay.get();
+#if ALPHA_WITH_SCRIPTING
+        // A mode node whose rules are a script runs them through the Lua state.
+        gameplay->set_script_rules([this](node& mode_node)
+                                   { return scripting::make_script_rules(m_services, mode_node); });
+#endif
     }
 
     engine::~engine()

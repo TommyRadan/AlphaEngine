@@ -423,6 +423,15 @@ namespace runtime
         /** @brief The @c blackboard handle type and the behaviour tree leaves written in Lua. */
         void bind_ai(script_host::state& host);
 
+        /**
+         * @brief Registers the @c gameplay table and the player and game
+         *        state handle types over @p host's gameplay framework, adds
+         *        @c pawn and @c spawn_point to the node type and the pawn's
+         *        component methods. After @ref bind_ai and the component
+         *        bindings.
+         */
+        void bind_gameplay(script_host::state& host);
+
         /** @brief Registers the component handle type, into @p types. */
         void bind_components(sol::state& lua, sol::table& types);
 
