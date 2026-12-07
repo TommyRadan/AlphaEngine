@@ -57,6 +57,8 @@
 #include <core/audio/audio.hpp>
 #include <core/audio/audio_settings.hpp>
 #include <platform/audio_device.hpp>
+#include <runtime/audio_middleware.hpp>
+#include <runtime/components/audio_event_component.hpp>
 #include <runtime/components/audio_listener_component.hpp>
 #include <runtime/components/audio_reverb_zone_component.hpp>
 #include <runtime/components/audio_source_component.hpp>
@@ -436,6 +438,7 @@ namespace runtime
         // Reverse of construction order: input was made after audio, so it goes first here.
         input.reset();
 #if ALPHA_WITH_AUDIO
+        audio_middleware.reset();
         audio.reset();
 #endif
         m_quit_subscription.reset();
@@ -460,7 +463,13 @@ namespace runtime
         // playback device up front so a module's on_engine_start can play a
         // sound immediately.
 #if ALPHA_WITH_AUDIO
-        audio->init();
+        // An audio middleware plays in place of the mixer, which then opens
+        // no device; it comes up below, once the content it reads its banks
+        // from is mounted.
+        if (audio_middleware == nullptr)
+        {
+            audio->init();
+        }
         // The bus volumes the settings hold (audio.<bus>_volume).
         core::apply_settings(*audio, settings->audio);
 #endif
@@ -544,6 +553,9 @@ namespace runtime
         localization->load(*asset_database);
         localization->set_default_locale(settings->localization.default_locale);
         localization->set_locale(settings->localization.locale);
+#if ALPHA_WITH_AUDIO
+        init_audio_middleware();
+#endif
 
         // The window first, then the gpu device against its surface, then
         // the renderer, which builds its passes and materials on the live
@@ -741,6 +753,12 @@ namespace runtime
         asset_database.reset();
         input->quit();
 #if ALPHA_WITH_AUDIO
+        // Every event component released its instance with its scene.
+        if (m_services.audio_middleware != nullptr)
+        {
+            audio_middleware->quit();
+            m_services.audio_middleware = nullptr;
+        }
         audio->quit();
 #endif
         m_quit_subscription.reset();
@@ -1065,20 +1083,25 @@ namespace runtime
                 each_visited<audio_source_component>(
                     *scenes, [](node& owner, audio_source_component& source) { source.sync(owner); });
             });
-        add(stage::audio,
-            "audio_reverb_zones",
-            order::audio_reverb_zones,
-            always,
-            [this, zones = std::make_shared<reverb_zone_mixer>()](const frame_time&)
-            { zones->update(*scenes, *audio); });
+        // The reverb zones and the occlusion shape the mixer's sound; a
+        // middleware does its own.
+        if (m_services.audio_middleware == nullptr)
+        {
+            add(stage::audio,
+                "audio_reverb_zones",
+                order::audio_reverb_zones,
+                always,
+                [this, zones = std::make_shared<reverb_zone_mixer>()](const frame_time&)
+                { zones->update(*scenes, *audio); });
 #if ALPHA_WITH_PHYSICS
-        add(stage::audio,
-            "audio_occlusion",
-            order::audio_occlusion,
-            always,
-            [this](const frame_time& frame)
-            { update_audio_occlusion(*scenes, *physics, *audio, static_cast<float>(frame.unscaled_delta)); });
+            add(stage::audio,
+                "audio_occlusion",
+                order::audio_occlusion,
+                always,
+                [this](const frame_time& frame)
+                { update_audio_occlusion(*scenes, *physics, *audio, static_cast<float>(frame.unscaled_delta)); });
 #endif
+        }
         add(stage::audio,
             "audio_sync",
             order::audio_sync,
@@ -1088,6 +1111,16 @@ namespace runtime
                 audio->set_time_scale(static_cast<float>(frame.time_scale));
                 audio->update(frame.unscaled_delta);
             });
+        // The middleware, after the listener arbitration above, on real time.
+        if (m_services.audio_middleware != nullptr)
+        {
+            add(stage::audio,
+                "audio_middleware",
+                order::audio_middleware,
+                always,
+                [this, driver = std::make_shared<audio_middleware_driver>()](const frame_time& frame)
+                { driver->update(*scenes, *audio, *audio_middleware, frame.unscaled_delta, frame.time_scale); });
+        }
 #endif
 
         // Render extraction, for a frame that is drawn: begin the tools'
@@ -1211,6 +1244,46 @@ namespace runtime
     {
         return m_quit_requested;
     }
+
+#if ALPHA_WITH_AUDIO
+    void engine::set_audio_middleware(std::unique_ptr<runtime::audio_middleware> middleware)
+    {
+        audio_middleware = std::move(middleware);
+    }
+
+    void engine::init_audio_middleware()
+    {
+        if (audio_middleware == nullptr)
+        {
+            return;
+        }
+        const std::string name{audio_middleware->name()};
+        std::string error;
+        bool up = false;
+        try
+        {
+            audio_middleware_context context;
+            context.read_file = [](std::string_view path, std::vector<std::byte>& bytes, std::string& reason)
+            { return core::default_vfs().read_file(core::os::utf8_path(path), bytes, &reason); };
+            up = audio_middleware->init(context, error);
+        }
+        catch (const std::exception& e)
+        {
+            error = e.what();
+        }
+        if (up)
+        {
+            LOG_INF("Audio middleware: playing through %s in place of the engine's mixer", name.c_str());
+            m_services.audio_middleware = audio_middleware.get();
+            return;
+        }
+        LOG_WRN("Audio middleware %s did not come up (%s); playing through the engine's mixer",
+                name.c_str(),
+                error.empty() ? "no reason given" : error.c_str());
+        audio_middleware.reset();
+        audio->init();
+    }
+#endif
 
     void engine::add_plugin_content(std::string name, std::filesystem::path root)
     {

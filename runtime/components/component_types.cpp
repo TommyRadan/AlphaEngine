@@ -151,6 +151,7 @@
 #include <rendering_engine/renderer.hpp>
 #include <rendering_engine/resources/mesh_asset.hpp>
 #include <runtime/components/animator_component.hpp>
+#include <runtime/components/audio_event_component.hpp>
 #include <runtime/components/audio_listener_component.hpp>
 #include <runtime/components/audio_reverb_zone_component.hpp>
 #include <runtime/components/audio_source_component.hpp>
@@ -2585,6 +2586,46 @@ namespace
                 "bus",
                 [](const zone& z) { return z.configuration().bus; },
                 [](zone& z, const std::string& value) { z.configuration().bus = value; });
+
+        using runtime::audio_event_component;
+        registry.register_component<audio_event_component>("audio_event")
+            .field(
+                "event",
+                [](const audio_event_component& e) { return e.event(); },
+                [](audio_event_component& e, const std::string& value) { e.set_event(value); })
+            .field("volume", &audio_event_component::volume, &audio_event_component::set_volume)
+            .field(
+                "spatial",
+                [](const audio_event_component& e) { return e.is_spatial(); },
+                [](audio_event_component& e, bool value)
+                {
+                    const audio_event_component::config& c = e.configuration();
+                    e.set_flags(value, c.play_on_attach, c.allow_fadeout);
+                })
+            .field(
+                "play_on_attach",
+                [](const audio_event_component& e) { return e.configuration().play_on_attach; },
+                [](audio_event_component& e, bool value)
+                {
+                    const audio_event_component::config& c = e.configuration();
+                    e.set_flags(c.spatial, value, c.allow_fadeout);
+                })
+            .construct_only()
+            .field(
+                "allow_fadeout",
+                [](const audio_event_component& e) { return e.configuration().allow_fadeout; },
+                [](audio_event_component& e, bool value)
+                {
+                    const audio_event_component::config& c = e.configuration();
+                    e.set_flags(c.spatial, c.play_on_attach, value);
+                })
+            // The parameter values as "name=value" pairs separated by commas ("RPM=1200, Surface=2").
+            .field(
+                "parameters",
+                [](const audio_event_component& e)
+                { return runtime::format_audio_event_parameters(e.configuration().parameters); },
+                [](audio_event_component& e, const std::string& value)
+                { e.set_parameters(runtime::parse_audio_event_parameters(value)); });
     }
 #endif
 

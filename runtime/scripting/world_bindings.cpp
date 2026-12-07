@@ -59,6 +59,7 @@
 
 #include <alpha/config.hpp>
 #if ALPHA_WITH_AUDIO
+#include <runtime/components/audio_event_component.hpp>
 #include <runtime/components/audio_source_component.hpp>
 #endif
 #if ALPHA_WITH_PHYSICS
@@ -462,6 +463,16 @@ namespace
         runtime::audio_source_component& resolve() const
         {
             return component_of<runtime::audio_source_component>(owner, "audio source");
+        }
+    };
+
+    struct audio_event_ref
+    {
+        node_ref owner;
+
+        runtime::audio_event_component& resolve() const
+        {
+            return component_of<runtime::audio_event_component>(owner, "audio event");
         }
     };
 #endif
@@ -1240,6 +1251,34 @@ namespace
         type["occlusion_amount"] =
             sol::readonly_property([](const audio_source_ref& self) { return self.resolve().occlusion_amount(); });
     }
+
+    void bind_audio_event(sol::table& types)
+    {
+        sol::usertype<audio_event_ref> type = types.new_usertype<audio_event_ref>("audio_event", sol::no_constructor);
+        type["play"] = runtime::scripting::function_member(type.lua_state(),
+                                                           [](const audio_event_ref& self) { self.resolve().play(); });
+        type["stop"] = runtime::scripting::function_member(type.lua_state(),
+                                                           [](const audio_event_ref& self) { self.resolve().stop(); });
+        type["set_parameter"] =
+            runtime::scripting::function_member(type.lua_state(),
+                                                [](const audio_event_ref& self, const std::string& name, float value)
+                                                { self.resolve().set_parameter(name, value); });
+        type["parameter"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const audio_event_ref& self, const std::string& name) -> sol::optional<float>
+            {
+                const std::optional<float> value = self.resolve().parameter(name);
+                return value.has_value() ? sol::optional<float>{*value} : sol::nullopt;
+            });
+        type["playing"] =
+            sol::readonly_property([](const audio_event_ref& self) { return self.resolve().is_playing(); });
+        type["event"] = sol::property([](const audio_event_ref& self) { return self.resolve().event(); },
+                                      [](const audio_event_ref& self, const std::string& event)
+                                      { self.resolve().set_event(event); });
+        type["volume"] =
+            sol::property([](const audio_event_ref& self) { return self.resolve().volume(); },
+                          [](const audio_event_ref& self, float volume) { self.resolve().set_volume(volume); });
+    }
 #endif
 
     // One spelling per script, as lua_behavior keeps it: lexically normal, forward slashes.
@@ -1452,6 +1491,9 @@ namespace
             type.lua_state(),
             [](const node_ref& self)
             { return component_ref<runtime::audio_source_component, audio_source_ref>(self); });
+        type["audio_event"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const node_ref& self) { return component_ref<runtime::audio_event_component, audio_event_ref>(self); });
 #endif
         // The self of the node's first scripted behaviour — or of the first running the script at path — so
         // scripts can talk to each other.
@@ -1844,6 +1886,7 @@ void runtime::scripting::bind_world(sol::state& lua,
 #endif
 #if ALPHA_WITH_AUDIO
     bind_audio_source(types);
+    bind_audio_event(types);
 #endif
     bind_components(lua, types);
     bind_input(lua, types, &input, settings);

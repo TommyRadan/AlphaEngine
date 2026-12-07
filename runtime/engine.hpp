@@ -75,6 +75,7 @@ namespace rendering_engine
 } // namespace rendering_engine
 namespace runtime
 {
+    class audio_middleware;
     class frame_capture;
     struct debris_pool;
     struct scene;
@@ -271,6 +272,19 @@ namespace runtime
          */
         void add_plugin_content(std::string name, std::filesystem::path root);
 
+#if ALPHA_WITH_AUDIO
+        /**
+         * @brief Has the engine play through @p middleware in place of its
+         *        mixer (runtime/audio_middleware.hpp): @ref init leaves the
+         *        mixer's device closed and brings @p middleware up once the
+         *        content is mounted, falling back to the mixer, with a
+         *        warning, when it cannot come up. Call before @ref init; the
+         *        application hands over the one the settings choose
+         *        (@c app::application::add_audio_middleware).
+         */
+        void set_audio_middleware(std::unique_ptr<runtime::audio_middleware> middleware);
+#endif
+
         // Subsystems. Owned as unique_ptr so lifetime mirrors the
         // engine's own lifetime, in the order they are declared here.
         std::unique_ptr<engine_settings> settings;
@@ -291,6 +305,9 @@ namespace runtime
         // features: engine_services' pointers to them are null.
 #if ALPHA_WITH_AUDIO
         std::unique_ptr<core::audio> audio;
+        // The audio middleware playing in place of the mixer, when one was
+        // set and came up; null otherwise (engine_services::audio_middleware).
+        std::unique_ptr<runtime::audio_middleware> audio_middleware;
 #endif
         std::unique_ptr<core::input> input;
         std::unique_ptr<platform::window> window;
@@ -379,6 +396,11 @@ namespace runtime
         // tools.
         std::unique_ptr<runtime::tool_host> m_tools;
         std::unique_ptr<runtime::tool_context> m_tool_context;
+#if ALPHA_WITH_AUDIO
+        // Brings up the middleware set with set_audio_middleware, or, when it
+        // cannot come up, drops it and opens the mixer's device instead.
+        void init_audio_middleware();
+#endif
         // The engine's own systems; dropped in quit, before the subsystems
         // they run go down.
         std::vector<system_registration> m_engine_systems;

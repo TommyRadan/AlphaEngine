@@ -269,6 +269,22 @@ namespace runtime
                 });
         }
 
+#if ALPHA_WITH_AUDIO
+        void register_audio_middleware(core::settings_registry& registry, audio_middleware_settings& middleware)
+        {
+            core::typed_section<audio_middleware_settings> section =
+                core::add_typed_section(registry, "audio_middleware", middleware);
+            section.add_text("name", &audio_middleware_settings::name)
+                .with_env("ALPHAENGINE_AUDIO_MIDDLEWARE")
+                .with_cli("--audio-middleware")
+                .with_help("  --audio-middleware <name> audio middleware a plugin offers to play through, e.g. "
+                           "fmod (empty = the engine's mixer)\n");
+            section.set_log_resolved(
+                [](const audio_middleware_settings& s)
+                { LOG_INF("Audio middleware: %s", s.name.empty() ? "none (the engine's mixer)" : s.name.c_str()); });
+        }
+#endif
+
         constexpr const char k_post_processing_header[] =
             "Post-processing options (settings.json \"post\" section; each key is also the\n"
             "ALPHAENGINE_<KEY> variable, e.g. --bloom-threshold, post.bloom_threshold and\n"
@@ -283,6 +299,7 @@ namespace runtime
         core::register_settings(registry, out.input);
 #if ALPHA_WITH_AUDIO
         core::register_settings(registry, out.audio);
+        register_audio_middleware(registry, out.audio_middleware);
 #endif
         register_content_and_diagnostics(registry, out.content, out.diagnostics);
         register_time(registry, out.time);
@@ -326,6 +343,7 @@ namespace runtime
         text += registry.help_lines_for("streaming");
         text += registry.help_lines_for("input");
         text += registry.help_lines_for("audio");
+        text += registry.help_lines_for("audio_middleware");
         text += registry.help_lines_for("content");
         text += registry.help_lines_for("diagnostics");
         text += registry.help_lines_for("time");

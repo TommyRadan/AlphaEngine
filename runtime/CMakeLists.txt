@@ -72,6 +72,12 @@ endif()
 if(ALPHAENGINE_WITH_SCRIPTING)
     add_subdirectory(scripting)
 endif()
+if(ALPHAENGINE_WITH_AUDIO)
+    target_sources(alpha_world PRIVATE
+        audio_middleware.cpp
+        audio_middleware.hpp
+    )
+endif()
 if(ALPHAENGINE_WITH_NETWORKING)
     target_sources(alpha_world PRIVATE
         networking.cpp

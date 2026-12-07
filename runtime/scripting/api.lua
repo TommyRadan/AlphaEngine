@@ -288,6 +288,9 @@ function node:ragdoll() end
 function node:destructible() end
 ---@return audio_source?
 function node:audio_source() end
+--- The node's audio middleware event (an "audio_event" component), or nil.
+---@return audio_event?
+function node:audio_event() end
 --- The node's pawn component, which a player possesses (gameplay), or nil.
 ---@return pawn?
 function node:pawn() end
@@ -447,7 +450,8 @@ function component:valid() end
 -- position() and is_simulated(); a navigation agent set_destination(v), stop(), destination() (nil
 -- without one), arrived(), velocity() and on_mesh(); a behaviour tree blackboard(), status(),
 -- active_path() and halt(); a perception component target(), sees(node), visible(), last_seen(),
--- heard(), heard_source() and forget(); an audio source play(), stop() and is_playing(); a sequence
+-- heard(), heard_source() and forget(); an audio source play(), stop() and is_playing(); an audio
+-- event play(), stop(), is_playing() and set_parameter(name, value); a sequence
 -- player play(), pause(), stop(), seek(time), time(), length() and is_playing(); a particle effect
 -- the methods of particles below.
 
@@ -829,6 +833,24 @@ local audio_source = {}
 function audio_source:play() end
 function audio_source:stop() end
 
+--- An event of the audio middleware (FMOD, Wwise) a plugin plays in place of the mixer.
+---@class audio_event
+---@field playing boolean read only
+---@field event string the middleware's name for the event; a new one plays from the next play()
+---@field volume number a linear gain, 1 as authored
+local audio_event = {}
+function audio_event:play() end
+--- Stops the event, letting it play out its fade unless the component says otherwise.
+function audio_event:stop() end
+--- Sets one of the event's parameters, kept for the next instance and live on this one.
+---@param name string
+---@param value number
+function audio_event:set_parameter(name, value) end
+--- The value the component holds for the parameter name, or nil.
+---@param name string
+---@return number?
+function audio_event:parameter(name) end
+
 -------------------------------------------------------------------------------
 -- UI widgets.
 -------------------------------------------------------------------------------
@@ -986,6 +1008,20 @@ function audio.blending() end
 --- Writes the built-in buses' volumes to the user's settings file, for the next start.
 ---@return boolean
 function audio.save_settings() end
+--- The name of the audio middleware playing in place of the mixer ("fmod", "wwise"), or nil for the mixer.
+---@return string?
+function audio.middleware() end
+--- Loads a bank of the audio middleware from its VFS path; false when it cannot. Raises an error without a middleware.
+---@param path string
+---@return boolean
+function audio.load_bank(path) end
+--- Unloads a bank load_bank loaded; nothing without a middleware.
+---@param path string
+function audio.unload_bank(path) end
+--- Sets a global parameter of the audio middleware; nothing without a middleware.
+---@param name string
+---@param value number
+function audio.set_parameter(name, value) end
 
 saves = {}
 --- Saves the loaded levels to a slot, written in the background; emits "save_written" ({ slot, ok, error }).
