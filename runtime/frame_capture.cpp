@@ -116,6 +116,24 @@ void runtime::frame_capture::after_frame(unsigned int frame_number,
             {"local_dropped", stats.local_lights_dropped},
         };
 
+        // The GPU particles, on a frame whose world holds particle effects:
+        // the effects, those simulated and those without room, the emitters
+        // simulated, the budget and what of it the effects hold, and the
+        // live particles read back from a frame a few frames before.
+        const rendering_engine::particle_stats& particles = renderer.get_particle_stats();
+        if (particles.effects != 0)
+        {
+            line["particles"] = {
+                {"effects", particles.effects},
+                {"simulated", particles.simulated},
+                {"without_room", particles.without_room},
+                {"emitters", particles.emitters},
+                {"budget", particles.budget},
+                {"reserved", particles.reserved},
+                {"alive", particles.alive},
+            };
+        }
+
         // Graphics pipeline variants compiled ahead of the draw so far, and
         // those compiled while this frame recorded (zero once warm-up is
         // over, a resize included).

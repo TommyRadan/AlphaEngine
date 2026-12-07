@@ -82,6 +82,12 @@ namespace tests
             m_features.compute = runs;
         }
 
+        /** @brief Whether the device reports indirect draws (off by default). */
+        void set_draws_indirect(bool draws) noexcept
+        {
+            m_features.indirect_draw = draws;
+        }
+
         /** @brief The compute dispatches recorded since the device was made. */
         std::size_t dispatch_count() const noexcept
         {

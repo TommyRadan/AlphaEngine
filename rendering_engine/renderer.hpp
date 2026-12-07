@@ -52,6 +52,7 @@ namespace rendering_engine
     struct temporal_upscaler;
     class baked_lighting;
     class reflection_probe_atlas;
+    struct particle_system;
 
     namespace debug_draw
     {
@@ -421,6 +422,14 @@ namespace rendering_engine
         const render_stats& get_render_stats() const;
 
         /**
+         * @brief This frame's GPU particle statistics: the world's particle
+         *        effects, those simulated, their emitters, the budget and
+         *        what of it they hold, and the live particles, read back a
+         *        few frames late (see @c particles/particle_system.hpp).
+         */
+        const particle_stats& get_particle_stats() const;
+
+        /**
          * @brief The per-pass GPU timer: last frame's GPU time of every
          *        pass, from the device's timestamp queries.
          *
@@ -667,6 +676,13 @@ namespace rendering_engine
         // The environment set_environment last set, which the world and
         // the materials take while no atmosphere environment stands in.
         const environment_probe* m_user_environment{nullptr};
+
+        // The GPU particles (particles/particle_system.hpp): the buffer
+        // every playing effect's particles live in and the pipelines that
+        // simulate and draw them, built in @ref init, updated from the
+        // world's particle proxies before any view records, and released
+        // in @ref quit after the passes that record through it.
+        std::unique_ptr<particle_system> m_particles;
 
         // The colour-grading LUT loaded for @ref m_grading_lut_path (null
         // when that is empty, failed to load or is not a strip LUT), and

@@ -272,6 +272,18 @@ namespace rendering_engine
          */
         unsigned int decal_budget{256};
 
+        /** @brief Bounds of @ref particle_budget. */
+        static constexpr unsigned int min_particle_budget = 4096;
+        static constexpr unsigned int max_particle_budget = 1u << 22;
+
+        /**
+         * @brief The particles every playing effect shares, @ref min_particle_budget to @ref max_particle_budget:
+         *        the size of the renderer's particle buffer (@c rendering_engine::particle_system), 48 bytes a
+         *        particle. Each emitter of an effect takes its @c max_particles of it while the effect plays; an
+         *        effect that finds no room is not drawn until room frees up. Read once during rendering-engine init.
+         */
+        unsigned int particle_budget{262144};
+
         /** @brief Bounds of @ref decal_atlas_size. */
         static constexpr unsigned int min_decal_atlas_size = 64;
         static constexpr unsigned int max_decal_atlas_size = 2048;

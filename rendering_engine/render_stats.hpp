@@ -114,6 +114,33 @@ namespace rendering_engine
         uint64_t vertices{0};
     };
 
+    /**
+     * @brief The GPU particles' statistics for a frame (see
+     *        @c particles/particle_system.hpp).
+     */
+    struct particle_stats
+    {
+        // Particle effects in the render world, active or not.
+        uint32_t effects{0};
+
+        // The effects simulated and drawn this frame, and the active ones
+        // that found no room in the particle budget.
+        uint32_t simulated{0};
+        uint32_t without_room{0};
+
+        // The emitters simulated this frame.
+        uint32_t emitters{0};
+
+        // The particle budget, and the particles the placed effects' emitters
+        // hold of it.
+        uint32_t budget{0};
+        uint32_t reserved{0};
+
+        // Live particles, as read back from the newest frame whose
+        // simulation is on the CPU, a few frames behind.
+        uint32_t alive{0};
+    };
+
     // Adds the primitives that @p vertices vertices assemble into under
     // @p topology to the matching counter of @p stats: three vertices per
     // triangle, two per line segment, one per point. Patch draws are not

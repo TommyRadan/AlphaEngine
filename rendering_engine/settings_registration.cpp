@@ -353,6 +353,14 @@ namespace rendering_engine
             .with_cli("--decal-budget")
             .with_help("  --decal-budget <n>       most decals a view draws\n");
         graphics_section
+            .add_count("particle_budget",
+                       &graphics_settings::particle_budget,
+                       graphics_settings::min_particle_budget,
+                       graphics_settings::max_particle_budget)
+            .with_env("ALPHAENGINE_PARTICLE_BUDGET")
+            .with_cli("--particle-budget")
+            .with_help("  --particle-budget <n>    particles every playing effect shares\n");
+        graphics_section
             .add_count("decal_atlas_size",
                        &graphics_settings::decal_atlas_size,
                        graphics_settings::min_decal_atlas_size,
@@ -403,7 +411,7 @@ namespace rendering_engine
                         "gpu_culling=%s anisotropy=%u frames_in_flight=%u parallel_draw_threshold=%u "
                         "local_light_budget=%u lod_error_pixels=%.2f split_submit=%s async_compute=%s "
                         "reflection_probe_resolution=%u reflection_probe_budget=%u decal_budget=%u decal_atlas_size=%u "
-                        "lightmap_page_size=%u lightmap_pages=%u",
+                        "particle_budget=%u lightmap_page_size=%u lightmap_pages=%u",
                         graphics_backend_name(s.backend),
                         d3d12_adapter_name(s.adapter),
                         debug_layer_mode_name(s.debug_layer),
@@ -424,6 +432,7 @@ namespace rendering_engine
                         s.reflection_probe_budget,
                         s.decal_budget,
                         s.decal_atlas_size,
+                        s.particle_budget,
                         s.lightmap_page_size,
                         s.lightmap_pages);
             });
