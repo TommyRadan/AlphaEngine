@@ -3382,4 +3382,101 @@ return game
     CHECK(text(*game, "bad_endpoint").find("over a server") != std::string::npos);
     CHECK(text(*game, "bad_argument").find("argument 1") != std::string::npos);
 }
+
+TEST_CASE("lua: at 150 ms latency a script predicts its player and a shot at what it saw hits after the rewind")
+{
+    runtime::scripting_settings limits;
+    engine_fixture fixture{limits};
+    runtime::network_settings network;
+    network.simulate_latency_ms = 150.0f;
+    fixture.engine.network->init(network);
+    fixture.engine.scenes->load(core::string_id{"mirror"}, runtime::load_mode::additive);
+    runtime::lua_behavior* game = fixture.attach("game", "game.lua", R"(
+local game = { properties = { at_once = "", walked = "", shots = 0, hits = 0, wrong_side = "", done = false } }
+local function walk(node, input, delta)
+    local p = node.position
+    node.position = vec3.new(p.x + input[1] * 4 * delta, p.y, p.z)
+end
+function game:on_start()
+    self.server = net.host({})
+    self.client = net.join("127.0.0.1:" .. self.server:port(), { id = 92 })
+    local mirror = scenes.find("mirror")
+    self.avatar = self.node:scene():create_node("avatar")
+    self.avatar:add_component("replicated", { properties = "position", authority = "predicted", owner = 92 })
+    self.target = self.node:scene():create_node("target")
+    self.target:add_component("replicated", { properties = "position", hit_radius = 0.5 })
+    self.target.position = vec3.new(-6, 10, 0)
+    self.copy = mirror:create_node("avatar")
+    self.copy:add_component("replicated", { properties = "position" })
+    self.seen = mirror:create_node("target")
+    self.seen:add_component("replicated", { properties = "position" })
+    self.at_host = net.replicate(self.server, self.node:scene())
+    self.at_guest = net.replicate(self.client, mirror)
+    self.at_host:simulate(walk)
+    self.at_guest:simulate(walk)
+    local ok, err = pcall(function() self.at_host:view_time() end)
+    self.wrong_side = ok and "" or tostring(err)
+    self.time = 0
+end
+function game:on_update(dt)
+    self.time = self.time + dt
+    if self.ready then
+        self.target.position = vec3.new(-6 + 6 * (self.time - self.ready), 10, 0)
+    end
+    if self.client:status() ~= "connected" or self.at_guest:node(self.at_host:id(self.avatar)) == nil
+       or self.at_guest:node(self.at_host:id(self.target)) == nil then
+        return
+    end
+    self.ready = self.ready or self.time
+    if self.steps == nil then
+        self.steps = 0
+        self.at_guest:input(self.copy, { 1 }, 1 / 60)
+        self.at_once = string.format("%.4f %.4f", self.copy.position.x, self.avatar.position.x)
+    elseif self.steps < 60 then
+        self.at_guest:input(self.copy, { 1 }, 1 / 60)
+    end
+    self.steps = self.steps + 1
+    -- From the 40th frame, the client fires at the target where it sees it, with its view time.
+    if self.steps > 40 and self.steps <= 100 then
+        self.at_guest:call(self.copy, "shoot", { self.at_guest:view_time(), self.seen.position })
+    end
+    local call = self.at_host:receive()
+    while call do
+        self.shots = self.shots + 1
+        local hit = self.at_host:raycast_at(call.arguments[1], vec3.new(0, 0, 0), call.arguments[2], 100, call.node)
+        if hit ~= nil and hit.node == self.target then
+            self.hits = self.hits + 1
+        end
+        call = self.at_host:receive()
+    end
+    if self.steps > 160 then
+        local stats = self.at_guest:stats()
+        self.walked = string.format("%.3f %.3f %d %d", self.copy.position.x, self.avatar.position.x,
+                                    stats.inputs_predicted, stats.corrections)
+        self.done = true
+    end
+end
+return game
+)");
+    REQUIRE(game != nullptr);
+    double time = fixture.engine.network->now();
+    for (int frame = 0; frame < 900 && !game->has_failed(); ++frame)
+    {
+        fixture.frame();
+        time += 1.0 / 60.0;
+        fixture.engine.network->update(time);
+        if (flag(*game, "done"))
+        {
+            break;
+        }
+    }
+    CHECK_FALSE(game->has_failed());
+    REQUIRE(flag(*game, "done"));
+    // The first input moved the client's player at once, before the server heard of it.
+    CHECK(text(*game, "at_once") == "0.0667 0.0000");
+    CHECK(text(*game, "walked") == "4.000 4.000 60 0");
+    CHECK(number(*game, "shots") == 60.0f);
+    CHECK(number(*game, "hits") == 60.0f);
+    CHECK(text(*game, "wrong_side").find("a client's") != std::string::npos);
+}
 #endif

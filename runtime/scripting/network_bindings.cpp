@@ -20,6 +20,7 @@
 #include <variant>
 #include <vector>
 
+#include <core/log.hpp>
 #include <core/math/math.hpp>
 #include <core/net/transport.hpp>
 #include <runtime/engine_services.hpp>
@@ -257,6 +258,66 @@ namespace
         return &value.as<runtime::scripting::node_ref>().resolve();
     }
 
+    // The values of a Lua array, as a remote call's or an input's arguments.
+    std::vector<runtime::field_value> arguments_of(const sol::optional<sol::table>& values)
+    {
+        std::vector<runtime::field_value> out;
+        if (values)
+        {
+            const std::size_t count = values->size();
+            out.reserve(count);
+            for (std::size_t i = 1; i <= count; ++i)
+            {
+                out.push_back(argument_of(values->get<sol::object>(i), i));
+            }
+        }
+        return out;
+    }
+
+    runtime::replication::server_replicator& server_side(const replicator_ref& self, const char* method)
+    {
+        open(self);
+        if (self.server == nullptr)
+        {
+            raise(std::string{"net_replicator:"} + method + " is a server's");
+        }
+        return *self.server;
+    }
+
+    runtime::replication::client_replicator& client_side(const replicator_ref& self, const char* method)
+    {
+        open(self);
+        if (self.client == nullptr)
+        {
+            raise(std::string{"net_replicator:"} + method + " is a client's");
+        }
+        return *self.client;
+    }
+
+    // A simulation that runs a Lua function, function(node, input, delta); an error is logged once.
+    runtime::replication::simulation lua_simulation(sol::protected_function step)
+    {
+        auto reported = std::make_shared<bool>(false);
+        return [step = std::move(step),
+                reported](runtime::node& target, std::span<const runtime::field_value> input, double delta)
+        {
+            sol::state_view lua{step.lua_state()};
+            sol::table values = lua.create_table(static_cast<int>(input.size()), 0);
+            for (std::size_t i = 0; i < input.size(); ++i)
+            {
+                values[i + 1] = lua_of(lua, input[i]);
+            }
+            const sol::protected_function_result result =
+                step(runtime::scripting::make_node_ref(target), values, delta);
+            if (!result.valid() && !*reported)
+            {
+                *reported = true;
+                const sol::error error = result;
+                LOG_ERR("replication: the simulation failed (reported once): %s", error.what());
+            }
+        };
+    }
+
     sol::table replication_stats_table(sol::state_view lua, const runtime::replication::replication_stats& stats)
     {
         sol::table out = lua.create_table(0, 11);
@@ -270,6 +331,12 @@ namespace
         out["rejected"] = stats.rejected;
         out["calls_sent"] = stats.calls_sent;
         out["calls_received"] = stats.calls_received;
+        out["inputs_predicted"] = stats.inputs_predicted;
+        out["inputs_applied"] = stats.inputs_applied;
+        out["inputs_refused"] = stats.inputs_refused;
+        out["corrections"] = stats.corrections;
+        out["largest_correction"] = stats.largest_correction;
+        out["rewinds"] = stats.rewinds;
         return out;
     }
 
@@ -440,6 +507,76 @@ void runtime::scripting::bind_networking(script_host::state& host)
         {
             out["budget"] = self.server->snapshot_budget();
         }
+        return out;
+    };
+    // rep:simulate(fn): the simulation predicted nodes move by, fn(node, input, delta) on both sides; nil for none.
+    replicator["simulate"] = [](const replicator_ref& self, const sol::optional<sol::protected_function>& step)
+    { open(self).set_simulation(step ? lua_simulation(*step) : runtime::replication::simulation{}); };
+    // rep:input(node, input, delta): a client predicts the node it owns by one input (an array) over delta seconds.
+    replicator["input"] =
+        [](const replicator_ref& self, const node_ref& target, const sol::optional<sol::table>& values, double delta)
+    { return client_side(self, "input").input(&target.resolve(), arguments_of(values), delta); };
+    replicator["view_time"] = [](const replicator_ref& self) { return client_side(self, "view_time").view_time(); };
+    replicator["set_interpolation_delay"] = [](const replicator_ref& self, double seconds)
+    { client_side(self, "set_interpolation_delay").set_interpolation_delay(seconds); };
+    replicator["time"] = [](const replicator_ref& self) { return server_side(self, "time").time(); };
+    // rep:position_at(node or id, time): where a node with a hit radius was at a server time in the last second.
+    replicator["position_at"] =
+        [](const replicator_ref& self, const sol::object& which, double at) -> sol::optional<core::math::vec3>
+    {
+        runtime::replication::server_replicator& server = server_side(self, "position_at");
+        std::uint32_t id = 0;
+        if (which.is<node_ref>())
+        {
+            const auto* component = which.as<node_ref>().resolve().get_component<runtime::replicated_component>();
+            id = component != nullptr ? component->network_id : 0;
+        }
+        else if (which.get_type() == sol::type::number)
+        {
+            id = which.as<std::uint32_t>();
+        }
+        else
+        {
+            raise("net_replicator:position_at takes a node or a network id");
+        }
+        const std::optional<core::math::vec3> found = server.position_at(id, at);
+        if (!found)
+        {
+            return sol::nullopt;
+        }
+        return *found;
+    };
+    // rep:raycast_at(time, origin, direction, max_distance[, ignore]): the lag-compensated hit test.
+    replicator["raycast_at"] = [](const replicator_ref& self,
+                                  double at,
+                                  const core::math::vec3& origin,
+                                  const core::math::vec3& direction,
+                                  float max_distance,
+                                  const sol::object& ignore,
+                                  sol::this_state state) -> sol::object
+    {
+        runtime::replication::server_replicator& server = server_side(self, "raycast_at");
+        std::uint32_t skipped = 0;
+        if (ignore.is<node_ref>())
+        {
+            const auto* component = ignore.as<node_ref>().resolve().get_component<runtime::replicated_component>();
+            skipped = component != nullptr ? component->network_id : 0;
+        }
+        sol::state_view lua{state};
+        const std::optional<runtime::replication::rewind_hit> hit =
+            server.raycast_at(at, origin, direction, max_distance, skipped);
+        if (!hit)
+        {
+            return sol::make_object(lua, sol::lua_nil);
+        }
+        sol::table out = lua.create_table(0, 4);
+        out["id"] = hit->node_id;
+        if (runtime::node* target = hit->target.get())
+        {
+            out["node"] = runtime::scripting::make_node_ref(*target);
+        }
+        out["point"] = hit->point;
+        out["distance"] = hit->distance;
         return out;
     };
     replicator["close"] = [](replicator_ref& self)

@@ -248,7 +248,7 @@ the node it is about by network id (none for 0) and up to 16 field values, queue
 what a call may do is the receiver's to decide.
 A replicator whose scene is unloaded does nothing more (`scene_loaded`).
 The project's `networking.replication_rate_hz` and `networking.replication_bytes_per_second` are the rate and budget the hub hands out (`network_hub::replication`).
-Lua's `net.replicate(server_or_client, scene, {rate_hz, bytes_per_second})` makes a replicator (`net_replicator`: `call`, `receive`, `node`, `id`, `stats`, `open`, `close`;
+Lua's `net.replicate(server_or_client, scene, {rate_hz, bytes_per_second})` makes a replicator (`net_replicator`: `call`, `receive`, `node`, `id`, `stats`, `open`, `close`, with `simulate`, `input`, `view_time` and `set_interpolation_delay` for prediction and `time`, `position_at` and `raycast_at` for lag compensation;
 a client's `parent` option, `client_replicator::set_spawn_parent`, is what the nodes it spawns go under), and `<alpha/networking.hpp>` gives native code `alpha::replication` and the component.
 
 **Sequences** (`runtime/components/sequence_player_component.hpp`): a `sequence_player_component` (`"sequence_player"`:
