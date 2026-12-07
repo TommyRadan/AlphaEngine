@@ -432,7 +432,8 @@ function component:valid() end
 -- position() and is_simulated(); a navigation agent set_destination(v), stop(), destination() (nil
 -- without one), arrived(), velocity() and on_mesh(); a behaviour tree blackboard(), status(),
 -- active_path() and halt(); a perception component target(), sees(node), visible(), last_seen(),
--- heard(), heard_source() and forget(); an audio source play(), stop() and is_playing().
+-- heard(), heard_source() and forget(); an audio source play(), stop() and is_playing(); a sequence
+-- player play(), pause(), stop(), seek(time), time(), length() and is_playing().
 
 --- A behaviour tree's blackboard (a behaviour tree component's blackboard(), a Lua leaf's ctx.blackboard).
 ---@class blackboard

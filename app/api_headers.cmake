@@ -38,6 +38,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     assets/physics_material.hpp
     assets/reflection_capture.hpp
     assets/sdf_font.hpp
+    assets/sequence.hpp
     assets/string_table.hpp
     assets/tangent.hpp
     assets/texture_decode.hpp
@@ -220,6 +221,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/components/renderable_component.hpp
     runtime/components/rigidbody_component.hpp
     runtime/components/save_component.hpp
+    runtime/components/sequence_player_component.hpp
     runtime/components/ui_element_component.hpp
     runtime/engine_services.hpp
     runtime/engine_settings.hpp

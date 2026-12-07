@@ -331,7 +331,14 @@
  *   noise, or @c nil) and @c forget(); a behaviour tree's leaves written in Lua are
  *   runtime/scripting/script_leaf.hpp's; for an audio
  *   source, @c play(),
- *   @c stop() and @c is_playing(). A value of the wrong kind, a field the
+ *   @c stop() and @c is_playing(); for a sequence player
+ *   (@c "sequence_player"), @c play() (from where it is, from the start
+ *   once it has finished), @c pause(), @c stop() (back to the start, the
+ *   cameras it cut to put back), @c seek(time) (posing the sequence there
+ *   at once; the events before it do not fire), @c time(), @c length() and
+ *   @c is_playing(); a sequence's event keys emit their events to
+ *   @c events.on's listeners, with a table of @c sequence (the player's
+ *   node) and @c time as the payload. A value of the wrong kind, a field the
  *   type does not have and a field that does not apply to the component
  *   (a directional light's @c range) are errors.
  * - typed component handles — a light: @c kind, @c color, @c intensity,

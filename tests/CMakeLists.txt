@@ -28,6 +28,7 @@ target_sources(alpha_tests PRIVATE
     assets/bvh_tests.cpp
     assets/cook_tests.cpp
     assets/cooked_model_material_tests.cpp
+    assets/sequence_tests.cpp
     assets/string_table_tests.cpp
     assets/text_shaping_tests.cpp
     assets/world_layout_tests.cpp
@@ -203,6 +204,7 @@ if(ALPHAENGINE_WITH_SCRIPTING)
         runtime/reflection_probe_component_tests.cpp
         runtime/script_debugger_tests.cpp
         runtime/script_memory_tests.cpp
+        runtime/sequence_player_tests.cpp
     )
 endif()
 # The Lua API's tests and the reflection tests cover the physics, audio and

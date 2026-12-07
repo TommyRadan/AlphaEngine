@@ -37,6 +37,7 @@
 #include <rendering_engine/resources/asset_cache.hpp>
 #include <runtime/components/animator_component.hpp>
 #include <runtime/components/behavior_tree_component.hpp>
+#include <runtime/components/sequence_player_component.hpp>
 #include <runtime/engine_settings.hpp>
 #include <runtime/frame_capture.hpp>
 #include <runtime/lighting_bake.hpp>
@@ -859,6 +860,13 @@ namespace runtime
             [this](const frame_time& frame) { physics->interpolate(static_cast<float>(frame.alpha)); });
 #endif
         add(stage::update, "scene_update", order::scene_update, game, [this](const frame_time&) { scenes->update(); });
+        // Every sequence player, after the scripts' updates (so a cutscene
+        // has the last word on the nodes it drives), on game time.
+        add(stage::update,
+            "sequences",
+            order::sequences,
+            game,
+            [this](const frame_time& frame) { tick_sequence_players(*scenes, static_cast<float>(frame.delta)); });
         // Every behaviour tree, after the scripts' updates and before the
         // navigation steps the agents the trees send, on game time.
         add(stage::update,

@@ -39,6 +39,7 @@
 #include <runtime/components/animator_component.hpp>
 #include <runtime/components/behavior_tree_component.hpp>
 #include <runtime/components/mesh_component.hpp>
+#include <runtime/components/sequence_player_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
@@ -420,6 +421,25 @@ namespace
         };
         tree["halt"] = [](const component_ref& self) { resolve_as<runtime::behavior_tree_component>(self).halt(); };
         methods["behavior_tree"] = tree;
+
+        // A sequence player: playing, pausing, stopping and seeking its
+        // sequence, and where it is.
+        sol::table sequence = lua.create_table();
+        sequence["play"] = [](const component_ref& self)
+        { resolve_as<runtime::sequence_player_component>(self).play(); };
+        sequence["pause"] = [](const component_ref& self)
+        { resolve_as<runtime::sequence_player_component>(self).pause(); };
+        sequence["stop"] = [](const component_ref& self)
+        { resolve_as<runtime::sequence_player_component>(self).stop(); };
+        sequence["seek"] = [](const component_ref& self, float time)
+        { resolve_as<runtime::sequence_player_component>(self).seek(time); };
+        sequence["time"] = [](const component_ref& self)
+        { return resolve_as<runtime::sequence_player_component>(self).time(); };
+        sequence["length"] = [](const component_ref& self)
+        { return resolve_as<runtime::sequence_player_component>(self).length(); };
+        sequence["is_playing"] = [](const component_ref& self)
+        { return resolve_as<runtime::sequence_player_component>(self).playing(); };
+        methods["sequence_player"] = sequence;
 
         bind_animator_methods(methods, lua);
 
