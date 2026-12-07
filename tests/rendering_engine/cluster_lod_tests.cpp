@@ -172,3 +172,19 @@ TEST_CASE("cluster lod: without a scale a view draws the full level")
     CHECK(coarse.closed);
     CHECK(coarse.triangles < full);
 }
+
+TEST_CASE("cluster lod: the cut rule draws a coarser cluster in place of an absent finer group")
+{
+    // Own error 4 pixels, parent's 9, threshold 2: too coarse while its finer
+    // group is held, drawn in its place while that group is absent.
+    CHECK_FALSE(rendering_engine::cluster_cut_selected(4.0f, 9.0f, 2.0f));
+    CHECK(rendering_engine::cluster_cut_selected(
+        4.0f, 9.0f, 2.0f, rendering_engine::cluster_residency{.present = true, .source_absent = true}));
+    // A cluster whose own group is absent is never drawn.
+    CHECK_FALSE(rendering_engine::cluster_cut_selected(
+        1.0f, 9.0f, 2.0f, rendering_engine::cluster_residency{.present = false}));
+    // A finer parent than the threshold leaves the cluster to its parent.
+    CHECK_FALSE(rendering_engine::cluster_cut_selected(
+        1.0f, 2.0f, 2.0f, rendering_engine::cluster_residency{.present = true, .source_absent = true}));
+    CHECK(rendering_engine::cluster_cut_selected(1.0f, 2.5f, 2.0f));
+}
