@@ -516,9 +516,13 @@ namespace rendering_engine::gpu::backend::metal
     MTL::RenderPipelineState*
     mtl_device::compile_variant(mtl_pipeline& record, const attachment_formats& formats, const vertex_strides& strides)
     {
+        // A swapchain variant is built for the drawable's pixel format,
+        // which follows the display encoding, so it is keyed by that too.
+        const uint64_t drawable_format = formats.swapchain ? m_drawable_format : 0;
         for (const mtl_pipeline_variant& variant : record.variants)
         {
-            if (same_attachment_formats(variant.formats, formats) && variant.strides == strides)
+            if (same_attachment_formats(variant.formats, formats) && variant.strides == strides &&
+                variant.drawable_format == drawable_format)
             {
                 return variant.state;
             }
@@ -573,7 +577,7 @@ namespace rendering_engine::gpu::backend::metal
         for (uint32_t i = 0; i < formats.color_count && i < max_color_attachments; ++i)
         {
             MTL::RenderPipelineColorAttachmentDescriptor* const attachment = state->colorAttachments()->object(i);
-            attachment->setPixelFormat(formats.swapchain ? drawable_pixel_format
+            attachment->setPixelFormat(formats.swapchain ? static_cast<MTL::PixelFormat>(m_drawable_format)
                                                          : to_mtl_pixel_format(formats.color[i]));
             describe_blend(attachment,
                            i < descriptor.attachment_blend.size() ? descriptor.attachment_blend[i] : descriptor.blend);
@@ -607,6 +611,7 @@ namespace rendering_engine::gpu::backend::metal
             // table for a group whose dynamic buffer it leaves alone: Metal's
             // reflection says which it reads.
             mtl_pipeline_variant variant{formats, strides, compiled};
+            variant.drawable_format = drawable_format;
             variant.vertex_buffer_indices =
                 record.vertex_buffer_indices &
                 (reflection != nullptr ? used_buffer_indices(reflection->vertexBindings()) : ~0u);
@@ -636,9 +641,11 @@ namespace rendering_engine::gpu::backend::metal
     mtl_device::pipeline_variant(mtl_pipeline& record, const attachment_formats& formats, const vertex_strides& strides)
     {
         const std::lock_guard lock{m_variant_mutex};
+        const uint64_t drawable_format = formats.swapchain ? m_drawable_format : 0;
         for (const mtl_pipeline_variant& variant : record.variants)
         {
-            if (same_attachment_formats(variant.formats, formats) && variant.strides == strides)
+            if (same_attachment_formats(variant.formats, formats) && variant.strides == strides &&
+                variant.drawable_format == drawable_format)
             {
                 return variant;
             }

@@ -164,6 +164,10 @@ namespace rendering_engine::gpu::backend::metal
         // Metal's reflection of the state reports them.
         uint32_t vertex_buffer_indices{0};
         uint32_t fragment_buffer_indices{0};
+        // The drawable's pixel format (an MTL::PixelFormat value) the
+        // variant was built for, when @c formats targets the swapchain;
+        // 0 (MTL::PixelFormatInvalid) otherwise.
+        uint64_t drawable_format{0};
     };
 
     struct mtl_pipeline
@@ -518,7 +522,20 @@ namespace rendering_engine::gpu::backend::metal
         // The window's Metal view and its layer, which the view owns.
         surface_desc m_surface{};
         void* m_view{nullptr};
+        // At a frame top: give the layer the pixel format, colour space and
+        // extended dynamic range of the requested display encoding when the
+        // request changed.
+        void apply_display_output();
+        // Sets the layer up to present in @p encoding.
+        void configure_layer(display_encoding encoding);
+
         CA::MetalLayer* m_layer{nullptr};
+        // The layer's pixel format (an MTL::PixelFormat value) and the
+        // encoding it presents in, which init and apply_display_output
+        // set; the format follows the encoding.
+        uint64_t m_drawable_format{0};
+        display_encoding m_display_encoding{display_encoding::sdr};
+        display_encoding m_applied_display_encoding{display_encoding::sdr};
         uint32_t m_width{0};
         uint32_t m_height{0};
         MTL::Texture* m_swapchain_depth{nullptr};
