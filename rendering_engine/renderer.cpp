@@ -603,6 +603,8 @@ void rendering_engine::renderer::init(const render_services& services)
     // it always has.
     m_display_output = nullptr;
     m_hdr_output = false;
+    m_hdr_headroom = 1.0f;
+    m_hdr_metadata_peak = 0.0f;
 
     // Start the post chain from the persisted values core::load_settings
     // resolved (settings.json, ALPHAENGINE_* variables, command line).
@@ -1093,7 +1095,11 @@ bool rendering_engine::renderer::update_views()
         const uint32_t output_height = v.viewport.height;
         const uint32_t render_width = scaled_extent(output_width, v.render_scale);
         const uint32_t render_height = scaled_extent(output_height, v.render_scale);
-        resources->resize(render_width, render_height, output_width, output_height);
+        // A view drawing into the composition of HDR output keeps the
+        // tonemap's highlights over SDR white in a float LDR target.
+        const gpu::texture_format ldr_format =
+            v.on_swapchain() && m_composition.target.valid() ? view_hdr_ldr_color_format : view_ldr_color_format;
+        resources->resize(render_width, render_height, output_width, output_height, ldr_format);
         reallocated = resources->transients().update(
                           gpu, m_passes.graph().transients, render_width, render_height, output_width, output_height) ||
                       reallocated;
@@ -1253,6 +1259,7 @@ void rendering_engine::renderer::begin_view(frame_context& ctx,
     output.viewport = v.viewport;
     output.clear = clear_output;
     output.srgb = v.on_swapchain() ? !m_composition.target.valid() && gpu.swapchain_encodes_srgb() : true;
+    output.hdr_headroom = v.on_swapchain() && m_composition.target.valid() ? m_hdr_headroom : 1.0f;
     store.publish(frame_resources::output, output);
     store.publish(frame_resources::scene_color, resources.scene_color());
     store.publish(frame_resources::scene_depth, resources.scene_depth());
@@ -1382,6 +1389,7 @@ void rendering_engine::renderer::update_display_output()
     }
     if (!hdr_output)
     {
+        m_hdr_headroom = 1.0f;
         release_composition();
         return;
     }
@@ -1406,8 +1414,29 @@ void rendering_engine::renderer::update_display_output()
             gpu.destroy(old.target);
         }
     }
-    const float setting = m_services.graphics != nullptr ? m_services.graphics->paper_white : 0.0f;
-    m_display_output->set_paper_white(resolve_paper_white(setting, capabilities));
+    const float paper_white_setting = m_services.graphics != nullptr ? m_services.graphics->paper_white : 0.0f;
+    const float paper_white = resolve_paper_white(paper_white_setting, capabilities);
+    m_display_output->set_paper_white(paper_white);
+
+    // The tonemap takes highlights over SDR white while the renderer asks
+    // the device for an HDR encoding, so automatic HDR output on an SDR
+    // display keeps the SDR curve; a swapchain that fell back to SDR scales
+    // them down to SDR white, keeping their hue, and the composition holds
+    // them all the same.
+    const float peak_setting = m_services.graphics != nullptr ? m_services.graphics->hdr_peak : 0.0f;
+    const float peak = resolve_hdr_peak(peak_setting, capabilities);
+    const bool requests_hdr = gpu.requested_display_encoding() != gpu::display_encoding::sdr;
+    m_hdr_headroom = requests_hdr ? hdr_headroom(peak, paper_white) : 1.0f;
+    if (peak != m_hdr_metadata_peak)
+    {
+        // The content's brightest pixel is the peak the tonemap reaches.
+        gpu::hdr_metadata metadata{};
+        metadata.max_luminance = peak;
+        metadata.max_content_light_level = peak;
+        metadata.max_frame_average_light_level = std::min(metadata.max_frame_average_light_level, peak);
+        gpu.set_hdr_metadata(metadata);
+        m_hdr_metadata_peak = peak;
+    }
 }
 
 void rendering_engine::renderer::release_composition()
@@ -1842,6 +1871,12 @@ rendering_engine::gpu::texture rendering_engine::renderer::ldr_color_texture() c
 {
     const view_resources* view = primary_view();
     return view != nullptr ? view->ldr_color().texture : gpu::texture{};
+}
+
+rendering_engine::gpu::texture_format rendering_engine::renderer::ldr_color_format() const
+{
+    const view_resources* view = primary_view();
+    return view != nullptr ? view->ldr_format() : view_ldr_color_format;
 }
 
 const rendering_engine::transient_pool& rendering_engine::renderer::transients() const noexcept

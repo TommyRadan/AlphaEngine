@@ -11,6 +11,7 @@
 #include <rendering_engine/gpu/shader_hot_reload.hpp>
 #include <rendering_engine/passes/post/fullscreen_triangle.hpp>
 #include <rendering_engine/passes/view_bind_group.hpp>
+#include <rendering_engine/view_resources.hpp>
 
 namespace rendering_engine
 {
@@ -66,7 +67,8 @@ namespace rendering_engine
         descriptor.rasterizer = rasterizer;
         descriptor.bind_group_layouts.push_back(frame_layout);
         descriptor.bind_group_layouts.push_back(m_depth_layout);
-        descriptor.attachments = {gpu::attachment_formats::single_color(gpu::texture_format::rgba8_unorm)};
+        descriptor.attachments = {gpu::attachment_formats::single_color(view_ldr_color_format),
+                                  gpu::attachment_formats::single_color(view_hdr_ldr_color_format)};
         m_pipeline = gpu.create_pipeline(descriptor);
     }
 

@@ -14,6 +14,14 @@
 // swapchain format, which encodes on store, u_tonemap.encodeGamma is 0 and
 // the output stays linear, so gamma is applied once.
 //
+// In HDR output the view draws into the composition target, a float
+// image where 1 is SDR white, and u_tonemap.headroom (above 1) is how far
+// over it the display reaches. The curve's result is kept while its
+// brightest channel stays at or below hdrTonemapKnee and, above it,
+// scaled along a hue-preserving shoulder that reaches the headroom where
+// the curve reaches 1 (rendering_engine::hdr_tonemap is the CPU twin). A
+// headroom of 1 skips it, so the SDR image is unchanged.
+//
 // u_tonemap.op selects the curve and matches the
 // rendering_engine::tonemap_operator enumerator values exactly:
 // 0 = none (clamp only), 1 = Reinhard, 2 = ACES filmic.
@@ -31,16 +39,20 @@
 [[vk::binding(0, 0)]] Texture2D sceneColor;
 [[vk::binding(0 + BINDING_SAMPLER_OFFSET, 0)]] SamplerState sceneColor_sampler;
 
-// The std140 { float, int, float, int } block fills the 16-byte minimum;
-// exposure sits at offset 0, op at 4, gradingIntensity at 8 and
-// encodeGamma at 12.
+// The std140 block: exposure at offset 0, op at 4, gradingIntensity at 8,
+// encodeGamma at 12 and headroom at 16, padded to 32 bytes.
 struct Tonemap
 {
     float exposure;
     int op;
     float gradingIntensity;
     int encodeGamma;
+    float headroom;
+    float3 padding;
 };
+
+// rendering_engine::hdr_tonemap_knee.
+static const float hdrTonemapKnee = 0.6;
 
 [[vk::binding(1, 0)]] ConstantBuffer<Tonemap> u_tonemap;
 
@@ -120,5 +132,16 @@ float4 ps_main(fullscreen_varyings input) : SV_Target0
 #endif
     // The grading table is display-referred, so the encode happens either
     // way and is undone for an sRGB swapchain.
-    return float4(u_tonemap.encodeGamma != 0 ? srgb : pow(srgb, ((float3)(2.2))), 1.0);
+    if (u_tonemap.headroom <= 1.0)
+    {
+        return float4(u_tonemap.encodeGamma != 0 ? srgb : pow(srgb, ((float3)(2.2))), 1.0);
+    }
+    float3 linearColor = pow(srgb, ((float3)(2.2)));
+    float brightest = max(ldr.r, max(ldr.g, ldr.b));
+    if (brightest > hdrTonemapKnee)
+    {
+        float past = (brightest - hdrTonemapKnee) / (1.0 - hdrTonemapKnee);
+        linearColor *= 1.0 + (u_tonemap.headroom - 1.0) * past * past / brightest;
+    }
+    return float4(u_tonemap.encodeGamma != 0 ? pow(linearColor, ((float3)(1.0 / 2.2))) : linearColor, 1.0);
 }
