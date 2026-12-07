@@ -147,6 +147,7 @@ void rendering_engine::camera::set_lens(const lens_settings& lens) noexcept
         held(lens.focal_length, m_lens.focal_length, lens_settings::min_focal_length, lens_settings::max_focal_length);
     m_lens.blade_count = std::clamp(lens.blade_count, 0, lens_settings::max_blade_count);
     m_lens.blade_rotation = std::isfinite(lens.blade_rotation) ? lens.blade_rotation : m_lens.blade_rotation;
+    m_lens.lens_flare = held(lens.lens_flare, m_lens.lens_flare, 0.0f, lens_settings::max_lens_flare);
     m_lens.chromatic_aberration =
         held(lens.chromatic_aberration, m_lens.chromatic_aberration, 0.0f, lens_settings::max_chromatic_aberration);
     m_lens.vignette = held(lens.vignette, m_lens.vignette, 0.0f, 1.0f);

@@ -138,7 +138,8 @@ namespace rendering_engine
          *        @c lens_settings::max_focal_length], the focus distance to
          *        [@c lens_settings::min_focus_distance,
          *        @c lens_settings::max_focus_distance], the blades to
-         *        [0, @c lens_settings::max_blade_count], the chromatic
+         *        [0, @c lens_settings::max_blade_count], the lens flare to
+         *        [0, @c lens_settings::max_lens_flare], the chromatic
          *        aberration to [0, @c lens_settings::max_chromatic_aberration]
          *        and the vignette, the film grain and the sharpening to
          *        [0, 1]; a value that is not a number (an infinite rotation

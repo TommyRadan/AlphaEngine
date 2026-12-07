@@ -8,6 +8,7 @@
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/passes/frame_resources.hpp>
 #include <rendering_engine/passes/pass.hpp>
+#include <rendering_engine/passes/post/lens_flare.hpp>
 #include <rendering_engine/passes/transient_pool.hpp>
 #include <rendering_engine/post_settings.hpp>
 
@@ -53,7 +54,19 @@ namespace rendering_engine
      * uploaded and rewrites only the UBO(s) a changed field affects. The
      * blur offsets stay static — they depend only on the target
      * dimensions.
-     * @ref bloom_settings::enabled early-outs @ref record entirely,
+     *
+     * The pass also draws the lens flare the view's camera asks for
+     * (@c lens_settings::lens_flare, while @ref lens_flare_settings::enabled
+     * allows it): after the pyramid, a stage gathers the flare's ghosts and
+     * halo from the second level's blurred highlights into the first
+     * level's horizontal target, which the pyramid is done with, and the
+     * composite adds it over the HDR image by the lens's strength (see
+     * @c lens_flare.hpp). Bloom and the flare share the bright pass and the
+     * pyramid, so the flare runs while bloom is off too, then without the
+     * mips' composite; a camera that asks for no flare draws exactly what
+     * it did without it.
+     *
+     * With bloom off and no flare asked for, @ref record draws nothing,
      * leaving the HDR scene colour it would have brightened untouched,
      * rather than removing the pass from the pass list.
      */
@@ -98,18 +111,20 @@ namespace rendering_engine
         gpu::shader_module m_threshold_shader{};
         gpu::shader_module m_blur_shader{};
         gpu::shader_module m_composite_shader{};
+        gpu::shader_module m_flare_shader{};
 
         gpu::buffer m_vertex_buffer{};
 
         // One shared {texture @0, uniform_buffer @1} layout backs every
         // stage's pipeline and bind group — the bright-pass, both blur
-        // directions and the composite all read a single input texture
-        // plus a small params UBO.
+        // directions, the lens flare and the composite all read a single
+        // input texture plus a small params UBO.
         gpu::bind_group_layout m_io_layout{};
 
         gpu::pipeline m_threshold_pipeline{};
         gpu::pipeline m_blur_pipeline{};
         gpu::pipeline m_composite_pipeline{};
+        gpu::pipeline m_flare_pipeline{};
 
         // Resource helpers shared by every stage: a static vec4 params UBO,
         // and a {texture @0, ubo @1} bind group on @ref m_io_layout.
@@ -126,6 +141,13 @@ namespace rendering_engine
         // transients. Expects them released.
         void create_pyramid(view_state& state);
 
+        // Creates the view's lens flare buffers holding @p block and
+        // @p strength.
+        void create_flare(view_state& state, const lens_flare_block& block, float strength) const;
+
+        // Builds the lens flare's bind groups over the view's pyramid.
+        void create_flare_bind_groups(view_state& state) const;
+
         // Rewrites @p state's threshold UBO from {threshold, knee}; called
         // from prepare() whenever either differs from what it baked.
         void write_threshold_ubo(view_state& state, float threshold, float knee);
@@ -140,8 +162,11 @@ namespace rendering_engine
         bool m_enabled{false};
 
         // Whether this frame's record() draws (the pass is live and bloom
-        // is enabled), decided by prepare().
+        // is enabled or the camera asks for a lens flare), and which of the
+        // two it draws, decided by prepare().
         bool m_draws{false};
+        bool m_draw_bloom{false};
+        bool m_draw_flare{false};
 
         // The HDR target the composite blends into this frame, looked up
         // by prepare(), and what the view keeps, which record() draws

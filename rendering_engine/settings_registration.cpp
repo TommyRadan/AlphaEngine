@@ -65,6 +65,11 @@ namespace rendering_engine
         constexpr float k_max_exposure_ev = 32.0f;
         constexpr float k_max_exposure_speed = 100.0f;
         constexpr float k_max_exposure_compensation = 16.0f;
+        constexpr float k_max_lens_flare_threshold = lens_flare_settings::max_threshold;
+        constexpr unsigned int k_max_lens_flare_ghosts = lens_flare_settings::max_ghost_count;
+        constexpr float k_max_lens_flare_halo_radius = lens_flare_settings::max_halo_radius;
+        constexpr float k_max_lens_flare_halo_strength = lens_flare_settings::max_halo_strength;
+        constexpr float k_max_lens_flare_dispersion = lens_flare_settings::max_dispersion;
         constexpr unsigned int k_min_chromatic_aberration_samples = chromatic_aberration_settings::min_samples;
         constexpr unsigned int k_max_chromatic_aberration_samples = chromatic_aberration_settings::max_samples;
         constexpr float k_min_vignette_smoothness = vignette_settings::min_smoothness;
@@ -984,6 +989,41 @@ namespace rendering_engine
                                              k_max_exposure_compensation),
                           "auto_exposure_compensation",
                           "  --auto-exposure-compensation <stops>  stops added to the adapted exposure\n");
+        with_post_surface(section.add_flag("lens_flare", &post_process_settings::lens_flare),
+                          "lens_flare",
+                          "  --lens-flare <on|off>                 lens flare for the cameras that ask\n");
+        with_post_surface(
+            section.add_number(
+                "lens_flare_threshold", &post_process_settings::lens_flare_threshold, 0.0f, k_max_lens_flare_threshold),
+            "lens_flare_threshold",
+            "  --lens-flare-threshold <t>            brightness past bloom's threshold to flare\n");
+        with_post_surface(
+            section.add_count(
+                "lens_flare_ghosts", &post_process_settings::lens_flare_ghosts, 0, k_max_lens_flare_ghosts),
+            "lens_flare_ghosts",
+            "  --lens-flare-ghosts <n>               ghosts in the flare's row, 0 to 8\n");
+        with_post_surface(section.add_number(
+                              "lens_flare_ghost_spacing", &post_process_settings::lens_flare_ghost_spacing, 0.0f, 1.0f),
+                          "lens_flare_ghost_spacing",
+                          "  --lens-flare-ghost-spacing <s>        step between ghosts, 0 to 1\n");
+        with_post_surface(section.add_number("lens_flare_halo_radius",
+                                             &post_process_settings::lens_flare_halo_radius,
+                                             0.0f,
+                                             k_max_lens_flare_halo_radius),
+                          "lens_flare_halo_radius",
+                          "  --lens-flare-halo-radius <r>          halo radius in image heights\n");
+        with_post_surface(section.add_number("lens_flare_halo_strength",
+                                             &post_process_settings::lens_flare_halo_strength,
+                                             0.0f,
+                                             k_max_lens_flare_halo_strength),
+                          "lens_flare_halo_strength",
+                          "  --lens-flare-halo-strength <s>        halo brightness beside the ghosts\n");
+        with_post_surface(section.add_number("lens_flare_dispersion",
+                                             &post_process_settings::lens_flare_dispersion,
+                                             0.0f,
+                                             k_max_lens_flare_dispersion),
+                          "lens_flare_dispersion",
+                          "  --lens-flare-dispersion <d>           colour split in image heights\n");
         with_post_surface(section.add_flag("chromatic_aberration", &post_process_settings::chromatic_aberration),
                           "chromatic_aberration",
                           "  --chromatic-aberration <on|off>       colour fringes for the cameras that ask\n");
@@ -1079,6 +1119,15 @@ namespace rendering_engine
                 LOG_INF("Post settings: subsurface_scattering=%s (quality=%s)",
                         core::on_off(s.subsurface_scattering),
                         subsurface_scattering_level_name(s.subsurface_scattering_quality));
+                LOG_INF("Post settings: lens_flare=%s (threshold=%.2f ghosts=%u ghost_spacing=%.2f halo_radius=%.2f "
+                        "halo_strength=%.2f dispersion=%.4f)",
+                        core::on_off(s.lens_flare),
+                        static_cast<double>(s.lens_flare_threshold),
+                        s.lens_flare_ghosts,
+                        static_cast<double>(s.lens_flare_ghost_spacing),
+                        static_cast<double>(s.lens_flare_halo_radius),
+                        static_cast<double>(s.lens_flare_halo_strength),
+                        static_cast<double>(s.lens_flare_dispersion));
                 LOG_INF("Post settings: chromatic_aberration=%s (samples=%u) vignette=%s (smoothness=%.2f "
                         "roundness=%.2f) film_grain=%s (size=%.2f response=%.2f) sharpen=%s (radius=%.2f)",
                         core::on_off(s.chromatic_aberration),

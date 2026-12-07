@@ -107,6 +107,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/ibl_irradiance.hlsl
     passes/ibl_prefilter.hlsl
     passes/instance_cull.hlsl
+    passes/lens_flare.hlsl
     passes/light_cluster_heatmap.hlsl
     passes/light_clusters.hlsl
     passes/lightmap_bake.hlsl

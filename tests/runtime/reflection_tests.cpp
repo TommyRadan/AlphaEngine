@@ -347,6 +347,7 @@ TEST_CASE("reflection: every built-in component saves, loads and clones to the s
              lens.focal_length = 85.0f;
              lens.blade_count = 6;
              lens.blade_rotation = 0.25f;
+             lens.lens_flare = 0.8f;
              lens.chromatic_aberration = 0.004f;
              lens.vignette = 0.3f;
              lens.film_grain = 0.2f;
@@ -906,11 +907,13 @@ TEST_CASE("reflection: a perspective camera saves its lens and a load holds it t
     CHECK_FALSE(flat_fields.contains("focus_distance"));
 }
 
-TEST_CASE("reflection: a camera of either projection saves its film effects and a load holds them to their range")
+TEST_CASE("reflection: a camera of either projection saves its lens and film effects and a load holds them to their "
+          "range")
 {
     engine_fixture fixture;
     runtime::camera_component camera{std::make_unique<rendering_engine::orthographic_camera>()};
     rendering_engine::lens_settings lens{};
+    lens.lens_flare = 1.5f;
     lens.chromatic_aberration = 0.01f;
     lens.vignette = 0.5f;
     lens.film_grain = 0.25f;
@@ -921,6 +924,7 @@ TEST_CASE("reflection: a camera of either projection saves its film effects and 
 
     const nlohmann::json fields = check_round_trip(fixture.scene(), eye)[0]["fields"];
     CAPTURE(fields.dump());
+    CHECK(fields["lens_flare"] == 1.5);
     CHECK(fields["chromatic_aberration"].get<double>() == doctest::Approx(0.01));
     CHECK(fields["vignette"] == 0.5);
     CHECK(fields["film_grain"] == 0.25);
@@ -930,6 +934,7 @@ TEST_CASE("reflection: a camera of either projection saves its film effects and 
     nlohmann::json document = nlohmann::json::parse(saved);
     document["nodes"][0]["components"][0]["fields"]["vignette"] = 4.0;
     document["nodes"][0]["components"][0]["fields"]["chromatic_aberration"] = 1.0;
+    document["nodes"][0]["components"][0]["fields"]["lens_flare"] = -2.0;
     const auto parsed = runtime::scene_document::parse(document.dump());
     REQUIRE(parsed.has_value());
     const std::vector<runtime::node*> loaded = runtime::instantiate(*parsed, fixture.scene().root);
@@ -939,6 +944,7 @@ TEST_CASE("reflection: a camera of either projection saves its film effects and 
     CHECK(copy->get()->lens().vignette == 1.0f);
     CHECK(copy->get()->lens().chromatic_aberration == rendering_engine::lens_settings::max_chromatic_aberration);
     CHECK(copy->get()->lens().sharpen == 0.75f);
+    CHECK(copy->get()->lens().lens_flare == 0.0f);
 }
 
 TEST_CASE("reflection: a camera made from the default settings has a 70 degree vertical field of view")

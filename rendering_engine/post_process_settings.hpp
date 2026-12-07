@@ -200,7 +200,13 @@ namespace rendering_engine
         /** @brief Stops added on top of the adapted exposure (positive brightens). */
         float auto_exposure_compensation{0.0f};
 
-        // The film effects' switches sit together, ahead of their shapes, so the struct packs them side by side.
+        // The lens and film effects' switches sit together, ahead of their shapes, so the struct packs them.
+
+        /**
+         * @brief Whether a camera whose lens asks for a lens flare (@c camera::set_lens) gets one; off turns it off
+         *        for every camera.
+         */
+        bool lens_flare{true};
 
         /**
          * @brief Whether a camera whose lens asks for chromatic aberration (@c camera::set_lens) gets it; off turns
@@ -216,6 +222,24 @@ namespace rendering_engine
 
         /** @brief Whether a camera whose lens asks for sharpening gets it; off turns it off for every camera. */
         bool sharpen{true};
+
+        /** @brief Brightness, past the bloom threshold, a blurred highlight needs to flare. */
+        float lens_flare_threshold{0.0f};
+
+        /** @brief Ghosts in the lens flare's row. */
+        unsigned int lens_flare_ghosts{4};
+
+        /** @brief The step between the lens flare's ghosts, a fraction of the way to the image's centre. */
+        float lens_flare_ghost_spacing{0.35f};
+
+        /** @brief The lens flare's halo radius, in image heights. */
+        float lens_flare_halo_radius{0.45f};
+
+        /** @brief The lens flare's halo brightness beside its ghosts'. */
+        float lens_flare_halo_strength{0.5f};
+
+        /** @brief How far apart the red and the blue of the lens flare lie, in image heights. */
+        float lens_flare_dispersion{0.004f};
 
         /** @brief Samples the chromatic aberration takes along the line from the image's centre through each pixel. */
         unsigned int chromatic_aberration_samples{3};

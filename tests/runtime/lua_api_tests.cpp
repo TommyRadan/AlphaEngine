@@ -2010,19 +2010,21 @@ return director
     CHECK(text(*director, "flat").find("only a perspective camera has a focus_distance") != std::string::npos);
 }
 
-TEST_CASE("lua: a camera's film effects, from add_component and its properties, held to their range")
+TEST_CASE("lua: a camera's lens and film effects, from add_component and its properties, held to their range")
 {
     engine_fixture fixture;
     runtime::lua_behavior* director = fixture.attach("director", "director.lua", R"(
-local director = { properties = { added = 0, aberration = 0, vignette = 0, grain = 0, sharpen = 0 } }
+local director = { properties = { added = 0, flare = 0, aberration = 0, vignette = 0, grain = 0, sharpen = 0 } }
 function director:on_start()
     self.node:add_component("camera", { projection = "orthographic", vignette = 0.25 })
     local camera = self.node:camera()
     self.added = camera.vignette
+    camera.lens_flare = 100
     camera.chromatic_aberration = 0.5
     camera.vignette = 0.75
     camera.film_grain = -1
     camera.sharpen = 0.5
+    self.flare = camera.lens_flare
     self.aberration = camera.chromatic_aberration
     self.vignette = camera.vignette
     self.grain = camera.film_grain
@@ -2034,6 +2036,7 @@ return director
     fixture.frame();
     CHECK_FALSE(director->has_failed());
     CHECK(number(*director, "added") == doctest::Approx(0.25f));
+    CHECK(number(*director, "flare") == doctest::Approx(rendering_engine::lens_settings::max_lens_flare));
     CHECK(number(*director, "aberration") ==
           doctest::Approx(rendering_engine::lens_settings::max_chromatic_aberration));
     CHECK(number(*director, "vignette") == doctest::Approx(0.75f));

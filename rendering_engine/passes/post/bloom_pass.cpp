@@ -16,6 +16,8 @@
 #include <rendering_engine/gpu/shader.hpp>
 #include <rendering_engine/gpu/shader_hot_reload.hpp>
 #include <rendering_engine/passes/post/fullscreen_triangle.hpp>
+#include <rendering_engine/passes/post/lens_flare.hpp>
+#include <rendering_engine/render_proxies.hpp>
 
 namespace
 {
@@ -55,6 +57,13 @@ namespace
     // allocation, so each baked params UBO is a single vec4.
     constexpr size_t params_ubo_size = 16;
 
+    // The pyramid level whose blurred highlights the lens flare gathers
+    // from, and the level whose horizontal target it is drawn into once the
+    // pyramid is done with it: a quarter and a half of the output's
+    // resolution.
+    constexpr uint32_t flare_source_level = 1;
+    constexpr uint32_t flare_target_level = 0;
+
     // The bright-pass, separable-blur and composite fragment stages are
     // shaders/passes/bloom_{threshold,blur,composite}.hlsl, drawn over
     // the shared fullscreen triangle.
@@ -89,6 +98,20 @@ namespace rendering_engine
             uint32_t height{0};
         };
 
+        // Releases the lens flare's bind groups. Safe mid-frame, like the
+        // pyramid's.
+        void release_flare_bind_groups()
+        {
+            for (gpu::bind_group* group : {&flare_composite_bind_group, &flare_bind_group})
+            {
+                if (group->valid())
+                {
+                    device->destroy(*group);
+                    *group = {};
+                }
+            }
+        }
+
         explicit view_state(gpu::device& device) : device(&device), levels(bloom_mip_count) {}
 
         ~view_state() override
@@ -107,6 +130,13 @@ namespace rendering_engine
             {
                 device->destroy(threshold_ubo);
             }
+            for (gpu::buffer* buffer : {&flare_strength_ubo, &flare_ubo})
+            {
+                if (buffer->valid())
+                {
+                    device->destroy(*buffer);
+                }
+            }
         }
 
         view_state(const view_state&) = delete;
@@ -117,6 +147,7 @@ namespace rendering_engine
         // them.
         void release_pyramid()
         {
+            release_flare_bind_groups();
             for (bloom_level& level : levels)
             {
                 for (gpu::bind_group* group :
@@ -164,6 +195,18 @@ namespace rendering_engine
         // level's weight_ubo; create_pyramid bakes the UBOs from it, so a
         // rebuild bakes whatever was last applied.
         bloom_settings settings{};
+
+        // The lens flare's, created the first frame the view's camera asks
+        // for one: its parameter block and its strength, what they hold,
+        // and the bind groups of its stage (over the source level's blurred
+        // highlights) and of its composite (over the target it is drawn
+        // into), which go with the pyramid's.
+        gpu::buffer flare_ubo{};
+        gpu::buffer flare_strength_ubo{};
+        lens_flare_block flare_block{};
+        float flare_strength{0.0f};
+        gpu::bind_group flare_bind_group{};
+        gpu::bind_group flare_composite_bind_group{};
     };
 
     bloom_pass::bloom_pass(gpu::device& device, uint32_t width, uint32_t height) : m_device(&device)
@@ -185,6 +228,7 @@ namespace rendering_engine
         m_blur_shader = gpu::create_library_shader_module(gpu, "passes/bloom_blur.hlsl", gpu::shader_stage::fragment);
         m_composite_shader =
             gpu::create_library_shader_module(gpu, "passes/bloom_composite.hlsl", gpu::shader_stage::fragment);
+        m_flare_shader = gpu::create_library_shader_module(gpu, "passes/lens_flare.hlsl", gpu::shader_stage::fragment);
 
         // -- Fullscreen-triangle vertex buffer ------------------------
         gpu::buffer_descriptor vb_descriptor{};
@@ -215,9 +259,10 @@ namespace rendering_engine
         rasterizer.front = gpu::front_face::counter_clockwise;
         rasterizer.polygon = gpu::polygon_mode::fill;
 
-        // Threshold and blur write into a freshly cleared target, so no
-        // blending; the composite accumulates each mip on top of the
-        // scene already in the target, so it blends additively.
+        // Threshold, blur and the lens flare write into a freshly cleared
+        // target, so no blending; the composite accumulates each mip, and
+        // the flare, on top of the scene already in the target, so it
+        // blends additively.
         gpu::blend_state opaque_blend{};
         opaque_blend.enabled = false;
 
@@ -246,6 +291,7 @@ namespace rendering_engine
         m_threshold_pipeline = make_pipeline(m_threshold_shader, opaque_blend);
         m_blur_pipeline = make_pipeline(m_blur_shader, opaque_blend);
         m_composite_pipeline = make_pipeline(m_composite_shader, additive_blend);
+        m_flare_pipeline = make_pipeline(m_flare_shader, opaque_blend);
 
         // -- Threshold params, bright pass target + blur pyramid ------
         // Per view, over the view's transients, built by prepare().
@@ -329,6 +375,28 @@ namespace rendering_engine
         }
     }
 
+    void bloom_pass::create_flare(view_state& state, const lens_flare_block& block, float strength) const
+    {
+        auto& gpu = *m_device;
+        gpu::buffer_descriptor descriptor{};
+        descriptor.size = sizeof(lens_flare_block);
+        descriptor.usage = gpu::buffer_usage_uniform | gpu::buffer_usage_copy_dst;
+        descriptor.hint = gpu::buffer_usage_hint::static_data;
+        descriptor.initial_data = &block;
+        state.flare_ubo = gpu.create_buffer(descriptor);
+        state.flare_block = block;
+        state.flare_strength_ubo = create_params_ubo({strength, 0.0f, 0.0f, 0.0f});
+        state.flare_strength = strength;
+    }
+
+    void bloom_pass::create_flare_bind_groups(view_state& state) const
+    {
+        state.flare_bind_group =
+            create_bind_group(state.levels[flare_source_level].vertical.texture(), state.flare_ubo);
+        state.flare_composite_bind_group =
+            create_bind_group(state.levels[flare_target_level].horizontal.texture(), state.flare_strength_ubo);
+    }
+
     void bloom_pass::write_threshold_ubo(view_state& state, float threshold, float knee)
     {
         auto& gpu = *m_device;
@@ -400,6 +468,11 @@ namespace rendering_engine
 
         // The views' pyramids and threshold resources go with the views;
         // then the pipelines.
+        if (m_flare_pipeline.valid())
+        {
+            gpu.destroy(m_flare_pipeline);
+            m_flare_pipeline = {};
+        }
         if (m_composite_pipeline.valid())
         {
             gpu.destroy(m_composite_pipeline);
@@ -425,6 +498,11 @@ namespace rendering_engine
             gpu.destroy(m_vertex_buffer);
             m_vertex_buffer = {};
         }
+        if (m_flare_shader.valid())
+        {
+            gpu.destroy(m_flare_shader);
+            m_flare_shader = {};
+        }
         if (m_composite_shader.valid())
         {
             gpu.destroy(m_composite_shader);
@@ -449,11 +527,15 @@ namespace rendering_engine
 
     void bloom_pass::prepare(const frame_context& ctx)
     {
-        // bloom_settings::enabled early-outs entirely rather than removing
-        // this pass from the pass list: the HDR scene colour it would
-        // have brightened just flows through untouched to tonemap, exactly
-        // like the degenerate-backbuffer case.
-        m_draws = m_enabled && ctx.post.bloom.enabled;
+        // Bloom and the lens flare share the bright pass and the pyramid,
+        // and either runs them. With neither (bloom_settings::enabled off
+        // and no camera asking for a flare) the pass draws nothing rather
+        // than leaving the pass list: the HDR scene colour it would have
+        // brightened just flows through untouched to tonemap, exactly like
+        // the degenerate-backbuffer case.
+        m_draw_bloom = ctx.post.bloom.enabled;
+        m_draw_flare = ctx.active_camera != nullptr && lens_flare_active(ctx.post, ctx.active_camera->lens);
+        m_draws = m_enabled && (m_draw_bloom || m_draw_flare);
         if (!m_draws)
         {
             return;
@@ -490,6 +572,36 @@ namespace rendering_engine
         {
             write_weights(state, ctx.post.bloom.strength);
             state.settings.strength = ctx.post.bloom.strength;
+        }
+
+        // The lens flare's block follows the post settings and the image's
+        // shape, its strength the camera's lens; each is rewritten only
+        // when it changed, and its bind groups follow the pyramid's.
+        if (m_draw_flare)
+        {
+            auto& gpu = *m_device;
+            const lens_flare_block block =
+                make_lens_flare_block(ctx.post.lens_flare, ctx.output_width, ctx.output_height);
+            const float strength = lens_flare_strength(ctx.active_camera->lens);
+            if (!state.flare_ubo.valid())
+            {
+                create_flare(state, block, strength);
+            }
+            if (block != state.flare_block)
+            {
+                gpu.write_buffer(state.flare_ubo, &block, sizeof(block), 0);
+                state.flare_block = block;
+            }
+            if (strength != state.flare_strength)
+            {
+                const std::array<float, 4> bytes = {strength, 0.0f, 0.0f, 0.0f};
+                gpu.write_buffer(state.flare_strength_ubo, bytes.data(), params_ubo_size, 0);
+                state.flare_strength = strength;
+            }
+            if (!state.flare_bind_group.valid())
+            {
+                create_flare_bind_groups(state);
+            }
         }
 
         // Bind the view's HDR image for the bright pass: the scene colour,
@@ -568,10 +680,27 @@ namespace rendering_engine
             }
         }
 
-        // 3. Additively composite every blurred mip back into the HDR
-        //    image it was extracted from. Loading (not clearing) preserves
-        //    the scene the tonemap pass will read; linear sampling upscales
-        //    each mip to full resolution as it is composited.
+        // 3. The lens flare, gathered from a level's blurred highlights into
+        //    the first level's horizontal target, which the pyramid is done
+        //    with, so the flare needs no memory of its own.
+        if (m_draw_flare)
+        {
+            gpu::render_pass_descriptor descriptor{};
+            descriptor.target = m_view->levels[flare_target_level].horizontal.target();
+            descriptor.color[0].load = gpu::load_op::clear;
+            descriptor.color[0].clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
+            descriptor.use_depth = false;
+
+            auto pass_encoder = encoder.begin_render_pass(descriptor);
+            draw_fullscreen(pass_encoder.get(), m_flare_pipeline, m_view->flare_bind_group);
+            pass_encoder->end();
+        }
+
+        // 4. Additively composite every blurred mip, while bloom runs, and
+        //    the flare, while it does, back into the HDR image they were
+        //    extracted from. Loading (not clearing) preserves the scene the
+        //    tonemap pass will read; linear sampling upscales each to full
+        //    resolution as it is composited.
         {
             gpu::render_pass_descriptor descriptor{};
             descriptor.target = m_target;
@@ -580,9 +709,18 @@ namespace rendering_engine
 
             auto pass_encoder = encoder.begin_render_pass(descriptor);
             pass_encoder->set_pipeline(m_composite_pipeline);
-            for (const auto& level : m_view->levels)
+            if (m_draw_bloom)
             {
-                pass_encoder->set_bind_group(0, level.composite_bind_group);
+                for (const auto& level : m_view->levels)
+                {
+                    pass_encoder->set_bind_group(0, level.composite_bind_group);
+                    pass_encoder->set_vertex_buffer(0, m_vertex_buffer, 0, 0);
+                    pass_encoder->draw(3);
+                }
+            }
+            if (m_draw_flare)
+            {
+                pass_encoder->set_bind_group(0, m_view->flare_composite_bind_group);
                 pass_encoder->set_vertex_buffer(0, m_vertex_buffer, 0, 0);
                 pass_encoder->draw(3);
             }

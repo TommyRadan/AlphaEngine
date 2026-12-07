@@ -192,6 +192,13 @@ namespace
         settings.grading.lut = source.grading_lut;
         settings.grading.intensity = source.grading_intensity;
 
+        settings.lens_flare.enabled = source.lens_flare;
+        settings.lens_flare.threshold = source.lens_flare_threshold;
+        settings.lens_flare.ghost_count = static_cast<int>(source.lens_flare_ghosts);
+        settings.lens_flare.ghost_spacing = source.lens_flare_ghost_spacing;
+        settings.lens_flare.halo_radius = source.lens_flare_halo_radius;
+        settings.lens_flare.halo_strength = source.lens_flare_halo_strength;
+        settings.lens_flare.dispersion = source.lens_flare_dispersion;
         settings.chromatic_aberration.enabled = source.chromatic_aberration;
         settings.chromatic_aberration.samples = static_cast<int>(source.chromatic_aberration_samples);
         settings.vignette.enabled = source.vignette;

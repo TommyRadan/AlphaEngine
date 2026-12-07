@@ -12,9 +12,9 @@
  *   the node, a perspective camera's lens (rendering_engine::lens_settings:
  *   the depth-of-field flag, the focus distance, the f-number, the focal
  *   length in millimetres and the aperture's blades and their rotation), and
- *   the film effects of either projection's lens (the chromatic aberration,
- *   the vignette, the film grain and the sharpening). The aspect ratio
- *   follows the drawable and is not saved.
+ *   the lens and film effects of either projection's lens (the lens flare,
+ *   the chromatic aberration, the vignette, the film grain and the
+ *   sharpening). The aspect ratio follows the drawable and is not saved.
  * - @c "decal": the box's size, the albedo, normal and surface maps as asset
  *   references, the tint, the strengths it blends each channel with, the
  *   roughness and metalness it writes, the sort order, the angle and
@@ -1229,6 +1229,12 @@ namespace
                 { edit_lens(c, [value](rendering_engine::lens_settings& lens) { lens.blade_rotation = value; }); })
             .angle()
             .when(is_perspective)
+            .field(
+                "lens_flare",
+                [](const camera_component& c) { return lens_of(c).lens_flare; },
+                [](camera_component& c, float value)
+                { edit_lens(c, [value](rendering_engine::lens_settings& lens) { lens.lens_flare = value; }); })
+            .when(has_camera)
             .field(
                 "chromatic_aberration",
                 [](const camera_component& c) { return lens_of(c).chromatic_aberration; },

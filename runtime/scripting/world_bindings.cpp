@@ -430,7 +430,7 @@ namespace
                              });
     }
 
-    // A film effect of any camera's lens, written through camera::set_lens,
+    // A lens or film effect of any camera, written through camera::set_lens,
     // which holds it to its range.
     auto film_property(float rendering_engine::lens_settings::*member)
     {
@@ -683,8 +683,10 @@ namespace
         type["focal_length"] = lens_property("focal_length", &lens::focal_length);
         type["blade_count"] = lens_property("blade_count", &lens::blade_count);
         type["blade_rotation"] = lens_property("blade_rotation", &lens::blade_rotation);
-        // The film effects of the lens, which a camera of either projection
-        // has (see rendering_engine::film_effects_active).
+        // The lens and film effects, which a camera of either projection
+        // has (see rendering_engine::lens_flare_active and
+        // rendering_engine::film_effects_active).
+        type["lens_flare"] = film_property(&lens::lens_flare);
         type["chromatic_aberration"] = film_property(&lens::chromatic_aberration);
         type["vignette"] = film_property(&lens::vignette);
         type["film_grain"] = film_property(&lens::film_grain);
