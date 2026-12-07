@@ -158,6 +158,18 @@ namespace rendering_engine
         // template, which carries no fog code.
         void set_fog(bool fog);
 
+        // How far a temporal upscaler trusts the current frame over its
+        // history where this surface is drawn, in [0, 1]: the value the
+        // reactive mask pass writes for it, in FidelityFX FSR 2's reactive
+        // mask convention (0 accumulates as usual, 1 takes the current
+        // frame alone; FidelityFX suggests at most 0.9 for particles and
+        // other surfaces with no motion vectors of their own). 0, the
+        // default, leaves the surface out of the mask. Not part of the
+        // render state: the scene pass draws a reactive surface with the
+        // same pipeline. @ref set_reactive clamps to [0, 1].
+        float reactive() const;
+        void set_reactive(float reactive);
+
         // Write the declared parameter @p name. False, with nothing
         // written, when the template declares no parameter of that name or
         // it has another type: a float type takes a float or vector of its
@@ -297,6 +309,7 @@ namespace rendering_engine
         std::shared_ptr<material_template> m_template;
         material_params m_params{};
         uint64_t m_keywords{0};
+        float m_reactive{0.0f};
 
         // Built by subclasses against the template's per-material layout.
         gpu::bind_group m_per_material_bind_group{};

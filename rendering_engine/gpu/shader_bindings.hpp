@@ -327,6 +327,9 @@ namespace rendering_engine::gpu::shader_bindings
     // pyramid's own.
     constexpr uint32_t fsr2_constants = 29;
     constexpr uint32_t fsr2_spd_constants = 30;
+    // The reactive mask (r8, at the render resolution), an input as the
+    // first four are.
+    constexpr uint32_t fsr2_input_reactive_mask = 31;
 
     // The bindless tier's group (gpu/bindless.hpp): the set number a
     // pipeline places it at and its two tables' bindings, equal to

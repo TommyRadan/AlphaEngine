@@ -37,7 +37,9 @@ namespace rendering_engine
      * The scene renders with FSR 2's jitter sequence (@ref projection_jitter, @ref fsr2_jitter_ndc), whose
      * length follows the upscale ratio. The exposure FSR 2 compares and blends under is the engine's eye
      * adaptation while auto exposure is on and has metered a frame, and FSR 2's own auto exposure otherwise.
-     * FSR 2 is given no reactive or transparency mask, and its sharpening (RCAS) does not run.
+     * FSR 2 is given the reactive mask the reactive mask pass draws (@ref frame_resources::reactive_mask, in
+     * FidelityFX's convention; an empty one while none is published) and no transparency and composition mask,
+     * and its sharpening (RCAS) does not run.
      *
      * Every view keeps its own resources (the history at the output resolution, the intermediate images at the
      * render resolution), created the first frame the view upscales and again when either size changes, which
@@ -84,8 +86,12 @@ namespace rendering_engine
 
         // Rebuilds @p state's bind groups over its resources and this
         // frame's inputs, remembering the inputs.
-        void rebuild_bind_groups(
-            view_state& state, gpu::texture color, gpu::texture depth, gpu::texture velocity, gpu::texture exposure);
+        void rebuild_bind_groups(view_state& state,
+                                 gpu::texture color,
+                                 gpu::texture depth,
+                                 gpu::texture velocity,
+                                 gpu::texture exposure,
+                                 gpu::texture reactive_mask);
 
         // Destroys the pipelines and what they are built from.
         void release();
@@ -102,6 +108,10 @@ namespace rendering_engine
         gpu::bind_group_layout m_output_layout{};
         gpu::pipeline m_output_pipeline{};
         gpu::buffer m_vertex_buffer{};
+
+        // One texel of 0, which the depth clip reads as the reactive mask
+        // while no pass publishes one.
+        gpu::texture m_no_reactive_mask{};
 
         // What prepare_upscale() worked out for record_upscale(): the view
         // being upscaled, the half of its ping-pong pairs this frame

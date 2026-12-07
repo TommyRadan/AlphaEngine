@@ -334,6 +334,7 @@ namespace rendering_engine
             bound_depth = {};
             bound_velocity = {};
             bound_exposure = {};
+            bound_reactive_mask = {};
         }
 
         bool has_bind_groups() const noexcept
@@ -389,6 +390,7 @@ namespace rendering_engine
         gpu::texture bound_depth{};
         gpu::texture bound_velocity{};
         gpu::texture bound_exposure{};
+        gpu::texture bound_reactive_mask{};
 
         // The engine's eye adaptation as the view's last frame found it
         // (upscaler_frame::exposure, known at record time only), which the
@@ -479,6 +481,7 @@ namespace rendering_engine
                     texture_entry(bindings::fsr2_dilated_motion_vectors),
                     texture_entry(bindings::fsr2_previous_dilated_motion_vectors),
                     texture_entry(bindings::fsr2_dilated_depth),
+                    texture_entry(bindings::fsr2_input_reactive_mask),
                     storage_entry(
                         bindings::fsr2_rw_dilated_reactive_masks, gpu::texture_format::rg8_unorm, access::write_only),
                     storage_entry(
@@ -558,6 +561,22 @@ namespace rendering_engine
             {
                 throw std::runtime_error("FSR 2: no pipeline for passes/fsr2_output.hlsl");
             }
+
+            // The mask the depth clip reads while no reactive mask is
+            // published: one texel of 0, no surface reactive.
+            gpu::texture_descriptor mask{};
+            mask.format = gpu::texture_format::r8_unorm;
+            mask.width = 1;
+            mask.height = 1;
+            mask.usage = gpu::texture_usage_sampled | gpu::texture_usage_copy_dst;
+            m_no_reactive_mask = gpu.create_texture(mask);
+            if (!m_no_reactive_mask.valid())
+            {
+                throw std::runtime_error("FSR 2: no texture for the empty reactive mask");
+            }
+            const uint8_t zero = 0;
+            gpu.write_texture(m_no_reactive_mask, &zero, sizeof(zero));
+            gpu.set_debug_name(m_no_reactive_mask, "FSR 2 empty reactive mask");
         }
         catch (...)
         {
@@ -603,6 +622,11 @@ namespace rendering_engine
             gpu.destroy(m_output_layout);
             m_output_layout = {};
         }
+        if (m_no_reactive_mask.valid())
+        {
+            gpu.destroy(m_no_reactive_mask);
+            m_no_reactive_mask = {};
+        }
         if (m_vertex_buffer.valid())
         {
             gpu.destroy(m_vertex_buffer);
@@ -639,10 +663,16 @@ namespace rendering_engine
         // kernels are the pass's own rather than published.
         io.read_unordered("fsr2_history");
         io.write("fsr2_history");
+        // The reactive mask the depth clip reads, when a pass draws one.
+        io.read_optional(frame_resources::reactive_mask, gpu::resource_state::shader_read);
     }
 
-    void fsr2_pass::rebuild_bind_groups(
-        view_state& state, gpu::texture color, gpu::texture depth, gpu::texture velocity, gpu::texture exposure)
+    void fsr2_pass::rebuild_bind_groups(view_state& state,
+                                        gpu::texture color,
+                                        gpu::texture depth,
+                                        gpu::texture velocity,
+                                        gpu::texture exposure,
+                                        gpu::texture reactive_mask)
     {
         auto& gpu = device();
         // Safe mid-frame: the device defers the destroy until the command
@@ -704,6 +734,7 @@ namespace rendering_engine
                     texture_slot(bindings::fsr2_dilated_motion_vectors, state.motion_vectors[half]),
                     texture_slot(bindings::fsr2_previous_dilated_motion_vectors, state.motion_vectors[previous]),
                     texture_slot(bindings::fsr2_dilated_depth, state.dilated_depth),
+                    texture_slot(bindings::fsr2_input_reactive_mask, reactive_mask),
                     storage_slot(bindings::fsr2_rw_dilated_reactive_masks, state.reactive_masks),
                     storage_slot(bindings::fsr2_rw_prepared_input_color, state.prepared_color),
                     constants,
@@ -732,6 +763,7 @@ namespace rendering_engine
         state.bound_depth = depth;
         state.bound_velocity = velocity;
         state.bound_exposure = exposure;
+        state.bound_reactive_mask = reactive_mask;
     }
 
     bool fsr2_pass::prepare_upscale(const upscaler_frame& frame, const transient_target& output)
@@ -775,10 +807,16 @@ namespace rendering_engine
         // every frame either way.
         const bool engine_exposure = frame.context->post.auto_exposure.enabled && state.engine_exposure.valid();
         const gpu::texture exposure = engine_exposure ? state.engine_exposure : state.auto_exposure;
-        if (frame.color != state.bound_color || frame.depth != state.bound_depth ||
-            frame.velocity != state.bound_velocity || exposure != state.bound_exposure || !state.has_bind_groups())
+        gpu::texture reactive_mask = frame.context->resources->get(frame_resources::reactive_mask);
+        if (!reactive_mask.valid())
         {
-            rebuild_bind_groups(state, frame.color, frame.depth, frame.velocity, exposure);
+            reactive_mask = m_no_reactive_mask;
+        }
+        if (frame.color != state.bound_color || frame.depth != state.bound_depth ||
+            frame.velocity != state.bound_velocity || exposure != state.bound_exposure ||
+            reactive_mask != state.bound_reactive_mask || !state.has_bind_groups())
+        {
+            rebuild_bind_groups(state, frame.color, frame.depth, frame.velocity, exposure, reactive_mask);
             if (!state.has_bind_groups())
             {
                 return false;

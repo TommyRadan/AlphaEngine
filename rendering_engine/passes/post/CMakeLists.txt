@@ -21,6 +21,8 @@ target_sources(alpha_render PRIVATE
     light_cluster_heatmap_pass.hpp
     motion_blur_pass.cpp
     motion_blur_pass.hpp
+    reactive_mask_pass.cpp
+    reactive_mask_pass.hpp
     taa_pass.cpp
     taa_pass.hpp
     taa_resolve_math.cpp

@@ -21,9 +21,11 @@
 // the resources; the binding numbers here are global to the FSR 2 kernels,
 // so C++ and HLSL take them from one table.
 //
-// The engine passes FSR 2 neither a reactive mask nor a transparency and
-// composition mask: their functions read 0, which is what FSR 2 reads when
-// an application passes none.
+// The engine passes FSR 2 the reactive mask the reactive mask pass draws
+// (passes/reactive_mask.hlsl), which a kernel that defines
+// FSR2_BIND_SRV_REACTIVE_MASK reads (the depth clip); it passes no
+// transparency and composition mask, whose function reads 0, which is what
+// FSR 2 reads when an application passes none.
 
 #ifndef FSR2_HLSLI
 #define FSR2_HLSLI
@@ -244,6 +246,9 @@ FSR2_TEXTURE(FfxFloat32, r_dilatedDepth, BINDING_FSR2_DILATED_DEPTH);
 #if defined(FSR2_BIND_SRV_LOCK_INPUT_LUMA)
 FSR2_TEXTURE(FfxFloat32, r_lock_input_luma, BINDING_FSR2_LOCK_INPUT_LUMA);
 #endif
+#if defined(FSR2_BIND_SRV_REACTIVE_MASK)
+FSR2_TEXTURE(FfxFloat32, r_reactive_mask, BINDING_FSR2_INPUT_REACTIVE_MASK);
+#endif
 #if defined(FSR2_BIND_SRV_DILATED_REACTIVE_MASKS)
 FSR2_TEXTURE(FfxFloat32x2, r_dilated_reactive_masks, BINDING_FSR2_DILATED_REACTIVE_MASKS);
 #endif
@@ -329,11 +334,21 @@ FfxFloat32 LoadInputDepth(FfxUInt32x2 iPxPos)
 }
 #endif
 
-// No reactive or transparency and composition mask (see the file comment).
+// The reactive mask, in FidelityFX's convention: 0 accumulates as usual, 1
+// takes the current frame alone (see the file comment).
+#if defined(FSR2_BIND_SRV_REACTIVE_MASK)
+FfxFloat32 LoadReactiveMask(FfxUInt32x2 iPxPos)
+{
+    return r_reactive_mask[iPxPos];
+}
+#else
 FfxFloat32 LoadReactiveMask(FfxUInt32x2 iPxPos)
 {
     return 0.0f;
 }
+#endif
+
+// No transparency and composition mask (see the file comment).
 
 FfxFloat32 LoadTransparencyAndCompositionMask(FfxUInt32x2 iPxPos)
 {

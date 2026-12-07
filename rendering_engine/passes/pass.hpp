@@ -67,6 +67,7 @@ namespace rendering_engine
         inline constexpr const char* particles = "particles";
         inline constexpr const char* reflection_history = "reflection_history";
         inline constexpr const char* velocity = "velocity";
+        inline constexpr const char* reactive_mask = "reactive_mask";
         inline constexpr const char* volumetric_fog = "volumetric_fog";
         inline constexpr const char* depth_of_field = "depth_of_field";
         inline constexpr const char* motion_blur = "motion_blur";
