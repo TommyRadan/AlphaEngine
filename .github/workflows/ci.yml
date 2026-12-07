@@ -1168,6 +1168,32 @@ jobs:
           shadow --screenshot area-shadow-on.png 2>&1 | tee area-shadow-on.log
           shadow --shadowed-area-lights 0 --screenshot area-shadow-off.png 2>&1 | tee area-shadow-off.log
           python3 tests/fixtures/area_shadow/check_shadow.py area-shadow-on.png area-shadow-off.png
+      # HDR output's tonemap (tests/fixtures/hdr_output): float captures of
+      # the frame with HDR output off and on (scRGB, a peak of 400 nits over
+      # a paper white of 100), which check_hdr.py compares: the mid-grey box
+      # below the knee and the UI panel at SDR white match, and the emissive
+      # box reaches the headroom the run logs, 4, which the composition holds
+      # whether the display presents in HDR or the swapchain fell back to SDR.
+      - name: Check HDR output's tonemap
+        if: matrix.tool
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          suffix=""
+          if [ "${RUNNER_OS}" = "Windows" ]; then
+            suffix=".exe"
+          fi
+          python="$(command -v python3 || command -v python)"
+          game="build-consumer/bin/native_game/${{ matrix.configuration_dir }}alpha_consumer_native${suffix}"
+          hdr() {
+            ${{ matrix.launcher }} "${game}" --project tests/fixtures/hdr_output ${{ matrix.run_args }} \
+              --width 640 --height 360 --frames 30 --frame-time 0.0166667 --bloom off --auto-exposure off \
+              --fail-on-error "$@"
+          }
+          hdr --hdr-output off --screenshot hdr-off.pfm 2>&1 | tee hdr-off.log
+          hdr --hdr-output scrgb --hdr-peak 400 --paper-white 100 --screenshot hdr-on.pfm 2>&1 | tee hdr-on.log
+          "${python}" tests/fixtures/hdr_output/check_hdr.py hdr-off.pfm hdr-on.pfm hdr-on.log
       # Each game runs with no arguments: the project.json beside its
       # executable names the project and its content root.
       - name: Run

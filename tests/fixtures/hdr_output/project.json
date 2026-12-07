@@ -1,0 +1,7 @@
+{
+    "format": "alphaengine.project",
+    "version": 1,
+    "name": "HDR output",
+    "content_root": "content",
+    "startup_scene": "scenes/hdr.scene.json"
+}
