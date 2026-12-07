@@ -1,0 +1,444 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+#define LOG_CATEGORY "physics"
+
+#include <runtime/components/soft_body_component.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <optional>
+#include <span>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <assets/mesh_data.hpp>
+#include <assets/mesh_generators.hpp>
+#include <assets/tangent.hpp>
+#include <assets/vertex.hpp>
+#include <core/log.hpp>
+#include <core/math/mat4.hpp>
+#include <core/math/vec4.hpp>
+#include <core/profiler.hpp>
+#include <core/time.hpp>
+#include <rendering_engine/resources/mesh_asset.hpp>
+#include <runtime/components/mesh_component.hpp>
+#include <runtime/engine_services.hpp>
+#include <runtime/node.hpp>
+#include <runtime/physics/physics_world.hpp>
+
+namespace runtime
+{
+    namespace
+    {
+        namespace math = core::math;
+
+        // The drawn mesh's records, as the soft body was made from them: a
+        // position, UV and normal per vertex, and the triangles.
+        struct drawn_shape
+        {
+            std::vector<assets::vertex_position_uv_normal> vertices;
+            std::vector<std::uint32_t> indices;
+        };
+
+        // The records of @p data as positions, UVs and normals, for the
+        // formats that lead with them; nothing for any other.
+        std::optional<drawn_shape> read_shape(const assets::mesh_data& data)
+        {
+            if (data.format != assets::vertex_format::position_uv_normal &&
+                data.format != assets::vertex_format::position_uv_normal_tangent)
+            {
+                return std::nullopt;
+            }
+            const std::size_t stride = data.vertex_stride;
+            if (stride < sizeof(assets::vertex_position_uv_normal) || data.indices.empty())
+            {
+                return std::nullopt;
+            }
+            drawn_shape shape;
+            const std::size_t count = data.vertex_bytes.size() / stride;
+            shape.vertices.resize(count);
+            for (std::size_t i = 0; i < count; ++i)
+            {
+                // Both formats lay a position, a UV and a normal out first.
+                std::memcpy(&shape.vertices[i], data.vertex_bytes.data() + i * stride, sizeof(shape.vertices[i]));
+            }
+            shape.indices = data.indices;
+            return shape;
+        }
+
+        math::vec3 transform_point(const math::mat4& m, const math::vec3& p)
+        {
+            const math::vec4 r = m * math::vec4{p.x, p.y, p.z, 1.0f};
+            return math::vec3{r.x, r.y, r.z};
+        }
+
+        float pin_tolerance(const physics::soft_body_mesh& mesh)
+        {
+            if (mesh.positions.empty())
+            {
+                return 0.0f;
+            }
+            math::vec3 low = mesh.positions.front();
+            math::vec3 high = low;
+            for (const math::vec3& p : mesh.positions)
+            {
+                low = math::vec3{std::min(low.x, p.x), std::min(low.y, p.y), std::min(low.z, p.z)};
+                high = math::vec3{std::max(high.x, p.x), std::max(high.y, p.y), std::max(high.z, p.z)};
+            }
+            return std::max(1.0e-5f, math::length(high - low) * 1.0e-3f);
+        }
+    } // namespace
+
+    struct soft_body_component::impl
+    {
+        physics::soft_body_state state;
+        physics::soft_body_pin pin{physics::soft_body_pin::none};
+
+        // What the soft body was made from: the mesh component's geometry
+        // key, its records and, for each record, the particle it became.
+        std::string source_key;
+        bool source_warned{false};
+        drawn_shape shape;
+        std::vector<std::uint32_t> particle_of;
+        // The welded mesh before any side was pinned, kept so a new pin
+        // re-pins it without welding again.
+        std::shared_ptr<const physics::soft_body_mesh> unpinned;
+
+        // The step and blend last drawn, to skip a sleeping body.
+        std::uint64_t drawn_steps{0};
+        bool drawn{false};
+
+        void apply_pin()
+        {
+            if (unpinned == nullptr)
+            {
+                return;
+            }
+            auto mesh = std::make_shared<physics::soft_body_mesh>(*unpinned);
+            physics::pin_side(*mesh, pin, pin_tolerance(*mesh));
+            state.mesh = std::move(mesh);
+        }
+
+        // Makes the simulation mesh from @p component's geometry when it is
+        // a procedural shape the soft body has not been made from yet.
+        void take_mesh(const mesh_component& component, const node& owner)
+        {
+            const std::shared_ptr<rendering_engine::mesh_asset>& asset = component.mesh();
+            const std::string key = asset != nullptr ? asset->key : std::string{};
+            if (key == source_key && (state.mesh != nullptr || source_warned))
+            {
+                return;
+            }
+            source_key = key;
+            state.mesh = nullptr;
+            unpinned = nullptr;
+            particle_of.clear();
+            std::optional<assets::mesh_data> data =
+                key.empty() ? std::nullopt : assets::mesh_generators::generate_from_cache_key(key);
+            std::optional<drawn_shape> read = data.has_value() ? read_shape(*data) : std::nullopt;
+            if (!read.has_value())
+            {
+                if (!source_warned)
+                {
+                    LOG_WRN("runtime::soft_body_component: the mesh of node '%s' is not a procedural shape with "
+                            "positions, UVs and normals; it is not simulated",
+                            owner.name().c_str());
+                }
+                source_warned = true;
+                return;
+            }
+            source_warned = false;
+            shape = std::move(*read);
+            std::vector<math::vec3> positions(shape.vertices.size());
+            std::transform(shape.vertices.begin(),
+                           shape.vertices.end(),
+                           positions.begin(),
+                           [](const assets::vertex_position_uv_normal& v) { return v.pos; });
+            physics::welded_mesh welded = physics::weld(positions, shape.indices);
+            particle_of = std::move(welded.particle_of);
+            unpinned = std::make_shared<physics::soft_body_mesh>(std::move(welded.mesh));
+            apply_pin();
+            drawn = false;
+        }
+
+        // The deformed geometry: every record at its particle's position in
+        // the node's space, with a normal and tangent from the particles
+        // around it; with @p double_sided, a copy facing the other way.
+        assets::mesh_data deformed(std::span<const math::vec3> local, bool double_sided) const
+        {
+            const physics::soft_body_mesh& mesh = *state.mesh;
+            std::vector<math::vec3> normals(local.size(), math::vec3{});
+            for (std::size_t t = 0; t + 2 < mesh.triangles.size(); t += 3)
+            {
+                const std::uint32_t a = mesh.triangles[t];
+                const std::uint32_t b = mesh.triangles[t + 1];
+                const std::uint32_t c = mesh.triangles[t + 2];
+                if (a >= local.size() || b >= local.size() || c >= local.size())
+                {
+                    continue;
+                }
+                // Weighted by the triangle's area.
+                const math::vec3 n = math::cross(local[b] - local[a], local[c] - local[a]);
+                normals[a] += n;
+                normals[b] += n;
+                normals[c] += n;
+            }
+            const std::size_t count = shape.vertices.size();
+            std::vector<assets::vertex_position_uv_normal> vertices;
+            vertices.reserve(double_sided ? count * 2 : count);
+            for (std::size_t i = 0; i < count; ++i)
+            {
+                assets::vertex_position_uv_normal v = shape.vertices[i];
+                const std::uint32_t particle = particle_of[i];
+                if (particle < local.size())
+                {
+                    v.pos = local[particle];
+                    const float length = math::length(normals[particle]);
+                    v.normal = length > 0.0f ? normals[particle] / length : v.normal;
+                }
+                vertices.push_back(v);
+            }
+            std::vector<std::uint32_t> indices = shape.indices;
+            if (double_sided)
+            {
+                for (std::size_t i = 0; i < count; ++i)
+                {
+                    assets::vertex_position_uv_normal back = vertices[i];
+                    back.normal = -back.normal;
+                    vertices.push_back(back);
+                }
+                const std::size_t front = indices.size();
+                indices.reserve(front * 2);
+                for (std::size_t t = 0; t + 2 < front; t += 3)
+                {
+                    const auto offset = static_cast<std::uint32_t>(count);
+                    indices.insert(indices.end(),
+                                   {indices[t] + offset, indices[t + 2] + offset, indices[t + 1] + offset});
+                }
+            }
+            std::vector<assets::vertex_position_uv_normal_tangent> records =
+                assets::generate_tangents(vertices, indices);
+            return assets::mesh_data::from_vertices(records, std::move(indices));
+        }
+    };
+
+    soft_body_component::soft_body_component() = default;
+
+    soft_body_component::soft_body_component(const physics::soft_body_settings& settings, physics::soft_body_pin pin)
+    {
+        state().state.settings = settings;
+        state().pin = pin;
+    }
+
+    soft_body_component::~soft_body_component()
+    {
+        release();
+    }
+
+    soft_body_component::soft_body_component(soft_body_component&& other) noexcept = default;
+
+    soft_body_component& soft_body_component::operator=(soft_body_component&& other) noexcept
+    {
+        if (this != &other)
+        {
+            release();
+            m_impl = std::move(other.m_impl);
+        }
+        return *this;
+    }
+
+    void soft_body_component::release()
+    {
+        if (m_impl != nullptr && m_impl->state.attached != nullptr)
+        {
+            m_impl->state.attached->detach(m_impl->state);
+        }
+    }
+
+    soft_body_component::impl& soft_body_component::state()
+    {
+        if (m_impl == nullptr)
+        {
+            m_impl = std::make_unique<impl>();
+        }
+        return *m_impl;
+    }
+
+    const soft_body_component::impl* soft_body_component::state_or_null() const
+    {
+        return m_impl.get();
+    }
+
+    void soft_body_component::on_attach(node& owner)
+    {
+        impl& self = state();
+        if (const mesh_component* component = owner.get_component<mesh_component>())
+        {
+            self.take_mesh(*component, owner);
+        }
+        const engine_services* services = services_of(owner);
+        physics::world* world = services != nullptr ? services->physics : nullptr;
+        if (world == nullptr)
+        {
+            LOG_WRN("runtime::soft_body_component: the engine has no physics world; the soft body is not built");
+            return;
+        }
+        world->attach(owner, self.state);
+    }
+
+    void soft_body_component::on_destroy()
+    {
+        release();
+        if (m_impl != nullptr && m_impl->state.owner != nullptr)
+        {
+            if (mesh_component* component = m_impl->state.owner->get_component<mesh_component>())
+            {
+                component->clear_deformed_mesh();
+            }
+        }
+    }
+
+    void soft_body_component::on_active_changed(node& /*owner*/, bool active)
+    {
+        physics::soft_body_state& current = state().state;
+        current.active = active;
+        if (current.attached != nullptr)
+        {
+            current.attached->refresh_active(current);
+        }
+    }
+
+    void soft_body_component::on_update(node& owner)
+    {
+        PROFILE_SCOPE("soft_body.draw");
+        impl& self = state();
+        mesh_component* component = owner.get_component<mesh_component>();
+        if (component == nullptr)
+        {
+            return;
+        }
+        self.take_mesh(*component, owner);
+        const physics::soft_body_state& body = self.state;
+        if (body.mesh == nullptr || !body.simulated || body.current.size() != body.mesh->positions.size())
+        {
+            return;
+        }
+        const engine_services* services = services_of(owner);
+        if (services == nullptr || services->gpu == nullptr)
+        {
+            return;
+        }
+        // A body at rest has nothing new to draw.
+        if (self.drawn && body.sleeping && self.drawn_steps == body.steps)
+        {
+            return;
+        }
+        const float alpha = services->time != nullptr
+                                ? std::clamp(static_cast<float>(services->time->interpolation_alpha()), 0.0f, 1.0f)
+                                : 1.0f;
+        const math::mat4 to_local = math::inverse(owner.world_matrix());
+        std::vector<math::vec3> local(body.current.size());
+        for (std::size_t i = 0; i < local.size(); ++i)
+        {
+            const math::vec3 from = i < body.previous.size() ? body.previous[i] : body.current[i];
+            local[i] = transform_point(to_local, math::lerp(from, body.current[i], alpha));
+        }
+        component->set_deformed_mesh(*services->gpu, self.deformed(local, body.settings.double_sided));
+        self.drawn = true;
+        self.drawn_steps = body.steps;
+    }
+
+    physics::soft_body_settings soft_body_component::settings() const
+    {
+        const impl* current = state_or_null();
+        return current != nullptr ? current->state.settings : physics::soft_body_settings{};
+    }
+
+    void soft_body_component::set_settings(const physics::soft_body_settings& settings)
+    {
+        state().state.settings = settings;
+        // A sleeping body is drawn again, double-sided or not.
+        state().drawn = false;
+        state().state.wake_requested = true;
+    }
+
+    physics::soft_body_pin soft_body_component::pin() const
+    {
+        const impl* current = state_or_null();
+        return current != nullptr ? current->pin : physics::soft_body_pin::none;
+    }
+
+    void soft_body_component::set_pin(physics::soft_body_pin pin)
+    {
+        impl& self = state();
+        if (self.pin == pin)
+        {
+            return;
+        }
+        self.pin = pin;
+        self.apply_pin();
+    }
+
+    core::math::vec3 soft_body_component::wind() const
+    {
+        return settings().wind;
+    }
+
+    void soft_body_component::set_wind(const core::math::vec3& wind)
+    {
+        state().state.settings.wind = wind;
+        state().state.wake_requested = true;
+    }
+
+    void soft_body_component::add_velocity(const core::math::vec3& velocity)
+    {
+        state().state.velocity_change += velocity;
+    }
+
+    void soft_body_component::wake()
+    {
+        state().state.wake_requested = true;
+    }
+
+    void soft_body_component::rebuild()
+    {
+        state().state.rebuild_requested = true;
+    }
+
+    bool soft_body_component::is_simulated() const
+    {
+        const impl* current = state_or_null();
+        return current != nullptr && current->state.simulated;
+    }
+
+    bool soft_body_component::is_sleeping() const
+    {
+        const impl* current = state_or_null();
+        return current != nullptr && current->state.sleeping;
+    }
+
+    std::size_t soft_body_component::particle_count() const
+    {
+        const impl* current = state_or_null();
+        return current != nullptr && current->state.mesh != nullptr ? current->state.mesh->positions.size() : 0;
+    }
+
+    core::math::vec3 soft_body_component::particle_position(std::size_t index) const
+    {
+        const impl* current = state_or_null();
+        if (current == nullptr || index >= current->state.current.size())
+        {
+            return core::math::vec3{};
+        }
+        return current->state.current[index];
+    }
+
+    std::shared_ptr<const physics::soft_body_mesh> soft_body_component::mesh() const
+    {
+        const impl* current = state_or_null();
+        return current != nullptr ? current->state.mesh : nullptr;
+    }
+} // namespace runtime

@@ -126,6 +126,7 @@
  *   - @c pawn()
  *   - @c ragdoll()
  *   - @c rigidbody()
+ *   - @c soft_body()
  *   - @c spawn_point()
  *   - @c terrain()
  *
@@ -476,6 +477,13 @@
  *   @c debris_lifetime, @c burst_speed, the read-only @c broken and
  *   @c pieces, @c break_at(point[, impulse]) (breaks it at the next fixed
  *   step; false when it is broken or has no fracture) and @c restore();
+ *   a soft body: @c pin (@c "none", @c "min_x",
+ *   @c "max_x", @c "min_y", @c "max_y", @c "min_z" or @c "max_z"),
+ *   @c wind, @c wind_drag, @c wind_turbulence, @c pressure,
+ *   @c gravity_factor, @c linear_damping, the read-only @c simulated,
+ *   @c sleeping and @c particle_count, @c add_velocity(v), @c wake(),
+ *   @c rebuild() and @c particle_position(i) (from 1; @c nil out of range
+ *   or before it is simulated);
  *   an audio source: @c play(), @c stop(),
  *   @c playing, @c gain, @c pitch, @c bus (the mixer bus it plays into,
  *   by name), @c min_distance, @c max_distance, @c rolloff, @c curve

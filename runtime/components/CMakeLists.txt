@@ -99,6 +99,8 @@ if(ALPHAENGINE_WITH_PHYSICS)
         rigidbody_component.hpp
         vehicle_component.cpp
         vehicle_component.hpp
+        soft_body_component.cpp
+        soft_body_component.hpp
     )
 endif()
 if(ALPHAENGINE_WITH_NETWORKING)
