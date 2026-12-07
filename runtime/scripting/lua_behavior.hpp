@@ -107,10 +107,11 @@
  *   parent's frame), @c active_in_hierarchy, @c destroy_pending (read
  *   only); @c look_at(target[, up]); @c parent (assignable, @c nil for the
  *   scene root), @c children(), @c find(name), @c scene(); @c light(),
- *   @c camera(), @c decal(), @c terrain(), @c rigidbody(), @c character_controller(), @c joint(), @c ragdoll(),
- *   @c audio_source(), @c pawn(), @c spawn_point() (@c nil when the node has none); @c script([path]) (the @c self of
- * the node's first scripted behaviour, or of the first running the script at @p path; @c nil when there is none), @c
- * scripts() (every scripted behaviour's @c self, in the order they were added),
+ *   @c camera(), @c decal(), @c terrain(), @c particles(), @c rigidbody(), @c character_controller(), @c joint(),
+ *   @c ragdoll(), @c audio_source(), @c pawn(), @c spawn_point() (@c nil when the node has none);
+ *   @c script([path]) (the @c self of the node's first scripted behaviour, or of the first running the script at
+ *   @p path; @c nil when there is none), @c scripts() (every scripted behaviour's @c self, in the order they were
+ *   added),
  *   @c add_script(path[, properties]) (attaches the script at the VFS path
  *   @p path after the node's other behaviours, with the declared properties
  *   @p properties names set before it starts, and returns its @c self; a
@@ -264,7 +265,7 @@
  *   each needs a node of a running engine's scene.
  * - components by type — @c node:add_component(type[, fields]) adds a
  *   component of the type registered under the name @p type (the name a
- *   scene file uses: @c "light", @c "camera", @c "decal", @c "mesh",
+ *   scene file uses: @c "light", @c "camera", @c "decal", @c "particles", @c "mesh",
  *   @c "rigidbody",
  *   @c "collider", @c "character_controller", @c "joint",
  *   @c "audio_source", @c "audio_reverb_zone", ... and
@@ -346,7 +347,14 @@
  *   at once; the events before it do not fire), @c time(), @c length() and
  *   @c is_playing(); a sequence's event keys emit their events to
  *   @c events.on's listeners, with a table of @c sequence (the player's
- *   node) and @c time as the payload. A value of the wrong kind, a field the
+ *   node) and @c time as the payload; for a particle effect
+ *   (@c "particles", also reached as @c node:particles()), @c play(),
+ *   @c stop(), @c clear(), @c is_playing(), @c is_alive() (still spawning,
+ *   or a particle it spawned may still live), @c set_parameter(name, value)
+ *   (a number, a @c vec3 or a @c vec4 as the effect declares the parameter;
+ *   an error for a name it lacks or a value of another kind),
+ *   @c parameter(name) (@c nil for a name it lacks) and
+ *   @c reset_parameters(). A value of the wrong kind, a field the
  *   type does not have and a field that does not apply to the component
  *   (a directional light's @c range) are errors.
  * - typed component handles — a light: @c kind, @c color, @c intensity,
