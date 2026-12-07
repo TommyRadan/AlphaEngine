@@ -22,6 +22,7 @@
 #include <core/math/mat4.hpp>
 #include <core/math/vec3.hpp>
 #include <core/pool.hpp>
+#include <rendering_engine/camera/lens_settings.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/post_settings.hpp>
 
@@ -242,6 +243,10 @@ namespace rendering_engine
         // The ambient occlusion the camera's view is shaded with, or empty
         // for the renderer's (post_settings::ambient_occlusion).
         std::optional<ambient_occlusion_settings> ambient_occlusion{};
+
+        // The camera's lens, whose depth of field the view blurs while it
+        // is on (see @ref lens_settings and @c depth_of_field_pass).
+        lens_settings lens{};
 
         /** @brief Whether the camera renders a view of its own rather than competing for the main view. */
         bool own_view() const noexcept

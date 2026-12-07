@@ -35,6 +35,7 @@
 #include <core/os/os.hpp>
 #include <core/time.hpp>
 #include <rendering_engine/camera/camera.hpp>
+#include <rendering_engine/camera/lens_settings.hpp>
 #include <rendering_engine/camera/perspective_camera.hpp>
 #include <rendering_engine/lighting/directional_light.hpp>
 #include <rendering_engine/lighting/disc_light.hpp>
@@ -369,6 +370,21 @@ namespace
         }
     };
 
+    // A setting of a perspective camera's lens, written through
+    // camera::set_lens, which holds it to its range.
+    template<typename T>
+    auto lens_property(const char* field, T rendering_engine::lens_settings::*member)
+    {
+        return sol::property([field, member](const camera_ref& self) { return self.perspective(field).lens().*member; },
+                             [field, member](const camera_ref& self, T value)
+                             {
+                                 rendering_engine::perspective_camera& camera = self.perspective(field);
+                                 rendering_engine::lens_settings lens = camera.lens();
+                                 lens.*member = value;
+                                 camera.set_lens(lens);
+                             });
+    }
+
 #if ALPHA_WITH_PHYSICS
     struct rigidbody_ref
     {
@@ -569,6 +585,15 @@ namespace
         type["far_clip"] = sol::property(
             [](const camera_ref& self) { return self.perspective("far_clip").get_far_clip(); },
             [](const camera_ref& self, float value) { self.perspective("far_clip").set_far_clip(value); });
+        // The lens (rendering_engine::lens_settings), whose depth of field
+        // the renderer draws while depth_of_field is on.
+        using lens = rendering_engine::lens_settings;
+        type["depth_of_field"] = lens_property("depth_of_field", &lens::depth_of_field);
+        type["focus_distance"] = lens_property("focus_distance", &lens::focus_distance);
+        type["aperture"] = lens_property("aperture", &lens::aperture);
+        type["focal_length"] = lens_property("focal_length", &lens::focal_length);
+        type["blade_count"] = lens_property("blade_count", &lens::blade_count);
+        type["blade_rotation"] = lens_property("blade_rotation", &lens::blade_rotation);
         type["enabled"] =
             sol::property([](const camera_ref& self) { return self.resolve().is_enabled(); },
                           [](const camera_ref& self, bool enabled) { self.resolve().set_enabled(enabled); });

@@ -9,6 +9,7 @@
 
 #include <core/export.hpp>
 #include <core/math/math.hpp>
+#include <rendering_engine/camera/lens_settings.hpp>
 #include <rendering_engine/render_proxies.hpp>
 
 namespace rendering_engine
@@ -127,6 +128,23 @@ namespace rendering_engine
         const std::optional<ambient_occlusion_settings>& ambient_occlusion() const noexcept;
 
         /**
+         * @brief The camera's lens: its focus, aperture and focal length,
+         *        and whether its view blurs what lies off its focus (see
+         *        @ref lens_settings). Each field is held to its range: the
+         *        aperture to [@c lens_settings::min_aperture,
+         *        @c lens_settings::max_aperture], the focal length to
+         *        [@c lens_settings::min_focal_length,
+         *        @c lens_settings::max_focal_length], the focus distance to
+         *        [@c lens_settings::min_focus_distance,
+         *        @c lens_settings::max_focus_distance] and the blades to
+         *        [0, @c lens_settings::max_blade_count]; a value that is not a
+         *        number (an infinite rotation included) keeps the field's
+         *        current one.
+         */
+        void set_lens(const lens_settings& lens) noexcept;
+        const lens_settings& lens() const noexcept;
+
+        /**
          * @brief The aspect ratio of the camera's image: its target's (or,
          *        for the swapchain, @p drawable_aspect) times the shape of
          *        its viewport.
@@ -146,6 +164,7 @@ namespace rendering_engine
         camera_viewport m_viewport{};
         float m_render_scale{0.0f};
         std::optional<ambient_occlusion_settings> m_ambient_occlusion{};
+        lens_settings m_lens{};
     };
 
     /**

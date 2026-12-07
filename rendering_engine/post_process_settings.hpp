@@ -37,6 +37,17 @@ namespace rendering_engine
     /** @brief The lowercase name of @p level (`low`, `medium`, `high`). */
     ALPHA_API const char* ambient_occlusion_level_name(ambient_occlusion_level level) noexcept;
 
+    /** @brief Gather quality selected by @ref post_process_settings::depth_of_field_quality. */
+    enum class depth_of_field_level
+    {
+        low,    /**< Two rings of taps per half-resolution pixel: 25 taps. */
+        medium, /**< Three rings: 49 taps. */
+        high,   /**< Four rings: 81 taps. */
+    };
+
+    /** @brief The lowercase name of @p level (`low`, `medium`, `high`). */
+    ALPHA_API const char* depth_of_field_level_name(depth_of_field_level level) noexcept;
+
     /**
      * @brief Startup values of the post-processing chain, read once during rendering-engine init.
      *
@@ -126,6 +137,18 @@ namespace rendering_engine
 
         /** @brief Blend between the ungraded (0) and the fully graded (1) colour. */
         float grading_intensity{1.0f};
+
+        /**
+         * @brief Whether a camera whose lens asks for depth of field (@c camera::set_lens) gets it; off turns it
+         *        off for every camera.
+         */
+        bool depth_of_field{true};
+
+        /** @brief Rings of taps the depth of field gathers each half-resolution pixel's blur from. */
+        depth_of_field_level depth_of_field_quality{depth_of_field_level::medium};
+
+        /** @brief The largest depth-of-field blur radius, as a fraction of the image height. */
+        float depth_of_field_max_radius{0.02f};
 
         /** @brief Whether motion blur smears the HDR scene colour along the per-pixel motion vectors. */
         bool motion_blur{false};

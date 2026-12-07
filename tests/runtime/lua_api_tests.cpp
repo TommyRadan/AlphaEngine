@@ -21,6 +21,7 @@
 #include <core/event.hpp>
 #include <core/event_engine.hpp>
 #include <core/os/os.hpp>
+#include <rendering_engine/camera/lens_settings.hpp>
 #include <rendering_engine/lighting/disc_light.hpp>
 #include <rendering_engine/lighting/rect_light.hpp>
 #include <rendering_engine/lighting/tube_light.hpp>
@@ -1825,6 +1826,47 @@ return director
     CHECK(flag(*director, "untargeted"));
     CHECK(text(*director, "target").find("a camera's target is a render texture") != std::string::npos);
     CHECK(text(*director, "texture").find("needs a running renderer") != std::string::npos);
+}
+
+TEST_CASE("lua: a perspective camera's lens, from add_component and its properties, held to its range")
+{
+    engine_fixture fixture;
+    runtime::lua_behavior* director = fixture.attach("director", "director.lua", R"(
+local director = { properties = { added = 0, focus = 0, aperture = 0, focal_length = 0, blades = 0, rotation = 0,
+                                  enabled = false, flat = "" } }
+function director:on_start()
+    self.node:add_component("camera", { projection = "perspective", depth_of_field = true, focus_distance = 7.5 })
+    local camera = self.node:camera()
+    self.added = camera.focus_distance
+    self.enabled = camera.depth_of_field
+    camera.focus_distance = 2.25
+    camera.aperture = 0.1
+    camera.focal_length = 85
+    camera.blade_count = 40
+    camera.blade_rotation = 0.5
+    self.focus = camera.focus_distance
+    self.aperture = camera.aperture
+    self.focal_length = camera.focal_length
+    self.blades = camera.blade_count
+    self.rotation = camera.blade_rotation
+    local flat = self.node:scene():create_node("flat")
+    flat:add_component("camera", { projection = "orthographic" })
+    local ok, problem = pcall(function() flat:camera().focus_distance = 1 end)
+    self.flat = ok and "" or tostring(problem)
+end
+return director
+)");
+    REQUIRE(director != nullptr);
+    fixture.frame();
+    CHECK_FALSE(director->has_failed());
+    CHECK(number(*director, "added") == doctest::Approx(7.5f));
+    CHECK(flag(*director, "enabled"));
+    CHECK(number(*director, "focus") == doctest::Approx(2.25f));
+    CHECK(number(*director, "aperture") == doctest::Approx(rendering_engine::lens_settings::min_aperture));
+    CHECK(number(*director, "focal_length") == doctest::Approx(85.0f));
+    CHECK(number(*director, "blades") == doctest::Approx(rendering_engine::lens_settings::max_blade_count));
+    CHECK(number(*director, "rotation") == doctest::Approx(0.5f));
+    CHECK(text(*director, "flat").find("only a perspective camera has a focus_distance") != std::string::npos);
 }
 
 TEST_CASE("lua: instances check their mesh, count and material")

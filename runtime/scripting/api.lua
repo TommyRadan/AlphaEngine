@@ -632,6 +632,12 @@ local irradiance_volume = {}
 ---@field field_of_view number perspective only
 ---@field near_clip number perspective only
 ---@field far_clip number perspective only
+---@field depth_of_field boolean perspective only: blur what lies off the focus (off by default)
+---@field focus_distance number perspective only: the distance in focus, world units
+---@field aperture number perspective only: the f-number (0.7 to 64); smaller blurs more
+---@field focal_length number perspective only: millimetres (1 to 2000); longer blurs more
+---@field blade_count integer perspective only: the aperture's blades, the bokeh's sides; a disc below 3
+---@field blade_rotation number perspective only: the aperture polygon's rotation, radians
 local camera = {}
 --- A camera cut: the next frame blends in nothing from before it.
 function camera:cut() end
