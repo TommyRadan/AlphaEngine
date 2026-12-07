@@ -810,7 +810,7 @@ TEST_CASE("shadow casters: the shadow passes' pipelines bind what their shaders 
     {
         const rendering_engine::shadow_pass directional{device, settings};
         const rendering_engine::local_shadow_pass local{device, settings};
-        const rendering_engine::virtual_shadow_pass virtual_map{device, settings};
+        const rendering_engine::virtual_shadow_pass virtual_map{device, settings, true};
         // The single-draw, instanced and skinned pipelines of each.
         CHECK(device.pipeline_count() >= 9);
     }

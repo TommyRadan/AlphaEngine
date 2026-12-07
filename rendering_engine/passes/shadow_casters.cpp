@@ -581,6 +581,7 @@ namespace rendering_engine
     {
         m_plan.clear();
         m_walks.clear();
+        m_cluster_buffer = {};
         m_active = false;
     }
 
@@ -588,7 +589,8 @@ namespace rendering_engine
                                   std::span<const uint32_t> reaching,
                                   std::span<const core::math::aabb> bounds,
                                   std::span<const uint8_t> bounded,
-                                  const alpha_tested_shadow_pipeline* alpha)
+                                  const alpha_tested_shadow_pipeline* alpha,
+                                  std::span<const shadow_caster_clusters> clusters)
     {
         if (m_culling == nullptr || !m_culling->supported())
         {
@@ -617,6 +619,19 @@ namespace rendering_engine
             candidate.first_index = item.first_index;
             candidate.base_vertex = item.vertex_offset;
             candidate.draw_index = item.draw_index;
+            if (index < clusters.size())
+            {
+                const shadow_caster_clusters& caster = clusters[index];
+                if (caster.count > 0 && caster.buffer.valid() &&
+                    (!m_cluster_buffer.valid() || caster.buffer == m_cluster_buffer))
+                {
+                    m_cluster_buffer = caster.buffer;
+                    candidate.first_cluster = caster.first;
+                    candidate.cluster_count = caster.count;
+                    candidate.world = caster.world;
+                    candidate.cone_cull = false;
+                }
+            }
         }
         m_walks.push_back(m_plan.add_view(m_candidates, view));
     }
@@ -627,6 +642,7 @@ namespace rendering_engine
         {
             return;
         }
+        m_culling->set_cluster_buffer(m_cluster_buffer);
         m_culling->upload(m_plan, view_projections);
         m_active = true;
     }

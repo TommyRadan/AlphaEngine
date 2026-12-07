@@ -63,6 +63,7 @@ target_sources(alpha_tests PRIVATE
     shader_dxil_tests.cpp
     shader_library_tests.cpp
     shadow_atlas_tests.cpp
+    shadow_culling_tests.cpp
     shared_sampler_tests.cpp
     sheen_tests.cpp
     slab_allocator_tests.cpp

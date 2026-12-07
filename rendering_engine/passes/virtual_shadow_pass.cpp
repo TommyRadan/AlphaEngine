@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 
 #include <core/math/frustum.hpp>
 #include <span>
@@ -20,6 +21,7 @@
 #include <rendering_engine/gpu/shader_hot_reload.hpp>
 #include <rendering_engine/gpu/texture.hpp>
 #include <rendering_engine/lighting/light_selection.hpp>
+#include <rendering_engine/passes/gpu_culling.hpp>
 #include <rendering_engine/passes/post/fullscreen_triangle.hpp>
 #include <rendering_engine/passes/shadow_atlas.hpp>
 #include <rendering_engine/render_world.hpp>
@@ -95,10 +97,16 @@ namespace rendering_engine
 
         gpu::device* device;
         gpu::buffer pages{};
+        // The GPU culling of this frame's pages, a plan of up to
+        // max_cull_views pages each, made as the pages need them.
+        std::vector<std::unique_ptr<shadow_culling>> cullings;
     };
 
-    virtual_shadow_pass::virtual_shadow_pass(gpu::device& device, const rendering_engine::shadow_settings& settings)
-        : m_device(&device), m_levels(std::clamp(settings.virtual_levels, 1u, virtual_shadow_max_levels)),
+    virtual_shadow_pass::virtual_shadow_pass(gpu::device& device,
+                                             const rendering_engine::shadow_settings& settings,
+                                             bool use_gpu_culling)
+        : m_device(&device), m_use_gpu_culling(use_gpu_culling),
+          m_levels(std::clamp(settings.virtual_levels, 1u, virtual_shadow_max_levels)),
           m_first_extent(std::max(settings.virtual_first_extent, 0.25f)),
           m_depth_range(std::max(settings.virtual_depth_range, 1.0f)),
           m_page_budget(std::max(settings.virtual_page_budget, 1u)), m_bias(std::max(settings.virtual_bias, 0.0f)),
@@ -506,7 +514,8 @@ namespace rendering_engine
         view_state& state = ctx.view_state<view_state>(this, *m_device);
         auto& gpu = *m_device;
         m_pages.clear();
-        m_items.clear();
+        m_page_items.clear();
+        m_state = &state;
         m_clear_pool = false;
         m_words.assign(std::size_t{virtual_shadow_buffer_rows} * 4, 0u);
 
@@ -611,6 +620,7 @@ namespace rendering_engine
             m_caster_rects.clear();
             m_caster_bounds.clear();
             m_caster_bounded.clear();
+            m_caster_clusters.clear();
             for (const mesh_draw& draw : ctx.scene_draws)
             {
                 if (!draw.casts_shadow || !draw.drawable)
@@ -621,6 +631,7 @@ namespace rendering_engine
                 m_caster_rects.push_back(draw.bounded && m_has_sun ? light_rect(m_clipmap, draw.bounds) : math::vec4{});
                 m_caster_bounds.push_back(draw.bounds);
                 m_caster_bounded.push_back(draw.bounded ? 1 : 0);
+                m_caster_clusters.push_back({draw.cluster_buffer, draw.first_cluster, draw.cluster_count, draw.world});
                 prepare_alpha_tested_shadow_pipeline(gpu, m_two_sided.alpha_tested, draw.item);
                 prepare_alpha_tested_shadow_pipeline(gpu, m_back_culled.alpha_tested, draw.item);
             }
@@ -631,7 +642,7 @@ namespace rendering_engine
                 page_render render{};
                 render.x = (page.slot % slots_a_side) * virtual_shadow_page_texels;
                 render.y = (page.slot / slots_a_side) * virtual_shadow_page_texels;
-                render.first = m_items.size();
+                render.first = m_page_items.size();
                 math::mat4 view_projection{1.0f};
                 if (page.level < virtual_shadow_local_level)
                 {
@@ -647,7 +658,7 @@ namespace rendering_engine
                         if (m_caster_bounded[i] == 0 ||
                             (r.z >= x0 && r.x <= x0 + size && r.w >= y0 && r.y <= y0 + size))
                         {
-                            m_items.push_back(m_casters[i]);
+                            m_page_items.push_back(static_cast<uint32_t>(i));
                         }
                     }
                 }
@@ -665,15 +676,60 @@ namespace rendering_engine
                     {
                         if (m_caster_bounded[i] == 0 || frustum.intersects(m_caster_bounds[i]))
                         {
-                            m_items.push_back(m_casters[i]);
+                            m_page_items.push_back(static_cast<uint32_t>(i));
                         }
                     }
                 }
                 const shadow_light_block block = make_shadow_light_block(view_projection, ctx);
                 render.light_offset = gpu::upload(gpu, &block, sizeof(block)).dynamic_offset();
-                render.count = m_items.size() - render.first;
+                render.count = m_page_items.size() - render.first;
+                render.view_projection = view_projection;
                 m_pages.push_back(render);
             }
+
+            // Each run of up to max_cull_views pages is one plan of the GPU
+            // culling, which culls every caster of a page, and the clusters of
+            // the ones that have them, against the page's view.
+            if (m_use_gpu_culling)
+            {
+                PROFILE_SCOPE("virtual shadow gpu culling");
+                const std::size_t groups = (m_pages.size() + max_cull_views - 1) / max_cull_views;
+                while (state.cullings.size() < groups)
+                {
+                    state.cullings.push_back(
+                        std::make_unique<shadow_culling>(gpu, "virtual shadow pass", m_use_gpu_culling));
+                }
+                m_view_projections.clear();
+                for (std::size_t group = 0; group < groups; ++group)
+                {
+                    shadow_culling& culling = *state.cullings[group];
+                    culling.begin();
+                    m_view_projections.clear();
+                    const std::size_t first = group * max_cull_views;
+                    const std::size_t last = std::min(m_pages.size(), first + max_cull_views);
+                    for (std::size_t p = first; p < last; ++p)
+                    {
+                        const page_render& page = m_pages[p];
+                        culling.add_view(m_casters,
+                                         std::span(m_page_items).subspan(page.first, page.count),
+                                         m_caster_bounds,
+                                         m_caster_bounded,
+                                         &page.pipelines->alpha_tested,
+                                         m_caster_clusters);
+                        m_view_projections.push_back(page.view_projection);
+                    }
+                    culling.upload(m_view_projections);
+                }
+                m_culling_groups = groups;
+            }
+            else
+            {
+                m_culling_groups = 0;
+            }
+        }
+        else
+        {
+            m_culling_groups = 0;
         }
 
         virtual_shadow_shading shading{};
@@ -720,10 +776,15 @@ namespace rendering_engine
         descriptor.use_depth = true;
         descriptor.depth.load = m_clear_pool ? gpu::load_op::clear : gpu::load_op::load;
         descriptor.depth.clear_depth = 1.0f;
+        for (std::size_t group = 0; group < m_culling_groups; ++group)
+        {
+            m_state->cullings[group]->cull(encoder);
+        }
         auto pass_encoder = encoder.begin_render_pass(descriptor);
 
-        for (const page_render& page : m_pages)
+        for (std::size_t p = 0; p < m_pages.size(); ++p)
         {
+            const page_render& page = m_pages[p];
             const auto size = static_cast<int>(virtual_shadow_page_texels);
             pass_encoder->set_viewport(static_cast<int>(page.x), static_cast<int>(page.y), size, size);
             pass_encoder->set_scissor(static_cast<int>(page.x), static_cast<int>(page.y), size, size);
@@ -741,9 +802,15 @@ namespace rendering_engine
                                             m_light_bind_group,
                                             page.light_offset,
                                             &pipelines.alpha_tested);
+            const std::size_t group = p / max_cull_views;
+            if (group < m_culling_groups && m_state->cullings[group]->active())
+            {
+                m_state->cullings[group]->draw_view(dispatch, m_casters, static_cast<uint32_t>(p % max_cull_views));
+                continue;
+            }
             for (std::size_t i = page.first; i < page.first + page.count; ++i)
             {
-                dispatch.draw(m_items[i]);
+                dispatch.draw(m_casters[m_page_items[i]]);
             }
         }
         pass_encoder->end();
