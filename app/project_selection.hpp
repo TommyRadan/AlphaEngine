@@ -8,8 +8,8 @@
  *
  * @ref select_project is the order @c app::application::run documents:
  * the @c --project option, then @c ALPHAENGINE_PROJECT, then
- * @c project.json beside the executable, then the project the executable
- * set. @ref make_project_info turns the result into the runtime's
+ * @c <executable name>.project.json and @c project.json beside the
+ * executable, then the project the executable set. @ref make_project_info turns the result into the runtime's
  * @c runtime::project_info, which the application hands to the engine
  * (@c engine::set_project) before it comes up, so every tool reads the
  * same project from @c tool_context::project.
@@ -22,6 +22,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <app/project.hpp>
@@ -45,9 +46,14 @@ namespace app
     /**
      * @brief Picks the project to run, the first of: @p option (the value of
      *        @c --project), the @ref k_project_variable environment
-     *        variable when set and not empty, @c project.json in
-     *        @p executable_directory, and @p fallback (the project the
+     *        variable when set and not empty, @c <executable_name>.project.json
+     *        in @p executable_directory (when @p executable_name is not
+     *        empty), @c project.json there, and @p fallback (the project the
      *        executable set).
+     *
+     * The file named after the executable is the project of that executable
+     * alone, so two executables built into one directory (a game and its
+     * dedicated server, @c alpha_add_game(... SERVER)) each find their own.
      *
      * A source that names a project ends the search, even when the project
      * cannot be read: a broken @c --project is an error, not a reason to run
@@ -61,7 +67,8 @@ namespace app
     std::optional<selected_project> select_project(const std::optional<std::string>& option,
                                                    const std::optional<project>& fallback,
                                                    const std::filesystem::path& executable_directory,
-                                                   std::string& error);
+                                                   std::string& error,
+                                                   std::string_view executable_name = {});
 
     /**
      * @brief The tools' view of @p selected (see @c runtime::project_info):

@@ -43,6 +43,18 @@ namespace app
 {
     namespace
     {
+        // The executable's file name without its extension, from the first
+        // argument, which names the project file of its own beside it
+        // (select_project); empty without one.
+        std::string executable_name(int argc, char** argv)
+        {
+            if (argc < 1 || argv == nullptr || argv[0] == nullptr)
+            {
+                return {};
+            }
+            return core::os::path_to_utf8(core::os::utf8_path(argv[0]).stem());
+        }
+
         constexpr const char k_project_help[] =
             "  --project <path>         project to run: a project file, or a directory holding project.json\n";
 
@@ -201,6 +213,11 @@ namespace app
         m_allow_missing_modules = allow;
     }
 
+    void application::run_as_server(bool server) noexcept
+    {
+        m_server = server;
+    }
+
     void application::add_plugin_content(std::string name, std::filesystem::path root)
     {
         m_plugin_content.push_back(plugin_content_root{std::move(name), std::move(root)});
@@ -215,8 +232,8 @@ namespace app
     {
         const project_command_line options = split_project_option(m_argc, m_argv);
         std::string project_error;
-        const std::optional<selected_project> chosen =
-            select_project(options.project, m_default_project, platform::base_path(), project_error);
+        const std::optional<selected_project> chosen = select_project(
+            options.project, m_default_project, platform::base_path(), project_error, executable_name(m_argc, m_argv));
         const project* selected = chosen.has_value() ? &chosen->value : nullptr;
         if (selected != nullptr)
         {
@@ -251,6 +268,15 @@ namespace app
             const std::string leading_options = std::string{k_project_help} + m_settings->help_lines();
             std::fputs(runtime::settings_help_text(registry, leading_options).c_str(), stdout);
             return EXIT_SUCCESS;
+        }
+        if (m_server)
+        {
+            if (engine_settings.graphics.backend != rendering_engine::graphics_backend::null)
+            {
+                LOG_INF("Server: running headless in place of the '%s' graphics backend the settings name",
+                        rendering_engine::graphics_backend_name(engine_settings.graphics.backend));
+            }
+            engine_settings.graphics.backend = rendering_engine::graphics_backend::null;
         }
         platform::set_crash_report_details(crash_report_details(m_argc, m_argv, registry));
 

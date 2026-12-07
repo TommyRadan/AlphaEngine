@@ -60,7 +60,9 @@ namespace app
      * 1. the @c --project command-line option — a project file, or a
      *    directory holding @c project.json;
      * 2. the @c ALPHAENGINE_PROJECT environment variable, read the same way;
-     * 3. @c project.json beside the executable;
+     * 3. @c <executable name>.project.json beside the executable (the
+     *    executable's own, as a dedicated server's is), then
+     *    @c project.json there;
      * 4. the project the executable set with @ref set_default_project.
      *
      * (@c app::select_project, app/project_selection.hpp.) The tools see
@@ -143,6 +145,20 @@ namespace app
         void allow_missing_modules(bool allow = true) noexcept;
 
         /**
+         * @brief Has @ref run start the engine headless, as a dedicated
+         *        server: on the null graphics backend whatever the settings
+         *        name, so with no window, GPU or audio device
+         *        (@c runtime::engine::is_headless).
+         *
+         * A server executable, which @c alpha_add_game(... SERVER) defines,
+         * calls it from its @c app::register_plugins, so the same project
+         * and settings a client runs with start a server, and a settings
+         * file the client wrote, which may name a backend, does not give
+         * the server a window. The other settings apply as they would.
+         */
+        void run_as_server(bool server = true) noexcept;
+
+        /**
          * @brief Has @ref run mount the content directory @p root of the
          *        plugin @p name under the VFS prefix of its name, whichever
          *        project it runs, when the directory exists (see
@@ -189,6 +205,7 @@ namespace app
         std::optional<project> m_default_project;
         std::unique_ptr<game_settings> m_settings;
         bool m_allow_missing_modules{false};
+        bool m_server{false};
         std::vector<plugin_content_root> m_plugin_content;
         runtime::game_module_registry m_modules;
     };
