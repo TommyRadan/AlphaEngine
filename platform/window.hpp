@@ -131,7 +131,26 @@ namespace platform
          */
         void init(window_settings& settings);
 
-        /** @brief Closes open gamepads, destroys the window and shuts down SDL video. */
+        /**
+         * @brief Brings up SDL's events subsystem alone, with no window,
+         *        video or gamepad: a headless engine's (a dedicated
+         *        server's).
+         *
+         * @ref tick still pumps the event queue, so SIGINT and SIGTERM,
+         * which SDL turns into a quit event, still end the run; there is no
+         * window to report on, so @ref pixel_size is 0x0 and
+         * @ref is_minimized is false.
+         * @throws std::runtime_error if SDL's events subsystem fails to start.
+         */
+        void init_headless();
+
+        /** @brief Whether @ref init_headless brought the window up. */
+        bool is_headless() const noexcept
+        {
+            return m_headless;
+        }
+
+        /** @brief Closes open gamepads, destroys the window and shuts down SDL video (or, headless, SDL's events). */
         void quit();
 
         /**
@@ -291,5 +310,6 @@ namespace platform
         event_filter m_event_filter;
         bool m_gamepad_subsystem{false};
         bool m_minimized{false};
+        bool m_headless{false};
     };
 } // namespace platform

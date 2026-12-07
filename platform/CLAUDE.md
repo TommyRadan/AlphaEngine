@@ -14,6 +14,7 @@ Where the engine talks to the OS through SDL3, in namespace `platform`; it depen
   Every event passes the window's event filter first (`set_event_filter`), which reports the input classes it captures;
   a tool installs it (AlphaEditor does) so a focused ImGui panel keeps its input from the game, though key and mouse-button releases always reach the game so nothing stays held.
   A connected gamepad's event carries its device key (GUID plus serial), by which `core::input` gives a reconnected pad its player back.
+  For a headless engine the window brings up SDL's events subsystem alone (`window::init_headless`), with no window or video, so the queue still delivers the quit a signal raises.
   The window also supplies what the GPU device needs to present — its native handle, a Vulkan surface factory and the instance extensions,
   and a Metal view factory whose view holds the window's `CAMetalLayer` — which the engine hands to the device as a `gpu::surface_desc`.
 - `platform/audio_device.hpp` implements `core::audio`'s playback device and WAV decoder over SDL's audio streams (the stream's get callback, on SDL's audio device thread,

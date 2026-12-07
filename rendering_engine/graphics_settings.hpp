@@ -20,6 +20,7 @@ namespace rendering_engine
         vulkan, /**< Vulkan. */
         d3d12,  /**< Direct3D 12, on Windows. */
         metal,  /**< Metal, on Apple platforms. */
+        null,   /**< No GPU: a headless engine (a dedicated server), which draws nothing. */
     };
 
     /**
@@ -35,7 +36,7 @@ namespace rendering_engine
     inline constexpr graphics_backend default_graphics_backend = graphics_backend::d3d12;
 #endif
 
-    /** @brief The lowercase name of @p backend (`vulkan`, `d3d12`, `metal`). */
+    /** @brief The lowercase name of @p backend (`vulkan`, `d3d12`, `metal`, `null`). */
     ALPHA_API const char* graphics_backend_name(graphics_backend backend) noexcept;
 
     /** @brief The adapter the Direct3D 12 backend renders on (@ref graphics_settings::d3d12_adapter). */
@@ -229,6 +230,18 @@ namespace rendering_engine
          * the two never touch the same memory. Read once during @ref rendering_engine::gpu::device::init.
          */
         unsigned int frames_in_flight{2};
+
+        /** @brief Upper bound of @ref headless_frame_rate. */
+        static constexpr unsigned int max_headless_frame_rate = 1000;
+
+        /**
+         * @brief Frames a second a headless engine (@ref graphics_backend::null) runs at, 1 to
+         *        @ref max_headless_frame_rate, or 0 to run as fast as it can.
+         *
+         * With no swapchain to pace its frames, the engine sleeps out the rest of each frame's share of a second
+         * instead, so a dedicated server ticks its game and its network at a steady rate without spinning a core.
+         */
+        unsigned int headless_frame_rate{60};
 
         /**
          * @brief Draw count above which the scene pass records a frame's draws in parallel, and the fewest

@@ -14,6 +14,7 @@
 
 #pragma once
 
+#include <chrono>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -179,6 +180,20 @@ namespace runtime
         /** @brief Returns true when a @c quit_requested event has been observed (and not held, see @ref
          * set_quit_guard). */
         bool is_quit_requested() const noexcept;
+
+        /**
+         * @brief Whether the engine runs headless: on the null graphics backend (`graphics.backend` `null`, a
+         *        dedicated server's), with no window, GPU or audio device.
+         *
+         * A headless engine brings up SDL's events subsystem in place of the window (so a signal still quits
+         * it), an audio mixer with no output and the renderer on the null GPU device, so scenes, materials and
+         * meshes load as they do on a client; each frame runs every stage but `render_extract`, draws nothing,
+         * and sleeps out the rest of its share of a second at `graphics.headless_frame_rate`.
+         */
+        bool is_headless() const noexcept
+        {
+            return m_headless;
+        }
 
         /**
          * @brief Bakes @p scene's lightmaps as the diagnostics settings ask
@@ -374,6 +389,10 @@ namespace runtime
         // The texture streamer's demand, reused frame to frame.
         std::vector<rendering_engine::texture_demand> m_texture_demand;
 
+        // Sleeps out the rest of a headless frame's share of a second at
+        // graphics.headless_frame_rate (see is_headless).
+        void pace_headless_frame();
+
         bool m_quit_requested{false};
         // Asked before a quit_requested event ends the loop (see set_quit_guard).
         std::function<bool()> m_quit_guard;
@@ -383,8 +402,13 @@ namespace runtime
         // Hands the GPU device the window's HDR state as it changes;
         // dropped with m_quit_subscription.
         core::subscription m_window_hdr_subscription;
-        // Frames rendered so far, for diagnostics.frame_limit and the capture.
+        // Frames rendered so far (every frame, headless), for
+        // diagnostics.frame_limit and the capture.
         unsigned int m_frames_rendered{0};
+        // Whether the engine runs on the null graphics backend (see
+        // is_headless), and when a headless frame's share of a second ends.
+        bool m_headless{false};
+        std::chrono::steady_clock::time_point m_next_headless_frame{};
         // Writes the screenshot and the per-frame statistics the diagnostics
         // settings ask for (see frame_capture).
         std::unique_ptr<runtime::frame_capture> m_capture;
