@@ -197,7 +197,8 @@ namespace runtime
 
         /**
          * @brief Makes @p target follow @p joint: while a clip animates the
-         *        joint, the node's local transform is set to the joint's
+         *        joint or a pose override poses it (@ref set_pose_override),
+         *        the node's local transform is set to the joint's
          *        local pose, rotated by @p pre_rotation (which folds a basis
          *        change the node's parent does not carry into a root joint,
          *        such as the glTF +Y-up to engine +Z-up turn).
@@ -393,6 +394,53 @@ namespace runtime
 
         /** @brief Writes the first pose, so bound skins have a palette before their first draw. */
         void on_attach(node& owner);
+
+        /**
+         * @brief Poses the joints @p joints at @p poses, in the skeleton's
+         *        model space (index-aligned with @p joints), blended over
+         *        the animated pose by @p weight (0 keeps the animation, 1
+         *        takes the poses), from the next @ref apply until
+         *        @ref clear_pose_override; what a ragdoll lays over the
+         *        animation.
+         *
+         * Translation and rotation blend; each joint keeps its animated
+         * scale. The joints between those overridden keep their animated
+         * local poses under their parents, so a hand follows the forearm a
+         * ragdoll moves. The overridden joints are written to their bound
+         * nodes, animated or not, and to the skins' palettes; once the
+         * override is cleared, a bound node of a joint no clip animates is
+         * put back at its bind pose. A joint index past the skeleton's
+         * end is skipped.
+         */
+        void
+        set_pose_override(std::span<const std::size_t> joints, std::span<const core::math::trs> poses, float weight);
+
+        /** @brief Drops the pose override; the animation alone poses the skeleton again. */
+        void clear_pose_override();
+
+        /** @brief Whether a pose override is set. */
+        bool has_pose_override() const noexcept;
+
+        /**
+         * @brief The model-space matrix of every joint in the pose the
+         *        latest fixed step left, as the animation alone has it,
+         *        without the pose override. @p out is resized to the
+         *        skeleton's joint count (empty without a skeleton).
+         */
+        void animated_model_pose(std::vector<core::math::mat4>& out);
+
+        /**
+         * @brief The matrix taking the skeleton's model space to the world
+         *        for the tree joint @p joint is in: the world matrix of the
+         *        parent of the node its top joint is bound to
+         *        (@ref bind_node), turned by that binding's pre-rotation, or
+         *        the animator's node's world matrix when the top joint is
+         *        bound to no node.
+         */
+        core::math::mat4 model_to_world(std::size_t joint = 0) const;
+
+        /** @brief The node joint @p joint is bound to (@ref bind_node), or null. */
+        node* bound_node(std::size_t joint) const;
 
     private:
         struct impl;

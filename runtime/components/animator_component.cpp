@@ -179,6 +179,16 @@ namespace runtime
         std::vector<math::trs> graph_pose;
         std::vector<math::trs> graph_previous_pose;
 
+        // The pose override: the joints it poses, their model-space poses
+        // and its weight; per joint, its index in the override (or none),
+        // and whether the override wrote the joint's bound node, which goes
+        // back to its bind pose when the override ends.
+        std::vector<std::size_t> override_joints;
+        std::vector<math::trs> override_poses;
+        float override_weight{0.0f};
+        std::vector<std::size_t> override_slot;
+        std::vector<bool> override_written;
+
         // Set whenever the sampled pose may differ from the one last
         // written; apply() is a no-op otherwise.
         bool needs_apply{true};
@@ -509,10 +519,24 @@ namespace runtime
                 evaluate(std::clamp(alpha, 0.0, 1.0));
             }
 
+            const bool overridden = !override_joints.empty() && pose.size() == skeleton->joint_count();
+            if (overridden)
+            {
+                blend_override();
+            }
+
             for (const node_binding& binding : node_bindings)
             {
                 node* target = binding.target.get();
-                if (target == nullptr || binding.joint >= animated.size() || !animated[binding.joint])
+                if (target == nullptr || binding.joint >= pose.size())
+                {
+                    continue;
+                }
+                const bool is_animated = binding.joint < animated.size() && animated[binding.joint];
+                const bool posed_by_override = overridden && override_slot[binding.joint] != no_joint;
+                const bool released =
+                    !posed_by_override && binding.joint < override_written.size() && override_written[binding.joint];
+                if (!is_animated && !posed_by_override && !released)
                 {
                     continue;
                 }
@@ -521,10 +545,24 @@ namespace runtime
                 local.rotation = binding.pre_rotation * local.rotation;
                 target->transform.set_trs(local);
             }
+            if (!overridden)
+            {
+                std::fill(override_written.begin(), override_written.end(), false);
+            }
+            else
+            {
+                for (std::size_t joint : override_joints)
+                {
+                    override_written[joint] = true;
+                }
+            }
 
             if (!skin_bindings.empty())
             {
-                skeleton->model_matrices(pose, model);
+                if (!overridden)
+                {
+                    skeleton->model_matrices(pose, model);
+                }
                 for (const skin_binding& binding : skin_bindings)
                 {
                     node* mesh_node = binding.mesh_node.get();
@@ -585,7 +623,61 @@ namespace runtime
             // While a layer is between two different fixed states the next
             // render frame samples at another alpha, so keep applying; a
             // graph is evaluated anew at every step.
-            needs_apply = graph_playing || std::any_of(layers.begin(), layers.end(), interpolating);
+            needs_apply = graph_playing || overridden || std::any_of(layers.begin(), layers.end(), interpolating);
+        }
+
+        // Lays the pose override over `pose`: each overridden joint's
+        // model-space pose blended towards its override, every other joint
+        // kept at its local pose under its parent, parents first; `model`
+        // receives the result and `pose` the local poses that make it.
+        void blend_override()
+        {
+            const std::vector<animation::skeleton_joint>& joints = skeleton->joints();
+            skeleton->model_matrices(pose, model);
+            const float weight = std::clamp(override_weight, 0.0f, 1.0f);
+            for (const std::size_t joint : skeleton->evaluation_order())
+            {
+                const std::size_t parent = joints[joint].parent;
+                const bool has_parent = parent < joints.size();
+                const std::size_t slot = override_slot[joint];
+                if (slot == no_joint)
+                {
+                    model[joint] = has_parent ? model[parent] * math::to_mat4(pose[joint]) : math::to_mat4(pose[joint]);
+                    continue;
+                }
+                const math::trs animated_pose = math::to_trs(model[joint]);
+                const math::trs& target = override_poses[slot];
+                math::trs blended = animated_pose;
+                blended.translation = math::lerp(animated_pose.translation, target.translation, weight);
+                blended.rotation = math::nlerp(animated_pose.rotation, target.rotation, weight);
+                model[joint] = math::to_mat4(blended);
+                pose[joint] = has_parent ? math::to_trs(math::inverse(model[parent]) * model[joint]) : blended;
+            }
+        }
+
+        // The skeleton's model space in the world for the tree @p joint is in.
+        math::mat4 model_to_world(std::size_t joint) const
+        {
+            const std::vector<animation::skeleton_joint>& joints = skeleton->joints();
+            std::size_t top = joint;
+            for (std::size_t depth = 0; top < joints.size() && joints[top].parent != no_joint && depth < joints.size();
+                 ++depth)
+            {
+                top = joints[top].parent;
+            }
+            for (const node_binding& binding : node_bindings)
+            {
+                node* bound = binding.joint == top ? binding.target.get() : nullptr;
+                if (bound == nullptr)
+                {
+                    continue;
+                }
+                const node* parent = bound->parent();
+                const math::mat4 above = parent != nullptr ? parent->world_matrix() : math::mat4{1.0f};
+                return above * math::to_mat4(binding.pre_rotation);
+            }
+            const node* owner_node = owner.get();
+            return owner_node != nullptr ? owner_node->world_matrix() : math::mat4{1.0f};
         }
 
         std::size_t find_state(std::string_view name) const
@@ -795,29 +887,7 @@ namespace runtime
 
         // The skeleton's model space in the world: the parent of the node
         // its top joint is bound to, turned by that binding's pre-rotation.
-        const std::vector<animation::skeleton_joint>& joints = state.skeleton->joints();
-        const auto model_to_world = [&state, &joints](std::size_t joint) -> math::mat4
-        {
-            std::size_t top = joint;
-            for (std::size_t depth = 0; top < joints.size() && joints[top].parent != no_joint && depth < joints.size();
-                 ++depth)
-            {
-                top = joints[top].parent;
-            }
-            for (const node_binding& binding : state.node_bindings)
-            {
-                node* bound = binding.joint == top ? binding.target.get() : nullptr;
-                if (bound == nullptr)
-                {
-                    continue;
-                }
-                const node* parent = bound->parent();
-                const math::mat4 above = parent != nullptr ? parent->world_matrix() : math::mat4{1.0f};
-                return above * math::to_mat4(binding.pre_rotation);
-            }
-            const node* owner = state.owner.get();
-            return owner != nullptr ? owner->world_matrix() : math::mat4{1.0f};
-        };
+        const auto model_to_world = [&state](std::size_t joint) -> math::mat4 { return state.model_to_world(joint); };
 
         const animation::foot_placement_settings& feet = source.foot_placement;
         const float ease = delta_seconds > 0.0
@@ -1192,6 +1262,95 @@ namespace runtime
         {
             m_impl->apply(alpha);
         }
+    }
+
+    void animator_component::set_pose_override(std::span<const std::size_t> joints,
+                                               std::span<const core::math::trs> poses,
+                                               float weight)
+    {
+        if (!m_impl || !m_impl->skeleton)
+        {
+            return;
+        }
+        impl& state = *m_impl;
+        const std::size_t count = state.skeleton->joint_count();
+        state.override_slot.assign(count, no_joint);
+        state.override_written.resize(count, false);
+        state.override_joints.clear();
+        state.override_poses.clear();
+        for (std::size_t i = 0; i < joints.size() && i < poses.size(); ++i)
+        {
+            if (joints[i] >= count || state.override_slot[joints[i]] != no_joint)
+            {
+                continue;
+            }
+            state.override_slot[joints[i]] = state.override_joints.size();
+            state.override_joints.push_back(joints[i]);
+            state.override_poses.push_back(poses[i]);
+        }
+        state.override_weight = weight;
+        state.needs_apply = true;
+    }
+
+    void animator_component::clear_pose_override()
+    {
+        if (!m_impl || m_impl->override_joints.empty())
+        {
+            return;
+        }
+        m_impl->override_joints.clear();
+        m_impl->override_poses.clear();
+        std::fill(m_impl->override_slot.begin(), m_impl->override_slot.end(), no_joint);
+        m_impl->needs_apply = true;
+    }
+
+    bool animator_component::has_pose_override() const noexcept
+    {
+        return m_impl && !m_impl->override_joints.empty();
+    }
+
+    void animator_component::animated_model_pose(std::vector<core::math::mat4>& out)
+    {
+        if (!m_impl || !m_impl->skeleton)
+        {
+            out.clear();
+            return;
+        }
+        impl& state = *m_impl;
+        if (state.graph.is_valid() && state.graph_pose.size() == state.skeleton->joint_count())
+        {
+            state.skeleton->model_matrices(state.graph_pose, out);
+            return;
+        }
+        // The layers at the latest step; apply samples them again.
+        state.evaluate(1.0);
+        state.skeleton->model_matrices(state.pose, out);
+    }
+
+    core::math::mat4 animator_component::model_to_world(std::size_t joint) const
+    {
+        if (!m_impl || !m_impl->skeleton)
+        {
+            const node* owner = m_impl ? m_impl->owner.get() : nullptr;
+            return owner != nullptr ? owner->world_matrix() : core::math::mat4{1.0f};
+        }
+        return m_impl->model_to_world(joint);
+    }
+
+    node* animator_component::bound_node(std::size_t joint) const
+    {
+        if (!m_impl)
+        {
+            return nullptr;
+        }
+        for (const node_binding& binding : m_impl->node_bindings)
+        {
+            if (binding.joint == joint)
+            {
+                return binding.target.get();
+            }
+        }
+        return nullptr;
     }
 
     void animator_component::on_attach(node& owner)
