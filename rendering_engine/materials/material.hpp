@@ -106,9 +106,9 @@ namespace rendering_engine
 
         // Whether the bound variant reads the copy of the opaque scene
         // colour (the @c USE_TRANSMISSION keyword): the scene pass then
-        // draws it in its transmissive queue, after the opaque queue and
-        // the copy (@ref render_queue::transmissive), unless it is
-        // transparent.
+        // draws it after the opaque queue and the copy, in its transmissive
+        // queue (@ref render_queue::transmissive), or in its transparent one
+        // when it is transparent, blended over what lies behind it.
         bool reads_scene_color() const;
 
         // Whether the bound variant is alpha-tested (the @c ALPHA_TEST
