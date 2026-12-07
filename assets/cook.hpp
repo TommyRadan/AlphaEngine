@@ -38,12 +38,13 @@
  * - every **string table** (@c .strings.json) in its cooked form,
  *   @c cooked/<guid>.astr (assets/string_table.hpp), checked as it is read;
  * - every other asset (scenes, prefabs, scripts, fonts, shaders, material
- *   graphs, physics materials, behaviour trees, audio left in its source
+ *   graphs, physics materials, ragdolls, behaviour trees, audio left in its source
  *   format) as a copy at its own path, a behaviour tree only once it reads
  *   as one (assets/behavior_tree.hpp), a material graph only once it
  *   generates its shader (assets/material_graph.hpp), and a physics
- *   material only once it reads as one (assets/physics_material.hpp; with
- *   the engine's physics);
+ *   material or a ragdoll only once it reads as one
+ *   (assets/physics_material.hpp, assets/ragdoll.hpp; with the engine's
+ *   physics);
  * - every **baked navigation mesh** (@c .navmesh, assets/navmesh_data.hpp),
  *   with the engine's physics, as @c cooked/<guid>.anav: its bytes as they
  *   are, checked as they are read (its version, every tile there and

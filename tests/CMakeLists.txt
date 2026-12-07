@@ -188,6 +188,7 @@ if(ALPHAENGINE_WITH_PHYSICS)
         assets/navmesh_build_tests.cpp
         assets/navmesh_data_tests.cpp
         assets/physics_material_tests.cpp
+        assets/ragdoll_tests.cpp
         runtime/character_controller_tests.cpp
         runtime/joint_tests.cpp
         runtime/navigation_tests.cpp
