@@ -79,6 +79,14 @@ struct Texel
     float4 normal;
 };
 
+// One light. A directional, point or spot light holds its colour, its
+// position and range, its direction and the cosine of its outer angle, and
+// its attenuation and the cosine of its inner angle. An area light holds
+// its centre and range in positionRange; a rect's half extents or a disc's
+// radius axes in directionOuter.xyz and attenuationInner.xyz, emitting
+// along their cross product, and whether it emits from both faces in
+// directionOuter.w; a tube's half axis in directionOuter.xyz and its radius
+// in attenuationInner.x.
 struct BakeLight
 {
     float4 color;
@@ -94,6 +102,9 @@ struct BakeLight
 static const uint LIGHT_DIRECTIONAL = 1u;
 static const uint LIGHT_POINT = 2u;
 static const uint LIGHT_SPOT = 3u;
+static const uint LIGHT_RECT = 4u;
+static const uint LIGHT_DISC = 5u;
+static const uint LIGHT_TUBE = 6u;
 static const float PI = 3.14159265358979;
 static const uint STACK_SIZE = 64u;
 
@@ -264,9 +275,72 @@ float range_window(float dist, float range)
     return window * window;
 }
 
+// A point on area light @p light, uniform by area, from the random numbers
+// @p u, @p v and @p w (the rect, disc or tube as
+// rendering_engine::sample_area_light picks it, its CPU twin): the point in
+// @p position, the surface's outward normal in @p normal. Returns the
+// light's surface area.
+float area_light_sample(BakeLight light, float u, float v, float w, out float3 position, out float3 normal)
+{
+    float3 center = light.positionRange.xyz;
+    float3 axisX = light.directionOuter.xyz;
+    if (light.type != LIGHT_TUBE)
+    {
+        float3 axisY = light.attenuationInner.xyz;
+        float3 across = cross(axisX, axisY);
+        float twiceArea = length(across);
+        normal = across / max(twiceArea, 1e-20);
+        float a = 2.0 * u - 1.0;
+        float b = 2.0 * v - 1.0;
+        float area = 4.0 * twiceArea;
+        if (light.type == LIGHT_DISC)
+        {
+            // Uniform by area: the radius goes as the square root.
+            float r = sqrt(u);
+            float phi = 2.0 * PI * v;
+            a = r * cos(phi);
+            b = r * sin(phi);
+            area = PI * twiceArea;
+        }
+        position = center + axisX * a + axisY * b;
+        return area;
+    }
+
+    float radius = light.attenuationInner.x;
+    float halfLength = length(axisX);
+    float3 axis = halfLength > 0.0 ? axisX / halfLength : float3(1.0, 0.0, 0.0);
+    float3 helper = abs(axis.z) < 0.9 ? float3(0.0, 0.0, 1.0) : float3(1.0, 0.0, 0.0);
+    float3 b1 = normalize(cross(axis, helper));
+    float3 b2 = cross(axis, b1);
+    float cylinder = 2.0 * PI * radius * 2.0 * halfLength;
+    float caps = 4.0 * PI * radius * radius;
+    float phi = 2.0 * PI * v;
+    float3 around = b1 * cos(phi) + b2 * sin(phi);
+    if (w * (cylinder + caps) < cylinder)
+    {
+        normal = around;
+        position = center + axis * ((2.0 * u - 1.0) * halfLength) + around * radius;
+    }
+    else
+    {
+        // A cap: the rest of w picks the end, u the height over a
+        // hemisphere uniformly by area (uniform in cos theta).
+        float rest = saturate((w * (cylinder + caps) - cylinder) / caps);
+        float end = rest < 0.5 ? 1.0 : -1.0;
+        float sinTheta = sqrt(max(1.0 - u * u, 0.0));
+        normal = axis * (end * u) + around * sinTheta;
+        position = center + axis * (end * halfLength) + normal * radius;
+    }
+    return cylinder + caps;
+}
+
 // The direct light of every light reaching the point @p p of normal @p n,
-// each through a shadow ray.
-float3 direct_light(float3 p, float3 n)
+// each through a shadow ray. An area light gives a one-sample estimate,
+// from a point on its surface drawn from @p state: its radiance times its
+// area, both cosines and the range window (of the distance to its centre,
+// as the lit materials window it) over the squared distance, which the
+// paths through the texel average into its irradiance.
+float3 direct_light(float3 p, float3 n, inout uint state)
 {
     float bias = u_params.ray.x;
     float3 total = float3(0.0, 0.0, 0.0);
@@ -281,6 +355,33 @@ float3 direct_light(float3 p, float3 n)
         {
             toLight = -light.directionOuter.xyz;
             far = 1e30;
+        }
+        else if (type >= LIGHT_RECT)
+        {
+            float u = next_random(state);
+            float v = next_random(state);
+            float w = next_random(state);
+            float3 position;
+            float3 normal;
+            float area = area_light_sample(light, u, v, w, position, normal);
+            float3 offset = position - p;
+            float dist2 = dot(offset, offset);
+            if (!(dist2 > 1e-12))
+            {
+                continue;
+            }
+            float dist = sqrt(dist2);
+            toLight = offset / dist;
+            float emitting = -dot(normal, toLight);
+            if (type != LIGHT_TUBE && light.directionOuter.w > 0.5)
+            {
+                emitting = abs(emitting);
+            }
+            strength = max(emitting, 0.0) * area / dist2 *
+                       range_window(length(light.positionRange.xyz - p), light.positionRange.w);
+            // Short of the surface, so geometry drawn at the light's
+            // surface (its glowing mesh) does not shadow its own light.
+            far = dist * 0.99;
         }
         else
         {
@@ -364,7 +465,7 @@ float3 direct_light(float3 p, float3 n)
             float3 p = origin + direction * distance;
             // What the surface sends back along the path: its emission, and
             // the lights' direct light reflected diffusely (albedo over pi).
-            radiance += throughput * (surface.emissive.xyz + surface.albedo.xyz / PI * direct_light(p, normal));
+            radiance += throughput * (surface.emissive.xyz + surface.albedo.xyz / PI * direct_light(p, normal, state));
             if (bounce == u_params.bounces)
             {
                 break;
