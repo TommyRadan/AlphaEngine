@@ -15,9 +15,12 @@
  * shows take their shader resource views from the device's shader-visible
  * CBV/SRV/UAV heap, the one every pass list has bound, so the overlay
  * records into the debug pass's list as it stands. The pipeline is built
- * for the swapchain's colour format without depth, the target the debug
- * pass draws into, and built again when a new display encoding changes
- * that format; a pass over other formats draws no overlay.
+ * for one colour format without depth: the target the debug pass draws
+ * into, the swapchain or, in HDR output, the renderer's composition
+ * target. ImGui's backend takes that format once, at initialisation, so a
+ * pass in another format (a new display encoding, HDR output switched)
+ * draws no overlay that frame and brings the backend up again for it at
+ * the next one; a pass with depth or several colours draws none.
  */
 
 #define LOG_CATEGORY "gpu"
@@ -38,6 +41,7 @@
 #include <core/log.hpp>
 #include <rendering_engine/gpu/backend/d3d12/d3d12_command_encoder.hpp>
 #include <rendering_engine/gpu/backend/d3d12/d3d12_swapchain.hpp>
+#include <rendering_engine/gpu/backend/d3d12/d3d12_translate.hpp>
 #include <rendering_engine/gpu/overlay_renderer.hpp>
 
 namespace rendering_engine::gpu::backend::d3d12
@@ -80,8 +84,11 @@ namespace rendering_engine::gpu::backend::d3d12
             bool m_live{false};
             bool m_frame_open{false};
             bool m_format_warned{false};
-            // The swapchain format ImGui's pipeline was built for.
+            // The format ImGui's pipeline was built for, and the format of
+            // the pass the overlay was last asked to draw into (unknown
+            // until then, when the swapchain's is taken).
             DXGI_FORMAT m_rtv_format{DXGI_FORMAT_UNKNOWN};
+            DXGI_FORMAT m_target_format{DXGI_FORMAT_UNKNOWN};
 
             // The ranges ImGui's own textures hold, by CPU address.
             std::unordered_map<SIZE_T, d3d12_descriptor_range> m_imgui_ranges;
@@ -135,7 +142,8 @@ namespace rendering_engine::gpu::backend::d3d12
             info.Device = m_device.native();
             info.CommandQueue = m_device.queue();
             info.NumFramesInFlight = static_cast<int>(std::max(m_device.frame().frames_in_flight(), 2u));
-            m_rtv_format = m_device.swapchain().color_format();
+            m_rtv_format =
+                m_target_format != DXGI_FORMAT_UNKNOWN ? m_target_format : m_device.swapchain().color_format();
             info.RTVFormat = m_rtv_format;
             info.DSVFormat = DXGI_FORMAT_UNKNOWN;
             info.UserData = this;
@@ -178,9 +186,9 @@ namespace rendering_engine::gpu::backend::d3d12
                 return;
             }
             // ImGui's backend takes its render-target format once, at
-            // initialisation: a new swapchain format brings it up again,
-            // and its pipeline and font texture are rebuilt below.
-            if (m_device.swapchain().color_format() != m_rtv_format)
+            // initialisation: a pass in another format last frame brings it
+            // up again, and its pipeline and font texture are rebuilt below.
+            if (m_target_format != DXGI_FORMAT_UNKNOWN && m_target_format != m_rtv_format)
             {
                 do_shutdown();
                 if (!do_init())
@@ -214,13 +222,20 @@ namespace rendering_engine::gpu::backend::d3d12
                 return;
             }
             const attachment_formats& formats = pass.formats();
-            if (!formats.swapchain || formats.has_depth || formats.sample_count != 1)
+            if ((!formats.swapchain && formats.color_count != 1) || formats.has_depth || formats.sample_count != 1)
             {
                 if (!m_format_warned)
                 {
-                    LOG_WRN("overlay: the pass is not the swapchain without depth; the overlay is not drawn");
+                    LOG_WRN("overlay: the pass is not one colour target without depth; the overlay is not drawn");
                     m_format_warned = true;
                 }
+                return;
+            }
+            m_target_format = formats.swapchain ? m_device.swapchain().color_format() : dxgi_format(formats.color[0]);
+            if (m_target_format != m_rtv_format)
+            {
+                // Built for another format: brought up again for this one at
+                // the next frame's start.
                 return;
             }
             m_device.bind_descriptor_heaps(list);

@@ -239,11 +239,12 @@ namespace rendering_engine::gpu::backend::vulkan
         // Rebuild ImGui's main pipeline for @p formats, the attachment
         // formats of the pass the encoder is actually recording into, if
         // they differ from the ones the pipeline was last built for.
-        // Called right before recording, inside the debug pass: the
-        // formats only change when the swapchain was rebuilt, which
-        // waited the device idle, so no frame in flight still binds the
-        // old pipeline and this frame has not bound it yet, so ImGui may
-        // destroy it here. Only the pipeline is rebuilt — the font
+        // Called right before recording, inside the debug pass. The formats
+        // change when the swapchain is rebuilt in another format or the
+        // debug pass moves to another target (HDR output switched on or
+        // off); a frame still in flight may bind the old pipeline, so the
+        // device is waited idle before ImGui destroys it (this frame has
+        // not bound it yet). Only the pipeline is rebuilt — the font
         // texture, vertex / index buffers and descriptor pool survive.
         // Returns false when no pipeline could be built (the pass is not
         // open this frame); the caller then skips this frame's overlay.
@@ -256,6 +257,10 @@ namespace rendering_engine::gpu::backend::vulkan
             if (m_have_formats && *formats == m_formats)
             {
                 return true;
+            }
+            if (m_have_formats)
+            {
+                vkDeviceWaitIdle(m_device.vk_handle());
             }
             m_formats = *formats;
             m_have_formats = true;
