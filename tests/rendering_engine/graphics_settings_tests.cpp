@@ -235,6 +235,8 @@ TEST_CASE("graphics settings: hdr output starts off at the display's paper white
     const std::string help = s.registry.help_lines_for("graphics");
     CHECK(help.find("--hdr-output <mode>") != std::string::npos);
     CHECK(help.find("--paper-white <nits>") != std::string::npos);
+    CHECK(help.find("--hdr-peak <nits>") != std::string::npos);
+    CHECK(s.graphics.hdr_peak == 0.0f);
 
     SUBCASE("the command line names each mode, in any case")
     {
@@ -244,9 +246,10 @@ TEST_CASE("graphics settings: hdr output starts off at the display's paper white
             s.apply_command_line({"--hdr-output", rendering_engine::hdr_output_mode_name(mode)});
             CHECK(s.graphics.hdr_output == mode);
         }
-        s.apply_command_line({"--hdr-output", "HDR10", "--paper-white", "240"});
+        s.apply_command_line({"--hdr-output", "HDR10", "--paper-white", "240", "--hdr-peak", "1400"});
         CHECK(s.graphics.hdr_output == hdr_output_mode::hdr10);
         CHECK(s.graphics.paper_white == 240.0f);
+        CHECK(s.graphics.hdr_peak == 1400.0f);
     }
 
     SUBCASE("an unknown mode or a paper white out of range keeps the setting")

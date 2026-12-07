@@ -24,6 +24,7 @@
 #include <core/math/vec3.hpp>
 #include <rendering_engine/gpu/display.hpp>
 #include <rendering_engine/graphics_settings.hpp>
+#include <rendering_engine/post_settings.hpp>
 
 namespace rendering_engine
 {
@@ -32,6 +33,16 @@ namespace rendering_engine
 
     /** @brief The paper white, in nits, where neither the setting nor the display names one. */
     inline constexpr float default_paper_white_nits = 200.0f;
+
+    /** @brief The peak, in nits, where neither the setting nor the display names one. */
+    inline constexpr float default_hdr_peak_nits = 1000.0f;
+
+    /**
+     * @brief Where the HDR tonemap leaves the SDR curve: its output keeps the
+     *        SDR curve's while the brightest channel stays at or below this,
+     *        in linear display-referred units with 1 at SDR white.
+     */
+    inline constexpr float hdr_tonemap_knee = 0.6f;
 
     /** @brief The luminance of scRGB's 1.0, in nits. */
     inline constexpr float scrgb_unit_nits = 80.0f;
@@ -56,6 +67,37 @@ namespace rendering_engine
      *        @ref default_paper_white_nits.
      */
     ALPHA_API float resolve_paper_white(float setting, const gpu::display_capabilities& capabilities) noexcept;
+
+    /**
+     * @brief The peak, in nits: @p setting where it is set (above 0), else the
+     *        display's peak luminance where it reports one, else
+     *        @ref default_hdr_peak_nits.
+     */
+    ALPHA_API float resolve_hdr_peak(float setting, const gpu::display_capabilities& capabilities) noexcept;
+
+    /**
+     * @brief The headroom HDR output tonemaps into: how far over SDR white the
+     *        brightest highlight goes, @p peak_nits over @p paper_white_nits,
+     *        and at least 1 (a peak at or below the paper white leaves the SDR
+     *        curve as it is).
+     */
+    ALPHA_API float hdr_headroom(float peak_nits, float paper_white_nits) noexcept;
+
+    /**
+     * @brief The CPU twin of the tonemap pass's curve (shaders/passes/
+     *        tonemap.hlsl) without colour grading: the exposed scene colour
+     *        @p exposed through @p op, in linear display-referred units with
+     *        1 at SDR white, extended for HDR output with @p headroom.
+     *
+     * The SDR curve's output in [0, 1] is kept while its brightest channel
+     * stays at or below @ref hdr_tonemap_knee; above it the colour is scaled,
+     * keeping its hue, so the brightest channel rises along a smooth shoulder
+     * (the square of how far past the knee it is) from the knee to
+     * @p headroom, which it reaches where the SDR curve reaches SDR white. A
+     * headroom of 1 is the SDR curve itself.
+     */
+    ALPHA_API core::math::vec3
+    hdr_tonemap(const core::math::vec3& exposed, tonemap_operator op, float headroom) noexcept;
 
     /** @brief The SMPTE ST 2084 (PQ) signal, in [0, 1], of @p nits (clamped to [0, @ref pq_peak_nits]). */
     ALPHA_API float pq_encode(float nits) noexcept;

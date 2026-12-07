@@ -312,6 +312,11 @@ namespace rendering_engine
             .with_cli("--paper-white")
             .with_help("  --paper-white <nits>     sdr white in hdr output, the ui's brightness; 0 takes the\n"
                        "                           display's sdr white level, else 200\n");
+        graphics_section.add_number("hdr_peak", &graphics_settings::hdr_peak, 0.0f, graphics_settings::max_hdr_peak)
+            .with_env("ALPHAENGINE_HDR_PEAK")
+            .with_cli("--hdr-peak")
+            .with_help("  --hdr-peak <nits>        the brightest highlight in hdr output; 0 takes the display's\n"
+                       "                           peak luminance, else 1000\n");
         graphics_section
             .add_choice(
                 "upscaler",
@@ -463,7 +468,8 @@ namespace rendering_engine
                         "parallel_draw_threshold=%u local_light_budget=%u lod_error_pixels=%.2f split_submit=%s "
                         "async_compute=%s "
                         "reflection_probe_resolution=%u reflection_probe_budget=%u decal_budget=%u decal_atlas_size=%u "
-                        "particle_budget=%u lightmap_page_size=%u lightmap_pages=%u hdr_output=%s paper_white=%.0f",
+                        "particle_budget=%u lightmap_page_size=%u lightmap_pages=%u hdr_output=%s paper_white=%.0f "
+                        "hdr_peak=%.0f",
                         graphics_backend_name(s.backend),
                         d3d12_adapter_name(s.adapter),
                         debug_layer_mode_name(s.debug_layer),
@@ -489,7 +495,8 @@ namespace rendering_engine
                         s.lightmap_page_size,
                         s.lightmap_pages,
                         hdr_output_mode_name(s.hdr_output),
-                        static_cast<double>(s.paper_white));
+                        static_cast<double>(s.paper_white),
+                        static_cast<double>(s.hdr_peak));
             });
 
         core::typed_section<camera_settings> camera_section = core::add_typed_section(registry, "camera", camera);
