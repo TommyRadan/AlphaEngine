@@ -264,7 +264,10 @@ TEST_CASE("gpu devices: a backend is available exactly when the build has it, an
         CHECK(backend_available(backend_type::metal));
         break;
     case rendering_engine::graphics_backend::null:
-        FAIL("the default backend is never the null one");
+        // A build with no GPU backend.
+        CHECK_FALSE(alpha::config::vulkan);
+        CHECK_FALSE(alpha::config::d3d12);
+        CHECK_FALSE(alpha::config::metal);
         break;
     }
     // The null backend is in every build.

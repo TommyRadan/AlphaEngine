@@ -26,14 +26,17 @@ namespace rendering_engine
     /**
      * @brief The backend the engine brings up when nothing asks for another, and in place of one the build lacks
      *        (with a warning): Metal where the build has it (Apple platforms), else Vulkan where it has that, else
-     *        Direct3D 12 (cmake/features.cmake).
+     *        Direct3D 12 where it has that, else the null backend, headless, in a build with no GPU backend
+     *        (cmake/features.cmake).
      */
 #if ALPHA_WITH_METAL
     inline constexpr graphics_backend default_graphics_backend = graphics_backend::metal;
 #elif ALPHA_WITH_VULKAN
     inline constexpr graphics_backend default_graphics_backend = graphics_backend::vulkan;
-#else
+#elif ALPHA_WITH_D3D12
     inline constexpr graphics_backend default_graphics_backend = graphics_backend::d3d12;
+#else
+    inline constexpr graphics_backend default_graphics_backend = graphics_backend::null;
 #endif
 
     /** @brief The lowercase name of @p backend (`vulkan`, `d3d12`, `metal`, `null`). */
