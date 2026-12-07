@@ -529,6 +529,8 @@ namespace rendering_engine::gpu::backend::vulkan
             return VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
         case binding_kind::sampler:
             return VK_DESCRIPTOR_TYPE_SAMPLER;
+        case binding_kind::acceleration_structure:
+            return VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
         }
         return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     }

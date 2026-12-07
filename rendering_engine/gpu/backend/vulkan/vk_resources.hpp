@@ -331,4 +331,47 @@ namespace rendering_engine::gpu::backend::vulkan
         VkQueryPool pool{VK_NULL_HANDLE};
         uint32_t count{0};
     };
+
+    // A buffer an acceleration structure owns outright (its storage, its
+    // scratch, a top-level structure's instances), outside the buffer
+    // table: no handle names it and nothing but the structure uses it.
+    struct vk_owned_buffer
+    {
+        VkBuffer object{VK_NULL_HANDLE};
+        VmaAllocation allocation{VK_NULL_HANDLE};
+        VkDeviceAddress address{0};
+        VkDeviceSize size{0};
+        // Persistently mapped, for the instances; null otherwise.
+        void* mapped{nullptr};
+    };
+
+    struct vk_acceleration_structure
+    {
+        VkAccelerationStructureKHR object{VK_NULL_HANDLE};
+        // What a top-level structure's instances name a bottom-level one
+        // by.
+        VkDeviceAddress address{0};
+        // The descriptor it was created from: a bottom-level build reads
+        // its geometry, a top-level one its capacity, and both its flags.
+        acceleration_structure_descriptor descriptor;
+        vk_owned_buffer storage;
+        // Sized for the larger of a build and an update; none for a
+        // compacted structure that cannot be updated.
+        vk_owned_buffer scratch;
+        // A top-level structure's instances, one region of
+        // max_instances records per frame slot, so a build this frame
+        // never overwrites what a frame in flight reads.
+        vk_owned_buffer instances;
+        VkDeviceSize instance_region_stride{0};
+        // The instance count of the last top-level build, which an
+        // update must keep.
+        uint32_t built_instances{0};
+        bool built{false};
+        // With acceleration_structure_allow_compaction: the query the
+        // build writes the compacted size into, whether a build wrote it,
+        // and the size once read back.
+        VkQueryPool compaction_query{VK_NULL_HANDLE};
+        bool compaction_written{false};
+        uint64_t compacted_size{0};
+    };
 } // namespace rendering_engine::gpu::backend::vulkan

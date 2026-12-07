@@ -20,6 +20,7 @@
 #include <span>
 
 #include <core/export.hpp>
+#include <rendering_engine/gpu/acceleration_structure.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu/render_target.hpp>
 #include <rendering_engine/gpu/resource_state.hpp>
@@ -308,6 +309,30 @@ namespace rendering_engine::gpu
         // when @c VK_EXT_debug_utils was enabled). Groups nest; every
         // push is balanced by a pop before the encoder is submitted.
         // No-ops on a device without @c device_features::debug_labels.
+        // Build or refit the bottom-level structure @p target from the
+        // geometry it was created with (gpu/acceleration_structure.hpp).
+        // The build reads the geometry's buffers after every write
+        // recorded before it, and every read recorded after it sees the
+        // built structure. Must not be recorded while a pass is open.
+        // The default implementation, a backend without ray queries,
+        // logs and records nothing.
+        virtual void
+        build_bottom_level(acceleration_structure target,
+                           acceleration_structure_build_mode mode = acceleration_structure_build_mode::build);
+
+        // Build or refit the top-level structure @p target over
+        // @p instances, which the backend copies at the call, so the
+        // span need not outlive it. An update keeps the instance count
+        // and the bottom-level structures of the build it refits. Same
+        // ordering and restrictions as @ref build_bottom_level.
+        virtual void build_top_level(acceleration_structure target,
+                                     std::span<const acceleration_structure_instance> instances,
+                                     acceleration_structure_build_mode mode = acceleration_structure_build_mode::build);
+
+        // Copy the built @p source, compacted, into @p target, made by
+        // @c device::create_compacted_acceleration_structure.
+        virtual void compact_acceleration_structure(acceleration_structure target, acceleration_structure source);
+
         virtual void push_debug_group(const char* name) = 0;
         virtual void pop_debug_group() = 0;
 

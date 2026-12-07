@@ -161,6 +161,13 @@ namespace rendering_engine::gpu::backend::vulkan
         void destroy(bind_group handle) override;
         void destroy(query_set handle) override;
         void destroy(memory_heap handle) override;
+        void destroy(acceleration_structure handle) override;
+
+        // Acceleration structures (vk_device_acceleration_structure.cpp).
+        acceleration_structure
+        create_acceleration_structure(const acceleration_structure_descriptor& descriptor) override;
+        uint64_t acceleration_structure_compacted_size(acceleration_structure source) override;
+        acceleration_structure create_compacted_acceleration_structure(acceleration_structure source) override;
 
         void set_debug_name(buffer handle, const char* name) override;
         void set_debug_name(texture handle, const char* name) override;
@@ -405,6 +412,25 @@ namespace rendering_engine::gpu::backend::vulkan
                                          gpu::resource_state_tracker& states,
                                          const vk_bind_group& group);
 
+        // Record into @p cmd a build or refit of the bottom-level
+        // structure @p target from its geometry, between barriers that
+        // order it after every earlier write and before every later
+        // read (vk_device_acceleration_structure.cpp).
+        void record_bottom_level_build(VkCommandBuffer cmd,
+                                       acceleration_structure target,
+                                       acceleration_structure_build_mode mode);
+        // The same for the top-level structure @p target over
+        // @p instances, written into the current frame slot's region of
+        // its instance buffer.
+        void record_top_level_build(VkCommandBuffer cmd,
+                                    acceleration_structure target,
+                                    std::span<const acceleration_structure_instance> instances,
+                                    acceleration_structure_build_mode mode);
+        // Record the compacting copy of @p source into @p target.
+        void record_acceleration_structure_compaction(VkCommandBuffer cmd,
+                                                      acceleration_structure target,
+                                                      acceleration_structure source);
+
         // Acquire the next swapchain image for the current frame, once
         // per frame, when the first swapchain-targeted pass opens (see
         // vk_swapchain::acquire_swapchain_image). Because an
@@ -604,6 +630,24 @@ namespace rendering_engine::gpu::backend::vulkan
         handle_pool<vk_bind_group> m_bind_groups;
         handle_pool<vk_render_target> m_render_targets;
         handle_pool<vk_memory_heap> m_heaps;
+        handle_pool<vk_acceleration_structure> m_acceleration_structures;
+
+        // Helpers of vk_device_acceleration_structure.cpp.
+        // A buffer of @p size for @p usage (with device addresses), mapped
+        // with @p host_visible; false, with nothing allocated, on failure.
+        bool create_owned_buffer(vk_owned_buffer& out, VkDeviceSize size, VkBufferUsageFlags usage, bool host_visible);
+        // Allocate @p record's structure object, storage of
+        // @p storage_size and scratch of @p scratch_size (none for 0), and
+        // with compaction its query; false, releasing what was made, on
+        // failure.
+        bool allocate_acceleration_structure(vk_acceleration_structure& record,
+                                             VkDeviceSize storage_size,
+                                             VkDeviceSize scratch_size);
+        // Hand every object of @p record to the deferred-destroy queue,
+        // or with @p now destroy them at once (quit).
+        void release_acceleration_structure(vk_acceleration_structure& record, bool now);
+        // Destroy every structure left, at quit.
+        void destroy_acceleration_structures();
         // The bytes memory_stats reports by category, kept as textures,
         // heaps and buffers come and go; the heap budgets are read from the
         // allocator when memory_stats is called.

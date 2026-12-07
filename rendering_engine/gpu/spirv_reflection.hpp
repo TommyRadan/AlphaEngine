@@ -46,6 +46,8 @@ namespace rendering_engine::gpu
         sampler,
         /** @brief A combined image and sampler, which the binding model has no slot for. */
         combined_texture_sampler,
+        /** @brief An acceleration structure a ray query traces through. */
+        acceleration_structure,
     };
 
     /** @brief One resource a module declares. */

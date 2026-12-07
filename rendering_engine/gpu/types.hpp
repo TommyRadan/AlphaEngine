@@ -524,4 +524,8 @@ namespace rendering_engine::gpu
     constexpr buffer_usage buffer_usage_storage = 1u << 4;
     constexpr buffer_usage buffer_usage_indirect = 1u << 5;
     constexpr buffer_usage buffer_usage_copy_src = 1u << 6;
+    // The buffer's vertices, indices or instances are read by an
+    // acceleration structure build (gpu/acceleration_structure.hpp).
+    // Ignored on a device without @c device_features::ray_query.
+    constexpr buffer_usage buffer_usage_acceleration_structure_input = 1u << 7;
 } // namespace rendering_engine::gpu

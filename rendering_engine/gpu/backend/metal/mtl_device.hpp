@@ -276,6 +276,8 @@ namespace rendering_engine::gpu::backend::metal
         void destroy(pipeline handle) override;
         void destroy(bind_group handle) override;
         void destroy(query_set handle) override;
+        // No acceleration structures yet: the device reports no ray queries.
+        void destroy(acceleration_structure /*handle*/) override {}
         void destroy(memory_heap handle) override;
 
         void set_debug_name(buffer handle, const char* name) override;

@@ -190,6 +190,7 @@ namespace rendering_engine::gpu::backend::vulkan
         m_transfer.discard_transfer_batches();
         m_frame.drain_pending_destroys();
 
+        destroy_acceleration_structures();
         destroy_resource_tables();
         destroy_bindless_tables();
         m_queries.destroy_all();

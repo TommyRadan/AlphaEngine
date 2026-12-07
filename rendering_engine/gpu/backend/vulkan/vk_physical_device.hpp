@@ -68,6 +68,11 @@ namespace rendering_engine::gpu::backend::vulkan
         // The GPU lists VK_KHR_portability_subset, which the spec then
         // requires the logical device to enable.
         bool has_portability_subset() const noexcept;
+        // The GPU lists VK_KHR_acceleration_structure, VK_KHR_ray_query
+        // and VK_KHR_deferred_host_operations, which the first needs;
+        // whether it also has their features is create_logical_device's
+        // question.
+        bool has_ray_query_extensions() const noexcept;
         // Offset alignment of every staging-ring reservation: the
         // device's optimalBufferCopyOffsetAlignment rounded up to a
         // power of two, at least 16 so any texel block of the engine's
@@ -88,6 +93,7 @@ namespace rendering_engine::gpu::backend::vulkan
         bool m_has_device_fault{false};
         bool m_has_hdr_metadata{false};
         bool m_has_portability_subset{false};
+        bool m_has_ray_query_extensions{false};
         VkDeviceSize m_copy_offset_alignment{16};
         // Resolved depth formats, indexed depth24 / depth32_float /
         // depth24_stencil8; see vk_format_for.

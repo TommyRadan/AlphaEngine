@@ -107,6 +107,8 @@ namespace rendering_engine::gpu::backend::d3d12
         void destroy(pipeline handle) override;
         void destroy(bind_group handle) override;
         void destroy(query_set handle) override;
+        // No acceleration structures yet: the device reports no ray queries.
+        void destroy(acceleration_structure /*handle*/) override {}
         void destroy(memory_heap handle) override;
 
         void write_buffer(buffer buffer_handle, const void* data, size_t size, size_t offset) override;

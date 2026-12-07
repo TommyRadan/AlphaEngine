@@ -2,6 +2,8 @@
 # Copyright (c) 2015-2026 Tomislav Radanovic
 
 target_sources(alpha_rhi PRIVATE
+    acceleration_structure.cpp
+    acceleration_structure.hpp
     bind_group.hpp
     bindless.cpp
     bindless.hpp

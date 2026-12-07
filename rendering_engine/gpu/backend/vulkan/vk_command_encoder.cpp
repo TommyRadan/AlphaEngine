@@ -315,6 +315,33 @@ namespace rendering_engine::gpu::backend::vulkan
         --m_debug_label_depth;
     }
 
+    void vk_command_encoder::build_bottom_level(acceleration_structure target, acceleration_structure_build_mode mode)
+    {
+        if (m_cmd != VK_NULL_HANDLE)
+        {
+            m_device.record_bottom_level_build(m_cmd, target, mode);
+        }
+    }
+
+    void vk_command_encoder::build_top_level(acceleration_structure target,
+                                             std::span<const acceleration_structure_instance> instances,
+                                             acceleration_structure_build_mode mode)
+    {
+        if (m_cmd != VK_NULL_HANDLE)
+        {
+            m_device.record_top_level_build(m_cmd, target, instances, mode);
+        }
+    }
+
+    void vk_command_encoder::compact_acceleration_structure(acceleration_structure target,
+                                                            acceleration_structure source)
+    {
+        if (m_cmd != VK_NULL_HANDLE)
+        {
+            m_device.record_acceleration_structure_compaction(m_cmd, target, source);
+        }
+    }
+
     void vk_command_encoder::reset_queries(query_set set, uint32_t first, uint32_t count)
     {
         if (m_cmd == VK_NULL_HANDLE || count == 0)

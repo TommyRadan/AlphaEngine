@@ -13,6 +13,8 @@
 
 #include <rendering_engine/gpu/command_encoder.hpp>
 
+#include <core/log.hpp>
+
 namespace rendering_engine::gpu
 {
     render_pass_encoder::~render_pass_encoder() = default;
@@ -20,4 +22,23 @@ namespace rendering_engine::gpu
     compute_pass_encoder::~compute_pass_encoder() = default;
 
     command_encoder::~command_encoder() = default;
+
+    void command_encoder::build_bottom_level(acceleration_structure /*target*/,
+                                             acceleration_structure_build_mode /*mode*/)
+    {
+        LOG_ERR("build_bottom_level: this device has no acceleration structures");
+    }
+
+    void command_encoder::build_top_level(acceleration_structure /*target*/,
+                                          std::span<const acceleration_structure_instance> /*instances*/,
+                                          acceleration_structure_build_mode /*mode*/)
+    {
+        LOG_ERR("build_top_level: this device has no acceleration structures");
+    }
+
+    void command_encoder::compact_acceleration_structure(acceleration_structure /*target*/,
+                                                         acceleration_structure /*source*/)
+    {
+        LOG_ERR("compact_acceleration_structure: this device has no acceleration structures");
+    }
 } // namespace rendering_engine::gpu

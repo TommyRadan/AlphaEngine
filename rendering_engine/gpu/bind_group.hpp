@@ -28,6 +28,9 @@
  *   - @c storage_buffer: a std430 read or read-write buffer range;
  *   - @c texture: a sampled image, read through a separate sampler;
  *   - @c sampler: the sampler state a @c texture slot is read through;
+ *   - @c acceleration_structure: a top-level acceleration structure a
+ *     shader traces rays through (gpu/acceleration_structure.hpp), on a
+ *     device with @c device_features::ray_query;
  *   - @c storage_texture: one mip level of an image, read and written
  *     without a sampler.
  *
@@ -80,7 +83,8 @@
  *     buffers are @c UNIFORM_BUFFER (@c UNIFORM_BUFFER_DYNAMIC with a
  *     dynamic offset) descriptors, storage buffers @c STORAGE_BUFFER,
  *     textures @c SAMPLED_IMAGE at @c b plus @c SAMPLER at
- *     @c sampler_binding(b), storage textures @c STORAGE_IMAGE. Push
+ *     @c sampler_binding(b), storage textures @c STORAGE_IMAGE,
+ *     acceleration structures @c ACCELERATION_STRUCTURE_KHR. Push
  *     constants are a @c VkPushConstantRange.
  *   - **D3D12.** A bind group is a pair of descriptor tables in the root
  *     signature: one CBV/SRV/UAV table (uniform buffers as CBVs at
@@ -107,6 +111,7 @@
 #include <cstdint>
 #include <vector>
 
+#include <rendering_engine/gpu/acceleration_structure.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu/types.hpp>
 
@@ -141,6 +146,7 @@ namespace rendering_engine::gpu
         sampler,
         storage_buffer,
         storage_texture,
+        acceleration_structure,
     };
 
     // One slot in a layout. The binding number maps directly onto
@@ -233,6 +239,8 @@ namespace rendering_engine::gpu
         gpu::buffer buffer_value{};
         gpu::texture texture_value{};
         gpu::sampler sampler_value{};
+        // For @c acceleration_structure only: the top-level structure.
+        gpu::acceleration_structure acceleration_structure_value{};
 
         // For @c storage_texture only: the mip level to bind as the
         // image. Cube and 3D storage images bind every layer (the IBL
