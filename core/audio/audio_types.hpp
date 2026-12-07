@@ -115,9 +115,10 @@ namespace core
      * directly. A spatial one is mixed against the active listener instead
      * (see @ref audio_listener_component): @ref position, @ref min_distance,
      * @ref max_distance, @ref rolloff, @ref curve and @ref curve_points feed
-     * the distance attenuation (@ref audio_attenuation) and
-     * stereo panning computed for every block the mix renders; @ref pan is
-     * then unused. A spatial voice mixed with no listener attached plays
+     * the distance attenuation (@ref audio_attenuation) and the placement
+     * computed for every block the mix renders, stereo panning or, with
+     * @ref audio_spatialization::hrtf and a mono @ref clip, the head model
+     * (core/audio/audio_hrtf.hpp); @ref pan is then unused. A spatial voice mixed with no listener attached plays
      * silently (its playback position still advances) rather than guessing
      * a placement.
      */

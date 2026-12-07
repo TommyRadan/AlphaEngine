@@ -46,6 +46,11 @@ namespace core
         // The rate of @c samples (or of a streamed clip's file), which the mix
         // resamples to its own.
         std::uint32_t sample_rate{48000};
+        // The channels of the file the clip was decoded from: 1 for a mono
+        // source, whose frames hold the same sample on both channels, and 2
+        // for a stereo one (or one of more channels, mixed down). Only a mono
+        // clip is rendered through the head model (audio_spatialization::hrtf).
+        std::uint32_t source_channels{2};
 
         // The VFS canonical identity (@c vfs::canonical_key) of the file
         // @ref audio::load_clip decoded it from, or empty for a clip built

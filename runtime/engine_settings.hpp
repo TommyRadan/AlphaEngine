@@ -409,9 +409,9 @@ namespace runtime
 
 #if ALPHA_WITH_AUDIO
     /**
-     * @brief Takes the volumes @p mixer's built-in buses have now into @p settings and writes them to the `audio`
-     *        section of the user's settings file (@ref engine_settings::settings_file), keeping the rest of the
-     *        file, so the next start resolves them as the user's own.
+     * @brief Takes the volumes @p mixer's built-in buses have now, and its spatialization, into @p settings and
+     *        writes them to the `audio` section of the user's settings file (@ref engine_settings::settings_file),
+     * keeping the rest of the file, so the next start resolves them as the user's own.
      * @return false (logged) when there is no settings file or it cannot be written.
      */
     ALPHA_API bool save_audio_settings(engine_settings& settings, const core::audio& mixer);

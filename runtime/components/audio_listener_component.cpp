@@ -27,6 +27,21 @@ namespace
         const float len = core::math::length(y_axis);
         return len > degenerate_length ? (y_axis / -len) : core::math::world_right;
     }
+
+    // World-space up axis of a node's world matrix, its +Z column, which the
+    // head model tells above from below by (core::audio_spatialization::hrtf).
+    core::math::vec3 world_up_axis(const core::math::mat4& world)
+    {
+        const core::math::vec3 z_axis{world.m[8], world.m[9], world.m[10]};
+        const float len = core::math::length(z_axis);
+        return len > degenerate_length ? (z_axis / len) : core::math::world_up;
+    }
+
+    void push_transform(core::audio& audio, core::audio::listener_token token, const runtime::node& owner)
+    {
+        const core::math::mat4 world = owner.world_matrix();
+        audio.set_listener_transform(token, owner.world_position(), world_right_axis(world), world_up_axis(world));
+    }
 } // namespace
 
 void runtime::audio_listener_component::on_attach(node& owner)
@@ -38,7 +53,7 @@ void runtime::audio_listener_component::on_attach(node& owner)
         return;
     }
     m_token = m_audio->attach_listener();
-    m_audio->set_listener_transform(m_token, owner.world_position(), world_right_axis(owner.world_matrix()));
+    push_transform(*m_audio, m_token, owner);
 }
 
 void runtime::audio_listener_component::sync(node& owner)
@@ -49,7 +64,7 @@ void runtime::audio_listener_component::sync(node& owner)
     }
     if (core::audio* audio = m_audio)
     {
-        audio->set_listener_transform(m_token, owner.world_position(), world_right_axis(owner.world_matrix()));
+        push_transform(*audio, m_token, owner);
     }
 }
 

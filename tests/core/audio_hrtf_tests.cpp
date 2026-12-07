@@ -8,15 +8,142 @@
 #include <cmath>
 #include <complex>
 #include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <utility>
 #include <vector>
 
+#include <core/audio/audio.hpp>
+#include <core/audio/audio_backend.hpp>
+#include <core/audio/audio_clip.hpp>
 #include <core/audio/audio_hrtf.hpp>
+#include <core/audio/audio_settings.hpp>
 #include <core/math/constants.hpp>
+#include <core/math/math.hpp>
+#include <core/settings_registry.hpp>
 
-// The head model on its own: the cues of a direction, and the renderer's response to them.
+// The head model is checked on its own (the cues of a direction, and the renderer's response to them) and through
+// the mixer, driven by a stand-in playback device whose blocks the test pulls itself.
 namespace
 {
-    constexpr float k_rate = 48000.0f;
+    constexpr std::size_t k_channels = core::audio::k_mixer_channels;
+    constexpr float k_rate = static_cast<float>(core::audio::k_mixer_sample_rate);
+
+    struct fake_output : core::audio_output
+    {
+        bool open(std::uint32_t, std::uint32_t, render_function render, std::string&) override
+        {
+            *m_render = std::move(render);
+            return true;
+        }
+
+        void close() override
+        {
+            *m_render = nullptr;
+        }
+
+        std::string name() const override
+        {
+            return "fake";
+        }
+
+        std::shared_ptr<render_function> m_render = std::make_shared<render_function>();
+    };
+
+    // A mixer over a fake device with a listener at the origin facing the engine's forward (+X), its right -Y and
+    // its up +Z, and a way to pull blocks from it.
+    struct fixture
+    {
+        fixture()
+        {
+            auto output = std::make_unique<fake_output>();
+            render = output->m_render;
+            mixer = std::make_unique<core::audio>(std::move(output), nullptr);
+            mixer->init();
+            listener = mixer->attach_listener();
+            mixer->set_listener_transform(listener, {0.0f, 0.0f, 0.0f}, core::math::world_right, core::math::world_up);
+        }
+
+        ~fixture()
+        {
+            mixer->quit();
+        }
+
+        fixture(const fixture&) = delete;
+        fixture& operator=(const fixture&) = delete;
+        fixture(fixture&&) = delete;
+        fixture& operator=(fixture&&) = delete;
+
+        // Hands the frame's changes over and renders @p frames frames, as the device would ask for them.
+        std::vector<float> pull(std::size_t frames) const
+        {
+            mixer->update(0.0);
+            std::vector<float> block(frames * k_channels, 0.0f);
+            (*render)(block.data(), frames);
+            return block;
+        }
+
+        std::shared_ptr<core::audio_output::render_function> render;
+        std::unique_ptr<core::audio> mixer;
+        core::audio::listener_token listener{0};
+    };
+
+    // A clip of @p frames frames of a sine at @p frequency Hz and @p amplitude, the same on both channels: from a
+    // mono source when @p mono.
+    std::shared_ptr<core::audio_clip> sine_clip(std::uint32_t frames, float frequency, float amplitude, bool mono)
+    {
+        auto clip = std::make_shared<core::audio_clip>();
+        clip->frame_count = frames;
+        clip->source_channels = mono ? 1 : 2;
+        clip->samples.resize(static_cast<std::size_t>(frames) * k_channels);
+        for (std::size_t i = 0; i < frames; ++i)
+        {
+            const float value = amplitude * std::sin(core::math::two_pi * frequency * static_cast<float>(i) / k_rate);
+            clip->samples[i * 2 + 0] = value;
+            clip->samples[i * 2 + 1] = value;
+        }
+        return clip;
+    }
+
+    // A clip of white noise in [-0.5, 0.5], from a mono source when @p mono (else its channels differ).
+    std::shared_ptr<core::audio_clip> noise_clip(std::uint32_t frames, bool mono)
+    {
+        auto clip = std::make_shared<core::audio_clip>();
+        clip->frame_count = frames;
+        clip->source_channels = mono ? 1 : 2;
+        clip->samples.resize(static_cast<std::size_t>(frames) * k_channels);
+        std::uint32_t state = 2463534242u;
+        const auto next = [&state]
+        {
+            state ^= state << 13u;
+            state ^= state >> 17u;
+            state ^= state << 5u;
+            return static_cast<float>(state >> 8u) / 16777216.0f - 0.5f;
+        };
+        for (std::size_t i = 0; i < frames; ++i)
+        {
+            const float left = next();
+            clip->samples[i * 2 + 0] = left;
+            clip->samples[i * 2 + 1] = mono ? left : next();
+        }
+        return clip;
+    }
+
+    core::audio_play_params spatial(std::shared_ptr<core::audio_clip> clip, const core::math::vec3& position)
+    {
+        core::audio_play_params params;
+        params.clip = std::move(clip);
+        params.loop = true;
+        params.spatial = true;
+        params.position = position;
+        // Full gain out to 100 m: the tests move the voice without changing how loud it is.
+        params.min_distance = 100.0f;
+        params.max_distance = 200.0f;
+        return params;
+    }
 
     // The renderer's response, per ear, to an impulse from @p direction.
     std::array<std::vector<float>, 2> impulse_response(const core::hrtf_direction& direction)
@@ -61,6 +188,45 @@ namespace
         }
         return std::sqrt(sum / (k_steps + 1));
     }
+
+    // The first frame of @p samples (every @p stride-th, from @p offset) whose size reaches @p threshold.
+    std::size_t onset(const std::vector<float>& samples, std::size_t offset, std::size_t stride, float threshold)
+    {
+        for (std::size_t frame = 0; offset + frame * stride < samples.size(); ++frame)
+        {
+            if (std::abs(samples[offset + frame * stride]) >= threshold)
+            {
+                return frame;
+            }
+        }
+        return samples.size();
+    }
+
+    double energy(const std::vector<float>& samples, std::size_t channel)
+    {
+        double sum = 0.0;
+        for (std::size_t i = channel; i < samples.size(); i += k_channels)
+        {
+            sum += static_cast<double>(samples[i]) * static_cast<double>(samples[i]);
+        }
+        return sum;
+    }
+
+    // The largest change between two frames running on one channel of @p samples.
+    float largest_step(const std::vector<float>& samples)
+    {
+        float largest = 0.0f;
+        for (std::size_t i = k_channels; i < samples.size(); ++i)
+        {
+            largest = std::max(largest, std::abs(samples[i] - samples[i - k_channels]));
+        }
+        return largest;
+    }
+
+    bool same_bits(const std::vector<float>& a, const std::vector<float>& b)
+    {
+        return a.size() == b.size() && std::memcmp(a.data(), b.data(), a.size() * sizeof(float)) == 0;
+    }
 } // namespace
 
 TEST_CASE("audio hrtf: the spatialization modes have names")
@@ -90,6 +256,37 @@ TEST_CASE("audio hrtf: a sound on the left reaches the left ear first, and brigh
     const core::hrtf_cues none = core::compute_hrtf_cues({0.0f, 0.0f, 0.0f}, k_rate);
     CHECK(none.delay[0] == ahead.delay[0]);
     CHECK(none.echo_delay[1] == ahead.echo_delay[1]);
+}
+
+TEST_CASE("audio hrtf: through the mixer, a voice on the left is heard earlier and louder in the left ear")
+{
+    fixture audio;
+    audio.mixer->set_spatialization(core::audio_spatialization::hrtf);
+    CHECK(audio.mixer->spatialization() == core::audio_spatialization::hrtf);
+    // A single click a second, so its arrival at each ear shows.
+    auto clip = std::make_shared<core::audio_clip>();
+    clip->frame_count = 48000;
+    clip->source_channels = 1;
+    clip->samples.assign(static_cast<std::size_t>(clip->frame_count) * k_channels, 0.0f);
+    clip->samples[0] = 1.0f;
+    clip->samples[1] = 1.0f;
+    // The listener's left is +Y.
+    audio.mixer->play(spatial(clip, {0.0f, 5.0f, 0.0f}));
+    const std::vector<float> click = audio.pull(512);
+    const std::size_t left_onset = onset(click, 0, k_channels, 0.05f);
+    const std::size_t right_onset = onset(click, 1, k_channels, 0.05f);
+    CHECK(left_onset < right_onset);
+    // About 0.66 ms apart, the time round the head.
+    CHECK(right_onset - left_onset >= 28);
+    CHECK(right_onset - left_onset <= 34);
+    CHECK(energy(click, 0) > 4.0 * energy(click, 1));
+
+    fixture noise;
+    noise.mixer->set_spatialization(core::audio_spatialization::hrtf);
+    noise.mixer->play(spatial(noise_clip(48000, true), {0.0f, 5.0f, 0.0f}));
+    const std::vector<float> heard = noise.pull(4096);
+    CHECK(energy(heard, 0) > 4.0 * energy(heard, 1));
+    CHECK(noise.mixer->binaural_voice_count() == 1);
 }
 
 TEST_CASE("audio hrtf: in front, behind, above and below sound apart where the outer ear acts")
@@ -159,4 +356,194 @@ TEST_CASE("audio hrtf: the cues move smoothly as a direction moves round the hea
             previous = cues;
         }
     }
+}
+
+TEST_CASE("audio hrtf: a voice sweeping round the head, or jumping across it, plays without a click")
+{
+    // A 220 Hz sine at half scale changes by at most about 0.0144 a frame; a click is a far larger step.
+    constexpr float k_bound = 0.03f;
+    fixture audio;
+    audio.mixer->set_spatialization(core::audio_spatialization::hrtf);
+    const core::audio_voice_id voice = audio.mixer->play(spatial(sine_clip(48000, 220.0f, 0.5f, true), {5.0f, 0, 0}));
+    std::vector<float> heard;
+    for (int block = 0; block < 400; ++block)
+    {
+        const float angle = static_cast<float>(block) * 0.05f;
+        core::math::vec3 position{5.0f * std::cos(angle), 5.0f * std::sin(angle), 0.0f};
+        if (block >= 200 && block < 300)
+        {
+            // Round the vertical circle through the ears.
+            position = {0.0f, 5.0f * std::cos(angle), 5.0f * std::sin(angle)};
+        }
+        else if (block >= 300)
+        {
+            // From one side to the other at every block.
+            position = {0.0f, block % 2 == 0 ? 5.0f : -5.0f, 0.0f};
+        }
+        audio.mixer->set_position(voice, position);
+        const std::vector<float> block_frames = audio.pull(core::audio::k_block_frames);
+        heard.insert(heard.end(), block_frames.begin(), block_frames.end());
+    }
+    CHECK(largest_step(heard) < k_bound);
+    CHECK(energy(heard, 0) > 0.0);
+
+    // The listener turning instead of the voice moving: also smooth.
+    fixture turning;
+    turning.mixer->set_spatialization(core::audio_spatialization::hrtf);
+    turning.mixer->play(spatial(sine_clip(48000, 220.0f, 0.5f, true), {5.0f, 0.0f, 0.0f}));
+    std::vector<float> turned;
+    for (int block = 0; block < 200; ++block)
+    {
+        const float angle = static_cast<float>(block) * 0.2f;
+        turning.mixer->set_listener_transform(
+            turning.listener, {0.0f, 0.0f, 0.0f}, {std::sin(angle), -std::cos(angle), 0.0f}, {0.0f, 0.0f, 1.0f});
+        const std::vector<float> block_frames = turning.pull(core::audio::k_block_frames);
+        turned.insert(turned.end(), block_frames.begin(), block_frames.end());
+    }
+    CHECK(largest_step(turned) < k_bound);
+}
+
+TEST_CASE("audio hrtf: switching spatialization while a voice plays crossfades, without a click")
+{
+    constexpr float k_bound = 0.03f;
+    fixture audio;
+    audio.mixer->play(spatial(sine_clip(48000, 220.0f, 0.5f, true), {0.0f, 5.0f, 2.0f}));
+    std::vector<float> heard;
+    for (int block = 0; block < 60; ++block)
+    {
+        if (block % 20 == 10)
+        {
+            audio.mixer->set_spatialization(core::audio_spatialization::hrtf);
+        }
+        else if (block % 20 == 0)
+        {
+            audio.mixer->set_spatialization(core::audio_spatialization::panning);
+        }
+        const std::vector<float> block_frames = audio.pull(core::audio::k_block_frames);
+        heard.insert(heard.end(), block_frames.begin(), block_frames.end());
+    }
+    CHECK(largest_step(heard) < k_bound);
+}
+
+TEST_CASE("audio hrtf: with panning, the mix is bit for bit what it is without the head model")
+{
+    // The same voices, moving, on a mixer left at panning and on one switched to the head model and back before
+    // they play, and the stereo and non-spatial voices with the head model on: neither changes a bit.
+    const auto run = [](bool switch_back, bool hrtf_on, bool mono)
+    {
+        fixture audio;
+        if (switch_back)
+        {
+            audio.mixer->set_spatialization(core::audio_spatialization::hrtf);
+            audio.pull(core::audio::k_block_frames);
+            audio.mixer->set_spatialization(core::audio_spatialization::panning);
+        }
+        if (hrtf_on)
+        {
+            audio.mixer->set_spatialization(core::audio_spatialization::hrtf);
+        }
+        core::audio_play_params moving = spatial(noise_clip(3000, mono), {3.0f, 0.0f, 0.0f});
+        moving.min_distance = 1.0f;
+        moving.max_distance = 20.0f;
+        const core::audio_voice_id voice = audio.mixer->play(moving);
+        core::audio_play_params flat;
+        flat.clip = noise_clip(777, true);
+        flat.loop = true;
+        flat.pan = -0.4f;
+        flat.gain = 0.7f;
+        audio.mixer->play(flat);
+        std::vector<float> heard;
+        for (int block = 0; block < 80; ++block)
+        {
+            const float angle = static_cast<float>(block) * 0.07f;
+            audio.mixer->set_position(voice, {4.0f * std::cos(angle), 4.0f * std::sin(angle), std::sin(angle)});
+            if (block == 30)
+            {
+                audio.mixer->set_occlusion(voice, 0.4f, 900.0f);
+            }
+            const std::vector<float> block_frames = audio.pull(300);
+            heard.insert(heard.end(), block_frames.begin(), block_frames.end());
+        }
+        CHECK(audio.mixer->binaural_voice_count() == (hrtf_on && mono ? 1u : 0u));
+        return heard;
+    };
+
+    const std::vector<float> mono = run(false, false, true);
+    CHECK(same_bits(mono, run(true, false, true)));
+    CHECK_FALSE(same_bits(mono, run(false, true, true)));
+
+    const std::vector<float> stereo = run(false, false, false);
+    CHECK(same_bits(stereo, run(true, false, false)));
+    CHECK(same_bits(stereo, run(false, true, false)));
+}
+
+TEST_CASE("audio hrtf: the listener's up axis tells above from below")
+{
+    const auto heard = [](const core::math::vec3& position, const core::math::vec3& up)
+    {
+        fixture audio;
+        audio.mixer->set_spatialization(core::audio_spatialization::hrtf);
+        audio.mixer->set_listener_transform(audio.listener, {0.0f, 0.0f, 0.0f}, core::math::world_right, up);
+        audio.mixer->play(spatial(noise_clip(4800, true), position));
+        return audio.pull(2048);
+    };
+    const std::vector<float> above = heard({0.0f, 0.0f, 5.0f}, {0.0f, 0.0f, 1.0f});
+    const std::vector<float> below = heard({0.0f, 0.0f, -5.0f}, {0.0f, 0.0f, 1.0f});
+    CHECK_FALSE(same_bits(above, below));
+    // Turned over, the listener hears the sound above as it heard the one below.
+    CHECK(same_bits(below, heard({0.0f, 0.0f, 5.0f}, {0.0f, 0.0f, -1.0f})));
+}
+
+TEST_CASE("audio hrtf: the mixer counts the voices it places through the head model")
+{
+    fixture audio;
+    audio.mixer->play(spatial(noise_clip(4800, true), {2.0f, 0.0f, 0.0f}));
+    audio.mixer->play(spatial(noise_clip(4800, false), {2.0f, 0.0f, 0.0f}));
+    audio.pull(core::audio::k_block_frames);
+    CHECK(audio.mixer->binaural_voice_count() == 0);
+
+    audio.mixer->set_spatialization(core::audio_spatialization::hrtf);
+    audio.pull(core::audio::k_block_frames);
+    // The mono voice, not the stereo one.
+    CHECK(audio.mixer->binaural_voice_count() == 1);
+
+    // No listener, nothing placed.
+    audio.mixer->set_listener_enabled(audio.listener, false);
+    audio.pull(core::audio::k_block_frames);
+    CHECK(audio.mixer->binaural_voice_count() == 0);
+}
+
+TEST_CASE("audio hrtf: a decoded clip knows whether its source is mono")
+{
+    core::audio mixer{nullptr, nullptr};
+    const std::filesystem::path fixtures =
+        std::filesystem::path{ALPHAENGINE_SOURCE_DIR} / "tests" / "fixtures" / "audio";
+    const std::shared_ptr<core::audio_clip> mono = mixer.load_clip(fixtures / "sine_441hz_mono_44k.ogg");
+    REQUIRE(mono != nullptr);
+    CHECK(mono->source_channels == 1);
+    const std::shared_ptr<core::audio_clip> stereo = mixer.load_clip(fixtures / "sine_480hz_stereo.opus");
+    REQUIRE(stereo != nullptr);
+    CHECK(stereo->source_channels == 2);
+}
+
+TEST_CASE("audio settings: audio.spatialization turns the head model on, and is read back")
+{
+    core::audio_settings settings;
+    CHECK(settings.spatialization == core::audio_spatialization::panning);
+    core::settings_registry registry;
+    core::register_settings(registry, settings);
+    registry.apply_json(R"({"audio": {"spatialization": "hrtf"}})");
+    CHECK(settings.spatialization == core::audio_spatialization::hrtf);
+    // A name no mode has is skipped, keeping what was there.
+    registry.apply_json(R"({"audio": {"spatialization": "surround"}})");
+    CHECK(settings.spatialization == core::audio_spatialization::hrtf);
+    CHECK(registry.help_lines_for("audio").find("--audio-spatialization") != std::string::npos);
+
+    core::audio mixer{nullptr, nullptr};
+    CHECK(mixer.spatialization() == core::audio_spatialization::panning);
+    core::apply_settings(mixer, settings);
+    CHECK(mixer.spatialization() == core::audio_spatialization::hrtf);
+    const core::audio_settings captured = core::capture_settings(mixer);
+    CHECK(captured.spatialization == core::audio_spatialization::hrtf);
+    CHECK(core::to_json(captured)["spatialization"] == "hrtf");
 }

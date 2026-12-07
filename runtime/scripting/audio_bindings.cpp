@@ -4,8 +4,9 @@
 /**
  * @file audio_bindings.cpp
  * @brief The @c audio table: the mixer's buses, their volume, mute and
- *        effects, ducking rules, snapshots and saving the bus volumes to the
- *        user's settings (runtime/scripting/lua_behavior.hpp lists the API).
+ *        effects, ducking rules, snapshots, how spatial voices are placed
+ *        and saving the audio settings to the user's settings file
+ *        (runtime/scripting/lua_behavior.hpp lists the API).
  */
 
 #define LOG_CATEGORY "script"
@@ -22,6 +23,7 @@
 #include <vector>
 
 #include <core/audio/audio.hpp>
+#include <core/audio/audio_hrtf.hpp>
 #include <runtime/audio_middleware.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/engine_settings.hpp>
@@ -341,6 +343,17 @@ void runtime::scripting::bind_audio(script_host::state& host)
     audio["apply_snapshot"] = [owner](const std::string& name, sol::optional<double> seconds)
     { return mixer_of(*owner).apply_snapshot(name, seconds.value_or(0.0)); };
     audio["blending"] = [owner] { return mixer_of(*owner).snapshot_blending(); };
+    audio["spatialization"] = [owner] { return std::string{core::to_string(mixer_of(*owner).spatialization())}; };
+    audio["set_spatialization"] = [owner](const std::string& name)
+    {
+        const std::optional<core::audio_spatialization> mode = core::audio_spatialization_from_string(name);
+        if (!mode)
+        {
+            raise("'" + name + "' is no audio spatialization (panning or hrtf)");
+        }
+        mixer_of(*owner).set_spatialization(*mode);
+    };
+    audio["binaural_voices"] = [owner] { return mixer_of(*owner).binaural_voice_count(); };
     audio["save_settings"] = [owner]
     {
         core::audio& mixer = mixer_of(*owner);

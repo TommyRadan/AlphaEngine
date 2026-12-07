@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <string>
+#include <string_view>
 
 #include <core/audio/audio.hpp>
 #include <core/log.hpp>
@@ -56,15 +57,30 @@ namespace core
                 .with_cli(std::move(flag))
                 .with_help(std::move(help));
         }
+        section
+            .add_choice(
+                "spatialization",
+                [](std::string_view s) { return audio_spatialization_from_string(s).has_value(); },
+                [](audio_settings& s, std::string_view text)
+                { s.spatialization = *audio_spatialization_from_string(text); },
+                [](const audio_settings& s) -> std::string { return std::string{to_string(s.spatialization)}; },
+                "panning or hrtf")
+            .with_env("ALPHAENGINE_AUDIO_SPATIALIZATION")
+            .with_cli("--audio-spatialization")
+            .with_help("  --audio-spatialization <m>\n"
+                       "                           spatial sound: panning (stereo, the default), or hrtf\n"
+                       "                           (binaural, through a model of the head, for headphones)\n");
         section.set_log_resolved(
             [](const audio_settings& settings)
             {
-                LOG_INF("Audio: bus volumes master %.2f, music %.2f, effects %.2f, voice %.2f, ui %.2f",
+                LOG_INF("Audio: bus volumes master %.2f, music %.2f, effects %.2f, voice %.2f, ui %.2f; "
+                        "spatialization %s",
                         settings.master_volume,
                         settings.music_volume,
                         settings.effects_volume,
                         settings.voice_volume,
-                        settings.ui_volume);
+                        settings.ui_volume,
+                        std::string{to_string(settings.spatialization)}.c_str());
             });
     }
 
@@ -74,6 +90,7 @@ namespace core
         {
             mixer.set_bus_volume(field.bus, settings.*field.member);
         }
+        mixer.set_spatialization(settings.spatialization);
     }
 
     audio_settings capture_settings(const audio& mixer)
@@ -83,6 +100,7 @@ namespace core
         {
             settings.*field.member = std::min(mixer.bus_volume(field.bus), k_max_volume);
         }
+        settings.spatialization = mixer.spatialization();
         return settings;
     }
 
@@ -93,6 +111,7 @@ namespace core
         {
             values[std::string{field.name} + "_volume"] = settings.*field.member;
         }
+        values["spatialization"] = std::string{to_string(settings.spatialization)};
         return values;
     }
 } // namespace core

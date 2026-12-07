@@ -51,6 +51,25 @@ namespace core
         {
             return a.x == b.x && a.y == b.y && a.z == b.z;
         }
+
+        // @p axis less its part along the unit @p along, made of unit length;
+        // @p fallback when nothing is left of it.
+        core::math::vec3 square_to(const core::math::vec3& axis,
+                                   const core::math::vec3& along,
+                                   const core::math::vec3& fallback) noexcept
+        {
+            const core::math::vec3 rest = axis - along * core::math::dot(axis, along);
+            const float length = core::math::length(rest);
+            return length > degenerate_length ? rest / length : fallback;
+        }
+
+        // The channels of the source a WAV file's bytes hold: 1 for mono, 2
+        // for stereo or more, and for a header that cannot be read.
+        std::uint32_t wav_source_channels(const std::vector<std::byte>& bytes) noexcept
+        {
+            const std::optional<wav_layout> layout = read_wav_layout(bytes.data(), bytes.size());
+            return layout.has_value() && layout->channels == 1 ? 1 : 2;
+        }
     } // namespace
 
     audio::audio(std::unique_ptr<audio_output> output, std::unique_ptr<audio_decoder> decoder)
@@ -125,6 +144,8 @@ namespace core
         }
         m_overflow.clear();
         m_mixer = mixer_state{};
+        m_mixer.spatialization = m_spatialization;
+        m_binaural_voices.store(0, std::memory_order_relaxed);
         for (bus_record& bus : m_buses)
         {
             bus.blending = false;
@@ -171,6 +192,7 @@ namespace core
             return nullptr;
         }
 
+        clip->source_channels = wav_source_channels(bytes);
         clip->accounted = memory::tracked_block{memory::tag::audio, clip->samples.size() * sizeof(float)};
         LOG_DBG("core::audio: loaded '%s' (%u frames @ %u Hz)", label.c_str(), clip->frame_count, k_mixer_sample_rate);
         return clip;
@@ -239,6 +261,7 @@ namespace core
         }
         clip->samples.shrink_to_fit();
         clip->sample_rate = decoder.sample_rate();
+        clip->source_channels = info.has_value() && info->channels == 1 ? 1 : 2;
         clip->accounted = memory::tracked_block{memory::tag::audio, clip->samples.size() * sizeof(float)};
         LOG_DBG("core::audio: loaded '%s' (%u frames @ %u Hz)", label.c_str(), clip->frame_count, clip->sample_rate);
         return clip;
@@ -282,6 +305,7 @@ namespace core
         auto clip = std::make_shared<audio_clip>();
         clip->frame_count = static_cast<std::uint32_t>(frames);
         clip->sample_rate = layout->sample_rate;
+        clip->source_channels = layout->channels == 1 ? 1 : 2;
         clip->stream = audio_clip::stream_source{path, *layout};
         LOG_DBG("core::audio: '%s' streams (%.1f s @ %u Hz, %u channels)",
                 label.c_str(),
@@ -321,6 +345,7 @@ namespace core
         auto clip = std::make_shared<audio_clip>();
         clip->frame_count = static_cast<std::uint32_t>(info->frames);
         clip->sample_rate = info->sample_rate;
+        clip->source_channels = info->channels == 1 ? 1 : 2;
         clip->stream = audio_clip::stream_source{.path = path, .layout = {}, .ogg = info, .file_bytes = size};
         LOG_DBG("core::audio: '%s' streams (%s, %.1f s @ %u Hz, %u channels)",
                 label.c_str(),
@@ -1162,8 +1187,10 @@ namespace core
         }
     }
 
-    void
-    audio::set_listener_transform(listener_token token, const core::math::vec3& position, const core::math::vec3& right)
+    void audio::set_listener_transform(listener_token token,
+                                       const core::math::vec3& position,
+                                       const core::math::vec3& right,
+                                       const core::math::vec3& up)
     {
         for (listener_record& r : m_listeners)
         {
@@ -1171,9 +1198,39 @@ namespace core
             {
                 r.position = position;
                 r.right = right;
+                r.up = up;
                 return;
             }
         }
+    }
+
+    void
+    audio::set_listener_transform(listener_token token, const core::math::vec3& position, const core::math::vec3& right)
+    {
+        set_listener_transform(token, position, right, core::math::world_up);
+    }
+
+    void audio::set_spatialization(audio_spatialization mode)
+    {
+        if (mode == m_spatialization)
+        {
+            return;
+        }
+        m_spatialization = mode;
+        command change;
+        change.kind = command_kind::set_spatialization;
+        change.spatialization = mode;
+        post(change);
+    }
+
+    audio_spatialization audio::spatialization() const noexcept
+    {
+        return m_spatialization;
+    }
+
+    std::size_t audio::binaural_voice_count() const noexcept
+    {
+        return m_binaural_voices.load(std::memory_order_relaxed);
     }
 
     const audio::listener_record* audio::active_listener() const noexcept
@@ -1205,9 +1262,10 @@ namespace core
             pose.present = true;
             pose.position = listener->position;
             pose.right = listener->right;
+            pose.up = listener->up;
         }
         if (pose.present == m_posted_listener.present && same_pose(pose.position, m_posted_listener.position) &&
-            same_pose(pose.right, m_posted_listener.right))
+            same_pose(pose.right, m_posted_listener.right) && same_pose(pose.up, m_posted_listener.up))
         {
             return;
         }
@@ -1217,6 +1275,7 @@ namespace core
         change.has_listener = pose.present;
         change.position = pose.position;
         change.right = pose.right;
+        change.up = pose.up;
         post(change);
     }
 
@@ -1276,9 +1335,27 @@ namespace core
         }
         if (change.kind == command_kind::set_listener)
         {
-            m_mixer.listener.present = change.has_listener;
-            m_mixer.listener.position = change.position;
-            m_mixer.listener.right = change.right;
+            listener_pose& listener = m_mixer.listener;
+            listener.present = change.has_listener;
+            listener.position = change.position;
+            listener.right = change.right;
+            listener.up = change.up;
+            // The head model's frame: the right axis as it is, the up axis
+            // square to it, and forward from the two (+X for the engine's
+            // right, -Y, and up, +Z).
+            const float right_length = core::math::length(change.right);
+            listener.head_right =
+                right_length > degenerate_length ? change.right / right_length : core::math::world_right;
+            listener.head_up =
+                square_to(change.up,
+                          listener.head_right,
+                          square_to(core::math::world_up, listener.head_right, core::math::world_forward));
+            listener.head_forward = core::math::cross(listener.head_up, listener.head_right);
+            return;
+        }
+        if (change.kind == command_kind::set_spatialization)
+        {
+            m_mixer.spatialization = change.spatialization;
             return;
         }
         if (change.kind == command_kind::set_duck)
@@ -1357,6 +1434,13 @@ namespace core
             v.occlusion_gain = 1.0f;
             v.occlusion_log_cutoff = std::log(k_open_cutoff);
             v.filter_state = {};
+            // A voice that starts through the head model starts in it, from
+            // silence; one that moves into it later fades in.
+            v.binaural.reset();
+            v.binaural_wanted = m_mixer.spatialization == audio_spatialization::hrtf && v.spatial &&
+                                v.clip != nullptr && v.clip->source_channels == 1;
+            v.binaural_fed = v.binaural_wanted;
+            v.binaural_share = v.binaural_wanted ? 1.0f : 0.0f;
             return;
         }
 
@@ -1401,6 +1485,7 @@ namespace core
         case command_kind::play:
         case command_kind::set_time_scale:
         case command_kind::set_listener:
+        case command_kind::set_spatialization:
         case command_kind::add_bus:
         case command_kind::set_bus_volume:
         case command_kind::set_bus_muted:
@@ -1450,6 +1535,7 @@ namespace core
                            double rate,
                            float left_gain,
                            float right_gain,
+                           bool binaural,
                            float* out,
                            std::size_t frame_count) noexcept
     {
@@ -1488,8 +1574,15 @@ namespace core
             float left = l0 + (l1 - l0) * frac;
             float right = r0 + (r1 - r0) * frac;
             v.shape(left, right, i);
-            out[i * 2 + 0] += left * left_gain;
-            out[i * 2 + 1] += right * right_gain;
+            if (binaural)
+            {
+                v.place_binaurally(left, right, i, left_gain, right_gain, out + i * 2);
+            }
+            else
+            {
+                out[i * 2 + 0] += left * left_gain;
+                out[i * 2 + 1] += right * right_gain;
+            }
             v.cursor += step;
         }
         stream.release(static_cast<std::uint64_t>(v.cursor));
@@ -1535,6 +1628,10 @@ namespace core
         }
         float left_gain = 0.0f;
         float right_gain = 0.0f;
+        // The head model's cues and gain for the voice in this block, should
+        // it place the voice: straight ahead and silent without a listener.
+        hrtf_direction direction;
+        float binaural_gain = 0.0f;
         if (v.spatial)
         {
             // No listener: keep the voice advancing (see the class docs
@@ -1547,11 +1644,16 @@ namespace core
                 float pan = 0.0f;
                 if (distance > degenerate_length)
                 {
-                    pan = std::clamp(core::math::dot(offset / distance, listener.right), -1.0f, 1.0f);
+                    const core::math::vec3 unit = offset / distance;
+                    pan = std::clamp(core::math::dot(unit, listener.right), -1.0f, 1.0f);
+                    direction = {core::math::dot(unit, listener.head_right),
+                                 core::math::dot(unit, listener.head_up),
+                                 core::math::dot(unit, listener.head_forward)};
                 }
 
                 const float attenuation = attenuation_gain(v.attenuation, distance);
                 pan_gains(v.gain * attenuation, pan, left_gain, right_gain);
+                binaural_gain = v.gain * attenuation;
             }
         }
         else
@@ -1560,9 +1662,14 @@ namespace core
         }
 
         ease_occlusion(v, frame_count);
+        const bool binaural = begin_binaural(v, direction, binaural_gain, frame_count);
+        if (binaural && v.binaural_wanted && listener.present)
+        {
+            ++m_mixer.binaural_voices;
+        }
         if (v.stream != nullptr)
         {
-            mix_stream(v, index, rate, left_gain, right_gain, out, frame_count);
+            mix_stream(v, index, rate, left_gain, right_gain, binaural, out, frame_count);
             return;
         }
 
@@ -1585,8 +1692,15 @@ namespace core
             float r = samples[base * 2 + 1] + (samples[next * 2 + 1] - samples[base * 2 + 1]) * frac;
             v.shape(l, r, i);
 
-            out[i * 2 + 0] += l * left_gain;
-            out[i * 2 + 1] += r * right_gain;
+            if (binaural)
+            {
+                v.place_binaurally(l, r, i, left_gain, right_gain, out + i * 2);
+            }
+            else
+            {
+                out[i * 2 + 0] += l * left_gain;
+                out[i * 2 + 1] += r * right_gain;
+            }
 
             v.cursor += step;
             if (v.cursor >= static_cast<double>(clip_frames))
@@ -1602,6 +1716,27 @@ namespace core
                 }
             }
         }
+    }
+
+    bool audio::begin_binaural(voice& v, const hrtf_direction& direction, float gain, std::size_t frame_count) noexcept
+    {
+        v.binaural_wanted =
+            m_mixer.spatialization == audio_spatialization::hrtf && v.spatial && v.clip->source_channels == 1;
+        if (!v.binaural_wanted && v.binaural_share <= 0.0f)
+        {
+            // Panned alone: the head model rests, and starts from silence
+            // should the voice move into it again.
+            v.binaural_fed = false;
+            return false;
+        }
+        if (!v.binaural_fed)
+        {
+            v.binaural.reset();
+            v.binaural_fed = true;
+        }
+        v.binaural.begin_block(
+            compute_hrtf_cues(direction, static_cast<float>(k_mixer_sample_rate)), gain, frame_count);
+        return true;
     }
 
     void audio::update_ducks(std::size_t frame_count) noexcept
@@ -1647,12 +1782,14 @@ namespace core
 
         update_ducks(frame_count);
 
+        m_mixer.binaural_voices = 0;
         for (std::size_t index = 0; index < m_mixer.voices.size(); ++index)
         {
             voice& v = m_mixer.voices[index];
             const audio_bus_id target = v.bus < k_max_buses && m_mixer.buses[v.bus].active ? v.bus : 0;
             mix_voice(v, index, m_mixer.buses[target].buffer.data(), frame_count);
         }
+        m_binaural_voices.store(m_mixer.binaural_voices, std::memory_order_relaxed);
 
         // A bus's id is above its parent's, so walking the ids down sums
         // every child into its parent before the parent is passed on.

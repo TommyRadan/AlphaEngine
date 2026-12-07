@@ -62,6 +62,11 @@ It holds:
   — and the mix plays from at the file's rate, as silence where a read has not landed yet, so music and ambience cost the ring rather than the decoded clip;
   a spatial voice is turned down by its distance from the listener along its curve (`core::audio_attenuation`, `core/audio/audio_attenuation.hpp`: linear, the default, falling to silence at the maximum distance, inverse or exponential, which hold their gain past it, or up to eight custom points),
   which the mix evaluates per block, and muffled by its occlusion (`set_occlusion`: a gain and a one-pole low-pass, which the mix eases to over `k_occlusion_ease_seconds`, the cutoff evenly in octaves);
+  a spatial voice is placed against the active listener's head as `audio.spatialization` says (`core::audio_spatialization`, `core/audio/audio_hrtf.hpp`, `set_spatialization`):
+  `panning`, the default, pans it in stereo by how far to the listener's side it is,
+  and `hrtf` renders a voice of a mono clip (`audio_clip::source_channels`) binaurally, for headphones, through a structural model of the head after Brown and Duda that needs no measured data
+  — each ear's delay and head-shadow shelf and five pinna echoes, computed per block from the voice's direction in the listener's head frame (its right and up axes, `set_listener_transform`) and glided across the block, at a fixed cost per voice (`core::hrtf_renderer`) —
+  a voice crossfading between the two over a block when the setting changes, and a stereo clip staying panned;
   every voice mixes into a bus (`audio_play_params::bus`) and every bus into its parent
   — master, with music, effects, voice and ui under it (`audio_buses`) and up to sixteen in all with those `add_bus` adds — the mix rendering blocks of 256 frames,
   each bus summing its voices and children,
@@ -70,7 +75,7 @@ It holds:
   scaled by its volume (zero while muted) ramped across the block,
   then by the gain of the ducking rules on it (`add_duck`: a target bus turned down while a trigger bus's level in the block before is above a threshold, with an attack and a release),
   and `apply_snapshot` blends the buses a snapshot names to its volumes and mutes over a time on the main thread;
-  `core::audio_settings` (`core/audio/audio_settings.hpp`) is the `audio` settings section, each built-in bus's volume, which the engine applies as the mixer starts and writes back to the user's settings file,
+  `core::audio_settings` (`core/audio/audio_settings.hpp`) is the `audio` settings section, each built-in bus's volume and the spatialization, which the engine applies as the mixer starts and writes back to the user's settings file,
   `core::write_settings_section`, the file `core::settings_load_result::settings_file` names);
 - `core::guid` (`core/guid.hpp`: 128 random bits, nil when zero, written as 32 hex digits — the identity the asset database gives every asset);
 - `core::vfs` (the mount points the asset loaders and the script host read files through, whole files or byte ranges (`read_file_range`, `file_size`);
