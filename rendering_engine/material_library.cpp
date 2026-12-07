@@ -37,6 +37,29 @@ namespace
     {
         return std::make_unique<T>(std::move(tmpl));
     }
+
+    // Whether @p tmpl declares the environment's parameter and texture
+    // slots (assets::material_graph_environment), which the library binds.
+    bool declares_environment(const rendering_engine::material_template& tmpl)
+    {
+        namespace names = assets::material_graph_environment;
+        const rendering_engine::material_parameter_member* parameter = tmpl.parameter_layout().find(names::parameter);
+        if (parameter == nullptr || parameter->type != rendering_engine::material_parameter_type::float4)
+        {
+            return false;
+        }
+        const auto has_slot = [&tmpl](std::string_view name, rendering_engine::gpu::texture_dimension dimension)
+        {
+            const std::vector<rendering_engine::material_texture_slot>& slots = tmpl.texture_slots();
+            return std::any_of(slots.begin(),
+                               slots.end(),
+                               [name, dimension](const rendering_engine::material_texture_slot& slot)
+                               { return slot.name == name && slot.dimension == dimension; });
+        };
+        return has_slot(names::irradiance, rendering_engine::gpu::texture_dimension::cube) &&
+               has_slot(names::prefiltered, rendering_engine::gpu::texture_dimension::cube) &&
+               has_slot(names::brdf_table, rendering_engine::gpu::texture_dimension::d2);
+    }
 } // namespace
 
 rendering_engine::material_library::material_library() = default;
@@ -140,7 +163,10 @@ bool rendering_engine::material_library::add_template(std::shared_ptr<material_t
                                                       std::string graph)
 {
     const std::string name = tmpl->name();
-    return m_templates.try_emplace(name, registered_template{std::move(tmpl), std::move(create), std::move(graph)})
+    const bool environment = declares_environment(*tmpl);
+    return m_templates
+        .try_emplace(name,
+                     registered_template{std::move(tmpl), std::move(create), std::move(graph), {}, {}, environment})
         .second;
 }
 
@@ -401,7 +427,7 @@ rendering_engine::material_library::create_material(std::string_view template_na
     {
         static_cast<standard_material*>(instance.get())->set_environment(*m_environment);
     }
-    if (!found->second.graph.empty())
+    if (found->second.environment)
     {
         apply_graph_environment(*instance, m_environment);
     }
@@ -477,11 +503,11 @@ void rendering_engine::material_library::set_environment(const environment_probe
             }
         }
     }
-    // The instances of the material graphs' templates take it through the
-    // environment's declarations.
+    // The instances of the templates that declare the environment's
+    // parameter and slots (every material graph's) take it through them.
     for (const auto& [name, entry] : m_templates)
     {
-        if (entry.graph.empty())
+        if (!entry.environment)
         {
             continue;
         }

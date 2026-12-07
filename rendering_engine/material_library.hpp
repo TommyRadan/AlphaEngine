@@ -108,7 +108,12 @@ namespace rendering_engine
          * that names a @c required_vertex_format but no vertex layout, the
          * layout of that format (@ref material_vertex_layout). The
          * template's pre-warm list is compiled at once
-         * (@ref material_template::prewarm).
+         * (@ref material_template::prewarm). A template that declares the
+         * environment's @c float4 parameter and its three texture slots
+         * (assets::material_graph_environment) has the scene's environment
+         * bound on its instances (@ref set_environment), as a material
+         * graph's has, and its shaders light through it as
+         * @c shaders/include/material_graph.hlsli does.
          *
          * @return The template, or null — with the reason logged — when the
          *         descriptor is invalid (@ref validate_material_template), a
@@ -173,9 +178,11 @@ namespace rendering_engine
          *        (@c phong_material for @c "phong", ...), or a plain
          *        @ref material for a game-defined template, at the
          *        template's defaults. A standard instance, and an instance
-         *        of a material graph's template, picks up the current
-         *        environment. Null when no such template is registered. The
-         *        instance must not outlive the library.
+         *        of a template that declares the environment's parameter
+         *        and texture slots (assets::material_graph_environment), as
+         *        a material graph's does, picks up the current environment.
+         *        Null when no such template is registered. The instance must
+         *        not outlive the library.
          */
         std::unique_ptr<material> create_material(std::string_view template_name);
 
@@ -267,8 +274,11 @@ namespace rendering_engine
          * @brief Points every live @ref standard_material instance — the
          *        built-in one and each one made by
          *        @ref create_standard_material, whenever it was created —
-         *        and every instance of a material graph's template at
-         *        @p environment, or back to flat ambient for @c nullptr.
+         *        and every instance of a template that declares the
+         *        environment's parameter and texture slots
+         *        (assets::material_graph_environment), every material
+         *        graph's among them, at @p environment, or back to flat
+         *        ambient for @c nullptr.
          */
         void set_environment(const environment_probe* environment);
 
@@ -361,12 +371,14 @@ namespace rendering_engine
         using instance_factory = std::function<std::unique_ptr<material>(std::shared_ptr<material_template>)>;
 
         // One registered template and how its instances are made; for a
-        // material graph's, the graph's path, whose instances take the
-        // environment through the generator's declarations, and what the
-        // graph generates that the template matches: the declarations it
-        // registered with and the source the shader library last served, and
-        // an edit whose declarations differ, which @ref apply_graph_edits
-        // registers the template again with.
+        // material graph's, the graph's path and what the graph generates
+        // that the template matches: the declarations it registered with
+        // and the source the shader library last served, and an edit whose
+        // declarations differ, which @ref apply_graph_edits registers the
+        // template again with. @c environment is set for a template that
+        // declares the environment's parameter and texture slots
+        // (assets::material_graph_environment), as every graph's does,
+        // whose instances take the environment through them.
         struct registered_template
         {
             std::shared_ptr<material_template> tmpl;
@@ -374,6 +386,7 @@ namespace rendering_engine
             std::string graph;
             std::shared_ptr<assets::material_graph_shader> generated;
             std::shared_ptr<std::optional<assets::material_graph_shader>> pending;
+            bool environment{false};
         };
 
         // Registers @p tmpl under its name; false when the name is taken.
