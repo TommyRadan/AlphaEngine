@@ -12,6 +12,12 @@ target_sources(alpha_world PRIVATE
     camera_component.hpp
     component_types.cpp
     component_types.hpp
+    component_types_ai.cpp
+    component_types_animation.cpp
+    component_types_areas.hpp
+    component_types_gameplay.cpp
+    component_types_rendering.cpp
+    component_types_world.cpp
     decal_component.cpp
     decal_component.hpp
     drawn_bounds.cpp
@@ -57,6 +63,7 @@ if(ALPHAENGINE_WITH_AUDIO)
         audio_reverb_zone_component.hpp
         audio_source_component.cpp
         audio_source_component.hpp
+        component_types_audio.cpp
     )
 endif()
 # Audio occlusion casts its rays through the physics world.
@@ -72,6 +79,9 @@ if(ALPHAENGINE_WITH_PHYSICS)
         character_controller_component.hpp
         collider_component.cpp
         collider_component.hpp
+        component_types_navigation.cpp
+        component_types_perception.cpp
+        component_types_physics.cpp
         destructible_component.cpp
         destructible_component.hpp
         joint_component.cpp
@@ -89,9 +99,20 @@ if(ALPHAENGINE_WITH_PHYSICS)
         rigidbody_component.hpp
     )
 endif()
+if(ALPHAENGINE_WITH_NETWORKING)
+    target_sources(alpha_world PRIVATE
+        component_types_networking.cpp
+    )
+endif()
 
-# Every component type's registration lives in one unit, whose template
-# instantiations pass the section count MSVC's default object format holds.
+# The component registrations' template instantiations can pass the section
+# count MSVC's default object format holds.
 if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
-    set_source_files_properties(component_types.cpp TARGET_DIRECTORY alpha_world PROPERTIES COMPILE_OPTIONS /bigobj)
+    set_source_files_properties(
+        component_types_audio.cpp
+        component_types_physics.cpp
+        component_types_rendering.cpp
+        TARGET_DIRECTORY alpha_world
+        PROPERTIES COMPILE_OPTIONS /bigobj
+    )
 endif()

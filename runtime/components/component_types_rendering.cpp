@@ -1,0 +1,1704 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+/**
+ * @file component_types_rendering.cpp
+ * @brief Registers the rendering components (cameras, lights, probes, decals,
+ *        terrains, meshes and what is drawn from code) and the material
+ *        descriptions a mesh component's material is saved as.
+ *
+ * - @c "camera": projection (none / perspective / orthographic), its
+ *   parameters, priority, the main flag and the camera's local offset under
+ *   the node, and a perspective camera's lens (rendering_engine::lens_settings:
+ *   the depth-of-field flag, the focus distance, the f-number, the focal
+ *   length in millimetres and the aperture's blades and their rotation). The
+ *   aspect ratio follows the drawable and is not saved.
+ * - @c "decal": the box's size, the albedo, normal and surface maps as asset
+ *   references, the tint, the strengths it blends each channel with, the
+ *   roughness and metalness it writes, the sort order, the angle and
+ *   distance fades and the enabled flag. The decal is placed by its node.
+ * - @c "light": kind (none / ambient / directional / point / spot), colour,
+ *   intensity, shadow casting, range, attenuation and cone angles. The light
+ *   is placed by its node, so it has no position or direction of its own.
+ * - @c "particles": the particle effect as an asset reference (its
+ *   @c .particles.json file), whether it plays as it attaches, the effect's
+ *   particle budget and its seed. The effect is placed by its node; its
+ *   parameters start from the effect's defaults.
+ * - @c "mesh": the mesh as an asset reference (runtime/scene_assets.hpp)
+ *   and the material as an object — @c "standard", @c "phong",
+ *   @c "basic" or @c "graph" (an instance of a material graph's template,
+ *   runtime::graph_material_description), each a description of the
+ *   material's settings that a load turns into an instance, shared with
+ *   every live mesh whose material was built from an identical
+ *   description. Both are held as the shared mesh and material, which a
+ *   clone shares.
+ * - @c "terrain": the heightmap and the splat map as asset references
+ *   (each a GUID or a path), the side and height scale in metres, each
+ *   layer's albedo as an asset reference and its tint, the layers' scales
+ *   and roughness, the distance its tiles split at and the shadow flag.
+ *   The terrain is placed by its node.
+ * - @c "scatter": the placement rule (assets/scatter.hpp: the spacing,
+ *   jitter, density, layer weights, height and slope limits in metres and
+ *   degrees, scale range, random yaw, alignment to the normal, sink and
+ *   seed), the most copies drawn, the mesh as an asset reference, the
+ *   material as a @c "standard" description (drawn instanced), the mask and
+ *   the baked placements as asset references. The copies are placed by the
+ *   terrain's node.
+ * - @c "renderable" and @c "ui_element": registered so they have names,
+ *   but what they hold (a mesh source or a UI element built in code) has
+ *   no data form yet, so a populated one is saved as a placeholder and left
+ *   off a clone.
+ */
+
+#include <runtime/components/component_types_areas.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <memory>
+#include <optional>
+#include <string>
+#include <unordered_map>
+#include <variant>
+#include <vector>
+
+#include <assets/material_graph.hpp>
+#include <core/log.hpp>
+#include <core/math/math.hpp>
+#include <rendering_engine/camera/camera_settings.hpp>
+#include <rendering_engine/camera/lens_settings.hpp>
+#include <rendering_engine/camera/orthographic_camera.hpp>
+#include <rendering_engine/camera/perspective_camera.hpp>
+#include <rendering_engine/lighting/ambient_light.hpp>
+#include <rendering_engine/lighting/directional_light.hpp>
+#include <rendering_engine/lighting/disc_light.hpp>
+#include <rendering_engine/lighting/point_light.hpp>
+#include <rendering_engine/lighting/rect_light.hpp>
+#include <rendering_engine/lighting/spot_light.hpp>
+#include <rendering_engine/lighting/tube_light.hpp>
+#include <rendering_engine/materials/basic_material.hpp>
+#include <rendering_engine/materials/material.hpp>
+#include <rendering_engine/materials/material_template.hpp>
+#include <rendering_engine/materials/phong_material.hpp>
+#include <rendering_engine/renderer.hpp>
+#include <rendering_engine/resources/mesh_asset.hpp>
+#include <runtime/components/camera_component.hpp>
+#include <runtime/components/decal_component.hpp>
+#include <runtime/components/irradiance_volume_component.hpp>
+#include <runtime/components/light_component.hpp>
+#include <runtime/components/mesh_component.hpp>
+#include <runtime/components/particle_component.hpp>
+#include <runtime/components/reflection_probe_component.hpp>
+#include <runtime/components/renderable_component.hpp>
+#include <runtime/components/scatter_component.hpp>
+#include <runtime/components/terrain_component.hpp>
+#include <runtime/components/ui_element_component.hpp>
+#include <runtime/engine_services.hpp>
+#include <runtime/engine_settings.hpp>
+#include <runtime/reflection.hpp>
+#include <runtime/scene_assets.hpp>
+
+namespace
+{
+    namespace math = core::math;
+    using runtime::camera_component;
+    using runtime::decal_component;
+    using runtime::graph_material_description;
+    using runtime::light_component;
+    using runtime::mesh_component;
+    using runtime::particle_component;
+    using runtime::standard_material_description;
+
+    // A saved rotation is restored bit for bit; one further than this from
+    // unit length (hand-written) is normalised instead.
+    constexpr float k_unit_tolerance = 1e-4f;
+
+    void restore_rotation(core::transform& target, const math::quat& rotation)
+    {
+        const float length = std::sqrt(rotation.w * rotation.w + rotation.x * rotation.x + rotation.y * rotation.y +
+                                       rotation.z * rotation.z);
+        if (std::abs(length - 1.0f) <= k_unit_tolerance)
+        {
+            target.set_quaternion_exact(rotation);
+        }
+        else
+        {
+            target.set_quaternion(rotation);
+        }
+    }
+
+    enum class projection : uint8_t
+    {
+        none,
+        perspective,
+        orthographic,
+    };
+
+    const rendering_engine::perspective_camera* perspective_of(const camera_component& component)
+    {
+        return dynamic_cast<const rendering_engine::perspective_camera*>(component.get());
+    }
+
+    const rendering_engine::orthographic_camera* orthographic_of(const camera_component& component)
+    {
+        return dynamic_cast<const rendering_engine::orthographic_camera*>(component.get());
+    }
+
+    projection projection_of(const camera_component& component)
+    {
+        if (perspective_of(component) != nullptr)
+        {
+            return projection::perspective;
+        }
+        if (orthographic_of(component) != nullptr)
+        {
+            return projection::orthographic;
+        }
+        return projection::none;
+    }
+
+    bool is_perspective(const camera_component& component)
+    {
+        return perspective_of(component) != nullptr;
+    }
+
+    bool is_orthographic(const camera_component& component)
+    {
+        return orthographic_of(component) != nullptr;
+    }
+
+    bool has_camera(const camera_component& component)
+    {
+        return component.get() != nullptr;
+    }
+
+    // A camera of @p kind with the configured field of view of the engine
+    // with @p services (the compiled defaults without one); the world it
+    // attaches to keeps its aspect in step with the drawable.
+    std::unique_ptr<rendering_engine::camera> make_camera(projection kind, const runtime::engine_services* services)
+    {
+        switch (kind)
+        {
+        case projection::perspective:
+        {
+            static const runtime::engine_settings defaults{};
+            const bool has_engine = services != nullptr && services->settings != nullptr;
+            const runtime::engine_settings& settings = has_engine ? *services->settings : defaults;
+            const float reported = services != nullptr && services->renderer != nullptr
+                                       ? services->renderer->world().drawable_aspect()
+                                       : 0.0f;
+            return std::make_unique<rendering_engine::perspective_camera>(
+                rendering_engine::field_of_view_radians(settings.camera),
+                reported > 0.0f ? reported : settings.window.aspect_ratio());
+        }
+        case projection::orthographic:
+            return std::make_unique<rendering_engine::orthographic_camera>();
+        case projection::none:
+            break;
+        }
+        return nullptr;
+    }
+
+    bool set_projection(camera_component& component, projection kind, const runtime::engine_services* services)
+    {
+        if (kind != projection::none && kind != projection::perspective && kind != projection::orthographic)
+        {
+            return false;
+        }
+        if (kind != projection_of(component) || (kind == projection::none && component.get() != nullptr))
+        {
+            component = camera_component{make_camera(kind, services)};
+        }
+        return true;
+    }
+
+    float near_clip_of(const camera_component& component)
+    {
+        if (const auto* perspective = perspective_of(component))
+        {
+            return perspective->get_near_clip();
+        }
+        const auto* orthographic = orthographic_of(component);
+        return orthographic != nullptr ? orthographic->get_near_clip() : 0.0f;
+    }
+
+    void set_near_clip(camera_component& component, float value)
+    {
+        if (auto* perspective = dynamic_cast<rendering_engine::perspective_camera*>(component.get()))
+        {
+            perspective->set_near_clip(value);
+        }
+        else if (auto* orthographic = dynamic_cast<rendering_engine::orthographic_camera*>(component.get()))
+        {
+            orthographic->set_near_clip(value);
+        }
+    }
+
+    float far_clip_of(const camera_component& component)
+    {
+        if (const auto* perspective = perspective_of(component))
+        {
+            return perspective->get_far_clip();
+        }
+        const auto* orthographic = orthographic_of(component);
+        return orthographic != nullptr ? orthographic->get_far_clip() : 0.0f;
+    }
+
+    void set_far_clip(camera_component& component, float value)
+    {
+        if (auto* perspective = dynamic_cast<rendering_engine::perspective_camera*>(component.get()))
+        {
+            perspective->set_far_clip(value);
+        }
+        else if (auto* orthographic = dynamic_cast<rendering_engine::orthographic_camera*>(component.get()))
+        {
+            orthographic->set_far_clip(value);
+        }
+    }
+
+    const rendering_engine::lens_settings& lens_of(const camera_component& component)
+    {
+        return component.get()->lens();
+    }
+
+    // Changes the camera's lens by @p edit through camera::set_lens, which
+    // holds each setting to its range.
+    template<typename Edit>
+    void edit_lens(camera_component& component, Edit edit)
+    {
+        rendering_engine::lens_settings lens = component.get()->lens();
+        edit(lens);
+        component.get()->set_lens(lens);
+    }
+
+    enum class light_kind : uint8_t
+    {
+        none,
+        ambient,
+        directional,
+        point,
+        spot,
+        rect,
+        disc,
+        tube,
+    };
+
+    light_kind kind_of(const light_component& component)
+    {
+        const rendering_engine::light* light = component.get();
+        if (light == nullptr)
+        {
+            return light_kind::none;
+        }
+        switch (light->type())
+        {
+        case rendering_engine::light_type::ambient:
+            return light_kind::ambient;
+        case rendering_engine::light_type::directional:
+            return light_kind::directional;
+        case rendering_engine::light_type::point:
+            return light_kind::point;
+        case rendering_engine::light_type::spot:
+            return light_kind::spot;
+        case rendering_engine::light_type::rect:
+            return light_kind::rect;
+        case rendering_engine::light_type::disc:
+            return light_kind::disc;
+        case rendering_engine::light_type::tube:
+            return light_kind::tube;
+        }
+        return light_kind::none;
+    }
+
+    std::unique_ptr<rendering_engine::light> make_light(light_kind kind)
+    {
+        switch (kind)
+        {
+        case light_kind::ambient:
+            return std::make_unique<rendering_engine::ambient_light>();
+        case light_kind::directional:
+            return std::make_unique<rendering_engine::directional_light>();
+        case light_kind::point:
+            return std::make_unique<rendering_engine::point_light>();
+        case light_kind::spot:
+            return std::make_unique<rendering_engine::spot_light>();
+        case light_kind::rect:
+            return std::make_unique<rendering_engine::rect_light>();
+        case light_kind::disc:
+            return std::make_unique<rendering_engine::disc_light>();
+        case light_kind::tube:
+            return std::make_unique<rendering_engine::tube_light>();
+        case light_kind::none:
+            break;
+        }
+        return nullptr;
+    }
+
+    bool set_light_kind(light_component& component, light_kind kind)
+    {
+        if (kind > light_kind::tube)
+        {
+            return false;
+        }
+        if (kind == kind_of(component))
+        {
+            return true;
+        }
+        // construct_only (below): this field is only ever set before the
+        // component attaches, so the fresh light built here is unattached
+        // like the one it replaces, and on_attach registers whichever one
+        // is left when the component is actually added to a node.
+        std::unique_ptr<rendering_engine::light> fresh = make_light(kind);
+        if (fresh != nullptr && component.get() != nullptr)
+        {
+            fresh->color = component.get()->color;
+            fresh->intensity = component.get()->intensity;
+        }
+        component = light_component{std::move(fresh)};
+        return true;
+    }
+
+    bool has_light(const light_component& component)
+    {
+        return component.get() != nullptr;
+    }
+
+    bool is_point_or_spot(const light_component& component)
+    {
+        const light_kind kind = kind_of(component);
+        return kind == light_kind::point || kind == light_kind::spot;
+    }
+
+    bool casts_shadows(const light_component& component)
+    {
+        const light_kind kind = kind_of(component);
+        return kind != light_kind::none && kind != light_kind::ambient;
+    }
+
+    bool is_spot(const light_component& component)
+    {
+        return kind_of(component) == light_kind::spot;
+    }
+
+    template<typename Light>
+    Light* light_as(const light_component& component)
+    {
+        return dynamic_cast<Light*>(component.get());
+    }
+
+    bool has_range(const light_component& component)
+    {
+        const light_kind kind = kind_of(component);
+        return kind != light_kind::none && kind != light_kind::ambient && kind != light_kind::directional;
+    }
+
+    bool is_rect(const light_component& component)
+    {
+        return kind_of(component) == light_kind::rect;
+    }
+
+    bool is_tube(const light_component& component)
+    {
+        return kind_of(component) == light_kind::tube;
+    }
+
+    bool is_disc_or_tube(const light_component& component)
+    {
+        const light_kind kind = kind_of(component);
+        return kind == light_kind::disc || kind == light_kind::tube;
+    }
+
+    bool is_rect_or_disc(const light_component& component)
+    {
+        const light_kind kind = kind_of(component);
+        return kind == light_kind::rect || kind == light_kind::disc;
+    }
+
+    // The range of a point, spot or area light; each declares its own.
+    float* range_of(const light_component& component)
+    {
+        rendering_engine::light* light = component.get();
+        switch (kind_of(component))
+        {
+        case light_kind::point:
+            return &static_cast<rendering_engine::point_light*>(light)->range;
+        case light_kind::spot:
+            return &static_cast<rendering_engine::spot_light*>(light)->range;
+        case light_kind::rect:
+            return &static_cast<rendering_engine::rect_light*>(light)->range;
+        case light_kind::disc:
+            return &static_cast<rendering_engine::disc_light*>(light)->range;
+        case light_kind::tube:
+            return &static_cast<rendering_engine::tube_light*>(light)->range;
+        default:
+            return nullptr;
+        }
+    }
+
+    // A disc's or a tube's radius.
+    float* radius_of(const light_component& component)
+    {
+        if (auto* disc = light_as<rendering_engine::disc_light>(component))
+        {
+            return &disc->radius;
+        }
+        auto* tube = light_as<rendering_engine::tube_light>(component);
+        return tube != nullptr ? &tube->radius : nullptr;
+    }
+
+    // A rect's or a disc's sidedness.
+    bool* two_sided_of(const light_component& component)
+    {
+        if (auto* rect = light_as<rendering_engine::rect_light>(component))
+        {
+            return &rect->two_sided;
+        }
+        auto* disc = light_as<rendering_engine::disc_light>(component);
+        return disc != nullptr ? &disc->two_sided : nullptr;
+    }
+
+    // The shadow flag of a light kind that casts one; each declares its own.
+    bool* cast_shadow_flag(const light_component& component)
+    {
+        rendering_engine::light* light = component.get();
+        switch (kind_of(component))
+        {
+        case light_kind::directional:
+            return &static_cast<rendering_engine::directional_light*>(light)->cast_shadow;
+        case light_kind::point:
+            return &static_cast<rendering_engine::point_light*>(light)->cast_shadow;
+        case light_kind::spot:
+            return &static_cast<rendering_engine::spot_light*>(light)->cast_shadow;
+        case light_kind::rect:
+            return &static_cast<rendering_engine::rect_light*>(light)->cast_shadow;
+        case light_kind::disc:
+            return &static_cast<rendering_engine::disc_light*>(light)->cast_shadow;
+        case light_kind::tube:
+            return &static_cast<rendering_engine::tube_light*>(light)->cast_shadow;
+        default:
+            return nullptr;
+        }
+    }
+
+    bool cast_shadow_of(const light_component& component)
+    {
+        const bool* flag = cast_shadow_flag(component);
+        return flag != nullptr && *flag;
+    }
+
+    void set_cast_shadow(light_component& component, bool cast)
+    {
+        if (bool* flag = cast_shadow_flag(component))
+        {
+            *flag = cast;
+        }
+    }
+
+    // A float both point and spot lights declare (neither inherits it from
+    // the other).
+    void add_attenuation_field(runtime::type_builder<light_component>& type,
+                               std::string name,
+                               float rendering_engine::point_light::*point_member,
+                               float rendering_engine::spot_light::*spot_member)
+    {
+        type.field(
+                std::move(name),
+                [point_member, spot_member](const light_component& component)
+                {
+                    if (const auto* point = light_as<rendering_engine::point_light>(component))
+                    {
+                        return point->*point_member;
+                    }
+                    const auto* spot = light_as<rendering_engine::spot_light>(component);
+                    return spot != nullptr ? spot->*spot_member : 0.0f;
+                },
+                [point_member, spot_member](light_component& component, float value)
+                {
+                    if (auto* point = light_as<rendering_engine::point_light>(component))
+                    {
+                        point->*point_member = value;
+                    }
+                    else if (auto* spot = light_as<rendering_engine::spot_light>(component))
+                    {
+                        spot->*spot_member = value;
+                    }
+                })
+            .when(is_point_or_spot);
+    }
+
+    // The settings a "phong" material carries in a scene file; each mesh
+    // that names one draws with an instance of its own.
+    struct phong_description
+    {
+        core::math::vec4 diffuse{1.0f, 1.0f, 1.0f, 1.0f};
+        core::math::vec4 specular{1.0f, 1.0f, 1.0f, 1.0f};
+        float shininess{32.0f};
+    };
+
+    // The settings a "basic" material carries in a scene file.
+    struct basic_description
+    {
+        core::math::vec4 color{1.0f, 1.0f, 1.0f, 1.0f};
+    };
+
+    // An 8-bit colour as the [0, 1] components a description stores, and back.
+    core::math::vec4 to_components(const assets::color& color)
+    {
+        return core::math::vec4{static_cast<float>(color.r) / 255.0f,
+                                static_cast<float>(color.g) / 255.0f,
+                                static_cast<float>(color.b) / 255.0f,
+                                static_cast<float>(color.a) / 255.0f};
+    }
+
+    assets::color to_color(const core::math::vec4& components)
+    {
+        const auto channel = [](float value)
+        { return static_cast<uint8_t>(std::lround(std::clamp(value, 0.0f, 1.0f) * 255.0f)); };
+        return assets::color{
+            channel(components.x), channel(components.y), channel(components.z), channel(components.w)};
+    }
+
+    const runtime::type_info* material_type(const std::string& name)
+    {
+        const runtime::type_info* type = runtime::default_type_registry().find(name);
+        return type != nullptr && type->category == runtime::type_category::object ? type : nullptr;
+    }
+
+    // A handle that points at @p material without owning it.
+    std::shared_ptr<rendering_engine::material> borrowed(rendering_engine::material* material)
+    {
+        return std::shared_ptr<rendering_engine::material>{std::shared_ptr<rendering_engine::material>{}, material};
+    }
+
+    runtime::object_value describe_material(const rendering_engine::material* material)
+    {
+        if (material == nullptr)
+        {
+            return {};
+        }
+        const std::string& template_name = material->get_template().name();
+        if (const standard_material_description* description = runtime::find_material_description(*material))
+        {
+            return material_type("standard")->snapshot(description);
+        }
+        if (const graph_material_description* description = runtime::find_graph_material_description(*material))
+        {
+            return material_type("graph")->snapshot(description);
+        }
+        if (template_name == "standard")
+        {
+            // Only the shared params and the keywords' vertex-layout flags
+            // can be read back from an instance built in code; the rest stays
+            // at the standard defaults.
+            using rendering_engine::keyword_bit;
+            using rendering_engine::material_keyword;
+            standard_material_description fallback;
+            fallback.params = material->params();
+            fallback.tangents = (material->keywords() & keyword_bit(material_keyword::has_tangents)) != 0;
+            fallback.skinned = (material->keywords() & keyword_bit(material_keyword::skinned)) != 0;
+            return material_type("standard")->snapshot(&fallback);
+        }
+        if (const auto* phong = dynamic_cast<const rendering_engine::phong_material*>(material))
+        {
+            phong_description description;
+            description.diffuse = to_components(phong->diffuse());
+            description.specular = to_components(phong->specular());
+            description.shininess = phong->shininess();
+            return material_type("phong")->snapshot(&description);
+        }
+        if (const auto* basic = dynamic_cast<const rendering_engine::basic_material*>(material))
+        {
+            basic_description description;
+            description.color = to_components(basic->color());
+            return material_type("basic")->snapshot(&description);
+        }
+        if (const runtime::type_info* type = material_type(template_name))
+        {
+            const std::shared_ptr<void> defaults = type->create();
+            return type->snapshot(defaults.get());
+        }
+        runtime::object_value unknown;
+        unknown.type = template_name;
+        return unknown;
+    }
+
+    // A live material built from a description with the key @p key, or the one @p make builds, which is then
+    // shared under that key until its last holder lets go: what acquire_standard_material does for a standard
+    // material, for the built-in types whose settings are the description alone.
+    template<typename Make>
+    std::shared_ptr<rendering_engine::material> shared_material(const std::string& key, Make make)
+    {
+        static std::unordered_map<std::string, std::weak_ptr<rendering_engine::material>> live;
+        if (const auto found = live.find(key); found != live.end())
+        {
+            if (std::shared_ptr<rendering_engine::material> held = found->second.lock())
+            {
+                return held;
+            }
+        }
+        std::shared_ptr<rendering_engine::material> made = make();
+        if (made != nullptr)
+        {
+            live[key] = made;
+        }
+        return made;
+    }
+
+    // The description key of a colour: its 8-bit channels, which is all a material keeps of it.
+    std::string color_key(const core::math::vec4& components)
+    {
+        const assets::color color = to_color(components);
+        return std::to_string(color.r) + "," + std::to_string(color.g) + "," + std::to_string(color.b) + "," +
+               std::to_string(color.a);
+    }
+
+    std::shared_ptr<rendering_engine::material> build_material(const runtime::object_value& value,
+                                                               const runtime::engine_services* services)
+    {
+        if (services == nullptr || services->renderer == nullptr)
+        {
+            LOG_WRN("runtime::mesh_component: no renderer to build a '%s' material with", value.type.c_str());
+            return nullptr;
+        }
+        if (value.type == "standard")
+        {
+            standard_material_description description;
+            if (!material_type("standard")->apply(&description, value, services))
+            {
+                return nullptr;
+            }
+            return runtime::acquire_standard_material(*services->renderer, description, services->assets);
+        }
+        if (value.type == "graph")
+        {
+            graph_material_description description;
+            if (!material_type("graph")->apply(&description, value, services))
+            {
+                return nullptr;
+            }
+            return runtime::acquire_graph_material(
+                *services->renderer, description, services->assets, services->asset_database);
+        }
+        rendering_engine::material_library& materials = services->renderer->materials();
+        if (value.type == "phong")
+        {
+            phong_description description;
+            if (!material_type("phong")->apply(&description, value, services))
+            {
+                return nullptr;
+            }
+            char shininess[32];
+            std::snprintf(shininess, sizeof(shininess), "%.9g", static_cast<double>(description.shininess));
+            return shared_material("phong:" + color_key(description.diffuse) + ":" + color_key(description.specular) +
+                                       ":" + shininess,
+                                   [&]() -> std::shared_ptr<rendering_engine::material>
+                                   {
+                                       std::shared_ptr<rendering_engine::phong_material> phong =
+                                           materials.create_material_as<rendering_engine::phong_material>("phong");
+                                       if (phong != nullptr)
+                                       {
+                                           phong->set_diffuse(to_color(description.diffuse));
+                                           phong->set_specular(to_color(description.specular));
+                                           phong->set_shininess(description.shininess);
+                                       }
+                                       return phong;
+                                   });
+        }
+        if (value.type == "basic")
+        {
+            basic_description description;
+            if (!material_type("basic")->apply(&description, value, services))
+            {
+                return nullptr;
+            }
+            return shared_material("basic:" + color_key(description.color),
+                                   [&]() -> std::shared_ptr<rendering_engine::material>
+                                   {
+                                       std::shared_ptr<rendering_engine::basic_material> basic =
+                                           materials.create_material_as<rendering_engine::basic_material>("basic");
+                                       if (basic != nullptr)
+                                       {
+                                           basic->set_color(to_color(description.color));
+                                       }
+                                       return basic;
+                                   });
+        }
+        LOG_WRN("runtime::mesh_component: no material type named '%s'", value.type.c_str());
+        return nullptr;
+    }
+
+    // The material @p component draws with, as a handle to rebuild it with.
+    std::shared_ptr<rendering_engine::material> material_handle(const mesh_component& component)
+    {
+        return component.owned_material() != nullptr ? component.owned_material() : borrowed(component.material());
+    }
+
+    std::string mesh_reference_of(const std::shared_ptr<rendering_engine::mesh_asset>& mesh)
+    {
+        return mesh != nullptr ? runtime::mesh_reference(*mesh) : std::string{};
+    }
+
+    std::optional<std::shared_ptr<rendering_engine::mesh_asset>> resolve_mesh(const std::string& reference,
+                                                                              const runtime::engine_services* services)
+    {
+        if (reference.empty())
+        {
+            return std::shared_ptr<rendering_engine::mesh_asset>{};
+        }
+        if (services == nullptr || services->assets == nullptr)
+        {
+            LOG_WRN("runtime::mesh_component: no asset cache to resolve mesh '%s' with", reference.c_str());
+            return std::nullopt;
+        }
+        std::shared_ptr<rendering_engine::mesh_asset> mesh =
+            runtime::resolve_mesh_reference(*services->assets, reference);
+        if (mesh == nullptr)
+        {
+            return std::nullopt;
+        }
+        return mesh;
+    }
+
+    void set_mesh(mesh_component& component, std::shared_ptr<rendering_engine::mesh_asset> mesh)
+    {
+        component = mesh_component{material_handle(component), std::move(mesh)};
+    }
+
+    std::optional<std::shared_ptr<rendering_engine::material>>
+    resolve_material(const runtime::object_value& value, const runtime::engine_services* services)
+    {
+        if (value.empty())
+        {
+            return std::shared_ptr<rendering_engine::material>{};
+        }
+        std::shared_ptr<rendering_engine::material> material = build_material(value, services);
+        if (material == nullptr)
+        {
+            return std::nullopt;
+        }
+        return material;
+    }
+
+    void set_material(mesh_component& component, std::shared_ptr<rendering_engine::material> material)
+    {
+        component = mesh_component{std::move(material), component.mesh()};
+    }
+
+    std::string mesh_placeholder_reason(const mesh_component& component)
+    {
+        if (component.has_private_mesh())
+        {
+            return "its mesh is a private upload with no asset to reference";
+        }
+        if (component.mesh() != nullptr && runtime::mesh_reference(*component.mesh()).empty())
+        {
+            return "its mesh was not made by the asset cache, so it has no key to reference";
+        }
+        const rendering_engine::material* material = component.material();
+        if (material != nullptr && runtime::find_material_description(*material) == nullptr &&
+            runtime::find_graph_material_description(*material) == nullptr &&
+            material_type(material->get_template().name()) == nullptr)
+        {
+            return "its " + material->get_template().name() + " material has no registered description";
+        }
+        return {};
+    }
+
+    std::string mesh_lossy_reason(const mesh_component& component, const runtime::engine_services* /*services*/)
+    {
+        const rendering_engine::material* material = component.material();
+        if (material == nullptr || runtime::find_material_description(*material) != nullptr)
+        {
+            return {};
+        }
+        const std::string& template_name = material->get_template().name();
+        if (template_name == "standard")
+        {
+            return "its material was not built from a description: only its params and vertex-layout flags are "
+                   "saved, and its colours, scalars and maps load as the standard defaults";
+        }
+        return {};
+    }
+
+    // The render-state fields of a description whose material_params are its
+    // params, in the order a file writes them: transparent, opacity when
+    // @p with_opacity, double_sided, blending, wireframe, depth_test,
+    // depth_write and fog.
+    template<typename Description>
+    runtime::type_builder<Description>& render_state_fields(runtime::type_builder<Description>& builder,
+                                                            bool with_opacity)
+    {
+        using rendering_engine::blend_mode;
+        builder.field(
+            "transparent",
+            [](const Description& d) { return d.params.transparent; },
+            [](Description& d, bool value) { d.params.transparent = value; });
+        if (with_opacity)
+        {
+            builder.field(
+                "opacity",
+                [](const Description& d) { return d.params.opacity; },
+                [](Description& d, float value) { d.params.opacity = value; });
+        }
+        return builder
+            .field(
+                "double_sided",
+                [](const Description& d) { return d.params.double_sided; },
+                [](Description& d, bool value) { d.params.double_sided = value; })
+            .field(
+                "blending",
+                [](const Description& d) { return d.params.blending; },
+                [](Description& d, blend_mode value)
+                {
+                    if (value > blend_mode::multiply)
+                    {
+                        return false;
+                    }
+                    d.params.blending = value;
+                    return true;
+                })
+            .enumerators({{"none", static_cast<int64_t>(blend_mode::none)},
+                          {"normal", static_cast<int64_t>(blend_mode::normal)},
+                          {"additive", static_cast<int64_t>(blend_mode::additive)},
+                          {"subtractive", static_cast<int64_t>(blend_mode::subtractive)},
+                          {"multiply", static_cast<int64_t>(blend_mode::multiply)}})
+            .field(
+                "wireframe",
+                [](const Description& d) { return d.params.wireframe; },
+                [](Description& d, bool value) { d.params.wireframe = value; })
+            .field(
+                "depth_test",
+                [](const Description& d) { return d.params.depth_test; },
+                [](Description& d, bool value) { d.params.depth_test = value; })
+            .field(
+                "depth_write",
+                [](const Description& d) { return d.params.depth_write; },
+                [](Description& d, bool value) { d.params.depth_write = value; })
+            .field(
+                "fog",
+                [](const Description& d) { return d.params.fog; },
+                [](Description& d, bool value) { d.params.fog = value; });
+    }
+
+    // The kind of a graph parameter of @p components components.
+    runtime::field_kind parameter_kind(unsigned int components)
+    {
+        switch (components)
+        {
+        case 1:
+            return runtime::field_kind::number;
+        case 2:
+            return runtime::field_kind::vec2;
+        case 3:
+            return runtime::field_kind::vec3;
+        default:
+            return runtime::field_kind::vec4;
+        }
+    }
+
+    // A field of the graph parameter @p parameter, read and written in its
+    // leading components.
+    runtime::field_info parameter_field(const assets::material_graph_parameter& parameter)
+    {
+        runtime::field_info field;
+        field.name = parameter.name;
+        field.kind = parameter_kind(parameter.components);
+        const std::string name = parameter.name;
+        const math::vec4 fallback{parameter.default_value[0],
+                                  parameter.default_value[1],
+                                  parameter.default_value[2],
+                                  parameter.default_value[3]};
+        field.get = [name, fallback, kind = field.kind](const void* object) -> runtime::field_value
+        {
+            const auto& d = *static_cast<const graph_material_description*>(object);
+            const auto found = d.parameters.find(name);
+            const math::vec4 value = found != d.parameters.end() ? found->second : fallback;
+            switch (kind)
+            {
+            case runtime::field_kind::number:
+                return runtime::field_value{value.x};
+            case runtime::field_kind::vec2:
+                return runtime::field_value{math::vec2{value.x, value.y}};
+            case runtime::field_kind::vec3:
+                return runtime::field_value{math::vec3{value.x, value.y, value.z}};
+            default:
+                return runtime::field_value{value};
+            }
+        };
+        field.set =
+            [name, kind = field.kind](void* object, const runtime::field_value& value, const runtime::engine_services*)
+        {
+            math::vec4 stored{0.0f, 0.0f, 0.0f, 0.0f};
+            if (const float* number = std::get_if<float>(&value);
+                number != nullptr && kind == runtime::field_kind::number)
+            {
+                stored.x = *number;
+            }
+            else if (const auto* pair = std::get_if<math::vec2>(&value);
+                     pair != nullptr && kind == runtime::field_kind::vec2)
+            {
+                stored = math::vec4{pair->x, pair->y, 0.0f, 0.0f};
+            }
+            else if (const auto* triple = std::get_if<math::vec3>(&value);
+                     triple != nullptr && kind == runtime::field_kind::vec3)
+            {
+                stored = math::vec4{triple->x, triple->y, triple->z, 0.0f};
+            }
+            else if (const auto* quad = std::get_if<math::vec4>(&value);
+                     quad != nullptr && kind == runtime::field_kind::vec4)
+            {
+                stored = *quad;
+            }
+            else
+            {
+                return false;
+            }
+            static_cast<graph_material_description*>(object)->parameters[name] = stored;
+            return true;
+        };
+        return field;
+    }
+
+    // A field of the graph's 2D texture slot @p name, naming its texture's VFS path ("" for none).
+    runtime::field_info texture_field(const std::string& name)
+    {
+        runtime::field_info field;
+        field.name = name;
+        field.kind = runtime::field_kind::asset_ref;
+        field.asset_type = "texture";
+        field.get = [name](const void* object) -> runtime::field_value
+        {
+            const auto& d = *static_cast<const graph_material_description*>(object);
+            const auto found = d.textures.find(name);
+            return runtime::field_value{found != d.textures.end() ? found->second : std::string{}};
+        };
+        field.set = [name](void* object, const runtime::field_value& value, const runtime::engine_services*)
+        {
+            const std::string* path = std::get_if<std::string>(&value);
+            if (path == nullptr)
+            {
+                return false;
+            }
+            auto& d = *static_cast<graph_material_description*>(object);
+            if (path->empty())
+            {
+                d.textures.erase(name);
+            }
+            else
+            {
+                d.textures[name] = *path;
+            }
+            return true;
+        };
+        return field;
+    }
+
+    // A field of the graph's own keyword @p name, off unless set.
+    runtime::field_info keyword_field(const std::string& name)
+    {
+        runtime::field_info field;
+        field.name = name;
+        field.kind = runtime::field_kind::boolean;
+        field.get = [name](const void* object) -> runtime::field_value
+        {
+            const auto& d = *static_cast<const graph_material_description*>(object);
+            const auto found = d.keywords.find(name);
+            return runtime::field_value{found != d.keywords.end() && found->second};
+        };
+        field.set = [name](void* object, const runtime::field_value& value, const runtime::engine_services*)
+        {
+            const bool* enabled = std::get_if<bool>(&value);
+            if (enabled == nullptr)
+            {
+                return false;
+            }
+            static_cast<graph_material_description*>(object)->keywords[name] = *enabled;
+            return true;
+        };
+        return field;
+    }
+
+    // The fields of the declarations of @p description's graph: its
+    // parameters, its 2D texture slots and its own keywords, less the
+    // environment's, which the renderer binds.
+    std::vector<runtime::field_info> graph_declaration_fields(const graph_material_description& description)
+    {
+        namespace environment = assets::material_graph_environment;
+        std::vector<runtime::field_info> fields;
+        if (description.declarations == nullptr)
+        {
+            return fields;
+        }
+        const assets::material_graph_shader& declarations = *description.declarations;
+        for (const assets::material_graph_parameter& parameter : declarations.parameters)
+        {
+            if (parameter.name != environment::parameter)
+            {
+                fields.push_back(parameter_field(parameter));
+            }
+        }
+        for (const assets::material_graph_texture& slot : declarations.textures)
+        {
+            if (!slot.cube && slot.name != environment::irradiance && slot.name != environment::prefiltered &&
+                slot.name != environment::brdf_table)
+            {
+                fields.push_back(texture_field(slot.name));
+            }
+        }
+        const auto& engine = assets::material_graph_engine_keywords;
+        for (const std::string& keyword : declarations.keywords)
+        {
+            if (std::find(engine.begin(), engine.end(), keyword) == engine.end())
+            {
+                fields.push_back(keyword_field(keyword));
+            }
+        }
+        return fields;
+    }
+
+    void register_material_types(runtime::type_registry& registry)
+    {
+        using description = standard_material_description;
+        auto standard = registry.register_object<description>("standard");
+        render_state_fields(standard, /*with_opacity=*/true)
+            .field("base_color", &description::base_color)
+            .color()
+            .field("metalness", &description::metalness)
+            .field("roughness", &description::roughness)
+            .field("emissive", &description::emissive)
+            .color()
+            .field("emissive_intensity", &description::emissive_intensity)
+            .field("occlusion_strength", &description::occlusion_strength)
+            .field("ibl_intensity", &description::ibl_intensity)
+            .field("ior", &description::ior)
+            .field("specular_factor", &description::specular_factor)
+            .field("specular_color", &description::specular_color)
+            .field("clearcoat_factor", &description::clearcoat_factor)
+            .field("clearcoat_roughness", &description::clearcoat_roughness)
+            .field("sheen_color", &description::sheen_color)
+            .field("sheen_roughness", &description::sheen_roughness)
+            .field("anisotropy_strength", &description::anisotropy_strength)
+            .field("anisotropy_rotation", &description::anisotropy_rotation)
+            .field("tangents", &description::tangents)
+            .field("skinned", &description::skinned)
+            .field("albedo_map", &description::albedo_map)
+            .asset("texture")
+            .field("normal_map", &description::normal_map)
+            .asset("texture")
+            .field("metalness_map", &description::metalness_map)
+            .asset("texture")
+            .field("roughness_map", &description::roughness_map)
+            .asset("texture")
+            .field("occlusion_map", &description::occlusion_map)
+            .asset("texture")
+            .field("orm_map", &description::orm_map)
+            .asset("texture")
+            .field("emissive_map", &description::emissive_map)
+            .asset("texture")
+            .field("specular_map", &description::specular_map)
+            .asset("texture")
+            .field("specular_color_map", &description::specular_color_map)
+            .asset("texture")
+            .field("clearcoat_map", &description::clearcoat_map)
+            .asset("texture")
+            .field("clearcoat_roughness_map", &description::clearcoat_roughness_map)
+            .asset("texture")
+            .field("clearcoat_normal_map", &description::clearcoat_normal_map)
+            .asset("texture")
+            .field("sheen_color_map", &description::sheen_color_map)
+            .asset("texture")
+            .field("sheen_roughness_map", &description::sheen_roughness_map)
+            .asset("texture")
+            .field("anisotropy_map", &description::anisotropy_map)
+            .asset("texture");
+
+        registry.register_object<phong_description>("phong")
+            .field("diffuse", &phong_description::diffuse)
+            .color()
+            .field("specular", &phong_description::specular)
+            .color()
+            .field("shininess", &phong_description::shininess);
+        registry.register_object<basic_description>("basic").field("color", &basic_description::color).color();
+
+        auto graph = registry.register_object<graph_material_description>("graph");
+        graph
+            .field(
+                "graph",
+                [](const graph_material_description& d) { return d.graph; },
+                [](graph_material_description& d, const std::string& reference)
+                { return runtime::set_material_graph(d, reference); })
+            .asset("material_graph")
+            .field("alpha_test", &graph_material_description::alpha_test)
+            .field("tangents", &graph_material_description::tangents);
+        render_state_fields(graph, /*with_opacity=*/false).instance_fields(graph_declaration_fields);
+    }
+
+    void register_camera(runtime::type_registry& registry)
+    {
+        registry
+            .register_component<camera_component>(
+                "camera",
+                [](const runtime::engine_services* services)
+                { return camera_component{make_camera(projection::perspective, services)}; })
+            .field("projection", projection_of, set_projection)
+            .enumerators({{"none", static_cast<int64_t>(projection::none)},
+                          {"perspective", static_cast<int64_t>(projection::perspective)},
+                          {"orthographic", static_cast<int64_t>(projection::orthographic)}})
+            .construct_only()
+            .field(
+                "field_of_view",
+                [](const camera_component& c) { return perspective_of(c)->get_field_of_view(); },
+                [](camera_component& c, float value)
+                { dynamic_cast<rendering_engine::perspective_camera&>(*c.get()).set_field_of_view(value); })
+            .angle()
+            .when(is_perspective)
+            .field(
+                "x_magnification",
+                [](const camera_component& c) { return orthographic_of(c)->get_x_magnification(); },
+                [](camera_component& c, float value)
+                { dynamic_cast<rendering_engine::orthographic_camera&>(*c.get()).set_x_magnification(value); })
+            .when(is_orthographic)
+            .field(
+                "y_magnification",
+                [](const camera_component& c) { return orthographic_of(c)->get_y_magnification(); },
+                [](camera_component& c, float value)
+                { dynamic_cast<rendering_engine::orthographic_camera&>(*c.get()).set_y_magnification(value); })
+            .when(is_orthographic)
+            .field("near_clip", near_clip_of, set_near_clip)
+            .when(has_camera)
+            .field("far_clip", far_clip_of, set_far_clip)
+            .when(has_camera)
+            .field(
+                "depth_of_field",
+                [](const camera_component& c) { return lens_of(c).depth_of_field; },
+                [](camera_component& c, bool value)
+                { edit_lens(c, [value](rendering_engine::lens_settings& lens) { lens.depth_of_field = value; }); })
+            .when(is_perspective)
+            .field(
+                "focus_distance",
+                [](const camera_component& c) { return lens_of(c).focus_distance; },
+                [](camera_component& c, float value)
+                { edit_lens(c, [value](rendering_engine::lens_settings& lens) { lens.focus_distance = value; }); })
+            .when(is_perspective)
+            .field(
+                "aperture",
+                [](const camera_component& c) { return lens_of(c).aperture; },
+                [](camera_component& c, float value)
+                { edit_lens(c, [value](rendering_engine::lens_settings& lens) { lens.aperture = value; }); })
+            .when(is_perspective)
+            .field(
+                "focal_length",
+                [](const camera_component& c) { return lens_of(c).focal_length; },
+                [](camera_component& c, float value)
+                { edit_lens(c, [value](rendering_engine::lens_settings& lens) { lens.focal_length = value; }); })
+            .when(is_perspective)
+            .field(
+                "blade_count",
+                [](const camera_component& c) { return static_cast<int>(lens_of(c).blade_count); },
+                [](camera_component& c, int value)
+                { edit_lens(c, [value](rendering_engine::lens_settings& lens) { lens.blade_count = value; }); })
+            .when(is_perspective)
+            .field(
+                "blade_rotation",
+                [](const camera_component& c) { return lens_of(c).blade_rotation; },
+                [](camera_component& c, float value)
+                { edit_lens(c, [value](rendering_engine::lens_settings& lens) { lens.blade_rotation = value; }); })
+            .angle()
+            .when(is_perspective)
+            .field(
+                "priority",
+                [](const camera_component& c) { return c.get()->get_priority(); },
+                [](camera_component& c, int value) { c.get()->set_priority(value); })
+            .when(has_camera)
+            .field(
+                "main",
+                [](const camera_component& c) { return c.get()->is_main(); },
+                [](camera_component& c, bool value) { c.get()->set_main(value); })
+            .when(has_camera)
+            .field(
+                "position",
+                [](const camera_component& c) { return c.offset().get_position(); },
+                [](camera_component& c, const math::vec3& value) { c.offset().set_position(value); })
+            .when(has_camera)
+            .field(
+                "rotation",
+                [](const camera_component& c) { return c.offset().get_quaternion(); },
+                [](camera_component& c, const math::quat& value) { restore_rotation(c.offset(), value); })
+            .when(has_camera)
+            .field(
+                "scale",
+                [](const camera_component& c) { return c.offset().get_scale(); },
+                [](camera_component& c, const math::vec3& value) { c.offset().set_scale(value); })
+            .when(has_camera)
+            .placeholder_reason(
+                [](const camera_component& c) -> std::string
+                {
+                    return c.get() != nullptr && projection_of(c) == projection::none
+                               ? "its camera is of a type other than perspective or orthographic"
+                               : "";
+                });
+    }
+
+    void register_reflection_probe(runtime::type_registry& registry)
+    {
+        using runtime::reflection_probe_component;
+        using probe = reflection_probe_component;
+        registry.register_component<probe>("reflection_probe")
+            .field(
+                "size",
+                [](const probe& c) { return c.size(); },
+                [](probe& c, const math::vec3& value) { c.set_size(value); })
+            .field("blend_distance", &probe::blend_distance, &probe::set_blend_distance)
+            .field("intensity", &probe::intensity, &probe::set_intensity)
+            .field("priority", &probe::priority, &probe::set_priority)
+            .field(
+                "baked_capture",
+                &probe::baked_capture,
+                &probe::set_baked_capture,
+                [](const std::shared_ptr<const runtime::reflection_capture_asset>& capture)
+                { return capture != nullptr ? runtime::file_reference(capture->path) : std::string{}; },
+                [](const std::string& reference, const runtime::engine_services* services)
+                    -> std::optional<std::shared_ptr<const runtime::reflection_capture_asset>>
+                {
+                    if (reference.empty())
+                    {
+                        return std::shared_ptr<const runtime::reflection_capture_asset>{};
+                    }
+                    std::shared_ptr<const runtime::reflection_capture_asset> capture =
+                        runtime::load_reflection_capture(reference, services);
+                    if (capture == nullptr)
+                    {
+                        return std::nullopt;
+                    }
+                    return capture;
+                })
+            .asset("reflection_capture");
+    }
+
+    void register_irradiance_volume(runtime::type_registry& registry)
+    {
+        using volume = runtime::irradiance_volume_component;
+        registry.register_component<volume>("irradiance_volume")
+            .field(
+                "size",
+                [](const volume& c) { return c.size(); },
+                [](volume& c, const math::vec3& value) { c.set_size(value); })
+            .field("spacing", &volume::spacing, &volume::set_spacing)
+            .field(
+                "baked",
+                &volume::baked,
+                &volume::set_baked,
+                [](const std::shared_ptr<const runtime::irradiance_volume_asset>& baked)
+                { return baked != nullptr ? runtime::file_reference(baked->path) : std::string{}; },
+                [](const std::string& reference, const runtime::engine_services* services)
+                    -> std::optional<std::shared_ptr<const runtime::irradiance_volume_asset>>
+                {
+                    if (reference.empty())
+                    {
+                        return std::shared_ptr<const runtime::irradiance_volume_asset>{};
+                    }
+                    std::shared_ptr<const runtime::irradiance_volume_asset> baked =
+                        runtime::load_irradiance_volume(reference, services);
+                    if (baked == nullptr)
+                    {
+                        return std::nullopt;
+                    }
+                    return baked;
+                })
+            .asset("irradiance_volume");
+    }
+
+    void register_light(runtime::type_registry& registry)
+    {
+        auto light = registry.register_component<light_component>("light");
+        light.field("kind", kind_of, set_light_kind)
+            .enumerators({{"none", static_cast<int64_t>(light_kind::none)},
+                          {"ambient", static_cast<int64_t>(light_kind::ambient)},
+                          {"directional", static_cast<int64_t>(light_kind::directional)},
+                          {"point", static_cast<int64_t>(light_kind::point)},
+                          {"spot", static_cast<int64_t>(light_kind::spot)},
+                          {"rect", static_cast<int64_t>(light_kind::rect)},
+                          {"disc", static_cast<int64_t>(light_kind::disc)},
+                          {"tube", static_cast<int64_t>(light_kind::tube)}})
+            .construct_only()
+            .field(
+                "color",
+                [](const light_component& c) { return c.get()->color; },
+                [](light_component& c, const math::vec3& value) { c.get()->color = value; })
+            .color()
+            .when(has_light)
+            .field(
+                "intensity",
+                [](const light_component& c) { return c.get()->intensity; },
+                [](light_component& c, float value) { c.get()->intensity = value; })
+            .when(has_light)
+            .field("cast_shadow", cast_shadow_of, set_cast_shadow)
+            .when(casts_shadows);
+        light
+            .field(
+                "range",
+                [](const light_component& c) { return *range_of(c); },
+                [](light_component& c, float value) { *range_of(c) = value; })
+            .when(has_range);
+        add_attenuation_field(light,
+                              "constant_attenuation",
+                              &rendering_engine::point_light::constant_attenuation,
+                              &rendering_engine::spot_light::constant_attenuation);
+        add_attenuation_field(light,
+                              "linear_attenuation",
+                              &rendering_engine::point_light::linear_attenuation,
+                              &rendering_engine::spot_light::linear_attenuation);
+        add_attenuation_field(light,
+                              "quadratic_attenuation",
+                              &rendering_engine::point_light::quadratic_attenuation,
+                              &rendering_engine::spot_light::quadratic_attenuation);
+        light
+            .field(
+                "inner_angle",
+                [](const light_component& c) { return light_as<rendering_engine::spot_light>(c)->inner_angle; },
+                [](light_component& c, float value) { light_as<rendering_engine::spot_light>(c)->inner_angle = value; })
+            .angle()
+            .when(is_spot)
+            .field(
+                "outer_angle",
+                [](const light_component& c) { return light_as<rendering_engine::spot_light>(c)->outer_angle; },
+                [](light_component& c, float value) { light_as<rendering_engine::spot_light>(c)->outer_angle = value; })
+            .angle()
+            .when(is_spot)
+            .field(
+                "width",
+                [](const light_component& c) { return light_as<rendering_engine::rect_light>(c)->width; },
+                [](light_component& c, float value) { light_as<rendering_engine::rect_light>(c)->width = value; })
+            .when(is_rect)
+            .field(
+                "height",
+                [](const light_component& c) { return light_as<rendering_engine::rect_light>(c)->height; },
+                [](light_component& c, float value) { light_as<rendering_engine::rect_light>(c)->height = value; })
+            .when(is_rect)
+            .field(
+                "radius",
+                [](const light_component& c) { return *radius_of(c); },
+                [](light_component& c, float value) { *radius_of(c) = value; })
+            .when(is_disc_or_tube)
+            .field(
+                "length",
+                [](const light_component& c) { return light_as<rendering_engine::tube_light>(c)->length; },
+                [](light_component& c, float value) { light_as<rendering_engine::tube_light>(c)->length = value; })
+            .when(is_tube)
+            .field(
+                "two_sided",
+                [](const light_component& c) { return *two_sided_of(c); },
+                [](light_component& c, bool value) { *two_sided_of(c) = value; })
+            .when(is_rect_or_disc);
+    }
+
+    // A decal map's field: the path it was loaded from, which setting
+    // loads through the scene's asset cache.
+    template<decal_component::map Which>
+    void add_decal_map_field(runtime::type_builder<decal_component>& type, const char* name)
+    {
+        type.field(
+                name,
+                [](const decal_component& c) { return c.map_path(Which); },
+                [](decal_component& c, const std::string& path, const runtime::engine_services* services)
+                { c.set_map(Which, path, services != nullptr ? services->assets : nullptr); })
+            .asset("texture");
+    }
+
+    // A float of the decal's settings, by member.
+    void add_decal_float_field(runtime::type_builder<decal_component>& type,
+                               const char* name,
+                               float rendering_engine::decal_settings::*member)
+    {
+        type.field(
+            name,
+            [member](const decal_component& c) { return c.settings().*member; },
+            [member](decal_component& c, float value) { c.settings().*member = value; });
+    }
+
+    void register_decal(runtime::type_registry& registry)
+    {
+        auto decal = registry.register_component<decal_component>("decal");
+        decal.field(
+            "size",
+            [](const decal_component& c) { return c.settings().size; },
+            [](decal_component& c, const math::vec3& value) { c.settings().size = value; });
+        add_decal_map_field<decal_component::map::albedo>(decal, "albedo_map");
+        add_decal_map_field<decal_component::map::normal>(decal, "normal_map");
+        add_decal_map_field<decal_component::map::surface>(decal, "surface_map");
+        decal
+            .field(
+                "color",
+                [](const decal_component& c) { return c.settings().color; },
+                [](decal_component& c, const math::vec4& value) { c.settings().color = value; })
+            .color();
+        add_decal_float_field(decal, "albedo_strength", &rendering_engine::decal_settings::albedo_strength);
+        add_decal_float_field(decal, "normal_strength", &rendering_engine::decal_settings::normal_strength);
+        add_decal_float_field(decal, "surface_strength", &rendering_engine::decal_settings::surface_strength);
+        add_decal_float_field(decal, "roughness", &rendering_engine::decal_settings::roughness);
+        add_decal_float_field(decal, "metalness", &rendering_engine::decal_settings::metalness);
+        decal.field(
+            "sort_order",
+            [](const decal_component& c) { return c.settings().sort_order; },
+            [](decal_component& c, int32_t value) { c.settings().sort_order = value; });
+        add_decal_float_field(decal, "angle_fade_start", &rendering_engine::decal_settings::angle_fade_start);
+        add_decal_float_field(decal, "angle_fade_end", &rendering_engine::decal_settings::angle_fade_end);
+        add_decal_float_field(decal, "fade_distance_start", &rendering_engine::decal_settings::fade_distance_start);
+        add_decal_float_field(decal, "fade_distance_end", &rendering_engine::decal_settings::fade_distance_end);
+        decal.field(
+            "enabled",
+            [](const decal_component& c) { return c.settings().enabled; },
+            [](decal_component& c, bool value) { c.settings().enabled = value; });
+    }
+
+    // A terrain layer's albedo field: the path it was loaded from, which
+    // setting loads through the scene's asset cache.
+    template<uint32_t Layer>
+    void add_terrain_layer_fields(runtime::type_builder<runtime::terrain_component>& type)
+    {
+        using component = runtime::terrain_component;
+        const std::string prefix = "layer" + std::to_string(Layer);
+        type.field(
+                prefix + "_albedo",
+                [](const component& c) { return c.layer_albedo_path(Layer); },
+                [](component& c, const std::string& path, const runtime::engine_services* services)
+                { c.set_layer_albedo(Layer, path, services != nullptr ? services->assets : nullptr); })
+            .asset("texture");
+        type.field(
+                prefix + "_color",
+                [](const component& c) { return c.layers().colors[Layer]; },
+                [](component& c, const math::vec4& value) { c.layers().colors[Layer] = value; })
+            .color();
+    }
+
+    void register_terrain(runtime::type_registry& registry)
+    {
+        using component = runtime::terrain_component;
+        auto terrain = registry.register_component<component>("terrain");
+        terrain
+            .field(
+                "heightmap",
+                [](const component& c) { return c.heightmap_reference(); },
+                [](component& c, const std::string& reference, const runtime::engine_services* services)
+                { c.set_heightmap(reference, services); })
+            .asset("heightmap")
+            .field(
+                "splat_map",
+                [](const component& c) { return c.splat_map_reference(); },
+                [](component& c, const std::string& reference, const runtime::engine_services* services)
+                { c.set_splat_map(reference, services); })
+            .asset("splatmap")
+            .field("size", &component::size)
+            .field("height_scale", &component::height_scale);
+        add_terrain_layer_fields<0>(terrain);
+        add_terrain_layer_fields<1>(terrain);
+        add_terrain_layer_fields<2>(terrain);
+        add_terrain_layer_fields<3>(terrain);
+        terrain
+            .field(
+                "layer_scale",
+                [](const component& c) { return c.layers().scale; },
+                [](component& c, const math::vec4& value) { c.layers().scale = value; })
+            .field(
+                "layer_roughness",
+                [](const component& c) { return c.layers().roughness; },
+                [](component& c, const math::vec4& value) { c.layers().roughness = value; })
+            .field("lod_distance", &component::lod_distance)
+            .field("casts_shadow", &component::casts_shadow);
+    }
+
+    void register_particles(runtime::type_registry& registry)
+    {
+        auto particles = registry.register_component<particle_component>("particles");
+        particles
+            .field(
+                "effect",
+                [](const particle_component& c) { return c.effect_path(); },
+                [](particle_component& c, const std::string& path, const runtime::engine_services* services)
+                { c.set_effect(path, services != nullptr ? services->assets : nullptr); })
+            .asset("particle_effect");
+        particles.field("auto_play", &particle_component::auto_play, &particle_component::set_auto_play);
+        particles.field("max_particles", &particle_component::max_particles, &particle_component::set_max_particles);
+        particles.field("seed", &particle_component::seed, &particle_component::set_seed);
+    }
+
+    void register_mesh(runtime::type_registry& registry)
+    {
+        registry.register_component<mesh_component>("mesh")
+            .field("mesh", &mesh_component::mesh, set_mesh, mesh_reference_of, resolve_mesh)
+            .asset("mesh")
+            .construct_only()
+            .field(
+                "material",
+                material_handle,
+                set_material,
+                [](const std::shared_ptr<rendering_engine::material>& material)
+                { return describe_material(material.get()); },
+                resolve_material)
+            .construct_only()
+            .field(
+                "lightmap",
+                &mesh_component::lightmap,
+                &mesh_component::set_lightmap,
+                [](const std::shared_ptr<const runtime::lightmap_asset>& lightmap)
+                { return lightmap != nullptr ? runtime::file_reference(lightmap->path) : std::string{}; },
+                [](const std::string& reference, const runtime::engine_services* services)
+                    -> std::optional<std::shared_ptr<const runtime::lightmap_asset>>
+                {
+                    if (reference.empty())
+                    {
+                        return std::shared_ptr<const runtime::lightmap_asset>{};
+                    }
+                    std::shared_ptr<const runtime::lightmap_asset> lightmap =
+                        runtime::load_lightmap(reference, services);
+                    if (lightmap == nullptr)
+                    {
+                        return std::nullopt;
+                    }
+                    return lightmap;
+                })
+            .asset("lightmap")
+            .field("lightmap_scale_offset",
+                   &mesh_component::lightmap_scale_offset,
+                   &mesh_component::set_lightmap_scale_offset)
+            .placeholder_reason(mesh_placeholder_reason)
+            .lossy_reason(mesh_lossy_reason)
+            .uncopyable_reason(
+                [](const mesh_component& c) -> std::string
+                { return c.has_private_mesh() ? "its mesh is a private upload, which cannot be shared" : ""; });
+    }
+
+    // The material a scatter's copies draw with: the standard material the
+    // description @p value describes, drawn instanced.
+    std::optional<std::shared_ptr<rendering_engine::material>>
+    resolve_scatter_material(const runtime::object_value& value, const runtime::engine_services* services)
+    {
+        if (value.empty())
+        {
+            return std::shared_ptr<rendering_engine::material>{};
+        }
+        if (value.type != "standard")
+        {
+            LOG_WRN("runtime::scatter_component: the copies draw with a 'standard' material, not a '%s' one",
+                    value.type.c_str());
+            return std::nullopt;
+        }
+        if (services == nullptr || services->renderer == nullptr)
+        {
+            LOG_WRN("runtime::scatter_component: no renderer to build its material with");
+            return std::nullopt;
+        }
+        standard_material_description description;
+        if (!material_type("standard")->apply(&description, value, services))
+        {
+            return std::nullopt;
+        }
+        description.instanced = true;
+        std::shared_ptr<rendering_engine::material> material =
+            runtime::acquire_standard_material(*services->renderer, description, services->assets);
+        if (material == nullptr)
+        {
+            return std::nullopt;
+        }
+        return material;
+    }
+
+    void register_scatter(runtime::type_registry& registry)
+    {
+        using component = runtime::scatter_component;
+        using rule = assets::scatter_rule;
+        const auto rule_field = [](float rule::*member)
+        {
+            return std::pair{[member](const component& c) { return c.rule.*member; },
+                             [member](component& c, float value) { c.rule.*member = value; }};
+        };
+        auto scatter = registry.register_component<component>("scatter");
+        const auto add_float = [&](const char* name, float rule::*member)
+        {
+            auto [get, set] = rule_field(member);
+            scatter.field(name, get, set);
+        };
+        add_float("spacing", &rule::spacing);
+        add_float("jitter", &rule::jitter);
+        add_float("density", &rule::density);
+        scatter.field(
+            "layer_weights",
+            [](const component& c) { return c.rule.layer_weights; },
+            [](component& c, const math::vec4& value) { c.rule.layer_weights = value; });
+        add_float("min_height", &rule::min_height);
+        add_float("max_height", &rule::max_height);
+        add_float("min_slope", &rule::min_slope);
+        add_float("max_slope", &rule::max_slope);
+        add_float("min_scale", &rule::min_scale);
+        add_float("max_scale", &rule::max_scale);
+        scatter.field(
+            "random_yaw",
+            [](const component& c) { return c.rule.random_yaw; },
+            [](component& c, bool value) { c.rule.random_yaw = value; });
+        add_float("align_to_normal", &rule::align_to_normal);
+        add_float("sink", &rule::sink);
+        scatter
+            .field(
+                "seed",
+                [](const component& c) { return c.rule.seed; },
+                [](component& c, uint32_t value) { c.rule.seed = value; })
+            .field("max_instances", &component::max_instances)
+            .field(
+                "mesh",
+                [](const component& c) { return c.mesh(); },
+                [](component& c, std::shared_ptr<rendering_engine::mesh_asset> mesh) { c.set_mesh(std::move(mesh)); },
+                mesh_reference_of,
+                resolve_mesh)
+            .asset("mesh")
+            .field(
+                "material",
+                [](const component& c) { return c.material(); },
+                [](component& c, std::shared_ptr<rendering_engine::material> material)
+                { c.set_material(std::move(material)); },
+                [](const std::shared_ptr<rendering_engine::material>& material)
+                { return describe_material(material.get()); },
+                resolve_scatter_material)
+            .field(
+                "mask",
+                [](const component& c) { return c.mask_reference(); },
+                [](component& c, const std::string& reference, const runtime::engine_services* services)
+                { c.set_mask(reference, services); })
+            .asset("scatter_mask")
+            .field(
+                "baked",
+                [](const component& c) { return c.baked_reference(); },
+                [](component& c, const std::string& reference, const runtime::engine_services* services)
+                { c.set_baked(reference, services); })
+            .asset("scatter");
+    }
+} // namespace
+
+void runtime::register_rendering_component_types(type_registry& registry)
+{
+    register_material_types(registry);
+    register_camera(registry);
+    register_light(registry);
+    register_reflection_probe(registry);
+    register_irradiance_volume(registry);
+    register_decal(registry);
+    register_terrain(registry);
+    register_particles(registry);
+    register_scatter(registry);
+    register_mesh(registry);
+}
+
+void runtime::register_code_built_component_types(type_registry& registry)
+{
+    registry.register_component<runtime::renderable_component>("renderable")
+        .placeholder_reason([](const runtime::renderable_component& c) -> std::string
+                            { return c.get() != nullptr ? "a renderable built in code has no data form yet" : ""; })
+        .uncopyable_reason([](const runtime::renderable_component& c) -> std::string
+                           { return c.get() != nullptr ? "a renderable built in code cannot be copied" : ""; });
+
+    registry.register_component<runtime::ui_element_component>("ui_element")
+        .placeholder_reason([](const runtime::ui_element_component& c) -> std::string
+                            { return c.get() != nullptr ? "a UI element built in code has no data form yet" : ""; })
+        .uncopyable_reason([](const runtime::ui_element_component& c) -> std::string
+                           { return c.get() != nullptr ? "a UI element built in code cannot be copied" : ""; });
+}
