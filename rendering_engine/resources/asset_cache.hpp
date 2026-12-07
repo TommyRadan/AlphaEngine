@@ -230,6 +230,16 @@ namespace rendering_engine
                                                               assets::color_space space);
 
         /**
+         * @brief The base level of the texture @p path names (its cooked file
+         *        where the asset database maps it to one) decoded on the CPU
+         *        as RGBA8, as stored, with nothing uploaded; @c std::nullopt,
+         *        logged, when it cannot be decoded. For work that reads a
+         *        texture's texels, such as compositing a virtual texture's
+         *        pages.
+         */
+        std::optional<assets::image> decode_image(const std::filesystem::path& path) const;
+
+        /**
          * @brief Returns the texture decoded from @p path, loading it on a miss.
          *
          * On a cache miss the image is read through the VFS and decoded (via
