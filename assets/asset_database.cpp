@@ -279,7 +279,7 @@ namespace assets
             std::string_view extension;
             std::string_view importer;
         };
-        static constexpr std::array<claim, 18> claims = {{
+        static constexpr std::array<claim, 21> claims = {{
             {".png", "texture"},
             {".jpg", "texture"},
             {".jpeg", "texture"},
@@ -294,6 +294,12 @@ namespace assets
             {".opus", "audio"},
             {".mp3", "audio"},
             {".flac", "audio"},
+            // An audio middleware's banks and streamed media (FMOD's .bank,
+            // Wwise's .bnk and .wem), which the cook ships as they are and the
+            // middleware reads through the VFS (runtime/audio_middleware.hpp).
+            {".bank", "audio_bank"},
+            {".bnk", "audio_bank"},
+            {".wem", "audio_bank"},
             {".ttf", "font"},
             {".otf", "font"},
             {".hlsl", "shader"},

@@ -133,7 +133,9 @@ namespace assets
      * streamed world's layout, assets/world_layout.hpp), @c material_graph
      * (.matgraph.json, in lower case alone, assets/material_graph.hpp),
      * @c script (.lua),
-     * @c audio (.wav .ogg .opus .mp3 .flac), @c font (.ttf .otf), @c shader
+     * @c audio (.wav .ogg .opus .mp3 .flac), @c audio_bank (.bank .bnk
+     * .wem, an audio middleware's banks and media, runtime/audio_middleware.hpp,
+     * which the cook copies), @c font (.ttf .otf), @c shader
      * (.hlsl .hlsli), @c navmesh (.navmesh, a baked navigation mesh,
      * assets/navmesh_data.hpp), @c reflection_capture (.probe.ktx2, a
      * reflection probe's baked capture, assets/reflection_capture.hpp),

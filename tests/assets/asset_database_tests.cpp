@@ -58,6 +58,9 @@ TEST_CASE("asset database: importers are chosen by extension, and only asset fil
     CHECK(assets::importer_for("scripts/bob.lua") == "script");
     CHECK(assets::importer_for("sfx/hit.wav") == "audio");
     CHECK(assets::importer_for("music/theme.opus") == "audio");
+    CHECK(assets::importer_for("audio/Master.bank") == "audio_bank");
+    CHECK(assets::importer_for("audio/Init.bnk") == "audio_bank");
+    CHECK(assets::importer_for("audio/12345.wem") == "audio_bank");
     CHECK(assets::importer_for("fonts/inter.ttf") == "font");
     CHECK(assets::importer_for("shaders/blur.hlsl") == "shader");
     CHECK(assets::importer_for("shaders/include/blur_common.hlsli") == "shader");
