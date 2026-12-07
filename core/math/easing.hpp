@@ -10,6 +10,8 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
+#include <string_view>
 
 #include <core/export.hpp>
 
@@ -56,4 +58,10 @@ namespace core::math
      * for every family except @c back, which overshoots by design.
      */
     ALPHA_API float ease(easing kind, float t) noexcept;
+
+    /** @brief The name of @p kind, as its enumerator is spelled: @c "linear", @c "in_out_cubic", ... */
+    ALPHA_API std::string_view easing_name(easing kind) noexcept;
+
+    /** @brief The curve named @p name (see @ref easing_name), or none for a name no curve has. */
+    ALPHA_API std::optional<easing> easing_from_name(std::string_view name) noexcept;
 } // namespace core::math

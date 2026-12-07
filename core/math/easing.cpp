@@ -4,7 +4,9 @@
 #include <core/math/easing.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstddef>
 
 #include <core/math/constants.hpp>
 
@@ -12,6 +14,29 @@ namespace core::math
 {
     namespace
     {
+        // Every curve's name, in the enumeration's order.
+        constexpr std::array<std::string_view, 19> easing_names{"linear",
+                                                                "in_quad",
+                                                                "out_quad",
+                                                                "in_out_quad",
+                                                                "in_cubic",
+                                                                "out_cubic",
+                                                                "in_out_cubic",
+                                                                "in_sine",
+                                                                "out_sine",
+                                                                "in_out_sine",
+                                                                "in_expo",
+                                                                "out_expo",
+                                                                "in_out_expo",
+                                                                "in_back",
+                                                                "out_back",
+                                                                "in_out_back",
+                                                                "in_bounce",
+                                                                "out_bounce",
+                                                                "in_out_bounce"};
+        static_assert(easing_names.size() == static_cast<std::size_t>(easing::in_out_bounce) + 1,
+                      "every easing curve has a name");
+
         // The overshoot of the back family: about 10% past the target, the
         // amount Robert Penner's reference equations use.
         constexpr float back_overshoot = 1.70158f;
@@ -117,5 +142,23 @@ namespace core::math
                             : 0.5f * (1.0f + out_bounce_curve(2.0f * t - 1.0f));
         }
         return t;
+    }
+
+    std::string_view easing_name(easing kind) noexcept
+    {
+        const auto index = static_cast<std::size_t>(kind);
+        return index < easing_names.size() ? easing_names[index] : std::string_view{};
+    }
+
+    std::optional<easing> easing_from_name(std::string_view name) noexcept
+    {
+        for (std::size_t index = 0; index < easing_names.size(); ++index)
+        {
+            if (easing_names[index] == name)
+            {
+                return static_cast<easing>(index);
+            }
+        }
+        return std::nullopt;
     }
 } // namespace core::math
