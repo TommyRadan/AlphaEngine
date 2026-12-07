@@ -223,11 +223,11 @@ a fixed development key, with a warning, without one), the timeout and the condi
 **Replication** (`runtime/replication/`, namespace `runtime::replication`, with the engine's networking): a `replicated_component` (`"replicated"`:
 the `properties` replicated, `position`, `rotation`, `scale`, `active` and `<type>.<field>` of a component or behaviour of the node, `script.<property>` for its Lua script's,
 read and written through reflection by `read_property` and `write_property`;
-its `authority`, `server` or `owner`;
+its `authority`, `server`, `owner` or `predicted`;
 the `owner`'s client id;
 a `priority`;
 a `relevancy` distance;
-whether a client `interpolate`s it) marks a node for replication.
+whether a client `interpolate`s it; the `hit_radius` lag-compensated hit tests test it as) marks a node for replication.
 A `server_replicator` over a server gives each such node of its scene a network id and, `replication_settings::rate_hz` times a second,
 sends each client an unreliable snapshot of the relevant nodes that changed since the state that client acknowledged, each as the values that differ from it (`replication_codec.hpp`:
 a byte writer and reader with variable-length integers, field values with their kind, `encode_delta` and `decode_delta` against a baseline);
@@ -235,11 +235,13 @@ a node's first entry says how to make it, an instance of its prefab (spawned at 
 with its owner and authority, and a node destroyed or out of relevancy is named removed until acknowledged.
 Each snapshot holds at most its share of `bytes_per_second`, the nodes waiting longest times their priority going first, so a client's bandwidth stays bounded;
 a node that did not change costs nothing.
-A `client_replicator` over a client makes the nodes it lacks, writes their properties (easing position and rotation over the time between snapshots),
+A `client_replicator` over a client makes the nodes it lacks, writes their properties (showing position and rotation as they were at its `view_time`, the newest server time it can have heard of, from the time each snapshot carries, less two snapshots and 25 ms, interpolated between the snapshots around it),
 makes a dynamic rigidbody kinematic, removes the nodes named removed (destroying a spawned one, deactivating one of its scene), and acknowledges each snapshot with a bit mask of the 32 before it;
 it sends the properties of the nodes it owns with owner authority, which the server takes from that owner only and sends to the rest.
 Their messages start with two bytes of their own, and each takes its side's through the transport's `message_filter`, so the game's `receive` never sees them;
 the hub updates the replicators it was given (`network_hub::replicate`, held weakly) after its servers and clients.
+**Prediction:** a node of `predicted` authority moves by a simulation both sides share (`replicator::set_simulation`, a function of the node, an input's field values and a step); its owning client hands each fixed step's input to `client_replicator::input`, which runs it at once and sends it to the server with the ones the server has not acknowledged (up to `max_inputs_sent`), the server runs each once, in order, from the owner only and no faster than real time (half a second of slack; others are acknowledged unrun), and each snapshot of the node to its owner carries the last input run, which the client reconciles to (the server's state, then the inputs after it run again), counting the corrections that moved it.
+**Lag compensation:** a server keeps a second (`max_rewind`) of the positions of the nodes with a `hit_radius`, `position_at` reads one at a past server time and `raycast_at` tests a ray against their spheres as they were then, so a shot sent with the client's `view_time` hits what that client saw.
 
 **Remote calls** go each way on the channel the caller picks (`server_replicator::call` to one client or all, `client_replicator::call` to the server): a name,
 the node it is about by network id (none for 0) and up to 16 field values, queued for `receive_call` with the sender's client id (0 for the server) and the node where this side has it;

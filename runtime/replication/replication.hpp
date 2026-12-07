@@ -56,6 +56,33 @@
  * frame; what a replicator sends goes out at the next update.
  * A replicator whose scene is unloaded does nothing more (@ref replicator::scene_loaded).
  *
+ * **Prediction.** A node with @ref replication_authority::predicted
+ * authority is moved by a simulation both sides share
+ * (@ref replicator::set_simulation): its owning client hands each of its
+ * fixed steps' inputs to @ref client_replicator::input, which runs it
+ * through the simulation at once, so the player's node answers without
+ * waiting for the network, and sends it to the server with the ones the
+ * server has not acknowledged yet (so a lost packet loses none). The server
+ * runs each input once, in order, from the node's owner only and no faster
+ * than real time, and every snapshot of the node to its owner carries the
+ * last input it ran. The client puts the node in that state and runs the
+ * inputs after it again (reconciliation): with a simulation that gives the
+ * same result on both sides, nothing moves; where the server's world
+ * decided otherwise, the node is corrected (@ref replication_stats::corrections).
+ *
+ * **Interpolation.** Every snapshot carries the server's time. A client
+ * shows the position and rotation of the nodes it does not predict as they
+ * were at @ref client_replicator::view_time: the newest server time it can
+ * have heard of, less a delay of two snapshots and a little, interpolated
+ * between the snapshots on either side, so lost and late snapshots do not
+ * show.
+ *
+ * **Lag compensation.** A server keeps a second of the positions of the
+ * nodes with a @ref replicated_component::hit_radius, and
+ * @ref server_replicator::raycast_at tests a ray against them as they were
+ * at a time in that second: the view time a client sent with a shot, so the
+ * shot hits what that client saw.
+ *
  * **Remote calls** (@ref rpc_call) go each way beside the snapshots, on
  * the channel their caller picks: @ref server_replicator::call to one
  * client or every client, @ref client_replicator::call to the server.
@@ -67,6 +94,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -112,6 +140,46 @@ namespace runtime::replication
         /** @brief Remote calls sent (one per client a server sent one to) and received. */
         std::uint64_t calls_sent{0};
         std::uint64_t calls_received{0};
+        /** @brief Inputs a client predicted, and that a server ran or refused (not its owner's, too fast, ...). */
+        std::uint64_t inputs_predicted{0};
+        std::uint64_t inputs_applied{0};
+        std::uint64_t inputs_refused{0};
+        /**
+         * @brief Reconciliations (client) that moved a predicted node, and the
+         *        largest of those moves, in metres.
+         */
+        std::uint64_t corrections{0};
+        float largest_correction{0.0f};
+        /** @brief Lag-compensated hit tests (server). */
+        std::uint64_t rewinds{0};
+    };
+
+    /** @brief The most inputs a client sends at once, the ones the server has not acknowledged, newest last. */
+    inline constexpr std::size_t max_inputs_sent = 16;
+
+    /** @brief The longest step one input may cover, in seconds. */
+    inline constexpr double max_input_delta = 0.25;
+
+    /** @brief How far back a server's lag-compensated hit tests reach, in seconds. */
+    inline constexpr double max_rewind = 1.0;
+
+    /**
+     * @brief Moves a node of @ref replication_authority::predicted authority
+     *        by one input over @p delta seconds: the simulation both sides of
+     *        a game share (@ref replicator::set_simulation). It must give the
+     *        same result for the same node state and input on either side,
+     *        and change only what the node replicates, or a client's
+     *        prediction drifts from the server and is corrected.
+     */
+    using simulation = std::function<void(node& target, std::span<const field_value> input, double delta)>;
+
+    /** @brief What a lag-compensated hit test hit: the node, where and how far along the ray. */
+    struct rewind_hit
+    {
+        std::uint32_t node_id{0};
+        node_handle target;
+        core::math::vec3 point{0.0f};
+        float distance{0.0f};
     };
 
     /** @brief The longest name of a remote call, in bytes, and the most arguments it carries. */
@@ -184,6 +252,9 @@ namespace runtime::replication
          */
         std::optional<rpc_call> receive_call();
 
+        /** @brief Sets the simulation predicted nodes move by (see the file notes); empty for none. */
+        void set_simulation(simulation step);
+
         /**
          * @brief Whether its scene is still loaded. Once it is not, the
          *        replicator does nothing more: it sends nothing and applies
@@ -199,6 +270,7 @@ namespace runtime::replication
         scene* m_scene;
         node_handle m_root;
         std::deque<rpc_call> m_calls;
+        simulation m_simulation;
         bool m_dropped_calls{false};
     };
 
@@ -248,6 +320,36 @@ namespace runtime::replication
                  std::span<const field_value> arguments,
                  core::net::delivery channel = core::net::delivery::reliable);
 
+        /** @brief The server's time, in seconds: the time its last update was given, which its snapshots carry. */
+        double time() const noexcept
+        {
+            return m_time;
+        }
+
+        /**
+         * @brief Where the node of network id @p id was (its world position)
+         *        at @p at, a server time within the last @ref max_rewind
+         *        seconds (clamped to it), between the positions kept; nothing
+         *        for a node with no @ref replicated_component::hit_radius or
+         *        none kept.
+         */
+        std::optional<core::math::vec3> position_at(std::uint32_t id, double at) const;
+
+        /**
+         * @brief The first node with a @ref replicated_component::hit_radius
+         *        whose sphere, where the node was at @p at (see
+         *        @ref position_at), the ray from @p origin along @p direction
+         *        meets within @p max_distance, other than the node of network
+         *        id @p ignore (the shooter's, say); nothing when it meets none.
+         *        A client sends its @ref client_replicator::view_time with a
+         *        shot, so the shot hits what the client saw.
+         */
+        std::optional<rewind_hit> raycast_at(double at,
+                                             const core::math::vec3& origin,
+                                             const core::math::vec3& direction,
+                                             float max_distance,
+                                             std::uint32_t ignore = 0);
+
     private:
         struct entity;
         struct client_view;
@@ -258,6 +360,8 @@ namespace runtime::replication
         void send_snapshots(double elapsed);
         void apply_upstream(client_view& view, byte_reader& in);
         void take_call(const client_view& view, byte_reader& in, core::net::delivery channel);
+        void take_inputs(const client_view& view, byte_reader& in);
+        void record_poses();
         void acknowledge(client_view& view, std::uint16_t latest, std::uint32_t mask);
         bool relevant(const entity& item, const client_view& view) const;
 
@@ -269,6 +373,7 @@ namespace runtime::replication
         std::uint32_t m_next_id{1};
         double m_last_time{-1.0};
         double m_since_snapshot{0.0};
+        double m_time{0.0};
     };
 
     /** @brief The client's side (see the file notes). */
@@ -316,12 +421,43 @@ namespace runtime::replication
                   std::span<const field_value> arguments,
                   core::net::delivery channel = core::net::delivery::reliable);
 
+        /**
+         * @brief Predicts @p target, a node of
+         *        @ref replication_authority::predicted authority this client
+         *        owns, by @p input over @p delta seconds (0 to
+         *        @ref max_input_delta): runs it through the simulation now and
+         *        sends it to the server at the next update. A game calls it
+         *        once a fixed step with that step's input.
+         * @return false (nothing done) for a node this client does not
+         *         predict, with no simulation set, or a delta out of range.
+         */
+        bool input(node* target, std::vector<field_value> input, double delta);
+
+        /**
+         * @brief The server time this client shows the nodes it interpolates
+         *        at (see the file notes); what it sends with a shot for the
+         *        server's lag-compensated hit test. 0 before a snapshot.
+         */
+        double view_time() const noexcept
+        {
+            return m_view_time;
+        }
+
+        /**
+         * @brief How far behind the newest server time it can have heard of
+         *        it shows interpolated nodes, in seconds; two snapshots and
+         *        25 ms by default.
+         */
+        void set_interpolation_delay(double seconds) noexcept;
+
     private:
         struct entity;
 
         void apply_snapshot(std::span<const std::byte> payload, double time);
         void take_call(std::span<const std::byte> payload, core::net::delivery channel);
-        bool apply_entry(std::uint32_t id, byte_reader& in, std::uint16_t sequence, double time);
+        bool apply_entry(std::uint32_t id, byte_reader& in, std::uint16_t sequence, double server_time);
+        void
+        reconcile(entity& item, node& target, const entity_state& state, std::optional<std::uint32_t> acknowledged);
         entity* make(std::uint32_t id,
                      std::uint8_t kind,
                      const std::string& key,
@@ -337,6 +473,12 @@ namespace runtime::replication
         std::unordered_map<std::uint32_t, std::unique_ptr<entity>> m_entities;
         std::optional<std::uint16_t> m_latest;
         node_handle m_spawn_parent;
+        // The local time less the server's, the smallest seen (the fastest snapshot), drifting up slowly.
+        std::optional<double> m_clock_offset;
+        double m_view_time{0.0};
+        double m_interpolation_delay{0.0};
+        std::uint32_t m_next_input{1};
+        bool m_inputs_due{false};
         std::uint32_t m_received_mask{0};
         std::uint16_t m_upstream_sequence{0};
         double m_since_upstream{0.0};
