@@ -12,6 +12,7 @@
 #include <assets/terrain.hpp>
 #include <assets/terrain_edit.hpp>
 #include <core/math/math.hpp>
+#include <rendering_engine/gpu/backend/null/null_device.hpp>
 #include <rendering_engine/material_library.hpp>
 #include <rendering_engine/materials/material.hpp>
 #include <rendering_engine/materials/material_template.hpp>
@@ -21,7 +22,6 @@
 #include <rendering_engine/terrain/terrain_material.hpp>
 #include <rendering_engine/terrain/terrain_renderer.hpp>
 #include <tests/support/material_fixture.hpp>
-#include <tests/support/null_device.hpp>
 #include <tests/support/test_support.hpp>
 
 namespace
@@ -228,7 +228,7 @@ TEST_CASE("terrain lod: a 4 km terrain at a sample a metre draws in about a hund
 TEST_CASE("terrain material: the template registers on the first terrain and builds its pipelines and caster")
 {
     const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
-    tests::null_device device;
+    rendering_engine::gpu::backend::null::null_device device;
     tests::material_layouts layouts{device};
     rendering_engine::material_library library;
     layouts.init(library);
@@ -272,7 +272,7 @@ TEST_CASE("terrain material: the template registers on the first terrain and bui
 TEST_CASE("terrain renderer: its proxies follow the tiles the viewer picks")
 {
     const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
-    tests::null_device device;
+    rendering_engine::gpu::backend::null::null_device device;
     tests::material_layouts layouts{device};
     rendering_engine::material_library library;
     layouts.init(library);

@@ -3,8 +3,9 @@
 
 /**
  * @file null_device.hpp
- * @brief A GPU device that creates nothing on a GPU, for the tests of what
- *        material templates, materials and passes build on a device.
+ * @brief A GPU device that creates nothing on a GPU: the null backend
+ *        (@c backend_type::null), which a headless engine runs on and the
+ *        unit tests build material templates, materials and passes on.
  */
 
 #pragma once
@@ -23,7 +24,7 @@
 #include <rendering_engine/gpu/pipeline.hpp>
 #include <rendering_engine/gpu/spirv_reflection.hpp>
 
-namespace tests
+namespace rendering_engine::gpu::backend::null
 {
     /**
      * @brief A @c gpu::device with no GPU behind it.
@@ -254,4 +255,4 @@ namespace tests
         rendering_engine::gpu::buffer m_upload_buffer{};
         std::size_t m_upload_cursor{0};
     };
-} // namespace tests
+} // namespace rendering_engine::gpu::backend::null

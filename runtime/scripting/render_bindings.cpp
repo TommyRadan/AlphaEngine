@@ -94,6 +94,8 @@ namespace
             return "d3d12";
         case rendering_engine::gpu::backend_type::metal:
             return "metal";
+        case rendering_engine::gpu::backend_type::null:
+            return "null";
         case rendering_engine::gpu::backend_type::vulkan:
             break;
         }
