@@ -1190,6 +1190,8 @@ namespace
             .field("sheen_color_map", &description::sheen_color_map)
             .asset("texture")
             .field("sheen_roughness_map", &description::sheen_roughness_map)
+            .asset("texture")
+            .field("anisotropy_map", &description::anisotropy_map)
             .asset("texture");
 
         registry.register_object<phong_description>("phong")

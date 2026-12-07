@@ -293,10 +293,12 @@ TEST_CASE("gltf importer: the KHR_materials extensions are read, their colour te
     // is not noted.
     CHECK_FALSE(logged("material 'car_paint' of"));
     CHECK_FALSE(logged("KHR_materials_clearcoat"));
-    // The sheen is drawn, so the velvet is noted for its anisotropy alone.
-    CHECK(logged("material 'velvet' of"));
-    CHECK(logged("uses KHR_materials_anisotropy, read but not drawn"));
+    // The sheen and the anisotropy are drawn, so the velvet is not noted;
+    // the glass is, for its transmission and volume.
+    CHECK_FALSE(logged("material 'velvet' of"));
     CHECK_FALSE(logged("KHR_materials_sheen"));
+    CHECK_FALSE(logged("KHR_materials_anisotropy"));
+    CHECK(logged("uses KHR_materials_transmission, KHR_materials_volume, read but not drawn"));
     CHECK_FALSE(logged("material 'plain' of"));
     REQUIRE(document.materials.size() == 5);
     REQUIRE(document.textures.size() == 2);

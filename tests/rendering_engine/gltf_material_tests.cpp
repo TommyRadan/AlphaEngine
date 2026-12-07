@@ -116,6 +116,7 @@ TEST_CASE("gltf material: each map is read with its texture's sampler, the defau
     CHECK(samplers.clearcoat_normal == assets::texture_sampler{});
     CHECK(samplers.sheen_color == assets::texture_sampler{});
     CHECK(samplers.sheen_roughness == assets::texture_sampler{});
+    CHECK(samplers.anisotropy == assets::texture_sampler{});
 }
 
 TEST_CASE("gltf material: the extension maps take the first one's sampler, warned about when their own differs")
@@ -202,4 +203,18 @@ TEST_CASE("gltf material: the extension maps take the first one's sampler, warne
     CHECK(samplers.sheen_color == pixelated);
     CHECK(samplers.sheen_roughness == pixelated);
     CHECK(warned("gives sheenRoughnessTexture another sampler than sheenColorTexture"));
+
+    // The anisotropy's map comes last: it takes the first one's sampler,
+    // and alone keeps its own.
+    description.anisotropy = assets::gltf_anisotropy{.strength = 1.0f, .texture = 0};
+    core::logging::clear_recent_messages();
+    samplers = rendering_engine::gltf_material_samplers(document, description);
+    CHECK(samplers.anisotropy == pixelated);
+    CHECK(warned("gives anisotropyTexture another sampler than sheenColorTexture"));
+
+    description.sheen.reset();
+    core::logging::clear_recent_messages();
+    samplers = rendering_engine::gltf_material_samplers(document, description);
+    CHECK(samplers.anisotropy == clamped);
+    CHECK_FALSE(warned("gives anisotropyTexture"));
 }

@@ -58,6 +58,10 @@
 //                      the tangent plane, of the material's anisotropy
 //                      strength and rotation (KHR_materials_anisotropy);
 //                      needs HAS_TANGENTS, else ignored
+//   USE_ANISOTROPY_MAP the anisotropy's direction turned by
+//                      anisotropyMap.rg (from [0, 1] to [-1, 1]) and its
+//                      strength scaled by anisotropyMap.b (its
+//                      anisotropyTexture), with USE_ANISOTROPY
 //   HAS_TANGENTS       the vertex stage forwards a tangent frame
 //   SKINNED            the joint indices (location 4) and weights (5) of
 //                      the skinned record move the vertex by the draw's
@@ -112,8 +116,8 @@ struct StandardRecord
     // albedo, normal, metalness / ORM, roughness, emissive, occlusion,
     // irradiance, prefiltered, BRDF table, specular, specular colour,
     // clear coat, clear coat roughness, clear coat normal, sheen colour,
-    // sheen roughness.
-    uint4 maps[8];
+    // sheen roughness, anisotropy.
+    uint4 maps[9];
 };
 
 [[vk::binding(BINDING_MATERIAL_RECORDS, 2)]] StructuredBuffer<StandardRecord> u_records;
@@ -164,6 +168,8 @@ uint map_index(uint component)
 #define sheenColorMap_sampler record_sampler(14u)
 #define sheenRoughnessMap record_texture_2d(15u)
 #define sheenRoughnessMap_sampler record_sampler(15u)
+#define anisotropyMap record_texture_2d(16u)
+#define anisotropyMap_sampler record_sampler(16u)
 #else
 // A constant buffer, eight float4 rows, 128 bytes
 // (standard_material::material_ubo_size).
@@ -214,6 +220,7 @@ MATERIAL_MAP(Texture2D, brdfLut, BINDING_MATERIAL_BRDF_LUT);
 [[vk::binding(BINDING_MATERIAL_CLEARCOAT_NORMAL_MAP, 2)]] Texture2D clearcoatNormalMap;
 [[vk::binding(BINDING_MATERIAL_SHEEN_COLOR_MAP, 2)]] Texture2D sheenColorMap;
 [[vk::binding(BINDING_MATERIAL_SHEEN_ROUGHNESS_MAP, 2)]] Texture2D sheenRoughnessMap;
+[[vk::binding(BINDING_MATERIAL_ANISOTROPY_MAP, 2)]] Texture2D anisotropyMap;
 #define specularMap_sampler extensionMap_sampler
 #define specularColorMap_sampler extensionMap_sampler
 #define clearcoatMap_sampler extensionMap_sampler
@@ -221,6 +228,7 @@ MATERIAL_MAP(Texture2D, brdfLut, BINDING_MATERIAL_BRDF_LUT);
 #define clearcoatNormalMap_sampler extensionMap_sampler
 #define sheenColorMap_sampler extensionMap_sampler
 #define sheenRoughnessMap_sampler extensionMap_sampler
+#define anisotropyMap_sampler extensionMap_sampler
 #endif
 
 // The maps above are the environment's lit_shading reads (irradianceMap,
@@ -355,6 +363,16 @@ float4 ps_main(vertex_output input, bool front_facing : SV_IsFrontFace) : SV_Tar
     surface.anisotropy_direction = ((float3)(0.0));
 #if defined(USE_ANISOTROPY) && defined(HAS_TANGENTS)
     float2 anisotropyDirection = u_material.anisotropy.yz;
+#ifdef USE_ANISOTROPY_MAP
+    // The map's direction, turned by the rotation; its B scales the
+    // strength.
+    float3 anisotropySampled = anisotropyMap.Sample(anisotropyMap_sampler, input.texCoord).rgb;
+    float2 anisotropyMapped = anisotropySampled.rg * 2.0 - 1.0;
+    anisotropyDirection =
+        float2(anisotropyDirection.x * anisotropyMapped.x - anisotropyDirection.y * anisotropyMapped.y,
+               anisotropyDirection.y * anisotropyMapped.x + anisotropyDirection.x * anisotropyMapped.y);
+    surface.anisotropy *= anisotropySampled.b;
+#endif
     float3 anisotropyNormal = normalize(input.worldNormal);
     float3 anisotropyTangent =
         normalize(input.worldTangent.xyz - anisotropyNormal * dot(anisotropyNormal, input.worldTangent.xyz));

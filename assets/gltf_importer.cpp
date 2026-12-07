@@ -1108,7 +1108,6 @@ namespace assets
                     used.append(used.empty() ? "" : ", ").append(name);
                 }
             };
-            note(material.has_anisotropy, "KHR_materials_anisotropy");
             note(material.has_transmission, "KHR_materials_transmission");
             note(material.has_volume, "KHR_materials_volume");
             if (!used.empty())
