@@ -1630,6 +1630,40 @@ function net_replicator:id(node) end
 --- server also the bytes a snapshot may hold (budget).
 ---@return table
 function net_replicator:stats() end
+--- The simulation predicted nodes move by, the same on both sides: fn(node, input, delta) moves the node by one
+--- input (the array a client gave input) over delta seconds. nil for none.
+---@param fn? fun(node: node, input: any[], delta: number)
+function net_replicator:simulate(fn) end
+--- A client predicts a node of "predicted" authority it owns by one input over delta seconds (at most 0.25): runs
+--- it through the simulation now and sends it to the server. False for a node it does not predict.
+---@param node node
+---@param input any[]
+---@param delta number
+---@return boolean
+function net_replicator:input(node, input, delta) end
+--- A client: the server time it shows the nodes it interpolates at; send it with a shot for raycast_at.
+---@return number
+function net_replicator:view_time() end
+--- A client: how far behind the newest server time it shows interpolated nodes (two snapshots and 25 ms by default).
+---@param seconds number
+function net_replicator:set_interpolation_delay(seconds) end
+--- A server: its time, in seconds, as its snapshots carry it.
+---@return number
+function net_replicator:time() end
+--- A server: where a node with a hit radius was at a server time within the last second.
+---@param node node|integer a node or a network id
+---@param time number
+---@return vec3?
+function net_replicator:position_at(node, time) end
+--- A server: the first node with a hit radius the ray meets where the node was at time (a client's view time): the
+--- lag-compensated hit test. ignore is a node not to hit (the shooter's).
+---@param time number
+---@param origin vec3
+---@param direction vec3
+---@param max_distance number
+---@param ignore? node
+---@return { id: integer, node: node?, point: vec3, distance: number }?
+function net_replicator:raycast_at(time, origin, direction, max_distance, ignore) end
 function net_replicator:close() end
 
 --- Servers and clients made with the project's networking settings, updated every frame (with networking).
