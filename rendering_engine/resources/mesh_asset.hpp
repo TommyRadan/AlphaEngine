@@ -97,6 +97,10 @@ namespace rendering_engine
         // geometry's indices from @ref first_index; empty for geometry
         // without one.
         std::vector<assets::mesh_cluster> cluster_hierarchy;
+        // The hierarchy's pages (copied from
+        // @c assets::mesh_data::cluster_pages), which the cluster page
+        // streamer streams; null for geometry without them.
+        std::shared_ptr<const assets::cluster_paging> cluster_pages;
         // Where the clusters sit in the arena's cluster buffer
         // (@ref mesh_arena::cluster_buffer), for the GPU culling, and how
         // many: the whole @ref cluster_hierarchy where the geometry has one,

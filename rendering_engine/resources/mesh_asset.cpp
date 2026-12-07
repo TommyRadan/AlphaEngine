@@ -100,6 +100,10 @@ namespace rendering_engine
         {
             asset->clusters = data.clusters;
             asset->cluster_hierarchy = data.cluster_hierarchy;
+            if (!data.cluster_pages.empty())
+            {
+                asset->cluster_pages = std::make_shared<const assets::cluster_paging>(data.cluster_pages);
+            }
         }
         asset->vertex_count = static_cast<uint32_t>(data.vertex_bytes.size() / data.vertex_stride);
 
