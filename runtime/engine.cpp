@@ -1199,6 +1199,7 @@ namespace runtime
                 m_capture->after_frame(m_frames_rendered,
                                        *renderer,
                                        assets->streaming(),
+                                       assets->virtual_textures().stats(),
                                        *systems,
                                        *time,
                                        render_ms,

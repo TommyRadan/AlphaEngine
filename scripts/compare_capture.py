@@ -30,7 +30,8 @@ of every *.jsonl they share side by side, as stats does, without
 comparing the statistics.
 
 stats: every field of every frame except "timing", "pipelines",
-"memory", "streaming" (which follows when the I/O thread's reads land)
+"memory", "streaming" and "virtual_texturing" (which follow when the I/O
+thread's reads land),
 "scripting" (the Lua state's memory, which the collector moves) and
 "world" (the streamed world's cells, which follow the I/O thread too)
 and "network" (the network's traffic, which follows the sockets) must be
@@ -262,7 +263,7 @@ def compare_metric(a_path, b_path, min_psnr, min_ssim, diff_path=None):
 
 
 # Per-frame fields that are reported side by side rather than compared.
-UNCOMPARED = ("timing", "pipelines", "memory", "streaming", "scripting", "world", "network")
+UNCOMPARED = ("timing", "pipelines", "memory", "streaming", "virtual_texturing", "scripting", "world", "network")
 
 
 def load_stats(path):
