@@ -207,6 +207,17 @@ namespace rendering_engine
                 consider(*missing);
             }
         }
+        // No more loads than slots can take them: a free slot, or one no
+        // page of this frame uses, less those the pending pages will take.
+        // A page that does not fit is left to its ancestor, rather than
+        // read in to evict a page the frame uses.
+        const auto available = static_cast<std::size_t>(
+            std::count_if(m_slots.begin(),
+                          m_slots.end(),
+                          [this, frame](const slot_state& slot)
+                          { return !slot.used || (slot.last_used < frame && !pinned(slot.page)); }));
+        const std::size_t room = available > m_pending.size() ? available - m_pending.size() : 0;
+        max_loads = std::min(max_loads, room);
         std::stable_sort(loads.begin() + static_cast<std::ptrdiff_t>(roots),
                          loads.end(),
                          [](const virtual_page_request& a, const virtual_page_request& b)
