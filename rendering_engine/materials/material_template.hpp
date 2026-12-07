@@ -230,6 +230,15 @@ namespace rendering_engine
         // with their ordinary depth-tested, depth-writing variant.
         bool depth_prepass{true};
 
+        // Whether every instance of the template reads the copy of the
+        // opaque scene colour and the depth behind it
+        // (passes/scene_color_copy.hpp, include/scene_color_copy.hlsli), as
+        // a variant with the @c USE_TRANSMISSION keyword does (see
+        // @ref material::reads_scene_color): water, which sees through to
+        // what lies under it. A transparent instance reads it from the
+        // transparent queue, which the copy does not hold.
+        bool reads_scene_color{false};
+
         // Whether the template's vertex shader also builds as the mesh
         // stage of a mesh pipeline (an @c ms_main, compiled with
         // @c AE_MESH_SHADER; the lit surfaces' include/lit_vertex.hlsli

@@ -92,7 +92,8 @@ namespace rendering_engine
             m_copy_layout,
             "passes/scene_color_copy.hlsl",
             {compute_entry(gpu::shader_bindings::scene_color_copy_source, gpu::binding_kind::texture),
-             compute_entry(gpu::shader_bindings::scene_color_copy_target, gpu::binding_kind::storage_texture)});
+             compute_entry(gpu::shader_bindings::scene_color_copy_target, gpu::binding_kind::storage_texture),
+             compute_entry(gpu::shader_bindings::scene_color_copy_depth, gpu::binding_kind::texture)});
         m_downsample_pipeline = make_pipeline(
             gpu,
             m_downsample_shader,
@@ -144,6 +145,7 @@ namespace rendering_engine
             m_copy_group = {};
         }
         m_source = {};
+        m_depth_source = {};
     }
 
     void scene_color_copy::release_targets()
@@ -217,13 +219,13 @@ namespace rendering_engine
         return true;
     }
 
-    bool scene_color_copy::record(gpu::command_encoder& encoder, gpu::texture scene_color)
+    bool scene_color_copy::record(gpu::command_encoder& encoder, gpu::texture scene_color, gpu::texture scene_depth)
     {
-        if (!m_texture.valid() || !scene_color.valid())
+        if (!m_texture.valid() || !scene_color.valid() || !scene_depth.valid())
         {
             return false;
         }
-        if (!m_copy_group.valid() || scene_color != m_source)
+        if (!m_copy_group.valid() || scene_color != m_source || scene_depth != m_depth_source)
         {
             release_copy_group();
             gpu::bind_group_descriptor copy{};
@@ -234,12 +236,18 @@ namespace rendering_engine
             source.texture_value = scene_color;
             copy.entries.push_back(source);
             copy.entries.push_back(level_slot(gpu::shader_bindings::scene_color_copy_target, m_texture, 0));
+            gpu::binding_value depth{};
+            depth.binding = gpu::shader_bindings::scene_color_copy_depth;
+            depth.kind = gpu::binding_kind::texture;
+            depth.texture_value = scene_depth;
+            copy.entries.push_back(depth);
             m_copy_group = m_device->create_bind_group(copy);
             if (!m_copy_group.valid())
             {
                 return false;
             }
             m_source = scene_color;
+            m_depth_source = scene_depth;
         }
 
         // One compute pass per level: each reads what the one before it
