@@ -50,6 +50,7 @@
 #if ALPHA_WITH_PHYSICS
 #include <assets/navmesh_data.hpp>
 #include <assets/physics_material.hpp>
+#include <assets/ragdoll.hpp>
 #endif
 #if ALPHA_WITH_AUDIO
 #include <assets/audio_encode.hpp>
@@ -364,6 +365,21 @@ namespace assets
                 if (!parse_physics_material(text, label, &error).has_value())
                 {
                     LOG_ERR("cook: %s is not a physics material: %s", label.c_str(), error.c_str());
+                    return false;
+                }
+            }
+            if (importer == "ragdoll")
+            {
+                std::string text;
+                std::string error;
+                if (!core::os::read_text_file(file, text))
+                {
+                    LOG_ERR("cook: %s cannot be read", label.c_str());
+                    return false;
+                }
+                if (!parse_ragdoll(text, label, &error).has_value())
+                {
+                    LOG_ERR("cook: %s is not a ragdoll: %s", label.c_str(), error.c_str());
                     return false;
                 }
             }

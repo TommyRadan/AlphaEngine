@@ -102,11 +102,13 @@ if(ALPHAENGINE_WITH_AUDIO)
     )
 endif()
 
-# The physics material assets, with the engine's physics (cmake/features.cmake).
+# The physics material and ragdoll assets, with the engine's physics (cmake/features.cmake).
 if(ALPHAENGINE_WITH_PHYSICS)
     target_sources(alpha_assets PRIVATE
         physics_material.cpp
         physics_material.hpp
+        ragdoll.cpp
+        ragdoll.hpp
     )
 endif()
 

@@ -203,6 +203,10 @@ namespace assets
         {
             return "physics_material";
         }
+        if (ends_with(".ragdoll.json"))
+        {
+            return "ragdoll";
+        }
         if (ends_with(".btree.json"))
         {
             return "behavior_tree";
