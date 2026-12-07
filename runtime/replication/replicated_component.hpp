@@ -29,6 +29,16 @@ namespace runtime
          *        sends them on to the other clients.
          */
         owner,
+        /**
+         * @brief The server, from the inputs of the client that owns the node:
+         *        that client predicts the node by running each input through
+         *        the simulation at once and sends the inputs to the server,
+         *        which runs them through the same simulation and sends back the
+         *        state with the last input it ran; the client puts the node in
+         *        that state and runs the inputs the server has not yet run
+         *        again (reconciliation). See runtime/replication/replication.hpp.
+         */
+        predicted,
     };
 
     /**
@@ -39,8 +49,9 @@ namespace runtime
      *        same scene) and applies them.
      *
      * Registered as @c "replicated" (with the engine's networking):
-     * @c properties, @c authority (@c "server" or @c "owner"), @c owner,
-     * @c priority, @c relevancy and @c interpolate. Its network id is not
+     * @c properties, @c authority (@c "server", @c "owner" or
+     * @c "predicted"), @c owner, @c priority, @c relevancy, @c interpolate
+     * and @c hit_radius. Its network id is not
      * saved: the server gives one to each node it replicates.
      */
     struct ALPHA_API replicated_component
@@ -85,8 +96,21 @@ namespace runtime
          */
         float relevancy{0.0f};
 
-        /** @brief Whether a client eases the node's position and rotation from one snapshot to the next. */
+        /**
+         * @brief Whether a client shows the node's position and rotation
+         *        interpolated between the snapshots that carried them, a
+         *        little in the past (@c client_replicator::view_time); else as
+         *        each snapshot arrives.
+         */
         bool interpolate{true};
+
+        /**
+         * @brief The radius, in metres, of the sphere around the node's
+         *        position a server's lag-compensated hit tests
+         *        (@c server_replicator::raycast_at) test it as; 0, never hit.
+         *        A server keeps a second of the positions of the nodes with one.
+         */
+        float hit_radius{0.0f};
 
         /** @brief The id the server gave the node, the same on every side; 0 until it has one. Not saved. */
         std::uint32_t network_id{0};
@@ -95,6 +119,6 @@ namespace runtime
         std::vector<std::string> property_names() const;
     };
 
-    /** @brief The name of @p value (@c "server" or @c "owner"). */
+    /** @brief The name of @p value (@c "server", @c "owner" or @c "predicted"). */
     ALPHA_API std::string_view replication_authority_name(replication_authority value) noexcept;
 } // namespace runtime

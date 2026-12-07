@@ -7,8 +7,9 @@
  *
  * - @c "replicated" (with the engine's networking): the properties a
  *   server replicates of its node, its authority (@c "server" or
- *   @c "owner"), its owner's client id, priority and relevancy distance,
- *   and whether a client eases it; its network id is not saved
+ *   @c "owner" or @c "predicted"), its owner's client id, priority and
+ *   relevancy distance, whether a client interpolates it and the radius
+ *   lag-compensated hit tests test it as; its network id is not saved
  *   (runtime/replication/replicated_component.hpp).
  */
 
@@ -25,9 +26,11 @@ void runtime::register_networking_component_types(type_registry& registry)
         .field("properties", &runtime::replicated_component::properties)
         .field("authority", &runtime::replicated_component::authority)
         .enumerators({{"server", static_cast<int64_t>(runtime::replication_authority::server)},
-                      {"owner", static_cast<int64_t>(runtime::replication_authority::owner)}})
+                      {"owner", static_cast<int64_t>(runtime::replication_authority::owner)},
+                      {"predicted", static_cast<int64_t>(runtime::replication_authority::predicted)}})
         .field("owner", &runtime::replicated_component::owner)
         .field("priority", &runtime::replicated_component::priority)
         .field("relevancy", &runtime::replicated_component::relevancy)
-        .field("interpolate", &runtime::replicated_component::interpolate);
+        .field("interpolate", &runtime::replicated_component::interpolate)
+        .field("hit_radius", &runtime::replicated_component::hit_radius);
 }

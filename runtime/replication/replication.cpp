@@ -35,6 +35,8 @@ namespace runtime::replication
         // An entry's flags: it carries how to make the node; its values are a delta against a baseline.
         constexpr std::uint8_t k_flag_spawn = 1;
         constexpr std::uint8_t k_flag_baseline = 2;
+        // An entry of a predicted node to its owner: it carries the last of the owner's inputs the server ran.
+        constexpr std::uint8_t k_flag_inputs = 4;
 
         // How a client makes a node: the node of the same path in its scene, or an instance of a prefab.
         constexpr std::uint8_t k_kind_path = 0;
@@ -48,8 +50,15 @@ namespace runtime::replication
         constexpr std::size_t k_client_history = 2 * k_baseline_window;
         // The most a snapshot holds, under the transport's inline capacity with room for the header.
         constexpr std::size_t k_max_snapshot = 1000;
-        // The longest a client eases a node from one snapshot to the next.
-        constexpr double k_max_interpolation = 0.25;
+        // The inputs a client keeps until the server runs them: past this, the oldest go unpredicted.
+        constexpr std::size_t k_max_pending_inputs = 64;
+        // The simulated time a server lets a client's inputs run ahead of real time.
+        constexpr double k_max_input_credit = 0.5;
+        // The snapshots of a node a client keeps to interpolate between.
+        constexpr std::size_t k_max_samples = 32;
+        // How fast a client lets its estimate of the server's clock drift later, in seconds a second, so one fast
+        // snapshot long ago does not pin it.
+        constexpr double k_clock_drift = 0.002;
 
         void write_header(byte_writer& out, std::uint8_t kind)
         {
@@ -385,6 +394,11 @@ namespace runtime::replication
 
     replicator::replicator(scene& world) : m_scene{&world}, m_root{world.root.handle()} {}
 
+    void replicator::set_simulation(simulation step)
+    {
+        m_simulation = std::move(step);
+    }
+
     bool replicator::scene_loaded() const noexcept
     {
         const node* root = m_root.get();
@@ -431,8 +445,14 @@ namespace runtime::replication
         float priority{1.0f};
         float relevancy{0.0f};
         bool interpolate{true};
+        float hit_radius{0.0f};
         entity_state state;
         bool seen{false};
+        // A predicted node: the last of its owner's inputs run, and the simulated time its owner may still use.
+        std::optional<std::uint32_t> input_ack;
+        double input_credit{0.0};
+        // Where it was (its world position) over the last max_rewind seconds, oldest first.
+        std::deque<std::pair<double, core::math::vec3>> poses;
     };
 
     struct server_replicator::client_view
@@ -446,6 +466,8 @@ namespace runtime::replication
             bool sent{false};
             std::optional<std::uint16_t> baseline_sequence;
             entity_state baseline;
+            // The last input of the client's the baseline carried (a predicted node the client owns).
+            std::optional<std::uint32_t> baseline_input_ack;
             // Acknowledgements of snapshots before this one say nothing of the node any more.
             std::uint16_t since{0};
             float waiting{0.0f};
@@ -457,6 +479,8 @@ namespace runtime::replication
             std::uint16_t sequence{0};
             bool acknowledged{false};
             std::vector<std::pair<std::uint32_t, entity_state>> states;
+            // Beside each state, the last input it carried.
+            std::vector<std::optional<std::uint32_t>> input_acks;
             std::vector<std::uint32_t> removals;
         };
 
@@ -519,6 +543,7 @@ namespace runtime::replication
     {
         const double elapsed = m_last_time < 0.0 ? 0.0 : std::max(time - m_last_time, 0.0);
         m_last_time = time;
+        m_time = time;
         if (m_transport == nullptr || !m_transport->running() || !scene_loaded())
         {
             m_filtered->clear();
@@ -526,8 +551,16 @@ namespace runtime::replication
             m_stats.nodes = 0;
             return;
         }
+        for (auto& [id, item] : m_entities)
+        {
+            if (item->authority == replication_authority::predicted)
+            {
+                item->input_credit = std::min(item->input_credit + elapsed, k_max_input_credit);
+            }
+        }
         track_clients();
         receive();
+        record_poses();
         const double interval = 1.0 / m_settings.rate_hz;
         m_since_snapshot += elapsed;
         if (m_stats.snapshots > 0 && m_since_snapshot < interval)
@@ -698,8 +731,9 @@ namespace runtime::replication
                 continue;
             }
             sent.acknowledged = true;
-            for (auto& [id, state] : sent.states)
+            for (std::size_t index = 0; index < sent.states.size(); ++index)
             {
+                const auto& [id, state] = sent.states[index];
                 const auto found = view.nodes.find(id);
                 if (found == view.nodes.end() || sequence_difference(sent.sequence, found->second.since) < 0)
                 {
@@ -710,6 +744,7 @@ namespace runtime::replication
                 {
                     known.baseline_sequence = sent.sequence;
                     known.baseline = state;
+                    known.baseline_input_ack = sent.input_acks[index];
                     known.known = true;
                 }
             }
@@ -733,11 +768,12 @@ namespace runtime::replication
             ++m_stats.rejected;
             return;
         }
-        if (view.upstream && sequence_difference(sequence, *view.upstream) <= 0)
+        // An older update's states are stale, but its inputs are read all the same: the server runs each once.
+        const bool fresh = !view.upstream || sequence_difference(sequence, *view.upstream) > 0;
+        if (fresh)
         {
-            return;
+            view.upstream = sequence;
         }
-        view.upstream = sequence;
         byte_reader& entries = in;
         for (std::uint64_t i = 0; i < count; ++i)
         {
@@ -750,7 +786,7 @@ namespace runtime::replication
             }
             byte_reader body{entries.take_span(static_cast<std::size_t>(length))};
             const auto found = m_entities.find(static_cast<std::uint32_t>(id));
-            if (found == m_entities.end())
+            if (found == m_entities.end() || !fresh)
             {
                 continue;
             }
@@ -773,6 +809,184 @@ namespace runtime::replication
                 write_property(*target, item.properties[p], (*state)[p], m_scene->services());
             }
         }
+        if (entries.remaining() > 0)
+        {
+            take_inputs(view, entries);
+        }
+    }
+
+    void server_replicator::take_inputs(const client_view& view, byte_reader& in)
+    {
+        std::uint64_t nodes = 0;
+        if (!in.varint(nodes))
+        {
+            ++m_stats.rejected;
+            return;
+        }
+        for (std::uint64_t n = 0; n < nodes; ++n)
+        {
+            std::uint64_t id = 0;
+            std::uint64_t count = 0;
+            if (!in.varint(id) || !in.varint(count) || count > max_inputs_sent)
+            {
+                ++m_stats.rejected;
+                return;
+            }
+            const auto found = m_entities.find(static_cast<std::uint32_t>(id));
+            entity* item = found != m_entities.end() ? found->second.get() : nullptr;
+            node* target = item != nullptr ? item->target.get() : nullptr;
+            // Only the owner moves a predicted node; another client's inputs are read past and refused.
+            const bool owned = target != nullptr && item->authority == replication_authority::predicted &&
+                               item->owner == view.client_id;
+            for (std::uint64_t i = 0; i < count; ++i)
+            {
+                std::uint64_t sequence = 0;
+                float delta = 0.0f;
+                std::uint64_t arguments = 0;
+                if (!in.varint(sequence) || sequence > 0xFFFFFFFFu || !in.f32(delta) || !in.varint(arguments) ||
+                    arguments > max_call_arguments)
+                {
+                    ++m_stats.rejected;
+                    return;
+                }
+                std::vector<field_value> input;
+                input.reserve(static_cast<std::size_t>(arguments));
+                for (std::uint64_t a = 0; a < arguments; ++a)
+                {
+                    std::optional<field_value> value = decode_value(in);
+                    if (!value)
+                    {
+                        ++m_stats.rejected;
+                        return;
+                    }
+                    input.push_back(std::move(*value));
+                }
+                const auto number = static_cast<std::uint32_t>(sequence);
+                if (!owned)
+                {
+                    ++m_stats.inputs_refused;
+                    continue;
+                }
+                if (item->input_ack && number <= *item->input_ack)
+                {
+                    continue;
+                }
+                // Each input runs once, in order; one that is out of range or runs ahead of real time is
+                // acknowledged unrun, so the client's reconciliation puts the node back.
+                item->input_ack = number;
+                const double step = static_cast<double>(delta);
+                if (!m_simulation || !(step > 0.0 && step <= max_input_delta) || step > item->input_credit + 1e-6)
+                {
+                    ++m_stats.inputs_refused;
+                    continue;
+                }
+                item->input_credit -= step;
+                m_simulation(*target, input, step);
+                ++m_stats.inputs_applied;
+            }
+        }
+    }
+
+    void server_replicator::record_poses()
+    {
+        for (auto& [id, item] : m_entities)
+        {
+            node* target = item->target.get();
+            if (item->hit_radius <= 0.0f || target == nullptr)
+            {
+                item->poses.clear();
+                continue;
+            }
+            if (!item->poses.empty() && item->poses.back().first >= m_time)
+            {
+                item->poses.back().second = target->world_position();
+            }
+            else
+            {
+                item->poses.emplace_back(m_time, target->world_position());
+            }
+            // Keep one pose older than the window, so a time at its edge still has two around it.
+            while (item->poses.size() > 2 && item->poses[1].first < m_time - max_rewind)
+            {
+                item->poses.pop_front();
+            }
+        }
+    }
+
+    std::optional<core::math::vec3> server_replicator::position_at(std::uint32_t id, double at) const
+    {
+        const auto found = m_entities.find(id);
+        if (found == m_entities.end() || found->second->poses.empty())
+        {
+            return std::nullopt;
+        }
+        const auto& poses = found->second->poses;
+        const double when = std::clamp(at, m_time - max_rewind, m_time);
+        if (when <= poses.front().first)
+        {
+            return poses.front().second;
+        }
+        for (std::size_t i = 1; i < poses.size(); ++i)
+        {
+            if (when <= poses[i].first)
+            {
+                const auto& [from_time, from] = poses[i - 1];
+                const auto& [to_time, to] = poses[i];
+                const double span = to_time - from_time;
+                const float t = span > 0.0 ? static_cast<float>((when - from_time) / span) : 1.0f;
+                return core::math::lerp(from, to, t);
+            }
+        }
+        return poses.back().second;
+    }
+
+    std::optional<rewind_hit> server_replicator::raycast_at(double at,
+                                                            const core::math::vec3& origin,
+                                                            const core::math::vec3& direction,
+                                                            float max_distance,
+                                                            std::uint32_t ignore)
+    {
+        ++m_stats.rewinds;
+        const float length = core::math::length(direction);
+        if (length <= 0.0f || max_distance <= 0.0f)
+        {
+            return std::nullopt;
+        }
+        const core::math::vec3 along = direction / length;
+        std::optional<rewind_hit> nearest;
+        for (const auto& [id, item] : m_entities)
+        {
+            if (id == ignore || item->hit_radius <= 0.0f)
+            {
+                continue;
+            }
+            const std::optional<core::math::vec3> centre = position_at(id, at);
+            if (!centre)
+            {
+                continue;
+            }
+            // The ray meets the sphere where |origin + along * d - centre| = radius, the nearer root.
+            const core::math::vec3 offset = origin - *centre;
+            const float b = core::math::dot(offset, along);
+            const float c = core::math::dot(offset, offset) - item->hit_radius * item->hit_radius;
+            const float discriminant = b * b - c;
+            if (discriminant < 0.0f)
+            {
+                continue;
+            }
+            const float root = std::sqrt(discriminant);
+            float distance = -b - root;
+            if (distance < 0.0f)
+            {
+                distance = -b + root;
+            }
+            if (distance < 0.0f || distance > max_distance || (nearest && distance >= nearest->distance))
+            {
+                continue;
+            }
+            nearest = rewind_hit{id, item->target, origin + along * distance, distance};
+        }
+        return nearest;
     }
 
     void server_replicator::gather()
@@ -828,6 +1042,7 @@ namespace runtime::replication
             item.priority = std::max(component->priority, 0.0f);
             item.relevancy = component->relevancy;
             item.interpolate = component->interpolate;
+            item.hit_radius = std::max(component->hit_radius, 0.0f);
             item.state.resize(item.properties.size(), field_value{false});
             for (std::size_t p = 0; p < item.properties.size(); ++p)
             {
@@ -932,7 +1147,10 @@ namespace runtime::replication
                 {
                     continue;
                 }
-                bool changed = !known.known || !known.baseline_sequence || known.baseline.size() != item.state.size();
+                const bool predicting =
+                    item.authority == replication_authority::predicted && item.owner == view.client_id;
+                bool changed = !known.known || !known.baseline_sequence || known.baseline.size() != item.state.size() ||
+                               (predicting && known.baseline_input_ack != item.input_ack);
                 for (std::size_t p = 0; !changed && p < item.state.size(); ++p)
                 {
                     changed = !same_value(known.baseline[p], item.state[p]);
@@ -954,6 +1172,7 @@ namespace runtime::replication
             byte_writer out;
             write_header(out, k_snapshot);
             out.u16(sequence);
+            out.u32(static_cast<std::uint32_t>(std::llround(std::max(m_time, 0.0) * 1000.0)));
             client_view::record sent;
             sent.sequence = sequence;
             out.varint(view.removals.size());
@@ -973,8 +1192,11 @@ namespace runtime::replication
                 std::uint8_t flags = 0;
                 const bool spawn = !known.known;
                 const bool delta = known.known && known.baseline_sequence.has_value();
+                const bool inputs = item->authority == replication_authority::predicted &&
+                                    item->owner == view.client_id && item->input_ack.has_value();
                 flags |= spawn ? k_flag_spawn : 0;
                 flags |= delta ? k_flag_baseline : 0;
+                flags |= inputs ? k_flag_inputs : 0;
                 body.u8(flags);
                 if (spawn)
                 {
@@ -988,6 +1210,10 @@ namespace runtime::replication
                 {
                     body.u16(*known.baseline_sequence);
                 }
+                if (inputs)
+                {
+                    body.varint(*item->input_ack);
+                }
                 encode_delta(body, delta ? &known.baseline : nullptr, item->state);
                 const std::size_t entry_size = varint_size(item->id) + varint_size(body.size()) + body.size();
                 // The entry count's varint takes at most three bytes for what fits in a snapshot.
@@ -1000,6 +1226,7 @@ namespace runtime::replication
                 entries.varint(body.size());
                 entries.bytes(body.data());
                 sent.states.emplace_back(item->id, item->state);
+                sent.input_acks.push_back(inputs ? item->input_ack : std::nullopt);
                 known.sent = true;
                 known.waiting = 0.0f;
                 ++written;
@@ -1045,15 +1272,25 @@ namespace runtime::replication
         // Where the position and rotation are among the properties, if they are.
         std::optional<std::size_t> position_index;
         std::optional<std::size_t> rotation_index;
-        // The ease under way: from where the node was to where the last snapshot put it.
-        core::math::vec3 from_position{0.0f};
-        core::math::vec3 to_position{0.0f};
-        core::math::quat from_rotation{1.0f, 0.0f, 0.0f, 0.0f};
-        core::math::quat to_rotation{1.0f, 0.0f, 0.0f, 0.0f};
-        double ease_start{0.0};
-        double ease_duration{0.0};
-        double last_snapshot{-1.0};
-        bool easing{false};
+
+        // A pose a snapshot gave, at the server time it was taken.
+        struct sample
+        {
+            double time{0.0};
+            core::math::vec3 position{0.0f};
+            core::math::quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
+        };
+        // The poses to interpolate between, oldest first.
+        std::deque<sample> samples;
+
+        // An input predicted and not yet run by the server.
+        struct pending_input
+        {
+            std::uint32_t sequence{0};
+            std::vector<field_value> values;
+            double delta{0.0};
+        };
+        std::deque<pending_input> pending;
     };
 
     client_replicator::client_replicator(std::shared_ptr<core::net::client> transport,
@@ -1109,6 +1346,10 @@ namespace runtime::replication
     {
         const double elapsed = m_last_time < 0.0 ? 0.0 : std::max(time - m_last_time, 0.0);
         m_last_time = time;
+        if (m_clock_offset)
+        {
+            *m_clock_offset += elapsed * k_clock_drift;
+        }
         while (!m_filtered->empty())
         {
             const core::net::message received = std::move(m_filtered->front());
@@ -1132,18 +1373,24 @@ namespace runtime::replication
             m_stats.nodes = 0;
             return;
         }
-        interpolate(time);
+        if (m_clock_offset)
+        {
+            const double delay = m_interpolation_delay > 0.0 ? m_interpolation_delay : 2.0 / m_settings.rate_hz + 0.025;
+            m_view_time = std::max(time - *m_clock_offset - delay, 0.0);
+            interpolate(m_view_time);
+        }
         if (m_transport == nullptr || m_transport->status() != core::net::client::state::connected)
         {
             return;
         }
         m_since_upstream += elapsed;
         const double interval = 1.0 / m_settings.rate_hz;
-        if (m_acknowledge || m_since_upstream >= interval)
+        if (m_acknowledge || m_inputs_due || m_since_upstream >= interval)
         {
             send_update();
             m_since_upstream = 0.0;
             m_acknowledge = false;
+            m_inputs_due = false;
         }
     }
 
@@ -1210,13 +1457,18 @@ namespace runtime::replication
         std::uint8_t ignored = 0;
         std::uint8_t kind = 0;
         std::uint16_t sequence = 0;
+        std::uint32_t server_milliseconds = 0;
         in.u8(ignored);
         in.u8(ignored);
-        if (!in.u8(kind) || kind != k_snapshot || !in.u16(sequence))
+        if (!in.u8(kind) || kind != k_snapshot || !in.u16(sequence) || !in.u32(server_milliseconds))
         {
             ++m_stats.rejected;
             return;
         }
+        const double server_time = static_cast<double>(server_milliseconds) / 1000.0;
+        // Every snapshot, late or not, says how far the server's clock is behind at most.
+        const double offset = time - server_time;
+        m_clock_offset = m_clock_offset ? std::min(*m_clock_offset, offset) : offset;
         // An older snapshot than one applied says nothing newer; unreliable messages may come out of order.
         if (m_latest && sequence_difference(sequence, *m_latest) <= 0)
         {
@@ -1255,7 +1507,7 @@ namespace runtime::replication
                 return;
             }
             byte_reader body{in.take_span(static_cast<std::size_t>(length))};
-            if (!apply_entry(static_cast<std::uint32_t>(id), body, sequence, time))
+            if (!apply_entry(static_cast<std::uint32_t>(id), body, sequence, server_time))
             {
                 ++m_stats.rejected;
             }
@@ -1275,7 +1527,7 @@ namespace runtime::replication
         m_stats.nodes = m_entities.size();
     }
 
-    bool client_replicator::apply_entry(std::uint32_t id, byte_reader& in, std::uint16_t sequence, double time)
+    bool client_replicator::apply_entry(std::uint32_t id, byte_reader& in, std::uint16_t sequence, double server_time)
     {
         std::uint8_t flags = 0;
         if (!in.u8(flags))
@@ -1292,7 +1544,7 @@ namespace runtime::replication
             std::uint8_t authority = 0;
             std::uint8_t interpolate = 0;
             if (!in.u8(kind) || !in.text(key) || !in.varint(owner) || !in.u8(authority) || !in.u8(interpolate) ||
-                authority > static_cast<std::uint8_t>(replication_authority::owner))
+                authority > static_cast<std::uint8_t>(replication_authority::predicted))
             {
                 return false;
             }
@@ -1337,6 +1589,16 @@ namespace runtime::replication
                 return false;
             }
         }
+        std::optional<std::uint32_t> acknowledged;
+        if ((flags & k_flag_inputs) != 0)
+        {
+            std::uint64_t input = 0;
+            if (!in.varint(input) || input > 0xFFFFFFFFu)
+            {
+                return false;
+            }
+            acknowledged = static_cast<std::uint32_t>(input);
+        }
         std::optional<entity_state> state = decode_delta(in, baseline);
         if (!state)
         {
@@ -1347,45 +1609,65 @@ namespace runtime::replication
         {
             return false;
         }
-        const bool mine = item->authority == replication_authority::owner && m_transport != nullptr &&
-                          item->owner == m_transport->id();
-        if (!(mine && item->applied))
+        const std::uint64_t self = m_transport != nullptr ? m_transport->id() : 0;
+        const bool mine = item->authority == replication_authority::owner && item->owner == self;
+        const bool predicting = item->authority == replication_authority::predicted && item->owner == self;
+        const std::size_t count = std::min(state->size(), item->properties.size());
+        if (predicting)
         {
-            const std::size_t count = std::min(state->size(), item->properties.size());
-            const bool ease = item->interpolate && item->applied;
+            reconcile(*item, *target, *state, acknowledged);
+        }
+        else if (!(mine && item->applied))
+        {
+            // The pose of a node it interpolates goes into its samples; the rest applies as it arrives.
+            const bool samples = item->interpolate && (item->position_index || item->rotation_index);
             for (std::size_t p = 0; p < count; ++p)
             {
-                if (ease && (p == item->position_index || p == item->rotation_index))
+                if (samples && item->applied && (p == item->position_index || p == item->rotation_index))
                 {
                     continue;
                 }
                 write_property(*target, item->properties[p], (*state)[p], m_scene->services());
             }
-            if (ease)
+            if (samples)
             {
-                item->from_position = target->transform.get_position();
-                item->from_rotation = target->transform.get_quaternion();
-                item->to_position = item->from_position;
-                item->to_rotation = item->from_rotation;
+                entity::sample made{server_time, target->transform.get_position(), target->transform.get_quaternion()};
+                if (!item->samples.empty())
+                {
+                    made.position = item->samples.back().position;
+                    made.rotation = item->samples.back().rotation;
+                }
                 if (item->position_index && *item->position_index < count)
                 {
-                    apply_vec3((*state)[*item->position_index], item->to_position);
+                    apply_vec3((*state)[*item->position_index], made.position);
                 }
                 if (item->rotation_index && *item->rotation_index < count)
                 {
                     if (const auto* rotation = std::get_if<core::math::quat>(&(*state)[*item->rotation_index]))
                     {
-                        item->to_rotation = *rotation;
+                        made.rotation = *rotation;
                     }
                 }
-                const double gap = item->last_snapshot < 0.0 ? 1.0 / m_settings.rate_hz : time - item->last_snapshot;
-                item->ease_start = time;
-                item->ease_duration = std::clamp(gap, 1.0 / m_settings.rate_hz, k_max_interpolation);
-                item->easing = true;
+                // A node that did not change was not sent: it stood where the last sample put it until a
+                // snapshot before this one, so it is not shown drifting there over the whole gap.
+                const double interval = 1.0 / m_settings.rate_hz;
+                if (!item->samples.empty() && server_time - item->samples.back().time > 1.5 * interval)
+                {
+                    entity::sample still = item->samples.back();
+                    still.time = server_time - interval;
+                    item->samples.push_back(still);
+                }
+                if (item->samples.empty() || server_time > item->samples.back().time)
+                {
+                    item->samples.push_back(made);
+                }
+                while (item->samples.size() > k_max_samples)
+                {
+                    item->samples.pop_front();
+                }
             }
             item->applied = true;
         }
-        item->last_snapshot = time;
         item->history.emplace_back(sequence, std::move(*state));
         while (item->history.size() > k_client_history)
         {
@@ -1487,33 +1769,106 @@ namespace runtime::replication
         m_stats.nodes = m_entities.size();
     }
 
-    void client_replicator::interpolate(double time)
+    void client_replicator::reconcile(entity& item,
+                                      node& target,
+                                      const entity_state& state,
+                                      std::optional<std::uint32_t> acknowledged)
     {
+        const std::size_t count = std::min(state.size(), item.properties.size());
+        const core::math::vec3 predicted = target.transform.get_position();
+        for (std::size_t p = 0; p < count; ++p)
+        {
+            write_property(target, item.properties[p], state[p], m_scene->services());
+        }
+        // The state is the server's after the inputs it acknowledged; the inputs after those run again on it.
+        while (acknowledged && !item.pending.empty() && item.pending.front().sequence <= *acknowledged)
+        {
+            item.pending.pop_front();
+        }
+        if (m_simulation)
+        {
+            for (const entity::pending_input& input : item.pending)
+            {
+                m_simulation(target, input.values, input.delta);
+            }
+        }
+        if (item.applied && item.position_index)
+        {
+            const float moved = core::math::distance(predicted, target.transform.get_position());
+            if (moved > 1e-3f)
+            {
+                ++m_stats.corrections;
+                m_stats.largest_correction = std::max(m_stats.largest_correction, moved);
+            }
+        }
+        item.applied = true;
+    }
+
+    void client_replicator::interpolate(double view)
+    {
+        const std::uint64_t self = m_transport != nullptr ? m_transport->id() : 0;
         for (auto& [id, item] : m_entities)
         {
-            if (!item->easing)
-            {
-                continue;
-            }
             node* target = item->target.get();
-            if (target == nullptr)
+            const auto& samples = item->samples;
+            if (target == nullptr || samples.empty() || !item->interpolate ||
+                (item->authority != replication_authority::server && item->owner == self))
             {
-                item->easing = false;
                 continue;
             }
-            const double t =
-                item->ease_duration > 0.0 ? std::clamp((time - item->ease_start) / item->ease_duration, 0.0, 1.0) : 1.0;
-            const float blend = static_cast<float>(t);
+            // The two samples around the view time; before the first or after the last, that one.
+            std::size_t next = 0;
+            while (next < samples.size() && samples[next].time < view)
+            {
+                ++next;
+            }
+            const entity::sample& to = samples[std::min(next, samples.size() - 1)];
+            const entity::sample& from = next == 0 ? to : samples[next - 1];
+            const double span = to.time - from.time;
+            const float t = span > 0.0 ? static_cast<float>(std::clamp((view - from.time) / span, 0.0, 1.0)) : 1.0f;
             if (item->position_index)
             {
-                target->transform.set_position(core::math::lerp(item->from_position, item->to_position, blend));
+                target->transform.set_position(core::math::lerp(from.position, to.position, t));
             }
             if (item->rotation_index)
             {
-                target->transform.set_quaternion(core::math::slerp(item->from_rotation, item->to_rotation, blend));
+                target->transform.set_quaternion(core::math::slerp(from.rotation, to.rotation, t));
             }
-            item->easing = t < 1.0;
         }
+    }
+
+    bool client_replicator::input(node* target, std::vector<field_value> input, double delta)
+    {
+        if (target == nullptr || !m_simulation || !(delta > 0.0 && delta <= max_input_delta) ||
+            input.size() > max_call_arguments || m_transport == nullptr)
+        {
+            return false;
+        }
+        const replicated_component* component = target->get_component<replicated_component>();
+        const auto found = component != nullptr ? m_entities.find(component->network_id) : m_entities.end();
+        if (found == m_entities.end() || found->second->target.get() != target ||
+            found->second->authority != replication_authority::predicted || found->second->owner != m_transport->id() ||
+            !found->second->applied)
+        {
+            return false;
+        }
+        entity& item = *found->second;
+        // The server runs the input over the delta the wire carries, a float, so the prediction does too.
+        const double step = static_cast<double>(static_cast<float>(delta));
+        m_simulation(*target, input, step);
+        item.pending.push_back(entity::pending_input{m_next_input++, std::move(input), step});
+        while (item.pending.size() > k_max_pending_inputs)
+        {
+            item.pending.pop_front();
+        }
+        m_inputs_due = true;
+        ++m_stats.inputs_predicted;
+        return true;
+    }
+
+    void client_replicator::set_interpolation_delay(double seconds) noexcept
+    {
+        m_interpolation_delay = std::max(seconds, 0.0);
     }
 
     void client_replicator::send_update()
@@ -1560,6 +1915,43 @@ namespace runtime::replication
         }
         out.varint(count);
         out.bytes(entries.data());
+
+        // The inputs the server has not acknowledged, newest last, at most max_inputs_sent a node.
+        byte_writer inputs;
+        std::uint64_t predicted = 0;
+        for (const auto& [id, item] : m_entities)
+        {
+            if (item->authority != replication_authority::predicted || item->owner != self || item->pending.empty())
+            {
+                continue;
+            }
+            const std::size_t sent = std::min(item->pending.size(), max_inputs_sent);
+            byte_writer node_inputs;
+            node_inputs.varint(id);
+            node_inputs.varint(sent);
+            for (std::size_t i = item->pending.size() - sent; i < item->pending.size(); ++i)
+            {
+                const entity::pending_input& input = item->pending[i];
+                node_inputs.varint(input.sequence);
+                node_inputs.f32(static_cast<float>(input.delta));
+                node_inputs.varint(input.values.size());
+                for (const field_value& value : input.values)
+                {
+                    encode_value(node_inputs, value);
+                }
+            }
+            if (out.size() + 3 + inputs.size() + node_inputs.size() > k_max_snapshot)
+            {
+                break;
+            }
+            inputs.bytes(node_inputs.data());
+            ++predicted;
+        }
+        if (predicted > 0)
+        {
+            out.varint(predicted);
+            out.bytes(inputs.data());
+        }
         m_transport->send(core::net::delivery::unreliable, out.data());
     }
 } // namespace runtime::replication

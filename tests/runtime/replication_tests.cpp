@@ -9,8 +9,10 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <alpha/config.hpp>
@@ -58,10 +60,11 @@ namespace
     // A server and a client on the loopback interface, each with its scene and replicator.
     struct loopback_session
     {
-        explicit loopback_session(rep::replication_settings settings = {})
+        explicit loopback_session(rep::replication_settings settings = {}, float latency_ms = 0.0f)
         {
             runtime::network_settings network;
             network.key = net::key_to_hex(net::random_key());
+            network.simulate_latency_ms = latency_ms;
             hub.init(network);
             server = hub.host("127.0.0.1", 0, 4);
             REQUIRE(server != nullptr);
@@ -430,4 +433,200 @@ TEST_CASE("replication: a replicator whose scene is unloaded does nothing more")
     crate.transform.set_position(vec3{1.0f, 0.0f, 0.0f});
     orphan.update(session.time);
     CHECK(orphan.stats().nodes == 0);
+}
+
+namespace
+{
+    constexpr float k_speed = 4.0f;
+    constexpr double k_step = 1.0 / 60.0;
+
+    // The simulation both sides share in the prediction tests: an input's vec2 moves the node along x and y at
+    // k_speed, and a wall at limit (when set) stops it.
+    rep::simulation walking(std::optional<float> limit = std::nullopt)
+    {
+        return [limit](runtime::node& target, std::span<const runtime::field_value> input, double delta)
+        {
+            const auto* move = input.empty() ? nullptr : std::get_if<core::math::vec2>(&input.front());
+            if (move == nullptr)
+            {
+                return;
+            }
+            vec3 position = target.transform.get_position();
+            position.x += move->x * k_speed * static_cast<float>(delta);
+            position.y += move->y * k_speed * static_cast<float>(delta);
+            if (limit)
+            {
+                position.x = std::min(position.x, *limit);
+            }
+            target.transform.set_position(position);
+        };
+    }
+
+    // A node the client predicts, owned by it, on both sides.
+    std::pair<runtime::node*, runtime::node*> predicted_pair(loopback_session& session)
+    {
+        runtime::node& avatar = replicated_node(session.server_scene, "avatar", "position");
+        runtime::replicated_component& marker = *avatar.get_component<runtime::replicated_component>();
+        marker.authority = runtime::replication_authority::predicted;
+        marker.owner = k_client_id;
+        runtime::node& copy = replicated_node(session.client_scene, "avatar", "position");
+        session.run(90);
+        return {&avatar, &copy};
+    }
+} // namespace
+
+TEST_CASE("replication: at 150 ms latency the owner's predicted node moves at once and the server follows it")
+{
+    loopback_session session{{}, 150.0f};
+    session.server_side->set_simulation(walking());
+    session.client_side->set_simulation(walking());
+    auto [avatar, copy] = predicted_pair(session);
+    REQUIRE(session.client_side->find(avatar->get_component<runtime::replicated_component>()->network_id) == copy);
+    CHECK(copy->get_component<runtime::replicated_component>()->authority == runtime::replication_authority::predicted);
+
+    // The first input moves the client's node before anything has crossed the network.
+    REQUIRE(session.client_side->input(copy, {core::math::vec2{1.0f, 0.0f}}, k_step));
+    CHECK(copy->transform.get_position().x == doctest::Approx(k_speed * k_step));
+    CHECK(avatar->transform.get_position().x == doctest::Approx(0.0f));
+    session.run(1);
+    for (int frame = 1; frame < 60; ++frame)
+    {
+        REQUIRE(session.client_side->input(copy, {core::math::vec2{1.0f, 0.0f}}, k_step));
+        session.run(1);
+    }
+    // A second of walking: the client is there, the server still a round trip behind.
+    CHECK(copy->transform.get_position().x == doctest::Approx(k_speed).epsilon(1e-4));
+    CHECK(avatar->transform.get_position().x < k_speed - 0.5f);
+
+    session.run(90);
+    CHECK(avatar->transform.get_position().x == doctest::Approx(k_speed).epsilon(1e-4));
+    CHECK(copy->transform.get_position().x == doctest::Approx(k_speed).epsilon(1e-4));
+    const rep::replication_stats& client = session.client_side->stats();
+    const rep::replication_stats& server = session.server_side->stats();
+    CHECK(client.inputs_predicted == 60);
+    CHECK(server.inputs_applied == 60);
+    CHECK(server.inputs_refused == 0);
+    // The same simulation on both sides: reconciliation never moved it.
+    CHECK(client.corrections == 0);
+
+    // Only the owner predicts a node, and only one it predicts.
+    runtime::node& crate = replicated_node(session.server_scene, "crate");
+    runtime::node& client_crate = replicated_node(session.client_scene, "crate");
+    session.run(60);
+    CHECK_FALSE(session.client_side->input(&client_crate, {core::math::vec2{1.0f, 0.0f}}, k_step));
+    CHECK_FALSE(session.client_side->input(copy, {core::math::vec2{1.0f, 0.0f}}, 0.0));
+    CHECK_FALSE(session.client_side->input(copy, {core::math::vec2{1.0f, 0.0f}}, rep::max_input_delta * 2.0));
+    CHECK(crate.transform.get_position().x == doctest::Approx(0.0f));
+}
+
+TEST_CASE("replication: where the server's simulation decides otherwise, reconciliation corrects the prediction")
+{
+    loopback_session session{{}, 150.0f};
+    // The server has a wall at x = 2 the client does not know of.
+    session.server_side->set_simulation(walking(2.0f));
+    session.client_side->set_simulation(walking());
+    auto [avatar, copy] = predicted_pair(session);
+    for (int frame = 0; frame < 60; ++frame)
+    {
+        REQUIRE(session.client_side->input(copy, {core::math::vec2{1.0f, 0.0f}}, k_step));
+        session.run(1);
+    }
+    session.run(90);
+    CHECK(avatar->transform.get_position().x == doctest::Approx(2.0f));
+    CHECK(copy->transform.get_position().x == doctest::Approx(2.0f));
+    CHECK(session.client_side->stats().corrections > 0);
+    CHECK(session.client_side->stats().largest_correction > 0.0f);
+}
+
+TEST_CASE("replication: a client's inputs may not run ahead of real time")
+{
+    loopback_session session{{}, 150.0f};
+    session.server_side->set_simulation(walking());
+    session.client_side->set_simulation(walking());
+    auto [avatar, copy] = predicted_pair(session);
+    // Each frame claims a fifth of a second: twelve times faster than the frames go.
+    for (int frame = 0; frame < 60; ++frame)
+    {
+        REQUIRE(session.client_side->input(copy, {core::math::vec2{1.0f, 0.0f}}, 0.2));
+        session.run(1);
+    }
+    session.run(90);
+    CHECK(session.server_side->stats().inputs_refused > 0);
+    // At most the real time that passed plus the server's half second of slack was walked.
+    CHECK(avatar->transform.get_position().x < k_speed * (1.0f + 0.5f + 0.5f));
+    CHECK(copy->transform.get_position().x == doctest::Approx(avatar->transform.get_position().x).epsilon(1e-4));
+}
+
+TEST_CASE("replication: at 150 ms latency remote nodes show smoothly as they were at the view time, and a shot at "
+          "what the client saw hits when the server rewinds to it")
+{
+    loopback_session session{{}, 150.0f};
+    runtime::node& target = replicated_node(session.server_scene, "target", "position");
+    target.get_component<runtime::replicated_component>()->hit_radius = 0.5f;
+    target.transform.set_position(vec3{0.0f, 10.0f, 0.0f});
+    runtime::node& seen = replicated_node(session.client_scene, "target", "position");
+    session.run(60);
+    const std::uint32_t id = target.get_component<runtime::replicated_component>()->network_id;
+    REQUIRE(session.client_side->find(id) == &seen);
+
+    // The target crosses the shooter's view at 6 m/s.
+    const auto place = [&target](double at)
+    { target.transform.set_position(vec3{static_cast<float>(-6.0 + 6.0 * at), 10.0f, 0.0f}); };
+    double start = session.time;
+    float last_seen = -1000.0f;
+    int checked = 0;
+    int hits = 0;
+    int misses_now = 0;
+    for (int frame = 0; frame < 120; ++frame)
+    {
+        place(session.time - start);
+        session.run(1);
+        if (frame < 40)
+        {
+            continue;
+        }
+        const double view = session.client_side->view_time();
+        REQUIRE(view > 0.0);
+        CHECK(view < session.server_side->time());
+        const std::optional<vec3> then = session.server_side->position_at(id, view);
+        REQUIRE(then.has_value());
+        // What the client shows is where the server had it at the view time, and it only moves forward.
+        CHECK(core::math::distance(seen.transform.get_position(), *then) < 0.05f);
+        CHECK(seen.transform.get_position().x >= last_seen - 1e-4f);
+        last_seen = seen.transform.get_position().x;
+        ++checked;
+
+        // The client shoots from the origin at the target where it sees it.
+        const vec3 aim = seen.transform.get_position();
+        if (session.server_side->raycast_at(view, vec3{0.0f}, aim, 100.0f).has_value())
+        {
+            ++hits;
+        }
+        if (!session.server_side->raycast_at(session.server_side->time(), vec3{0.0f}, aim, 100.0f).has_value())
+        {
+            ++misses_now;
+        }
+    }
+    CHECK(checked == 80);
+    CHECK(hits == checked);
+    // Without the rewind the same shots would have missed: the target is more than a metre on by then.
+    CHECK(misses_now == checked);
+    CHECK(core::math::distance(target.world_position(), seen.transform.get_position()) > 1.0f);
+    CHECK(session.server_side->stats().rewinds == static_cast<std::uint64_t>(2 * checked));
+
+    const std::optional<rep::rewind_hit> hit = session.server_side->raycast_at(
+        session.client_side->view_time(), vec3{0.0f}, seen.transform.get_position(), 100.0f);
+    REQUIRE(hit.has_value());
+    CHECK(hit->node_id == id);
+    CHECK(hit->target.get() == &target);
+    CHECK(hit->distance == doctest::Approx(core::math::length(hit->point)));
+    CHECK_FALSE(
+        session.server_side
+            ->raycast_at(session.client_side->view_time(), vec3{0.0f}, seen.transform.get_position(), 100.0f, id)
+            .has_value());
+    CHECK_FALSE(
+        session.server_side->raycast_at(session.server_side->time(), vec3{0.0f}, vec3{0.0f, -1.0f, 0.0f}, 100.0f)
+            .has_value());
+    // A time older than the window is the oldest pose kept.
+    CHECK(session.server_side->position_at(id, 0.0).has_value());
 }
