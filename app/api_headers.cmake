@@ -208,6 +208,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/animation/animation_graph.hpp
     runtime/animation/graph_instance.hpp
     runtime/animation/skeleton.hpp
+    runtime/animation/update_lod.hpp
     runtime/audio_middleware.hpp
     runtime/behavior.hpp
     runtime/component.hpp

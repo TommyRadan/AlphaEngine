@@ -22,11 +22,13 @@
 #include <vector>
 
 #include <core/export.hpp>
+#include <core/math/aabb.hpp>
 #include <core/math/math.hpp>
 #include <runtime/animation/animation_clip.hpp>
 #include <runtime/animation/animation_graph.hpp>
 #include <runtime/animation/graph_instance.hpp>
 #include <runtime/animation/skeleton.hpp>
+#include <runtime/animation/update_lod.hpp>
 
 namespace core
 {
@@ -118,9 +120,12 @@ namespace runtime
      * playback on by the fixed step, so it is deterministic, independent of
      * the render rate and frozen while the game is paused (the animators
      * advance on the engine's job pool, one per job, since an animator
-     * touches nothing but its own state there); once per rendered frame, in
-     * the @c animation stage and in hierarchy order, @ref apply samples the
-     * clips
+     * touches nothing but its own state there), or, with the animation
+     * update level of detail on, once every few fixed steps for one far from
+     * the views or unseen (runtime/animation/update_lod.hpp,
+     * @ref set_update_lod), covering the steps it skipped; once per rendered
+     * frame, in the @c animation stage and in hierarchy order, @ref apply
+     * samples the clips
      * @c core::time::interpolation_alpha of the way between the previous
      * step's clip times and fade weights and the latest ones, so motion
      * stays smooth when the render rate runs ahead of the fixed rate. A
@@ -399,9 +404,59 @@ namespace runtime
          * @brief Samples the pose @p alpha of the way from the previous
          *        fixed step to the latest one and writes it to the bound
          *        nodes and skins. Run by the engine once per rendered frame;
-         *        exposed like @ref advance.
+         *        exposed like @ref advance. An animator updated less often
+         *        than every step (@ref update_interval above 1) writes its
+         *        latest pose once and holds it, whatever @p alpha.
          */
         void apply(double alpha);
+
+        /**
+         * @brief Overrides the engine's animation update LOD setting
+         *        (@ref animation::update_lod_settings::enabled) for this
+         *        animator: @c true updates it less often with distance and
+         *        while unseen, @c false every fixed step, and
+         *        @c std::nullopt (the default) follows the setting.
+         */
+        void set_update_lod(std::optional<bool> enabled) noexcept;
+
+        /** @brief The override @ref set_update_lod set; @c std::nullopt when the animator follows the setting. */
+        std::optional<bool> update_lod() const noexcept;
+
+        /**
+         * @brief Every how many fixed steps the animator advances, as the
+         *        latest step chose it (@ref animation::update_interval); 1
+         *        when it advances every step.
+         */
+        unsigned int update_interval() const noexcept;
+
+        /**
+         * @brief How many times the animator has advanced (@ref advance):
+         *        the evaluations of its clips or graph, the cost the update
+         *        LOD saves.
+         */
+        std::uint64_t update_count() const noexcept;
+
+        /**
+         * @brief The world-space box around the meshes the animator's skins
+         *        are bound to (their drawn bounds, @ref drawn_bounds, placed by
+         *        their nodes), else a metre around the node it sits on; none
+         *        for an animator on no node with no skin. What the update LOD
+         *        measures its distance and visibility on.
+         */
+        std::optional<core::math::aabb> world_bounds() const;
+
+        /**
+         * @brief Counts a fixed step of @p delta_seconds against an interval
+         *        of @p interval steps and returns the seconds to advance by
+         *        on it (every second the steps since it last advanced let
+         *        pass), or @c std::nullopt on a step it skips. The animators
+         *        of a crowd are spread over the steps of an interval by the
+         *        slot of the node they sit on. Main thread only: run by
+         *        @ref advance_animators, which prepares the animator's IK,
+         *        advances it and applies its root motion only on a step this
+         *        returns a time for.
+         */
+        std::optional<double> pace(unsigned int interval, double delta_seconds) noexcept;
 
         /** @brief Writes the first pose, so bound skins have a palette before their first draw. */
         void on_attach(node& owner);
@@ -507,8 +562,23 @@ namespace runtime
      *        @ref animation_transition_event and then each clip event they
      *        crossed as an @ref animation_clip_event on @p events (none
      *        without a bus). The engine runs it once per fixed step, in the
-     *        @c post_physics stage.
+     *        @c post_physics stage, with its @c animation settings.
+     *
+     * With update LOD on (@p lod, or an animator's own
+     * @ref animator_component::set_update_lod), each animator's interval
+     * (@ref animation::update_interval) is chosen from the views of its
+     * scene's render world (the active camera and every enabled camera with
+     * a view of its own): its distance from the nearest camera, and whether
+     * any camera's frustum holds it, both measured on the world-space box of
+     * the meshes its skins are bound to, or a metre around its node without
+     * one. A scene with no camera, or no render world, updates every animator
+     * every step. An animator whose step is skipped
+     * (@ref animator_component::pace) is not prepared, advanced or moved by
+     * its root motion on it.
      */
-    ALPHA_API void
-    advance_animators(scene_manager& scenes, core::job_pool* jobs, core::event_bus* events, double delta_seconds);
+    ALPHA_API void advance_animators(scene_manager& scenes,
+                                     core::job_pool* jobs,
+                                     core::event_bus* events,
+                                     double delta_seconds,
+                                     const animation::update_lod_settings& lod = {});
 } // namespace runtime

@@ -357,6 +357,30 @@ namespace
             const math::trs moved = resolve_as<runtime::animator_component>(self).root_motion();
             return std::make_tuple(moved.translation, moved.rotation);
         };
+        animator["set_update_lod"] = [](const component_ref& self, const sol::object& enabled)
+        {
+            auto& component = resolve_as<runtime::animator_component>(self);
+            if (enabled.get_type() == sol::type::lua_nil || enabled.get_type() == sol::type::none)
+            {
+                component.set_update_lod(std::nullopt);
+                return;
+            }
+            if (!enabled.is<bool>())
+            {
+                raise("update LOD is on (true), off (false) or the engine's setting (nil), not a " +
+                      lua_type_name(enabled));
+            }
+            component.set_update_lod(enabled.as<bool>());
+        };
+        animator["update_lod"] = [](const component_ref& self) -> sol::optional<bool>
+        {
+            const std::optional<bool> own = resolve_as<runtime::animator_component>(self).update_lod();
+            return own.has_value() ? sol::optional<bool>{*own} : sol::nullopt;
+        };
+        animator["update_interval"] = [](const component_ref& self)
+        { return resolve_as<runtime::animator_component>(self).update_interval(); };
+        animator["update_count"] = [](const component_ref& self)
+        { return static_cast<double>(resolve_as<runtime::animator_component>(self).update_count()); };
         methods["animator"] = animator;
     }
 

@@ -2387,6 +2387,51 @@ return walker
     CHECK(flag(*script, "nil_data"));
 }
 
+TEST_CASE("lua: a script turns its animator's update LOD on and off and reads how often it advances")
+{
+    engine_fixture fixture;
+    runtime::node& walker = fixture.scene().create_node(core::string_id{"walker"});
+    auto skeleton = std::make_shared<const runtime::animation::skeleton>(
+        std::vector<runtime::animation::skeleton_joint>{{.name = "bone"}});
+    runtime::animator_component* animator = walker.add_component(runtime::animator_component{std::move(skeleton), {}});
+    REQUIRE(animator != nullptr);
+
+    const std::string path = fixture.directory
+                                 .write_file("lod.lua", R"(
+local lod = { properties = { before = "", after = "", interval = 0, count = -1, refused = false, clear = false } }
+function lod:on_start()
+    local animator = self.node:get_component("animator")
+    self.before = tostring(animator:update_lod())
+    animator:set_update_lod(true)
+    self.after = tostring(animator:update_lod())
+    self.interval = animator:update_interval()
+    self.count = animator:update_count()
+    self.refused = not pcall(function() animator:set_update_lod("often") end)
+end
+function lod:on_update()
+    if self.clear then
+        self.node:get_component("animator"):set_update_lod(nil)
+    end
+end
+return lod
+)")
+                                 .string();
+    runtime::lua_behavior* script = runtime::add_behavior<runtime::lua_behavior>(walker, *fixture.engine.scripts, path);
+    REQUIRE(script != nullptr);
+    fixture.frame();
+    CHECK_FALSE(script->has_failed());
+    CHECK(text(*script, "before") == "nil");
+    CHECK(text(*script, "after") == "true");
+    CHECK(number(*script, "interval") == 1.0f);
+    CHECK(number(*script, "count") == 0.0f);
+    CHECK(flag(*script, "refused"));
+    CHECK(animator->update_lod() == std::optional<bool>{true});
+    REQUIRE(script->set_property("clear", runtime::field_value{true}));
+    fixture.frame();
+    CHECK_FALSE(script->has_failed());
+    CHECK_FALSE(animator->update_lod().has_value());
+}
+
 TEST_CASE("lua: an animator hands its graph's root motion to a node a script names")
 {
     engine_fixture fixture;

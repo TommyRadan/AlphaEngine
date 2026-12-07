@@ -444,7 +444,8 @@ function component:valid() end
 -- set_morph_weight(target, weight); an animator set_graph(path), has_graph(), set_float(name, v),
 -- set_int(name, v), set_bool(name, v), set_trigger(name), reset_trigger(name), parameter(name),
 -- state(layer), set_state(name, layer, fade), layer_weight(layer), set_layer_weight(layer, w),
--- set_root_motion(target, mode), root_motion() and set_ik_target(name, target, weight); a rigidbody add_force(f), add_force_at(f, p), add_torque(t),
+-- set_root_motion(target, mode), root_motion(), set_ik_target(name, target, weight), set_update_lod(on),
+-- update_lod(), update_interval() and update_count(); a rigidbody add_force(f), add_force_at(f, p), add_torque(t),
 -- add_impulse(i), add_impulse_at(i, p), add_angular_impulse(i), wake_up() and is_sleeping(); a
 -- character controller move(v), jump(speed), set_velocity(v), velocity() and is_grounded(); a joint
 -- position() and is_simulated(); a vehicle set_input(throttle, steering, brake, handbrake) (brake
@@ -596,6 +597,20 @@ function animator:set_ik_target(name, target, weight) end
 ---@return vec3 translation
 ---@return quat rotation
 function animator:root_motion() end
+--- Overrides the engine's animation update LOD (the animation.update_lod setting) for this animator:
+--- true updates it less often with distance and while unseen, false every fixed step, nil follows the
+--- setting.
+---@param enabled boolean?
+function animator:set_update_lod(enabled) end
+--- The override set_update_lod set; nil when the animator follows the setting.
+---@return boolean?
+function animator:update_lod() end
+--- Every how many fixed steps the animator advances, as the latest step chose it (1: every step).
+---@return integer
+function animator:update_interval() end
+--- How many times the animator has advanced: the evaluations of its clips or graph.
+---@return integer
+function animator:update_count() end
 
 ---@class light
 ---@field kind "ambient"|"directional"|"point"|"spot"|"rect"|"disc"|"tube" read only

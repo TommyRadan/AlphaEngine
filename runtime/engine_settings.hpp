@@ -24,6 +24,7 @@
 #include <rendering_engine/passes/shadow_settings.hpp>
 #include <rendering_engine/post_process_settings.hpp>
 #include <rendering_engine/resources/streaming_settings.hpp>
+#include <runtime/animation/update_lod.hpp>
 #include <runtime/gameplay/gameplay_settings.hpp>
 #if ALPHA_WITH_AUDIO
 #include <core/audio/audio_settings.hpp>
@@ -378,6 +379,7 @@ namespace runtime
         time_settings time;
         scripting_settings scripting;
         network_settings networking;
+        animation::update_lod_settings animation;
         module_settings modules;
         localization_settings localization;
         gameplay::gameplay_settings gameplay;
@@ -397,9 +399,9 @@ namespace runtime
      * @brief Registers every module's settings section against @p registry, in the order that fixes the
      *        `--help` layout and the "resolved" log lines: window, graphics / camera / shadows, streaming, input,
      *        audio and audio_middleware (with the engine's audio), content, diagnostics, time, scripting,
-     *        modules, localization, physics (with the engine's physics), and finally post-processing (registered
-     *        last so its many options print as their own trailing `--help` block, matching the historical
-     *        command-line layout).
+     *        animation, modules, localization, physics (with the engine's physics), and finally post-processing
+     *        (registered last so its many options print as their own trailing `--help` block, matching the
+     *        historical command-line layout).
      */
     ALPHA_API void register_engine_settings(core::settings_registry& registry, engine_settings& out);
 

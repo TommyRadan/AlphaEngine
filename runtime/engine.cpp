@@ -937,7 +937,8 @@ namespace runtime
             "animation_step",
             order::animation_step,
             game,
-            [this](const frame_time& frame) { advance_animators(*scenes, jobs.get(), events.get(), frame.delta); });
+            [this](const frame_time& frame)
+            { advance_animators(*scenes, jobs.get(), events.get(), frame.delta, settings->animation); });
 #if ALPHA_WITH_PHYSICS
         // The destructible nodes the step's contacts broke go to pieces,
         // and the pieces whose time is up go, on game time.
