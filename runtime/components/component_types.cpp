@@ -83,6 +83,11 @@
  *   (runtime/components/save_component.hpp).
  * - @c "streaming_source": the radius, in metres, a streamed world loads
  *   its cells within (runtime/components/streaming_source_component.hpp).
+ * - @c "replicated" (with the engine's networking): the properties a
+ *   server replicates of its node, its authority (@c "server" or
+ *   @c "owner"), its owner's client id, priority and relevancy distance,
+ *   and whether a client eases it; its network id is not saved
+ *   (runtime/replication/replicated_component.hpp).
  * - @c "pawn": the player that possesses it as the game starts, how fast it
  *   walks, jumps and turns (in degrees per second), whether it walks
  *   relative to the gameplay camera and its jump action; the input it is
@@ -160,6 +165,9 @@
 #include <runtime/components/sequence_player_component.hpp>
 #include <runtime/components/spawn_point_component.hpp>
 #include <runtime/components/streaming_source_component.hpp>
+#if ALPHA_WITH_NETWORKING
+#include <runtime/replication/replicated_component.hpp>
+#endif
 #include <runtime/components/terrain_component.hpp>
 #include <runtime/components/ui_element_component.hpp>
 #include <runtime/engine_services.hpp>
@@ -2484,6 +2492,18 @@ void runtime::register_component_types(type_registry& registry)
 
     registry.register_component<runtime::streaming_source_component>("streaming_source")
         .field("radius", &runtime::streaming_source_component::radius);
+
+#if ALPHA_WITH_NETWORKING
+    registry.register_component<runtime::replicated_component>("replicated")
+        .field("properties", &runtime::replicated_component::properties)
+        .field("authority", &runtime::replicated_component::authority)
+        .enumerators({{"server", static_cast<int64_t>(runtime::replication_authority::server)},
+                      {"owner", static_cast<int64_t>(runtime::replication_authority::owner)}})
+        .field("owner", &runtime::replicated_component::owner)
+        .field("priority", &runtime::replicated_component::priority)
+        .field("relevancy", &runtime::replicated_component::relevancy)
+        .field("interpolate", &runtime::replicated_component::interpolate);
+#endif
 
     registry.register_component<runtime::pawn_component>("pawn")
         .field("auto_possess", &runtime::pawn_component::auto_possess)

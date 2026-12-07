@@ -1,0 +1,351 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+#include <doctest/doctest.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <alpha/config.hpp>
+#include <core/log.hpp>
+#include <core/math/math.hpp>
+#include <core/net/transport.hpp>
+#include <core/os/os.hpp>
+#if ALPHA_WITH_PHYSICS
+#include <runtime/components/rigidbody_component.hpp>
+#endif
+#include <runtime/components/streaming_source_component.hpp>
+#include <runtime/engine_settings.hpp>
+#include <runtime/networking.hpp>
+#include <runtime/node.hpp>
+#include <runtime/replication/replicated_component.hpp>
+#include <runtime/replication/replication.hpp>
+#include <runtime/scene.hpp>
+#include <runtime/scene_serializer.hpp>
+#include <tests/support/test_support.hpp>
+
+// A server's scene replicated to a client's in one process, over the
+// loopback interface, the network hub driven with a time of the test's own.
+
+namespace
+{
+    namespace net = core::net;
+    namespace rep = runtime::replication;
+    using core::math::vec3;
+
+    constexpr std::uint64_t k_client_id = 77;
+
+    runtime::node& replicated_node(runtime::scene& world,
+                                   std::string_view name,
+                                   std::string properties = "position, rotation",
+                                   float relevancy = 0.0f)
+    {
+        runtime::node& made = world.create_node(core::string_id{name});
+        runtime::replicated_component marker;
+        marker.properties = std::move(properties);
+        marker.relevancy = relevancy;
+        made.add_component(std::move(marker));
+        return made;
+    }
+
+    // A server and a client on the loopback interface, each with its scene and replicator.
+    struct loopback_session
+    {
+        explicit loopback_session(rep::replication_settings settings = {})
+        {
+            runtime::network_settings network;
+            network.key = net::key_to_hex(net::random_key());
+            hub.init(network);
+            server = hub.host("127.0.0.1", 0, 4);
+            REQUIRE(server != nullptr);
+            client = hub.join(server->address(), k_client_id);
+            REQUIRE(client != nullptr);
+            server_side = std::make_shared<rep::server_replicator>(server, server_scene, settings);
+            client_side = std::make_shared<rep::client_replicator>(client, client_scene, settings);
+            hub.replicate(server_side);
+            hub.replicate(client_side);
+            time = hub.now();
+            for (int step = 0; step < 600 && client->status() != net::client::state::connected; ++step)
+            {
+                run(1);
+            }
+            REQUIRE(client->status() == net::client::state::connected);
+        }
+
+        void run(int frames)
+        {
+            for (int step = 0; step < frames; ++step)
+            {
+                time += 1.0 / 60.0;
+                hub.update(time);
+                server_scene.apply_deferred();
+                client_scene.apply_deferred();
+            }
+        }
+
+        runtime::network_hub hub;
+        runtime::scene server_scene;
+        runtime::scene client_scene;
+        std::shared_ptr<net::server> server;
+        std::shared_ptr<net::client> client;
+        std::shared_ptr<rep::server_replicator> server_side;
+        std::shared_ptr<rep::client_replicator> client_side;
+        double time{0.0};
+    };
+
+    bool near(const vec3& a, const vec3& b)
+    {
+        return core::math::distance(a, b) < 1e-4f;
+    }
+} // namespace
+
+TEST_CASE("replication: a property reads and writes a node's transform, active flag and component fields")
+{
+    runtime::scene world;
+    runtime::node& target = world.create_node(core::string_id{"target"});
+    runtime::streaming_source_component source;
+    source.radius = 40.0f;
+    target.add_component(source);
+
+    CHECK(rep::write_property(target, "position", runtime::field_value{vec3{1.0f, 2.0f, 3.0f}}, nullptr));
+    CHECK(near(target.transform.get_position(), vec3{1.0f, 2.0f, 3.0f}));
+    const std::optional<runtime::field_value> radius = rep::read_property(target, "streaming_source.radius");
+    REQUIRE(radius.has_value());
+    CHECK(std::get<float>(*radius) == doctest::Approx(40.0f));
+    CHECK(rep::write_property(target, "streaming_source.radius", runtime::field_value{12.0f}, nullptr));
+    CHECK(target.get_component<runtime::streaming_source_component>()->radius == doctest::Approx(12.0f));
+    CHECK(rep::write_property(target, "active", runtime::field_value{false}, nullptr));
+    CHECK_FALSE(target.is_active());
+
+    CHECK_FALSE(rep::read_property(target, "nothing").has_value());
+    CHECK_FALSE(rep::read_property(target, "streaming_source.nothing").has_value());
+    CHECK_FALSE(rep::read_property(target, "no_such_type.radius").has_value());
+    CHECK_FALSE(rep::write_property(target, "position", runtime::field_value{true}, nullptr));
+}
+
+TEST_CASE("replication: a server's nodes reach the client's nodes of the same path, and stop costing once still")
+{
+    loopback_session session;
+    runtime::node& crate = replicated_node(session.server_scene, "crate", "position, rotation, active");
+    runtime::node& barrel = replicated_node(session.server_scene, "barrel");
+    runtime::node& client_crate = replicated_node(session.client_scene, "crate", "position, rotation, active");
+    runtime::node& client_barrel = replicated_node(session.client_scene, "barrel");
+
+    crate.transform.set_position(vec3{1.0f, 2.0f, 3.0f});
+    barrel.transform.set_position(vec3{-4.0f, 0.0f, 0.5f});
+    session.run(60);
+    CHECK(near(client_crate.transform.get_position(), vec3{1.0f, 2.0f, 3.0f}));
+    CHECK(near(client_barrel.transform.get_position(), vec3{-4.0f, 0.0f, 0.5f}));
+    REQUIRE(session.server_side->find(crate.get_component<runtime::replicated_component>()->network_id) == &crate);
+    CHECK(client_crate.get_component<runtime::replicated_component>()->network_id ==
+          crate.get_component<runtime::replicated_component>()->network_id);
+    CHECK(session.client_side->stats().nodes == 2);
+
+    // A move is sent as the values that changed, eased on the client.
+    for (int step = 0; step < 30; ++step)
+    {
+        crate.transform.set_position(vec3{1.0f + static_cast<float>(step) * 0.1f, 2.0f, 3.0f});
+        session.run(1);
+    }
+    session.run(30);
+    CHECK(near(client_crate.transform.get_position(), crate.transform.get_position()));
+    const rep::replication_stats moved = session.server_side->stats();
+    CHECK(moved.entries > moved.full_entries);
+
+    crate.set_active(false);
+    session.run(30);
+    CHECK_FALSE(client_crate.is_active());
+
+    // Nothing changes: no more snapshots.
+    session.run(30);
+    const std::uint64_t still = session.server_side->stats().snapshots;
+    session.run(60);
+    CHECK(session.server_side->stats().snapshots == still);
+    CHECK(session.server_side->stats().rejected == 0);
+    CHECK(session.client_side->stats().rejected == 0);
+}
+
+TEST_CASE("replication: the game's own messages still reach it beside replication's")
+{
+    loopback_session session;
+    replicated_node(session.server_scene, "crate");
+    replicated_node(session.client_scene, "crate");
+    const std::string text = "hello";
+    std::vector<std::byte> payload(text.size());
+    std::memcpy(payload.data(), text.data(), text.size());
+    REQUIRE(session.client->send(net::delivery::reliable, payload));
+    std::optional<net::message> received;
+    for (int step = 0; step < 120 && !received; ++step)
+    {
+        session.run(1);
+        received = session.server->receive();
+    }
+    REQUIRE(received.has_value());
+    CHECK(received->payload == payload);
+    session.run(30);
+    CHECK_FALSE(session.client->receive().has_value());
+    CHECK(session.client_side->stats().snapshots > 0);
+}
+
+TEST_CASE("replication: a snapshot stays within its share of the bandwidth, the waiting nodes going next")
+{
+    rep::replication_settings settings;
+    settings.rate_hz = 20.0f;
+    settings.bytes_per_second = 4000;
+    loopback_session session{settings};
+    REQUIRE(session.server_side->snapshot_budget() == 200);
+    std::vector<runtime::node*> moving;
+    std::vector<runtime::node*> mirrored;
+    for (int i = 0; i < 60; ++i)
+    {
+        const std::string name = "box_" + std::to_string(i);
+        moving.push_back(&replicated_node(session.server_scene, name));
+        mirrored.push_back(&replicated_node(session.client_scene, name));
+    }
+    for (int step = 0; step < 120; ++step)
+    {
+        for (std::size_t i = 0; i < moving.size(); ++i)
+        {
+            moving[i]->transform.set_position(vec3{static_cast<float>(i), static_cast<float>(step) * 0.05f, 0.0f});
+        }
+        session.run(1);
+    }
+    const rep::replication_stats& sent = session.server_side->stats();
+    CHECK(sent.largest_snapshot <= 200);
+    CHECK(sent.deferred_entries > 0);
+    // Once they stop, every node arrives in the end.
+    session.run(240);
+    for (std::size_t i = 0; i < moving.size(); ++i)
+    {
+        CHECK(near(mirrored[i]->transform.get_position(), moving[i]->transform.get_position()));
+    }
+}
+
+TEST_CASE("replication: a node of owner authority follows its owning client, and relevancy follows its distance")
+{
+    loopback_session session;
+    runtime::node& avatar = replicated_node(session.server_scene, "avatar");
+    runtime::replicated_component& marker = *avatar.get_component<runtime::replicated_component>();
+    marker.owner = k_client_id;
+    marker.authority = runtime::replication_authority::owner;
+    runtime::node& lamp = replicated_node(session.server_scene, "lamp", "position", 5.0f);
+    lamp.transform.set_position(vec3{3.0f, 0.0f, 0.0f});
+
+    runtime::node& client_avatar = replicated_node(session.client_scene, "avatar");
+    runtime::node& client_lamp = replicated_node(session.client_scene, "lamp", "position", 5.0f);
+    session.run(60);
+    CHECK(client_avatar.get_component<runtime::replicated_component>()->owner == k_client_id);
+    CHECK(client_avatar.get_component<runtime::replicated_component>()->authority ==
+          runtime::replication_authority::owner);
+    CHECK(near(client_lamp.transform.get_position(), vec3{3.0f, 0.0f, 0.0f}));
+    CHECK(client_lamp.is_active());
+
+    // The client moves what it owns; the server follows, and the server's own writes do not reach the owner.
+    client_avatar.transform.set_position(vec3{20.0f, 0.0f, 0.0f});
+    session.run(60);
+    CHECK(near(avatar.transform.get_position(), vec3{20.0f, 0.0f, 0.0f}));
+    CHECK(near(client_avatar.transform.get_position(), vec3{20.0f, 0.0f, 0.0f}));
+
+    // Out of the lamp's reach, it leaves the client (inactive, a node of its scene) and comes back near.
+    CHECK_FALSE(client_lamp.is_active());
+    client_avatar.transform.set_position(vec3{1.0f, 0.0f, 0.0f});
+    session.run(60);
+    CHECK(client_lamp.is_active());
+    CHECK(near(client_lamp.transform.get_position(), vec3{3.0f, 0.0f, 0.0f}));
+}
+
+TEST_CASE("replication: a node destroyed on the server is destroyed on the client")
+{
+    loopback_session session;
+    runtime::node& crate = replicated_node(session.server_scene, "crate");
+    replicated_node(session.client_scene, "crate");
+    session.run(60);
+    REQUIRE(session.client_side->stats().nodes == 1);
+    const std::uint32_t id = crate.get_component<runtime::replicated_component>()->network_id;
+    REQUIRE(session.client_side->find(id) != nullptr);
+
+    session.server_scene.destroy_node(crate);
+    session.run(60);
+    CHECK(session.client_side->find(id) == nullptr);
+    CHECK(session.client_scene.find(core::string_id{"crate"}) == nullptr);
+}
+
+TEST_CASE("replication: a node the client cannot make is refused and the rest still arrive")
+{
+    loopback_session session;
+    runtime::node& lost = replicated_node(session.server_scene, "only_on_the_server");
+    runtime::node& crate = replicated_node(session.server_scene, "crate");
+    runtime::node& client_crate = replicated_node(session.client_scene, "crate");
+    lost.transform.set_position(vec3{1.0f, 0.0f, 0.0f});
+    crate.transform.set_position(vec3{0.0f, 2.0f, 0.0f});
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+        session.run(60);
+    }
+    CHECK(near(client_crate.transform.get_position(), vec3{0.0f, 2.0f, 0.0f}));
+    CHECK(session.client_side->stats().rejected > 0);
+    CHECK(session.client_side->stats().nodes == 1);
+}
+
+TEST_CASE("replication: a node spawned from a prefab is made from it on the client, with its owner, and removed")
+{
+    tests::temporary_directory directory;
+    const std::filesystem::path prefab = directory.path() / "player.prefab.json";
+    {
+        runtime::scene builder;
+        runtime::node& root = replicated_node(builder, "player", "position, rotation, scale");
+        builder.create_node(core::string_id{"camera"}, &root);
+        REQUIRE(runtime::save_subtree(root).write(prefab));
+    }
+    const std::string reference = core::os::path_to_utf8(prefab);
+
+    loopback_session session;
+    runtime::node* player = runtime::instantiate_prefab(reference, session.server_scene.root);
+    REQUIRE(player != nullptr);
+    player->get_component<runtime::replicated_component>()->owner = k_client_id;
+    player->transform.set_position(vec3{5.0f, 6.0f, 0.0f});
+    player->transform.set_scale(vec3{2.0f, 2.0f, 2.0f});
+    session.run(60);
+
+    const std::uint32_t id = player->get_component<runtime::replicated_component>()->network_id;
+    runtime::node* copy = session.client_side->find(id);
+    REQUIRE(copy != nullptr);
+    CHECK(copy != player);
+    CHECK(copy->owning_scene() == &session.client_scene);
+    CHECK(copy->children().size() == 1);
+    CHECK(copy->get_component<runtime::replicated_component>()->owner == k_client_id);
+    CHECK(near(copy->transform.get_position(), vec3{5.0f, 6.0f, 0.0f}));
+    CHECK(near(copy->transform.get_scale(), vec3{2.0f, 2.0f, 2.0f}));
+
+    session.server_scene.destroy_node(*player);
+    session.run(60);
+    CHECK(session.client_side->find(id) == nullptr);
+    CHECK(session.client_side->stats().nodes == 0);
+}
+
+#if ALPHA_WITH_PHYSICS
+TEST_CASE("replication: a client makes a dynamic rigidbody of a node the server decides kinematic")
+{
+    loopback_session session;
+    runtime::node& crate =
+        replicated_node(session.server_scene, "crate", "position, rotation, rigidbody.linear_velocity");
+    crate.add_component(runtime::rigidbody_component{runtime::physics::body_type::dynamic_body});
+    runtime::node& client_crate =
+        replicated_node(session.client_scene, "crate", "position, rotation, rigidbody.linear_velocity");
+    client_crate.add_component(runtime::rigidbody_component{runtime::physics::body_type::dynamic_body});
+    crate.transform.set_position(vec3{0.0f, 0.0f, 4.0f});
+    session.run(60);
+    CHECK(client_crate.get_component<runtime::rigidbody_component>()->type() ==
+          runtime::physics::body_type::kinematic_body);
+    CHECK(crate.get_component<runtime::rigidbody_component>()->type() == runtime::physics::body_type::dynamic_body);
+    CHECK(near(client_crate.transform.get_position(), vec3{0.0f, 0.0f, 4.0f}));
+    CHECK(session.client_side->stats().rejected == 0);
+}
+#endif

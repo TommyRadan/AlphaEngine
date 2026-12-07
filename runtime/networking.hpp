@@ -20,6 +20,11 @@
 #include <core/export.hpp>
 #include <core/net/transport.hpp>
 
+namespace runtime::replication
+{
+    class replicator;
+} // namespace runtime::replication
+
 namespace runtime
 {
     struct network_settings;
@@ -105,6 +110,13 @@ namespace runtime
         std::shared_ptr<core::net::client>
         join(std::string_view address, std::uint64_t client_id, std::string* error = nullptr);
 
+        /**
+         * @brief Updates @p replicator (runtime/replication/replication.hpp)
+         *        at each update from now on, after the servers and clients,
+         *        until its owner lets go of it: the hub holds it weakly.
+         */
+        void replicate(const std::shared_ptr<replication::replicator>& replicator);
+
         /** @brief Updates every open server and client at @ref now and records the totals; the engine's system. */
         void update();
 
@@ -144,6 +156,7 @@ namespace runtime
         core::net::transport_settings m_transport;
         std::vector<std::weak_ptr<core::net::server>> m_servers;
         std::vector<std::weak_ptr<core::net::client>> m_clients;
+        std::vector<std::weak_ptr<replication::replicator>> m_replicators;
         network_totals m_totals;
         double m_epoch{0.0};
         double m_last_time{0.0};

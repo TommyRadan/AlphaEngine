@@ -254,6 +254,16 @@ namespace core::net
         transport_core(transport_core&&) = delete;
         transport_core& operator=(transport_core&&) = delete;
 
+        // Queues a message for receive() unless the filter takes it.
+        void take(message received)
+        {
+            if (filter && filter(received))
+            {
+                return;
+            }
+            inbox.push_back(std::move(received));
+        }
+
         yojimbo::MessageFactory* CreateMessageFactory(yojimbo::Allocator& allocator) override
         {
             return YOJIMBO_NEW(allocator, payload_factory, allocator);
@@ -286,6 +296,9 @@ namespace core::net
         std::unique_ptr<yojimbo::Client> client;
         std::deque<message> inbox;
         std::deque<peer_event> events;
+        message_filter filter;
+        // The id a client last connected as.
+        std::uint64_t client_id{0};
         std::string failure;
         // The last client state reported, to log a change once.
         client::state reported{client::state::disconnected};
@@ -490,7 +503,7 @@ namespace core::net
             {
                 while (yojimbo::Message* received = side.ReceiveMessage(peer, channel))
                 {
-                    m_core->inbox.push_back(message{peer, channel_delivery(channel), payload_of(*received)});
+                    m_core->take(message{peer, channel_delivery(channel), payload_of(*received)});
                     side.ReleaseMessage(peer, received);
                 }
             }
@@ -546,6 +559,11 @@ namespace core::net
             }
         }
         return sent;
+    }
+
+    void server::set_message_filter(message_filter filter)
+    {
+        m_core->filter = std::move(filter);
     }
 
     std::optional<message> server::receive()
@@ -665,6 +683,7 @@ namespace core::net
         m_core->client = std::make_unique<yojimbo::Client>(
             yojimbo::GetDefaultAllocator(), local, make_config(m_core->settings), *m_core, time);
         m_core->client->InsecureConnect(secret.data(), client_id, server_address);
+        m_core->client_id = client_id;
         if (m_core->client->ConnectionFailed())
         {
             std::string reason = yojimbo::GetClientDisconnectReasonString(m_core->client->GetDisconnectReason());
@@ -734,7 +753,7 @@ namespace core::net
             {
                 while (yojimbo::Message* received = side->ReceiveMessage(channel))
                 {
-                    m_core->inbox.push_back(message{-1, channel_delivery(channel), payload_of(*received)});
+                    m_core->take(message{-1, channel_delivery(channel), payload_of(*received)});
                     side->ReleaseMessage(received);
                 }
             }
@@ -792,6 +811,16 @@ namespace core::net
         }
         side->SendMessage(index, made);
         return true;
+    }
+
+    std::uint64_t client::id() const noexcept
+    {
+        return m_core->client_id;
+    }
+
+    void client::set_message_filter(message_filter filter)
+    {
+        m_core->filter = std::move(filter);
     }
 
     std::optional<message> client::receive()
