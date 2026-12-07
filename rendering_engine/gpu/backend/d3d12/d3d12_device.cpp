@@ -283,6 +283,7 @@ namespace rendering_engine::gpu::backend::d3d12
         m_device->CreateUnorderedAccessView(nullptr, nullptr, &null_uav, m_null_uav);
 
         if (!m_swapchain.create(m_factory.Get(),
+                                m_adapter.Get(),
                                 m_device.Get(),
                                 m_queue.Get(),
                                 static_cast<HWND>(surface.native_handle),

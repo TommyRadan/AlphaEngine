@@ -5,6 +5,8 @@
 
 #include <rendering_engine/gpu/backend/d3d12/d3d12_swapchain.hpp>
 
+#include <algorithm>
+
 #include <core/log.hpp>
 #include <rendering_engine/gpu/backend/d3d12/d3d12_frame.hpp>
 
@@ -25,6 +27,7 @@ namespace rendering_engine::gpu::backend::d3d12
     }
 
     bool d3d12_swapchain::create(IDXGIFactory4* factory,
+                                 IDXGIAdapter1* adapter,
                                  ID3D12Device* device,
                                  ID3D12CommandQueue* queue,
                                  HWND hwnd,
@@ -36,6 +39,8 @@ namespace rendering_engine::gpu::backend::d3d12
                                  d3d12_cpu_descriptor_heap& dsv_heap)
     {
         m_device = device;
+        m_adapter = adapter;
+        m_hwnd = hwnd;
         m_rtv_heap = &rtv_heap;
         m_dsv_heap = &dsv_heap;
         m_vsync = vsync;
@@ -98,6 +103,8 @@ namespace rendering_engine::gpu::backend::d3d12
     {
         release_buffers();
         m_swapchain.Reset();
+        m_adapter.Reset();
+        m_hwnd = nullptr;
         m_device = nullptr;
     }
 
@@ -217,17 +224,41 @@ namespace rendering_engine::gpu::backend::d3d12
         };
         capabilities.hdr10 = supports(DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020);
         capabilities.scrgb = supports(DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709);
-        // The output's description says whether the system's HDR mode is
-        // on and how bright the display gets; a window on no output yet
-        // (or a system without IDXGIOutput6) leaves both unknown.
-        com_ptr<IDXGIOutput> output;
-        com_ptr<IDXGIOutput6> output6;
-        DXGI_OUTPUT_DESC1 desc{};
-        if (SUCCEEDED(m_swapchain->GetContainingOutput(&output)) && SUCCEEDED(output.As(&output6)) &&
-            SUCCEEDED(output6->GetDesc1(&desc)))
+        // The description of the output the window is on says whether the
+        // system's HDR mode is on and how bright the display gets. The
+        // output is the one of the device's adapter that the window overlaps
+        // most: asking the swapchain (GetContainingOutput) is an error on an
+        // adapter that controls no output, such as WARP, which has none
+        // here, as does a window on no output yet; both leave the two
+        // unknown.
+        RECT window{};
+        if (m_adapter && m_hwnd != nullptr && GetWindowRect(m_hwnd, &window))
         {
-            capabilities.hdr_enabled = desc.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
-            capabilities.peak_nits = desc.MaxLuminance;
+            LONG best_area = 0;
+            for (UINT i = 0;; ++i)
+            {
+                com_ptr<IDXGIOutput> output;
+                if (m_adapter->EnumOutputs(i, &output) == DXGI_ERROR_NOT_FOUND)
+                {
+                    break;
+                }
+                com_ptr<IDXGIOutput6> output6;
+                DXGI_OUTPUT_DESC1 desc{};
+                if (!output || FAILED(output.As(&output6)) || FAILED(output6->GetDesc1(&desc)))
+                {
+                    continue;
+                }
+                const RECT& bounds = desc.DesktopCoordinates;
+                const LONG width = std::min(window.right, bounds.right) - std::max(window.left, bounds.left);
+                const LONG height = std::min(window.bottom, bounds.bottom) - std::max(window.top, bounds.top);
+                const LONG area = width > 0 && height > 0 ? width * height : 0;
+                if (area > best_area)
+                {
+                    best_area = area;
+                    capabilities.hdr_enabled = desc.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
+                    capabilities.peak_nits = desc.MaxLuminance;
+                }
+            }
         }
         m_capabilities = capabilities;
     }
