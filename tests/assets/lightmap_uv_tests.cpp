@@ -5,12 +5,17 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <set>
 #include <string>
+#include <thread>
 #include <vector>
+
+#include <xatlas.h>
 
 #include <assets/cook.hpp>
 #include <assets/cooked_model.hpp>
@@ -96,6 +101,54 @@ namespace
         return mesh.vertex_bytes.size() / mesh.vertex_stride;
     }
 
+    // What xatlas allocated while an allocation_watch lived, and how much of it on a thread other than the watch's.
+    std::thread::id watching_thread;
+    std::atomic<std::size_t> watched_allocations{0};
+    std::atomic<std::size_t> allocations_elsewhere{0};
+
+    void* watched_realloc(void* memory, std::size_t size)
+    {
+        watched_allocations.fetch_add(1, std::memory_order_relaxed);
+        if (std::this_thread::get_id() != watching_thread)
+        {
+            allocations_elsewhere.fetch_add(1, std::memory_order_relaxed);
+        }
+        return std::realloc(memory, size);
+    }
+
+    void* plain_realloc(void* memory, std::size_t size)
+    {
+        return std::realloc(memory, size);
+    }
+
+    void plain_free(void* memory)
+    {
+        std::free(memory);
+    }
+
+    // Routes xatlas's allocations through watched_realloc while it lives, counting from zero, then back to the C
+    // library's, which xatlas uses by default.
+    struct allocation_watch
+    {
+        allocation_watch()
+        {
+            watching_thread = std::this_thread::get_id();
+            watched_allocations = 0;
+            allocations_elsewhere = 0;
+            xatlas::SetAlloc(&watched_realloc, &plain_free);
+        }
+
+        ~allocation_watch()
+        {
+            xatlas::SetAlloc(&plain_realloc, &plain_free);
+        }
+
+        allocation_watch(const allocation_watch&) = delete;
+        allocation_watch& operator=(const allocation_watch&) = delete;
+        allocation_watch(allocation_watch&&) = delete;
+        allocation_watch& operator=(allocation_watch&&) = delete;
+    };
+
     // A one-triangle glTF whose TEXCOORD_1 is @p uv1, in @p directory.
     std::filesystem::path write_triangle_with_uv1(tests::temporary_directory& directory,
                                                   const std::array<core::math::vec2, 3>& uv1)
@@ -164,6 +217,20 @@ TEST_CASE("lightmap uv: the same mesh unwraps to the same UVs every time")
                       second.lightmap_uvs.data(),
                       first.lightmap_uvs.size() * sizeof(core::math::vec2)) == 0);
     CHECK(most_coverage(first, 256) == 1);
+}
+
+TEST_CASE("lightmap uv: a mesh unwraps on the calling thread, with no thread of xatlas's own")
+{
+    // xatlas is built without its task scheduler, whose workers would take
+    // part of the unwrap and whose destructor could wait on one of them
+    // forever. An allocation on another thread would be such a worker's.
+    assets::mesh_data mesh = assets::mesh_generators::generate(assets::mesh_generators::torus{1.0f, 0.4f, 16, 32});
+    {
+        const allocation_watch watch;
+        REQUIRE(assets::generate_lightmap_uvs(mesh));
+    }
+    CHECK(watched_allocations.load() > 0);
+    CHECK(allocations_elsewhere.load() == 0);
 }
 
 TEST_CASE("lightmap uv: geometry it cannot unwrap is left as it is")

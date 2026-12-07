@@ -1060,6 +1060,13 @@ target_link_libraries(alpha_assets PRIVATE meshoptimizer)
 # static library, outside the first-party warning settings, and linked
 # privately: only the assets module calls it. It has no release tags, so
 # it is pinned by commit.
+# It is built without its task scheduler (XA_MULTITHREADED=0), so an
+# unwrap runs on the calling thread alone. The scheduler starts a worker
+# for every hardware thread but one with each atlas, and its destructor
+# wakes each worker without holding the worker's mutex: a wakeup that
+# lands between the worker's check and its wait is lost, and the
+# destructor's join never returns. The unit tests watch its allocations
+# (xatlas::SetAlloc) to see that no other thread runs it.
 FetchContent_Declare(
     xatlas
     GIT_REPOSITORY https://github.com/jpcy/xatlas.git
@@ -1070,8 +1077,11 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(xatlas)
 add_library(xatlas STATIC ${xatlas_SOURCE_DIR}/source/xatlas/xatlas.cpp)
 target_include_directories(xatlas SYSTEM PUBLIC $<BUILD_INTERFACE:${xatlas_SOURCE_DIR}/source/xatlas>)
-target_link_libraries(xatlas PRIVATE Threads::Threads)
+target_compile_definitions(xatlas PRIVATE XA_MULTITHREADED=0)
 target_link_libraries(alpha_assets PRIVATE xatlas)
+if(ALPHAENGINE_BUILD_TESTS)
+    target_link_libraries(alpha_tests PRIVATE xatlas)
+endif()
 
 # Ogg Vorbis and Opus — the audio codecs core/audio decodes and the cook
 # step encodes (see cmake/audio_codecs.cmake), only for the engine's audio.

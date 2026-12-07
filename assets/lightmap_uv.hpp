@@ -47,7 +47,8 @@ namespace assets
      * gains vertices: its records, its indices and its morph targets'
      * offsets are rewritten, each new vertex a copy of the one it was split
      * from, and what the mesh draws is unchanged. The same mesh and
-     * @p options always give the same result.
+     * @p options always give the same result. The unwrap runs on the
+     * calling thread alone: xatlas starts no thread of its own.
      *
      * Indexed triangle geometry whose records lead with a @c vec3 position
      * (every named @ref vertex_format), with no levels of detail yet, only:
