@@ -159,12 +159,40 @@ namespace runtime::physics
      * After each step the joint's state reports where it is (a hinge's
      * angle, a slider's position, a distance joint's length).
      *
+     * **Ragdolls.** A @ref ragdoll_state registered with @ref attach gets a
+     * ragdoll: a body per part of its definition
+     * (runtime/physics/ragdoll.hpp), in its joint's frame, each tied to its
+     * parent part's by a cone or a hinge constraint whose rest position is
+     * the bind pose, every body on the state's collision layer. It is built
+     * at the start of the first step where the state is active and has a
+     * definition and a target pose for every part, its bodies at their
+     * targets, and built again when the definition, the scale or the layer
+     * changes; it leaves the simulation at once when its node is disabled
+     * or its state detached. Parts tied together, and parts that overlap in
+     * the bind pose, do not collide with each other; they collide with
+     * everything else, other ragdolls' parts included. Each step, before
+     * simulating, every part moves as the state's mode says
+     * (@ref ragdoll_mode): a kinematic part is driven to its target over
+     * the step (one more than 2 metres from it, at the ragdoll's scale, is
+     * put there at once), a powered part's motor drives it towards its
+     * target's rotation relative to its parent part's target, and the
+     * ragdoll is kept awake, and a simulated part moves freely. A switch
+     * between modes keeps every body's velocity, so a character that goes
+     * limp running keeps its momentum. Then the impulses, the velocity and
+     * the wake request queued on the state apply to its dynamic parts.
+     * After each step the state reports every part's pose, the fastest
+     * part's speed and whether the ragdoll sleeps. The queries see a part
+     * as the node its state names for it (@ref ragdoll_state::part_nodes)
+     * and leave it out when told to ignore that node or the ragdoll's own;
+     * contact events name that node too and go to the state's listeners.
+     *
      * **Debug draw.** @ref debug_lines describes every collider — green
      * dynamic (dim when asleep), blue kinematic, grey static, yellow
      * trigger — every character, cyan on walkable ground and orange
-     * otherwise, every joint in magenta (its two anchors joined, its axis
-     * and, for a hinge, its angle) with its limits in yellow, and the last
-     * step's contact points in red. Tools builds
+     * otherwise, every ragdoll part like a body with its anchor joined to
+     * its parent part's in magenta, every joint in magenta (its two
+     * anchors joined, its axis and, for a hinge, its angle) with its limits
+     * in yellow, and the last step's contact points in red. Tools builds
      * draw it on top of the scene through the debug-draw functions
      * (@ref draw_debug, physics_debug_draw.hpp), which the editor calls
      * every frame while its Helpers panel's Physics toggle is on. The world
@@ -253,8 +281,8 @@ namespace runtime::physics
         /**
          * @brief @ref raycast that also passes through the bodies of the
          *        nodes in @p ignore (their colliders, rigidbodies and
-         *        characters), as a line of sight from a node that has a body
-         *        of its own to another does.
+         *        characters, and the parts of their ragdolls), as a line of
+         *        sight from a node that has a body of its own to another does.
          */
         std::optional<raycast_hit> raycast(const core::math::ray& ray,
                                            float max_distance,
@@ -363,6 +391,9 @@ namespace runtime::physics
         /** @brief Number of joints currently in the simulation. */
         std::size_t joint_count() const noexcept;
 
+        /** @brief Number of ragdolls currently in the simulation. */
+        std::size_t ragdoll_count() const noexcept;
+
         /**
          * @brief Appends the debug wireframe — every collider, character and
          *        joint plus the last step's contact points — as line-segment
@@ -415,6 +446,16 @@ namespace runtime::physics
          *        the next step.
          */
         void refresh_active(joint_state& state);
+        /** @brief Registers @p state as a ragdoll of @p owner. */
+        void attach(runtime::node& owner, ragdoll_state& state);
+        /** @brief Unregisters @p state; its ragdoll leaves the simulation at once. */
+        void detach(ragdoll_state& state);
+        /**
+         * @brief Takes @p state's ragdoll out of the simulation at once after
+         *        its node was disabled; it is built again at the next step
+         *        once the node is enabled.
+         */
+        void refresh_active(ragdoll_state& state);
         /** @brief Adds or removes @p owner's body after a component's active flag changed. */
         void refresh_active(runtime::node& owner);
 

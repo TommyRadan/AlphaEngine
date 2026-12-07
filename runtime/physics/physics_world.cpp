@@ -63,7 +63,9 @@
 #include <Jolt/Physics/Constraints/SliderConstraint.h>
 #include <Jolt/Physics/Constraints/SwingTwistConstraint.h>
 #include <Jolt/Physics/PhysicsSystem.h>
+#include <Jolt/Physics/Ragdoll/Ragdoll.h>
 #include <Jolt/RegisterTypes.h>
+#include <Jolt/Skeleton/Skeleton.h>
 
 #include <assets/terrain.hpp>
 #include <assets/terrain_edit.hpp>
@@ -76,6 +78,7 @@
 #include <runtime/components/drawn_bounds.hpp>
 #include <runtime/components/terrain_component.hpp>
 #include <runtime/node.hpp>
+#include <runtime/physics/ragdoll.hpp>
 
 namespace runtime::physics
 {
@@ -113,6 +116,10 @@ namespace runtime::physics
         constexpr float k_joint_marker_size = 0.05f;
         constexpr float k_joint_axis_length = 0.3f;
         constexpr float k_joint_limit_radius = 0.25f;
+        // How far, in metres at a ragdoll's scale, a kinematic ragdoll part
+        // may be from its target and still be driven there over the step
+        // rather than put there.
+        constexpr float k_ragdoll_teleport_distance = 2.0f;
 
         // Worlds sharing the process-wide Jolt state (allocator hooks, type
         // factory, collision dispatch tables).
@@ -1905,6 +1912,140 @@ namespace runtime::physics
             }
             return nullptr;
         }
+
+        // A ragdoll's Jolt ragdoll: what it was built from, and what was last
+        // applied to it, so each step changes only what changed.
+        struct ragdoll_record
+        {
+            runtime::node* owner{nullptr};
+            ragdoll_state* state{nullptr};
+            // The component is gone; the record is dropped at the start of
+            // the next step.
+            bool released{false};
+
+            // Its parts' bodies and constraints; the library's settings it
+            // was made from, which it keeps.
+            JPH::Ref<JPH::Ragdoll> ragdoll;
+            // The definition, scale and layer it was built with; a change to
+            // any rebuilds it.
+            std::shared_ptr<const ragdoll_definition> built_definition;
+            float built_scale{1.0f};
+            std::uint32_t built_layer{0};
+            // Each part's constraint in the ragdoll (-1 for the root), its
+            // motion type and its mass, as last applied.
+            std::vector<int> constraint_of;
+            std::vector<JPH::EMotionType> motion;
+            std::vector<float> masses;
+            // The motors' state and settings as last applied.
+            bool motors_on{false};
+            ragdoll_settings applied{};
+            // The bodies were put at their targets during this step: the
+            // previous pose is the latest one.
+            bool teleported{false};
+            // A warning about why it is not built was logged; reset once it is.
+            bool warned{false};
+        };
+
+        // Whether a ragdoll of @p settings moves the part @p part kinematically.
+        bool kinematic_part(const ragdoll_settings& settings, std::size_t part)
+        {
+            return settings.mode == ragdoll_mode::kinematic ||
+                   (settings.mode == ragdoll_mode::powered && settings.pinned && part == 0);
+        }
+
+        JPH::MotorSettings ragdoll_motor(const ragdoll_settings& settings)
+        {
+            JPH::MotorSettings motor;
+            motor.mSpringSettings.mFrequency = std::max(settings.motor_frequency, 0.0f);
+            motor.mSpringSettings.mDamping = std::max(settings.motor_damping, 0.0f);
+            motor.SetTorqueLimit(std::max(settings.motor_max_torque, 0.0f));
+            return motor;
+        }
+
+        // The Jolt shape of ragdoll part @p part at @p scale, in its body frame.
+        JPH::ShapeRefC ragdoll_shape_of(const ragdoll_part_definition& part, float scale)
+        {
+            JPH::ShapeRefC inner;
+            JPH::Quat rotation = to_jolt(part.shape_rotation);
+            const float radius = std::max(part.radius * scale, k_min_extent);
+            switch (part.shape)
+            {
+            case assets::ragdoll_shape::capsule:
+                if (part.half_height * scale > k_min_extent)
+                {
+                    // Jolt's capsule runs along its Y axis; the part's along its Z.
+                    rotation = (rotation * JPH::Quat::sRotation(JPH::Vec3::sAxisX(), math::half_pi)).Normalized();
+                    JPH::CapsuleShapeSettings settings{part.half_height * scale, radius};
+                    inner = create_shape(settings, "capsule");
+                    break;
+                }
+                [[fallthrough]];
+            case assets::ragdoll_shape::sphere:
+            {
+                JPH::SphereShapeSettings settings{radius};
+                inner = create_shape(settings, "sphere");
+                break;
+            }
+            case assets::ragdoll_shape::box:
+            {
+                const math::vec3 half = part.half_extents * scale;
+                JPH::BoxShapeSettings settings{to_jolt(math::vec3{
+                    std::max(half.x, k_min_extent), std::max(half.y, k_min_extent), std::max(half.z, k_min_extent)})};
+                inner = create_shape(settings, "box");
+                break;
+            }
+            }
+            if (inner == nullptr)
+            {
+                return nullptr;
+            }
+            JPH::RotatedTranslatedShapeSettings settings{to_jolt(part.center * scale), rotation, inner.GetPtr()};
+            return create_shape(settings, "ragdoll part");
+        }
+
+        // The constraint that ties part @p part to its parent part, whose
+        // bodies' centres of mass are @p com1 (the parent's) and @p com2 in
+        // their body frames, at @p scale.
+        JPH::Ref<JPH::TwoBodyConstraintSettings> ragdoll_constraint_of(const ragdoll_part_definition& part,
+                                                                       const JPH::Vec3& com1,
+                                                                       const JPH::Vec3& com2,
+                                                                       float scale,
+                                                                       float friction)
+        {
+            const JPH::Vec3 point1 = to_jolt(part.parent_anchor * scale) - com1;
+            const JPH::Vec3 point2 = to_jolt(part.anchor * scale) - com2;
+            if (part.constraint == assets::ragdoll_constraint::hinge)
+            {
+                auto hinge = new JPH::HingeConstraintSettings();
+                hinge->mSpace = JPH::EConstraintSpace::LocalToBodyCOM;
+                hinge->mPoint1 = point1;
+                hinge->mHingeAxis1 = to_jolt(part.parent_axis);
+                hinge->mNormalAxis1 = to_jolt(part.parent_normal);
+                hinge->mPoint2 = point2;
+                hinge->mHingeAxis2 = to_jolt(part.axis);
+                hinge->mNormalAxis2 = to_jolt(part.normal);
+                hinge->mLimitsMin = part.limit_min;
+                hinge->mLimitsMax = part.limit_max;
+                hinge->mMaxFrictionTorque = friction;
+                return hinge;
+            }
+            auto cone = new JPH::SwingTwistConstraintSettings();
+            cone->mSpace = JPH::EConstraintSpace::LocalToBodyCOM;
+            cone->mPosition1 = point1;
+            cone->mTwistAxis1 = to_jolt(part.parent_axis);
+            cone->mPlaneAxis1 = to_jolt(part.parent_normal);
+            cone->mPosition2 = point2;
+            cone->mTwistAxis2 = to_jolt(part.axis);
+            cone->mPlaneAxis2 = to_jolt(part.normal);
+            // As a cone joint's: the plane angle swings about the frame's
+            // second axis, the normal angle about its third.
+            cone->mPlaneHalfConeAngle = part.cone_angle_y;
+            cone->mNormalHalfConeAngle = part.cone_angle_z;
+            cone->mTwistMinAngle = part.twist_min;
+            cone->mTwistMaxAngle = part.twist_max;
+            cone->mMaxFrictionTorque = friction;
+            return cone;
+        }
     } // namespace
 
     struct world::impl
@@ -1964,6 +2105,17 @@ namespace runtime::physics
         std::vector<std::unique_ptr<joint_record>> joints;
         std::unordered_map<const joint_state*, joint_record*> by_joint;
         std::size_t released_joints{0};
+
+        // Ragdolls in the order their components were attached, kept like
+        // the body records; each part's body by its raw id, with its
+        // ragdoll and its index there; and the collision group the next
+        // ragdoll's parts share, so the filter that keeps its tied parts
+        // apart concerns them alone.
+        std::vector<std::unique_ptr<ragdoll_record>> ragdolls;
+        std::unordered_map<const ragdoll_state*, ragdoll_record*> by_ragdoll;
+        std::unordered_map<std::uint32_t, std::pair<ragdoll_record*, std::size_t>> parts_by_body;
+        std::size_t released_ragdolls{0};
+        JPH::CollisionGroup::GroupID next_ragdoll_group{1};
 
         body_record* find(std::uint32_t id) const
         {
@@ -2658,7 +2810,7 @@ namespace runtime::physics
                     // A dormant pair touching again woke up still in contact.
                     pair.dormant = false;
                 }
-                else if (pair.reported && find(pair.body1) != nullptr && find(pair.body2) != nullptr)
+                else if (pair.reported && contact_node(pair.body1) != nullptr && contact_node(pair.body2) != nullptr)
                 {
                     if (resting(pair.body1) && resting(pair.body2))
                     {
@@ -2700,19 +2852,21 @@ namespace runtime::physics
         // component, while it runs.
         void notify(std::uint32_t id, const collision_event& event)
         {
-            const body_record* record = find(id);
-            if (record == nullptr)
-            {
-                return;
-            }
             std::vector<collision_listener> listeners;
-            if (record->rigidbody != nullptr)
+            if (const body_record* record = find(id))
             {
-                copy_listeners(record->rigidbody->listeners.collision, listeners);
+                if (record->rigidbody != nullptr)
+                {
+                    copy_listeners(record->rigidbody->listeners.collision, listeners);
+                }
+                if (record->collider != nullptr)
+                {
+                    copy_listeners(record->collider->listeners.collision, listeners);
+                }
             }
-            if (record->collider != nullptr)
+            else if (const auto* part = part_of(id); part != nullptr && part->first->state != nullptr)
             {
-                copy_listeners(record->collider->listeners.collision, listeners);
+                copy_listeners(part->first->state->listeners.collision, listeners);
             }
             for (const collision_listener& listener : listeners)
             {
@@ -2722,19 +2876,21 @@ namespace runtime::physics
 
         void notify(std::uint32_t id, const trigger_event& event)
         {
-            const body_record* record = find(id);
-            if (record == nullptr)
-            {
-                return;
-            }
             std::vector<trigger_listener> listeners;
-            if (record->rigidbody != nullptr)
+            if (const body_record* record = find(id))
             {
-                copy_listeners(record->rigidbody->listeners.trigger, listeners);
+                if (record->rigidbody != nullptr)
+                {
+                    copy_listeners(record->rigidbody->listeners.trigger, listeners);
+                }
+                if (record->collider != nullptr)
+                {
+                    copy_listeners(record->collider->listeners.trigger, listeners);
+                }
             }
-            if (record->collider != nullptr)
+            else if (const auto* part = part_of(id); part != nullptr && part->first->state != nullptr)
             {
-                copy_listeners(record->collider->listeners.trigger, listeners);
+                copy_listeners(part->first->state->listeners.trigger, listeners);
             }
             for (const trigger_listener& listener : listeners)
             {
@@ -2750,14 +2906,12 @@ namespace runtime::physics
             ready.swap(pending);
             for (const pending_event& entry : ready)
             {
-                const body_record* first = find(entry.body1);
-                const body_record* second = find(entry.body2);
-                if (first == nullptr || second == nullptr)
+                runtime::node* first_node = contact_node(entry.body1);
+                runtime::node* second_node = contact_node(entry.body2);
+                if (first_node == nullptr || second_node == nullptr)
                 {
                     continue;
                 }
-                runtime::node* first_node = first->owner;
-                runtime::node* second_node = second->owner;
                 if (entry.trigger)
                 {
                     trigger_event event;
@@ -2818,15 +2972,64 @@ namespace runtime::physics
             }
         }
 
-        // The node behind body @p id: a body record's, or a character's whose inner body it is.
-        runtime::node* owner_of(std::uint32_t id) const
+        // The ragdoll part whose body is @p id, with its index there; null
+        // for any other body.
+        const std::pair<ragdoll_record*, std::size_t>* part_of(std::uint32_t id) const
+        {
+            const auto it = parts_by_body.find(id);
+            return it != parts_by_body.end() ? &it->second : nullptr;
+        }
+
+        // The node the queries and the contact events name for part
+        // @p index of @p record: the one its state names, else its owner.
+        static runtime::node* part_node(const ragdoll_record& record, std::size_t index)
+        {
+            if (record.state != nullptr && index < record.state->part_nodes.size())
+            {
+                if (runtime::node* named = record.state->part_nodes[index].get())
+                {
+                    return named;
+                }
+            }
+            return record.owner;
+        }
+
+        // The node the contact events name for body @p id: a body record's
+        // or a ragdoll part's; null for any other (a character's inner body).
+        runtime::node* contact_node(std::uint32_t id) const
         {
             if (const body_record* record = find(id))
             {
                 return record->owner;
             }
+            const auto* part = part_of(id);
+            return part != nullptr ? part_node(*part->first, part->second) : nullptr;
+        }
+
+        // The node behind body @p id: a body record's, a character's whose
+        // inner body it is, or a ragdoll part's.
+        runtime::node* owner_of(std::uint32_t id) const
+        {
+            if (runtime::node* node = contact_node(id))
+            {
+                return node;
+            }
             const auto character = characters_by_body.find(id);
             return character != characters_by_body.end() ? character->second->owner : nullptr;
+        }
+
+        // Whether body @p id belongs to one of @p nodes: its node is one, or,
+        // for a ragdoll part, the ragdoll's own node.
+        bool belongs_to(std::uint32_t id, std::span<const runtime::node* const> nodes) const
+        {
+            const auto named = [&nodes](const runtime::node* node)
+            { return std::find(nodes.begin(), nodes.end(), node) != nodes.end(); };
+            if (named(owner_of(id)))
+            {
+                return true;
+            }
+            const auto* part = part_of(id);
+            return part != nullptr && named(part->first->owner);
         }
 
         void destroy_character(character_record& record)
@@ -3511,8 +3714,413 @@ namespace runtime::physics
             }
         }
 
+        void destroy_ragdoll(ragdoll_record& record)
+        {
+            if (record.ragdoll == nullptr)
+            {
+                return;
+            }
+            for (const JPH::BodyID& id : record.ragdoll->GetBodyIDs())
+            {
+                parts_by_body.erase(raw_id(id));
+            }
+            record.ragdoll->RemoveFromPhysicsSystem();
+            // The ragdoll destroys its bodies, and its constraints go with it.
+            record.ragdoll = nullptr;
+            record.built_definition.reset();
+            record.constraint_of.clear();
+            record.motion.clear();
+            record.masses.clear();
+            record.motors_on = false;
+            if (record.state != nullptr)
+            {
+                record.state->simulated = false;
+                record.state->sleeping = false;
+                record.state->speed = 0.0f;
+            }
+            ++revision;
+        }
+
+        void compact_ragdolls()
+        {
+            if (released_ragdolls == 0)
+            {
+                return;
+            }
+            std::erase_if(ragdolls, [](const std::unique_ptr<ragdoll_record>& entry) { return entry->released; });
+            released_ragdolls = 0;
+        }
+
+        static void warn_ragdoll(ragdoll_record& record, const char* reason)
+        {
+            if (!record.warned)
+            {
+                LOG_WRN("Physics: the ragdoll on node '%s' is not built: %s", record.owner->name().c_str(), reason);
+                record.warned = true;
+            }
+        }
+
+        static float ragdoll_scale(const ragdoll_state& state)
+        {
+            return state.scale > 0.0f && std::isfinite(state.scale) ? state.scale : 1.0f;
+        }
+
+        // Builds @p record's ragdoll from its state's definition, every body
+        // at its target, and adds it to the simulation.
+        bool build_ragdoll(ragdoll_record& record)
+        {
+            ragdoll_state& state = *record.state;
+            const ragdoll_definition& definition = *state.definition;
+            const float scale = ragdoll_scale(state);
+            const std::size_t count = definition.parts.size();
+            JPH::Ref<JPH::RagdollSettings> settings = new JPH::RagdollSettings();
+            settings->mSkeleton = new JPH::Skeleton();
+            settings->mParts.resize(count);
+            std::vector<JPH::Mat44> bind(count);
+            const float mass_scale = scale * scale * scale;
+            for (std::size_t i = 0; i < count; ++i)
+            {
+                const ragdoll_part_definition& part = definition.parts[i];
+                settings->mSkeleton->AddJoint(part.joint_name, part.parent);
+                const JPH::ShapeRefC shape = ragdoll_shape_of(part, scale);
+                if (shape == nullptr)
+                {
+                    warn_ragdoll(record, "a part's shape cannot be built");
+                    return false;
+                }
+                JPH::RagdollSettings::Part& body = settings->mParts[i];
+                body.SetShape(shape);
+                body.mPosition = to_jolt_position(state.targets[i].position);
+                body.mRotation = to_jolt(state.targets[i].rotation);
+                body.mMotionType =
+                    kinematic_part(state.settings, i) ? JPH::EMotionType::Kinematic : JPH::EMotionType::Dynamic;
+                body.mObjectLayer = object_layer(state.settings.layer, true);
+                body.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
+                body.mMassPropertiesOverride.mMass = std::max(part.mass * mass_scale, 1.0e-3f);
+                body.mFriction = definition.friction;
+                body.mRestitution = definition.restitution;
+                body.mLinearDamping = definition.linear_damping;
+                body.mAngularDamping = definition.angular_damping;
+                bind[i] =
+                    JPH::Mat44::sRotationTranslation(to_jolt(part.bind_rotation), to_jolt(part.bind_position * scale));
+                if (part.parent >= 0)
+                {
+                    const JPH::Vec3 com1 =
+                        settings->mParts[static_cast<std::size_t>(part.parent)].GetShape()->GetCenterOfMass();
+                    body.mToParent =
+                        ragdoll_constraint_of(part, com1, shape->GetCenterOfMass(), scale, definition.joint_friction);
+                }
+            }
+            // Limits the mass ratios across the constraints and gives every
+            // parent at least its children's inertia, so the chain holds
+            // together; then keeps tied parts, and parts that overlap in the
+            // bind pose, from colliding with each other.
+            settings->Stabilize();
+            settings->DisableParentChildCollisions(bind.data());
+            settings->CalculateBodyIndexToConstraintIndex();
+            JPH::Ref<JPH::Ragdoll> made = settings->CreateRagdoll(next_ragdoll_group, 0, system.get());
+            if (made == nullptr)
+            {
+                if (!reported_body_limit)
+                {
+                    LOG_WRN("Physics: body limit (%u) reached; a ragdoll is not built", k_max_bodies);
+                    reported_body_limit = true;
+                }
+                return false;
+            }
+            ++next_ragdoll_group;
+            made->AddToPhysicsSystem(JPH::EActivation::Activate);
+            record.ragdoll = made;
+            record.built_definition = state.definition;
+            record.built_scale = scale;
+            record.built_layer = state.settings.layer;
+            record.constraint_of.assign(count, -1);
+            record.motion.resize(count);
+            record.masses.resize(count);
+            for (std::size_t i = 0; i < count; ++i)
+            {
+                record.constraint_of[i] = settings->GetConstraintIndexForBodyIndex(static_cast<int>(i));
+                record.motion[i] = settings->mParts[i].mMotionType;
+                record.masses[i] = settings->mParts[i].GetMassProperties().mMass;
+                parts_by_body[raw_id(made->GetBodyID(static_cast<int>(i)))] = {&record, i};
+            }
+            record.motors_on = false;
+            record.teleported = true;
+            record.warned = false;
+            ++revision;
+            return true;
+        }
+
+        // Points the motors of @p record's ragdoll at their targets, powered,
+        // or turns them off.
+        void drive_ragdoll_motors(ragdoll_record& record)
+        {
+            const ragdoll_state& state = *record.state;
+            const bool powered = state.settings.mode == ragdoll_mode::powered;
+            if (!powered && !record.motors_on)
+            {
+                return;
+            }
+            const bool retune = !record.motors_on || record.applied.motor_frequency != state.settings.motor_frequency ||
+                                record.applied.motor_damping != state.settings.motor_damping ||
+                                record.applied.motor_max_torque != state.settings.motor_max_torque;
+            const JPH::MotorSettings motor = ragdoll_motor(state.settings);
+            const JPH::EMotorState motor_state = powered ? JPH::EMotorState::Position : JPH::EMotorState::Off;
+            const std::vector<ragdoll_part_definition>& parts = state.definition->parts;
+            for (std::size_t i = 0; i < parts.size(); ++i)
+            {
+                const int index = record.constraint_of[i];
+                if (index < 0 || parts[i].parent < 0)
+                {
+                    continue;
+                }
+                // The bodies sit in their joints' frames, so the target of
+                // the second body's rotation relative to the first's is the
+                // targets' relative rotation.
+                const math::quat relative =
+                    math::inverse(state.targets[static_cast<std::size_t>(parts[i].parent)].rotation) *
+                    state.targets[i].rotation;
+                JPH::TwoBodyConstraint* constraint = record.ragdoll->GetConstraint(index);
+                if (constraint->GetSubType() == JPH::EConstraintSubType::SwingTwist)
+                {
+                    auto* cone = static_cast<JPH::SwingTwistConstraint*>(constraint);
+                    if (retune)
+                    {
+                        cone->GetSwingMotorSettings() = motor;
+                        cone->GetTwistMotorSettings() = motor;
+                    }
+                    cone->SetSwingMotorState(motor_state);
+                    cone->SetTwistMotorState(motor_state);
+                    if (powered)
+                    {
+                        cone->SetTargetOrientationBS(to_jolt(relative));
+                    }
+                }
+                else if (constraint->GetSubType() == JPH::EConstraintSubType::Hinge)
+                {
+                    auto* hinge = static_cast<JPH::HingeConstraint*>(constraint);
+                    if (retune)
+                    {
+                        hinge->GetMotorSettings() = motor;
+                    }
+                    hinge->SetMotorState(motor_state);
+                    if (powered)
+                    {
+                        hinge->SetTargetOrientationBS(to_jolt(relative));
+                    }
+                }
+            }
+            record.motors_on = powered;
+            record.applied = state.settings;
+            if (powered)
+            {
+                // A motor turning towards a new target does not wake its bodies.
+                record.ragdoll->Activate();
+            }
+        }
+
+        // Pushes every ragdoll's state into the simulation: builds, rebuilds
+        // and destroys ragdolls, sets each part's motion, drives kinematic
+        // parts and motors to their targets and applies what is queued.
+        void sync_ragdolls(float delta_seconds)
+        {
+            JPH::BodyInterface& bodies = system->GetBodyInterface();
+            for (auto& entry : ragdolls)
+            {
+                ragdoll_record& record = *entry;
+                if (record.released)
+                {
+                    continue;
+                }
+                ragdoll_state& state = *record.state;
+                record.teleported = false;
+                const ragdoll_definition* definition = state.definition.get();
+                const bool wanted = state.active && definition != nullptr && !definition->parts.empty() &&
+                                    state.targets.size() == definition->parts.size();
+                if (!wanted)
+                {
+                    destroy_ragdoll(record);
+                    state.clear_pending();
+                    continue;
+                }
+                const float scale = ragdoll_scale(state);
+                if (record.ragdoll != nullptr &&
+                    (record.built_definition != state.definition || !nearly_equal(record.built_scale, scale) ||
+                     record.built_layer != state.settings.layer))
+                {
+                    destroy_ragdoll(record);
+                }
+                const bool fresh = record.ragdoll == nullptr;
+                if (fresh && !build_ragdoll(record))
+                {
+                    state.clear_pending();
+                    continue;
+                }
+                const std::size_t count = definition->parts.size();
+                const JPH::Array<JPH::BodyID>& ids = record.ragdoll->GetBodyIDs();
+                if (state.teleport_requested && !fresh)
+                {
+                    for (std::size_t i = 0; i < count; ++i)
+                    {
+                        bodies.SetPositionAndRotation(ids[i],
+                                                      to_jolt_position(state.targets[i].position),
+                                                      to_jolt(state.targets[i].rotation),
+                                                      JPH::EActivation::Activate);
+                        bodies.SetLinearAndAngularVelocity(ids[i], JPH::Vec3::sZero(), JPH::Vec3::sZero());
+                    }
+                    record.ragdoll->ResetWarmStart();
+                    record.teleported = true;
+                }
+                for (std::size_t i = 0; i < count; ++i)
+                {
+                    const JPH::EMotionType motion =
+                        kinematic_part(state.settings, i) ? JPH::EMotionType::Kinematic : JPH::EMotionType::Dynamic;
+                    if (record.motion[i] != motion)
+                    {
+                        // The body keeps its velocity: a character that goes
+                        // limp running keeps its momentum.
+                        bodies.SetMotionType(ids[i], motion, JPH::EActivation::Activate);
+                        record.motion[i] = motion;
+                    }
+                }
+                drive_ragdoll_motors(record);
+                const float reach = k_ragdoll_teleport_distance * scale;
+                for (std::size_t i = 0; i < count; ++i)
+                {
+                    if (record.motion[i] != JPH::EMotionType::Kinematic)
+                    {
+                        continue;
+                    }
+                    const ragdoll_part_pose& target = state.targets[i];
+                    const math::vec3 position = from_jolt_position(bodies.GetPosition(ids[i]));
+                    if (math::length(target.position - position) > reach)
+                    {
+                        bodies.SetPositionAndRotation(ids[i],
+                                                      to_jolt_position(target.position),
+                                                      to_jolt(target.rotation),
+                                                      JPH::EActivation::Activate);
+                        bodies.SetLinearAndAngularVelocity(ids[i], JPH::Vec3::sZero(), JPH::Vec3::sZero());
+                        record.teleported = true;
+                        continue;
+                    }
+                    bodies.MoveKinematic(
+                        ids[i], to_jolt_position(target.position), to_jolt(target.rotation), delta_seconds);
+                }
+
+                float dynamic_mass = 0.0f;
+                for (std::size_t i = 0; i < count; ++i)
+                {
+                    dynamic_mass += record.motion[i] == JPH::EMotionType::Dynamic ? record.masses[i] : 0.0f;
+                }
+                for (const ragdoll_impulse& impulse : state.impulses)
+                {
+                    if (!(dynamic_mass > 0.0f))
+                    {
+                        break;
+                    }
+                    if (!impulse.at_point)
+                    {
+                        for (std::size_t i = 0; i < count; ++i)
+                        {
+                            if (record.motion[i] == JPH::EMotionType::Dynamic)
+                            {
+                                bodies.AddImpulse(ids[i], to_jolt(impulse.impulse * (record.masses[i] / dynamic_mass)));
+                            }
+                        }
+                        continue;
+                    }
+                    std::size_t nearest = count;
+                    float nearest_distance = 0.0f;
+                    for (std::size_t i = 0; i < count; ++i)
+                    {
+                        if (record.motion[i] != JPH::EMotionType::Dynamic)
+                        {
+                            continue;
+                        }
+                        const float distance =
+                            math::length(from_jolt_position(bodies.GetCenterOfMassPosition(ids[i])) - impulse.point);
+                        if (nearest == count || distance < nearest_distance)
+                        {
+                            nearest = i;
+                            nearest_distance = distance;
+                        }
+                    }
+                    bodies.AddImpulse(ids[nearest], to_jolt(impulse.impulse), to_jolt_position(impulse.point));
+                }
+                if (state.velocity_set)
+                {
+                    for (std::size_t i = 0; i < count; ++i)
+                    {
+                        if (record.motion[i] == JPH::EMotionType::Dynamic)
+                        {
+                            bodies.SetLinearVelocity(ids[i], to_jolt(state.velocity));
+                        }
+                    }
+                }
+                if (state.wake_requested)
+                {
+                    record.ragdoll->Activate();
+                }
+                state.clear_pending();
+            }
+        }
+
+        // Writes every ragdoll's part poses, fastest speed and sleep state
+        // back to its state.
+        void report_ragdolls()
+        {
+            const JPH::BodyInterface& bodies = system->GetBodyInterface();
+            for (auto& entry : ragdolls)
+            {
+                ragdoll_record& record = *entry;
+                if (record.released || record.ragdoll == nullptr)
+                {
+                    continue;
+                }
+                ragdoll_state& state = *record.state;
+                const JPH::Array<JPH::BodyID>& ids = record.ragdoll->GetBodyIDs();
+                const bool restart = record.teleported || state.current.size() != ids.size();
+                state.previous = state.current;
+                state.current.resize(ids.size());
+                float fastest = 0.0f;
+                for (std::size_t i = 0; i < ids.size(); ++i)
+                {
+                    JPH::RVec3 position;
+                    JPH::Quat rotation;
+                    bodies.GetPositionAndRotation(ids[i], position, rotation);
+                    state.current[i] = ragdoll_part_pose{from_jolt_position(position), from_jolt(rotation)};
+                    fastest = std::max(fastest, bodies.GetLinearVelocity(ids[i]).Length());
+                }
+                if (restart)
+                {
+                    state.previous = state.current;
+                }
+                state.simulated = true;
+                state.sleeping = !record.ragdoll->IsActive();
+                state.speed = fastest;
+            }
+        }
+
         void shut_down()
         {
+            // A ragdoll's constraints and bodies go together.
+            for (auto& entry : ragdolls)
+            {
+                if (entry->released)
+                {
+                    continue;
+                }
+                if (system != nullptr)
+                {
+                    destroy_ragdoll(*entry);
+                }
+                entry->state->attached = nullptr;
+                entry->state->simulated = false;
+            }
+            ragdolls.clear();
+            by_ragdoll.clear();
+            parts_by_body.clear();
+            released_ragdolls = 0;
             // Constraints point at their bodies, so they go first.
             for (auto& entry : joints)
             {
@@ -3658,6 +4266,7 @@ namespace runtime::physics
         self.compact_records();
         self.compact_characters();
         self.compact_joints();
+        self.compact_ragdolls();
         if (self.sync_in(step_seconds) >= k_bulk_add_bodies)
         {
             // Bodies added one at a time leave the broad phase unbalanced
@@ -3666,6 +4275,7 @@ namespace runtime::physics
             self.system->OptimizeBroadPhase();
         }
         self.sync_joints();
+        self.sync_ragdolls(step_seconds);
         self.sync_characters();
         self.update_characters(step_seconds);
         if (self.system->GetNumBodies() > 0)
@@ -3675,6 +4285,7 @@ namespace runtime::physics
         }
         self.sync_out();
         self.report_joints();
+        self.report_ragdolls();
         self.finish_rides();
         self.process_contacts();
         ++self.revision;
@@ -3726,6 +4337,7 @@ namespace runtime::physics
             // the order their records were made, the bodies' then the
             // characters'.
             std::vector<const void*> hit;
+            std::vector<std::uint32_t> hit_parts;
             for (const JPH::CollideShapeResult& result : collector.mHits)
             {
                 const std::uint32_t id = raw_id(result.mBodyID2);
@@ -3737,6 +4349,10 @@ namespace runtime::physics
                          character != self.characters_by_body.end())
                 {
                     hit.push_back(character->second);
+                }
+                else if (self.part_of(id) != nullptr)
+                {
+                    hit_parts.push_back(id);
                 }
             }
             for (const auto& record : self.records)
@@ -3751,6 +4367,24 @@ namespace runtime::physics
                 if (!record->released && std::find(hit.begin(), hit.end(), record.get()) != hit.end())
                 {
                     nodes.push_back(record->owner);
+                }
+            }
+            // Then the ragdolls' parts, each node once.
+            for (const auto& record : self.ragdolls)
+            {
+                if (record->released || record->ragdoll == nullptr || hit_parts.empty())
+                {
+                    continue;
+                }
+                const JPH::Array<JPH::BodyID>& parts = record->ragdoll->GetBodyIDs();
+                for (std::size_t i = 0; i < parts.size(); ++i)
+                {
+                    runtime::node* node = Impl::part_node(*record, i);
+                    if (std::find(hit_parts.begin(), hit_parts.end(), raw_id(parts[i])) != hit_parts.end() &&
+                        std::find(nodes.begin(), nodes.end(), node) == nodes.end())
+                    {
+                        nodes.push_back(node);
+                    }
                 }
             }
             return nodes;
@@ -4002,8 +4636,7 @@ namespace runtime::physics
                 {
                     return true;
                 }
-                const runtime::node* owner = m_world.owner_of(raw_id(id));
-                return std::find(m_ignore.begin(), m_ignore.end(), owner) == m_ignore.end();
+                return !m_world.belongs_to(raw_id(id), m_ignore);
             }
 
             bool ShouldCollideLocked(const JPH::Body& body) const override
@@ -4078,6 +4711,14 @@ namespace runtime::physics
             count += !entry->released && entry->character != nullptr ? 1 : 0;
         }
         return count;
+    }
+
+    std::size_t world::ragdoll_count() const noexcept
+    {
+        return static_cast<std::size_t>(std::count_if(m_impl->ragdolls.begin(),
+                                                      m_impl->ragdolls.end(),
+                                                      [](const std::unique_ptr<ragdoll_record>& entry)
+                                                      { return !entry->released && entry->ragdoll != nullptr; }));
     }
 
     std::size_t world::joint_count() const noexcept
@@ -4208,6 +4849,74 @@ namespace runtime::physics
                         record.drawn.radius,
                         record.drawn.half_height,
                         color);
+        }
+
+        // Ragdolls: each part like a body, and each part's anchor joined to
+        // where its parent part holds it.
+        for (const auto& entry : self.ragdolls)
+        {
+            if (entry->released || entry->ragdoll == nullptr)
+            {
+                continue;
+            }
+            const ragdoll_record& record = *entry;
+            const std::vector<ragdoll_part_definition>& parts = record.built_definition->parts;
+            const float scale = record.built_scale;
+            const JPH::Array<JPH::BodyID>& ids = record.ragdoll->GetBodyIDs();
+            const auto pose_of = [&bodies, &ids](std::size_t i)
+            {
+                JPH::RVec3 position;
+                JPH::Quat rotation;
+                bodies.GetPositionAndRotation(ids[i], position, rotation);
+                return ragdoll_part_pose{from_jolt_position(position), from_jolt(rotation)};
+            };
+            for (std::size_t i = 0; i < parts.size(); ++i)
+            {
+                const ragdoll_part_definition& part = parts[i];
+                const ragdoll_part_pose body = pose_of(i);
+                const bool awake = bodies.IsActive(ids[i]);
+                const math::vec3 color = record.motion[i] == JPH::EMotionType::Kinematic
+                                             ? math::vec3{0.3f, 0.6f, 1.0f}
+                                             : (awake ? math::vec3{0.2f, 1.0f, 0.3f} : math::vec3{0.25f, 0.5f, 0.3f});
+                const math::vec3 center = body.position + body.rotation * (part.center * scale);
+                const math::quat turn = body.rotation * part.shape_rotation;
+                const math::vec3 x_axis = turn * math::vec3{1.0f, 0.0f, 0.0f};
+                const math::vec3 y_axis = turn * math::vec3{0.0f, 1.0f, 0.0f};
+                const math::vec3 z_axis = turn * math::vec3{0.0f, 0.0f, 1.0f};
+                const float r = std::max(part.radius * scale, k_min_extent);
+                if (part.shape == assets::ragdoll_shape::box)
+                {
+                    const math::vec3 half = part.half_extents * scale;
+                    std::array<math::vec3, 8> corners{};
+                    for (std::size_t corner = 0; corner < corners.size(); ++corner)
+                    {
+                        corners[corner] = center + x_axis * ((corner & 1u) != 0 ? half.x : -half.x) +
+                                          y_axis * ((corner & 2u) != 0 ? half.y : -half.y) +
+                                          z_axis * ((corner & 4u) != 0 ? half.z : -half.z);
+                    }
+                    add_box(positions, colors, corners, color);
+                }
+                else if (part.shape == assets::ragdoll_shape::capsule && part.half_height * scale > k_min_extent)
+                {
+                    add_capsule(
+                        positions, colors, center, {x_axis, y_axis, z_axis}, r, part.half_height * scale, color);
+                }
+                else
+                {
+                    add_arc(positions, colors, center, x_axis, y_axis, r, 0.0f, math::two_pi, k_circle_segments, color);
+                    add_arc(positions, colors, center, x_axis, z_axis, r, 0.0f, math::two_pi, k_circle_segments, color);
+                    add_arc(positions, colors, center, y_axis, z_axis, r, 0.0f, math::two_pi, k_circle_segments, color);
+                }
+                if (part.parent >= 0)
+                {
+                    const ragdoll_part_pose held = pose_of(static_cast<std::size_t>(part.parent));
+                    add_segment(positions,
+                                colors,
+                                held.position + held.rotation * (part.parent_anchor * scale),
+                                body.position + body.rotation * (part.anchor * scale),
+                                joint_color());
+                }
+            }
         }
 
         // Joints: their two anchors joined, a cross on the second, its axis
@@ -4531,6 +5240,62 @@ namespace runtime::physics
         if (!state.active)
         {
             self.drop_joint(*it->second);
+        }
+    }
+
+    void world::attach(runtime::node& owner, ragdoll_state& state)
+    {
+        if (state.attached != nullptr)
+        {
+            state.attached->detach(state);
+        }
+        state.owner = &owner;
+        impl& self = *m_impl;
+        if (!self.initialized)
+        {
+            LOG_WRN("Physics: ragdoll attached before the physics world is up; it is not built");
+            return;
+        }
+        self.ragdolls.push_back(std::make_unique<ragdoll_record>());
+        ragdoll_record& record = *self.ragdolls.back();
+        record.owner = &owner;
+        record.state = &state;
+        self.by_ragdoll[&state] = &record;
+        state.attached = this;
+    }
+
+    void world::detach(ragdoll_state& state)
+    {
+        if (state.attached != this)
+        {
+            return;
+        }
+        state.attached = nullptr;
+        impl& self = *m_impl;
+        const auto it = self.by_ragdoll.find(&state);
+        if (it == self.by_ragdoll.end())
+        {
+            return;
+        }
+        ragdoll_record& record = *it->second;
+        self.destroy_ragdoll(record);
+        record.state = nullptr;
+        record.released = true;
+        ++self.released_ragdolls;
+        self.by_ragdoll.erase(it);
+    }
+
+    void world::refresh_active(ragdoll_state& state)
+    {
+        impl& self = *m_impl;
+        const auto it = self.by_ragdoll.find(&state);
+        if (!self.initialized || state.attached != this || it == self.by_ragdoll.end())
+        {
+            return;
+        }
+        if (!state.active)
+        {
+            self.destroy_ragdoll(*it->second);
         }
     }
 } // namespace runtime::physics
