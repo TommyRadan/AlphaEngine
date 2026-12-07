@@ -48,8 +48,9 @@
  *   shear and bend compliances and the kind of bend, the pressure, the
  *   solver iterations, the damping, friction, restitution, gravity factor
  *   and particle radius, whether it is double-sided and may sleep, the
- *   wind (its velocity, drag and turbulence) and the collision layer. The
- *   particles' positions are not saved.
+ *   wind (its velocity, drag and turbulence), the collision layer and, for
+ *   cloth on a character, the joint it is skinned to, how far its free side
+ *   swings and its back stop. The particles' positions are not saved.
  */
 
 #include <runtime/components/component_types_areas.hpp>
@@ -651,11 +652,11 @@ namespace
 
     // A soft body field over the member @p member of its settings.
     template<typename V>
-    void soft_body_field(runtime::type_builder<soft_body_component>& builder,
-                         const char* name,
-                         V physics::soft_body_settings::*member)
+    runtime::type_builder<soft_body_component>& soft_body_field(runtime::type_builder<soft_body_component>& builder,
+                                                                const char* name,
+                                                                V physics::soft_body_settings::*member)
     {
-        builder.field(
+        return builder.field(
             name,
             [member](const soft_body_component& body) { return body.settings().*member; },
             [member](soft_body_component& body, V value)
@@ -724,6 +725,14 @@ namespace
         soft_body_field(body, "wind_drag", &physics::soft_body_settings::wind_drag);
         soft_body_field(body, "wind_turbulence", &physics::soft_body_settings::wind_turbulence);
         soft_body_field(body, "layer", &physics::soft_body_settings::layer);
+        body.field("skin_joint", &soft_body_component::skin_joint, &soft_body_component::set_skin_joint);
+        const auto skinned = [](const soft_body_component& b) { return !b.skin_joint().empty(); };
+        body.field("skin_max_distance",
+                   &soft_body_component::skin_max_distance,
+                   &soft_body_component::set_skin_max_distance)
+            .when(skinned);
+        soft_body_field(body, "back_stop_distance", &physics::soft_body_settings::back_stop_distance).when(skinned);
+        soft_body_field(body, "back_stop_radius", &physics::soft_body_settings::back_stop_radius).when(skinned);
     }
 
 } // namespace

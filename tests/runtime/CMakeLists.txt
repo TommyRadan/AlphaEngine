@@ -63,6 +63,7 @@ if(ALPHAENGINE_WITH_PHYSICS)
         ragdoll_component_tests.cpp
         ragdoll_tests.cpp
         ragdoll_world_tests.cpp
+        soft_body_component_tests.cpp
         soft_body_tests.cpp
         terrain_collision_tests.cpp
         vehicle_tests.cpp
