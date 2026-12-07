@@ -926,7 +926,7 @@ if(ALPHAENGINE_WITH_PHYSICS)
     # all of that onto every source of the world module, so the module links
     # the library alone — through an interface target whose $<LINK_ONLY:...>
     # link carries no usage requirements — and hands them to the physics
-    # implementation unit, the only one that includes Jolt, as source
+    # implementation units, the only ones that include Jolt, as source
     # properties (set here because source properties apply to targets defined
     # in the same directory). Both sides evaluate the same properties per
     # configuration, so the Debug / Release defines always agree with the
@@ -939,6 +939,7 @@ if(ALPHAENGINE_WITH_PHYSICS)
     alpha_system_include_options(ALPHAENGINE_JOLT_INCLUDE_OPTIONS ${joltphysics_SOURCE_DIR})
     set_source_files_properties(
         ${PROJECT_SOURCE_DIR}/runtime/physics/physics_world.cpp
+        ${PROJECT_SOURCE_DIR}/runtime/physics/soft_body_simulation.cpp
         PROPERTIES
             COMPILE_DEFINITIONS "$<TARGET_PROPERTY:Jolt,INTERFACE_COMPILE_DEFINITIONS>"
             COMPILE_OPTIONS "$<TARGET_PROPERTY:Jolt,INTERFACE_COMPILE_OPTIONS>;${ALPHAENGINE_JOLT_INCLUDE_OPTIONS}")

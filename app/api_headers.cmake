@@ -270,6 +270,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/physics/physics_vehicle.hpp
     runtime/physics/physics_world.hpp
     runtime/physics/ragdoll.hpp
+    runtime/physics/soft_body.hpp
     runtime/reflection.hpp
     runtime/replication/replicated_component.hpp
     runtime/replication/replication.hpp
