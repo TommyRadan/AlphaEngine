@@ -232,6 +232,11 @@ namespace runtime
         return state().sleeping;
     }
 
+    std::optional<physics::simulated_pose> rigidbody_component::simulated_pose() const
+    {
+        return state().pose;
+    }
+
     void rigidbody_component::wake_up()
     {
         state().wake_requested = true;

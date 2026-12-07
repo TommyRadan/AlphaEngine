@@ -416,3 +416,47 @@ TEST_CASE("physics: a free body spins the way its angular velocity says")
     world.quit();
     scene.quit();
 }
+
+TEST_CASE("physics: a dynamic body reports where the last step left it, which its node trails")
+{
+    core::event_bus events;
+    core::job_pool jobs;
+    runtime::scene scene;
+    scene.init();
+    runtime::physics::world world;
+    world.init(&events, jobs);
+
+    // A box whose shape sits off its node's origin, so its centre of mass does too.
+    runtime::node& box = scene.create_node();
+    box.transform.set_position(core::math::vec3{0.0f, 0.0f, 10.0f});
+    runtime::physics::collider_state shape;
+    shape.settings.fit_to_mesh = false;
+    shape.settings.center = core::math::vec3{1.0f, 0.0f, 0.0f};
+    runtime::physics::rigidbody_state body;
+    world.attach(box, shape);
+    world.attach(box, body);
+    CHECK_FALSE(body.pose.has_value());
+    world.step(k_step_seconds);
+    world.step(k_step_seconds);
+    REQUIRE(body.pose.has_value());
+    CHECK(body.pose->position.z < 10.0f);
+    CHECK(body.pose->center_of_mass.x == doctest::Approx(1.0f));
+    CHECK(body.pose->center_of_mass.z == doctest::Approx(body.pose->position.z));
+
+    // Halfway between the last two steps, the falling node is above where the body is.
+    world.interpolate(0.5f);
+    CHECK(box.transform.get_position().z > body.pose->position.z);
+    world.interpolate(1.0f);
+    CHECK(box.transform.get_position().z == doctest::Approx(body.pose->position.z));
+
+    // Moved by game code, the body is placed there at the next step, which reports it from there.
+    box.transform.set_position(core::math::vec3{5.0f, 0.0f, 10.0f});
+    world.step(k_step_seconds);
+    REQUIRE(body.pose.has_value());
+    CHECK(body.pose->position.x == doctest::Approx(5.0f));
+
+    world.detach(body);
+    world.detach(shape);
+    world.quit();
+    scene.quit();
+}
