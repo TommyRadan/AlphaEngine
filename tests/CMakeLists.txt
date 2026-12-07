@@ -46,6 +46,7 @@ target_sources(alpha_tests PRIVATE
     assets/png_encode_tests.cpp
     assets/reflection_capture_tests.cpp
     assets/skin_bounds_tests.cpp
+    assets/terrain_tests.cpp
     assets/texture_decode_tests.cpp
     assets/visual_script_tests.cpp
     core/async_io_tests.cpp

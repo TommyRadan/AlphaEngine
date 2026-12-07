@@ -69,6 +69,8 @@ target_sources(alpha_assets PRIVATE
     world_layout.hpp
     tangent.cpp
     tangent.hpp
+    terrain.cpp
+    terrain.hpp
     text_shaping.cpp
     text_shaping.hpp
     texture_decode.cpp

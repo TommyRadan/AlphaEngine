@@ -135,8 +135,10 @@ namespace assets
      * (.hlsl .hlsli), @c navmesh (.navmesh, a baked navigation mesh,
      * assets/navmesh_data.hpp), @c reflection_capture (.probe.ktx2, a
      * reflection probe's baked capture, assets/reflection_capture.hpp),
-     * @c lightmap (.lightmap.ktx2, a baked lightmap, assets/lightmap.hpp);
-     * no @c texture claims either of the last two.
+     * @c lightmap (.lightmap.ktx2, a baked lightmap, assets/lightmap.hpp),
+     * @c heightmap (.heightmap.png .r16, a terrain's heightmap) and
+     * @c splatmap (.splatmap.png, a terrain's splat map, assets/terrain.hpp);
+     * no @c texture claims any of the last four.
      */
     ALPHA_API std::string importer_for(std::string_view file_name);
 

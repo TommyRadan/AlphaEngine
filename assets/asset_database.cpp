@@ -223,6 +223,14 @@ namespace assets
         {
             return "navmesh";
         }
+        if (ends_with(".heightmap.png") || ends_with(".r16"))
+        {
+            return "heightmap";
+        }
+        if (ends_with(".splatmap.png"))
+        {
+            return "splatmap";
+        }
         if (ends_with(".animgraph.json"))
         {
             return "animation_graph";

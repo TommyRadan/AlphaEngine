@@ -43,6 +43,7 @@
 #include <assets/reflection_capture.hpp>
 #include <assets/sequence.hpp>
 #include <assets/string_table.hpp>
+#include <assets/terrain.hpp>
 #include <assets/texture_decode.hpp>
 #include <assets/visual_script.hpp>
 #include <assets/world_layout.hpp>
@@ -317,6 +318,36 @@ namespace assets
                 {
                     LOG_ERR("cook: %s is not a visual script: %s", label.c_str(), error.c_str());
                     return false;
+                }
+                return true;
+            }
+            if (importer == "heightmap" || importer == "splatmap")
+            {
+                // Shipped as they are: a terrain reads them through the
+                // VFS at the same path, cooked or not.
+                std::vector<std::byte> bytes;
+                std::string error;
+                if (!core::os::read_file(file, bytes, &error))
+                {
+                    LOG_ERR("cook: %s cannot be read: %s", label.c_str(), error.c_str());
+                    return false;
+                }
+                if (importer == "heightmap" && !decode_heightmap(bytes, label, error).has_value())
+                {
+                    LOG_ERR("cook: %s is not a heightmap: %s", label.c_str(), error.c_str());
+                    return false;
+                }
+                if (importer == "splatmap")
+                {
+                    try
+                    {
+                        (void)image{reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()};
+                    }
+                    catch (const std::exception&)
+                    {
+                        LOG_ERR("cook: %s is not a splat map", label.c_str());
+                        return false;
+                    }
                 }
                 return true;
             }

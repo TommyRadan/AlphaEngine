@@ -24,4 +24,18 @@ namespace assets
      *         is 0 or @p rgba is null.
      */
     std::vector<std::uint8_t> encode_png_rgba8(const std::uint8_t* rgba, std::uint32_t width, std::uint32_t height);
+
+    /**
+     * @brief Encodes tightly packed 16-bit samples, top row first, as a
+     *        greyscale PNG file image (16 bits per sample, colour type 0, no
+     *        interlacing), stored as @ref encode_png_rgba8 stores its pixels:
+     *        the form a terrain's heightmap is written back in
+     *        (assets/terrain.hpp).
+     *
+     * @param samples  @p width × @p height samples.
+     * @return the file's bytes, or an empty vector when @p width or
+     *         @p height is 0 or @p samples is null.
+     */
+    std::vector<std::uint8_t>
+    encode_png_gray16(const std::uint16_t* samples, std::uint32_t width, std::uint32_t height);
 } // namespace assets
