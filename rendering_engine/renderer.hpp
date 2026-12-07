@@ -39,6 +39,7 @@
 namespace rendering_engine
 {
     struct texture_asset;
+    struct display_output_pass;
     struct environment_probe;
     struct material_template;
     struct basic_material;
@@ -794,6 +795,20 @@ namespace rendering_engine
         uint32_t m_target_width{0};
         uint32_t m_target_height{0};
 
+        // In HDR output (graphics.hdr_output not off), the rgba16f target at
+        // the drawable's size the views on the swapchain, the UI and the
+        // tool overlays draw into, and which the display output pass
+        // encodes into the swapchain (frame_resources::composition); empty
+        // otherwise. See update_display_output.
+        color_target m_composition{};
+        uint32_t m_composition_width{0};
+        uint32_t m_composition_height{0};
+        // The display output pass once HDR output has been on (it joins the
+        // list then), owned by the list.
+        display_output_pass* m_display_output{nullptr};
+        // Whether HDR output was on for the last frame.
+        bool m_hdr_output{false};
+
         // The render scale fixed at init and the primary view's scene size it
         // gives (@ref render_width).
         float m_render_scale{1.0f};
@@ -907,5 +922,15 @@ namespace rendering_engine
         // Hands the world and the materials the atmosphere's environment,
         // or the one set_environment set while there is none.
         void apply_environment();
+
+        // Follows graphics.hdr_output and graphics.paper_white ahead of each
+        // frame: asks the device for the encoding the mode gives on the
+        // display it presents to, adds the display output pass the first
+        // time HDR output is on and enables it only while it is, (re)creates the composition target at the
+        // drawable's size then and releases it otherwise, and hands the
+        // pass the paper white.
+        void update_display_output();
+        // Releases the composition target.
+        void release_composition();
     };
 } // namespace rendering_engine
