@@ -15,4 +15,6 @@ target_sources(alpha_world PRIVATE
     physics_settings.hpp
     physics_world.cpp
     physics_world.hpp
+    ragdoll.cpp
+    ragdoll.hpp
 )
