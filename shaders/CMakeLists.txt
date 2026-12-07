@@ -109,6 +109,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/particle_scan.hlsl
     passes/particle_simulate.hlsl
     passes/particle_sort.hlsl
+    passes/reactive_mask.hlsl
     passes/reflection_probe_downsample.hlsl
     passes/reflection_probe_prefilter.hlsl
     passes/reflection_probe_store.hlsl

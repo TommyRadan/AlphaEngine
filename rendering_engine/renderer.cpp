@@ -47,6 +47,7 @@
 #include <rendering_engine/passes/post/fxaa_pass.hpp>
 #include <rendering_engine/passes/post/light_cluster_heatmap_pass.hpp>
 #include <rendering_engine/passes/post/motion_blur_pass.hpp>
+#include <rendering_engine/passes/post/reactive_mask_pass.hpp>
 #include <rendering_engine/passes/post/taa_pass.hpp>
 #include <rendering_engine/passes/post/temporal_upscaler.hpp>
 #include <rendering_engine/passes/post/tonemap_pass.hpp>
@@ -545,6 +546,8 @@ void rendering_engine::renderer::init(const render_services& services)
     // Motion vectors are computed from the finalised scene depth, before
     // the post chain consumes the colour.
     add_pass(std::move(velocity), pass_placement::in(render_stage::post));
+    // The reactive mask FSR 2 reads; culled while nothing reads it.
+    add_pass(std::make_unique<reactive_mask_pass>(device, width, height), pass_placement::in(render_stage::post));
     add_pass(std::move(volumetric_fog), pass_placement::in(render_stage::post));
     if (taa)
     {

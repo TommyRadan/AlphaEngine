@@ -543,6 +543,16 @@ namespace rendering_engine
         set_params(params);
     }
 
+    float material::reactive() const
+    {
+        return m_reactive;
+    }
+
+    void material::set_reactive(float reactive)
+    {
+        m_reactive = std::clamp(reactive, 0.0f, 1.0f);
+    }
+
     gpu::bind_group_layout material::per_draw_layout() const
     {
         return m_template->per_draw_layout();

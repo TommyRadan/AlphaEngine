@@ -529,6 +529,9 @@ namespace
         type["depth_write"] = flag_property(&rendering_engine::material_params::depth_write,
                                             &rendering_engine::material::set_depth_write);
         type["fog"] = flag_property(&rendering_engine::material_params::fog, &rendering_engine::material::set_fog);
+        type["reactive"] =
+            sol::property([](const material_handle& self) { return self.instance->reactive(); },
+                          [](const material_handle& self, float value) { self.instance->set_reactive(value); });
         type[sol::meta_function::equal_to] = [](const material_handle& a, const material_handle& b)
         { return a.instance == b.instance; };
         type[sol::meta_function::to_string] = [](const material_handle& self)

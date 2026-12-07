@@ -521,6 +521,12 @@ namespace rendering_engine
         // velocity pass writes while temporal AA or motion blur reads them.
         inline constexpr resource_key<gpu::texture> velocity{"velocity"};
 
+        // The reactive mask (r8: how far a temporal upscaler trusts the
+        // current frame over its history, in FidelityFX FSR 2's
+        // convention), which the reactive mask pass draws while FSR 2 reads
+        // it.
+        inline constexpr resource_key<gpu::texture> reactive_mask{"reactive_mask"};
+
         // The 1x1 eye-adaptation result (r: adapted EV100, g: log2 of the
         // exposure), published while auto exposure holds a valid one;
         // tonemap takes its exposure from it then.

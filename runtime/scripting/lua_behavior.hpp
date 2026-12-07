@@ -232,7 +232,9 @@
  *   asset, a render texture or a path) and @c clear_texture(slot), @c set_keyword(name,
  *   enabled) and @c has_keyword(name); and the render state @c opacity,
  *   @c blending, @c transparent, @c double_sided, @c wireframe,
- *   @c depth_test, @c depth_write and @c fog, readable and assignable.
+ *   @c depth_test, @c depth_write and @c fog, readable and assignable, and
+ *   @c reactive, how far a temporal upscaler (FSR 2) trusts the current
+ *   frame over its history where the surface is drawn, from 0 to 1.
  *   @c node:add_component("mesh", { mesh = ..., material = m }) draws the
  *   mesh with the instance @p m; @c node:material() is the instance the
  *   node's mesh draws with when the mesh shares its ownership (a material a

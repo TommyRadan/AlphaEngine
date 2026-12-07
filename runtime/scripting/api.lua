@@ -1050,6 +1050,7 @@ function assets.path_of(guid) end
 ---@field depth_test boolean
 ---@field depth_write boolean
 ---@field fog boolean
+---@field reactive number how far a temporal upscaler trusts the current frame where the surface is drawn, 0 to 1 (0: not at all)
 local material = {}
 --- A parameter the template declares, or a built-in template's own setting (a standard material's
 --- base_color, metalness, roughness, emissive, ...; a phong material's diffuse, specular, shininess; a basic,
