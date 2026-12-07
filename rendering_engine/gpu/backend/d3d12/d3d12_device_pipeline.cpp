@@ -494,7 +494,7 @@ namespace rendering_engine::gpu::backend::d3d12
         if (formats.swapchain)
         {
             desc.NumRenderTargets = 1;
-            desc.RTVFormats[0] = d3d12_swapchain::color_format;
+            desc.RTVFormats[0] = m_swapchain.color_format();
             desc.DSVFormat = depth ? d3d12_swapchain::depth_dxgi_format : DXGI_FORMAT_UNKNOWN;
         }
         else
@@ -525,9 +525,12 @@ namespace rendering_engine::gpu::backend::d3d12
         {
             return nullptr;
         }
+        // A swapchain variant is built for the buffers' format, which
+        // follows the display encoding, so it is keyed by that too.
+        const DXGI_FORMAT swapchain_format = formats.swapchain ? m_swapchain.color_format() : DXGI_FORMAT_UNKNOWN;
         for (const d3d12_graphics_variant& variant : record.variants)
         {
-            if (same_attachment_formats(variant.formats, formats))
+            if (same_attachment_formats(variant.formats, formats) && variant.swapchain_format == swapchain_format)
             {
                 return variant.state.Get();
             }
@@ -547,7 +550,7 @@ namespace rendering_engine::gpu::backend::d3d12
         {
             ++m_compile_stats.compiled_ahead;
         }
-        record.variants.push_back(d3d12_graphics_variant{formats, state});
+        record.variants.push_back(d3d12_graphics_variant{formats, swapchain_format, state});
         return record.variants.back().state.Get();
     }
 

@@ -10,6 +10,20 @@
 
 namespace rendering_engine::gpu::backend::d3d12
 {
+    d3d12_display_format d3d12_display_format_for(display_encoding encoding) noexcept
+    {
+        switch (encoding)
+        {
+        case display_encoding::hdr10:
+            return {DXGI_FORMAT_R10G10B10A2_UNORM, DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020};
+        case display_encoding::scrgb:
+            return {DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709};
+        case display_encoding::sdr:
+            break;
+        }
+        return {DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709};
+    }
+
     bool d3d12_swapchain::create(IDXGIFactory4* factory,
                                  ID3D12Device* device,
                                  ID3D12CommandQueue* queue,
@@ -40,7 +54,9 @@ namespace rendering_engine::gpu::backend::d3d12
         DXGI_SWAP_CHAIN_DESC1 desc{};
         desc.Width = width;
         desc.Height = height;
-        desc.Format = color_format;
+        m_format = d3d12_display_format_for(display_encoding::sdr);
+        m_encoding = display_encoding::sdr;
+        desc.Format = m_format.format;
         desc.SampleDesc.Count = 1;
         desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
         desc.BufferCount = buffer_count;
@@ -68,6 +84,7 @@ namespace rendering_engine::gpu::backend::d3d12
         {
             return false;
         }
+        read_capabilities();
         LOG_INF("d3d12: swapchain %ux%u, %u buffers, vsync %s, tearing %s",
                 width,
                 height,
@@ -95,7 +112,7 @@ namespace rendering_engine::gpu::backend::d3d12
             m_buffers[i]->SetName(L"swapchain buffer");
             m_rtvs[i] = m_rtv_heap->allocate();
             D3D12_RENDER_TARGET_VIEW_DESC view{};
-            view.Format = color_format;
+            view.Format = m_format.format;
             view.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2D;
             m_device->CreateRenderTargetView(m_buffers[i].Get(), &view, m_rtvs[i]);
         }
@@ -174,17 +191,9 @@ namespace rendering_engine::gpu::backend::d3d12
             return true;
         }
         frame.wait_idle();
-        release_buffers();
-        const UINT flags = m_tearing ? static_cast<UINT>(DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING) : 0u;
-        const HRESULT result = m_swapchain->ResizeBuffers(buffer_count, width, height, color_format, flags);
-        if (!d3d12_check(result, "IDXGISwapChain::ResizeBuffers"))
-        {
-            m_suspended = true;
-            return false;
-        }
         m_width = width;
         m_height = height;
-        if (!acquire_buffers())
+        if (!rebuild_buffers())
         {
             m_suspended = true;
             return false;
@@ -195,6 +204,114 @@ namespace rendering_engine::gpu::backend::d3d12
         }
         m_suspended = false;
         return true;
+    }
+
+    void d3d12_swapchain::read_capabilities()
+    {
+        display_capabilities capabilities;
+        const auto supports = [&](DXGI_COLOR_SPACE_TYPE color_space)
+        {
+            UINT support = 0;
+            return SUCCEEDED(m_swapchain->CheckColorSpaceSupport(color_space, &support)) &&
+                   (support & DXGI_SWAP_CHAIN_COLOR_SPACE_SUPPORT_FLAG_PRESENT) != 0;
+        };
+        capabilities.hdr10 = supports(DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020);
+        capabilities.scrgb = supports(DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709);
+        // The output's description says whether the system's HDR mode is
+        // on and how bright the display gets; a window on no output yet
+        // (or a system without IDXGIOutput6) leaves both unknown.
+        com_ptr<IDXGIOutput> output;
+        com_ptr<IDXGIOutput6> output6;
+        DXGI_OUTPUT_DESC1 desc{};
+        if (SUCCEEDED(m_swapchain->GetContainingOutput(&output)) && SUCCEEDED(output.As(&output6)) &&
+            SUCCEEDED(output6->GetDesc1(&desc)))
+        {
+            capabilities.hdr_enabled = desc.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
+            capabilities.peak_nits = desc.MaxLuminance;
+        }
+        m_capabilities = capabilities;
+    }
+
+    bool d3d12_swapchain::rebuild_buffers()
+    {
+        release_buffers();
+        const UINT flags = m_tearing ? static_cast<UINT>(DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING) : 0u;
+        if (!d3d12_check(m_swapchain->ResizeBuffers(buffer_count, m_width, m_height, m_format.format, flags),
+                         "IDXGISwapChain::ResizeBuffers"))
+        {
+            return false;
+        }
+        if (!d3d12_check(m_swapchain->SetColorSpace1(m_format.color_space), "IDXGISwapChain3::SetColorSpace1"))
+        {
+            return false;
+        }
+        return acquire_buffers();
+    }
+
+    bool d3d12_swapchain::set_encoding(d3d12_frame& frame, display_encoding encoding)
+    {
+        if (!m_swapchain)
+        {
+            return false;
+        }
+        read_capabilities();
+        const display_encoding resolved = resolve_display_encoding(encoding, m_capabilities);
+        if (resolved == m_encoding)
+        {
+            return !m_suspended;
+        }
+        m_format = d3d12_display_format_for(resolved);
+        m_encoding = resolved;
+        if (m_suspended)
+        {
+            // The buffers take the new format when a real size resumes
+            // presentation (resize).
+            return false;
+        }
+        frame.wait_idle();
+        if (rebuild_buffers())
+        {
+            return !m_suspended;
+        }
+        // The output refused the encoding's format or colour space:
+        // return to SDR, which every output takes.
+        LOG_WRN("d3d12: the swapchain could not present in %s; returning to sdr", display_encoding_name(resolved));
+        m_format = d3d12_display_format_for(display_encoding::sdr);
+        m_encoding = display_encoding::sdr;
+        if (!rebuild_buffers())
+        {
+            m_suspended = true;
+            return false;
+        }
+        return !m_suspended;
+    }
+
+    void d3d12_swapchain::set_hdr_metadata(const hdr_metadata& metadata)
+    {
+        com_ptr<IDXGISwapChain4> swapchain4;
+        if (!m_swapchain || m_encoding != display_encoding::hdr10 || FAILED(m_swapchain.As(&swapchain4)))
+        {
+            return;
+        }
+        // Chromaticities in units of 0.00002 and the mastering display's
+        // black level in units of 0.0001 nits, as DXGI_HDR_METADATA_HDR10
+        // carries them; Rec. 2020 primaries and the D65 white point.
+        const auto chroma = [](float value) { return static_cast<UINT16>(value * 50000.0f + 0.5f); };
+        DXGI_HDR_METADATA_HDR10 hdr10{};
+        hdr10.RedPrimary[0] = chroma(0.708f);
+        hdr10.RedPrimary[1] = chroma(0.292f);
+        hdr10.GreenPrimary[0] = chroma(0.170f);
+        hdr10.GreenPrimary[1] = chroma(0.797f);
+        hdr10.BluePrimary[0] = chroma(0.131f);
+        hdr10.BluePrimary[1] = chroma(0.046f);
+        hdr10.WhitePoint[0] = chroma(0.3127f);
+        hdr10.WhitePoint[1] = chroma(0.3290f);
+        hdr10.MaxMasteringLuminance = static_cast<UINT>(metadata.max_luminance + 0.5f);
+        hdr10.MinMasteringLuminance = static_cast<UINT>(metadata.min_luminance * 10000.0f + 0.5f);
+        hdr10.MaxContentLightLevel = static_cast<UINT16>(metadata.max_content_light_level + 0.5f);
+        hdr10.MaxFrameAverageLightLevel = static_cast<UINT16>(metadata.max_frame_average_light_level + 0.5f);
+        d3d12_check(swapchain4->SetHDRMetaData(DXGI_HDR_METADATA_TYPE_HDR10, sizeof(hdr10), &hdr10),
+                    "IDXGISwapChain4::SetHDRMetaData");
     }
 
     HRESULT d3d12_swapchain::present()
