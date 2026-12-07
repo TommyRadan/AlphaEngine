@@ -30,6 +30,7 @@ namespace assets
     namespace
     {
         constexpr std::array<char, 8> k_magic = {'A', 'E', 'M', 'O', 'D', 'E', 'L', '\0'};
+        constexpr std::array<char, 8> k_pages_magic = {'A', 'E', 'P', 'A', 'G', 'E', 'S', '\0'};
 
         // What an image entry holds.
         enum class image_kind : uint8_t
@@ -43,6 +44,10 @@ namespace assets
         struct writer
         {
             std::vector<std::byte> bytes;
+            // The cluster pages whose payloads follow the document, in the
+            // order their offsets were given, and the bytes they take.
+            std::vector<const cluster_page*> pages;
+            uint64_t page_bytes{0};
 
             void raw(const void* data, std::size_t size)
             {
@@ -468,6 +473,38 @@ namespace assets
             return cluster;
         }
 
+        // A hierarchy's pages (version 9): its groups, members, the
+        // per-cluster group, source and geometry, and each page's place in
+        // the page section, whose payloads write_cooked_model appends.
+        void write_paging(writer& out, const cluster_paging& paging)
+        {
+            out.put(static_cast<uint32_t>(paging.groups.size()));
+            for (const cluster_group& group : paging.groups)
+            {
+                out.put(group.first_member);
+                out.put(group.member_count);
+                out.put(group.page);
+                out.values(group.parents);
+            }
+            out.values(paging.members);
+            out.values(paging.group);
+            out.values(paging.source);
+            out.values(paging.geometry);
+            out.put(static_cast<uint32_t>(paging.pages.size()));
+            for (const cluster_page& page : paging.pages)
+            {
+                out.put(page.first_group);
+                out.put(page.group_count);
+                out.put(page.vertex_count);
+                out.put(page.geometry_words);
+                out.values(page.dependencies);
+                out.put(out.page_bytes);
+                out.put(static_cast<uint32_t>(page.bytes.size()));
+                out.pages.push_back(&page);
+                out.page_bytes += page.bytes.size();
+            }
+        }
+
         void write_primitive(writer& out, const gltf_primitive& primitive, const std::string& identity)
         {
             out.text(key_suffix(primitive.key, identity));
@@ -508,6 +545,85 @@ namespace assets
                     write_cluster(out, cluster);
                 }
             }
+            write_paging(out, geometry.cluster_pages);
+        }
+
+        cluster_paging read_paging(reader& in, const mesh_data& geometry)
+        {
+            cluster_paging paging;
+            paging.groups.resize(in.count(sizeof(uint32_t) * 4));
+            for (cluster_group& group : paging.groups)
+            {
+                group.first_member = in.get<uint32_t>();
+                group.member_count = in.get<uint32_t>();
+                group.page = in.get<uint32_t>();
+                group.parents = in.values<uint32_t>();
+            }
+            paging.members = in.values<uint32_t>();
+            paging.group = in.values<uint32_t>();
+            paging.source = in.values<uint32_t>();
+            paging.geometry = in.values<uint32_t>();
+            paging.pages.resize(in.count(sizeof(uint32_t) * 5 + sizeof(uint64_t) + sizeof(uint32_t)));
+            for (cluster_page& page : paging.pages)
+            {
+                page.first_group = in.get<uint32_t>();
+                page.group_count = in.get<uint32_t>();
+                page.vertex_count = in.get<uint32_t>();
+                page.geometry_words = in.get<uint32_t>();
+                page.dependencies = in.values<uint32_t>();
+                page.offset = in.get<uint64_t>();
+                page.size = in.get<uint32_t>();
+            }
+            if (paging.pages.empty())
+            {
+                return paging;
+            }
+            const std::size_t clusters = geometry.cluster_hierarchy.size();
+            const bool fits = paging.group.size() == clusters && paging.source.size() == clusters &&
+                              paging.geometry.size() == clusters && paging.members.size() == clusters;
+            if (!fits)
+            {
+                throw std::runtime_error{"the cluster pages do not match the cluster hierarchy"};
+            }
+            for (std::size_t g = 0; g < paging.groups.size(); ++g)
+            {
+                const cluster_group& group = paging.groups[g];
+                bool parents_fit = true;
+                for (const uint32_t parent : group.parents)
+                {
+                    parents_fit = parents_fit && parent < paging.groups.size();
+                }
+                if (static_cast<std::size_t>(group.first_member) + group.member_count > clusters ||
+                    group.page >= paging.pages.size() || !parents_fit)
+                {
+                    throw std::runtime_error{"a cluster group lies past the cluster pages"};
+                }
+            }
+            for (std::size_t c = 0; c < clusters; ++c)
+            {
+                if (paging.members[c] >= clusters || paging.group[c] >= paging.groups.size() ||
+                    (paging.source[c] != no_cluster_group && paging.source[c] >= paging.groups.size()))
+                {
+                    throw std::runtime_error{"a cluster lies past the cluster pages"};
+                }
+            }
+            for (std::size_t p = 0; p < paging.pages.size(); ++p)
+            {
+                const cluster_page& page = paging.pages[p];
+                bool dependencies_fit = true;
+                for (const uint32_t dependency : page.dependencies)
+                {
+                    dependencies_fit = dependencies_fit && dependency < p;
+                }
+                const uint64_t needed = static_cast<uint64_t>(page.geometry_words) * sizeof(uint32_t) +
+                                        static_cast<uint64_t>(page.vertex_count) * geometry.vertex_stride;
+                if (static_cast<std::size_t>(page.first_group) + page.group_count > paging.groups.size() ||
+                    !dependencies_fit || needed != page.size)
+                {
+                    throw std::runtime_error{"a cluster page does not fit its groups"};
+                }
+            }
+            return paging;
         }
 
         gltf_primitive read_primitive(reader& in, const std::string& identity, uint32_t version)
@@ -597,6 +713,10 @@ namespace assets
                         throw std::runtime_error{"a cluster of the hierarchy lies past the primitive's indices"};
                     }
                 }
+            }
+            if (version >= 9)
+            {
+                geometry.cluster_pages = read_paging(in, geometry);
             }
             return primitive;
         }
@@ -709,7 +829,35 @@ namespace assets
                 }
             }
         }
+        if (!out.pages.empty())
+        {
+            // The page section: every page's payload, back to back, then
+            // where the section starts and the magic that marks it.
+            const auto section = static_cast<uint64_t>(out.bytes.size());
+            for (const cluster_page* page : out.pages)
+            {
+                out.raw(page->bytes.data(), page->bytes.size());
+            }
+            out.put(section);
+            out.raw(k_pages_magic.data(), k_pages_magic.size());
+        }
         return std::move(out.bytes);
+    }
+
+    std::optional<uint64_t> cooked_model_page_section(std::span<const std::byte> trailer) noexcept
+    {
+        if (trailer.size() < cooked_model_trailer_size)
+        {
+            return std::nullopt;
+        }
+        const std::span<const std::byte> tail = trailer.last(cooked_model_trailer_size);
+        if (std::memcmp(tail.data() + sizeof(uint64_t), k_pages_magic.data(), k_pages_magic.size()) != 0)
+        {
+            return std::nullopt;
+        }
+        uint64_t section = 0;
+        std::memcpy(&section, tail.data(), sizeof(section));
+        return section;
     }
 
     gltf_document read_cooked_model(std::string_view bytes,
@@ -719,6 +867,17 @@ namespace assets
         const std::string label = core::os::path_to_utf8(source);
         try
         {
+            // A model with cluster pages ends in its page section, which the
+            // document does not read: a renderer streams it.
+            if (const std::optional<uint64_t> section = cooked_model_page_section(
+                    std::span{reinterpret_cast<const std::byte*>(bytes.data()), bytes.size()}))
+            {
+                if (*section > bytes.size() - cooked_model_trailer_size)
+                {
+                    throw std::runtime_error{"its page section lies past its end"};
+                }
+                bytes = bytes.substr(0, static_cast<std::size_t>(*section));
+            }
             reader in{bytes};
             std::array<char, 8> magic{};
             in.raw(magic.data(), magic.size());
