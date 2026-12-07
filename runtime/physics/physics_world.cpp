@@ -4282,7 +4282,10 @@ namespace runtime::physics
         self.sync_joints();
         self.sync_ragdolls(step_seconds);
         self.soft_bodies.sync_in(
-            *self.system, step_seconds, [](std::uint32_t layer) -> std::uint32_t { return object_layer(layer, true); });
+            *self.system,
+            step_seconds,
+            [](std::uint32_t layer) -> std::uint32_t { return object_layer(layer, true); },
+            *self.temp_allocator);
         self.sync_characters();
         self.update_characters(step_seconds);
         if (self.system->GetNumBodies() > 0)

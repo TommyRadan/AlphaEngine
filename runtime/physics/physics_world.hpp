@@ -198,10 +198,16 @@ namespace runtime::physics
      * the states were attached, and built again, at rest, when its mesh or
      * a setting that shapes its constraints (the mass, the compliances, the
      * bend, the layer) changes, a rebuild is requested or its owner moved
-     * more than 2 metres in one step; it leaves the simulation at once when
+     * (for a skinned body, its first particle's skinned position) more
+     * than 2 metres in one step, built where skinning puts it once the
+     * state has a matrix for each of its joints; it leaves the simulation
+     * at once when
      * its node is disabled or its state detached. Each step, before
      * simulating, its pinned particles move to where the owner's world
-     * matrix now puts them, the wind pushes each triangle along its normal
+     * matrix now puts them (a skinned body's particles go where its joint
+     * matrices put them, each free one held within its max distance of
+     * there and off the back stop behind it), the wind pushes each triangle
+     * along its normal
      * by the part of the wind that meets it, and the velocity change
      * queued on the state applies to the other particles. It collides with
      * the bodies of the layers its own meets, and the queries see it as its

@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -15,7 +16,9 @@
 #include <assets/mesh_data.hpp>
 #include <assets/mesh_generators.hpp>
 #include <assets/vertex.hpp>
+#include <core/math/mat4.hpp>
 #include <core/math/math.hpp>
+#include <core/math/vec4.hpp>
 #include <runtime/node.hpp>
 #include <runtime/physics/physics_body.hpp>
 #include <runtime/physics/physics_world.hpp>
@@ -361,4 +364,127 @@ TEST_CASE("soft body: a change to its constraints builds it again at rest")
     // Built again at rest, then one step of fall.
     CHECK(cloth.state.current[far].z == doctest::Approx(3.625f).epsilon(0.01));
     CHECK(fixture.world.soft_body_count() == 1);
+}
+
+namespace
+{
+    // A strip of @p columns x @p rows quads in the plane XY, skinned wholly to joint 0: its +Y edge follows the
+    // joint exactly, every other particle may hang up to @p reach metres from where skinning puts it.
+    std::shared_ptr<physics::soft_body_mesh> skinned_strip(unsigned int columns, unsigned int rows, float reach)
+    {
+        auto mesh = std::make_shared<physics::soft_body_mesh>(plane(0.8f, 1.2f, columns, rows));
+        const std::size_t count = mesh->positions.size();
+        mesh->skin_joints.assign(count, std::array<std::uint32_t, 4>{0, 0, 0, 0});
+        mesh->skin_weights.assign(count, std::array<float, 4>{1.0f, 0.0f, 0.0f, 0.0f});
+        mesh->max_distances.resize(count);
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            // From 0 on the top edge (y = 0.6) to reach on the bottom one (y = -0.6).
+            mesh->max_distances[i] = reach * (0.6f - mesh->positions[i].y) / 1.2f;
+        }
+        return mesh;
+    }
+
+    math::vec3 apply(const math::mat4& m, const math::vec3& p)
+    {
+        const math::vec4 r = m * math::vec4{p.x, p.y, p.z, 1.0f};
+        return math::vec3{r.x, r.y, r.z};
+    }
+} // namespace
+
+TEST_CASE("soft body: a skinned cloth follows its joint within its max distances")
+{
+    tests::physics_fixture fixture;
+    runtime::node& owner = fixture.scene.create_node();
+    physics::soft_body_state state;
+    state.mesh = skinned_strip(8, 12, 0.3f);
+    state.settings.mass = 0.5f;
+    state.settings.stretch_compliance = 1.0e-5f;
+    state.settings.shear_compliance = 1.0e-5f;
+    fixture.world.attach(owner, state);
+
+    // Without its joint's matrix the body waits.
+    fixture.world.step(tests::physics_fixture::step_seconds);
+    CHECK(fixture.world.soft_body_count() == 0);
+    CHECK_FALSE(state.simulated);
+
+    // The joint stands the strip up in the XZ plane at a height of 2 metres, then carries it around a circle of a
+    // metre's radius, turning it to face the way it goes, as a cape is carried by its wearer's back.
+    const auto joint_at = [](float t)
+    {
+        const float angle = 1.5f * t;
+        const math::mat4 place = math::translate(math::vec3{std::cos(angle), std::sin(angle), 2.0f}) *
+                                 math::rotate(angle, math::vec3{0.0f, 0.0f, 1.0f}) *
+                                 math::rotate(math::half_pi, math::vec3{1.0f, 0.0f, 0.0f});
+        return place;
+    };
+    state.joint_matrices = {joint_at(0.0f)};
+    fixture.world.step(tests::physics_fixture::step_seconds);
+    REQUIRE(state.simulated);
+    CHECK(fixture.world.soft_body_count() == 1);
+    // Built where skinning puts it.
+    for (std::size_t i = 0; i < state.current.size(); ++i)
+    {
+        CHECK(math::distance(state.current[i], apply(state.joint_matrices[0], state.mesh->positions[i])) < 1.0e-3f);
+    }
+
+    float t = 0.0f;
+    for (int i = 0; i < 64 * 6; ++i)
+    {
+        t += static_cast<float>(tests::physics_fixture::step_seconds);
+        state.joint_matrices = {joint_at(t)};
+        fixture.world.step(tests::physics_fixture::step_seconds);
+        const math::mat4& joint = state.joint_matrices[0];
+        for (std::size_t p = 0; p < state.current.size(); ++p)
+        {
+            REQUIRE(finite(state.current[p]));
+            const float off = math::distance(state.current[p], apply(joint, state.mesh->positions[p]));
+            // The top edge on its joint; the rest within its max distance.
+            REQUIRE(off <= state.mesh->max_distances[p] + 1.0e-3f);
+        }
+    }
+    // It swings: something hangs away from where skinning alone puts it.
+    float most = 0.0f;
+    for (std::size_t p = 0; p < state.current.size(); ++p)
+    {
+        most =
+            std::max(most, math::distance(state.current[p], apply(state.joint_matrices[0], state.mesh->positions[p])));
+    }
+    CHECK(most > 0.05f);
+    CHECK_FALSE(state.sleeping);
+    fixture.world.detach(state);
+}
+
+TEST_CASE("soft body: a back stop keeps a skinned cloth off the side behind it")
+{
+    // A horizontal sheet facing up, skinned to a joint that holds it still, each particle free to sag 0.3 metres:
+    // without a back stop it sags under its weight, with one it rests on the sphere just under its skinned surface.
+    const auto lowest = [](float back_stop)
+    {
+        tests::physics_fixture fixture;
+        runtime::node& owner = fixture.scene.create_node();
+        physics::soft_body_state state;
+        auto mesh = skinned_strip(8, 12, 0.3f);
+        std::fill(mesh->max_distances.begin(), mesh->max_distances.end(), 0.3f);
+        state.mesh = mesh;
+        state.settings.back_stop_distance = back_stop;
+        state.settings.back_stop_radius = 2.0f;
+        state.joint_matrices = {math::translate(math::vec3{0.0f, 0.0f, 2.0f})};
+        fixture.world.attach(owner, state);
+        for (int i = 0; i < 64 * 2; ++i)
+        {
+            fixture.world.step(tests::physics_fixture::step_seconds);
+        }
+        float low = 10.0f;
+        for (const math::vec3& p : state.current)
+        {
+            low = std::min(low, p.z);
+        }
+        fixture.world.detach(state);
+        return low;
+    };
+    const float free = lowest(-1.0f);
+    const float stopped = lowest(0.05f);
+    CHECK(free < 2.0f - 0.25f);
+    CHECK(stopped > 2.0f - 0.05f - 0.01f);
 }
