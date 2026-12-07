@@ -141,3 +141,16 @@ TEST_CASE("motion vectors: a moved fragment writes only where it is the surface 
     CHECK_FALSE(re::object_fragment_visible(10.5f, 10.0f));
     CHECK_FALSE(re::object_fragment_visible(0.2f, 0.1f));
 }
+
+TEST_CASE("motion vectors: a moved point writes only on the pixels its own depth is in")
+{
+    CHECK(re::object_point_fragment_visible(10.0f, 10.0f));
+    CHECK(re::object_point_fragment_visible(10.05f, 10.0f));
+    CHECK(re::object_point_fragment_visible(9.95f, 10.0f));
+    // Behind another surface, as for any draw.
+    CHECK_FALSE(re::object_point_fragment_visible(10.5f, 10.0f));
+    // In front of the surface around it: the overhang of a point drawn wider
+    // than its material draws it, over the background or a farther mesh.
+    CHECK_FALSE(re::object_point_fragment_visible(9.0f, 10.0f));
+    CHECK_FALSE(re::object_point_fragment_visible(2.0f, 1000.0f));
+}

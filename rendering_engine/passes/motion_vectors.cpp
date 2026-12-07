@@ -47,4 +47,10 @@ namespace rendering_engine
     {
         return fragment_depth <= scene_depth * (1.0f + object_velocity_depth_tolerance) + object_velocity_depth_bias;
     }
+
+    bool object_point_fragment_visible(float fragment_depth, float scene_depth)
+    {
+        const float slack = scene_depth * object_velocity_depth_tolerance + object_velocity_depth_bias;
+        return fragment_depth <= scene_depth + slack && fragment_depth >= scene_depth - slack;
+    }
 } // namespace rendering_engine

@@ -7,6 +7,7 @@
 
 #include <core/math/math.hpp>
 #include <rendering_engine/gpu/handle.hpp>
+#include <rendering_engine/gpu/types.hpp>
 #include <rendering_engine/passes/frame_resources.hpp>
 #include <rendering_engine/passes/pass.hpp>
 #include <rendering_engine/passes/transient_pool.hpp>
@@ -44,17 +45,21 @@ namespace rendering_engine
      *
      * Then the draws that moved on their own since the previous frame
      * (@ref mesh_draw::moved: a changed world matrix or joint palette) are
-     * drawn over it, in the same render pass, through two pipelines of the
-     * pass's own (rigid and skinned, like the shadow passes' casters): each
-     * vertex is placed by its draw record's current and previous model
-     * matrix (and palette; shaders/passes/object_velocity.hlsl), and
-     * the fragment writes the difference of the two unjittered projections
-     * where it is the surface the scene depth holds — compared in the
-     * fragment stage, since the pass has no depth attachment of its own
-     * (object_velocity.hlsl, @ref object_fragment_visible). Only opaque,
-     * depth-writing, triangle draws the camera's layers and frustum keep
+     * drawn over it, in the same render pass, through pipelines of the
+     * pass's own (rigid and skinned triangles, like the shadow passes'
+     * casters, lines and points): each vertex is placed by its draw
+     * record's current and previous model matrix (and palette;
+     * shaders/passes/object_velocity.hlsl), and the fragment writes the
+     * difference of the two unjittered projections where it is the surface
+     * the scene depth holds — compared in the fragment stage, since the
+     * pass has no depth attachment of its own (object_velocity.hlsl,
+     * @ref object_fragment_visible). A point is drawn wider than any point
+     * material draws it, since the pass does not know the material's size,
+     * and writes only where its depth is the scene's within the slack, in
+     * front as well as behind (@ref object_point_fragment_visible). Only
+     * opaque, depth-writing draws the camera's layers and frustum keep
      * qualify; an instanced draw keeps no per-instance history and moves
-     * with the camera, as do lines, points and transparent surfaces. The
+     * with the camera, as do transparent surfaces. The
      * maths is @c passes/motion_vectors.hpp, shared with the unit tests.
      *
      * Runs after the scene/skybox passes (so the depth buffer is final) and
@@ -119,9 +124,17 @@ namespace rendering_engine
         // reprojection UBO.
         gpu::bind_group build_bind_group(gpu::texture scene_depth);
 
-        // Builds the rigid (@p skinned false) or skinned object pipeline
-        // over @p vertex_shader.
-        gpu::pipeline create_object_pipeline(gpu::shader_module vertex_shader, bool skinned);
+        // Builds an object pipeline over @p vertex_shader and
+        // @p fragment_shader: rigid (@p skinned false) or skinned, drawing
+        // @p topology.
+        gpu::pipeline create_object_pipeline(gpu::shader_module vertex_shader,
+                                             gpu::shader_module fragment_shader,
+                                             bool skinned,
+                                             gpu::primitive_topology topology);
+
+        // The object pipeline that draws @p item: by its material's
+        // topology, and for triangles whether it is skinned.
+        gpu::pipeline object_pipeline(const draw_item& item) const;
 
         // Collects this frame's moved draws into @ref m_moved (see the
         // class comment).
@@ -131,10 +144,13 @@ namespace rendering_engine
         gpu::shader_module m_fragment_shader{};
 
         // The object pipelines' stages: the vertex stage without and with
-        // SKINNED, and the fragment stage both share.
+        // SKINNED, and the fragment stage the triangle and line pipelines
+        // share; the point pipeline's two stages, with POINTS.
         gpu::shader_module m_object_vertex_shader{};
         gpu::shader_module m_skinned_object_vertex_shader{};
         gpu::shader_module m_object_fragment_shader{};
+        gpu::shader_module m_point_object_vertex_shader{};
+        gpu::shader_module m_point_object_fragment_shader{};
 
         gpu::buffer m_vertex_buffer{};
         // This frame's reprojection block in the device's upload buffer.
@@ -149,6 +165,8 @@ namespace rendering_engine
         gpu::bind_group_layout m_draw_layout{};
         gpu::pipeline m_object_pipeline{};
         gpu::pipeline m_skinned_object_pipeline{};
+        gpu::pipeline m_line_object_pipeline{};
+        gpu::pipeline m_point_object_pipeline{};
 
         // This frame's moved draws, collected by prepare().
         std::vector<draw_item> m_moved;
