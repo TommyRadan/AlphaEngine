@@ -118,6 +118,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     rendering_engine/gpu_profiler.hpp
     rendering_engine/graphics_settings.hpp
     rendering_engine/lighting/ambient_light.hpp
+    rendering_engine/lighting/atmosphere.hpp
     rendering_engine/lighting/directional_light.hpp
     rendering_engine/lighting/disc_light.hpp
     rendering_engine/lighting/environment_probe.hpp

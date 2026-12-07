@@ -18,6 +18,7 @@
 #include <rendering_engine/fog.hpp>
 #include <rendering_engine/gpu/command_encoder.hpp>
 #include <rendering_engine/gpu/handle.hpp>
+#include <rendering_engine/lighting/atmosphere.hpp>
 #include <rendering_engine/mesh_draws.hpp>
 #include <rendering_engine/passes/pass_view_state.hpp>
 #include <rendering_engine/passes/resource_store.hpp>
@@ -58,6 +59,7 @@ namespace rendering_engine
         inline constexpr const char* ambient_occlusion = "ambient_occlusion";
         inline constexpr const char* screen_space_reflections = "screen_space_reflections";
         inline constexpr const char* scene = "scene";
+        inline constexpr const char* atmosphere = "atmosphere";
         inline constexpr const char* skybox = "skybox";
         inline constexpr const char* reflection_history = "reflection_history";
         inline constexpr const char* velocity = "velocity";
@@ -233,6 +235,14 @@ namespace rendering_engine
         // block so the lit materials can blend toward it by camera
         // distance. Defaults to @ref fog_mode::none (no fog).
         fog_settings fog{};
+
+        // The view's atmosphere (@ref renderer::set_atmosphere): its model,
+        // the sun outside it and the camera's radius in it, set by the
+        // renderer per view; a null model while none is drawn. The view's
+        // directional lights in @ref selected_lights already carry its
+        // transmittance (@ref attenuate_directional_lights), while
+        // @c atmosphere.sun is the light outside the atmosphere.
+        atmosphere_view atmosphere{};
 
         // Whether the depth pre-pass runs for the view: enabled through
         // @ref renderer::set_depth_prepass (seeded at init from

@@ -208,7 +208,7 @@ TEST_CASE("atmosphere: a view's directional lights are coloured by the transmitt
     rendering_engine::view_lights lights{};
     lights.directional = {&sun, &moon};
 
-    const rendering_engine::atmosphere_sun from_lights = rendering_engine::atmosphere_sun_of(lights);
+    const rendering_engine::atmosphere_sun from_lights = rendering_engine::atmosphere_sun_of(lights.directional);
     CHECK(from_lights.present);
     CHECK(math::length(from_lights.direction - sun_at_elevation(10.0f)) == doctest::Approx(0.0f).epsilon(1e-5));
     CHECK(from_lights.illuminance.x == doctest::Approx(3.0f));
@@ -226,7 +226,7 @@ TEST_CASE("atmosphere: a view's directional lights are coloured by the transmitt
 
     lights.clear();
     CHECK(lights.attenuated.empty());
-    CHECK_FALSE(rendering_engine::atmosphere_sun_of(lights).present);
+    CHECK_FALSE(rendering_engine::atmosphere_sun_of(lights.directional).present);
 }
 
 TEST_CASE("atmosphere: the view radius follows the camera's height above the ground")
@@ -294,4 +294,25 @@ TEST_CASE("atmosphere: the GPU block carries the settings, the view radius and t
     CHECK(block[23] == s.sun_disk_intensity);
     CHECK(block[26] == 4.0f);
     CHECK(block[27] == 1.0f);
+}
+
+TEST_CASE("atmosphere: the sun is the first directional light among the enabled lights")
+{
+    rendering_engine::light_proxy ambient{};
+    ambient.type = rendering_engine::light_type::ambient;
+    rendering_engine::light_proxy first{};
+    first.type = rendering_engine::light_type::directional;
+    first.direction = math::vec3{0.0f, 0.0f, -2.0f};
+    first.intensity = 5.0f;
+    rendering_engine::light_proxy second = first;
+    second.direction = math::vec3{1.0f, 0.0f, 0.0f};
+
+    const rendering_engine::light_proxy* lights[] = {&ambient, &first, &second};
+    const rendering_engine::atmosphere_sun sun = rendering_engine::atmosphere_sun_of(lights);
+    CHECK(sun.present);
+    CHECK(sun.direction.z == doctest::Approx(1.0f));
+    CHECK(sun.illuminance.x == doctest::Approx(5.0f));
+
+    const rendering_engine::light_proxy* none[] = {&ambient};
+    CHECK_FALSE(rendering_engine::atmosphere_sun_of(none).present);
 }

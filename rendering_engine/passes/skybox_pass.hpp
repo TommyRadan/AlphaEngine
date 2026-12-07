@@ -29,6 +29,13 @@ namespace rendering_engine
      * frame. The pass is always present in the pass list but inert while
      * the world has none (and skipped on no-camera frames), mirroring how
      * the engine keeps the bloom pass resident but dormant when disabled.
+     *
+     * While the view draws an atmosphere (the atmosphere pass published
+     * @ref frame_resources::atmosphere), the pass draws the atmosphere in
+     * the cube's place, from the same triangle at the far plane:
+     * @c shaders/passes/atmosphere_sky.hlsl reads the view's sky-view table
+     * along each fragment's view ray and adds the sun disk through the
+     * transmittance table.
      */
     struct skybox_pass : pass
     {
@@ -60,6 +67,8 @@ namespace rendering_engine
             // any depth consumer after the sky has been composited.
             io.read(frame_resources::scene_depth);
             io.write(frame_resources::scene_depth, gpu::resource_state::depth_write);
+            // The atmosphere's tables, sampled while the view draws one.
+            io.read_optional(frame_resources::atmosphere, gpu::resource_state::shader_read);
         }
 
     private:
@@ -80,9 +89,24 @@ namespace rendering_engine
         // @ref prepare.
         gpu::render_target m_target{};
 
-        // Whether this frame's record() draws (a cube map and a camera),
-        // decided by prepare().
+        // Whether this frame's record() draws (a cube map or an atmosphere,
+        // and a camera), and whether it draws the atmosphere, decided by
+        // prepare().
         bool m_draws{false};
+        bool m_draws_atmosphere{false};
+
+        // Rebuild the atmosphere's bind group against @p data's tables.
+        void rebuild_atmosphere_bind_group(const atmosphere_data& data);
+
+        // The atmosphere's sky: its shaders, its group 0 (the sky block at
+        // 0, the transmittance table at 1, the sky-view table at 2), the
+        // tables that group samples and its pipeline.
+        gpu::shader_module m_atmosphere_vertex_shader{};
+        gpu::shader_module m_atmosphere_fragment_shader{};
+        gpu::bind_group_layout m_atmosphere_layout{};
+        gpu::bind_group m_atmosphere_bind_group{};
+        atmosphere_data m_atmosphere_tables{};
+        gpu::pipeline m_atmosphere_pipeline{};
 
         gpu::shader_module m_vertex_shader{};
         gpu::shader_module m_fragment_shader{};

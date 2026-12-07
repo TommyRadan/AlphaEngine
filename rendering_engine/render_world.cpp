@@ -618,3 +618,8 @@ void rendering_engine::render_world::set_fog(const fog_settings& fog)
 {
     m_fog = fog;
 }
+
+void rendering_engine::render_world::set_atmosphere(const atmosphere_settings& atmosphere)
+{
+    m_atmosphere = atmosphere;
+}

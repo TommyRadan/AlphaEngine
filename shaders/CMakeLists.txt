@@ -14,6 +14,7 @@
 
 set(ALPHAENGINE_SHADER_SOURCES
     include/ambient_occlusion.hlsli
+    include/atmosphere.hlsli
     include/area_lights.hlsli
     include/baked_lighting.hlsli
     include/bindless.hlsli
@@ -55,6 +56,8 @@ set(ALPHAENGINE_SHADER_SOURCES
     materials/points.hlsl
     materials/standard.hlsl
     materials/ui.hlsl
+    passes/atmosphere_sky.hlsl
+    passes/atmosphere_sky_view.hlsl
     passes/bloom_blur.hlsl
     passes/bloom_composite.hlsl
     passes/bloom_threshold.hlsl

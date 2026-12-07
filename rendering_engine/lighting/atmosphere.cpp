@@ -533,22 +533,25 @@ std::array<float, rendering_engine::atmosphere_block_floats> rendering_engine::p
             sun.present ? 1.0f : 0.0f};
 }
 
-rendering_engine::atmosphere_sun rendering_engine::atmosphere_sun_of(const view_lights& lights) noexcept
+rendering_engine::atmosphere_sun
+rendering_engine::atmosphere_sun_of(std::span<const light_proxy* const> lights) noexcept
 {
     atmosphere_sun sun{};
-    if (lights.directional.empty() || lights.directional.front() == nullptr)
+    for (const light_proxy* light : lights)
     {
+        if (light == nullptr || light->type != light_type::directional)
+        {
+            continue;
+        }
+        const float length = math::length(light->direction);
+        if (length > 0.0f)
+        {
+            sun.direction = -light->direction / length;
+            sun.illuminance = light->color * light->intensity;
+            sun.present = true;
+        }
         return sun;
     }
-    const light_proxy& light = *lights.directional.front();
-    const float length = math::length(light.direction);
-    if (!(length > 0.0f))
-    {
-        return sun;
-    }
-    sun.direction = -light.direction / length;
-    sun.illuminance = light.color * light.intensity;
-    sun.present = true;
     return sun;
 }
 

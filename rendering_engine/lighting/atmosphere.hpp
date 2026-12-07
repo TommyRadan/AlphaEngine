@@ -49,6 +49,7 @@ namespace core
 
 namespace rendering_engine
 {
+    struct light_proxy;
     struct view_lights;
 
     /**
@@ -381,8 +382,11 @@ namespace rendering_engine
     ALPHA_API std::array<float, atmosphere_block_floats>
     pack_atmosphere_block(const atmosphere_settings& settings, float view_radius, const atmosphere_sun& sun) noexcept;
 
-    /** @brief The sun @p lights give the atmosphere: their first directional light, if any. */
-    ALPHA_API atmosphere_sun atmosphere_sun_of(const view_lights& lights) noexcept;
+    /**
+     * @brief The sun @p lights give the atmosphere: the first directional
+     *        light among them, in their order, if any.
+     */
+    ALPHA_API atmosphere_sun atmosphere_sun_of(std::span<const light_proxy* const> lights) noexcept;
 
     /**
      * @brief Colours every directional light of @p lights by the atmosphere's

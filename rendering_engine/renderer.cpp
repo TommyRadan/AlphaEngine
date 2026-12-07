@@ -4,6 +4,7 @@
 #include <rendering_engine/renderer.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 #include <vector>
 
@@ -31,6 +32,7 @@
 #include <rendering_engine/materials/grid_material.hpp>
 #include <rendering_engine/materials/standard_material.hpp>
 #include <rendering_engine/passes/ambient_occlusion_pass.hpp>
+#include <rendering_engine/passes/atmosphere_pass.hpp>
 #include <rendering_engine/passes/depth_prepass.hpp>
 #include <rendering_engine/passes/frame_resources.hpp>
 #include <rendering_engine/passes/light_cluster_pass.hpp>
@@ -500,6 +502,9 @@ void rendering_engine::renderer::init(const render_services& services)
     // post_settings::screen_space_reflections enables them.
     add_pass(std::make_unique<screen_space_reflection_pass>(device), pass_placement::in(render_stage::scene));
     add_pass(std::move(scene), pass_placement::in(render_stage::scene));
+    // The atmosphere's sky-view table, drawn for each view the skybox
+    // then draws the atmosphere's sky in; inert while none is set.
+    add_pass(std::make_unique<atmosphere_pass>(device), pass_placement::in(render_stage::scene));
     add_pass(std::move(skybox), pass_placement::in(render_stage::scene));
     add_pass(std::make_unique<reflection_history_pass>(), pass_placement::in(render_stage::scene));
     // Motion vectors are computed from the finalised scene depth, before
@@ -630,6 +635,13 @@ void rendering_engine::renderer::quit()
     // pools down.
     m_materials.quit();
 
+    // The atmosphere's environment, which the materials bound, and its
+    // model.
+    m_world.set_environment(nullptr);
+    m_atmosphere_environment.reset();
+    m_atmosphere.reset();
+    m_user_environment = nullptr;
+
     m_target_width = 0;
     m_target_height = 0;
     m_render_width = 0;
@@ -683,6 +695,10 @@ void rendering_engine::renderer::render()
     // ordered ahead of the frame that samples it). A no-op while the path
     // is unchanged.
     update_grading_lut();
+
+    // The atmosphere's model and environment, built outside the frame like
+    // the environment a script builds.
+    update_atmosphere();
 
     // The frame graph of a list changed between frames (a pass enabled or
     // disabled) and the transients it allocates, at the target size: a
@@ -789,6 +805,8 @@ void rendering_engine::renderer::render()
         frame.delta_seconds = static_cast<float>(m_services.time->unscaled_delta_time());
     }
     frame.fog = m_world.fog();
+    frame.atmosphere.model = m_atmosphere.get();
+    frame.atmosphere.revision = m_atmosphere_revision;
     frame.depth_prepass = m_depth_prepass_enabled;
     m_post_settings.taa.enabled = temporal_aa_active();
     frame.post = m_post_settings;
@@ -1055,6 +1073,17 @@ void rendering_engine::renderer::begin_view(frame_context& ctx,
                            m_local_light_budget,
                            lights,
                            m_frame_light_keys);
+    }
+    // The view's atmosphere: the sun as its first directional light sends
+    // it, then every directional light coloured by the air between the
+    // camera and it.
+    if (ctx.atmosphere.model != nullptr)
+    {
+        const float camera_z = ctx.active_camera != nullptr ? ctx.active_camera->world.data()[14]
+                                                            : ctx.atmosphere.model->settings().ground_height;
+        ctx.atmosphere.sun = atmosphere_sun_of(lights.directional);
+        ctx.atmosphere.view_radius = atmosphere_view_radius(ctx.atmosphere.model->settings(), camera_z);
+        attenuate_directional_lights(*ctx.atmosphere.model, ctx.atmosphere.view_radius, lights);
     }
     ctx.selected_lights = &lights;
 
@@ -1699,11 +1728,82 @@ rendering_engine::renderer::get_standard_material_template() const
 
 void rendering_engine::renderer::set_environment(const environment_probe* env)
 {
+    m_user_environment = env;
+    apply_environment();
+}
+
+void rendering_engine::renderer::apply_environment()
+{
     // The skybox pass follows the world's environment from its next
     // prepare; mirror the choice onto every live standard material, so all
     // their surfaces pick up the matching image-based ambient.
+    const environment_probe* env =
+        m_atmosphere_environment != nullptr ? m_atmosphere_environment.get() : m_user_environment;
     m_world.set_environment(env);
     m_materials.set_environment(env);
+}
+
+void rendering_engine::renderer::set_atmosphere(const atmosphere_settings& atmosphere)
+{
+    m_world.set_atmosphere(atmosphere);
+}
+
+void rendering_engine::renderer::update_atmosphere()
+{
+    const atmosphere_settings& settings = m_world.atmosphere();
+    if (!settings.enabled)
+    {
+        if (m_atmosphere != nullptr || m_atmosphere_environment != nullptr)
+        {
+            // Hand the world and the materials back the environment set
+            // before the probe they bind goes.
+            std::unique_ptr<environment_probe> retired = std::move(m_atmosphere_environment);
+            apply_environment();
+            m_atmosphere.reset();
+        }
+        return;
+    }
+
+    if (m_atmosphere == nullptr || !(m_atmosphere_settings == settings))
+    {
+        PROFILE_SCOPE("atmosphere model");
+        m_atmosphere = std::make_unique<atmosphere_model>(settings, m_services.jobs);
+        m_atmosphere_settings = settings;
+        ++m_atmosphere_revision;
+    }
+
+    // The environment follows the scene's sun, the first enabled
+    // directional light, as the views' selections take it.
+    m_world.collect_enabled_lights(m_frame_lights, m_frame_light_keys);
+    const atmosphere_sun sun = atmosphere_sun_of(m_frame_lights);
+    const atmosphere_sun& built = m_atmosphere_environment_sun;
+    const float cos_moved = core::math::dot(sun.direction, built.direction);
+    const float illuminance = core::math::length(sun.illuminance);
+    const float built_illuminance = core::math::length(built.illuminance);
+    const bool moved = cos_moved < std::cos(m_atmosphere->settings().environment_update_angle);
+    const bool brightened = std::abs(illuminance - built_illuminance) > 0.02f * std::max(built_illuminance, 1e-4f);
+    if (m_atmosphere_environment != nullptr && m_atmosphere_environment_revision == m_atmosphere_revision && !moved &&
+        !brightened && sun.present == built.present)
+    {
+        return;
+    }
+
+    PROFILE_SCOPE("atmosphere environment");
+    const atmosphere_settings& model_settings = m_atmosphere->settings();
+    const uint32_t face_size = std::clamp(model_settings.environment_size, 8u, 256u);
+    const float ground_radius = atmosphere_view_radius(model_settings, model_settings.ground_height);
+    auto& gpu = *m_services.device;
+    auto environment = std::make_unique<environment_probe>(
+        gpu,
+        face_size,
+        m_atmosphere->environment_faces(ground_radius, sun.direction, sun.illuminance, face_size, m_services.jobs));
+    // The world and the materials move to the new probe before the old one
+    // goes; the device releases its textures once no frame uses them.
+    std::unique_ptr<environment_probe> retired = std::move(m_atmosphere_environment);
+    m_atmosphere_environment = std::move(environment);
+    m_atmosphere_environment_sun = sun;
+    m_atmosphere_environment_revision = m_atmosphere_revision;
+    apply_environment();
 }
 
 void rendering_engine::renderer::set_fog(const fog_settings& fog)

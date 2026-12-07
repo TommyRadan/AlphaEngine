@@ -23,6 +23,7 @@
 #include <rendering_engine/decals/decal.hpp>
 #include <rendering_engine/fog.hpp>
 #include <rendering_engine/gpu/handle.hpp>
+#include <rendering_engine/lighting/atmosphere.hpp>
 #include <rendering_engine/mesh_proxy.hpp>
 #include <rendering_engine/render_proxies.hpp>
 #include <rendering_engine/scene_index.hpp>
@@ -543,6 +544,19 @@ namespace rendering_engine
             return m_fog;
         }
 
+        /**
+         * @brief Sets the scene's atmosphere, which the renderer draws the
+         *        sky through and lights the scene with while it is enabled
+         *        (see @ref atmosphere_settings).
+         */
+        void set_atmosphere(const atmosphere_settings& atmosphere);
+
+        /** @brief The scene's atmosphere; disabled by default. */
+        const atmosphere_settings& atmosphere() const noexcept
+        {
+            return m_atmosphere;
+        }
+
     private:
         // Queues @p mesh for the next update_spatial_index, unless it is
         // queued already.
@@ -595,5 +609,8 @@ namespace rendering_engine
 
         // Defaults to fog_mode::none (disabled).
         fog_settings m_fog{};
+
+        // Disabled by default.
+        atmosphere_settings m_atmosphere{};
     };
 } // namespace rendering_engine

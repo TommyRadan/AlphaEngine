@@ -341,6 +341,32 @@ namespace rendering_engine
     };
 
     /**
+     * @brief The view's atmosphere tables (see @c passes/atmosphere_pass.hpp),
+     *        which the skybox pass draws the sky from.
+     */
+    struct ALPHA_API atmosphere_data
+    {
+        // The precomputed transmittance toward the top of the atmosphere,
+        // rgba16f, atmosphere_model::transmittance_width by
+        // transmittance_height.
+        gpu::texture transmittance{};
+
+        // The sky seen from the view's camera, rgba16f,
+        // atmosphere_model::sky_view_width by sky_view_height.
+        gpu::texture sky_view{};
+    };
+
+    template<>
+    struct graph_textures<atmosphere_data>
+    {
+        static void append(const atmosphere_data& value, std::vector<gpu::texture>& out)
+        {
+            graph_textures<gpu::texture>::append(value.transmittance, out);
+            graph_textures<gpu::texture>::append(value.sky_view, out);
+        }
+    };
+
+    /**
      * @brief The keys of the renderer's and the built-in passes' resources.
      *
      * A custom pass looks these up and declares them like the built-in
@@ -435,6 +461,10 @@ namespace rendering_engine
         // (lighting/baked_lighting.hpp), published by the renderer while a
         // drawn mesh names a lightmap; the scene pass binds them.
         inline constexpr resource_key<baked_lighting_data> baked_lighting{"baked_lighting"};
+
+        // The atmosphere pass's tables, published on a frame it draws the
+        // view's sky-view table; the skybox pass draws the sky from them.
+        inline constexpr resource_key<atmosphere_data> atmosphere{"atmosphere"};
 
         // The shadow passes' maps and fits, which the scene pass binds and
         // uploads for the lit materials.
