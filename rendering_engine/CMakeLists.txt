@@ -3,6 +3,8 @@
 
 target_sources(alpha_render PRIVATE
     draw_records.cpp
+    display_output.cpp
+    display_output.hpp
     draw_records.hpp
     fog.hpp
     graphics_settings.cpp

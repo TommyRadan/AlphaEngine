@@ -226,6 +226,54 @@ TEST_CASE("graphics settings: the upscaler, its quality preset and an explicit r
     }
 }
 
+TEST_CASE("graphics settings: hdr output starts off at the display's paper white, set by name, number and environment")
+{
+    using rendering_engine::hdr_output_mode;
+    registered_graphics s;
+    CHECK(s.graphics.hdr_output == hdr_output_mode::off);
+    CHECK(s.graphics.paper_white == 0.0f);
+    const std::string help = s.registry.help_lines_for("graphics");
+    CHECK(help.find("--hdr-output <mode>") != std::string::npos);
+    CHECK(help.find("--paper-white <nits>") != std::string::npos);
+
+    SUBCASE("the command line names each mode, in any case")
+    {
+        for (const hdr_output_mode mode :
+             {hdr_output_mode::automatic, hdr_output_mode::hdr10, hdr_output_mode::scrgb, hdr_output_mode::off})
+        {
+            s.apply_command_line({"--hdr-output", rendering_engine::hdr_output_mode_name(mode)});
+            CHECK(s.graphics.hdr_output == mode);
+        }
+        s.apply_command_line({"--hdr-output", "HDR10", "--paper-white", "240"});
+        CHECK(s.graphics.hdr_output == hdr_output_mode::hdr10);
+        CHECK(s.graphics.paper_white == 240.0f);
+    }
+
+    SUBCASE("an unknown mode or a paper white out of range keeps the setting")
+    {
+        s.apply_command_line({"--hdr-output", "dolby", "--paper-white", "20000"});
+        CHECK(s.graphics.hdr_output == hdr_output_mode::off);
+        CHECK(s.graphics.paper_white == 0.0f);
+    }
+
+    SUBCASE("the environment and settings.json set them too")
+    {
+        const std::map<std::string, std::string> environment{{"ALPHAENGINE_HDR_OUTPUT", "auto"},
+                                                             {"ALPHAENGINE_PAPER_WHITE", "300"}};
+        s.registry.apply_environment(
+            [&environment](const char* name) -> const char*
+            {
+                const auto it = environment.find(name);
+                return it == environment.end() ? nullptr : it->second.c_str();
+            });
+        CHECK(s.graphics.hdr_output == hdr_output_mode::automatic);
+        CHECK(s.graphics.paper_white == 300.0f);
+        CHECK(s.registry.apply_json(R"({"graphics": {"hdr_output": "scrgb", "paper_white": 160}})"));
+        CHECK(s.graphics.hdr_output == hdr_output_mode::scrgb);
+        CHECK(s.graphics.paper_white == 160.0f);
+    }
+}
+
 TEST_CASE("gpu devices: a backend is available exactly when the build has it, and the default is one of them")
 {
     using rendering_engine::gpu::backend_available;
