@@ -31,6 +31,8 @@
 #include <rendering_engine/lighting/reflection_probe_atlas.hpp>
 #include <rendering_engine/materials/grid_material.hpp>
 #include <rendering_engine/materials/standard_material.hpp>
+#include <rendering_engine/particles/particle_passes.hpp>
+#include <rendering_engine/particles/particle_system.hpp>
 #include <rendering_engine/passes/ambient_occlusion_pass.hpp>
 #include <rendering_engine/passes/atmosphere_pass.hpp>
 #include <rendering_engine/passes/depth_prepass.hpp>
@@ -490,6 +492,11 @@ void rendering_engine::renderer::init(const render_services& services)
     m_reflection_probes = std::make_unique<reflection_probe_atlas>(
         device, graphics.reflection_probe_resolution, graphics.reflection_probe_budget);
 
+    // The GPU particles: the buffer of the particle budget every playing
+    // effect shares, and the kernels and pipelines the particle passes
+    // record through.
+    m_particles = std::make_unique<particle_system>(device, scene_frame_layout, graphics.particle_budget);
+
     // Every built-in pipeline has compiled by now; report how much of it
     // the on-disk SPIR-V cache served (see gpu/shader_compiler.hpp).
     {
@@ -512,6 +519,9 @@ void rendering_engine::renderer::init(const render_services& services)
     // scene pass draws walks its fragment's cluster.
     add_pass(std::make_unique<light_cluster_pass>(device, m_local_light_budget, m_decals->budget),
              pass_placement::in(render_stage::scene));
+    // The particles move on beside them, on the async compute queue while
+    // it is on; the particle pass draws them once the sky is down.
+    add_pass(std::make_unique<particle_simulation_pass>(), pass_placement::in(render_stage::scene));
     add_pass(std::move(depth_pre), pass_placement::in(render_stage::scene));
     // The ambient occlusion works from the pre-pass's depth and hands the
     // scene pass what it shades the ambient light with; it dispatches
@@ -530,6 +540,7 @@ void rendering_engine::renderer::init(const render_services& services)
     // The clouds blend over the sky the skybox drew; inert while the
     // world's cloud layer is disabled.
     add_pass(std::make_unique<volumetric_clouds_pass>(device), pass_placement::in(render_stage::scene));
+    add_pass(std::make_unique<particle_pass>(), pass_placement::in(render_stage::scene));
     add_pass(std::make_unique<reflection_history_pass>(), pass_placement::in(render_stage::scene));
     // Motion vectors are computed from the finalised scene depth, before
     // the post chain consumes the colour.
@@ -571,6 +582,7 @@ void rendering_engine::renderer::init(const render_services& services)
     m_passes.import_external(frame_resources::output.name);
     m_passes.import_external(frame_resources::grading_lut.name);
     m_passes.import_external(frame_resources::reflection_probes.name);
+    m_passes.import_external(frame_resources::particles.name);
     m_passes.import_external(frame_resources::decal_atlas.name);
     m_passes.import_external(frame_resources::baked_lighting.name);
     rebuild_pass_list();
@@ -632,6 +644,7 @@ void rendering_engine::renderer::quit()
     m_frame_views.clear();
     m_primary_view = view_key{};
     m_passes.clear();
+    m_particles.reset();
     m_reflection_probes.reset();
     m_baked_lighting.reset();
     m_pass_list_changed = false;
@@ -871,6 +884,10 @@ void rendering_engine::renderer::render()
     m_mesh_draws.record_morphs(*encoder);
     // The decals' maps reach the atlas before any view samples it.
     resolve_decals(*encoder);
+    // The particle effects take their places in the particle buffer and
+    // the frame's emitter tables are uploaded before any view simulates or
+    // draws them.
+    m_particles->update(m_world);
     frame_context presenting{};
     bool has_presenting = false;
     std::vector<gpu::render_target> written_outputs;
@@ -1181,6 +1198,7 @@ void rendering_engine::renderer::begin_view(frame_context& ctx,
     store.publish(frame_resources::scene_depth, resources.scene_depth());
     store.publish(frame_resources::ldr_color, resources.ldr_color());
     store.publish(frame_resources::reflection_probes, m_reflection_probes->data());
+    store.publish(frame_resources::particles, particle_data{m_particles.get()});
     if (m_grading_lut != nullptr)
     {
         store.publish(frame_resources::grading_lut, m_grading_lut->texture);
@@ -1633,6 +1651,12 @@ bool rendering_engine::renderer::depth_prepass_enabled() const
 const rendering_engine::render_stats& rendering_engine::renderer::get_render_stats() const
 {
     return m_render_stats;
+}
+
+const rendering_engine::particle_stats& rendering_engine::renderer::get_particle_stats() const
+{
+    static const particle_stats none{};
+    return m_particles != nullptr ? m_particles->stats() : none;
 }
 
 const rendering_engine::gpu_profiler& rendering_engine::renderer::get_gpu_profiler() const

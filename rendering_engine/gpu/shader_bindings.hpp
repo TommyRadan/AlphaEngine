@@ -12,10 +12,10 @@
  * and Metal give each set a register space or argument buffer of its own.
  * The exceptions are a pass's own sets that stand in for a scene set
  * (the volumetric fog raymarch's set 1, where 1 and 24 name its own
- * resources in place of the draw records and joint palettes) or that no
- * scene set is bound beside (the light cluster kernel's, the culling and
- * morph kernels', the lightmap bake's), whose numbers name their own
- * resources.
+ * resources in place of the draw records and joint palettes, and the
+ * particle draw's sets 1 and 2) or that no scene set is bound beside (the
+ * light cluster kernel's, the culling and morph kernels', the particle
+ * kernels', the lightmap bake's), whose numbers name their own resources.
  *
  * This header is the single owner of that table. The build generates
  * @c shaders/include/bindings.hlsli from it (see
@@ -232,6 +232,40 @@ namespace rendering_engine::gpu::shader_bindings
     constexpr uint32_t morph_offsets = 2;
     constexpr uint32_t morph_weights = 3;
     constexpr uint32_t morph_output = 4;
+
+    // Set 0 of the particle kernels (particles/particle_system.hpp,
+    // shaders/passes/particle_*.hlsl), which bind it alone, each the share
+    // it uses: the kernels' parameters, the particle buffer, the frame's
+    // emitter records, its block list and each block's live count (the
+    // simulation's), the collision depth, each block's drawn count and its
+    // offset among its emitter's entries, the entries the draw reads, the
+    // indirect draws, the sort's chunk list, the scene depth the collision
+    // depth is kept from and the curves over life.
+    constexpr uint32_t particle_params = 0;
+    constexpr uint32_t particle_particles = 1;
+    constexpr uint32_t particle_emitters = 2;
+    constexpr uint32_t particle_blocks = 3;
+    constexpr uint32_t particle_alive = 4;
+    constexpr uint32_t particle_collision = 5;
+    constexpr uint32_t particle_block_counts = 6;
+    constexpr uint32_t particle_block_offsets = 7;
+    constexpr uint32_t particle_entries = 8;
+    constexpr uint32_t particle_args = 9;
+    constexpr uint32_t particle_sort_chunks = 10;
+    constexpr uint32_t particle_scene_depth = 11;
+    constexpr uint32_t particle_curves = 12;
+
+    // Set 1 of the particle draw, whose set 0 is the scene pass's
+    // per-frame group: the particle buffer, the emitter records, the view's
+    // entries and the curves over life, at numbers no set 0 holds, and the
+    // scene depth the soft fade reads at the number the volumetric fog's
+    // set 1 takes for its own. Set 2 holds the emitter's texture.
+    constexpr uint32_t particle_draw_particles = 1;
+    constexpr uint32_t particle_draw_emitters = 3;
+    constexpr uint32_t particle_draw_entries = 4;
+    constexpr uint32_t particle_draw_curves = 5;
+    constexpr uint32_t particle_draw_depth = 24;
+    constexpr uint32_t particle_draw_texture = 6;
 
     // Set 0 of the lightmap bake's kernels (lighting/lightmap_baker.hpp,
     // shaders/passes/lightmap_bake.hlsl): a pass's parameters, the scene's

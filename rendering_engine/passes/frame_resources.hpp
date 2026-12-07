@@ -266,6 +266,19 @@ namespace rendering_engine
         uint32_t mips{1};
     };
 
+    struct particle_system;
+
+    /**
+     * @brief The frame's GPU particles (see @c particles/particle_system.hpp):
+     *        the renderer's particle system, which the particle simulation
+     *        pass moves the particles of and the particle pass draws them
+     *        through.
+     */
+    struct particle_data
+    {
+        particle_system* system{nullptr};
+    };
+
     /**
      * @brief The frame's baked lighting (see @c lighting/baked_lighting.hpp):
      *        the lightmap pages and the data the lit materials read them
@@ -485,6 +498,11 @@ namespace rendering_engine
         // view; the light cluster pass assigns them and the scene pass binds
         // them.
         inline constexpr resource_key<reflection_probe_data> reflection_probes{"reflection_probes"};
+
+        // The renderer's particles, published at the top of every view; the
+        // particle simulation pass moves them on and the particle pass draws
+        // them.
+        inline constexpr resource_key<particle_data> particles{"particles"};
 
         // The view's reflection history, published by the screen-space
         // reflection pass on a frame its settings are active: the scene
