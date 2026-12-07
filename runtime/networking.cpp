@@ -12,6 +12,7 @@
 #include <core/log.hpp>
 #include <core/profiler.hpp>
 #include <runtime/engine_settings.hpp>
+#include <runtime/replication/replication.hpp>
 
 namespace runtime
 {
@@ -99,6 +100,7 @@ namespace runtime
         }
         m_servers.clear();
         m_clients.clear();
+        m_replicators.clear();
         m_totals = {};
     }
 
@@ -140,6 +142,16 @@ namespace runtime
     void network_hub::update()
     {
         update(now());
+    }
+
+    void network_hub::replicate(const std::shared_ptr<replication::replicator>& replicator)
+    {
+        if (replicator == nullptr)
+        {
+            return;
+        }
+        prune(m_replicators);
+        m_replicators.push_back(replicator);
     }
 
     void network_hub::update(double time)
@@ -195,6 +207,16 @@ namespace runtime
             totals.packet_loss_percent = loss_sum / static_cast<float>(totals.connections);
         }
         m_totals = totals;
+        prune(m_replicators);
+        // A copy: a replicator's update may make or let go of others (through what it applies to its scene).
+        const std::vector<std::weak_ptr<replication::replicator>> replicators = m_replicators;
+        for (const std::weak_ptr<replication::replicator>& entry : replicators)
+        {
+            if (const std::shared_ptr<replication::replicator> replicator = entry.lock())
+            {
+                replicator->update(m_last_time);
+            }
+        }
         if (totals.servers > 0 || totals.clients > 0)
         {
             PROFILE_COUNTER("net.sent_kbps", static_cast<double>(totals.sent_kbps));

@@ -357,3 +357,57 @@ TEST_CASE("net transport: an address that is not one, a client id of 0 and a tak
     CHECK_FALSE(player.send(net::delivery::reliable, bytes("nobody listens")));
     CHECK(player.stats().packets_sent == 0);
 }
+
+TEST_CASE("net transport: a message filter takes the messages it claims before receive, on either side")
+{
+    loopback link;
+    net::client client{link.settings};
+    CHECK(client.id() == 0);
+    link.connect(client, 21);
+    CHECK(client.id() == 21);
+
+    std::vector<std::vector<std::byte>> taken_by_server;
+    std::vector<std::vector<std::byte>> taken_by_client;
+    const auto claims = [](const net::message& received)
+    { return !received.payload.empty() && received.payload.front() == std::byte{'#'}; };
+    link.server.set_message_filter(
+        [&](net::message& received)
+        {
+            if (!claims(received))
+            {
+                return false;
+            }
+            taken_by_server.push_back(received.payload);
+            return true;
+        });
+    client.set_message_filter(
+        [&](net::message& received)
+        {
+            if (!claims(received))
+            {
+                return false;
+            }
+            taken_by_client.push_back(received.payload);
+            return true;
+        });
+
+    REQUIRE(client.send(net::delivery::reliable, bytes("#mine")));
+    REQUIRE(client.send(net::delivery::reliable, bytes("yours")));
+    REQUIRE(link.server.send(0, net::delivery::unreliable, bytes("#mine too")));
+    link.run(60, {&client});
+    CHECK(taken_by_server == std::vector<std::vector<std::byte>>{bytes("#mine")});
+    CHECK(taken_by_client == std::vector<std::vector<std::byte>>{bytes("#mine too")});
+    const std::optional<net::message> left = link.server.receive();
+    REQUIRE(left.has_value());
+    CHECK(left->payload == bytes("yours"));
+    CHECK_FALSE(link.server.receive().has_value());
+    CHECK_FALSE(client.receive().has_value());
+
+    // Without a filter, everything is the game's again.
+    link.server.set_message_filter({});
+    REQUIRE(client.send(net::delivery::reliable, bytes("#again")));
+    link.run(60, {&client});
+    const std::optional<net::message> again = link.server.receive();
+    REQUIRE(again.has_value());
+    CHECK(again->payload == bytes("#again"));
+}

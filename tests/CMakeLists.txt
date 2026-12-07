@@ -212,6 +212,8 @@ if(ALPHAENGINE_WITH_NETWORKING)
     target_sources(alpha_tests PRIVATE
         core/net_transport_tests.cpp
         runtime/networking_tests.cpp
+        runtime/replication_codec_tests.cpp
+        runtime/replication_tests.cpp
     )
 endif()
 # Audio occlusion casts its rays through the physics world.

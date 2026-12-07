@@ -56,6 +56,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -183,6 +184,16 @@ namespace core::net
         std::uint64_t client_id{0};
     };
 
+    /**
+     * @brief Sees each message as an @ref server::update or
+     *        @ref client::update receives it, before it is queued for
+     *        @c receive: true takes it, so @c receive never returns it. What
+     *        a layer over the transport (replication,
+     *        runtime/replication/replication.hpp) reads its own messages with,
+     *        leaving the rest to the game.
+     */
+    using message_filter = std::function<bool(message& received)>;
+
     class transport_core;
 
     /** @brief The listening side of the transport (see the file notes). */
@@ -238,6 +249,9 @@ namespace core::net
 
         /** @brief The oldest connection event not yet taken, or nothing. */
         std::optional<peer_event> poll_event();
+
+        /** @brief Sets the filter received messages pass first (see @ref message_filter); empty for none. */
+        void set_message_filter(message_filter filter);
 
         bool connected(int peer) const noexcept;
 
@@ -305,6 +319,9 @@ namespace core::net
 
         state status() const noexcept;
 
+        /** @brief The id it last connected as; 0 before it connected. */
+        std::uint64_t id() const noexcept;
+
         /** @brief Why the last connection failed or ended, when it did; empty otherwise. */
         const std::string& failure() const noexcept;
 
@@ -319,6 +336,9 @@ namespace core::net
 
         /** @brief The connection, or zeros when there is none. */
         link_stats stats() const;
+
+        /** @brief Sets the filter received messages pass first (see @ref message_filter); empty for none. */
+        void set_message_filter(message_filter filter);
 
         /** @brief Simulates @p value on what the client sends, from now on. */
         void set_conditions(const conditions& value);

@@ -72,5 +72,11 @@ if(ALPHAENGINE_WITH_NETWORKING)
     target_sources(alpha_world PRIVATE
         networking.cpp
         networking.hpp
+        replication/replication.cpp
+        replication/replication.hpp
+        replication/replicated_component.cpp
+        replication/replicated_component.hpp
+        replication/replication_codec.cpp
+        replication/replication_codec.hpp
     )
 endif()
