@@ -141,16 +141,21 @@ float volume_directional_shadow(float3 p, int lightIndex)
     return shadowMap_texture.SampleCmpLevelZero(shadowMap_sampler, float3(proj.xy, float(cascade)), reference);
 }
 
-// A point light's shadow at a point in the medium: one tap of the tile of
-// the cube face the point lies in, when the light has tiles.
+// A point light's shadow at a point in the medium: one tap of the virtual
+// shadow map's face or the tile of the cube face the point lies in, when the
+// light has faces or tiles.
 float volume_point_shadow(float3 p, LocalLight source)
 {
     int firstTile = local_shadow_tile(source);
+    float3 toPoint = p - source.position.xyz;
+    if (firstTile < -1)
+    {
+        return virtual_face_shadow(-2 - firstTile + point_shadow_face(toPoint), p, 0.0, 0);
+    }
     if (firstTile < 0)
     {
         return 1.0;
     }
-    float3 toPoint = p - source.position.xyz;
     ShadowTile tile = shadow_tiles[firstTile + point_shadow_face(toPoint)];
     float3 a = abs(toPoint);
     if (max(a.x, max(a.y, a.z)) >= tile.params.z)
@@ -165,13 +170,17 @@ float volume_point_shadow(float3 p, LocalLight source)
     return coord.z - tile.params.x > shadow_atlas_depth(tile, coord.xy) ? 0.0 : 1.0;
 }
 
-// A spot light's shadow at a point in the medium: one tap of its tile of
-// the shadow atlas, when it has one. Only reached for points inside the
+// A spot light's shadow at a point in the medium: one tap of its face of the
+// virtual shadow map or its tile of the shadow atlas, when it has one. Only reached for points inside the
 // cone (the caller skips zero cone attenuation first), so the point is in
 // front of the light and the divide is safe.
 float volume_spot_shadow(float3 p, LocalLight source)
 {
     int tileIndex = local_shadow_tile(source);
+    if (tileIndex < -1)
+    {
+        return virtual_face_shadow(-2 - tileIndex, p, 0.0, 0);
+    }
     if (tileIndex < 0)
     {
         return 1.0;

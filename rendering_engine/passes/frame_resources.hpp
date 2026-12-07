@@ -121,6 +121,10 @@ namespace rendering_engine
         const depth_prepass_source* depth_prepass{nullptr};
     };
 
+    /** @brief Upper bound of the spot and point lights one view shadows through the virtual shadow map. */
+    constexpr uint32_t max_virtual_local_shadow_lights =
+        shadow_settings::max_spot_shadow_count + shadow_settings::max_point_shadow_count;
+
     /**
      * @brief This frame's directional shadow: the cascade depth array and
      *        the fit the lit shaders sample it with.
@@ -169,6 +173,14 @@ namespace rendering_engine
         // false and the lit shaders read the buffer's own active flag.
         // Invalid from the cascaded pass.
         gpu::buffer virtual_pages{};
+
+        // The local lights the virtual shadow pass shadows through faces of
+        // its pool, the first @ref virtual_local_count of them: each one's
+        // packed index and, as its first tile, -2 - its first face, which the
+        // scene pass writes into the light's packed entry beside the atlas's
+        // tiles (@ref set_shadow_tiles).
+        uint32_t virtual_local_count{0};
+        std::array<local_shadow_light, max_virtual_local_shadow_lights> virtual_local_lights{};
     };
 
     /** @brief Upper bound of the local lights one view shadows through the atlas. */

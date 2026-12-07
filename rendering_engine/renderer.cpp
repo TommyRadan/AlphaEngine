@@ -415,7 +415,15 @@ void rendering_engine::renderer::init(const render_services& services)
     {
         shadow = std::make_unique<shadow_pass>(device, shadow_config, graphics.gpu_culling);
     }
-    auto local_shadow = std::make_unique<local_shadow_pass>(device, shadow_config, graphics.gpu_culling);
+    // With the virtual shadow map the spot and point lights cast through its
+    // pool, and the atlas keeps the area lights.
+    shadow_settings atlas_config = shadow_config;
+    if (shadow_config.virtual_shadow_maps)
+    {
+        atlas_config.max_shadowed_spot_lights = 0;
+        atlas_config.max_shadowed_point_lights = 0;
+    }
+    auto local_shadow = std::make_unique<local_shadow_pass>(device, atlas_config, graphics.gpu_culling);
     // Above the parallel draw threshold the scene pass records its draws
     // from the job pool's workers (Vulkan only); 0 keeps it serial.
     const uint32_t parallel_draw_threshold = graphics.parallel_draw_threshold;

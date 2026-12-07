@@ -35,7 +35,11 @@ namespace rendering_engine
      * the pages a visible receiver needs take a slot of the physical pool, one depth texture of
      * @ref virtual_pool_size texels a side, rendered at most @ref virtual_page_budget a frame, the coarsest
      * first; a page keeps its depth until a caster reaching it changes or the light turns. The budget of
-     * memory is the pool alone: 4096 texels a side, 64 MiB of 32-bit depth, holds 1024 pages.
+     * memory is the pool alone: 4096 texels a side, 64 MiB of 32-bit depth, holds 1024 pages. The shadowed
+     * spot and point lights (@ref max_shadowed_spot_lights, @ref max_shadowed_point_lights) then cast through
+     * the same pool as well, a spot light's view and a point light's six cube faces each a pyramid of mips of
+     * pages, 2048 texels a side at the finest, the mip a receiver reads following its distance from the
+     * camera; the atlas keeps the area lights.
      */
     struct shadow_settings
     {

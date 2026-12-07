@@ -7,6 +7,8 @@
 #include <bit>
 #include <cmath>
 
+#include <core/math/frustum.hpp>
+
 namespace
 {
     namespace math = core::math;
@@ -280,6 +282,238 @@ namespace rendering_engine
         }
     }
 
+    uint32_t virtual_shadow_face::mip_for(const math::vec3& p, float camera_distance, float pixel_angle) const noexcept
+    {
+        const float depth = std::max((view_projection * math::vec4{p, 1.0f}).w, near_plane);
+        const float texel = depth * 2.0f * tan_half_fov / static_cast<float>(virtual_shadow_face_texels);
+        const float pixel = camera_distance * pixel_angle;
+        if (!(pixel > texel))
+        {
+            return 0;
+        }
+        const auto mip = static_cast<uint32_t>(std::floor(std::log2(pixel / texel)));
+        return std::min(mip, virtual_shadow_face_mips - 1);
+    }
+
+    math::mat4 virtual_shadow_face::page_view_projection(uint32_t mip, uint32_t x, uint32_t y) const noexcept
+    {
+        // Scales the page's square of normalised device coordinates up to
+        // the whole of them: x right, y up, so texture row 0 is the top.
+        const auto pages = static_cast<float>(virtual_shadow_face_mip_pages(mip));
+        const float width = 1.0f / pages;
+        const float centre_x = 2.0f * (static_cast<float>(x) + 0.5f) * width - 1.0f;
+        const float centre_y = 1.0f - 2.0f * (static_cast<float>(y) + 0.5f) * width;
+        math::mat4 crop{1.0f};
+        crop.m[0] = pages;
+        crop.m[5] = pages;
+        crop.m[12] = -pages * centre_x;
+        crop.m[13] = -pages * centre_y;
+        return crop * view_projection;
+    }
+
+    math::vec4 virtual_shadow_face::cover(const math::aabb& bounds) const noexcept
+    {
+        const math::vec4 empty{1.0f, 1.0f, 0.0f, 0.0f};
+        if (!math::frustum::from_view_projection(view_projection).intersects(bounds))
+        {
+            return empty;
+        }
+        math::vec4 rect{INFINITY, INFINITY, -INFINITY, -INFINITY};
+        for (int i = 0; i < 8; ++i)
+        {
+            const math::vec3 corner{(i & 1) != 0 ? bounds.max.x : bounds.min.x,
+                                    (i & 2) != 0 ? bounds.max.y : bounds.min.y,
+                                    (i & 4) != 0 ? bounds.max.z : bounds.min.z};
+            const math::vec4 clip = view_projection * math::vec4{corner, 1.0f};
+            if (clip.w <= near_plane)
+            {
+                return {0.0f, 0.0f, 1.0f, 1.0f};
+            }
+            const float u = 0.5f * clip.x / clip.w + 0.5f;
+            const float v = 0.5f - 0.5f * clip.y / clip.w;
+            rect.x = std::min(rect.x, u);
+            rect.y = std::min(rect.y, v);
+            rect.z = std::max(rect.z, u);
+            rect.w = std::max(rect.w, v);
+        }
+        rect = {std::max(rect.x, 0.0f), std::max(rect.y, 0.0f), std::min(rect.z, 1.0f), std::min(rect.w, 1.0f)};
+        return rect.x > rect.z || rect.y > rect.w ? empty : rect;
+    }
+
+    void virtual_shadow_face_requests::clear() noexcept
+    {
+        for (auto& face : pages)
+        {
+            face.reset();
+        }
+    }
+
+    std::size_t virtual_shadow_face_requests::count() const noexcept
+    {
+        std::size_t total = 0;
+        for (const auto& face : pages)
+        {
+            total += face.count();
+        }
+        return total;
+    }
+
+    void virtual_shadow_face_requests::request_receiver(uint32_t slot,
+                                                        const virtual_shadow_face& face,
+                                                        const math::aabb& receiver,
+                                                        const math::vec3& camera,
+                                                        float pixel_angle)
+    {
+        if (slot >= virtual_shadow_max_faces)
+        {
+            return;
+        }
+        const math::vec4 rect = face.cover(receiver);
+        if (rect.x > rect.z || rect.y > rect.w)
+        {
+            return;
+        }
+        refine(slot, face, receiver, rect, camera, pixel_angle, virtual_shadow_face_mips - 1, 0, 0);
+    }
+
+    void virtual_shadow_face_requests::refine(uint32_t slot,
+                                              const virtual_shadow_face& face,
+                                              const math::aabb& receiver,
+                                              const math::vec4& rect,
+                                              const math::vec3& camera,
+                                              float pixel_angle,
+                                              uint32_t mip,
+                                              uint32_t x,
+                                              uint32_t y)
+    {
+        const uint32_t pages_a_side = virtual_shadow_face_mip_pages(mip);
+        const float width = 1.0f / static_cast<float>(pages_a_side);
+        const float u0 = static_cast<float>(x) * width;
+        const float v0 = static_cast<float>(y) * width;
+        if (rect.z < u0 || rect.x > u0 + width || rect.w < v0 || rect.y > v0 + width)
+        {
+            return;
+        }
+        pages[slot].set(virtual_shadow_face_mip_offset(mip) + y * pages_a_side + x);
+        if (mip == 0)
+        {
+            return;
+        }
+
+        // The finest mip the receiver's points under the page read: where the
+        // page's corner and centre rays enter and leave the receiver, or the
+        // receiver's centre when no ray meets it.
+        const math::mat4 inverse = math::inverse(face.view_projection);
+        uint32_t finest = mip;
+        bool hit = false;
+        for (const math::vec2 uv : {math::vec2{u0, v0},
+                                    math::vec2{u0 + width, v0},
+                                    math::vec2{u0, v0 + width},
+                                    math::vec2{u0 + width, v0 + width},
+                                    math::vec2{u0 + 0.5f * width, v0 + 0.5f * width}})
+        {
+            const float ndc_x = 2.0f * uv.x - 1.0f;
+            const float ndc_y = 1.0f - 2.0f * uv.y;
+            const math::vec4 a = inverse * math::vec4{ndc_x, ndc_y, 0.0f, 1.0f};
+            const math::vec4 b = inverse * math::vec4{ndc_x, ndc_y, 1.0f, 1.0f};
+            const math::vec3 from = math::vec3{a.x, a.y, a.z} / a.w;
+            const math::vec3 to = math::vec3{b.x, b.y, b.z} / b.w;
+            const math::vec3 along = to - from;
+            float enter = 0.0f;
+            float leave = 1.0f;
+            bool inside = true;
+            for (int axis = 0; axis < 3 && inside; ++axis)
+            {
+                const float origin = axis == 0 ? from.x : axis == 1 ? from.y : from.z;
+                const float delta = axis == 0 ? along.x : axis == 1 ? along.y : along.z;
+                const float low = axis == 0 ? receiver.min.x : axis == 1 ? receiver.min.y : receiver.min.z;
+                const float high = axis == 0 ? receiver.max.x : axis == 1 ? receiver.max.y : receiver.max.z;
+                if (std::abs(delta) < 1.0e-12f)
+                {
+                    inside = origin >= low && origin <= high;
+                    continue;
+                }
+                float t0 = (low - origin) / delta;
+                float t1 = (high - origin) / delta;
+                if (t0 > t1)
+                {
+                    std::swap(t0, t1);
+                }
+                enter = std::max(enter, t0);
+                leave = std::min(leave, t1);
+                inside = enter <= leave;
+            }
+            if (!inside)
+            {
+                continue;
+            }
+            hit = true;
+            for (const float t : {enter, leave})
+            {
+                const math::vec3 p = from + along * t;
+                finest = std::min(finest, face.mip_for(p, math::length(p - camera), pixel_angle));
+            }
+        }
+        if (!hit)
+        {
+            const math::vec3 centre = (receiver.min + receiver.max) * 0.5f;
+            finest = std::min(finest, face.mip_for(centre, math::length(centre - camera), pixel_angle));
+        }
+        if (finest >= mip)
+        {
+            return;
+        }
+        for (uint32_t child = 0; child < 4; ++child)
+        {
+            refine(slot, face, receiver, rect, camera, pixel_angle, mip - 1, 2 * x + (child & 1), 2 * y + (child >> 1));
+        }
+    }
+
+    void order_virtual_shadow_requests(const virtual_shadow_clipmap* clipmap,
+                                       const virtual_shadow_requests* sun,
+                                       const virtual_shadow_face_requests* faces,
+                                       std::vector<virtual_shadow_request>& out)
+    {
+        out.clear();
+        const uint32_t levels = clipmap != nullptr && sun != nullptr ? clipmap->level_count : 0;
+        const uint32_t mips = faces != nullptr ? virtual_shadow_face_mips : 0;
+        for (uint32_t rank = std::max(levels, mips); rank > 0; --rank)
+        {
+            const uint32_t r = rank - 1;
+            if (r < levels)
+            {
+                const auto& bits = sun->pages[r];
+                for (std::size_t i = 0; i < virtual_shadow_window_pages; ++i)
+                {
+                    if (bits.test(i))
+                    {
+                        out.push_back({r,
+                                       clipmap->origin_x[r] + static_cast<int32_t>(i % virtual_shadow_level_pages),
+                                       clipmap->origin_y[r] + static_cast<int32_t>(i / virtual_shadow_level_pages)});
+                    }
+                }
+            }
+            if (r < mips)
+            {
+                const uint32_t offset = virtual_shadow_face_mip_offset(r);
+                const uint32_t pages_a_side = virtual_shadow_face_mip_pages(r);
+                for (uint32_t slot = 0; slot < virtual_shadow_max_faces; ++slot)
+                {
+                    const auto& bits = faces->pages[slot];
+                    for (uint32_t i = 0; i < pages_a_side * pages_a_side; ++i)
+                    {
+                        if (bits.test(offset + i))
+                        {
+                            out.push_back({virtual_shadow_local_level + r,
+                                           static_cast<int32_t>(slot * virtual_shadow_level_pages + i % pages_a_side),
+                                           static_cast<int32_t>(i / pages_a_side)});
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     virtual_shadow_page_cache::virtual_shadow_page_cache(uint32_t slot_count)
     {
         reset(slot_count);
@@ -303,15 +537,32 @@ namespace rendering_engine
         return static_cast<uint32_t>(m_slots.size());
     }
 
-    void virtual_shadow_page_cache::begin_frame(const virtual_shadow_clipmap& clipmap)
+    void virtual_shadow_page_cache::free_slot(uint32_t slot)
+    {
+        m_pages.erase(m_slots[slot].key);
+        m_slots[slot] = slot_state{};
+        m_free.push_back(slot);
+    }
+
+    void virtual_shadow_page_cache::begin_frame(const virtual_shadow_clipmap* clipmap)
     {
         ++m_frame;
-        if (m_has_clipmap && !same_pages(m_clipmap, clipmap))
+        const bool keep = clipmap != nullptr && m_has_clipmap && same_pages(m_clipmap, *clipmap);
+        if (!keep)
         {
-            invalidate_all();
+            for (uint32_t slot = 0; slot < m_slots.size(); ++slot)
+            {
+                if (m_slots[slot].used && m_slots[slot].level < virtual_shadow_local_level)
+                {
+                    free_slot(slot);
+                }
+            }
         }
-        m_clipmap = clipmap;
-        m_has_clipmap = true;
+        m_has_clipmap = clipmap != nullptr;
+        if (clipmap != nullptr)
+        {
+            m_clipmap = *clipmap;
+        }
     }
 
     void virtual_shadow_page_cache::invalidate_all() noexcept
@@ -330,7 +581,7 @@ namespace rendering_engine
         const math::vec4 rect = clipmap_rect(m_clipmap, bounds);
         for (slot_state& slot : m_slots)
         {
-            if (!slot.used || !slot.current)
+            if (!slot.used || !slot.current || slot.level >= virtual_shadow_local_level)
             {
                 continue;
             }
@@ -340,6 +591,43 @@ namespace rendering_engine
             if (rect.z >= x0 && rect.x <= x0 + size && rect.w >= y0 && rect.y <= y0 + size)
             {
                 slot.current = false;
+            }
+        }
+    }
+
+    void virtual_shadow_page_cache::invalidate_face(uint32_t slot)
+    {
+        for (uint32_t i = 0; i < m_slots.size(); ++i)
+        {
+            const slot_state& state = m_slots[i];
+            if (state.used && state.level >= virtual_shadow_local_level &&
+                static_cast<uint32_t>(state.x) / virtual_shadow_level_pages == slot)
+            {
+                free_slot(i);
+            }
+        }
+    }
+
+    void virtual_shadow_page_cache::invalidate_face(uint32_t slot, const math::vec4& rect)
+    {
+        if (rect.x > rect.z || rect.y > rect.w)
+        {
+            return;
+        }
+        for (slot_state& state : m_slots)
+        {
+            if (!state.used || !state.current || state.level < virtual_shadow_local_level ||
+                static_cast<uint32_t>(state.x) / virtual_shadow_level_pages != slot)
+            {
+                continue;
+            }
+            const uint32_t mip = state.level - virtual_shadow_local_level;
+            const float width = 1.0f / static_cast<float>(virtual_shadow_face_mip_pages(mip));
+            const float u0 = static_cast<float>(static_cast<uint32_t>(state.x) % virtual_shadow_level_pages) * width;
+            const float v0 = static_cast<float>(state.y) * width;
+            if (rect.z >= u0 && rect.x <= u0 + width && rect.w >= v0 && rect.y <= v0 + width)
+            {
+                state.current = false;
             }
         }
     }
@@ -382,80 +670,60 @@ namespace rendering_engine
                                              uint32_t render_budget,
                                              std::vector<virtual_shadow_page>& to_render)
     {
+        std::vector<virtual_shadow_request> ordered;
+        order_virtual_shadow_requests(m_has_clipmap ? &m_clipmap : nullptr, &requests, nullptr, ordered);
+        allocate(ordered, render_budget, to_render);
+    }
+
+    void virtual_shadow_page_cache::allocate(std::span<const virtual_shadow_request> requests,
+                                             uint32_t render_budget,
+                                             std::vector<virtual_shadow_page>& to_render)
+    {
         to_render.clear();
-        if (!m_has_clipmap)
-        {
-            return;
-        }
 
         // Every asked-for page that holds a slot is kept from eviction
         // first, so placing a new page never takes the slot of one asked for
         // this frame.
-        for (uint32_t level = 0; level < m_clipmap.level_count; ++level)
+        for (const virtual_shadow_request& request : requests)
         {
-            const auto& bits = requests.pages[level];
-            for (std::size_t i = 0; i < virtual_shadow_window_pages; ++i)
+            if (const auto found = m_pages.find(page_key(request.level, request.x, request.y)); found != m_pages.end())
             {
-                if (!bits.test(i))
-                {
-                    continue;
-                }
-                const int32_t x = m_clipmap.origin_x[level] + static_cast<int32_t>(i % virtual_shadow_level_pages);
-                const int32_t y = m_clipmap.origin_y[level] + static_cast<int32_t>(i / virtual_shadow_level_pages);
-                if (const auto found = m_pages.find(page_key(level, x, y)); found != m_pages.end())
-                {
-                    m_slots[found->second].last_requested = m_frame;
-                }
+                m_slots[found->second].last_requested = m_frame;
             }
         }
 
-        // The coarsest level first: a finer page left without depth falls
-        // back to it.
-        for (uint32_t level = m_clipmap.level_count; level > 0; --level)
+        for (const virtual_shadow_request& request : requests)
         {
-            const uint32_t l = level - 1;
-            const auto& bits = requests.pages[l];
-            for (std::size_t i = 0; i < virtual_shadow_window_pages; ++i)
+            const uint64_t key = page_key(request.level, request.x, request.y);
+            const auto found = m_pages.find(key);
+            if (found != m_pages.end() && m_slots[found->second].current)
             {
-                if (!bits.test(i))
-                {
-                    continue;
-                }
-                const int32_t x = m_clipmap.origin_x[l] + static_cast<int32_t>(i % virtual_shadow_level_pages);
-                const int32_t y = m_clipmap.origin_y[l] + static_cast<int32_t>(i / virtual_shadow_level_pages);
-                const uint64_t key = page_key(l, x, y);
-                const auto found = m_pages.find(key);
-                if (found != m_pages.end() && m_slots[found->second].current)
-                {
-                    continue;
-                }
-                if (to_render.size() >= render_budget)
-                {
-                    // Out of budget: a stale page is dropped rather than read.
-                    if (found != m_pages.end())
-                    {
-                        m_slots[found->second] = slot_state{};
-                        m_free.push_back(found->second);
-                        m_pages.erase(found);
-                    }
-                    continue;
-                }
-                int32_t slot = found != m_pages.end() ? static_cast<int32_t>(found->second) : take_slot();
-                if (slot < 0)
-                {
-                    continue;
-                }
-                slot_state& state = m_slots[static_cast<std::size_t>(slot)];
-                state.key = key;
-                state.used = true;
-                state.current = true;
-                state.level = l;
-                state.x = x;
-                state.y = y;
-                state.last_requested = m_frame;
-                m_pages[key] = static_cast<uint32_t>(slot);
-                to_render.push_back({static_cast<uint32_t>(slot), l, x, y});
+                continue;
             }
+            if (to_render.size() >= render_budget)
+            {
+                // Out of budget: a stale page is dropped rather than read.
+                if (found != m_pages.end())
+                {
+                    free_slot(found->second);
+                }
+                continue;
+            }
+            const int32_t slot = found != m_pages.end() ? static_cast<int32_t>(found->second) : take_slot();
+            if (slot < 0)
+            {
+                continue;
+            }
+            slot_state& state = m_slots[static_cast<std::size_t>(slot)];
+            state.key = key;
+            state.used = true;
+            state.current = true;
+            state.level = request.level;
+            state.x = request.x;
+            state.y = request.y;
+            state.last_requested = m_frame;
+            m_pages[key] = static_cast<uint32_t>(slot);
+            to_render.push_back({static_cast<uint32_t>(slot), request.level, request.x, request.y});
         }
     }
 
@@ -476,12 +744,13 @@ namespace rendering_engine
     }
 
     void pack_virtual_shadow_buffer(const virtual_shadow_clipmap* clipmap,
+                                    std::span<const virtual_shadow_face* const> faces,
                                     const virtual_shadow_page_cache& cache,
                                     const virtual_shadow_shading& shading,
                                     std::span<uint32_t> out)
     {
         std::fill(out.begin(), out.end(), 0u);
-        if (clipmap == nullptr || out.size() < std::size_t{virtual_shadow_buffer_rows} * 4)
+        if (out.size() < std::size_t{virtual_shadow_buffer_rows} * 4)
         {
             return;
         }
@@ -489,44 +758,86 @@ namespace rendering_engine
         const auto bits = [](float value) { return std::bit_cast<uint32_t>(value); };
 
         const uint32_t slots_a_side = shading.pool_size / virtual_shadow_page_texels;
-        word(0, 0) = 1;
-        word(0, 1) = clipmap->level_count;
-        word(0, 2) = static_cast<uint32_t>(shading.light_index);
-        word(0, 3) = shading.pcf_kernel;
-        word(1, 0) = bits(clipmap->page_size(0));
-        word(1, 1) = bits(clipmap->depth_range);
-        word(1, 2) = bits(shading.bias_texels);
         word(1, 3) = bits(static_cast<float>(shading.pool_size));
-        word(2, 0) = bits(clipmap->camera.x);
-        word(2, 1) = bits(clipmap->camera.y);
-        word(2, 2) = bits(clipmap->camera.z);
+        word(2, 0) = bits(shading.camera.x);
+        word(2, 1) = bits(shading.camera.y);
+        word(2, 2) = bits(shading.camera.z);
         word(2, 3) = slots_a_side;
+        word(6, 0) = bits(shading.pixel_angle);
+        word(6, 1) = bits(shading.face_bias);
 
-        // World to (clipmap x, clipmap y, depth): light x, -light y, and the
-        // depth the page boxes give.
-        const std::array<float, 4> row_x = matrix_row(clipmap->light_rotation, 0);
-        const std::array<float, 4> row_y = matrix_row(clipmap->light_rotation, 1);
-        const std::array<float, 4> row_z = matrix_row(clipmap->light_rotation, 2);
-        const float inverse_range = 1.0f / clipmap->depth_range;
-        for (uint32_t c = 0; c < 4; ++c)
+        if (clipmap != nullptr)
         {
-            word(3, c) = bits(row_x[c]);
-            word(4, c) = bits(-row_y[c]);
-            const float offset = c == 3 ? clipmap->depth_center + 0.5f * clipmap->depth_range : 0.0f;
-            word(5, c) = bits((offset - row_z[c]) * inverse_range);
+            word(0, 0) = 1;
+            word(0, 1) = clipmap->level_count;
+            word(0, 2) = static_cast<uint32_t>(shading.light_index);
+            word(0, 3) = shading.pcf_kernel;
+            word(1, 0) = bits(clipmap->page_size(0));
+            word(1, 1) = bits(clipmap->depth_range);
+            word(1, 2) = bits(shading.bias_texels);
+
+            // World to (clipmap x, clipmap y, depth): light x, -light y, and
+            // the depth the page boxes give.
+            const std::array<float, 4> row_x = matrix_row(clipmap->light_rotation, 0);
+            const std::array<float, 4> row_y = matrix_row(clipmap->light_rotation, 1);
+            const std::array<float, 4> row_z = matrix_row(clipmap->light_rotation, 2);
+            const float inverse_range = 1.0f / clipmap->depth_range;
+            for (uint32_t c = 0; c < 4; ++c)
+            {
+                word(3, c) = bits(row_x[c]);
+                word(4, c) = bits(-row_y[c]);
+                const float offset = c == 3 ? clipmap->depth_center + 0.5f * clipmap->depth_range : 0.0f;
+                word(5, c) = bits((offset - row_z[c]) * inverse_range);
+            }
+
+            for (uint32_t level = 0; level < clipmap->level_count; ++level)
+            {
+                word(7 + level, 0) = static_cast<uint32_t>(clipmap->origin_x[level]);
+                word(7 + level, 1) = static_cast<uint32_t>(clipmap->origin_y[level]);
+                for (uint32_t i = 0; i < virtual_shadow_window_pages; ++i)
+                {
+                    const int32_t x = clipmap->origin_x[level] + static_cast<int32_t>(i % virtual_shadow_level_pages);
+                    const int32_t y = clipmap->origin_y[level] + static_cast<int32_t>(i / virtual_shadow_level_pages);
+                    const int32_t slot = cache.resident_slot(level, x, y);
+                    out[std::size_t{virtual_shadow_header_rows} * 4 + level * virtual_shadow_window_pages + i] =
+                        slot < 0 ? 0u : static_cast<uint32_t>(slot) + 1u;
+                }
+            }
         }
 
-        for (uint32_t level = 0; level < clipmap->level_count; ++level)
+        for (uint32_t face_slot = 0; face_slot < faces.size() && face_slot < virtual_shadow_max_faces; ++face_slot)
         {
-            word(6 + level, 0) = static_cast<uint32_t>(clipmap->origin_x[level]);
-            word(6 + level, 1) = static_cast<uint32_t>(clipmap->origin_y[level]);
-            for (uint32_t i = 0; i < virtual_shadow_window_pages; ++i)
+            const virtual_shadow_face* face = faces[face_slot];
+            if (face == nullptr)
             {
-                const int32_t x = clipmap->origin_x[level] + static_cast<int32_t>(i % virtual_shadow_level_pages);
-                const int32_t y = clipmap->origin_y[level] + static_cast<int32_t>(i / virtual_shadow_level_pages);
-                const int32_t slot = cache.resident_slot(level, x, y);
-                out[std::size_t{virtual_shadow_header_rows} * 4 + level * virtual_shadow_window_pages + i] =
-                    slot < 0 ? 0u : static_cast<uint32_t>(slot) + 1u;
+                continue;
+            }
+            const uint32_t base = virtual_shadow_sun_rows + face_slot * virtual_shadow_face_rows;
+            for (int row = 0; row < 4; ++row)
+            {
+                const std::array<float, 4> values = matrix_row(face->view_projection, row);
+                for (uint32_t c = 0; c < 4; ++c)
+                {
+                    word(base + static_cast<uint32_t>(row), c) = bits(values[c]);
+                }
+            }
+            word(base + 4, 0) = bits(2.0f * face->tan_half_fov / static_cast<float>(virtual_shadow_face_texels));
+            word(base + 4, 1) = bits(face->near_plane);
+            word(base + 4, 2) = bits(face->far_plane);
+            word(base + 4, 3) = 1;
+            const std::size_t table = std::size_t{base + virtual_shadow_face_header_rows} * 4;
+            for (uint32_t mip = 0; mip < virtual_shadow_face_mips; ++mip)
+            {
+                const uint32_t pages_a_side = virtual_shadow_face_mip_pages(mip);
+                for (uint32_t i = 0; i < pages_a_side * pages_a_side; ++i)
+                {
+                    const int32_t slot = cache.resident_slot(
+                        virtual_shadow_local_level + mip,
+                        static_cast<int32_t>(face_slot * virtual_shadow_level_pages + i % pages_a_side),
+                        static_cast<int32_t>(i / pages_a_side));
+                    out[table + virtual_shadow_face_mip_offset(mip) + i] =
+                        slot < 0 ? 0u : static_cast<uint32_t>(slot) + 1u;
+                }
             }
         }
     }

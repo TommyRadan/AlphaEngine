@@ -167,7 +167,149 @@ namespace rendering_engine
             const virtual_shadow_clipmap& clipmap, uint32_t level, float min_x, float min_y, float max_x, float max_y);
     };
 
-    /** @brief A page that takes depth this frame: its slot of the pool, its level and its page coordinates. */
+    /** @brief Mip levels of a local light's face: 16 x 16 pages at mip 0, down to one page. */
+    inline constexpr uint32_t virtual_shadow_face_mips = 5;
+
+    /** @brief Pages of a local light's face over every mip: 256 + 64 + 16 + 4 + 1. */
+    inline constexpr uint32_t virtual_shadow_face_pages = 341;
+
+    /** @brief Texels a side of a local light's face at mip 0. */
+    inline constexpr uint32_t virtual_shadow_face_texels = virtual_shadow_level_pages * virtual_shadow_page_texels;
+
+    /** @brief Upper bound of the local-light faces the pool holds pages of: eight spot lights and four point lights. */
+    inline constexpr uint32_t virtual_shadow_max_faces = 32;
+
+    /** @brief The first page level of a local light's face; mip m is page level base + m. */
+    inline constexpr uint32_t virtual_shadow_local_level = virtual_shadow_max_levels;
+
+    /** @brief Pages a side of a face's mip @p mip. */
+    [[nodiscard]] constexpr uint32_t virtual_shadow_face_mip_pages(uint32_t mip) noexcept
+    {
+        return virtual_shadow_level_pages >> mip;
+    }
+
+    /** @brief Index of mip @p mip's first page among a face's @ref virtual_shadow_face_pages. */
+    [[nodiscard]] constexpr uint32_t virtual_shadow_face_mip_offset(uint32_t mip) noexcept
+    {
+        uint32_t offset = 0;
+        for (uint32_t m = 0; m < mip; ++m)
+        {
+            offset += virtual_shadow_face_mip_pages(m) * virtual_shadow_face_mip_pages(m);
+        }
+        return offset;
+    }
+
+    /**
+     * @brief One face of a shadowed local light: a spot light's view, or one of a point light's six cube
+     *        faces, rendered as a pyramid of mips of 128-texel pages, @ref virtual_shadow_face_texels a side at
+     *        mip 0.
+     *
+     * A receiver reads the mip whose texels, at its depth along the face's view, are about the size of a
+     * screen pixel at its distance from the camera (@ref mip_for), and a coarser one where that page holds no
+     * depth yet.
+     */
+    struct virtual_shadow_face
+    {
+        /** @brief The face's view-projection, depth 0 at its near plane. */
+        core::math::mat4 view_projection{1.0f};
+
+        /** @brief The light's position, where the face's view starts. */
+        core::math::vec3 light_position{0.0f, 0.0f, 0.0f};
+
+        /** @brief The tangent of half the face's field of view: a mip-0 texel spans 2 t / 2048 of a unit depth. */
+        float tan_half_fov{1.0f};
+
+        /** @brief Near and far planes of the face's view. */
+        float near_plane{0.1f};
+        float far_plane{20.0f};
+
+        /** @brief Whether the face is one of a point light's six, whose casters cull their back faces. */
+        bool cube{false};
+
+        /**
+         * @brief The mip a receiver at world point @p p, @p camera_distance from the camera, reads, where a
+         *        screen pixel spans @p pixel_angle of a unit distance: the coarsest whose texels stay within a
+         *        pixel there, clamped to the pyramid.
+         */
+        [[nodiscard]] uint32_t
+        mip_for(const core::math::vec3& p, float camera_distance, float pixel_angle) const noexcept;
+
+        /**
+         * @brief The view-projection page (@p x, @p y) of @p mip renders with: the face's, cropped to the page's
+         *        square of the face.
+         */
+        [[nodiscard]] core::math::mat4 page_view_projection(uint32_t mip, uint32_t x, uint32_t y) const noexcept;
+
+        /**
+         * @brief The square of the face, in its texture coordinates (min in xy, max in zw), that world bounds
+         *        @p bounds cover; the whole face when part of them lies behind the near plane, and an empty
+         *        rectangle (min past max) when they lie wholly outside the face's view.
+         */
+        [[nodiscard]] core::math::vec4 cover(const core::math::aabb& bounds) const noexcept;
+    };
+
+    /**
+     * @brief The pages one frame asks for of the local lights' faces: a bit per page of each face, by its
+     *        index among @ref virtual_shadow_face_pages (the mip's offset, then y * pages + x).
+     */
+    struct virtual_shadow_face_requests
+    {
+        std::array<std::bitset<virtual_shadow_face_pages>, virtual_shadow_max_faces> pages{};
+
+        /** @brief Asks for nothing. */
+        void clear() noexcept;
+
+        /** @brief Pages asked for over every face. */
+        [[nodiscard]] std::size_t count() const noexcept;
+
+        /**
+         * @brief Asks for the pages of face @p slot (@p face) a receiver with world bounds @p receiver needs,
+         *        seen from the camera at @p camera, where a pixel spans @p pixel_angle of a unit distance: the
+         *        coarsest page over the receiver always, and each page's four quarters at the next finer mip
+         *        while the receiver's points under the page, sampled along the page's corner and centre rays,
+         *        read a finer mip than the page's.
+         */
+        void request_receiver(uint32_t slot,
+                              const virtual_shadow_face& face,
+                              const core::math::aabb& receiver,
+                              const core::math::vec3& camera,
+                              float pixel_angle);
+
+    private:
+        void refine(uint32_t slot,
+                    const virtual_shadow_face& face,
+                    const core::math::aabb& receiver,
+                    const core::math::vec4& rect,
+                    const core::math::vec3& camera,
+                    float pixel_angle,
+                    uint32_t mip,
+                    uint32_t x,
+                    uint32_t y);
+    };
+
+    /**
+     * @brief A page to ask the cache for: its page level (a clipmap level of the sun, or
+     *        @ref virtual_shadow_local_level plus a face's mip) and its page coordinates (for a face, the face
+     *        slot times 16 plus x).
+     */
+    struct virtual_shadow_request
+    {
+        uint32_t level{0};
+        int32_t x{0};
+        int32_t y{0};
+    };
+
+    /**
+     * @brief The frame's requests in the order the cache serves them: every level and mip from the coarsest
+     *        down, a clipmap level and the faces' mip of the same rank together, so the coarse pages every
+     *        finer one falls back to come first. Either set may be null.
+     */
+    void order_virtual_shadow_requests(const virtual_shadow_clipmap* clipmap,
+                                       const virtual_shadow_requests* sun,
+                                       const virtual_shadow_face_requests* faces,
+                                       std::vector<virtual_shadow_request>& out);
+
+    /** @brief A page that takes depth this frame: its slot of the pool, its page level and its page coordinates. */
     struct virtual_shadow_page
     {
         uint32_t slot{0};
@@ -180,12 +322,12 @@ namespace rendering_engine
      * @brief The pages of the physical pool: which page each slot holds, whether its depth is current, and
      *        the frame each was last asked for, kept from frame to frame.
      *
-     * Each frame: @ref begin_frame with the frame's clipmap (a light that turned, or a depth range that
-     * moved, drops every page), then @ref invalidate for every caster that changed, then @ref allocate with
-     * the frame's requests, which keeps every asked-for page that holds current depth, and gives the others
-     * a slot, the coarsest level first, up to a budget of pages rendered per frame: a free slot, or the one
-     * asked for least recently that this frame does not ask for. A page left without a slot reads no depth;
-     * the lit shader falls back to a coarser level there.
+     * Each frame: @ref begin_frame with the frame's clipmap (a sun that turned, or a depth range that moved,
+     * drops the sun's pages), then the invalidations of the casters and lights that changed, then
+     * @ref allocate with the frame's requests, which keeps every asked-for page that holds current depth, and
+     * gives the others a slot, in the requests' order, up to a budget of pages rendered per frame: a free
+     * slot, or the one asked for least recently that this frame does not ask for. A page left without a slot
+     * reads no depth; the lit shader falls back to a coarser level or mip there.
      */
     class virtual_shadow_page_cache
     {
@@ -200,30 +342,47 @@ namespace rendering_engine
         [[nodiscard]] uint32_t slot_count() const noexcept;
 
         /**
-         * @brief Starts a frame over @p clipmap: drops every page when its light rotation, depth range or
-         *        level layout differ from the frame before.
+         * @brief Starts a frame over @p clipmap (null without a shadowed sun): drops the sun's pages when its
+         *        light rotation, depth range or level layout differ from the frame before.
          */
-        void begin_frame(const virtual_shadow_clipmap& clipmap);
+        void begin_frame(const virtual_shadow_clipmap* clipmap);
 
         /** @brief Drops every page. */
         void invalidate_all() noexcept;
 
         /**
-         * @brief Marks stale the depth of every page whose square overlaps world bounds @p bounds seen from
-         *        the light, in every level, so it is rendered again.
+         * @brief Marks stale the depth of every page of the sun whose square overlaps world bounds @p bounds
+         *        seen from the light, in every level, so it is rendered again.
          */
         void invalidate(const core::math::aabb& bounds);
 
+        /** @brief Drops every page of face slot @p slot. */
+        void invalidate_face(uint32_t slot);
+
         /**
-         * @brief Keeps or places every page @p requests asks for and appends the ones to render this frame to
-         *        @p to_render (cleared first), at most @p render_budget of them, the coarsest level first.
+         * @brief Marks stale the depth of every page of face slot @p slot, at every mip, that overlaps
+         *        @p rect, a square of the face in its texture coordinates (min in xy, max in zw).
+         */
+        void invalidate_face(uint32_t slot, const core::math::vec4& rect);
+
+        /**
+         * @brief Keeps or places every page @p requests asks for, in order, and appends the ones to render
+         *        this frame to @p to_render (cleared first), at most @p render_budget of them.
+         */
+        void allocate(std::span<const virtual_shadow_request> requests,
+                      uint32_t render_budget,
+                      std::vector<virtual_shadow_page>& to_render);
+
+        /**
+         * @brief Keeps or places the sun's pages @p requests asks for, the coarsest level first (see the
+         *        overload above).
          */
         void allocate(const virtual_shadow_requests& requests,
                       uint32_t render_budget,
                       std::vector<virtual_shadow_page>& to_render);
 
         /**
-         * @brief The slot of page (@p x, @p y) of @p level if it holds current depth, otherwise -1.
+         * @brief The slot of page (@p x, @p y) of page level @p level if it holds current depth, otherwise -1.
          */
         [[nodiscard]] int32_t resident_slot(uint32_t level, int32_t x, int32_t y) const noexcept;
 
@@ -244,6 +403,7 @@ namespace rendering_engine
 
         [[nodiscard]] static uint64_t page_key(uint32_t level, int32_t x, int32_t y) noexcept;
         [[nodiscard]] int32_t take_slot();
+        void free_slot(uint32_t slot);
 
         std::vector<slot_state> m_slots;
         std::unordered_map<uint64_t, uint32_t> m_pages;
@@ -254,11 +414,22 @@ namespace rendering_engine
     };
 
     /** @brief Header rows of the buffer the lit shaders read the virtual shadow map through. */
-    inline constexpr uint32_t virtual_shadow_header_rows = 6 + virtual_shadow_max_levels;
+    inline constexpr uint32_t virtual_shadow_header_rows = 7 + virtual_shadow_max_levels;
 
-    /** @brief uint4 rows of that buffer: the header, then four table entries a row. */
-    inline constexpr uint32_t virtual_shadow_buffer_rows =
+    /** @brief uint4 rows of the sun's part of that buffer: the header, then four table entries a row. */
+    inline constexpr uint32_t virtual_shadow_sun_rows =
         virtual_shadow_header_rows + virtual_shadow_max_levels * virtual_shadow_window_pages / 4;
+
+    /** @brief Header rows of one face in that buffer. */
+    inline constexpr uint32_t virtual_shadow_face_header_rows = 5;
+
+    /** @brief uint4 rows of one face in that buffer: its header, then four table entries a row. */
+    inline constexpr uint32_t virtual_shadow_face_rows =
+        virtual_shadow_face_header_rows + (virtual_shadow_face_pages + 3) / 4;
+
+    /** @brief uint4 rows of that buffer: the sun's part, then the faces'. */
+    inline constexpr uint32_t virtual_shadow_buffer_rows =
+        virtual_shadow_sun_rows + virtual_shadow_max_faces * virtual_shadow_face_rows;
 
     /** @brief Bytes of that buffer. */
     inline constexpr std::size_t virtual_shadow_buffer_size = std::size_t{virtual_shadow_buffer_rows} * 16;
@@ -269,26 +440,38 @@ namespace rendering_engine
         /** @brief Index of the shadowed light among the packed directional lights. */
         int32_t light_index{-1};
 
-        /** @brief Hardware-filtered PCF taps per side. */
+        /** @brief Hardware-filtered PCF taps per side of the sun's kernel. */
         uint32_t pcf_kernel{1};
 
-        /** @brief Receiver depth bias, in texels of the level read. */
+        /** @brief Receiver depth bias of the sun, in texels of the level read. */
         float bias_texels{1.0f};
+
+        /** @brief Receiver depth bias of a local light's face, in its depth. */
+        float face_bias{0.0025f};
 
         /** @brief Edge of the physical pool, in texels. */
         uint32_t pool_size{0};
+
+        /** @brief The camera's world position, which the faces' mips are picked by distance from. */
+        core::math::vec3 camera{0.0f, 0.0f, 0.0f};
+
+        /** @brief What one screen pixel spans of a unit distance from the camera. */
+        float pixel_angle{0.001f};
     };
 
     /**
      * @brief Writes the buffer the lit shaders read the virtual shadow map through
-     *        (@c shaders/include/shadows.hlsli's VirtualShadow) into @p out, @ref virtual_shadow_buffer_rows
-     *        rows of four words: the header — the active flag, the level count, the light and the kernel; the
-     *        page size of level 0, the depth range, the bias and the pool's edge; the camera and the pool's
-     *        slots a side; the three rows of the world to clipmap-and-depth transform; each level's window
-     *        origin — then, per level, a word per window page, its slot plus one, 0 for none.
-     *        With @p clipmap null it writes an inactive header.
+     *        (@c shaders/include/shadows.hlsli's virtual_shadow) into @p out, @ref virtual_shadow_buffer_rows
+     *        rows of four words: the header — the sun's active flag, its level count, its light and its
+     *        kernel; the page size of level 0, the depth range, the bias and the pool's edge; the camera and the
+     *        pool's slots a side; the three rows of the world to clipmap-and-depth transform; the pixel angle;
+     *        each level's window origin — then, per level, a word per window page, its slot plus one, 0 for
+     *        none; then, for each of @p faces (null for a slot not in use), its header — the four rows of its
+     *        view-projection and its mip-0 texel angle, its bias, its near and far planes — and a word per page
+     *        of its mips. With @p clipmap null the sun's header is inactive.
      */
     void pack_virtual_shadow_buffer(const virtual_shadow_clipmap* clipmap,
+                                    std::span<const virtual_shadow_face* const> faces,
                                     const virtual_shadow_page_cache& cache,
                                     const virtual_shadow_shading& shading,
                                     std::span<uint32_t> out);

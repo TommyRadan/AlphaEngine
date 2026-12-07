@@ -57,13 +57,24 @@ struct Shadow
 //         pool's slots a side
 //     3-5 asfloat: the rows of the world -> (clipmap x, clipmap y, depth)
 //         transform
-//     6+  per level: xy (int) the clipmap page of the window's first page
+//     6   asfloat: x what a screen pixel spans of a unit distance from the
+//         camera, y a local light face's receiver bias
+//     7+  per level: xy (int) the clipmap page of the window's first page
 // then, from row AE_VSM_TABLE_ROW, per level a word per window page (four a
-// row, by y * AE_VSM_LEVEL_PAGES + x): its slot plus one, 0 for no depth.
+// row, by y * AE_VSM_LEVEL_PAGES + x): its slot plus one, 0 for no depth;
+// then, from row AE_VSM_SUN_ROWS, AE_VSM_FACE_ROWS rows per local light face
+// (virtual_face_shadow).
 #define AE_VSM_PAGE_TEXELS 128
 #define AE_VSM_LEVEL_PAGES 16
 #define AE_VSM_MAX_LEVELS 16
-#define AE_VSM_TABLE_ROW (6 + AE_VSM_MAX_LEVELS)
+#define AE_VSM_TABLE_ROW (7 + AE_VSM_MAX_LEVELS)
+#define AE_VSM_SUN_ROWS (AE_VSM_TABLE_ROW + AE_VSM_MAX_LEVELS * AE_VSM_LEVEL_PAGES * AE_VSM_LEVEL_PAGES / 4)
+// A face: four rows of its view-projection, a row of its mip-0 texel angle,
+// near and far planes and in-use flag, then a word per page of its five
+// mips, 16 x 16 pages at mip 0 down to one.
+#define AE_VSM_FACE_MIPS 5
+#define AE_VSM_FACE_PAGES 341
+#define AE_VSM_FACE_ROWS (5 + (AE_VSM_FACE_PAGES + 3) / 4)
 // Pages a level's window reaches past the camera, at least, for the
 // distance it covers (virtual_shadow_coverage_pages).
 #define AE_VSM_COVERAGE_PAGES 6.5
@@ -96,7 +107,7 @@ float3 virtual_shadow_coordinates(float3 worldPosition)
 // of that level, or 0 for none or outside the level's window.
 uint virtual_shadow_page_slot(int level, float2 texel)
 {
-    int2 page = int2(floor(texel / float(AE_VSM_PAGE_TEXELS))) - asint(virtual_shadow[6 + level].xy);
+    int2 page = int2(floor(texel / float(AE_VSM_PAGE_TEXELS))) - asint(virtual_shadow[7 + level].xy);
     if (any(page < 0) || any(page >= AE_VSM_LEVEL_PAGES))
     {
         return 0u;
@@ -178,6 +189,111 @@ float virtual_shadow_filtered(float3 worldPosition, float slope, int taps)
     return lit / float(taps * taps);
 }
 
+// Word `index` of the buffer, four to a row.
+uint virtual_shadow_word(uint index)
+{
+    uint4 row = virtual_shadow[index / 4u];
+    uint lane = index % 4u;
+    return lane == 0u ? row.x : lane == 1u ? row.y : lane == 2u ? row.z : row.w;
+}
+
+// The first page of mip `mip` among a face's pages.
+uint virtual_face_mip_offset(uint mip)
+{
+    uint offset = 0u;
+    for (uint m = 0u; m < mip; ++m)
+    {
+        uint pages = uint(AE_VSM_LEVEL_PAGES) >> m;
+        offset += pages * pages;
+    }
+    return offset;
+}
+
+// The slot (plus one) holding the page of mip `mip` of the face whose rows
+// start at `base`, at its texel `texel` of that mip, or 0 for none.
+uint virtual_face_page_slot(uint base, uint mip, float2 texel)
+{
+    uint pages = uint(AE_VSM_LEVEL_PAGES) >> mip;
+    int2 page = int2(floor(texel / float(AE_VSM_PAGE_TEXELS)));
+    if (any(page < 0) || any(page >= int(pages)))
+    {
+        return 0u;
+    }
+    uint index = virtual_face_mip_offset(mip) + uint(page.y) * pages + uint(page.x);
+    return virtual_shadow_word((base + 5u) * 4u + index);
+}
+
+// The shadow term of local light face `face` of the virtual shadow map for
+// the fragment at worldPosition, with slope = 1 - dot(N, L) scaling the
+// receiver bias: the mip whose texels there span about a screen pixel, or
+// the first coarser one whose page holds depth, filtered over
+// (2 radius + 1)^2 hardware-compared taps one texel apart. A tap whose page
+// holds no depth reads the fragment's own page instead, and a fragment
+// outside the face's view is lit.
+float virtual_face_shadow(int face, float3 worldPosition, float slope, int radius)
+{
+    uint base = uint(AE_VSM_SUN_ROWS) + uint(face) * uint(AE_VSM_FACE_ROWS);
+    uint4 info = virtual_shadow[base + 4u];
+    if (info.w == 0u)
+    {
+        return 1.0;
+    }
+    float4 p = float4(worldPosition, 1.0);
+    float4 clip = float4(dot(asfloat(virtual_shadow[base]), p), dot(asfloat(virtual_shadow[base + 1u]), p),
+                         dot(asfloat(virtual_shadow[base + 2u]), p), dot(asfloat(virtual_shadow[base + 3u]), p));
+    if (clip.w <= 0.0)
+    {
+        return 1.0;
+    }
+    float3 ndc = clip.xyz / clip.w;
+    if (ndc.z > 1.0 || abs(ndc.x) > 1.0 || abs(ndc.y) > 1.0)
+    {
+        return 1.0;
+    }
+    float2 uv = ndc_to_uv(ndc.xy);
+
+    float texelSize = clip.w * asfloat(info.x);
+    float pixel = length(worldPosition - asfloat(virtual_shadow[2].xyz)) * asfloat(virtual_shadow[6].x);
+    uint mip = pixel > texelSize ? uint(min(floor(log2(pixel / texelSize)), float(AE_VSM_FACE_MIPS - 1))) : 0u;
+    for (; mip < uint(AE_VSM_FACE_MIPS); ++mip)
+    {
+        float resolution = float(uint(AE_VSM_LEVEL_PAGES * AE_VSM_PAGE_TEXELS) >> mip);
+        if (virtual_face_page_slot(base, mip, uv * resolution) != 0u)
+        {
+            break;
+        }
+    }
+    if (mip >= uint(AE_VSM_FACE_MIPS))
+    {
+        return 1.0;
+    }
+
+    float resolution = float(uint(AE_VSM_LEVEL_PAGES * AE_VSM_PAGE_TEXELS) >> mip);
+    float2 texel = uv * resolution;
+    uint centreSlot = virtual_face_page_slot(base, mip, texel);
+    float2 centrePage = floor(texel / float(AE_VSM_PAGE_TEXELS)) * float(AE_VSM_PAGE_TEXELS);
+    float bias = asfloat(virtual_shadow[6].y);
+    float reference = ndc.z - max(bias * slope, bias * 0.1);
+    float lit = 0.0;
+    for (int x = -radius; x <= radius; ++x)
+    {
+        for (int y = -radius; y <= radius; ++y)
+        {
+            float2 tapTexel = clamp(texel + float2(float(x), float(y)), 0.5, resolution - 0.5);
+            uint slot = virtual_face_page_slot(base, mip, tapTexel);
+            if (slot == 0u)
+            {
+                slot = centreSlot;
+                tapTexel = clamp(tapTexel, centrePage, centrePage + float(AE_VSM_PAGE_TEXELS) - 0.5);
+            }
+            float2 poolUv = virtual_shadow_pool_uv(slot, tapTexel);
+            lit += shadowMap_texture.SampleCmpLevelZero(shadowMap_sampler, float3(poolUv, 0.0), reference);
+        }
+    }
+    float side = float(2 * radius + 1);
+    return lit / (side * side);
+}
+
 // The local-light shadow atlas, also owned by the scene pass: one depth
 // texture whose square tiles each hold one light's view (a spot light's
 // perspective map, one of a point light's six cube faces, +X, -X, +Y, -Y,
@@ -202,7 +318,8 @@ struct ShadowTile
 [[vk::binding(BINDING_LOCAL_SHADOW_ATLAS, 0)]] Texture2D shadowAtlas_texture;
 [[vk::binding(BINDING_LOCAL_SHADOW_ATLAS + BINDING_SAMPLER_OFFSET, 0)]] SamplerState shadowAtlas_sampler;
 
-// The first shadow tile of a packed local light, or -1 for none.
+// The first shadow tile of a packed local light, -1 for none, or -2 - its
+// first face of the virtual shadow map (virtual_face_shadow).
 int local_shadow_tile(LocalLight light)
 {
     return int(light.position.w);
@@ -341,19 +458,24 @@ int point_shadow_face(float3 d)
 }
 
 // Point shadow term for the fragment at worldPosition, lit by point light
-// lightIndex along L with shading normal N: the tile of the cube face the
-// fragment lies in, if the light has tiles, with a 3x3 PCF kernel one tile
+// lightIndex along L with shading normal N: the virtual shadow map's face
+// the fragment lies in, if the light has faces, or the tile of that cube
+// face, if the light has tiles, with a 3x3 PCF kernel one tile
 // texel apart. Each face is rendered a little wider than its 90 degrees,
 // so the kernel at a face's edge still reads depth the face's view holds.
 float point_shadow(float3 worldPosition, int lightIndex, float3 N, float3 L)
 {
     LocalLight light = point_light(lightIndex);
     int firstTile = local_shadow_tile(light);
+    float3 toFrag = worldPosition - light.position.xyz;
+    if (firstTile < -1)
+    {
+        return virtual_face_shadow(-2 - firstTile + point_shadow_face(toFrag), worldPosition, 1.0 - dot(N, L), 1);
+    }
     if (firstTile < 0)
     {
         return 1.0;
     }
-    float3 toFrag = worldPosition - light.position.xyz;
     ShadowTile tile = shadow_tiles[firstTile + point_shadow_face(toFrag)];
     // Past the far plane no face holds the receiver: unshadowed.
     float3 a = abs(toFrag);
@@ -381,12 +503,16 @@ float point_shadow(float3 worldPosition, int lightIndex, float3 N, float3 L)
 }
 
 // Spot shadow term for the fragment at worldPosition, lit by spot light
-// lightIndex along L with shading normal N: the light's tile of the atlas,
-// if it has one, through its perspective projection, with a 5x5 PCF kernel
+// lightIndex along L with shading normal N: the light's face of the virtual
+// shadow map, if it has one, or its tile of the atlas, if it has one, through its perspective projection, with a 5x5 PCF kernel
 // one tile texel apart.
 float spot_shadow(float3 worldPosition, int lightIndex, float3 N, float3 L)
 {
     int tileIndex = local_shadow_tile(spot_light(lightIndex));
+    if (tileIndex < -1)
+    {
+        return virtual_face_shadow(-2 - tileIndex, worldPosition, 1.0 - dot(N, L), 2);
+    }
     if (tileIndex < 0)
     {
         return 1.0;
