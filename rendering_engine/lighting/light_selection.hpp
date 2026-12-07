@@ -88,6 +88,12 @@ namespace rendering_engine
         // shadow pass picks its casters in.
         std::vector<local_shadow_caster> shadow_casters;
 
+        // Copies of the directional lights with the atmosphere's
+        // transmittance applied to their colour, which @ref directional
+        // points at while an atmosphere is drawn
+        // (@ref attenuate_directional_lights); empty otherwise.
+        std::vector<light_proxy> attenuated;
+
         // Local lights enabled this frame, culled as out of view, and
         // dropped as over budget; kept = enabled - culled - dropped.
         uint32_t local_enabled{0};
