@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+// The terrain material (rendering_engine/terrain/terrain_material.hpp):
+// four layers, each an albedo texture tiled every layer_scale metres
+// across the terrain and tinted by its layer_color, blended by the weights
+// of the splat map's four channels, with a roughness per layer, lit as the
+// standard material lights its surfaces through include/material_graph.hlsli.
+//
+// A splat map texel whose four weights are all 0 is a hole
+// (assets/terrain.hpp): its opacity is 0, so the alpha-tested variant
+// (ALPHA_TEST) and the shadow caster (AE_SHADOW_CASTER) cut it out, and
+// every other texel is opaque. The caster reads the splat map alone.
+
+#include "include/material_graph.hlsli"
+
+void evaluate_graph_surface(vertex_output input, inout graph_surface surface)
+{
+    float4 weights = material_texture_2d(splat_map).Sample(material_sampler(splat_map), input.texCoord);
+    float total = weights.x + weights.y + weights.z + weights.w;
+    surface.opacity = total >= 0.5 ? 1.0 : 0.0;
+#ifndef AE_SHADOW_CASTER
+    weights /= max(total, 1e-4);
+    // The point's distance from the terrain's -X, +Y corner, in metres, by
+    // which every layer tiles.
+    float2 metres = input.texCoord * material_param(terrain).x;
+    float4 scale = max(material_param(layer_scale), (float4)(1e-3));
+    float3 layer0 = material_texture_2d(layer_albedo0).Sample(material_sampler(layer_albedo0), metres / scale.x).rgb;
+    float3 layer1 = material_texture_2d(layer_albedo1).Sample(material_sampler(layer_albedo1), metres / scale.y).rgb;
+    float3 layer2 = material_texture_2d(layer_albedo2).Sample(material_sampler(layer_albedo2), metres / scale.z).rgb;
+    float3 layer3 = material_texture_2d(layer_albedo3).Sample(material_sampler(layer_albedo3), metres / scale.w).rgb;
+    surface.base_color = weights.x * layer0 * material_param(layer_color0).rgb +
+                         weights.y * layer1 * material_param(layer_color1).rgb +
+                         weights.z * layer2 * material_param(layer_color2).rgb +
+                         weights.w * layer3 * material_param(layer_color3).rgb;
+    surface.roughness = saturate(dot(weights, material_param(layer_roughness)));
+#endif
+}
+
+#include "include/material_graph_stages.hlsli"
