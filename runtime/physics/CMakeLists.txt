@@ -2,6 +2,8 @@
 # Copyright (c) 2015-2026 Tomislav Radanovic
 
 target_sources(alpha_world PRIVATE
+    buoyancy.cpp
+    buoyancy.hpp
     physics_body.cpp
     physics_body.hpp
     physics_debug_draw.cpp

@@ -53,6 +53,7 @@ if(ALPHAENGINE_WITH_AUDIO)
 endif()
 if(ALPHAENGINE_WITH_PHYSICS)
     target_sources(alpha_tests PRIVATE
+        buoyancy_tests.cpp
         character_controller_tests.cpp
         destruction_tests.cpp
         foliage_collision_tests.cpp
