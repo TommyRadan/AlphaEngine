@@ -22,23 +22,23 @@ namespace rendering_engine
 
     uint64_t pipeline_variant_key::pack() const
     {
-        // Bit layout: [0, 48) keywords, [48, 51) blending, [51, 53) cull,
-        // [53] front face, [54, 56) polygon, [56] depth test, [57] depth
-        // write, [58, 61) depth compare, [61] depth only, [62] mesh. Every field fits
-        // its width with room to spare.
+        // Bit layout: [0, 49) keywords, [49, 52) blending, [52, 54) cull,
+        // [54] front face, [55, 57) polygon, [57] depth test, [58] depth
+        // write, [59, 62) depth compare, [62] depth only, [63] mesh. Every
+        // field fits its width.
         static_assert(static_cast<uint64_t>(gpu::compare_function::always) < 8, "depth compare packs into 3 bits");
         constexpr uint32_t keyword_bits = first_template_keyword_bit + max_template_keywords;
-        static_assert(keyword_bits == 48, "the engine's and a template's keywords fill the low 48 bits");
+        static_assert(keyword_bits == 49, "the engine's and a template's keywords fill the low 49 bits");
         uint64_t packed = keywords;
-        packed |= static_cast<uint64_t>(blending) << 48;
-        packed |= static_cast<uint64_t>(cull) << 51;
-        packed |= static_cast<uint64_t>(front) << 53;
-        packed |= static_cast<uint64_t>(polygon) << 54;
-        packed |= static_cast<uint64_t>(depth_test ? 1u : 0u) << 56;
-        packed |= static_cast<uint64_t>(depth_write ? 1u : 0u) << 57;
-        packed |= static_cast<uint64_t>(depth_compare) << 58;
-        packed |= static_cast<uint64_t>(depth_only ? 1u : 0u) << 61;
-        packed |= static_cast<uint64_t>(mesh ? 1u : 0u) << 62;
+        packed |= static_cast<uint64_t>(blending) << 49;
+        packed |= static_cast<uint64_t>(cull) << 52;
+        packed |= static_cast<uint64_t>(front) << 54;
+        packed |= static_cast<uint64_t>(polygon) << 55;
+        packed |= static_cast<uint64_t>(depth_test ? 1u : 0u) << 57;
+        packed |= static_cast<uint64_t>(depth_write ? 1u : 0u) << 58;
+        packed |= static_cast<uint64_t>(depth_compare) << 59;
+        packed |= static_cast<uint64_t>(depth_only ? 1u : 0u) << 62;
+        packed |= static_cast<uint64_t>(mesh ? 1u : 0u) << 63;
         return packed;
     }
 
@@ -66,7 +66,20 @@ namespace rendering_engine
         {
             key.keywords |= keyword_bit(material_keyword::no_fog);
         }
-        key.blending = params.transparent ? params.blending : blend_mode::none;
+        // An order-independent surface draws into the targets the
+        // order-independent transparency pass composites, through their own
+        // blend states, so its key carries the keyword in place of a
+        // blending preset.
+        const bool order_independent = params.transparent && params.order_independent;
+        if (order_independent)
+        {
+            key.keywords |= keyword_bit(material_keyword::order_independent);
+        }
+        else
+        {
+            key.keywords &= ~keyword_bit(material_keyword::order_independent);
+        }
+        key.blending = params.transparent && !order_independent ? params.blending : blend_mode::none;
         key.cull = params.double_sided ? gpu::cull_mode::none : gpu::cull_mode::back;
         key.front = front;
         key.polygon = params.wireframe ? gpu::polygon_mode::line : gpu::polygon_mode::fill;
@@ -150,6 +163,32 @@ namespace rendering_engine
             break;
         }
         return blend;
+    }
+
+    bool draws_order_independent(const pipeline_variant_key& key)
+    {
+        return !key.depth_only && (key.keywords & keyword_bit(material_keyword::order_independent)) != 0;
+    }
+
+    gpu::blend_state order_independent_blend_state()
+    {
+        gpu::blend_state blend{};
+        blend.enabled = true;
+        blend.src = gpu::blend_factor::one;
+        blend.dst = gpu::blend_factor::one;
+        blend.op = gpu::blend_op::add;
+        return blend;
+    }
+
+    gpu::attachment_formats order_independent_attachments(gpu::texture_format depth_format)
+    {
+        gpu::attachment_formats formats{};
+        formats.color[0] = order_independent_accumulation_format;
+        formats.color[1] = order_independent_optical_depth_format;
+        formats.color_count = 2;
+        formats.has_depth = true;
+        formats.depth = depth_format;
+        return formats;
     }
 
     gpu::rasterizer_state to_rasterizer_state(const pipeline_variant_key& key)

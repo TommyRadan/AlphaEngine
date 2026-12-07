@@ -11,6 +11,8 @@ Shader sources under `shaders/`:
     (a shader that defines `AE_VERTEX_DISPLACEMENT` moves each vertex in the world through the `displace_vertex` it defines, which its shadow caster runs too: the foliage material's wind),
   - `material_graph` and `material_graph_stages`, the frame a generated shader is built on,
   - `material_graph_caster`, what the same source is built on as the graph's shadow caster (compiled with `AE_SHADOW_CASTER`),
+  - `order_independent`, the fragment output a material shader that blends order-independently writes through (`ae_fragment_output`, `AE_FRAGMENT_TARGET` and `ae_fragment_result`:
+    its colour as is, or under the `ORDER_INDEPENDENT` keyword its weighted contribution to the accumulation and optical depth targets of `order_independent_transparency_pass`),
   - `per_frame`, `per_draw` and `per_material`, the headers a material shader, built-in or a game's, reads the view, the draw and its declared parameters and textures through,
   - `shadow_light`, the light block every pipeline of the shadow passes reads at group 0 (`rendering_engine::shadow_light_block`: the cascade's or tile's view-projection,
     the camera's position and the clock)

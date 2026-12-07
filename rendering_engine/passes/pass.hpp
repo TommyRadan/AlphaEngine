@@ -67,6 +67,7 @@ namespace rendering_engine
         inline constexpr const char* atmosphere = "atmosphere";
         inline constexpr const char* skybox = "skybox";
         inline constexpr const char* volumetric_clouds = "volumetric_clouds";
+        inline constexpr const char* order_independent_transparency = "order_independent_transparency";
         inline constexpr const char* particles = "particles";
         inline constexpr const char* reflection_history = "reflection_history";
         inline constexpr const char* velocity = "velocity";

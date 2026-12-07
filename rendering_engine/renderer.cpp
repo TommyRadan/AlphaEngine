@@ -42,6 +42,7 @@
 #include <rendering_engine/passes/frame_resources.hpp>
 #include <rendering_engine/passes/light_cluster_pass.hpp>
 #include <rendering_engine/passes/local_shadow_pass.hpp>
+#include <rendering_engine/passes/order_independent_transparency_pass.hpp>
 #include <rendering_engine/passes/pass.hpp>
 #include <rendering_engine/passes/post/auto_exposure_pass.hpp>
 #include <rendering_engine/passes/post/bloom_pass.hpp>
@@ -638,6 +639,9 @@ void rendering_engine::renderer::init(const render_services& services)
     // The clouds blend over the sky the skybox drew; inert while the
     // world's cloud layer is disabled.
     add_pass(std::make_unique<volumetric_clouds_pass>(device), pass_placement::in(render_stage::scene));
+    // The transparent surfaces that blend order-independently, over the
+    // sky and the clouds; records nothing on a frame without one in view.
+    add_pass(std::make_unique<order_independent_transparency_pass>(device), pass_placement::in(render_stage::scene));
     add_pass(std::make_unique<particle_pass>(), pass_placement::in(render_stage::scene));
     add_pass(std::make_unique<reflection_history_pass>(), pass_placement::in(render_stage::scene));
     // The virtual textures' feedback, which also runs the frame's page

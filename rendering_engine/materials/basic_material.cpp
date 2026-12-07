@@ -54,6 +54,9 @@ namespace rendering_engine
             {gpu::shader_bindings::material_params, gpu::binding_kind::uniform_buffer});
         descriptor.material_layout.entries.push_back(
             {gpu::shader_bindings::material_albedo_map, gpu::binding_kind::texture});
+        // A transparent instance may blend order-independently
+        // (shaders/include/order_independent.hlsli).
+        descriptor.order_independent = true;
 
         return std::make_shared<material_template>(device, std::move(descriptor));
     }

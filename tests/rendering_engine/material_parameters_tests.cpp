@@ -138,7 +138,7 @@ TEST_CASE("material parameters: invalid declarations are reported with the reaso
     CHECK(validate_material_declarations({}, {}, keywords).has_value());
 }
 
-TEST_CASE("material parameters: the template's own keywords take the 16 bits above the engine's 32")
+TEST_CASE("material parameters: the template's own keywords take the 16 bits above the engine's 33")
 {
     uint64_t engine_mask = 0;
     for (const rendering_engine::material_keyword keyword : rendering_engine::all_material_keywords)
@@ -149,11 +149,11 @@ TEST_CASE("material parameters: the template's own keywords take the 16 bits abo
     {
         CHECK((rendering_engine::template_keyword_bit(i) & engine_mask) == 0);
     }
-    // The engine's keywords stay in the low 32 bits; a template's own take
-    // bits 32 to 47, leaving the top 16 free.
-    CHECK(engine_mask < (uint64_t{1} << 32));
-    CHECK(rendering_engine::template_keyword_bit(0) == uint64_t{1} << 32);
-    CHECK(rendering_engine::template_keyword_bit(rendering_engine::max_template_keywords - 1) == uint64_t{1} << 47);
+    // The engine's keywords stay in the low 33 bits; a template's own take
+    // bits 33 to 48, leaving the top 15 free.
+    CHECK(engine_mask < (uint64_t{1} << 33));
+    CHECK(rendering_engine::template_keyword_bit(0) == uint64_t{1} << 33);
+    CHECK(rendering_engine::template_keyword_bit(rendering_engine::max_template_keywords - 1) == uint64_t{1} << 48);
 }
 
 TEST_CASE("material parameters: texture slots take distinct material bindings below the sampler offset")

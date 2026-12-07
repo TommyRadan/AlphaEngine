@@ -125,6 +125,21 @@ TEST_CASE("draw sort: transmissive draws group by state like the opaque ones")
     CHECK(far_first_pipeline < near_second_pipeline);
 }
 
+TEST_CASE("draw sort: the order-independent queue sorts last, grouped by state before depth")
+{
+    // After every transparent draw, however near.
+    const uint64_t transparent_key = make_sort_key(render_queue::transparent, 0.0f, 0xFFFFFF, 0xFFFF);
+    const uint64_t order_independent_key = make_sort_key(render_queue::order_independent, 1.0e30f, 0, 0);
+    CHECK(transparent_key < order_independent_key);
+    CHECK(rendering_engine::sort_key_queue(order_independent_key) == render_queue::order_independent);
+
+    // Keyed as the opaque queue is: by pipeline, then material, then depth.
+    CHECK(make_sort_key(render_queue::order_independent, 500.0f, 1, 0) <
+          make_sort_key(render_queue::order_independent, 1.0f, 2, 0));
+    CHECK(make_sort_key(render_queue::order_independent, 500.0f, 3, 0) <
+          make_sort_key(render_queue::order_independent, 1.0f, 3, 1));
+}
+
 TEST_CASE("draw sort: a material rank past the key's field saturates")
 {
     const uint64_t last = make_sort_key(render_queue::opaque, 1.0f, 3, rendering_engine::max_material_rank);

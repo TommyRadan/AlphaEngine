@@ -37,6 +37,7 @@ namespace rendering_engine
     {
         struct command_encoder;
         struct render_pass_descriptor;
+        struct render_pass_encoder;
     } // namespace gpu
 
     // Upper bound of the directional cascades: the lit shaders' Shadow
@@ -87,6 +88,33 @@ namespace rendering_engine
     };
 
     /**
+     * @brief Draws the order-independent share of a scene draw list into a
+     *        pass the caller began.
+     *
+     * The scene pass implements it, so the order-independent transparency
+     * pass draws the transparent surfaces that blend order-independently
+     * (@ref material::draws_order_independent) with the per-frame group,
+     * per-draw data and pipelines the scene pass resolved for them (see
+     * @ref scene_view_data::order_independent).
+     */
+    struct ALPHA_API order_independent_source
+    {
+        /** @brief The order-independent items of this frame's list. */
+        virtual std::size_t order_independent_count() const = 0;
+
+        /**
+         * @brief Binds the per-frame group and draws the list's
+         *        order-independent items through their pipelines on
+         *        @p encoder, a pass over the order-independent transparency
+         *        targets and the scene depth.
+         */
+        virtual void draw_order_independent(gpu::render_pass_encoder& encoder) const = 0;
+
+    protected:
+        ~order_independent_source() = default;
+    };
+
+    /**
      * @brief The view the scene pass rendered this frame, for the passes
      *        that draw with the same camera, lights and shadows.
      */
@@ -119,6 +147,10 @@ namespace rendering_engine
         // Filled once the scene pass prepared, so the pre-pass, which
         // prepares ahead of it, looks it up while it records.
         const depth_prepass_source* depth_prepass{nullptr};
+        // The scene pass's order-independent transparent items, as the
+        // order-independent transparency pass draws them; like
+        // @ref depth_prepass, read once the scene pass prepared.
+        const order_independent_source* order_independent{nullptr};
     };
 
     /** @brief Upper bound of the spot and point lights one view shadows through the virtual shadow map. */

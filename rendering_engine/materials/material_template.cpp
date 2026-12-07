@@ -13,6 +13,7 @@
 #include <rendering_engine/gpu/shader_hot_reload.hpp>
 #include <rendering_engine/materials/material.hpp>
 #include <rendering_engine/renderables/draw_data.hpp>
+#include <rendering_engine/view_resources.hpp>
 
 namespace
 {
@@ -385,6 +386,14 @@ namespace rendering_engine
         pipeline_descriptor.topology = m_descriptor.topology;
         pipeline_descriptor.depth = to_depth_state(key);
         pipeline_descriptor.blend = to_blend_state(key.blending);
+        if (draws_order_independent(key))
+        {
+            // The order-independent transparency pass's targets, over the
+            // scene depth, both adding up what the surface writes; compiled
+            // for them alone, ahead of the first draw.
+            pipeline_descriptor.blend = order_independent_blend_state();
+            pipeline_descriptor.attachments = {order_independent_attachments(view_scene_depth_format)};
+        }
         pipeline_descriptor.rasterizer = to_rasterizer_state(key);
         if (m_descriptor.frame_layout.valid())
         {
@@ -454,6 +463,11 @@ namespace rendering_engine
     {
         return (keywords & keyword_bit(material_keyword::instanced)) != 0 &&
                !m_descriptor.instance_layout.attributes.empty();
+    }
+
+    bool material_template::order_independent() const
+    {
+        return m_descriptor.order_independent;
     }
 
     gpu::bind_group_layout material_template::per_material_layout() const

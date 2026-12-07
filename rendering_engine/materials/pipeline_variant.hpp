@@ -87,6 +87,19 @@ namespace rendering_engine
         // — for skyboxes, in-world UI, emissive markers. The unlit
         // materials never apply fog, so the flag has no effect on them.
         bool fog{true};
+
+        // Whether a transparent surface blends through weighted blended
+        // order-independent transparency instead of the sorted transparent
+        // queue: it accumulates into the order-independent transparency
+        // pass's targets (passes/order_independent_transparency_pass.hpp),
+        // which composite over the scene as @c normal blending would, so
+        // intersecting and overlapping surfaces need no order and never pop.
+        // Ignored while @c transparent is off, and on a template whose
+        // shaders cannot write those targets
+        // (@ref material_template::order_independent), whose surfaces stay
+        // in the sorted queue. The @c blending preset does not apply to such
+        // a surface.
+        bool order_independent{false};
     };
 
     // Shader keywords: each bit becomes a @c #define injected ahead of
@@ -95,8 +108,8 @@ namespace rendering_engine
     // map sampling rather than branching on a uniform per fragment. The
     // bit positions are stable — they are part of the variant key and of
     // the SPIR-V cache digest through the define text. The engine's
-    // keywords take bits 0 to 31 of a 64-bit keyword mask, a template's own
-    // the 16 from bit 32 (@ref template_keyword_bit), and bits 48 to 63 are
+    // keywords take bits 0 to 32 of a 64-bit keyword mask, a template's own
+    // the 16 from bit 33 (@ref template_keyword_bit), and bits 49 to 63 are
     // free.
     enum class material_keyword : uint64_t
     {
@@ -245,6 +258,14 @@ namespace rendering_engine
         // material's shared extension sampler.
         use_diffuse_transmission_map = 1u << 30,
         use_diffuse_transmission_color_map = 1u << 31,
+
+        // The surface writes the order-independent transparency targets
+        // (shaders/include/order_independent.hlsli): its colour, weighted by
+        // its depth and opacity, to the accumulation target and its optical
+        // depth to the optical depth target, in place of the scene colour.
+        // Set from @ref material_params::order_independent on a transparent
+        // surface of a template that supports it.
+        order_independent = uint64_t{1} << 32,
     };
 
     constexpr uint64_t keyword_bit(material_keyword keyword)
@@ -252,7 +273,7 @@ namespace rendering_engine
         return static_cast<uint64_t>(keyword);
     }
 
-    constexpr uint32_t material_keyword_count = 32;
+    constexpr uint32_t material_keyword_count = 33;
 
     // Every keyword, in bit order.
     constexpr std::array<material_keyword, material_keyword_count> all_material_keywords = {
@@ -288,24 +309,25 @@ namespace rendering_engine
         material_keyword::use_diffuse_transmission,
         material_keyword::use_diffuse_transmission_map,
         material_keyword::use_diffuse_transmission_color_map,
+        material_keyword::order_independent,
     };
 
-    // The engine's keywords keep to bits 0 to 31, below a template's own,
-    // which start at bit 32 (@ref template_keyword_bit); bit 31 is the last
+    // The engine's keywords keep to bits 0 to 32, below a template's own,
+    // which start at bit 33 (@ref template_keyword_bit); bit 32 is the last
     // of them.
     static_assert(
         []
         {
             for (const material_keyword keyword : all_material_keywords)
             {
-                if (keyword_bit(keyword) >= (uint64_t{1} << 32))
+                if (keyword_bit(keyword) >= (uint64_t{1} << 33))
                 {
                     return false;
                 }
             }
-            return material_keyword_count <= 32;
+            return material_keyword_count <= 33;
         }(),
-        "the engine's material keywords keep to bits 0 to 31");
+        "the engine's material keywords keep to bits 0 to 32");
 
     // The preprocessor symbol @p keyword defines (@c "USE_ALBEDO_MAP", ...).
     constexpr const char* keyword_define(material_keyword keyword)
@@ -376,6 +398,8 @@ namespace rendering_engine
             return "USE_DIFFUSE_TRANSMISSION_MAP";
         case material_keyword::use_diffuse_transmission_color_map:
             return "USE_DIFFUSE_TRANSMISSION_COLOR_MAP";
+        case material_keyword::order_independent:
+            return "ORDER_INDEPENDENT";
         }
         return "";
     }
@@ -418,7 +442,7 @@ namespace rendering_engine
         // clusters the GPU culling kept (see @ref material::mesh_pipeline).
         bool mesh{false};
 
-        // The key as one 64-bit word: the keyword mask in the low 48
+        // The key as one 64-bit word: the keyword mask in the low 49
         // bits (the engine's and a template's own keywords, which never
         // reach the free bits above them), the fixed-function fields
         // packed above it. Unique per distinct key, so it serves as the
@@ -433,9 +457,12 @@ namespace rendering_engine
     // into @c blending (opaque reads as @c none) and forces @c depth_write
     // off regardless of the param, @c double_sided into the cull mode,
     // @c wireframe into both the polygon mode and the @c WIREFRAME
-    // keyword, and a cleared @c fog into the @c NO_FOG keyword. @c opacity
-    // does not take part: it lives in the parameter block, not the
-    // pipeline. The key compares depth with @c less and has a fragment
+    // keyword, a cleared @c fog into the @c NO_FOG keyword, and
+    // @c order_independent on a transparent surface into the
+    // @c ORDER_INDEPENDENT keyword, with @c blending normalised to @c none
+    // (the targets' own blend state applies, @ref order_independent_blend_state).
+    // @c opacity does not take part: it lives in the parameter block, not
+    // the pipeline. The key compares depth with @c less and has a fragment
     // stage.
     ALPHA_API pipeline_variant_key make_pipeline_variant_key(
         const material_params& params, uint64_t keywords, gpu::front_face front = gpu::front_face::counter_clockwise);
@@ -474,4 +501,24 @@ namespace rendering_engine
     ALPHA_API gpu::depth_state to_depth_state(const pipeline_variant_key& key);
     ALPHA_API gpu::blend_state to_blend_state(blend_mode mode);
     ALPHA_API gpu::rasterizer_state to_rasterizer_state(const pipeline_variant_key& key);
+
+    // Whether @p key draws into the order-independent transparency targets
+    // (its keywords carry @c ORDER_INDEPENDENT and it has a fragment stage).
+    ALPHA_API bool draws_order_independent(const pipeline_variant_key& key);
+
+    // The formats of the order-independent transparency targets: the
+    // accumulation of the surfaces' weighted, premultiplied colour (rgb) and
+    // weighted opacity (a), and the sum of their optical depths, whose
+    // exponential is the product of their transparencies.
+    inline constexpr gpu::texture_format order_independent_accumulation_format = gpu::texture_format::rgba16_float;
+    inline constexpr gpu::texture_format order_independent_optical_depth_format = gpu::texture_format::r16_float;
+
+    // The blend state of both targets, which add up what each surface
+    // writes (one, one), so the variant needs no independent blending.
+    ALPHA_API gpu::blend_state order_independent_blend_state();
+
+    // The attachments an order-independent variant draws into: the two
+    // targets, then the scene depth of @p depth_format, which it tests
+    // against without writing.
+    ALPHA_API gpu::attachment_formats order_independent_attachments(gpu::texture_format depth_format);
 } // namespace rendering_engine

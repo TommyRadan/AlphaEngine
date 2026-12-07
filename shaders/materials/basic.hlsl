@@ -3,11 +3,14 @@
 
 // Unlit textured surface: position + uv through the camera and the
 // per-draw model matrix, and a colour tint, optionally multiplied by the
-// albedo map.
+// albedo map. The ORDER_INDEPENDENT variant writes the order-independent
+// transparency targets in place of the scene colour
+// (include/order_independent.hlsli).
 
 #include "include/bindings.hlsli"
 #include "include/per_frame.hlsli"
 #include "include/per_draw.hlsli"
+#include "include/order_independent.hlsli"
 
 struct vertex_input
 {
@@ -46,12 +49,12 @@ vertex_output vs_main(vertex_input input)
     return output;
 }
 
-float4 ps_main(vertex_output input) : SV_Target0
+ae_fragment_output ps_main(vertex_output input) AE_FRAGMENT_TARGET
 {
     float4 base = u_material.color;
     if (u_material.useTexture != 0.0)
     {
         base *= albedoTexture.Sample(albedoTexture_sampler, input.texCoord);
     }
-    return base;
+    return ae_fragment_result(base, input.position);
 }

@@ -831,7 +831,7 @@ namespace
     // The render-state fields of a description whose material_params are its
     // params, in the order a file writes them: transparent, opacity when
     // @p with_opacity, double_sided, blending, wireframe, depth_test,
-    // depth_write and fog.
+    // depth_write, fog and order_independent.
     template<typename Description>
     runtime::type_builder<Description>& render_state_fields(runtime::type_builder<Description>& builder,
                                                             bool with_opacity)
@@ -885,7 +885,11 @@ namespace
             .field(
                 "fog",
                 [](const Description& d) { return d.params.fog; },
-                [](Description& d, bool value) { d.params.fog = value; });
+                [](Description& d, bool value) { d.params.fog = value; })
+            .field(
+                "order_independent",
+                [](const Description& d) { return d.params.order_independent; },
+                [](Description& d, bool value) { d.params.order_independent = value; });
     }
 
     // The kind of a graph parameter of @p components components.

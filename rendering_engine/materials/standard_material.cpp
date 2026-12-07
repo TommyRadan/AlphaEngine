@@ -290,6 +290,10 @@ namespace rendering_engine
         // and map indices live in the template's record table instead, so
         // draws of different instances share their bindings.
         descriptor.material_record_size = sizeof(standard_record);
+        // A transparent instance may blend order-independently
+        // (shaders/include/order_independent.hlsli), as may the material
+        // graphs, whose templates start from this descriptor.
+        descriptor.order_independent = true;
 
         descriptor.topology = gpu::primitive_topology::triangles;
         return descriptor;

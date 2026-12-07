@@ -449,6 +449,11 @@ namespace rendering_engine
         return (m_key.keywords & keyword_bit(material_keyword::use_transmission)) != 0;
     }
 
+    bool material::draws_order_independent() const
+    {
+        return rendering_engine::draws_order_independent(m_key);
+    }
+
     bool material::is_alpha_tested() const
     {
         return (m_key.keywords & keyword_bit(material_keyword::alpha_test)) != 0;
@@ -575,6 +580,13 @@ namespace rendering_engine
     {
         material_params params = m_params;
         params.depth_write = depth_write;
+        set_params(params);
+    }
+
+    void material::set_order_independent(bool order_independent)
+    {
+        material_params params = m_params;
+        params.order_independent = order_independent;
         set_params(params);
     }
 
@@ -725,7 +737,12 @@ namespace rendering_engine
 
     void material::rebind_variant()
     {
-        const pipeline_variant_key key = make_pipeline_variant_key(m_params, m_keywords);
+        // Order-independent transparency applies only where the template
+        // and the device support it; elsewhere the surface keeps the sorted
+        // transparent queue, its params unchanged.
+        material_params params = m_params;
+        params.order_independent = params.order_independent && m_template->order_independent();
+        const pipeline_variant_key key = make_pipeline_variant_key(params, m_keywords);
         if (key == m_key && m_pipeline.valid())
         {
             return;

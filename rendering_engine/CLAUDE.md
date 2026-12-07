@@ -152,6 +152,12 @@ with the pre-pass one frustum-culling dispatch serves both walks.
 The surfaces that let light through (`material::reads_scene_color`, the standard material's transmission) draw in a **transmissive queue** between the opaque and the transparent ones (`render_queue::transmissive`), or in the transparent queue when they are blended:
 on a frame that draws one of either, the scene pass ends after the opaque queue, copies the scene colour into the view's `scene_color_copy` (`passes/scene_color_copy.hpp`: an `rgba16_float` mip chain of averaged colour, made in compute while the view's scene holds such a surface and released once it holds none), which its per-frame group binds, and draws the transmissive and transparent queues in a pass that loads the colour and depth;
 `shaders/include/transmission.hlsli` refracts the copy through the surface, thin-walled or through its volume, at the level its roughness spreads it over, and a view without such a surface binds a black texel and copies nothing.
+A transparent material that blends **order-independently** (`material_params::order_independent`, the scene file's and Lua's `order_independent`) draws in the `order_independent` queue (`renderables/draw_item.hpp`), keyed like the opaque one,
+where its template's shaders support it (`material_template_descriptor::order_independent`: `standard`, `basic` and every material graph), and in the sorted transparent queue otherwise.
+The scene pass draws none of that queue and hands it on with its view (`scene_view_data::order_independent`);
+`order_independent_transparency_pass` (`passes/order_independent_transparency_pass.hpp`), after the sky and the clouds and before the particles, draws it into an accumulation and an optical depth target of its own, tested against the scene depth without writing it, both adding up what each surface writes,
+and composites the weighted average of the surfaces' colours over the scene colour, covering it by one minus the product of their transparencies (weighted blended order-independent transparency after McGuire and Bavoil, with the product taken as the exponential of the summed optical depth so that it needs no independent blending,
+its maths device-free and unit-tested in `passes/order_independent_transparency.hpp`), so intersecting transparent surfaces blend without sorting and without popping.
 Between the depth pre-pass and the scene pass, `ambient_occlusion_pass` (`passes/ambient_occlusion_pass.hpp`;
 its integral, sampling and temporal weights device-free and unit-tested in `passes/ambient_occlusion.hpp`) computes ground-truth ambient occlusion in compute from the pre-pass's depth —
 a half-resolution horizon search, a temporal accumulation that restarts when the temporal-AA history does, and a bilateral upsample — while `post_settings::ambient_occlusion`,
@@ -219,6 +225,7 @@ so the components reach it through `scene::world()` rather than a global.
   and one type per render pass:
   - `atmosphere_pass`,
   - `depth_prepass`,
+  - `order_independent_transparency_pass`,
   - `scene_pass`,
   - `shadow_pass`/`virtual_shadow_pass`/`local_shadow_pass`,
   - `skybox_pass`,
