@@ -441,10 +441,12 @@ so the components reach it through `scene::world()` rather than a global.
   a layer's plants bucketed into square cells of a grid by type, and each cell's level of detail picked by the distance from the viewer to its bounds,
   or the cell culled past its type's draw distance, with hysteresis so a cell at a switch keeps its level (`foliage_cells.hpp`, device-free and unit-tested on a million plants);
   the foliage material (`foliage_material.hpp`, `shaders/materials/foliage.hlsl`), instanced, double-sided and cut out by its albedo's alpha,
-  whose wind bends each plant from its foot through the lit vertex stage's displacement hook, which the shadow caster runs too, so the shadows sway alike;
+  whose wind bends each plant from its foot through the lit vertex stage's displacement hook, which the shadow caster runs too, so the shadows sway alike,
+  and whose billboard keyword turns a card to face the camera, a plant's impostor at its far level;
   and `foliage_renderer.hpp`, which draws a layer as one instanced draw per cell of a type within its draw distance,
-  the cell's records written once as it comes in, a change of level swapping the draw's geometry alone,
-  and each draw asking the scene pass's GPU culling to cull its plants one by one against the view and past the draw distance.
+  the cell's records written once as it comes in, a change of level swapping the draw's geometry and material alone,
+  and each draw asking the scene pass's GPU culling to cull its plants one by one against the view and past the draw distance
+  (a billboard's by the upright box its card sweeps, `mesh_description::instance_bounds`, casting no shadow).
 - **`terrain/`** — heightmap terrains: the quadtree over a terrain's heightfield and the tiles a viewer picks from it, each the same grid of quads, finer near the viewer,
   with hysteresis so a tile at the threshold keeps its level (`terrain_lod.hpp`, device-free and unit-tested);
   the terrain material, four layers blended by a splat map's channels with holes cut out,

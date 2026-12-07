@@ -255,9 +255,15 @@ std::size_t runtime::foliage_component::scatter(node& owner)
     return m_instances->size();
 }
 
-rendering_engine::material* runtime::foliage_component::material(std::size_t type) const noexcept
+rendering_engine::material* runtime::foliage_component::material(std::size_t type, std::size_t level) const noexcept
 {
-    return type < m_types.size() ? m_types[type].material.get() : nullptr;
+    if (type >= m_types.size() || type >= m_layer.types.size() || level >= m_layer.types[type].levels.size())
+    {
+        return nullptr;
+    }
+    const type_resources& resources = m_types[type];
+    return resources.level_materials[level] != nullptr ? resources.level_materials[level].get()
+                                                       : resources.material.get();
 }
 
 bool runtime::foliage_component::prepare(const engine_services& services)
@@ -293,36 +299,52 @@ bool runtime::foliage_component::prepare(const engine_services& services)
         type_resources& resources = m_types[index];
         rendering_engine::foliage_type_draw& draw = m_draws[index];
 
-        resources.material = rendering_engine::make_foliage_material(tmpl);
-        if (!type.albedo.empty())
+        // A material drawing @p albedo, the type's or a level's own, its
+        // cards turned to the camera with @p billboard.
+        const auto make_material = [&](const std::string& albedo, bool billboard)
         {
-            try
+            std::unique_ptr<rendering_engine::material> made = rendering_engine::make_foliage_material(tmpl, billboard);
+            if (!albedo.empty())
             {
-                resources.albedo =
-                    services.assets->load_texture(core::os::utf8_path(type.albedo), assets::color_space::srgb);
-                (void)resources.material->set_texture(names::albedo_map, resources.albedo);
+                try
+                {
+                    std::shared_ptr<rendering_engine::texture_asset> texture =
+                        services.assets->load_texture(core::os::utf8_path(albedo), assets::color_space::srgb);
+                    (void)made->set_texture(names::albedo_map, texture);
+                    resources.albedos.push_back(std::move(texture));
+                }
+                catch (const std::exception& error)
+                {
+                    LOG_WRN("runtime::foliage_component: the albedo '%s' of type '%s' did not load (%s)",
+                            albedo.c_str(),
+                            type.name.c_str(),
+                            error.what());
+                }
             }
-            catch (const std::exception& error)
-            {
-                LOG_WRN("runtime::foliage_component: the albedo '%s' of type '%s' did not load (%s)",
-                        type.albedo.c_str(),
-                        type.name.c_str(),
-                        error.what());
-            }
-        }
-        (void)resources.material->set_vector(names::color, type.color);
-        (void)resources.material->set_vector(
-            names::foliage, core::math::vec4{type.height, type.flutter, type.alpha_cutoff, type.roughness});
-        rendering_engine::set_foliage_wind(*resources.material, wind);
+            (void)made->set_vector(names::color, type.color);
+            (void)made->set_vector(names::foliage,
+                                   core::math::vec4{type.height, type.flutter, type.alpha_cutoff, type.roughness});
+            rendering_engine::set_foliage_wind(*made, wind);
+            return made;
+        };
 
+        resources.material = make_material(type.albedo, false);
         for (std::size_t level = 0; level < type.levels.size(); ++level)
         {
-            resources.meshes[level] = runtime::resolve_mesh_reference(*services.assets, type.levels[level].mesh);
+            const assets::foliage_layer_level& described = type.levels[level];
+            rendering_engine::material* drawn_with = resources.material.get();
+            if (described.billboard || !described.albedo.empty())
+            {
+                resources.level_materials[level] =
+                    make_material(described.albedo.empty() ? type.albedo : described.albedo, described.billboard);
+                drawn_with = resources.level_materials[level].get();
+            }
+            resources.meshes[level] = runtime::resolve_mesh_reference(*services.assets, described.mesh);
             draw.levels[level] = rendering_engine::foliage_level_draw{
-                resources.meshes[level], type.levels[level].lod, resources.material.get()};
+                resources.meshes[level], described.lod, drawn_with, described.billboard};
             if (level > 0)
             {
-                draw.distances.switch_distance[level - 1] = type.levels[level].distance;
+                draw.distances.switch_distance[level - 1] = described.distance;
             }
         }
         draw.distances.levels = static_cast<uint32_t>(type.levels.size());
@@ -377,6 +399,13 @@ void runtime::foliage_component::extract(node& owner)
         for (type_resources& type : m_types)
         {
             rendering_engine::set_foliage_wind(*type.material, wind);
+            for (const std::unique_ptr<rendering_engine::material>& level : type.level_materials)
+            {
+                if (level != nullptr)
+                {
+                    rendering_engine::set_foliage_wind(*level, wind);
+                }
+            }
         }
         m_applied_wind = wind;
     }

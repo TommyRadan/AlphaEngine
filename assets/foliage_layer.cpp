@@ -158,6 +158,22 @@ namespace assets
             return true;
         }
 
+        bool read_boolean(
+            const nlohmann::json& object, const char* key, bool& out, const std::string& where, std::string* error)
+        {
+            const auto it = object.find(key);
+            if (it == object.end())
+            {
+                return true;
+            }
+            if (!it->is_boolean())
+            {
+                return fail(error, where, std::string{"'"} + key + "' is not a boolean");
+            }
+            out = it->get<bool>();
+            return true;
+        }
+
         bool read_scatter(const nlohmann::json& object,
                           uint32_t type,
                           foliage_scatter_rule& rule,
@@ -249,10 +265,12 @@ namespace assets
                     return fail(error, level_where, "not an object");
                 }
                 foliage_layer_level level{};
-                if (!check_keys(entry, {"mesh", "lod", "distance"}, level_where, error) ||
+                if (!check_keys(entry, {"mesh", "lod", "distance", "billboard", "albedo"}, level_where, error) ||
                     !read_string(entry, "mesh", level.mesh, level_where, error) ||
                     !read_integer(entry, "lod", 0, 255, level.lod, level_where, error) ||
-                    !read_number(entry, "distance", 0.0, 1.0e6, level.distance, level_where, error))
+                    !read_number(entry, "distance", 0.0, 1.0e6, level.distance, level_where, error) ||
+                    !read_boolean(entry, "billboard", level.billboard, level_where, error) ||
+                    !read_string(entry, "albedo", level.albedo, level_where, error))
                 {
                     return false;
                 }
@@ -292,13 +310,9 @@ namespace assets
             {
                 return fail(error, where, "'cull_distance' is not beyond the last level's distance");
             }
-            if (const auto shadow = object.find("casts_shadow"); shadow != object.end())
+            if (!read_boolean(object, "casts_shadow", type.casts_shadow, where, error))
             {
-                if (!shadow->is_boolean())
-                {
-                    return fail(error, where, "'casts_shadow' is not a boolean");
-                }
-                type.casts_shadow = shadow->get<bool>();
+                return false;
             }
             if (const auto scatter = object.find("scatter"); scatter != object.end())
             {

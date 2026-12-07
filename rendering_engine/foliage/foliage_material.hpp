@@ -16,6 +16,12 @@
  * @c AE_SHADOW_CASTER, which the shadow passes cast an alpha-tested,
  * instanced draw of it with) sways with it; being cut out, it stays out of
  * the depth pre-pass.
+ *
+ * A billboard instance (@ref foliage_material_names::billboard, the
+ * impostor of a plant's far level) draws a card standing in its mesh's X-Z
+ * plane, turned about the plant's up to face the camera, where the plant
+ * stands at the scale it has, its yaw ignored; it sways in the wind as the
+ * plant's other levels do.
  */
 
 #pragma once
@@ -62,6 +68,9 @@ namespace rendering_engine
          *        cutoff in @c z and the perceptual roughness in @c w.
          */
         inline constexpr std::string_view foliage = "foliage";
+
+        /** @brief The template's keyword that turns an instance's card to face the camera (see the file comment). */
+        inline constexpr std::string_view billboard = "FOLIAGE_BILLBOARD";
     } // namespace foliage_material_names
 
     /** @brief The wind a foliage material sways in. */
@@ -96,9 +105,11 @@ namespace rendering_engine
 
     /**
      * @brief A new instance of @p tmpl, the foliage template, set up to draw
-     *        foliage: instanced, alpha-tested and double-sided.
+     *        foliage: instanced, alpha-tested and double-sided, and, with
+     *        @p billboard, its cards turned to face the camera.
      */
-    ALPHA_API std::unique_ptr<material> make_foliage_material(const std::shared_ptr<material_template>& tmpl);
+    ALPHA_API std::unique_ptr<material> make_foliage_material(const std::shared_ptr<material_template>& tmpl,
+                                                              bool billboard = false);
 
     /** @brief Writes @p wind into @p mat, an instance of the foliage template. */
     ALPHA_API void set_foliage_wind(material& mat, const foliage_wind& wind);

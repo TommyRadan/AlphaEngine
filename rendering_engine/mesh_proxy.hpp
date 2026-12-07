@@ -109,6 +109,12 @@ namespace rendering_engine
         // the instance's box; 0 for none.
         float instance_cull_distance{0.0f};
 
+        // For an instanced draw: the box, in an instance's own space, the
+        // GPU culling tests each instance by in place of the geometry's
+        // bounds, for a material that moves its vertices beyond them (a
+        // billboard turning to face the camera); none for the geometry's.
+        std::optional<core::math::aabb> instance_bounds;
+
         // Whether the geometry's vertex format is checked against the
         // material's before anything is drawn (see @ref validate_vertex_format).
         bool check_format{true};

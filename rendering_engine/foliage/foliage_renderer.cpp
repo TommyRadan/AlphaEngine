@@ -60,6 +60,16 @@ namespace rendering_engine
             return record;
         }
 
+        // The box a billboard card of @p bounds sweeps as it turns about its
+        // up (+Z): its height, and its reach across X and Y every way.
+        core::math::aabb swept_bounds(const core::math::aabb& bounds) noexcept
+        {
+            const float reach = std::max(
+                {std::abs(bounds.min.x), std::abs(bounds.max.x), std::abs(bounds.min.y), std::abs(bounds.max.y)});
+            return core::math::aabb{core::math::vec3{-reach, -reach, bounds.min.z},
+                                    core::math::vec3{reach, reach, bounds.max.z}};
+        }
+
         // The indices level @p lod of @p mesh draws, from its first index:
         // the whole geometry when it has no levels of its own.
         std::pair<uint32_t, uint32_t> index_range(const mesh_asset& mesh, uint32_t lod) noexcept
@@ -176,9 +186,13 @@ namespace rendering_engine
         description.bounds = core::math::transform(cell.bounds, m_layer_world);
         description.placed = false;
         description.instanced = true;
-        description.casts_shadow = type.casts_shadow;
+        description.casts_shadow = type.casts_shadow && !drawn.billboard;
         description.layer_mask = layer_mask;
         description.instance_cull_distance = type.distances.cull_distance * scale_of(m_layer_world);
+        if (drawn.billboard)
+        {
+            description.instance_bounds = swept_bounds(drawn.mesh->bounds);
+        }
         description.name = "foliage";
 
         const auto [first_index, index_count] = index_range(*drawn.mesh, drawn.lod);

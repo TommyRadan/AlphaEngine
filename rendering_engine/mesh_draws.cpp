@@ -220,7 +220,7 @@ namespace rendering_engine
                 draw.changed = draw.changed || pending || resources.indirect_args != written;
                 if (drawable)
                 {
-                    draw.geometry_bounds = geometry->bounds;
+                    draw.geometry_bounds = source.instance_bounds.value_or(geometry->bounds);
                     draw.instance_cull_distance = source.instance_cull_distance;
                     item.indirect_buffer = resources.indirect_buffer;
                     item.instance_buffer = resources.instance_buffer;

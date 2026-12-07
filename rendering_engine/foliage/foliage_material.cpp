@@ -52,6 +52,7 @@ namespace rendering_engine
 
         descriptor.create_instance = [](const std::shared_ptr<material_template>& tmpl)
         { return std::make_unique<material>(tmpl); };
+        descriptor.keywords.emplace_back(names::billboard);
         descriptor.shadow_caster = gpu::shader_variant{foliage_shader, {{"AE_SHADOW_CASTER", ""}}};
         return descriptor;
     }
@@ -66,11 +67,12 @@ namespace rendering_engine
         return library.register_template(foliage_material_template(gpu::bind_group_layout{}));
     }
 
-    std::unique_ptr<material> make_foliage_material(const std::shared_ptr<material_template>& tmpl)
+    std::unique_ptr<material> make_foliage_material(const std::shared_ptr<material_template>& tmpl, bool billboard)
     {
         auto instance = std::make_unique<material>(tmpl);
         instance->set_keyword(keyword_define(material_keyword::instanced), true);
         instance->set_keyword(keyword_define(material_keyword::alpha_test), true);
+        instance->set_keyword(foliage_material_names::billboard, billboard);
         instance->set_double_sided(true);
         return instance;
     }
