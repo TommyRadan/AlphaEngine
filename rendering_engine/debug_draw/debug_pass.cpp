@@ -23,7 +23,7 @@ namespace rendering_engine::debug_draw
         {
             m_frame_offsets = view->overlay_frame_offsets;
         }
-        m_target = ctx.resources->get(frame_resources::swapchain);
+        m_target = ctx.resources->get(frame_resources::composition).target;
 
         // Every overlay draw, in proxy order: the overlay is never culled.
         m_items.clear();

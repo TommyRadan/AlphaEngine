@@ -72,8 +72,8 @@ namespace rendering_engine::debug_draw
         void declare_io(pass_io_builder& io) const override
         {
             io.read_optional(frame_resources::scene_view);
-            io.read(frame_resources::swapchain);
-            io.write(frame_resources::swapchain);
+            io.read(frame_resources::composition);
+            io.write(frame_resources::composition, gpu::resource_state::render_target);
         }
 
     private:
