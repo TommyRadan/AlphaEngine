@@ -10,6 +10,8 @@ target_sources(alpha_render PRIVATE
     atmosphere.hpp
     baked_lighting.cpp
     baked_lighting.hpp
+    clouds.cpp
+    clouds.hpp
     directional_light.cpp
     directional_light.hpp
     disc_light.cpp

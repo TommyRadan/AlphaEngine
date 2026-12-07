@@ -82,6 +82,7 @@ target_sources(alpha_tests PRIVATE
     rendering_engine/decal_tests.cpp
     rendering_engine/baked_lighting_tests.cpp
     rendering_engine/area_light_sampling_tests.cpp
+    rendering_engine/clouds_tests.cpp
     rendering_engine/draw_data_tests.cpp
     rendering_engine/draw_records_tests.cpp
     rendering_engine/instance_culling_tests.cpp
