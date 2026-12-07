@@ -29,6 +29,7 @@ if(ALPHAENGINE_WITH_AUDIO)
     target_sources(alpha_tests PRIVATE
         audio_attenuation_tests.cpp
         audio_effects_tests.cpp
+        audio_hrtf_tests.cpp
         audio_stream_tests.cpp
         audio_tests.cpp
         ogg_audio_tests.cpp
