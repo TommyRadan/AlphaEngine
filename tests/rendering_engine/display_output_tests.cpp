@@ -50,17 +50,25 @@ TEST_CASE("display output: each encoding puts SDR white at the paper white")
 {
     const math::vec3 white{1.0f, 1.0f, 1.0f};
 
-    SUBCASE("SDR keeps the composition, clamped to SDR white, as the SDR swapchain stores it")
+    SUBCASE("SDR keeps the composition as the SDR swapchain stores it, a highlight scaled to SDR white")
     {
-        const math::vec3 bright{1.5f, 0.5f, -0.25f};
-        const math::vec3 out = rendering_engine::encode_for_display(bright, gpu::display_encoding::sdr, 200.0f, false);
-        CHECK(out.x == doctest::Approx(1.0f));
+        const math::vec3 within{0.75f, 0.5f, -0.25f};
+        const math::vec3 out = rendering_engine::encode_for_display(within, gpu::display_encoding::sdr, 200.0f, false);
+        CHECK(out.x == doctest::Approx(0.75f));
         CHECK(out.y == doctest::Approx(0.5f));
         CHECK(out.z == doctest::Approx(0.0f));
         // An sRGB swapchain encodes on store, so the pass writes linear.
         const math::vec3 linear =
-            rendering_engine::encode_for_display(bright, gpu::display_encoding::sdr, 200.0f, true);
+            rendering_engine::encode_for_display(within, gpu::display_encoding::sdr, 200.0f, true);
         CHECK(linear.y == doctest::Approx(std::pow(0.5f, 2.2f)));
+        // Over SDR white the brightest channel comes down to 1 and the others
+        // with it, keeping the hue.
+        const math::vec3 bright{2.0f, 1.0f, 0.5f};
+        const math::vec3 scaled =
+            rendering_engine::encode_for_display(bright, gpu::display_encoding::sdr, 200.0f, false);
+        CHECK(scaled.x == doctest::Approx(1.0f));
+        CHECK(scaled.y == doctest::Approx(0.5f));
+        CHECK(scaled.z == doctest::Approx(0.25f));
     }
 
     SUBCASE("scRGB is linear, 1.0 being 80 nits")

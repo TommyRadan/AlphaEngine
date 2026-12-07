@@ -24,8 +24,9 @@ namespace rendering_engine
      * for the encoding the device presents in (@ref gpu::device::
      * active_display_encoding): PQ over Rec. 2020 for HDR10, linear Rec. 709
      * with 1 at 80 nits for scRGB, SDR white at the paper white for both,
-     * and the composition clamped to SDR white for a swapchain that fell
-     * back to SDR (shaders/passes/display_output.hlsl; its CPU twin is
+     * and for a swapchain that fell back to SDR the composition with a
+     * colour over SDR white scaled down by its brightest channel, which
+     * keeps its hue (shaders/passes/display_output.hlsl; its CPU twin is
      * @ref encode_for_display).
      *
      * Without HDR output the composition is the swapchain itself, with no

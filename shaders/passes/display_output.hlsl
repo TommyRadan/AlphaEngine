@@ -11,8 +11,9 @@
 // rendering_engine::encode_for_display (rendering_engine/display_output.hpp).
 //
 // u_display.encoding is the gpu::display_encoding the swapchain presents
-// in: 0 SDR (the composition clamped to SDR white, as the SDR swapchain
-// stores it; linear for a swapchain that encodes sRGB on store), 1 HDR10
+// in: 0 SDR (the composition as the SDR swapchain stores it, a colour over
+// SDR white scaled down by its brightest channel to keep its hue; linear
+// for a swapchain that encodes sRGB on store), 1 HDR10
 // (SMPTE ST 2084 over Rec. 2020 primaries) and 2 scRGB (linear Rec. 709,
 // 1.0 at 80 nits). u_display.paperWhite is SDR white, in nits.
 
@@ -59,7 +60,15 @@ float4 ps_main(fullscreen_varyings input) : SV_Target0
     float3 composed = composition.Sample(composition_sampler, input.texCoord).rgb;
     if (u_display.encoding == 0)
     {
-        float3 sdr = saturate(composed);
+        // Scaled down by its brightest channel where that is over SDR white,
+        // which keeps the hue of a highlight the tonemap took into the
+        // headroom; the same as a clamp up to SDR white.
+        float3 sdr = max(composed, 0.0);
+        float brightest = max(sdr.r, max(sdr.g, sdr.b));
+        if (brightest > 1.0)
+        {
+            sdr /= brightest;
+        }
         return float4(u_display.encodesSrgb != 0 ? pow(sdr, COMPOSITION_GAMMA) : sdr, 1.0);
     }
     float3 linearColor = pow(max(composed, 0.0), COMPOSITION_GAMMA);
