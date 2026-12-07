@@ -14,6 +14,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -21,6 +22,7 @@
 #include <vector>
 
 #include <core/export.hpp>
+#include <core/math/mat4.hpp>
 #include <core/math/vec3.hpp>
 
 namespace runtime
@@ -35,7 +37,17 @@ namespace runtime::physics
     /**
      * @brief What a soft body is made of, at rest, in its owner's space: one
      *        particle per position, the triangles between them, and which
-     *        particles are pinned.
+     *        particles are pinned or how they are skinned.
+     *
+     * A **skinned** mesh (@ref skinned: @ref skin_joints, @ref skin_weights
+     * and @ref max_distances one per position) is driven by joints instead
+     * of its owner, as cloth on a character is: its positions are the bind
+     * pose that the state's joint matrices
+     * (@ref soft_body_state::joint_matrices) take to the world, each
+     * particle is moved as skinning moves it, and simulated within its
+     * @ref max_distances of where skinning puts it; one with a max distance
+     * of 0 follows the skin exactly. @ref pinned is not read for a skinned
+     * mesh.
      *
      * Neighbouring triangles share their particles: a mesh whose vertices
      * are split along its UV seams or hard edges (as every mesh the engine
@@ -53,6 +65,22 @@ namespace runtime::physics
          *        none. One per position when set.
          */
         std::vector<std::uint8_t> pinned;
+        /**
+         * @brief Skinned: up to four joints moving each particle, as indices
+         *        into @ref soft_body_state::joint_matrices.
+         */
+        std::vector<std::array<std::uint32_t, 4>> skin_joints;
+        /** @brief Skinned: each particle's weights for its joints, summing to 1; a weight of 0 ends its list. */
+        std::vector<std::array<float, 4>> skin_weights;
+        /** @brief Skinned: how far, in metres, each particle may move from where skinning puts it; 0 follows it. */
+        std::vector<float> max_distances;
+
+        /** @brief Whether the mesh is skinned: it has a joint list, a weight list and a max distance per particle. */
+        bool skinned() const noexcept
+        {
+            return !skin_joints.empty() && skin_joints.size() == positions.size() &&
+                   skin_weights.size() == positions.size() && max_distances.size() == positions.size();
+        }
     };
 
     /** @brief A drawn mesh's vertices welded into the particles of a @ref soft_body_mesh. */
@@ -162,6 +190,16 @@ namespace runtime::physics
         float wind_turbulence{0.0f};
         /** @brief The collision layer of the body (see @ref collider_settings::layer). */
         std::uint32_t layer{0};
+        /**
+         * @brief Skinned: how far behind where skinning puts a particle,
+         *        against the skinned surface's normal, the sphere that keeps
+         *        it from going through what it covers starts (a cape off its
+         *        wearer's back); negative for none. The sphere is
+         *        @ref back_stop_radius across.
+         */
+        float back_stop_distance{-1.0f};
+        /** @brief Skinned: the back stop sphere's radius; large, so it stands in for the surface's plane. */
+        float back_stop_radius{1.0f};
     };
 
     /**
@@ -170,6 +208,7 @@ namespace runtime::physics
      *
      * The owner writes the mesh and the settings; the world builds the body
      * from them, moves the pinned particles with the owner's world matrix
+     * (or, for a skinned mesh, skins the particles with the joint matrices)
      * before each step, and writes back where every particle is after it.
      * Main-thread only.
      */
@@ -180,6 +219,14 @@ namespace runtime::physics
 
         /** @brief Build the body again, from the mesh at rest at its owner, at the next step. */
         bool rebuild_requested{false};
+
+        /**
+         * @brief A skinned mesh's joint matrices, written by the owner
+         *        before each step: each takes the mesh's bind pose to where
+         *        that joint puts it in the world this step. A skinned body is
+         *        built once there is one for every joint its mesh names.
+         */
+        std::vector<core::math::mat4> joint_matrices;
 
         // Applied to every particle that is not pinned and cleared at the
         // next step.
