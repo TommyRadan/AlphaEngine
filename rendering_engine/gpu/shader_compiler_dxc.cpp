@@ -712,9 +712,10 @@ namespace rendering_engine::gpu::detail
             return output;
         }
 
-        // A DXIL compile: the source preprocessed, its Vulkan attributes
-        // rewritten into registers and semantics (rewrite_for_dxil), then
-        // compiled with no definitions left to apply.
+        // A DXIL compile: the source preprocessed, with
+        // dxil_vertex_index_define defined, its Vulkan attributes rewritten
+        // into registers and semantics (rewrite_for_dxil), then compiled
+        // with no definitions left to apply.
         dxc_output compile_dxil(std::string_view source,
                                 shader_stage stage,
                                 const shader_defines& defines,
@@ -728,6 +729,8 @@ namespace rendering_engine::gpu::detail
             preprocess.emplace_back(L"2021");
             preprocess.emplace_back(L"-I");
             preprocess.emplace_back(L".");
+            preprocess.emplace_back(L"-D");
+            preprocess.push_back(widen(std::string{dxil_vertex_index_define}));
             add_defines(preprocess, defines);
             dxc_run preprocessed = run_dxc(source, preprocess, DXC_OUT_HLSL);
             if (!preprocessed.succeeded)
