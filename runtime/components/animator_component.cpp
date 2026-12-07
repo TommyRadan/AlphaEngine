@@ -275,22 +275,30 @@ namespace runtime
             weights_animated.assign(count, false);
             for (const auto& clip : clips)
             {
-                if (!clip)
+                note_animated(clip.get());
+            }
+        }
+
+        // Marks the joints @p clip poses and the joints whose weights it
+        // drives.
+        void note_animated(const animation_clip* clip)
+        {
+            if (clip == nullptr)
+            {
+                return;
+            }
+            const std::size_t count = animated.size();
+            for (const animation::joint_track& track : clip->tracks())
+            {
+                const bool posed = !track.translation.empty() || !track.rotation.empty() || !track.scale.empty();
+                if (!track.weights.empty() && track.joint < count)
                 {
-                    continue;
+                    weights_animated[track.joint] = true;
                 }
-                for (const animation::joint_track& track : clip->tracks())
+                if (posed && track.joint < count && !animated[track.joint])
                 {
-                    const bool posed = !track.translation.empty() || !track.rotation.empty() || !track.scale.empty();
-                    if (!track.weights.empty() && track.joint < count)
-                    {
-                        weights_animated[track.joint] = true;
-                    }
-                    if (posed && track.joint < count && !animated[track.joint])
-                    {
-                        animated[track.joint] = true;
-                        animated_joints.push_back(track.joint);
-                    }
+                    animated[track.joint] = true;
+                    animated_joints.push_back(track.joint);
                 }
             }
         }
@@ -1222,6 +1230,48 @@ namespace runtime
             }
         }
         return no_clip;
+    }
+
+    void animator_component::add_clips(std::vector<std::shared_ptr<const animation::animation_clip>> clips)
+    {
+        for (std::shared_ptr<const animation::animation_clip>& clip : clips)
+        {
+            if (clip)
+            {
+                m_impl->note_animated(clip.get());
+                m_impl->clips.push_back(std::move(clip));
+            }
+        }
+        m_impl->needs_apply = true;
+    }
+
+    bool animator_component::retarget_clips(const std::shared_ptr<const animation::skeleton>& source,
+                                            std::span<const std::shared_ptr<const animation::animation_clip>> clips,
+                                            std::string& error,
+                                            const animation::retarget_settings& settings)
+    {
+        if (!m_impl->skeleton)
+        {
+            error = "the animator has no skeleton";
+            return false;
+        }
+        const std::optional<animation::retargeter> retargeter =
+            animation::retargeter::create(source, m_impl->skeleton, settings, error);
+        if (!retargeter.has_value())
+        {
+            return false;
+        }
+        std::vector<std::shared_ptr<const animation::animation_clip>> retargeted;
+        retargeted.reserve(clips.size());
+        for (const std::shared_ptr<const animation::animation_clip>& clip : clips)
+        {
+            if (clip)
+            {
+                retargeted.push_back(retargeter->retarget(*clip));
+            }
+        }
+        add_clips(std::move(retargeted));
+        return true;
     }
 
     bool animator_component::play(std::size_t clip, float fade_seconds, playback mode, float speed)

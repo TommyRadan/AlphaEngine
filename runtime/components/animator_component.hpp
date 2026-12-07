@@ -27,6 +27,7 @@
 #include <runtime/animation/animation_clip.hpp>
 #include <runtime/animation/animation_graph.hpp>
 #include <runtime/animation/graph_instance.hpp>
+#include <runtime/animation/retarget.hpp>
 #include <runtime/animation/skeleton.hpp>
 #include <runtime/animation/update_lod.hpp>
 
@@ -337,6 +338,34 @@ namespace runtime
 
         /** @brief Index of the first clip named @p name, or @ref no_clip. */
         std::size_t find_clip(std::string_view name) const noexcept;
+
+        /**
+         * @brief Adds @p clips (over this animator's skeleton) after the ones
+         *        it has; a null clip is skipped. A name it already has keeps
+         *        finding its own clip first (@ref find_clip). A graph set
+         *        before plays the new clips once it is set again
+         *        (@ref set_graph), since it finds its clips by name as it is
+         *        set.
+         */
+        void add_clips(std::vector<std::shared_ptr<const animation::animation_clip>> clips);
+
+        /**
+         * @brief Plays @p clips, authored on @p source, on this animator's
+         *        skeleton: retargets each through both skeletons' humanoid
+         *        rigs (@ref animation::retargeter, with @p settings) and adds
+         *        them (@ref add_clips), under their own names.
+         *
+         * Returns false, adding nothing, with the reason in @p error, when
+         * the animator has no skeleton or the two skeletons cannot be
+         * retargeted between (a bone retargeting needs that either rig
+         * leaves out, say). Each call retargets the clips anew; animators
+         * that share a skeleton can share the clips one of them made
+         * (@ref clips) through @ref add_clips instead.
+         */
+        bool retarget_clips(const std::shared_ptr<const animation::skeleton>& source,
+                            std::span<const std::shared_ptr<const animation::animation_clip>> clips,
+                            std::string& error,
+                            const animation::retarget_settings& settings = {});
 
         /**
          * @brief Starts clip @p clip from its beginning. With a positive

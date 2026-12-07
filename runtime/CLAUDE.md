@@ -337,7 +337,9 @@ root `CLAUDE.md`): without one, its directory, its components (`rigidbody`, `col
 
 `runtime::animation` (`runtime/animation/`) holds `skeleton` and `animation_clip`, the CPU data and sampling behind skinned meshes and morph-target weights (a track's weight curves,
 `blend_clip_weights`), which `animator_component` drives (advanced once per fixed step in `post_physics`, every animator on the job pool at once,
-its pose sampled between the last two steps in the `animation` stage) and `runtime::instantiate_gltf` builds from an imported document's skins and animations;
+its pose sampled between the last two steps in the `animation` stage) and `runtime::instantiate_gltf` builds from an imported document's skins and animations
+(`runtime::gltf_skeleton` and `runtime::gltf_clips` build them alone, the skeleton carrying the document's humanoid rig,
+so `skeleton::find_joint` finds a joint by the humanoid bone it is when no joint has the name, and a graph naming `hips` or `left_foot` drives every rig that maps them);
 and the **animation graph** (`animation_graph.hpp`: parameters, layers that override or add over the ones before them by weight and joint mask,
 each a state machine whose states play a clip or a 1D or 2D blend space and whose transitions cross-fade on conditions, exit times and interruption rules, read from a `.animgraph.json` asset,
 which the asset database gives a GUID and the cook copies, with `load_animation_graph` or, by path or GUID, `load_animation_graph_reference`),
@@ -354,6 +356,13 @@ its solvers (`ik_setting`) turning joints towards targets in the skeleton's mode
 run by `advance_animators`): world positions or nodes game code names (`set_ik_target`, Lua's `set_ik_target`),
 and, for a two-bone chain that stands on the ground, foot placement, which casts a ray down through the physics world under the foot, moves it by how far that ground lies from the character's floor,
 lays it along the slope and lowers the pelvis for the lowest foot (`foot_placement_settings`).
+
+**Retargeting** (`retarget.hpp`): a `retargeter` plays one skeleton's poses and clips on another of other proportions, joint names and joint axes through the humanoid rig both map,
+each shared bone turned in the target's model space by the turn its source bone makes from its bind pose, seen through the turn from the source's bind frame onto the target's,
+the hips moved as the source's scaled by the ratio of the hips' heights, and with `plant_feet` each leg turned by two-bone IK so its foot goes where the source's foot goes, scaled the same way,
+so a planted foot stays planted on legs of any length;
+a retargeted clip is sampled at the source's keys and at least `sample_rate` times a second and keeps its name, duration and events.
+`animator_component::retarget_clips` adds a model's clips through it, and Lua's animator `retarget` takes a model asset for it.
 
 **Clip events** (`animation_clip::events`: a time, a name and a data string, footsteps and hits, authored in the model's meta, `assets/model_animation.hpp`, and carried by the cooked model)
 fire once each time a playhead crosses them, across loops, backwards and through blends and cross-fades

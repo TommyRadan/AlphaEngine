@@ -448,9 +448,10 @@ function component:valid() end
 -- set_morph_weight(target, weight); an animator set_graph(path), has_graph(), set_float(name, v),
 -- set_int(name, v), set_bool(name, v), set_trigger(name), reset_trigger(name), parameter(name),
 -- state(layer), set_state(name, layer, fade), layer_weight(layer), set_layer_weight(layer, w),
--- set_root_motion(target, mode), root_motion(), set_ik_target(name, target, weight), set_update_lod(on),
--- update_lod(), update_interval() and update_count(); a rigidbody add_force(f), add_force_at(f, p), add_torque(t),
--- add_impulse(i), add_impulse_at(i, p), add_angular_impulse(i), wake_up() and is_sleeping(); a
+-- set_root_motion(target, mode), root_motion(), set_ik_target(name, target, weight), retarget(model, options),
+-- clip_names(), set_update_lod(on), update_lod(), update_interval() and update_count(); a rigidbody
+-- add_force(f), add_force_at(f, p), add_torque(t), add_impulse(i), add_impulse_at(i, p),
+-- add_angular_impulse(i), wake_up() and is_sleeping(); a
 -- character controller move(v), jump(speed), set_velocity(v), velocity() and is_grounded(); a joint
 -- position() and is_simulated(); a vehicle set_input(throttle, steering, brake, handbrake) (brake
 -- and handbrake 0 when left out), set_throttle(v), set_steering(v), set_brake(v), set_handbrake(v),
@@ -601,6 +602,18 @@ function animator:set_ik_target(name, target, weight) end
 ---@return vec3 translation
 ---@return quat rotation
 function animator:root_motion() end
+--- Plays the clips of model (another character's clip library) on this animator's skeleton: retargets
+--- each through both models' humanoid rigs (each meta's animation.humanoid) and adds them under their
+--- own names, for a graph set afterwards to play. False while the model is still loading (call again);
+--- an error when it failed to load or either rig lacks a bone retargeting needs. plant_feet (true by
+--- default) turns the legs so the feet go where the source's go, scaled to the character.
+---@param model asset a model (assets.model)
+---@param options? { plant_feet: boolean? }
+---@return boolean added
+function animator:retarget(model, options) end
+--- The names of the animator's clips, its own first and then any it retargeted.
+---@return string[]
+function animator:clip_names() end
 --- Overrides the engine's animation update LOD (the animation.update_lod setting) for this animator:
 --- true updates it less often with distance and while unseen, false every fixed step, nil follows the
 --- setting.

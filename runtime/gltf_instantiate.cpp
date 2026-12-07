@@ -57,69 +57,6 @@ namespace runtime
             return index < model.skinned_materials.size() ? model.skinned_materials[index].get() : nullptr;
         }
 
-        // The skeleton over every node of @p document (joint k is node k,
-        // its bind pose the node's TRS) with one skin per glTF skin, or null
-        // when the file has neither skins nor animations, so nothing would
-        // pose it.
-        std::shared_ptr<const animation::skeleton> make_skeleton(const assets::gltf_document& document)
-        {
-            if (document.skins.empty() && document.animations.empty())
-            {
-                return nullptr;
-            }
-
-            std::vector<animation::skeleton_joint> joints(document.nodes.size());
-            for (std::size_t k = 0; k < document.nodes.size(); ++k)
-            {
-                const assets::gltf_node& node = document.nodes[k];
-                joints[k].name = node.name;
-                joints[k].parent = node.parent == assets::gltf_npos ? animation::no_joint : node.parent;
-                joints[k].bind_pose = math::trs{node.translation, node.rotation, node.scale};
-            }
-
-            // The skeleton pads absent inverse bind matrices with identity.
-            std::vector<animation::skeleton_skin> skins(document.skins.size());
-            for (std::size_t s = 0; s < document.skins.size(); ++s)
-            {
-                const assets::gltf_skin& source = document.skins[s];
-                skins[s].name = source.name;
-                skins[s].joints.reserve(source.joints.size());
-                for (const std::size_t joint : source.joints)
-                {
-                    skins[s].joints.push_back(joint == assets::gltf_npos ? animation::no_joint : joint);
-                }
-                skins[s].inverse_bind_matrices = source.inverse_bind_matrices;
-            }
-            return std::make_shared<const animation::skeleton>(std::move(joints), std::move(skins));
-        }
-
-        // One clip per glTF animation, whose tracks drive the skeleton
-        // joints of make_skeleton (so node indices).
-        std::vector<std::shared_ptr<const animation::animation_clip>> make_clips(const assets::gltf_document& document)
-        {
-            std::vector<std::shared_ptr<const animation::animation_clip>> clips;
-            clips.reserve(document.animations.size());
-            for (const assets::gltf_animation& source : document.animations)
-            {
-                std::vector<animation::joint_track> tracks;
-                tracks.reserve(source.tracks.size());
-                for (const assets::gltf_node_track& track : source.tracks)
-                {
-                    tracks.push_back(animation::joint_track{
-                        track.node, track.translation, track.rotation, track.scale, track.weights});
-                }
-                std::vector<animation::clip_event> events;
-                events.reserve(source.events.size());
-                for (const assets::gltf_animation_event& event : source.events)
-                {
-                    events.push_back(animation::clip_event{event.time, event.name, event.data});
-                }
-                clips.push_back(std::make_shared<const animation::animation_clip>(
-                    source.name, std::move(tracks), std::move(events)));
-            }
-            return clips;
-        }
-
         // What the spawn walk records for the animator: the node spawned for
         // each glTF node, which of them are roots (and so carry the up-axis
         // turn), and the nodes drawing a skinned primitive of each glTF node.
@@ -139,7 +76,7 @@ namespace runtime
             spawn_context(const rendering_engine::gltf_model& in_model,
                           runtime::scene& in_scene,
                           std::vector<node*>& in_roots)
-                : model{in_model}, document{in_model.document}, skeleton{make_skeleton(in_model.document)},
+                : model{in_model}, document{in_model.document}, skeleton{gltf_skeleton(in_model.document)},
                   scene{in_scene}, roots{in_roots}, visited(in_model.document.nodes.size(), false),
                   spawned(in_model.document.nodes.size(), nullptr), is_root(in_model.document.nodes.size(), false),
                   skinned_meshes(in_model.document.nodes.size()), morphed_meshes(in_model.document.nodes.size())
@@ -260,7 +197,7 @@ namespace runtime
                 return;
             }
 
-            animator_component animator{ctx.skeleton, make_clips(document)};
+            animator_component animator{ctx.skeleton, gltf_clips(document)};
             for (std::size_t k = 0; k < ctx.spawned.size(); ++k)
             {
                 if (ctx.spawned[k] != nullptr)
@@ -283,6 +220,63 @@ namespace runtime
             ctx.roots.front()->add_component<animator_component>(std::move(animator));
         }
     } // namespace
+
+    std::shared_ptr<const animation::skeleton> gltf_skeleton(const assets::gltf_document& document)
+    {
+        if (document.skins.empty() && document.animations.empty())
+        {
+            return nullptr;
+        }
+
+        std::vector<animation::skeleton_joint> joints(document.nodes.size());
+        for (std::size_t k = 0; k < document.nodes.size(); ++k)
+        {
+            const assets::gltf_node& node = document.nodes[k];
+            joints[k].name = node.name;
+            joints[k].parent = node.parent == assets::gltf_npos ? animation::no_joint : node.parent;
+            joints[k].bind_pose = core::math::trs{node.translation, node.rotation, node.scale};
+        }
+
+        // The skeleton pads absent inverse bind matrices with identity.
+        std::vector<animation::skeleton_skin> skins(document.skins.size());
+        for (std::size_t s = 0; s < document.skins.size(); ++s)
+        {
+            const assets::gltf_skin& source = document.skins[s];
+            skins[s].name = source.name;
+            skins[s].joints.reserve(source.joints.size());
+            for (const std::size_t joint : source.joints)
+            {
+                skins[s].joints.push_back(joint == assets::gltf_npos ? animation::no_joint : joint);
+            }
+            skins[s].inverse_bind_matrices = source.inverse_bind_matrices;
+        }
+        return std::make_shared<const animation::skeleton>(std::move(joints), std::move(skins), document.humanoid);
+    }
+
+    std::vector<std::shared_ptr<const animation::animation_clip>> gltf_clips(const assets::gltf_document& document)
+    {
+        std::vector<std::shared_ptr<const animation::animation_clip>> clips;
+        clips.reserve(document.animations.size());
+        for (const assets::gltf_animation& source : document.animations)
+        {
+            std::vector<animation::joint_track> tracks;
+            tracks.reserve(source.tracks.size());
+            for (const assets::gltf_node_track& track : source.tracks)
+            {
+                tracks.push_back(
+                    animation::joint_track{track.node, track.translation, track.rotation, track.scale, track.weights});
+            }
+            std::vector<animation::clip_event> events;
+            events.reserve(source.events.size());
+            for (const assets::gltf_animation_event& event : source.events)
+            {
+                events.push_back(animation::clip_event{event.time, event.name, event.data});
+            }
+            clips.push_back(
+                std::make_shared<const animation::animation_clip>(source.name, std::move(tracks), std::move(events)));
+        }
+        return clips;
+    }
 
     std::vector<node*> instantiate_gltf(const rendering_engine::gltf_model& model, node& parent)
     {

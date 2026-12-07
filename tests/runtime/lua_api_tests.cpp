@@ -2434,6 +2434,38 @@ return lod
     CHECK_FALSE(animator->update_lod().has_value());
 }
 
+TEST_CASE("lua: a script lists its animator's clips, and retargeting takes a model, nothing else")
+{
+    engine_fixture fixture;
+    runtime::node& walker = fixture.scene().create_node(core::string_id{"walker"});
+    auto skeleton = std::make_shared<const runtime::animation::skeleton>(
+        std::vector<runtime::animation::skeleton_joint>{{.name = "hips"}});
+    std::vector<std::shared_ptr<const runtime::animation::animation_clip>> clips{
+        std::make_shared<const runtime::animation::animation_clip>("walk",
+                                                                   std::vector<runtime::animation::joint_track>{}),
+        std::make_shared<const runtime::animation::animation_clip>("idle",
+                                                                   std::vector<runtime::animation::joint_track>{})};
+    REQUIRE(walker.add_component(runtime::animator_component{std::move(skeleton), std::move(clips)}) != nullptr);
+
+    const std::string path = fixture.directory
+                                 .write_file("library.lua", R"(
+local library = { properties = { names = "", refused = false } }
+function library:on_start()
+    local animator = self.node:get_component("animator")
+    self.names = table.concat(animator:clip_names(), ",")
+    self.refused = not pcall(function() animator:retarget("models/robot.gltf") end)
+end
+return library
+)")
+                                 .string();
+    runtime::lua_behavior* script = runtime::add_behavior<runtime::lua_behavior>(walker, *fixture.engine.scripts, path);
+    REQUIRE(script != nullptr);
+    fixture.frame();
+    CHECK_FALSE(script->has_failed());
+    CHECK(text(*script, "names") == "walk,idle");
+    CHECK(flag(*script, "refused"));
+}
+
 TEST_CASE("lua: an animator hands its graph's root motion to a node a script names")
 {
     engine_fixture fixture;

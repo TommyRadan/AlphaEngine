@@ -34,6 +34,7 @@
 #include <vector>
 
 #include <core/math/math.hpp>
+#include <rendering_engine/resources/gltf_model.hpp>
 #include <runtime/animation/animation_graph.hpp>
 #include <runtime/animation/graph_instance.hpp>
 #include <runtime/components/animator_component.hpp>
@@ -42,6 +43,7 @@
 #include <runtime/components/particle_component.hpp>
 #include <runtime/components/sequence_player_component.hpp>
 #include <runtime/engine_services.hpp>
+#include <runtime/gltf_instantiate.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
 
@@ -356,6 +358,60 @@ namespace
         {
             const math::trs moved = resolve_as<runtime::animator_component>(self).root_motion();
             return std::make_tuple(moved.translation, moved.rotation);
+        };
+        animator["retarget"] = [](const component_ref& self,
+                                  const runtime::scripting::asset_handle& model,
+                                  const sol::optional<sol::table>& options)
+        {
+            auto& component = resolve_as<runtime::animator_component>(self);
+            if (model.kind != "model")
+            {
+                raise("animator:retarget takes a model (assets.model), not a " + model.kind);
+            }
+            const auto asset = std::static_pointer_cast<const rendering_engine::gltf_asset>(model.resource);
+            if (asset == nullptr)
+            {
+                raise("model '" + model.reference + "' is not loaded: models need a running renderer");
+            }
+            if (asset->state == rendering_engine::gltf_asset::load_state::failed)
+            {
+                raise("model '" + model.reference + "' failed to load: " + asset->error);
+            }
+            if (!asset->is_ready())
+            {
+                return false;
+            }
+            runtime::animation::retarget_settings settings;
+            if (options)
+            {
+                settings.plant_feet = options->get_or("plant_feet", settings.plant_feet);
+            }
+            const assets::gltf_document& document = asset->model.document;
+            const std::shared_ptr<const runtime::animation::skeleton> source = runtime::gltf_skeleton(document);
+            if (source == nullptr)
+            {
+                raise("model '" + model.reference + "' has no skeleton to retarget clips from");
+            }
+            const std::vector<std::shared_ptr<const runtime::animation::animation_clip>> clips =
+                runtime::gltf_clips(document);
+            std::string error;
+            if (!component.retarget_clips(source, clips, error, settings))
+            {
+                raise("cannot retarget the clips of model '" + model.reference + "': " + error);
+            }
+            return true;
+        };
+        animator["clip_names"] = [](const component_ref& self, sol::this_state state)
+        {
+            sol::table names = sol::state_view{state}.create_table();
+            for (const auto& clip : resolve_as<runtime::animator_component>(self).clips())
+            {
+                if (clip)
+                {
+                    names.add(clip->name());
+                }
+            }
+            return names;
         };
         animator["set_update_lod"] = [](const component_ref& self, const sol::object& enabled)
         {
