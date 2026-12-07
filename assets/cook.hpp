@@ -39,13 +39,24 @@
  *   one (core/audio/audio.hpp);
  * - every **string table** (@c .strings.json) in its cooked form,
  *   @c cooked/<guid>.astr (assets/string_table.hpp), checked as it is read;
- * - every other asset (scenes, prefabs, scripts, fonts, shaders, material
- *   graphs, physics materials, ragdolls, behaviour trees, particle effects,
- *   audio left in its source format) as a copy at its own path, a behaviour
- *   tree only once it reads as one (assets/behavior_tree.hpp), a material
- *   graph only once it generates its shader (assets/material_graph.hpp), a
- *   particle effect only once it reads as one (assets/particle_effect.hpp),
- *   and a physics material or a ragdoll only once it reads as one
+ * - every other asset as a copy at its own path:
+ *   - audio left in its source format
+ *   - behaviour trees
+ *   - fonts
+ *   - material graphs
+ *   - particle effects
+ *   - physics materials
+ *   - prefabs
+ *   - ragdolls
+ *   - scenes
+ *   - scripts
+ *   - shaders
+ *
+ *   a behaviour tree only once it reads as one (assets/behavior_tree.hpp),
+ *   a material graph only once it generates its shader
+ *   (assets/material_graph.hpp), a particle effect only once it reads as
+ *   one (assets/particle_effect.hpp), and a physics material or a ragdoll
+ *   only once it reads as one
  *   (assets/physics_material.hpp, assets/ragdoll.hpp; with the engine's
  *   physics);
  * - every **baked navigation mesh** (@c .navmesh, assets/navmesh_data.hpp),

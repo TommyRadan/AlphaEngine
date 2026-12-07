@@ -108,9 +108,23 @@
  *   (assignable), @c world_matrix, @c forward, @c right, @c up (in the
  *   parent's frame), @c active_in_hierarchy, @c destroy_pending (read
  *   only); @c look_at(target[, up]); @c parent (assignable, @c nil for the
- *   scene root), @c children(), @c find(name), @c scene(); @c light(),
- *   @c camera(), @c decal(), @c terrain(), @c particles(), @c rigidbody(), @c character_controller(), @c joint(),
- *   @c ragdoll(), @c destructible(), @c audio_source(), @c audio_event(), @c pawn(), @c spawn_point() (@c nil when the node has none);
+ *   scene root), @c children(), @c find(name), @c scene();
+ *   the component accessors (@c nil when the node has none):
+ *   - @c audio_event()
+ *   - @c audio_source()
+ *   - @c camera()
+ *   - @c character_controller()
+ *   - @c decal()
+ *   - @c destructible()
+ *   - @c joint()
+ *   - @c light()
+ *   - @c particles()
+ *   - @c pawn()
+ *   - @c ragdoll()
+ *   - @c rigidbody()
+ *   - @c spawn_point()
+ *   - @c terrain()
+ *
  *   @c script([path]) (the @c self of the node's first scripted behaviour, or of the first running the script at
  *   @p path; @c nil when there is none), @c scripts() (every scripted behaviour's @c self, in the order they were
  *   added),

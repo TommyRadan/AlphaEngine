@@ -28,8 +28,8 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     assets/glyph_cache.hpp
     assets/half_float_texture.hpp
     assets/image.hpp
-    assets/ktx2_layout.hpp
     assets/irradiance_volume.hpp
+    assets/ktx2_layout.hpp
     assets/lightmap.hpp
     assets/mesh_data.hpp
     assets/mesh_generators.hpp
@@ -49,9 +49,9 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     core/audio/audio.hpp
     core/audio/audio_attenuation.hpp
     core/audio/audio_backend.hpp
+    core/audio/audio_clip.hpp
     core/audio/audio_effects.hpp
     core/audio/audio_settings.hpp
-    core/audio/audio_clip.hpp
     core/audio/audio_types.hpp
     core/audio/ogg_audio.hpp
     core/audio/wav.hpp
@@ -81,8 +81,8 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     core/math/vec2.hpp
     core/math/vec3.hpp
     core/math/vec4.hpp
-    core/net/transport.hpp
     core/memory_tracking.hpp
+    core/net/transport.hpp
     core/os/directory_watcher.hpp
     core/pool.hpp
     core/spsc_queue.hpp
@@ -219,10 +219,11 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/components/behavior_component.hpp
     runtime/components/behavior_tree_component.hpp
     runtime/components/camera_component.hpp
-    runtime/components/decal_component.hpp
-    runtime/components/game_mode_component.hpp
     runtime/components/character_controller_component.hpp
     runtime/components/collider_component.hpp
+    runtime/components/decal_component.hpp
+    runtime/components/game_mode_component.hpp
+    runtime/components/irradiance_volume_component.hpp
     runtime/components/joint_component.hpp
     runtime/components/light_component.hpp
     runtime/components/mesh_component.hpp
@@ -233,7 +234,6 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/components/pawn_component.hpp
     runtime/components/perception_component.hpp
     runtime/components/ragdoll_component.hpp
-    runtime/components/irradiance_volume_component.hpp
     runtime/components/reflection_probe_component.hpp
     runtime/components/renderable_component.hpp
     runtime/components/rigidbody_component.hpp
@@ -244,12 +244,12 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/engine_services.hpp
     runtime/engine_settings.hpp
     runtime/game_module.hpp
+    runtime/game_module_library.hpp
     runtime/gameplay/camera_manager.hpp
     runtime/gameplay/game_framework.hpp
     runtime/gameplay/game_mode.hpp
     runtime/gameplay/gameplay_settings.hpp
     runtime/gameplay/player_controller.hpp
-    runtime/game_module_library.hpp
     runtime/gltf_instantiate.hpp
     runtime/localization.hpp
     runtime/navigation/navigation_world.hpp
