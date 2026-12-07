@@ -25,6 +25,8 @@ target_sources(alpha_assets PRIVATE
     cooked_model.hpp
     engine_content.cpp
     engine_content.hpp
+    foliage.cpp
+    foliage.hpp
     fracture.cpp
     fracture.hpp
     gltf_importer.cpp
