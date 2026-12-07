@@ -25,14 +25,14 @@ namespace rendering_engine::gpu::backend::vulkan
 {
     namespace
     {
-        VkSurfaceFormatKHR pick_surface_format(VkPhysicalDevice gpu, VkSurfaceKHR surface)
+        std::vector<VkSurfaceFormatKHR> surface_formats(VkPhysicalDevice gpu, VkSurfaceKHR surface)
         {
             uint32_t count = 0;
             vkGetPhysicalDeviceSurfaceFormatsKHR(gpu, surface, &count, nullptr);
             std::vector<VkSurfaceFormatKHR> formats(count);
             vkGetPhysicalDeviceSurfaceFormatsKHR(gpu, surface, &count, formats.data());
             formats.resize(count);
-            return select_surface_format(formats);
+            return formats;
         }
 
         VkPresentModeKHR pick_present_mode(VkPhysicalDevice gpu, VkSurfaceKHR surface, bool vsync_enabled)
@@ -107,6 +107,26 @@ namespace rendering_engine::gpu::backend::vulkan
         m_vsync = vsync;
     }
 
+    void vk_swapchain::set_requested_encoding(display_encoding encoding)
+    {
+        m_requested_encoding = encoding;
+    }
+
+    display_encoding vk_swapchain::requested_encoding() const noexcept
+    {
+        return m_requested_encoding;
+    }
+
+    display_encoding vk_swapchain::encoding() const noexcept
+    {
+        return surface_format_encoding(m_surface_format);
+    }
+
+    const display_capabilities& vk_swapchain::capabilities() const noexcept
+    {
+        return m_capabilities;
+    }
+
     VkExtent2D vk_swapchain::choose_extent(const VkSurfaceCapabilitiesKHR& caps) const
     {
         return choose_swapchain_extent(caps, m_window_width, m_window_height);
@@ -114,7 +134,10 @@ namespace rendering_engine::gpu::backend::vulkan
 
     bool vk_swapchain::create_swapchain(const VkSurfaceCapabilitiesKHR& caps, VkExtent2D extent)
     {
-        m_surface_format = pick_surface_format(m_physical_device.handle(), m_instance.surface());
+        const std::vector<VkSurfaceFormatKHR> offered =
+            surface_formats(m_physical_device.handle(), m_instance.surface());
+        m_capabilities = surface_display_capabilities(offered);
+        m_surface_format = select_surface_format(offered, m_requested_encoding);
         if (is_srgb_format(m_surface_format.format))
         {
             LOG_DBG("vk_swapchain: the surface offers no UNORM format; swapchain format %d sRGB-encodes on store",

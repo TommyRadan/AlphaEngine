@@ -114,8 +114,78 @@ namespace rendering_engine::gpu::backend::vulkan
         }
     }
 
-    VkSurfaceFormatKHR select_surface_format(std::span<const VkSurfaceFormatKHR> offered)
+    namespace
     {
+        // The HDR10 surface format @p offered has, or nullptr.
+        const VkSurfaceFormatKHR* find_hdr10(std::span<const VkSurfaceFormatKHR> offered)
+        {
+            constexpr std::array<VkFormat, 2> ten_bit{VK_FORMAT_A2B10G10R10_UNORM_PACK32,
+                                                      VK_FORMAT_A2R10G10B10_UNORM_PACK32};
+            for (const VkFormat wanted : ten_bit)
+            {
+                for (const VkSurfaceFormatKHR& f : offered)
+                {
+                    if (f.format == wanted && f.colorSpace == VK_COLOR_SPACE_HDR10_ST2084_EXT)
+                    {
+                        return &f;
+                    }
+                }
+            }
+            return nullptr;
+        }
+
+        // The scRGB surface format @p offered has, or nullptr.
+        const VkSurfaceFormatKHR* find_scrgb(std::span<const VkSurfaceFormatKHR> offered)
+        {
+            for (const VkSurfaceFormatKHR& f : offered)
+            {
+                if (f.format == VK_FORMAT_R16G16B16A16_SFLOAT &&
+                    f.colorSpace == VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT)
+                {
+                    return &f;
+                }
+            }
+            return nullptr;
+        }
+    } // namespace
+
+    display_encoding surface_format_encoding(const VkSurfaceFormatKHR& format)
+    {
+        switch (format.colorSpace)
+        {
+        case VK_COLOR_SPACE_HDR10_ST2084_EXT:
+            return display_encoding::hdr10;
+        case VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT:
+            return display_encoding::scrgb;
+        default:
+            return display_encoding::sdr;
+        }
+    }
+
+    display_capabilities surface_display_capabilities(std::span<const VkSurfaceFormatKHR> offered)
+    {
+        display_capabilities capabilities;
+        capabilities.hdr10 = find_hdr10(offered) != nullptr;
+        capabilities.scrgb = find_scrgb(offered) != nullptr;
+        return capabilities;
+    }
+
+    VkSurfaceFormatKHR select_surface_format(std::span<const VkSurfaceFormatKHR> offered, display_encoding encoding)
+    {
+        if (encoding == display_encoding::hdr10)
+        {
+            if (const VkSurfaceFormatKHR* hdr10 = find_hdr10(offered))
+            {
+                return *hdr10;
+            }
+        }
+        else if (encoding == display_encoding::scrgb)
+        {
+            if (const VkSurfaceFormatKHR* scrgb = find_scrgb(offered))
+            {
+                return *scrgb;
+            }
+        }
         constexpr VkSurfaceFormatKHR fallback{VK_FORMAT_B8G8R8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR};
         if (offered.empty() || (offered.size() == 1 && offered.front().format == VK_FORMAT_UNDEFINED))
         {

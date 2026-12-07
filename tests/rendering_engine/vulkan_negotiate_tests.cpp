@@ -90,6 +90,69 @@ TEST_CASE("vulkan swapchain: the surface format prefers UNORM in the sRGB-nonlin
     }
 }
 
+TEST_CASE("vulkan swapchain: an HDR encoding takes its colour space where the surface offers it, else SDR")
+{
+    namespace gpu = rendering_engine::gpu;
+    const VkSurfaceFormatKHR hdr10_abgr{VK_FORMAT_A2B10G10R10_UNORM_PACK32, VK_COLOR_SPACE_HDR10_ST2084_EXT};
+    const VkSurfaceFormatKHR hdr10_argb{VK_FORMAT_A2R10G10B10_UNORM_PACK32, VK_COLOR_SPACE_HDR10_ST2084_EXT};
+    const VkSurfaceFormatKHR scrgb{VK_FORMAT_R16G16B16A16_SFLOAT, VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT};
+    // A float format outside the extended linear colour space is not scRGB.
+    const VkSurfaceFormatKHR float_nonlinear = nonlinear(VK_FORMAT_R16G16B16A16_SFLOAT);
+
+    SUBCASE("a surface with every encoding")
+    {
+        const std::vector<VkSurfaceFormatKHR> offered{
+            nonlinear(VK_FORMAT_B8G8R8A8_UNORM), hdr10_argb, hdr10_abgr, scrgb};
+        const gpu::display_capabilities capabilities = vulkan::surface_display_capabilities(offered);
+        CHECK(capabilities.hdr10);
+        CHECK(capabilities.scrgb);
+
+        const VkSurfaceFormatKHR hdr10 = vulkan::select_surface_format(offered, gpu::display_encoding::hdr10);
+        CHECK(hdr10.format == VK_FORMAT_A2B10G10R10_UNORM_PACK32);
+        CHECK(hdr10.colorSpace == VK_COLOR_SPACE_HDR10_ST2084_EXT);
+        CHECK(vulkan::surface_format_encoding(hdr10) == gpu::display_encoding::hdr10);
+
+        const VkSurfaceFormatKHR linear = vulkan::select_surface_format(offered, gpu::display_encoding::scrgb);
+        CHECK(linear.format == VK_FORMAT_R16G16B16A16_SFLOAT);
+        CHECK(linear.colorSpace == VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT);
+        CHECK(vulkan::surface_format_encoding(linear) == gpu::display_encoding::scrgb);
+
+        const VkSurfaceFormatKHR sdr = vulkan::select_surface_format(offered, gpu::display_encoding::sdr);
+        CHECK(sdr.format == VK_FORMAT_B8G8R8A8_UNORM);
+        CHECK(vulkan::surface_format_encoding(sdr) == gpu::display_encoding::sdr);
+    }
+
+    SUBCASE("the other 10-bit layout serves HDR10 when it is the only one")
+    {
+        const std::vector<VkSurfaceFormatKHR> offered{nonlinear(VK_FORMAT_B8G8R8A8_UNORM), hdr10_argb};
+        CHECK(vulkan::select_surface_format(offered, gpu::display_encoding::hdr10).format ==
+              VK_FORMAT_A2R10G10B10_UNORM_PACK32);
+        CHECK_FALSE(vulkan::surface_display_capabilities(offered).scrgb);
+    }
+
+    SUBCASE("an SDR surface gives the SDR format for either request")
+    {
+        const std::vector<VkSurfaceFormatKHR> offered{nonlinear(VK_FORMAT_B8G8R8A8_UNORM), float_nonlinear};
+        const gpu::display_capabilities capabilities = vulkan::surface_display_capabilities(offered);
+        CHECK_FALSE(capabilities.hdr10);
+        CHECK_FALSE(capabilities.scrgb);
+        for (const gpu::display_encoding encoding : {gpu::display_encoding::hdr10, gpu::display_encoding::scrgb})
+        {
+            const VkSurfaceFormatKHR chosen = vulkan::select_surface_format(offered, encoding);
+            CHECK(chosen.format == VK_FORMAT_B8G8R8A8_UNORM);
+            CHECK(vulkan::surface_format_encoding(chosen) == gpu::display_encoding::sdr);
+        }
+    }
+
+    SUBCASE("a 10-bit format in the SDR colour space is not HDR10")
+    {
+        const std::vector<VkSurfaceFormatKHR> offered{nonlinear(VK_FORMAT_A2B10G10R10_UNORM_PACK32)};
+        CHECK_FALSE(vulkan::surface_display_capabilities(offered).hdr10);
+        const VkSurfaceFormatKHR chosen = vulkan::select_surface_format(offered, gpu::display_encoding::hdr10);
+        CHECK(vulkan::surface_format_encoding(chosen) == gpu::display_encoding::sdr);
+    }
+}
+
 TEST_CASE("vulkan swapchain: only the _SRGB formats encode on store")
 {
     CHECK(vulkan::is_srgb_format(VK_FORMAT_B8G8R8A8_SRGB));
