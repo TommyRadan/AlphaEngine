@@ -16,7 +16,8 @@
  * CBV/SRV/UAV heap, the one every pass list has bound, so the overlay
  * records into the debug pass's list as it stands. The pipeline is built
  * for the swapchain's colour format without depth, the target the debug
- * pass draws into; a pass over other formats draws no overlay.
+ * pass draws into, and built again when a new display encoding changes
+ * that format; a pass over other formats draws no overlay.
  */
 
 #define LOG_CATEGORY "gpu"
@@ -79,6 +80,8 @@ namespace rendering_engine::gpu::backend::d3d12
             bool m_live{false};
             bool m_frame_open{false};
             bool m_format_warned{false};
+            // The swapchain format ImGui's pipeline was built for.
+            DXGI_FORMAT m_rtv_format{DXGI_FORMAT_UNKNOWN};
 
             // The ranges ImGui's own textures hold, by CPU address.
             std::unordered_map<SIZE_T, d3d12_descriptor_range> m_imgui_ranges;
@@ -132,7 +135,8 @@ namespace rendering_engine::gpu::backend::d3d12
             info.Device = m_device.native();
             info.CommandQueue = m_device.queue();
             info.NumFramesInFlight = static_cast<int>(std::max(m_device.frame().frames_in_flight(), 2u));
-            info.RTVFormat = d3d12_swapchain::color_format;
+            m_rtv_format = m_device.swapchain().color_format();
+            info.RTVFormat = m_rtv_format;
             info.DSVFormat = DXGI_FORMAT_UNKNOWN;
             info.UserData = this;
             info.SrvDescriptorHeap = m_device.view_heap().heap();
@@ -172,6 +176,17 @@ namespace rendering_engine::gpu::backend::d3d12
             if (!m_live)
             {
                 return;
+            }
+            // ImGui's backend takes its render-target format once, at
+            // initialisation: a new swapchain format brings it up again,
+            // and its pipeline and font texture are rebuilt below.
+            if (m_device.swapchain().color_format() != m_rtv_format)
+            {
+                do_shutdown();
+                if (!do_init())
+                {
+                    return;
+                }
             }
             ImGui_ImplDX12_NewFrame();
             m_frame_open = true;

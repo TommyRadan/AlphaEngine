@@ -248,6 +248,10 @@ if(ALPHAENGINE_WITH_VULKAN)
     )
 endif()
 
+if(ALPHAENGINE_WITH_D3D12)
+    target_sources(alpha_tests PRIVATE rendering_engine/d3d12_display_format_tests.cpp)
+endif()
+
 # The Metal backend's translation to MSL is built with the backend.
 if(ALPHAENGINE_WITH_METAL)
     target_sources(alpha_tests PRIVATE rendering_engine/metal_shader_translate_tests.cpp)

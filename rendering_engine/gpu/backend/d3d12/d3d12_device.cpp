@@ -597,12 +597,46 @@ namespace rendering_engine::gpu::backend::d3d12
 
     display_encoding d3d12_device::active_display_encoding() const
     {
-        return display_encoding::sdr;
+        return m_swapchain.encoding();
     }
 
     display_capabilities d3d12_device::query_display_capabilities() const
     {
-        return merge_display_state(display_capabilities{}, m_display_hdr_state);
+        return merge_display_state(m_swapchain.capabilities(), m_display_hdr_state);
+    }
+
+    void d3d12_device::apply_display_output()
+    {
+        if (m_requested_display_encoding != m_applied_display_encoding)
+        {
+            m_applied_display_encoding = m_requested_display_encoding;
+            const bool live = m_swapchain.set_encoding(m_frame, m_requested_display_encoding);
+            if (d3d12_render_target* swap = m_render_targets.lookup(m_swapchain_target.id))
+            {
+                swap->width = m_swapchain.width();
+                swap->height = m_swapchain.height();
+            }
+            if (m_swapchain.encoding() != m_requested_display_encoding)
+            {
+                LOG_WRN("d3d12: the output offers no %s colour space; the swapchain presents in %s",
+                        display_encoding_name(m_requested_display_encoding),
+                        display_encoding_name(m_swapchain.encoding()));
+            }
+            else if (live)
+            {
+                LOG_INF("d3d12: the swapchain presents in %s", display_encoding_name(m_swapchain.encoding()));
+            }
+            m_messages.drain();
+        }
+        if (m_swapchain.suspended() || m_swapchain.encoding() != display_encoding::hdr10 ||
+            (m_hdr_metadata_generation == m_swapchain.generation() &&
+             m_hdr_metadata_applied_revision == m_hdr_metadata_revision))
+        {
+            return;
+        }
+        m_swapchain.set_hdr_metadata(m_hdr_metadata);
+        m_hdr_metadata_generation = m_swapchain.generation();
+        m_hdr_metadata_applied_revision = m_hdr_metadata_revision;
     }
 
     // -- Frames -----------------------------------------------------------
@@ -635,6 +669,7 @@ namespace rendering_engine::gpu::backend::d3d12
         m_transfer.retire();
         m_compile_stats.compiled_while_recording_this_frame = 0;
         m_swapchain_written = false;
+        apply_display_output();
     }
 
     void d3d12_device::end_frame()

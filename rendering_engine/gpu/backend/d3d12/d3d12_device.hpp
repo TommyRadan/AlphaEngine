@@ -352,6 +352,10 @@ namespace rendering_engine::gpu::backend::d3d12
         bool create_device();
         void query_capabilities();
         void note_device_removed(const char* what);
+        // At a frame top: rebuild the swapchain when the requested display
+        // encoding changed, and hand an HDR10 swapchain the current
+        // metadata once per rebuild and per change.
+        void apply_display_output();
 
         device_options m_options;
         bool m_initialised{false};
@@ -371,6 +375,12 @@ namespace rendering_engine::gpu::backend::d3d12
         d3d12_swapchain m_swapchain;
         render_target m_swapchain_target{};
         bool m_swapchain_written{false};
+        // The display encoding the swapchain was last asked for, and the
+        // swapchain generation and metadata revision last handed to the
+        // display; see apply_display_output.
+        display_encoding m_applied_display_encoding{display_encoding::sdr};
+        uint64_t m_hdr_metadata_generation{0};
+        uint32_t m_hdr_metadata_applied_revision{0};
 
         bool m_removed{false};
         bool m_removed_thrown{false};

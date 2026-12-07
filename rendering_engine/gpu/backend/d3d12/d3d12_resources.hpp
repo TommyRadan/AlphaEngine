@@ -239,6 +239,9 @@ namespace rendering_engine::gpu::backend::d3d12
     struct d3d12_graphics_variant
     {
         attachment_formats formats{};
+        // The swapchain's buffer format the variant was built for, when
+        // @c formats targets the swapchain; unknown otherwise.
+        DXGI_FORMAT swapchain_format{DXGI_FORMAT_UNKNOWN};
         com_ptr<ID3D12PipelineState> state;
     };
 
