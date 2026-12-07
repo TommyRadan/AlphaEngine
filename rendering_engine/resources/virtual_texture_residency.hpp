@@ -190,7 +190,11 @@ namespace rendering_engine
          *        to read in, none pending already: every registered texture's
          *        last level first, then for each page of @p demands in order
          *        that is not resident its coarsest missing ancestor-or-self,
-         *        each once, coarser before finer among them.
+         *        each once, coarser before finer among them; and never more
+         *        than the slots that could take them, free or unused in
+         *        @p frame, less the pages pending, so a page that does not
+         *        fit is drawn from its ancestor instead of evicting a page
+         *        the frame uses.
          */
         void request(std::span<const virtual_page_demand> demands,
                      std::uint64_t frame,

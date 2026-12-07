@@ -405,35 +405,8 @@ namespace rendering_engine
                           return true;
                       });
 
-        // Upload what arrived, within the frame's allowance, coarser pages first.
-        std::stable_sort(m_arrived.begin(),
-                         m_arrived.end(),
-                         [](const arrived_page& a, const arrived_page& b)
-                         { return a.page.page.level > b.page.page.level; });
-        const std::size_t uploads = std::min<std::size_t>(m_arrived.size(), std::max(m_settings.uploads_per_frame, 1u));
-        for (std::size_t i = 0; i < uploads; ++i)
-        {
-            const arrived_page& page = m_arrived[i];
-            const std::optional<virtual_texture_residency::placement> placed = m_residency.place(page.page, frame);
-            if (!placed.has_value())
-            {
-                m_residency.cancel_pending(page.page);
-                continue;
-            }
-            gpu::texture_write_region region{};
-            region.x = (placed->slot % m_residency.slots_across()) * m_atlas_stride;
-            region.y = (placed->slot / m_residency.slots_across()) * m_atlas_stride;
-            region.width = m_atlas_stride;
-            region.height = m_atlas_stride;
-            if (!m_device->write_texture_region(m_atlas->texture, region, page.bytes.data(), page.bytes.size()))
-            {
-                LOG_WRN("virtual texture page could not be uploaded into the atlas");
-            }
-        }
-        m_arrived.erase(m_arrived.begin(), m_arrived.begin() + static_cast<std::ptrdiff_t>(uploads));
-        m_stats.uploaded_pages = uploads;
-
-        // Decide the next reads from the feedback.
+        // Decide the next reads from the feedback, which first marks the
+        // pages this frame uses, so the uploads below never evict them.
         collect_virtual_requests(feedback, m_demands);
         m_stats.requested_pages = m_demands.size();
         const std::size_t in_flight = m_reads.size() + m_arrived.size();
@@ -479,6 +452,34 @@ namespace rendering_engine
                 m_residency.cancel_pending(load);
             }
         }
+
+        // Upload what arrived, within the frame's allowance, coarser pages first.
+        std::stable_sort(m_arrived.begin(),
+                         m_arrived.end(),
+                         [](const arrived_page& a, const arrived_page& b)
+                         { return a.page.page.level > b.page.page.level; });
+        const std::size_t uploads = std::min<std::size_t>(m_arrived.size(), std::max(m_settings.uploads_per_frame, 1u));
+        for (std::size_t i = 0; i < uploads; ++i)
+        {
+            const arrived_page& page = m_arrived[i];
+            const std::optional<virtual_texture_residency::placement> placed = m_residency.place(page.page, frame);
+            if (!placed.has_value())
+            {
+                m_residency.cancel_pending(page.page);
+                continue;
+            }
+            gpu::texture_write_region region{};
+            region.x = (placed->slot % m_residency.slots_across()) * m_atlas_stride;
+            region.y = (placed->slot / m_residency.slots_across()) * m_atlas_stride;
+            region.width = m_atlas_stride;
+            region.height = m_atlas_stride;
+            if (!m_device->write_texture_region(m_atlas->texture, region, page.bytes.data(), page.bytes.size()))
+            {
+                LOG_WRN("virtual texture page could not be uploaded into the atlas");
+            }
+        }
+        m_arrived.erase(m_arrived.begin(), m_arrived.begin() + static_cast<std::ptrdiff_t>(uploads));
+        m_stats.uploaded_pages = uploads;
 
         upload_page_tables();
         m_stats.residency = m_residency.stats();
