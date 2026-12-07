@@ -45,6 +45,48 @@ void cs_main(uint3 id : SV_DispatchThreadID)
 }
 )";
 
+    // A task stage that launches one mesh workgroup with a payload, and a
+    // mesh stage that writes one triangle from a storage buffer (group 0,
+    // binding 1) and a pushed index.
+    constexpr const char* k_mesh = R"(struct task_payload { uint first; float3 scale; };
+groupshared task_payload s_payload;
+
+[numthreads(32, 1, 1)]
+void as_main(uint lane : SV_GroupThreadID)
+{
+    s_payload.first = lane;
+    s_payload.scale = float3(1.0, 1.0, 1.0);
+    DispatchMesh(1, 1, 1, s_payload);
+}
+
+struct varyings
+{
+    float4 position : SV_Position;
+    [[vk::location(0)]] float3 colour : COLOR;
+};
+struct push { uint index; };
+[[vk::push_constant]] ConstantBuffer<push> u_push;
+[[vk::binding(1, 0)]] StructuredBuffer<float4> positions;
+
+[outputtopology("triangle")]
+[numthreads(64, 1, 1)]
+void ms_main(uint lane : SV_GroupThreadID, in payload task_payload p, out vertices varyings verts[64], out indices uint3 triangles[124])
+{
+    SetMeshOutputCounts(3, 1);
+    if (lane < 3)
+    {
+        varyings v;
+        v.position = positions[u_push.index + lane + p.first] * float4(p.scale, 1.0);
+        v.colour = float3(1.0, 0.0, 0.0);
+        verts[lane] = v;
+    }
+    if (lane == 0)
+    {
+        triangles[0] = uint3(0, 1, 2);
+    }
+}
+)";
+
     std::vector<uint32_t> compile(const char* source, gpu::shader_stage stage)
     {
         const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
@@ -148,4 +190,40 @@ TEST_CASE("metal shaders: a compute stage reports its threadgroup size")
     REQUIRE_MESSAGE(shader.has_value(), error);
     CHECK(shader->workgroup_size == std::array<uint32_t, 3>{8, 4, 1});
     CHECK(shader->source.find("kernel void") != std::string::npos);
+}
+
+TEST_CASE("metal shaders: a task and a mesh stage become an object and a mesh function")
+{
+    gpu::bind_group_layout_entry positions = entry(1, gpu::binding_kind::storage_buffer);
+    positions.stages = gpu::shader_stages_mesh;
+    const metal::argument_layout values = layout_of({positions});
+    const std::array<const metal::argument_layout*, gpu::max_bind_groups> groups{&values, nullptr, nullptr, nullptr};
+    std::string error;
+
+    const std::optional<metal::msl_shader> task =
+        metal::translate_to_msl(compile(k_mesh, gpu::shader_stage::task), gpu::shader_stage::task, groups, error);
+    REQUIRE_MESSAGE(task.has_value(), error);
+    CHECK(task->source.find("[[object]] void") != std::string::npos);
+    CHECK(task->workgroup_size == std::array<uint32_t, 3>{32, 1, 1});
+    // A uint and a float3, which MSL aligns and sizes as a float4.
+    CHECK(task->payload_size == 32);
+
+    const std::optional<metal::msl_shader> mesh =
+        metal::translate_to_msl(compile(k_mesh, gpu::shader_stage::mesh), gpu::shader_stage::mesh, groups, error);
+    REQUIRE_MESSAGE(mesh.has_value(), error);
+    CHECK(mesh->source.find("[[mesh]] void") != std::string::npos);
+    CHECK(mesh->workgroup_size == std::array<uint32_t, 3>{64, 1, 1});
+    CHECK(mesh->payload_size == 0);
+    // Group 0's argument buffer and the push constants.
+    CHECK(mesh->buffer_indices == ((1u << 0) | (1u << metal::push_constant_buffer_index)));
+}
+
+TEST_CASE("metal shaders: the buffer indices of an object or a mesh function are read from its parameters")
+{
+    const std::string source = "[[object]] void main0(constant uint* push [[buffer(4)]], mesh_grid_properties grid)\n"
+                               "{\n}\n"
+                               "[[mesh]] void main1(const device S& s0 [[buffer(0)]], spvMesh_t spvMesh)\n"
+                               "{\n}\n";
+    CHECK(metal::msl_entry_buffer_indices(source, "main0") == (1u << 4));
+    CHECK(metal::msl_entry_buffer_indices(source, "main1") == (1u << 0));
 }

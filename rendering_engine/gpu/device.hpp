@@ -158,7 +158,8 @@ namespace rendering_engine::gpu
         // optional task stage) and @c render_pass_encoder::draw_mesh_tasks:
         // Vulkan's VK_EXT_mesh_shader with both its task and mesh stages,
         // Direct3D 12's amplification and mesh shaders (shader model 6.5,
-        // mesh shader tier 1).
+        // mesh shader tier 1), Metal's object and mesh functions (the Metal 3
+        // family).
         // Without it a mesh pipeline is refused and a caller draws through
         // vertex pipelines.
         bool mesh_shader{false};

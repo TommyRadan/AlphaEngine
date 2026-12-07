@@ -42,6 +42,7 @@ target_sources(alpha_tests PRIVATE
     mesh_lod_tests.cpp
     mesh_pipeline_tests.cpp
     metal_argument_layout_tests.cpp
+    metal_mesh_dispatch_tests.cpp
     morph_deformer_tests.cpp
     motion_vectors_tests.cpp
     particle_pool_tests.cpp

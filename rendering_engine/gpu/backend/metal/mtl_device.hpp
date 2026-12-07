@@ -168,6 +168,8 @@ namespace rendering_engine::gpu::backend::metal
         // Metal's reflection of the state reports them.
         uint32_t vertex_buffer_indices{0};
         uint32_t fragment_buffer_indices{0};
+        uint32_t object_buffer_indices{0};
+        uint32_t mesh_buffer_indices{0};
         // The drawable's pixel format (an MTL::PixelFormat value) the
         // variant was built for, when @c formats targets the swapchain;
         // 0 (MTL::PixelFormatInvalid) otherwise.
@@ -186,6 +188,16 @@ namespace rendering_engine::gpu::backend::metal
         std::array<std::optional<argument_layout>, max_bind_groups> groups{};
         MTL::Function* vertex{nullptr};
         MTL::Function* fragment{nullptr};
+        // A mesh pipeline's functions: its task stage as an object
+        // function (none without one) and its mesh stage, with the threads
+        // of a threadgroup of each and the payload the object function
+        // hands the mesh threadgroups it launches.
+        bool mesh_pipeline{false};
+        MTL::Function* object{nullptr};
+        MTL::Function* mesh{nullptr};
+        std::array<uint32_t, 3> object_threads{1, 1, 1};
+        std::array<uint32_t, 3> mesh_threads{1, 1, 1};
+        uint32_t payload_size{0};
         std::vector<mtl_pipeline_variant> variants;
         MTL::DepthStencilState* depth_stencil{nullptr};
         MTL::ComputePipelineState* compute_state{nullptr};
@@ -199,6 +211,8 @@ namespace rendering_engine::gpu::backend::metal
         uint32_t vertex_buffer_indices{0};
         uint32_t fragment_buffer_indices{0};
         uint32_t compute_buffer_indices{0};
+        uint32_t object_buffer_indices{0};
+        uint32_t mesh_buffer_indices{0};
     };
 
     // A resource an argument buffer refers to, which a pass makes resident
@@ -581,8 +595,15 @@ namespace rendering_engine::gpu::backend::metal
         MTL::Function* make_function(const mtl_shader_module& module,
                                      const std::array<std::optional<argument_layout>, max_bind_groups>& groups,
                                      msl_shader* info);
+        // A mesh pipeline's object function from @p task (none when it is
+        // null) and its mesh function from @p mesh, with their threadgroup
+        // sizes, buffer indices and payload, under @p record's groups;
+        // false, with the reason logged, when one cannot be built.
+        bool make_mesh_functions(mtl_pipeline& record, const mtl_shader_module* task, const mtl_shader_module& mesh);
         MTL::RenderPipelineState*
         compile_variant(mtl_pipeline& record, const attachment_formats& formats, const vertex_strides& strides);
+        // compile_variant for a mesh pipeline, which has no vertex strides.
+        MTL::RenderPipelineState* compile_mesh_variant(mtl_pipeline& record, const attachment_formats& formats);
         // The strides @p record's descriptor gives its vertex buffers.
         static vertex_strides descriptor_strides(const mtl_pipeline& record);
         void release_pipeline(mtl_pipeline& record);
