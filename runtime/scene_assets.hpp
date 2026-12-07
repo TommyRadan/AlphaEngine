@@ -145,6 +145,10 @@ namespace runtime
         // (rendering_engine::standard_material::set_clearcoat_factor).
         float clearcoat_factor{0.0f};
         float clearcoat_roughness{0.0f};
+        // The sheen's linear colour and roughness, none by default
+        // (rendering_engine::standard_material::set_sheen_color).
+        core::math::vec3 sheen_color{0.0f, 0.0f, 0.0f};
+        float sheen_roughness{0.0f};
         bool tangents{true};
         bool skinned{false};
         std::string albedo_map;

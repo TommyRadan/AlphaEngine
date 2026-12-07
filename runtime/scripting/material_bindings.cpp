@@ -170,6 +170,19 @@ namespace
             {
                 standard->set_clearcoat_roughness(number());
             }
+            else if (name == "sheen_color")
+            {
+                // Linear: a vec3, not a colour of bytes.
+                if (!value.is<math::vec3>())
+                {
+                    raise("material setting 'sheen_color' is a vec3");
+                }
+                standard->set_sheen_color(value.as<math::vec3>());
+            }
+            else if (name == "sheen_roughness")
+            {
+                standard->set_sheen_roughness(number());
+            }
             else if (name == "alpha_cutoff")
             {
                 standard->set_alpha_cutoff(number());

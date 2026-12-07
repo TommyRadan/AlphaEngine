@@ -1102,6 +1102,8 @@ namespace
             .field("specular_color", &description::specular_color)
             .field("clearcoat_factor", &description::clearcoat_factor)
             .field("clearcoat_roughness", &description::clearcoat_roughness)
+            .field("sheen_color", &description::sheen_color)
+            .field("sheen_roughness", &description::sheen_roughness)
             .field("tangents", &description::tangents)
             .field("skinned", &description::skinned)
             .field("albedo_map", &description::albedo_map)

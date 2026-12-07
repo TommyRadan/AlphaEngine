@@ -61,6 +61,29 @@ TEST_CASE("standard material description: the clear coat's factor and roughness 
     }
 }
 
+TEST_CASE("standard material description: the sheen's colour and roughness are fields, without a sheen by default")
+{
+    const runtime::type_info* type = runtime::default_type_registry().find(std::string_view{"standard"});
+    REQUIRE(type != nullptr);
+    const runtime::standard_material_description description;
+    CHECK(description.sheen_color.x == 0.0f);
+    CHECK(description.sheen_color.y == 0.0f);
+    CHECK(description.sheen_color.z == 0.0f);
+    CHECK(description.sheen_roughness == 0.0f);
+
+    runtime::standard_material_description changed;
+    const runtime::field_info* color = type->find_field("sheen_color");
+    REQUIRE(color != nullptr);
+    CHECK(color->set(&changed, runtime::field_value{core::math::vec3{0.9f, 0.2f, 0.3f}}, nullptr));
+    CHECK(changed.sheen_color.y == 0.2f);
+    const runtime::field_info* roughness = type->find_field("sheen_roughness");
+    REQUIRE(roughness != nullptr);
+    CHECK(roughness->set(&changed, runtime::field_value{0.6f}, nullptr));
+    const runtime::field_value value = roughness->get(&changed);
+    REQUIRE(std::holds_alternative<float>(value));
+    CHECK(std::get<float>(value) == 0.6f);
+}
+
 TEST_CASE("standard material description: the specular and specular colour maps are texture fields")
 {
     const runtime::type_info* type = runtime::default_type_registry().find(std::string_view{"standard"});
