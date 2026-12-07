@@ -27,6 +27,7 @@
 #include <core/math/math.hpp>
 #include <platform/window.hpp>
 #include <rendering_engine/fog.hpp>
+#include <rendering_engine/lighting/atmosphere.hpp>
 #include <rendering_engine/lighting/environment_probe.hpp>
 #include <rendering_engine/lighting/procedural_sky.hpp>
 #include <rendering_engine/render_texture.hpp>
@@ -127,6 +128,45 @@ namespace
         }
         return sky;
     }
+    rendering_engine::atmosphere_settings atmosphere_from(const sol::table& table)
+    {
+        rendering_engine::atmosphere_settings atmosphere{};
+        atmosphere.enabled = true;
+        const char* function = "render.set_atmosphere";
+        read_entry(table, function, "planet_radius", atmosphere.planet_radius);
+        read_entry(table, function, "atmosphere_height", atmosphere.atmosphere_height);
+        read_entry(table, function, "rayleigh_scattering", atmosphere.rayleigh_scattering);
+        read_entry(table, function, "rayleigh_scale_height", atmosphere.rayleigh_scale_height);
+        read_entry(table, function, "mie_scattering", atmosphere.mie_scattering);
+        read_entry(table, function, "mie_absorption", atmosphere.mie_absorption);
+        read_entry(table, function, "mie_scale_height", atmosphere.mie_scale_height);
+        read_entry(table, function, "mie_anisotropy", atmosphere.mie_anisotropy);
+        read_entry(table, function, "ozone_absorption", atmosphere.ozone_absorption);
+        read_entry(table, function, "ozone_center", atmosphere.ozone_center);
+        read_entry(table, function, "ozone_width", atmosphere.ozone_width);
+        read_entry(table, function, "ground_albedo", atmosphere.ground_albedo);
+        read_entry(table, function, "ground_height", atmosphere.ground_height);
+        read_entry(table, function, "sun_angular_radius", atmosphere.sun_angular_radius);
+        read_entry(table, function, "sun_disk_intensity", atmosphere.sun_disk_intensity);
+        read_entry(table, function, "environment_update_angle", atmosphere.environment_update_angle);
+        float environment_size = static_cast<float>(atmosphere.environment_size);
+        read_entry(table, function, "environment_size", environment_size);
+        if (!(environment_size >= 8.0f && environment_size <= 256.0f))
+        {
+            raise("render.set_atmosphere: 'environment_size' is from 8 to 256 texels");
+        }
+        atmosphere.environment_size = static_cast<std::uint32_t>(environment_size);
+        if (!(atmosphere.planet_radius > 0.0f) || !(atmosphere.atmosphere_height > 0.0f) ||
+            !(atmosphere.rayleigh_scale_height > 0.0f) || !(atmosphere.mie_scale_height > 0.0f))
+        {
+            raise("render.set_atmosphere: the radius, the height and the scale heights are above 0");
+        }
+        if (!(atmosphere.mie_anisotropy > -1.0f && atmosphere.mie_anisotropy < 1.0f))
+        {
+            raise("render.set_atmosphere: 'mie_anisotropy' is between -1 and 1");
+        }
+        return atmosphere;
+    }
 } // namespace
 
 void runtime::scripting::bind_render(script_host::state& host)
@@ -173,6 +213,19 @@ void runtime::scripting::bind_render(script_host::state& host)
             raise("render.set_fog takes a table of fog settings, or nil for none");
         }
         renderer_of(owner->services, "render.set_fog").set_fog(fog);
+    };
+    render["set_atmosphere"] = [owner](const sol::object& settings)
+    {
+        rendering_engine::atmosphere_settings atmosphere{};
+        if (settings.get_type() == sol::type::table)
+        {
+            atmosphere = atmosphere_from(settings.as<sol::table>());
+        }
+        else if (settings.get_type() != sol::type::lua_nil)
+        {
+            raise("render.set_atmosphere takes a table of atmosphere settings, or nil for none");
+        }
+        renderer_of(owner->services, "render.set_atmosphere").set_atmosphere(atmosphere);
     };
     render["create_sky"] = [owner](sol::optional<sol::table> settings)
     {
