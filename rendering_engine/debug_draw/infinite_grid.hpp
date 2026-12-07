@@ -35,8 +35,9 @@ namespace rendering_engine::debug_draw
      * then puts it in its after-resolve mode (@ref set_after_resolve), where
      * its proxy is hidden from the scene pass and @ref grid_pass draws the
      * same grid after the TAA resolve, unjittered. The renderer creates
-     * one in tools builds; a tool's Helpers panel shows and hides it
-     * (@ref set_visible), in either mode.
+     * one in tools builds, hidden unless @c graphics_settings::ground_grid
+     * is on; a tool's Helpers panel shows and hides it (@ref set_visible),
+     * in either mode.
      */
     struct ALPHA_API infinite_grid
     {
@@ -57,7 +58,8 @@ namespace rendering_engine::debug_draw
         infinite_grid(const infinite_grid&) = delete;
         infinite_grid& operator=(const infinite_grid&) = delete;
 
-        /** @brief Shows or hides the grid; the grid starts shown. */
+        /** @brief Shows or hides the grid; the grid starts hidden, or shown through the
+         *        ground_grid graphics setting. */
         void set_visible(bool visible);
 
         /** @brief Whether the grid is drawn. */
@@ -97,7 +99,7 @@ namespace rendering_engine::debug_draw
         render_world* m_world{nullptr};
         mesh_proxy_handle m_proxy{};
         float m_fade_distance{100.0f};
-        bool m_visible{true};
+        bool m_visible{false};
         bool m_after_resolve{false};
     };
 } // namespace rendering_engine::debug_draw
