@@ -331,6 +331,11 @@ namespace rendering_engine
         m_virtual_textures.init(device, m_io, m_virtual_texturing_settings);
     }
 
+    std::optional<assets::image> asset_cache::decode_image(const std::filesystem::path& path) const
+    {
+        return decode_base_level(m_database, core::os::generic_path_to_utf8(path.lexically_normal()));
+    }
+
     void asset_cache::set_virtual_texturing(const virtual_texturing_settings& settings)
     {
         m_virtual_texturing_settings = settings;
@@ -360,29 +365,13 @@ namespace rendering_engine
                 border = record->settings.value("page_border", border);
             }
         }
-        try
+        const std::optional<assets::image> image = decode_image(path);
+        if (!image.has_value())
         {
-            const assets::decoded_texture decoded = assets::decode_texture_file(file, space, {});
-            if (!decoded.has_levels())
-            {
-                return m_virtual_textures.create_from_image(decoded.image, space, page_size, border, label);
-            }
-            const std::size_t texels = std::size_t{decoded.width} * decoded.height;
-            if (decoded.format != assets::texel_format::rgba8 || decoded.levels.front().size() < texels * 4)
-            {
-                LOG_ERR("virtual texture '%s' is not an RGBA8 image", label.c_str());
-                return nullptr;
-            }
-            auto pixels = std::make_unique<assets::color[]>(texels);
-            std::memcpy(pixels.get(), decoded.levels.front().data(), texels * 4);
-            const assets::image base{decoded.width, decoded.height, pixels.release()};
-            return m_virtual_textures.create_from_image(base, space, page_size, border, label);
-        }
-        catch (const std::exception& e)
-        {
-            LOG_ERR("virtual texture '%s' could not be loaded: %s", label.c_str(), e.what());
+            LOG_ERR("virtual texture '%s' could not be decoded", label.c_str());
             return nullptr;
         }
+        return m_virtual_textures.create_from_image(*image, space, page_size, border, label);
     }
 
     void asset_cache::set_streaming(const streaming_settings& settings)
@@ -444,6 +433,7 @@ namespace rendering_engine
     void asset_cache::set_jobs(core::job_pool* jobs)
     {
         m_jobs = jobs;
+        m_virtual_textures.set_jobs(jobs);
     }
 
     void asset_cache::set_io(core::async_io* io)

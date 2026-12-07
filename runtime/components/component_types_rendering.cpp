@@ -1526,6 +1526,7 @@ namespace
                 [](component& c, const std::string& path, const runtime::engine_services* services)
                 { c.set_virtual_albedo(path, services != nullptr ? services->assets : nullptr); })
             .asset("texture")
+            .field("virtual_texels_per_metre", &component::virtual_texels_per_metre)
             .field("lod_distance", &component::lod_distance)
             .field("casts_shadow", &component::casts_shadow);
     }

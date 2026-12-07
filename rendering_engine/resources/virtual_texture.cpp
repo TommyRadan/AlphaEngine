@@ -6,8 +6,10 @@
 #include <rendering_engine/resources/virtual_texture.hpp>
 
 #include <algorithm>
+#include <exception>
 #include <utility>
 
+#include <core/job_pool.hpp>
 #include <core/log.hpp>
 #include <core/profiler.hpp>
 #include <core/vfs/vfs.hpp>
@@ -85,6 +87,9 @@ namespace rendering_engine
             }
         }
         m_reads.clear();
+        // A page still being generated finishes on its own: the job holds
+        // its state and its copy of the generator.
+        m_generating.clear();
         m_arrived.clear();
         for (source& entry : m_sources)
         {
@@ -250,6 +255,8 @@ namespace rendering_engine
                           return true;
                       });
         std::erase_if(m_arrived, [id](const arrived_page& page) { return page.page.texture == id; });
+        std::erase_if(m_generating,
+                      [id](const std::shared_ptr<generated_page>& page) { return page->page.texture == id; });
         m_residency.remove_texture(id);
         if (id < m_sources.size())
         {
@@ -405,11 +412,30 @@ namespace rendering_engine
                           return true;
                       });
 
+        // The pages generated on the job pool that are done arrive too.
+        std::erase_if(m_generating,
+                      [this](const std::shared_ptr<generated_page>& page)
+                      {
+                          if (!page->done.load(std::memory_order_acquire))
+                          {
+                              return false;
+                          }
+                          if (page->ok)
+                          {
+                              m_arrived.push_back({page->page, std::move(page->bytes)});
+                          }
+                          else
+                          {
+                              m_residency.cancel_pending(page->page);
+                          }
+                          return true;
+                      });
+
         // Decide the next reads from the feedback, which first marks the
         // pages this frame uses, so the uploads below never evict them.
         collect_virtual_requests(feedback, m_demands);
         m_stats.requested_pages = m_demands.size();
-        const std::size_t in_flight = m_reads.size() + m_arrived.size();
+        const std::size_t in_flight = m_reads.size() + m_generating.size() + m_arrived.size();
         const std::size_t room =
             in_flight < m_settings.max_pending_reads ? m_settings.max_pending_reads - in_flight : 0;
         m_residency.request(m_demands, frame, room, m_loads);
@@ -418,6 +444,28 @@ namespace rendering_engine
             source& origin = m_sources[load.texture];
             const assets::virtual_texture_layout& layout = m_residency.layout(load.texture);
             m_residency.mark_pending(load);
+            if (origin.generator && m_jobs != nullptr)
+            {
+                auto page = std::make_shared<generated_page>();
+                page->page = load;
+                page->bytes.resize(layout.page_bytes());
+                m_generating.push_back(page);
+                m_jobs->dispatch(
+                    [page, generator = origin.generator]
+                    {
+                        try
+                        {
+                            page->ok = generator(page->page.page, page->bytes);
+                        }
+                        catch (const std::exception& error)
+                        {
+                            LOG_ERR("virtual texture page could not be generated: %s", error.what());
+                            page->ok = false;
+                        }
+                        page->done.store(true, std::memory_order_release);
+                    });
+                continue;
+            }
             if (origin.generator)
             {
                 std::vector<std::byte> bytes(layout.page_bytes());
