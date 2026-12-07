@@ -81,6 +81,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/depth_pyramid_copy.hlsl
     passes/depth_pyramid_reduce.hlsl
     passes/display_output.hlsl
+    passes/dynamic_irradiance.hlsl
     passes/editor_grid.hlsl
     passes/exposure_adapt.hlsl
     passes/exposure_downsample.hlsl
@@ -117,6 +118,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/particle_simulate.hlsl
     passes/particle_sort.hlsl
     passes/ray_traced_shadows.hlsl
+    passes/ray_tracing_normals.hlsl
     passes/reactive_mask.hlsl
     passes/reflection_probe_downsample.hlsl
     passes/reflection_probe_prefilter.hlsl

@@ -268,12 +268,15 @@ namespace rendering_engine
         const uint64_t vertex_capacity = std::max(page_vertex_bytes, vertex_bytes);
         const uint64_t index_capacity = std::max(page_index_bytes, index_bytes);
 
+        // The geometry is also what the ray-tracing scene's structures are
+        // built from, and what its triangle normals are computed from in a
+        // compute pass; a device without ray queries ignores the usage.
+        const gpu::buffer_usage traced =
+            m_device->features().ray_query ? gpu::buffer_usage_acceleration_structure_input | gpu::buffer_usage_storage
+                                           : gpu::buffer_usage_acceleration_structure_input;
         gpu::buffer_descriptor vertex_descriptor{};
         vertex_descriptor.size = static_cast<size_t>(vertex_capacity);
-        // The geometry is also what the ray-tracing scene's structures are
-        // built from; a device without ray queries ignores the usage.
-        vertex_descriptor.usage =
-            gpu::buffer_usage_vertex | gpu::buffer_usage_copy_dst | gpu::buffer_usage_acceleration_structure_input;
+        vertex_descriptor.usage = gpu::buffer_usage_vertex | gpu::buffer_usage_copy_dst | traced;
         // A mesh shader reads the vertices as storage.
         if (m_device->features().mesh_shader)
         {
@@ -284,8 +287,7 @@ namespace rendering_engine
 
         gpu::buffer_descriptor index_descriptor{};
         index_descriptor.size = static_cast<size_t>(index_capacity);
-        index_descriptor.usage =
-            gpu::buffer_usage_index | gpu::buffer_usage_copy_dst | gpu::buffer_usage_acceleration_structure_input;
+        index_descriptor.usage = gpu::buffer_usage_index | gpu::buffer_usage_copy_dst | traced;
         index_descriptor.hint = gpu::buffer_usage_hint::static_data;
         opened.index_buffer = m_device->create_buffer(index_descriptor);
 

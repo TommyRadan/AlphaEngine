@@ -120,6 +120,9 @@ its own helpers the same way (`<tests/support/test_support.hpp>`), and nothing f
 - `area_shadow` is a floor under a floating blocker lit by a shadow-casting rect light, seen by a fixed camera;
   the same job runs it with the light's shadow and without it (`--shadowed-area-lights 0`) and `check_shadow.py` fails unless the floor under the blocker is darker with the shadow by its stated ratio and an open patch of the floor is lit the same,
   printing each patch's means.
+- `dynamic_gi` is the window-lit room of `baked_room` with a dynamic irradiance volume around its inner faces and nothing baked, whose sun a script turns from behind the solid wall to the window half a second in;
+  the same job runs it to a frame before the turn, 30 frames after it and long after it, and `check_dynamic_gi.py` fails unless the far wall and the sphere, lit by the probes alone,
+  are brighter after the turn by a margin and near their settled light, printing each one's means and the dynamic irradiance pass's GPU time.
 - `sample_content/` holds copies of the few files of the sample games' content the unit tests read as real-world input: the crate model, its buffer,
   its texture and its scene (the cook tests) and two UI documents (the UI document tests);
   every scene file under `tests/fixtures/` is one a save writes byte for byte.

@@ -38,6 +38,7 @@
 #include <rendering_engine/passes/ambient_occlusion_pass.hpp>
 #include <rendering_engine/passes/atmosphere_pass.hpp>
 #include <rendering_engine/passes/depth_prepass.hpp>
+#include <rendering_engine/passes/dynamic_irradiance_pass.hpp>
 #include <rendering_engine/passes/frame_resources.hpp>
 #include <rendering_engine/passes/light_cluster_pass.hpp>
 #include <rendering_engine/passes/local_shadow_pass.hpp>
@@ -445,11 +446,12 @@ void rendering_engine::renderer::init(const render_services& services)
     // can flip it at runtime.
     auto depth_pre = std::make_unique<depth_prepass>(device);
     m_depth_prepass_enabled = graphics.depth_prepass;
+    const bool ray_queries = device.features().ray_query && device.features().compute;
     if (graphics.ray_traced_shadows)
     {
-        if (device.features().ray_query && device.features().compute)
+        if (ray_queries)
         {
-            m_ray_tracing = std::make_unique<ray_tracing_scene>(device);
+            m_ray_traced_shadows = true;
             LOG_INF("renderer: the sun's shadow is ray traced");
         }
         else
@@ -457,6 +459,22 @@ void rendering_engine::renderer::init(const render_services& services)
             LOG_WRN("renderer: ray-traced shadows asked for, but the device has no ray queries; the shadow maps "
                     "stay");
         }
+    }
+    // The dynamic irradiance volumes update their probes where the device
+    // traces rays and can write the baked lighting's pages from a compute
+    // shader; elsewhere they light with their baked probes.
+    if (graphics.dynamic_gi && ray_queries)
+    {
+        m_dynamic_gi = m_baked_lighting->enable_dynamic_volumes();
+        if (!m_dynamic_gi)
+        {
+            LOG_INF("renderer: the device cannot write the lightmap pages from a compute shader; the dynamic "
+                    "irradiance volumes light with their baked probes");
+        }
+    }
+    if (m_ray_traced_shadows || m_dynamic_gi)
+    {
+        m_ray_tracing = std::make_unique<ray_tracing_scene>(device, m_dynamic_gi);
     }
     m_split_submit = graphics.split_submit;
     // The passes that can run on the async compute queue run there when
@@ -576,6 +594,11 @@ void rendering_engine::renderer::init(const render_services& services)
     // scene pass what it shades the ambient light with; it dispatches
     // nothing until post_settings::ambient_occlusion enables it.
     add_pass(std::make_unique<ambient_occlusion_pass>(device), pass_placement::in(render_stage::scene));
+    // The dynamic irradiance volumes' probes, updated before the scene pass
+    // samples them; it dispatches nothing while the frame has no dynamic
+    // volume the renderer updates.
+    add_pass(std::make_unique<dynamic_irradiance_pass>(device, graphics.dynamic_gi_probe_budget),
+             pass_placement::in(render_stage::scene));
     // The sun's ray-traced shadow, from the same depth, for the scene pass;
     // it dispatches nothing while the renderer builds no ray-tracing scene.
     add_pass(std::make_unique<ray_traced_shadow_pass>(device), pass_placement::in(render_stage::scene));
@@ -661,6 +684,7 @@ void rendering_engine::renderer::init(const render_services& services)
     m_passes.import_external(frame_resources::particles.name);
     m_passes.import_external(frame_resources::decal_atlas.name);
     m_passes.import_external(frame_resources::baked_lighting.name);
+    m_passes.import_external(frame_resources::dynamic_irradiance.name);
     rebuild_pass_list();
 
 #if defined(ALPHAENGINE_TOOLS)
@@ -978,8 +1002,9 @@ void rendering_engine::renderer::render()
     // them (and skins them, in the passes' vertex stages).
     m_mesh_draws.record_morphs(*encoder);
     // The scene's acceleration structures, built before any view traces
-    // them.
-    if (m_ray_tracing != nullptr)
+    // them: every frame while ray-traced shadows run, else on a frame with
+    // a dynamic irradiance volume to update.
+    if (m_ray_tracing != nullptr && (m_ray_traced_shadows || dynamic_irradiance_runs()))
     {
         m_ray_tracing->update(m_world, *encoder, m_frame_index);
     }
@@ -1198,7 +1223,7 @@ void rendering_engine::renderer::begin_view(frame_context& ctx,
     // So do ray-traced shadows, which trace from that depth.
     ctx.depth_prepass = m_depth_prepass_enabled ||
                         (ambient_occlusion_active(ctx.post.ambient_occlusion) && gpu.features().compute) ||
-                        m_ray_tracing != nullptr;
+                        m_ray_traced_shadows;
 
     // The lights the view's camera shades with: the local lights out of
     // its frustum culled, the rest held to the budget by relevance from
@@ -1313,10 +1338,15 @@ void rendering_engine::renderer::begin_view(frame_context& ctx,
     store.publish(frame_resources::reflection_probes, m_reflection_probes->data());
     store.publish(frame_resources::particles, particle_data{m_particles.get()});
     if (const gpu::acceleration_structure scene =
-            m_ray_tracing != nullptr ? m_ray_tracing->top_level() : gpu::acceleration_structure{};
+            m_ray_traced_shadows ? m_ray_tracing->top_level() : gpu::acceleration_structure{};
         scene.valid())
     {
         store.publish(frame_resources::ray_tracing_scene, scene);
+    }
+    if (dynamic_irradiance_runs())
+    {
+        store.publish(frame_resources::dynamic_irradiance,
+                      dynamic_irradiance_data{m_baked_lighting.get(), m_ray_tracing.get()});
     }
     if (m_grading_lut != nullptr)
     {
@@ -1864,7 +1894,18 @@ void rendering_engine::renderer::set_depth_prepass(bool enabled)
 
 bool rendering_engine::renderer::ray_traced_shadows_active() const noexcept
 {
-    return m_ray_tracing != nullptr;
+    return m_ray_traced_shadows;
+}
+
+bool rendering_engine::renderer::dynamic_gi_active() const noexcept
+{
+    return m_dynamic_gi;
+}
+
+bool rendering_engine::renderer::dynamic_irradiance_runs() const noexcept
+{
+    return m_dynamic_gi && m_ray_tracing != nullptr && m_baked_lighting != nullptr &&
+           !m_baked_lighting->dynamic_volumes().empty();
 }
 
 bool rendering_engine::renderer::depth_prepass_enabled() const

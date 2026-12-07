@@ -318,6 +318,7 @@
                     "fields": {
                         "size": [3.8, 3.8, 2.3],
                         "spacing": 0.8,
+                        "dynamic": false,
                         "baked": ""
                     }
                 }

@@ -15,6 +15,14 @@
  * an irradiance volume proxy, and every lit draw without a lightmap inside
  * the box takes its diffuse ambient from the probes. A volume baked for
  * another box keeps its own size and probes until it is baked again.
+ *
+ * A @ref irradiance_volume_component::dynamic volume is lit by probes the
+ * renderer updates on the GPU as the scene and its lights change
+ * (rendering_engine::dynamic_irradiance: a budget of probes a frame, each
+ * tracing rays through the scene with ray queries), over the box and the
+ * spacing it has now; on a device without ray queries, or with
+ * graphics.dynamic_gi off, it lights with its baked probes as any volume
+ * does.
  */
 
 #pragma once
@@ -106,6 +114,15 @@ namespace runtime
         /** @brief Sets @ref baked; null lights nothing. */
         void set_baked(std::shared_ptr<const irradiance_volume_asset> volume) noexcept;
 
+        /** @brief Whether the renderer updates the probes as the scene changes (see the file's description). */
+        bool dynamic() const noexcept
+        {
+            return m_dynamic;
+        }
+
+        /** @brief Sets @ref dynamic. */
+        void set_dynamic(bool dynamic) noexcept;
+
         /** @brief The volume's proxy in its scene's render world. */
         rendering_engine::irradiance_volume_proxy_handle proxy() const noexcept
         {
@@ -117,6 +134,10 @@ namespace runtime
         float m_spacing{1.0f};
         bool m_active{true};
         std::shared_ptr<const irradiance_volume_asset> m_baked{};
+        bool m_dynamic{false};
+        // The blank probes of the box and spacing a dynamic volume has now,
+        // made again when either changes.
+        std::shared_ptr<const assets::irradiance_volume> m_dynamic_probes{};
         rendering_engine::render_world* m_world{nullptr};
         rendering_engine::irradiance_volume_proxy_handle m_proxy{};
         uint64_t m_placed_version{0};

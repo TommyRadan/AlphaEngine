@@ -522,7 +522,9 @@ its include check (`cmake/module_includes.cmake`) resolves every first-party hea
   it then bakes the window-lit room (`tests/fixtures/baked_room`) with the same executable and fails unless the far wall's bounced light and the sphere's light from the irradiance volume make both brighter than in the unbaked run by a margin (`check_room.py`),
   bakes the room lit by a rect light instead (its `area_room.project.json`) and fails unless the ceiling, which the light never reaches,
   and the sphere's underside are brighter baked by a margin (`check_area_room.py`), and runs the area shadow fixture (`tests/fixtures/area_shadow`) with its rect light's shadow and without it,
-  failing unless the shadow darkens the floor under the blocker by a stated ratio and leaves the open floor as it was (`check_shadow.py`).
+  failing unless the shadow darkens the floor under the blocker by a stated ratio and leaves the open floor as it was (`check_shadow.py`),
+  and runs the room with a dynamic irradiance volume (`tests/fixtures/dynamic_gi`), whose sun turns to its window half a second in,
+  failing unless the far wall and the sphere, lit by the probes alone, are brighter 30 frames after the turn than before it by a margin and near their settled light (`check_dynamic_gi.py`, which prints the pass's GPU time).
 - **`package`** (Linux GCC, Windows MSVC with Ninja, macOS; Debug, Development and Release each)
   — builds the engine alone without LTO, installs its `sdk` component, uploads it as `AlphaEngine-sdk-<os>-<configuration>.tar.gz`, unpacks it elsewhere, moves the engine's checkout and build directory away,
   then builds `tests/consumer/` against the package with `find_package(AlphaEngine)` in the same configuration and runs both games 60 frames with `--fail-on-error`,

@@ -422,6 +422,12 @@ namespace rendering_engine
         bool ray_traced_shadows_active() const noexcept;
 
         /**
+         * @brief Whether the dynamic irradiance volumes update their probes: @c graphics_settings::dynamic_gi was
+         *        on at @ref init and the device has ray queries (see @ref dynamic_irradiance_pass).
+         */
+        bool dynamic_gi_active() const noexcept;
+
+        /**
          * @brief This frame's scene / draw statistics (mesh proxy count,
          *        draw calls, instances, triangles, vertices).
          *
@@ -687,9 +693,12 @@ namespace rendering_engine
         std::unique_ptr<baked_lighting> m_baked_lighting;
 
         // The scene's acceleration structures (lighting/ray_tracing_scene.hpp),
-        // built at the head of every frame while ray-traced shadows run; null
-        // otherwise.
+        // built at the head of every frame while ray-traced shadows run or
+        // a dynamic irradiance volume is updated; null while neither can.
         std::unique_ptr<ray_tracing_scene> m_ray_tracing;
+
+        // Whether the frame has a dynamic irradiance volume to update.
+        bool dynamic_irradiance_runs() const noexcept;
 
         // The atmosphere's model, built for m_atmosphere_settings (the
         // settings as handed in; the model holds them as it sanitised
@@ -819,6 +828,11 @@ namespace rendering_engine
         // Whether @ref render submits the frame as two command buffers
         // (graphics_settings::split_submit), read in @ref init.
         bool m_split_submit{false};
+
+        // Whether the sun's shadow is ray traced and the dynamic irradiance
+        // volumes are updated (see the accessors).
+        bool m_ray_traced_shadows{false};
+        bool m_dynamic_gi{false};
 
         // The drawable's pixel size, which views on the swapchain follow
         // (and, through pass::resize, every pass). @ref on_resize compares

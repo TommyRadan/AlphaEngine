@@ -13,6 +13,7 @@
 #include <core/settings_registry.hpp>
 #include <rendering_engine/camera/camera_settings.hpp>
 #include <rendering_engine/graphics_settings.hpp>
+#include <rendering_engine/lighting/dynamic_irradiance.hpp>
 #include <rendering_engine/passes/shadow_settings.hpp>
 #include <rendering_engine/post_process_settings.hpp>
 #include <rendering_engine/post_settings.hpp>
@@ -366,6 +367,20 @@ namespace rendering_engine
             .with_env("ALPHAENGINE_RAY_TRACED_SHADOWS")
             .with_cli("--ray-traced-shadows", core::settings_cli_style::presence)
             .with_help("  --ray-traced-shadows     ray trace the sun's shadow where the device has ray queries\n");
+        graphics_section.add_flag("dynamic_gi", &graphics_settings::dynamic_gi)
+            .with_env("ALPHAENGINE_DYNAMIC_GI")
+            .with_cli("--dynamic-gi")
+            .with_help("  --dynamic-gi <on|off>    update the dynamic irradiance volumes' probes where the device\n"
+                       "                           has ray queries (on by default)\n");
+        graphics_section
+            .add_count("dynamic_gi_probe_budget",
+                       &graphics_settings::dynamic_gi_probe_budget,
+                       1,
+                       max_dynamic_irradiance_budget)
+            .with_env("ALPHAENGINE_DYNAMIC_GI_PROBE_BUDGET")
+            .with_cli("--dynamic-gi-probe-budget")
+            .with_help("  --dynamic-gi-probe-budget <n>\n"
+                       "                           most dynamic irradiance probes updated a frame\n");
         graphics_section.add_count("anisotropy", &graphics_settings::anisotropy, 1, graphics_settings::max_anisotropy)
             .with_env("ALPHAENGINE_ANISOTROPY")
             .with_cli("--anisotropy")
@@ -485,7 +500,7 @@ namespace rendering_engine
                         "async_compute=%s "
                         "reflection_probe_resolution=%u reflection_probe_budget=%u decal_budget=%u decal_atlas_size=%u "
                         "particle_budget=%u lightmap_page_size=%u lightmap_pages=%u hdr_output=%s paper_white=%.0f "
-                        "hdr_peak=%.0f ray_traced_shadows=%s",
+                        "hdr_peak=%.0f ray_traced_shadows=%s dynamic_gi=%s dynamic_gi_probe_budget=%u",
                         graphics_backend_name(s.backend),
                         d3d12_adapter_name(s.adapter),
                         debug_layer_mode_name(s.debug_layer),
@@ -514,7 +529,9 @@ namespace rendering_engine
                         hdr_output_mode_name(s.hdr_output),
                         static_cast<double>(s.paper_white),
                         static_cast<double>(s.hdr_peak),
-                        core::on_off(s.ray_traced_shadows));
+                        core::on_off(s.ray_traced_shadows),
+                        core::on_off(s.dynamic_gi),
+                        s.dynamic_gi_probe_budget);
             });
 
         core::typed_section<camera_settings> camera_section = core::add_typed_section(registry, "camera", camera);

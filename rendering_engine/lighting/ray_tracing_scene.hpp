@@ -8,18 +8,32 @@
  *        every placed mesh that casts a shadow, built on the GPU each frame
  *        ray-traced effects run (gpu/acceleration_structure.hpp).
  *
- * Which proxies a ray sees (@ref ray_traceable) and when a geometry's
- * structure goes (@ref ray_tracing_geometry_stale) run without a device and
- * are unit-tested.
+ * Made with surfaces, the scene also tells a ray what it hit: each
+ * geometry's triangle normals, in object space, are computed on the GPU
+ * from its vertex and index buffers the first frame a ray sees it
+ * (@c passes/ray_tracing_normals.hlsl) into one buffer of normals, and each
+ * frame the instances' records (@ref ray_tracing_surface: the normal
+ * matrix, the diffuse albedo and the emission of the proxy's material, and
+ * where its geometry's normals start) are written to a buffer a tracer
+ * indexes by @c CommittedInstanceID(), with @c CommittedPrimitiveIndex()
+ * on top of the record's first triangle.
+ *
+ * Which proxies a ray sees (@ref ray_traceable), when a geometry's
+ * structure goes (@ref ray_tracing_geometry_stale) and an instance's record
+ * (@ref pack_ray_tracing_surface) run without a device and are unit-tested.
  */
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <unordered_map>
 #include <vector>
 
+#include <core/export.hpp>
+#include <core/math/mat4.hpp>
+#include <core/math/vec3.hpp>
 #include <rendering_engine/gpu/acceleration_structure.hpp>
 #include <rendering_engine/gpu/command_encoder.hpp>
 #include <rendering_engine/gpu/device.hpp>
@@ -29,6 +43,7 @@ namespace rendering_engine
     struct render_world;
     struct mesh_proxy;
     struct mesh_asset;
+    struct material;
 
     /**
      * @brief Whether a ray sees @p proxy: a visible, placed, uninstanced
@@ -63,6 +78,43 @@ namespace rendering_engine
     uint32_t ray_tracing_instance_capacity(uint32_t instances) noexcept;
 
     /**
+     * @brief What a ray learns of the instance it hit, as the std430 record
+     *        @c shaders/include/ray_tracing_surfaces.hlsli reads: the rows of
+     *        the normal matrix (object to world, for normals), the diffuse
+     *        albedo, the index of the geometry's first triangle normal and
+     *        the emitted radiance.
+     */
+    struct ray_tracing_surface
+    {
+        std::array<float, 12> normal_rows{1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f};
+        std::array<float, 3> albedo{};
+        uint32_t first_triangle{0};
+        std::array<float, 3> emission{};
+        uint32_t pad{0};
+    };
+    static_assert(sizeof(ray_tracing_surface) == 80, "a surface mirrors the tracer's std430 record");
+
+    /**
+     * @brief The diffuse albedo and the emitted radiance a ray sees on a
+     *        surface of @p mat: a standard material's base colour less its
+     *        metalness and its emissive colour times its intensity; a mid
+     *        grey that emits nothing for any other material, as the
+     *        lightmap bake has it.
+     */
+    ALPHA_API void
+    ray_tracing_surface_colors(const material* mat, core::math::vec3& albedo, core::math::vec3& emission) noexcept;
+
+    /**
+     * @brief The record of an instance placed by @p normal_matrix (the
+     *        inverse transpose of its world matrix) with the given colours,
+     *        its geometry's normals from @p first_triangle.
+     */
+    ALPHA_API ray_tracing_surface pack_ray_tracing_surface(const core::math::mat4& normal_matrix,
+                                                           const core::math::vec3& albedo,
+                                                           const core::math::vec3& emission,
+                                                           uint32_t first_triangle) noexcept;
+
+    /**
      * @brief The acceleration structures of a render world, owned by the
      *        renderer while a ray-traced effect runs.
      *
@@ -75,7 +127,12 @@ namespace rendering_engine
     class ray_tracing_scene
     {
     public:
-        explicit ray_tracing_scene(gpu::device& device);
+        /**
+         * @brief A scene on @p device; with @p surfaces it also keeps the
+         *        triangle normals and the instances' surfaces (see the file's
+         *        description).
+         */
+        explicit ray_tracing_scene(gpu::device& device, bool surfaces = false);
         ~ray_tracing_scene();
 
         ray_tracing_scene(const ray_tracing_scene&) = delete;
@@ -102,6 +159,28 @@ namespace rendering_engine
             return m_geometries.size();
         }
 
+        /** @brief Whether the scene keeps surfaces, and could make what it needs for them. */
+        bool has_surfaces() const noexcept
+        {
+            return m_normal_pipeline.valid();
+        }
+
+        /**
+         * @brief The instances' records, one per instance the last
+         *        @ref update built, in instance order; invalid without
+         *        surfaces or before the first.
+         */
+        gpu::buffer surfaces() const noexcept
+        {
+            return m_built ? m_surfaces : gpu::buffer{};
+        }
+
+        /** @brief The geometries' triangle normals, a float4 each; invalid without surfaces. */
+        gpu::buffer normals() const noexcept
+        {
+            return m_built ? m_normals : gpu::buffer{};
+        }
+
     private:
         struct geometry
         {
@@ -110,11 +189,18 @@ namespace rendering_engine
             std::shared_ptr<const mesh_asset> mesh;
             gpu::acceleration_structure structure{};
             uint64_t last_used{0};
+            // Where its triangle normals start in the normals buffer.
+            uint32_t first_triangle{0};
         };
 
         gpu::acceleration_structure bottom_level(const std::shared_ptr<const mesh_asset>& mesh,
                                                  gpu::command_encoder& encoder,
-                                                 uint64_t frame_index);
+                                                 uint64_t frame_index,
+                                                 uint32_t& first_triangle);
+        void make_surface_pipeline();
+        bool place_normals(geometry& entry, gpu::command_encoder& encoder);
+        void record_normals(const geometry& entry, gpu::command_encoder& encoder);
+        bool reserve_surfaces(uint32_t count);
 
         gpu::device* m_device{nullptr};
         std::unordered_map<const mesh_asset*, geometry> m_geometries;
@@ -123,5 +209,19 @@ namespace rendering_engine
         uint32_t m_capacity{0};
         uint32_t m_instance_count{0};
         bool m_built{false};
+
+        // The surfaces: the normals kernel, the buffer of every geometry's
+        // triangle normals (each geometry a run from its first triangle,
+        // laid out again, every geometry's normals computed again, when it
+        // is full) and the instances' records.
+        gpu::shader_module m_normal_shader{};
+        gpu::bind_group_layout m_normal_layout{};
+        gpu::pipeline m_normal_pipeline{};
+        gpu::buffer m_normals{};
+        uint32_t m_normal_capacity{0};
+        uint32_t m_normal_used{0};
+        gpu::buffer m_surfaces{};
+        uint32_t m_surface_capacity{0};
+        std::vector<ray_tracing_surface> m_surface_records;
     };
 } // namespace rendering_engine

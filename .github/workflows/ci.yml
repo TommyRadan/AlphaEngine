@@ -1194,6 +1194,32 @@ jobs:
           hdr --hdr-output off --screenshot hdr-off.pfm 2>&1 | tee hdr-off.log
           hdr --hdr-output scrgb --hdr-peak 400 --paper-white 100 --screenshot hdr-on.pfm 2>&1 | tee hdr-on.log
           "${python}" tests/fixtures/hdr_output/check_hdr.py hdr-off.pfm hdr-on.pfm hdr-on.log
+      # The dynamic irradiance volume (tests/fixtures/dynamic_gi): the room's
+      # sun turns from behind its solid wall to its window half a second in,
+      # and the far wall and the sphere are lit by what the sunlit floor
+      # bounces into the volume's probes, which lavapipe updates with ray
+      # queries. check_dynamic_gi.py fails unless both are brighter 30
+      # frames after the turn than before it by a margin and near their
+      # settled light, printing each one's means and the pass's GPU time.
+      - name: Check a dynamic irradiance volume
+        if: matrix.name == 'linux-gcc-tools'
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          game="build-consumer/bin/native_game/${{ matrix.configuration_dir }}alpha_consumer_native"
+          rm -rf dynamic-gi
+          cp -r tests/fixtures/dynamic_gi dynamic-gi
+          room() {
+            ${{ matrix.launcher }} "${game}" --project dynamic-gi --width 640 --height 360 --frame-time 0.0166667 \
+              --fail-on-error "$@"
+          }
+          room --frames 25 --screenshot dynamic-gi-before.png 2>&1 | tee dynamic-gi-before.log
+          room --frames 60 --screenshot dynamic-gi-after.png --stats-out dynamic-gi-stats.jsonl 2>&1 \
+            | tee dynamic-gi-after.log
+          room --frames 150 --screenshot dynamic-gi-settled.png 2>&1 | tee dynamic-gi-settled.log
+          python3 tests/fixtures/dynamic_gi/check_dynamic_gi.py dynamic-gi-before.png dynamic-gi-after.png \
+            dynamic-gi-settled.png dynamic-gi-stats.jsonl
       # Each game runs with no arguments: the project.json beside its
       # executable names the project and its content root.
       - name: Run

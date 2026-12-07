@@ -84,7 +84,8 @@ a `{slot, generation}` reference into one process-wide node registry that reads 
 The renderer sees a scene's meshes, lights and cameras only through **render extraction** (`runtime/render_extraction.hpp`):
 `runtime::extract_render_proxies(scene_manager&)`, run in the scheduler's `render_extract` stage once per rendered frame, after every update and right before the renderer, walks each scene's
 - `light_component`,
-- `irradiance_volume_component` (a box of baked irradiance probes at its node, `baked`, read by `load_irradiance_volume`;
+- `irradiance_volume_component` (a box of baked irradiance probes at its node, `baked`, read by `load_irradiance_volume`,
+  or, `dynamic`, of probes the renderer updates on the GPU as the scene and its lights change, over its box and spacing, `rendering_engine/lighting/dynamic_irradiance.hpp`;
   Lua's `node:irradiance_volume()`),
 - `reflection_probe_component` (a local reflection probe at its node:
   its box, blend distance, intensity and priority, captured again whenever the node moves, the box changes or `capture()` asks, or never with a `baked_capture`,

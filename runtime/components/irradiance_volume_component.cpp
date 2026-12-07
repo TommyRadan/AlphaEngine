@@ -4,12 +4,14 @@
 #include <runtime/components/irradiance_volume_component.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <optional>
 #include <vector>
 
 #include <assets/asset_database.hpp>
 #include <core/log.hpp>
+#include <core/math/vec2.hpp>
 #include <core/os/os.hpp>
 #include <core/vfs/vfs.hpp>
 #include <rendering_engine/render_world.hpp>
@@ -108,16 +110,36 @@ void runtime::irradiance_volume_component::extract(const node& owner)
     // The probes, sharing the asset's ownership.
     proxy->volume =
         m_baked != nullptr ? std::shared_ptr<const assets::irradiance_volume>(m_baked, &m_baked->volume) : nullptr;
+    if (m_dynamic && m_dynamic_probes == nullptr)
+    {
+        // Blank probes of the box's grid, every irradiance and distance 0,
+        // which the renderer fills on the GPU.
+        const std::array<uint32_t, 3> counts = probe_counts();
+        const std::size_t texels = static_cast<std::size_t>(counts[0]) * counts[1] * counts[2] *
+                                   assets::irradiance_probe_texels * assets::irradiance_probe_texels;
+        const std::vector<core::math::vec3> irradiance(texels, core::math::vec3{0.0f, 0.0f, 0.0f});
+        const std::vector<core::math::vec2> moments(texels, core::math::vec2{0.0f, 0.0f});
+        m_dynamic_probes = std::make_shared<const assets::irradiance_volume>(
+            assets::make_irradiance_volume(counts, m_size, irradiance, moments));
+    }
+    proxy->dynamic = m_dynamic ? m_dynamic_probes : nullptr;
+}
+
+void runtime::irradiance_volume_component::set_dynamic(bool dynamic) noexcept
+{
+    m_dynamic = dynamic;
 }
 
 void runtime::irradiance_volume_component::set_size(const core::math::vec3& size) noexcept
 {
     m_size = core::math::vec3{std::max(size.x, 0.01f), std::max(size.y, 0.01f), std::max(size.z, 0.01f)};
+    m_dynamic_probes = nullptr;
 }
 
 void runtime::irradiance_volume_component::set_spacing(float spacing) noexcept
 {
     m_spacing = std::max(spacing, 0.05f);
+    m_dynamic_probes = nullptr;
 }
 
 void runtime::irradiance_volume_component::set_baked(std::shared_ptr<const irradiance_volume_asset> volume) noexcept

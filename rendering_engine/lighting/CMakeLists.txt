@@ -16,6 +16,8 @@ target_sources(alpha_render PRIVATE
     directional_light.hpp
     disc_light.cpp
     disc_light.hpp
+    dynamic_irradiance.cpp
+    dynamic_irradiance.hpp
     environment_probe.cpp
     environment_probe.hpp
     light.cpp
