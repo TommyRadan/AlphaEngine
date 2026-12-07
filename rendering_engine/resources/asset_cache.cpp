@@ -36,6 +36,7 @@
 #include <core/vfs/async_io.hpp>
 #include <core/vfs/vfs.hpp>
 #include <rendering_engine/gpu/device.hpp>
+#include <rendering_engine/resources/cluster_streaming.hpp>
 #include <rendering_engine/resources/gltf_model.hpp>
 #include <rendering_engine/resources/texture_formats.hpp>
 #include <rendering_engine/resources/texture_upload.hpp>
@@ -334,17 +335,29 @@ namespace rendering_engine
                 [database](const std::string& image) { return decode_base_level(database, image); });
             for (assets::gltf_primitive& primitive : document.primitives)
             {
-                if (!primitive.geometry.cluster_pages.empty() && section.has_value())
+                assets::cluster_paging& paging = primitive.geometry.cluster_pages;
+                if (paging.empty() || !section.has_value())
                 {
-                    primitive.geometry.cluster_pages.file = *cooked;
-                    primitive.geometry.cluster_pages.section = *section;
+                    continue;
+                }
+                paging.file = *cooked;
+                paging.section = *section;
+                // The root pages come with the model, so a streamed mesh
+                // draws its coarsest surface from its first frame.
+                for (assets::cluster_page& page : paging.pages)
+                {
+                    if (page.dependencies.empty() &&
+                        !files.read_file_range(*cooked, *section + page.offset, page.size, page.bytes))
+                    {
+                        page.bytes.clear();
+                    }
                 }
             }
             return document;
         }
     } // namespace
 
-    asset_cache::asset_cache() = default;
+    asset_cache::asset_cache() : m_clusters{std::make_unique<cluster_streaming>()} {}
 
     asset_cache::~asset_cache()
     {
@@ -361,6 +374,11 @@ namespace rendering_engine
         m_renderer = &renderer;
         m_mesh_arena = std::make_shared<mesh_arena>(device);
         m_streamer.init(device, m_io, m_streaming_settings);
+        m_clusters->init(device,
+                         m_io,
+                         m_streaming_settings.clusters,
+                         std::uint64_t{m_streaming_settings.cluster_budget_mb} << 20u,
+                         m_streaming_settings.max_pending_reads);
         m_virtual_textures.init(device, m_io, m_virtual_texturing_settings);
     }
 
@@ -417,9 +435,26 @@ namespace rendering_engine
         m_streamer.update(demands);
     }
 
+    void asset_cache::update_cluster_streaming(const render_world& world, float viewport_height, float lod_error_pixels)
+    {
+        collect_cluster_page_demand(world, viewport_height, lod_error_pixels, *m_clusters);
+        m_clusters->update();
+    }
+
     const streaming_stats& asset_cache::streaming() const noexcept
     {
-        return m_streamer.stats();
+        streaming_stats& stats = m_streaming_stats;
+        stats = m_streamer.stats();
+        const cluster_streaming_stats& clusters = m_clusters->stats();
+        stats.cluster_meshes = m_clusters->mesh_count();
+        stats.cluster_resident_bytes = clusters.residency.resident_bytes;
+        stats.cluster_budget_bytes = clusters.residency.budget_bytes;
+        stats.cluster_resident_pages = clusters.residency.resident_pages;
+        stats.cluster_loading_pages = clusters.residency.loading_pages;
+        stats.cluster_missing_pages = clusters.residency.missing_pages;
+        stats.cluster_uploaded_pages = clusters.uploaded_pages;
+        stats.cluster_released_pages = clusters.released_pages;
+        return stats;
     }
 
     void asset_cache::quit()
@@ -428,6 +463,7 @@ namespace rendering_engine
 
         disable_hot_reload();
         m_streamer.quit();
+        m_clusters->quit();
         m_virtual_textures.quit();
 
         // Jobs still running finish on their workers (they never touch the
@@ -1239,7 +1275,21 @@ namespace rendering_engine
             format = assets::vertex_format::custom;
         }
 
-        std::shared_ptr<mesh_asset> asset = upload_mesh(device(), data, format, key, m_mesh_arena);
+        if (!data.cluster_pages.empty())
+        {
+            if (const std::string_view refused = m_clusters->refusal(data); !refused.empty())
+            {
+                LOG_DBG("asset_cache: mesh '%s' holds its whole cluster hierarchy: %.*s",
+                        key.c_str(),
+                        static_cast<int>(refused.size()),
+                        refused.data());
+            }
+            else
+            {
+                LOG_DBG("asset_cache: mesh '%s' streams its cluster pages", key.c_str());
+            }
+        }
+        std::shared_ptr<mesh_asset> asset = upload_mesh(device(), data, format, key, m_mesh_arena, m_clusters.get());
         if (asset == nullptr)
         {
             return nullptr;

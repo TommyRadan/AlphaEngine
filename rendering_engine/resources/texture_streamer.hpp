@@ -76,6 +76,19 @@ namespace rendering_engine
         std::size_t transitions{0};
         /** @brief Bytes read since the streamer started. */
         std::uint64_t read_bytes_total{0};
+
+        /** @brief Meshes whose cluster pages stream (resources/cluster_streaming.hpp). */
+        std::size_t cluster_meshes{0};
+        /** @brief Bytes of their resident pages, and the budget they keep to. */
+        std::uint64_t cluster_resident_bytes{0};
+        std::uint64_t cluster_budget_bytes{0};
+        /** @brief Their resident pages, the pages being read, and the pages asked for and not held. */
+        std::uint32_t cluster_resident_pages{0};
+        std::uint32_t cluster_loading_pages{0};
+        std::uint32_t cluster_missing_pages{0};
+        /** @brief Pages uploaded and evicted in the latest update. */
+        std::uint32_t cluster_uploaded_pages{0};
+        std::uint32_t cluster_released_pages{0};
     };
 
     /**
