@@ -90,6 +90,20 @@ TEST_CASE("time: the accumulator is clamped to max_steps_per_frame steps")
     CHECK(drain(clock) == 3);
 }
 
+TEST_CASE("time: fixed_time adds up the steps drained, not the time that passed")
+{
+    core::time clock{0.25, 3};
+    CHECK(clock.fixed_time() == 0.0);
+    clock.accumulate(0.625);
+    CHECK(drain(clock) == 2);
+    CHECK(clock.fixed_time() == 0.5);
+
+    // A frame longer than the steps it may run drops the rest, which the steps never cover.
+    clock.accumulate(10.0);
+    CHECK(drain(clock) == 3);
+    CHECK(clock.fixed_time() == 1.25);
+}
+
 TEST_CASE("time: set_time_scale clamps to [0, max_time_scale] and ignores NaN")
 {
     core::time clock;

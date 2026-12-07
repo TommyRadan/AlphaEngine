@@ -219,7 +219,13 @@ bool core::time::next_fixed_step()
         return false;
     }
     m_accumulator -= m_fixed_delta_time;
+    m_fixed_time += m_fixed_delta_time;
     return true;
+}
+
+double core::time::fixed_time() const
+{
+    return m_fixed_time;
 }
 
 double core::time::interpolation_alpha() const

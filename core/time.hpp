@@ -226,6 +226,16 @@ namespace core
         bool next_fixed_step();
 
         /**
+         * @brief Game seconds the fixed steps have simulated: each step
+         *        @ref next_fixed_step drains adds @ref fixed_delta_time.
+         *        Unlike @ref total_time it stands still while the game is
+         *        paused and falls behind real time when a long frame drops
+         *        steps (@ref accumulate), so what moves with the simulation
+         *        keeps time with it.
+         */
+        double fixed_time() const;
+
+        /**
          * @brief Fractional progress toward the next fixed step.
          * @return Accumulator remainder divided by @ref fixed_delta_time,
          *         in [0, 1). For interpolating render-time state between the
@@ -253,5 +263,6 @@ namespace core
         bool m_stepping{false};       // this tick is a step's
         int m_max_steps_per_frame;
         double m_fixed_frame_time{0.0}; // 0 = follow the wall clock
+        double m_fixed_time{0.0};       // the steps drained, in game seconds
     };
 } // namespace core

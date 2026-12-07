@@ -22,7 +22,8 @@ It holds:
   - the content-root, diagnostics and time settings `runtime::engine_settings` bundles;
 - `core::time` (on `std::chrono::steady_clock`; every duration in seconds as a `double` — the frame's delta scaled by the game time scale, the unscaled real delta,
   both from a real delta clamped to `max_delta_time` (the `time.max_delta` setting) so a stall reaches the frame as one bounded step, the fixed step and the total time — plus the time scale itself,
-  0 meaning paused, a single step of a paused clock (`step`: the next tick advances the game by exactly one fixed step, then the clock is paused again), and the fixed-step accumulator;
+  0 meaning paused, a single step of a paused clock (`step`: the next tick advances the game by exactly one fixed step, then the clock is paused again), and the fixed-step accumulator,
+  with the game time the steps drained add up to, `fixed_time`, which stands still while paused and falls behind real time when a long frame drops steps;
   a fixed frame time, `set_fixed_frame_time` from the `time.frame_time` setting, replaces the wall clock for reproducible runs and is not clamped);
 - the slot-allocated `core::pool<T>` container;
 - `core::event_bus`, a process-wide synchronous typed publish/subscribe hub (`subscribe<E>`, `emit<E>`, `enqueue<E>`, `flush`; reentrant, main-thread-only;
