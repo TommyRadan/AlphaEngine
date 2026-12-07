@@ -30,6 +30,7 @@ namespace assets
 
 namespace rendering_engine
 {
+    class cluster_streaming;
     namespace gpu
     {
         struct device;
@@ -119,13 +120,21 @@ namespace rendering_engine
             return !clusters.empty() && arena != nullptr && allocation.clusters.size == gpu_clusters().size();
         }
 
+        // Whether the hierarchy streams (resources/cluster_streaming.hpp):
+        // the arena holds only its resident pages, whose clusters' records
+        // say where their indices and geometry are, and the whole mesh draws
+        // its root page, the coarsest surface. Its draws address the arena
+        // page from @ref base_vertex 0.
+        bool streamed{false};
+
         /**
          * @brief Whether a mesh shader can draw the clusters: they are on the
-         *        GPU with their geometry (@ref pack_cluster_geometry).
+         *        GPU with their geometry (@ref pack_cluster_geometry), placed
+         *        with the mesh or, for a streamed mesh, with each page.
          */
         bool has_mesh_cluster_geometry() const noexcept
         {
-            return has_gpu_clusters() && allocation.cluster_geometry.size != 0;
+            return has_gpu_clusters() && (allocation.cluster_geometry.size != 0 || streamed);
         }
 
         // The geometry's lightmap UVs, one per vertex (copied from
@@ -227,6 +236,9 @@ namespace rendering_engine
      * geometry without indices, or that the arena cannot take, gets its own,
      * and so does geometry with morph targets, whose vertices the morph pass
      * reads as storage (@ref mesh_asset::morph_offsets).
+     * With @p streaming as well, geometry whose cluster hierarchy is cut
+     * into pages streams (resources/cluster_streaming.hpp) when it can: the
+     * arena holds its root page and the pages a view asks for.
      * Returns null, uploading nothing, when @p data holds no whole vertex
      * record.
      */
@@ -234,5 +246,6 @@ namespace rendering_engine
                                                       const assets::mesh_data& data,
                                                       assets::vertex_format format,
                                                       std::string key = {},
-                                                      const std::shared_ptr<mesh_arena>& arena = nullptr);
+                                                      const std::shared_ptr<mesh_arena>& arena = nullptr,
+                                                      cluster_streaming* streaming = nullptr);
 } // namespace rendering_engine

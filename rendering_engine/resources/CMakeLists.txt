@@ -8,6 +8,8 @@ target_sources(alpha_render PRIVATE
     cluster_page_residency.hpp
     cluster_page_streamer.cpp
     cluster_page_streamer.hpp
+    cluster_streaming.cpp
+    cluster_streaming.hpp
     font_asset.cpp
     font_asset.hpp
     gltf_model.cpp

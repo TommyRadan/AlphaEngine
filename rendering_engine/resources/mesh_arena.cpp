@@ -77,7 +77,7 @@ namespace rendering_engine
                 m_device->destroy(store->buffer);
             }
         }
-        for (page& opened : m_pages)
+        for (page_store& opened : m_pages)
         {
             if (opened.index_buffer.valid())
             {
@@ -111,7 +111,7 @@ namespace rendering_engine
             {
                 return std::nullopt;
             }
-            page& candidate = m_pages[index];
+            page_store& candidate = m_pages[index];
             const std::optional<range_allocator::range> vertices =
                 candidate.vertices.allocate(vertex_bytes, vertex_stride);
             if (!vertices.has_value())
@@ -132,16 +132,15 @@ namespace rendering_engine
         {
             return std::nullopt;
         }
-        const page& target = m_pages[placed->page];
+        const page_store& target = m_pages[placed->page];
         m_device->write_buffer(target.vertex_buffer, vertex_data, vertex_bytes, placed->vertices.offset);
         m_device->write_buffer(target.index_buffer, indices, index_bytes, placed->indices.offset);
         place_clusters(*placed, std::span<const uint32_t>{indices, static_cast<std::size_t>(index_count)}, clusters);
         return placed;
     }
 
-    range_allocator::range mesh_arena::place_words(word_store& store, std::span<const uint32_t> words)
+    range_allocator::range mesh_arena::reserve_words(word_store& store, uint64_t units)
     {
-        const uint64_t units = words.size() / store.unit_words;
         if (units == 0)
         {
             return {};
@@ -181,10 +180,28 @@ namespace rendering_engine
                 return {};
             }
         }
-        const auto first = static_cast<std::size_t>(placed->offset * store.unit_words);
+        return *placed;
+    }
+
+    void mesh_arena::write_words(word_store& store, range_allocator::range range, std::span<const uint32_t> words)
+    {
+        if (words.empty())
+        {
+            return;
+        }
+        const auto first = static_cast<std::size_t>(range.offset * store.unit_words);
         std::copy(words.begin(), words.end(), store.words.begin() + static_cast<std::ptrdiff_t>(first));
         m_device->write_buffer(store.buffer, words.data(), words.size_bytes(), first * sizeof(uint32_t));
-        return *placed;
+    }
+
+    range_allocator::range mesh_arena::place_words(word_store& store, std::span<const uint32_t> words)
+    {
+        const range_allocator::range placed = reserve_words(store, words.size() / store.unit_words);
+        if (placed.size != 0)
+        {
+            write_words(store, placed, words);
+        }
+        return placed;
     }
 
     void mesh_arena::place_clusters(mesh_arena_allocation& placed,
@@ -280,11 +297,113 @@ namespace rendering_engine
         m_patched_end = 0;
     }
 
+    std::optional<mesh_arena_allocation>
+    mesh_arena::place_cluster_records(uint32_t page, std::span<const assets::mesh_cluster> clusters, uint32_t flags)
+    {
+        if (page >= m_pages.size() || clusters.empty())
+        {
+            return std::nullopt;
+        }
+        std::vector<uint32_t> records(clusters.size() * m_clusters.unit_words);
+        for (std::size_t i = 0; i < clusters.size(); ++i)
+        {
+            assets::mesh_cluster unplaced = clusters[i];
+            unplaced.first_index = 0;
+            const gpu_cluster packed = pack_cluster(unplaced, no_cluster_geometry, flags);
+            std::memcpy(&records[i * m_clusters.unit_words], &packed, sizeof(packed));
+        }
+        mesh_arena_allocation placed{.page = page};
+        placed.clusters = place_words(m_clusters, records);
+        if (placed.clusters.size == 0)
+        {
+            return std::nullopt;
+        }
+        return placed;
+    }
+
+    std::optional<cluster_page_placement> mesh_arena::reserve_cluster_page(std::optional<uint32_t> page,
+                                                                           uint64_t vertex_bytes,
+                                                                           uint32_t vertex_stride,
+                                                                           uint64_t index_count,
+                                                                           uint64_t geometry_words)
+    {
+        const uint64_t index_bytes = index_count * sizeof(uint32_t);
+        if (vertex_bytes == 0 || vertex_stride == 0 || index_bytes == 0 || geometry_words == 0)
+        {
+            return std::nullopt;
+        }
+        std::optional<cluster_page_placement> placed;
+        const std::size_t first = page.has_value() ? *page : 0;
+        const std::size_t last = page.has_value() ? *page + 1 : m_pages.size() + 1;
+        for (std::size_t index = first; index < last && !placed.has_value(); ++index)
+        {
+            if (index == m_pages.size())
+            {
+                if (page.has_value() || !open_page(vertex_bytes + vertex_stride, index_bytes))
+                {
+                    return std::nullopt;
+                }
+            }
+            page_store& candidate = m_pages[index];
+            const std::optional<range_allocator::range> vertices =
+                candidate.vertices.allocate(vertex_bytes, vertex_stride);
+            if (!vertices.has_value())
+            {
+                continue;
+            }
+            const std::optional<range_allocator::range> index_range =
+                candidate.indices.allocate(index_bytes, sizeof(uint32_t));
+            if (!index_range.has_value())
+            {
+                candidate.vertices.free(*vertices);
+                continue;
+            }
+            placed = cluster_page_placement{static_cast<uint32_t>(index), *vertices, *index_range};
+        }
+        if (!placed.has_value())
+        {
+            return std::nullopt;
+        }
+        placed->geometry = reserve_words(m_geometry, geometry_words);
+        if (placed->geometry.size == 0)
+        {
+            m_pages[placed->page].vertices.free(placed->vertices);
+            m_pages[placed->page].indices.free(placed->indices);
+            return std::nullopt;
+        }
+        return placed;
+    }
+
+    void mesh_arena::write_cluster_page(const cluster_page_placement& placement,
+                                        const void* vertices,
+                                        std::span<const uint32_t> indices,
+                                        std::span<const uint32_t> geometry_words)
+    {
+        const page_store& target = m_pages[placement.page];
+        m_device->write_buffer(target.vertex_buffer, vertices, placement.vertices.size, placement.vertices.offset);
+        m_device->write_buffer(target.index_buffer, indices.data(), indices.size_bytes(), placement.indices.offset);
+        write_words(m_geometry, placement.geometry, geometry_words);
+    }
+
+    void mesh_arena::free_cluster_page(const cluster_page_placement& placement)
+    {
+        page_store& owner = m_pages[placement.page];
+        owner.vertices.free(placement.vertices);
+        owner.indices.free(placement.indices);
+        m_geometry.allocator.free(placement.geometry);
+    }
+
     void mesh_arena::free(const mesh_arena_allocation& allocation)
     {
-        page& owner = m_pages[allocation.page];
-        owner.vertices.free(allocation.vertices);
-        owner.indices.free(allocation.indices);
+        page_store& owner = m_pages[allocation.page];
+        if (allocation.vertices.size != 0)
+        {
+            owner.vertices.free(allocation.vertices);
+        }
+        if (allocation.indices.size != 0)
+        {
+            owner.indices.free(allocation.indices);
+        }
         if (allocation.clusters.size != 0)
         {
             m_clusters.allocator.free(allocation.clusters);
@@ -298,7 +417,7 @@ namespace rendering_engine
     uint64_t mesh_arena::used_bytes() const noexcept
     {
         uint64_t used = 0;
-        for (const page& opened : m_pages)
+        for (const page_store& opened : m_pages)
         {
             used += opened.vertices.used() + opened.indices.used();
         }
@@ -309,7 +428,7 @@ namespace rendering_engine
     {
         // A mesh larger than a page gets a page of its own size (the caller
         // adds the room the alignment to its stride can take).
-        page opened{};
+        page_store opened{};
         const uint64_t vertex_capacity = std::max(page_vertex_bytes, vertex_bytes);
         const uint64_t index_capacity = std::max(page_index_bytes, index_bytes);
 

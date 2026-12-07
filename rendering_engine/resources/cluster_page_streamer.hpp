@@ -103,6 +103,13 @@ namespace rendering_engine
          */
         cluster_mesh_id add_mesh(std::shared_ptr<const assets::cluster_paging> paging, cluster_page_source source);
 
+        /**
+         * @brief Takes @p page of @p mesh as resident at @p base without a
+         *        read, its payload placed already (a root page placed with its
+         *        mesh); see @ref cluster_page_residency::adopt.
+         */
+        bool adopt(cluster_mesh_id mesh, std::uint32_t page, std::uint32_t base);
+
         /** @brief Stops streaming a mesh: cancels its reads and releases its resident pages. */
         void remove_mesh(cluster_mesh_id mesh);
 
