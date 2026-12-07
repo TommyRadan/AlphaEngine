@@ -108,6 +108,15 @@ namespace rendering_engine
             return !clusters.empty() && arena != nullptr && allocation.clusters.size == clusters.size();
         }
 
+        /**
+         * @brief Whether a mesh shader can draw the clusters: they are on the
+         *        GPU with their geometry (@ref pack_cluster_geometry).
+         */
+        bool has_mesh_cluster_geometry() const noexcept
+        {
+            return has_gpu_clusters() && allocation.cluster_geometry.size != 0;
+        }
+
         // The geometry's lightmap UVs, one per vertex (copied from
         // @c assets::mesh_data::lightmap_uvs), kept on the CPU: the renderer
         // copies them into its baked lighting data when a lightmap first

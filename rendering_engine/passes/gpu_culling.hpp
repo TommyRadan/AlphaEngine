@@ -191,6 +191,29 @@ namespace rendering_engine
          */
         void draw(gpu::render_pass_encoder& encoder, uint32_t batch, uint32_t record_set) const;
 
+        /**
+         * @brief Issues batch @p batch's kept clusters from record set
+         *        @p record_set through a mesh pipeline: one mesh-task launch
+         *        of a workgroup per cluster, its size read from the launch
+         *        the compaction wrote. The caller has bound the batch's mesh
+         *        pipeline, its groups (slot 1 over @ref mesh_buffers) and
+         *        pushed the batch's index.
+         */
+        void draw_meshes(gpu::render_pass_encoder& encoder, uint32_t batch, uint32_t record_set) const;
+
+        /** @brief What a mesh stage reads the kept clusters of record set @p record_set from. */
+        struct mesh_inputs
+        {
+            gpu::buffer members{};
+            gpu::buffer batches{};
+            gpu::buffer tasks{};
+            gpu::buffer launches{};
+            gpu::buffer clusters{};
+        };
+
+        /** @brief This frame's @ref mesh_inputs of record set @p record_set. */
+        mesh_inputs mesh_buffers(uint32_t record_set) const;
+
         /** @brief Number of members this frame. */
         uint32_t member_count() const noexcept
         {
@@ -257,6 +280,12 @@ namespace rendering_engine
         std::array<std::size_t, 2> m_records_capacity{};
         std::array<gpu::buffer, 2> m_counts{};
         std::array<std::size_t, 2> m_counts_capacity{};
+        // Per record set, each kept slot as a mesh task (its member and
+        // cluster), and each batch's mesh-task launch.
+        std::array<gpu::buffer, 2> m_tasks{};
+        std::array<std::size_t, 2> m_tasks_capacity{};
+        std::array<gpu::buffer, 2> m_launches{};
+        std::array<std::size_t, 2> m_launches_capacity{};
         gpu::buffer m_history{};
         std::size_t m_history_capacity{0};
 

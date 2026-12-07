@@ -65,8 +65,8 @@ struct CullMember
 };
 
 // Eight words, the 32 bytes of rendering_engine::gpu_cull_batch: the
-// padding is three single words, since a uint3 would be aligned to 16
-// bytes under std430 and stretch the stride to 48.
+// padding is single words, since a uint3 would be aligned to 16 bytes under
+// std430 and stretch the stride to 48.
 struct CullBatch
 {
     uint firstMember;
@@ -74,9 +74,9 @@ struct CullBatch
     uint firstRecord;
     uint view;
     uint recordCount;
+    uint vertexWords;
     uint padding0;
     uint padding1;
-    uint padding2;
 };
 
 // rendering_engine::gpu_cluster: the object-space box with the first index

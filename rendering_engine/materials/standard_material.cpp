@@ -184,6 +184,7 @@ namespace rendering_engine
         material_template_descriptor descriptor{};
         descriptor.name = "standard";
         descriptor.vertex_shader = gpu::shader_variant{"materials/standard.hlsl"};
+        descriptor.mesh_stage = true;
         descriptor.fragment_shader = gpu::shader_variant{"materials/standard.hlsl"};
 
         // Position+uv+normal+tangent stream; the layout helper bakes the

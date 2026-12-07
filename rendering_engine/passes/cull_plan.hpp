@@ -55,6 +55,9 @@ namespace rendering_engine
         uint32_t first_index{0};
         int32_t base_vertex{0};
         uint32_t draw_index{0};
+        // Bytes per vertex of the geometry, which a mesh stage reads the
+        // vertices by (@ref gpu_cull_batch::vertex_words).
+        uint32_t vertex_stride{0};
         uint32_t first_cluster{0};
         uint32_t cluster_count{0};
         bool cone_cull{false};
@@ -101,7 +104,8 @@ namespace rendering_engine
      *        member without clusters and one per cluster of a member with
      *        them (a member's records start at its first record slot), which
      *        the compaction fills with what the culling kept, in order, and
-     *        zeroes past their count.
+     *        zeroes past their count; and the 32-bit words of one of its
+     *        vertices, which a mesh stage reads them by.
      */
     struct gpu_cull_batch
     {
@@ -110,7 +114,8 @@ namespace rendering_engine
         uint32_t first_record{0};
         uint32_t view{0};
         uint32_t record_count{0};
-        std::array<uint32_t, 3> padding{};
+        uint32_t vertex_words{0};
+        std::array<uint32_t, 2> padding{};
     };
 
     static_assert(sizeof(gpu_cull_batch) == 32, "a cull batch is two uvec4s");

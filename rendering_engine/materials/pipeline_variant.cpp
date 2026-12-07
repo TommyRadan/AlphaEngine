@@ -24,7 +24,7 @@ namespace rendering_engine
     {
         // Bit layout: [0, 48) keywords, [48, 51) blending, [51, 53) cull,
         // [53] front face, [54, 56) polygon, [56] depth test, [57] depth
-        // write, [58, 61) depth compare, [61] depth only. Every field fits
+        // write, [58, 61) depth compare, [61] depth only, [62] mesh. Every field fits
         // its width with room to spare.
         static_assert(static_cast<uint64_t>(gpu::compare_function::always) < 8, "depth compare packs into 3 bits");
         constexpr uint32_t keyword_bits = first_template_keyword_bit + max_template_keywords;
@@ -38,6 +38,7 @@ namespace rendering_engine
         packed |= static_cast<uint64_t>(depth_write ? 1u : 0u) << 57;
         packed |= static_cast<uint64_t>(depth_compare) << 58;
         packed |= static_cast<uint64_t>(depth_only ? 1u : 0u) << 61;
+        packed |= static_cast<uint64_t>(mesh ? 1u : 0u) << 62;
         return packed;
     }
 

@@ -243,6 +243,10 @@ namespace rendering_engine
                 full_level && geometry->has_gpu_clusters())
             {
                 draw.cluster_buffer = geometry->arena->cluster_buffer();
+                if (m_mesh_shaders && geometry->has_mesh_cluster_geometry())
+                {
+                    draw.cluster_geometry_buffer = geometry->arena->cluster_geometry_buffer();
+                }
                 draw.first_cluster = geometry->first_cluster;
                 draw.cluster_count = static_cast<uint32_t>(geometry->clusters.size());
                 draw.world = proxy.world;

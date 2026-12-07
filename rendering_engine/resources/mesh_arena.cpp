@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cstring>
 
 #include <core/log.hpp>
 #include <rendering_engine/gpu/buffer.hpp>
@@ -12,13 +13,53 @@
 
 namespace rendering_engine
 {
-    gpu_cluster pack_cluster(const assets::mesh_cluster& cluster) noexcept
+    gpu_cluster pack_cluster(const assets::mesh_cluster& cluster, uint32_t geometry) noexcept
     {
         gpu_cluster packed;
         packed.bounds_min = core::math::vec4{cluster.bounds.min, std::bit_cast<float>(cluster.first_index)};
         packed.bounds_max = core::math::vec4{cluster.bounds.max, std::bit_cast<float>(cluster.index_count)};
         packed.cone_apex = core::math::vec4{cluster.cone_apex, cluster.cone_cutoff};
-        packed.cone_axis = core::math::vec4{cluster.cone_axis, 0.0f};
+        packed.cone_axis = core::math::vec4{cluster.cone_axis, std::bit_cast<float>(geometry)};
+        return packed;
+    }
+
+    std::vector<uint32_t> pack_cluster_geometry(std::span<const uint32_t> indices, const assets::mesh_cluster& cluster)
+    {
+        const uint32_t triangles = cluster.index_count / 3;
+        if (static_cast<std::size_t>(cluster.first_index) + cluster.index_count > indices.size() ||
+            cluster.index_count % 3 != 0 || triangles > max_cluster_triangles)
+        {
+            return {};
+        }
+        std::vector<uint32_t> vertices;
+        std::vector<uint32_t> corners;
+        corners.reserve(cluster.index_count);
+        for (uint32_t i = 0; i < cluster.index_count; ++i)
+        {
+            const uint32_t vertex = indices[cluster.first_index + i];
+            const auto found = std::find(vertices.begin(), vertices.end(), vertex);
+            if (found == vertices.end())
+            {
+                if (vertices.size() == max_cluster_vertices)
+                {
+                    return {};
+                }
+                vertices.push_back(vertex);
+                corners.push_back(static_cast<uint32_t>(vertices.size() - 1));
+            }
+            else
+            {
+                corners.push_back(static_cast<uint32_t>(found - vertices.begin()));
+            }
+        }
+        std::vector<uint32_t> packed;
+        packed.reserve(1 + vertices.size() + triangles);
+        packed.push_back(static_cast<uint32_t>(vertices.size()));
+        packed.insert(packed.end(), vertices.begin(), vertices.end());
+        for (uint32_t t = 0; t < triangles; ++t)
+        {
+            packed.push_back(corners[t * 3] | (corners[t * 3 + 1] << 8) | (corners[t * 3 + 2] << 16));
+        }
         return packed;
     }
 
@@ -26,9 +67,12 @@ namespace rendering_engine
 
     mesh_arena::~mesh_arena()
     {
-        if (m_cluster_buffer.valid())
+        for (const word_store* store : {&m_clusters, &m_geometry})
         {
-            m_device->destroy(m_cluster_buffer);
+            if (store->buffer.valid())
+            {
+                m_device->destroy(store->buffer);
+            }
         }
         for (page& opened : m_pages)
         {
@@ -88,60 +132,107 @@ namespace rendering_engine
         const page& target = m_pages[placed->page];
         m_device->write_buffer(target.vertex_buffer, vertex_data, vertex_bytes, placed->vertices.offset);
         m_device->write_buffer(target.index_buffer, indices, index_bytes, placed->indices.offset);
-        placed->clusters = place_clusters(clusters);
+        place_clusters(*placed, std::span<const uint32_t>{indices, static_cast<std::size_t>(index_count)}, clusters);
         return placed;
     }
 
-    range_allocator::range mesh_arena::place_clusters(std::span<const assets::mesh_cluster> clusters)
+    range_allocator::range mesh_arena::place_words(word_store& store, std::span<const uint32_t> words)
     {
-        if (clusters.empty())
+        const uint64_t units = words.size() / store.unit_words;
+        if (units == 0)
         {
             return {};
         }
-        std::optional<range_allocator::range> placed = m_clusters.allocate(clusters.size());
+        std::optional<range_allocator::range> placed = store.allocator.allocate(units);
         if (!placed.has_value())
         {
-            // A larger buffer, with every record so far at its place.
+            // A larger buffer, with everything so far at its place.
             const uint64_t capacity = std::max<uint64_t>(
-                {uint64_t{4096}, m_clusters.capacity() * 2, m_clusters.capacity() + clusters.size()});
+                {uint64_t{4096}, store.allocator.capacity() * 2, store.allocator.capacity() + units});
             gpu::buffer_descriptor descriptor{};
-            descriptor.size = static_cast<std::size_t>(capacity * sizeof(gpu_cluster));
+            descriptor.size = static_cast<std::size_t>(capacity * store.unit_words * sizeof(uint32_t));
             descriptor.usage = gpu::buffer_usage_storage | gpu::buffer_usage_copy_dst;
             descriptor.hint = gpu::buffer_usage_hint::static_data;
-            std::vector<gpu_cluster> initial(static_cast<std::size_t>(capacity));
-            std::copy(m_cluster_records.begin(), m_cluster_records.end(), initial.begin());
+            std::vector<uint32_t> initial(static_cast<std::size_t>(capacity * store.unit_words), 0u);
+            std::copy(store.words.begin(), store.words.end(), initial.begin());
             descriptor.initial_data = initial.data();
             const gpu::buffer grown = m_device->create_buffer(descriptor);
             if (!grown.valid())
             {
-                LOG_WRN("mesh arena: could not grow the cluster buffer to %llu clusters; placing a mesh without them",
+                LOG_WRN("mesh arena: could not grow the %s to %llu units; placing a mesh without them",
+                        store.label,
                         static_cast<unsigned long long>(capacity));
                 return {};
             }
-            m_device->set_debug_name(grown, "mesh arena clusters");
-            if (m_cluster_buffer.valid())
+            m_device->set_debug_name(grown, store.label);
+            if (store.buffer.valid())
             {
-                m_device->destroy(m_cluster_buffer);
+                m_device->destroy(store.buffer);
             }
-            m_cluster_buffer = grown;
-            m_cluster_records = std::move(initial);
-            m_clusters.grow(capacity);
-            placed = m_clusters.allocate(clusters.size());
+            store.buffer = grown;
+            store.words = std::move(initial);
+            store.allocator.grow(capacity);
+            placed = store.allocator.allocate(units);
             if (!placed.has_value())
             {
                 return {};
             }
         }
-        const auto first = static_cast<std::size_t>(placed->offset);
+        const auto first = static_cast<std::size_t>(placed->offset * store.unit_words);
+        std::copy(words.begin(), words.end(), store.words.begin() + static_cast<std::ptrdiff_t>(first));
+        m_device->write_buffer(store.buffer, words.data(), words.size_bytes(), first * sizeof(uint32_t));
+        return *placed;
+    }
+
+    void mesh_arena::place_clusters(mesh_arena_allocation& placed,
+                                    std::span<const uint32_t> indices,
+                                    std::span<const assets::mesh_cluster> clusters)
+    {
+        if (clusters.empty())
+        {
+            return;
+        }
+        // Every cluster's geometry, back to back, or none when one cluster
+        // does not suit a mesh shader.
+        std::vector<uint32_t> geometry;
+        std::vector<uint32_t> offsets;
+        offsets.reserve(clusters.size());
+        for (const assets::mesh_cluster& cluster : clusters)
+        {
+            const std::vector<uint32_t> packed = pack_cluster_geometry(indices, cluster);
+            if (packed.empty())
+            {
+                geometry.clear();
+                offsets.clear();
+                break;
+            }
+            offsets.push_back(static_cast<uint32_t>(geometry.size()));
+            geometry.insert(geometry.end(), packed.begin(), packed.end());
+        }
+        uint32_t geometry_base = no_cluster_geometry;
+        if (!geometry.empty())
+        {
+            placed.cluster_geometry = place_words(m_geometry, geometry);
+            if (placed.cluster_geometry.size != 0)
+            {
+                geometry_base = static_cast<uint32_t>(placed.cluster_geometry.offset);
+            }
+        }
+
+        std::vector<uint32_t> records(clusters.size() * m_clusters.unit_words);
         for (std::size_t i = 0; i < clusters.size(); ++i)
         {
-            m_cluster_records[first + i] = pack_cluster(clusters[i]);
+            const uint32_t offset =
+                geometry_base == no_cluster_geometry ? no_cluster_geometry : geometry_base + offsets[i];
+            const gpu_cluster packed = pack_cluster(clusters[i], offset);
+            std::memcpy(&records[i * m_clusters.unit_words], &packed, sizeof(packed));
         }
-        m_device->write_buffer(m_cluster_buffer,
-                               &m_cluster_records[first],
-                               clusters.size() * sizeof(gpu_cluster),
-                               first * sizeof(gpu_cluster));
-        return *placed;
+        placed.clusters = place_words(m_clusters, records);
+        if (placed.clusters.size == 0 && placed.cluster_geometry.size != 0)
+        {
+            m_geometry.allocator.free(placed.cluster_geometry);
+            placed.cluster_geometry = {};
+        }
     }
 
     void mesh_arena::free(const mesh_arena_allocation& allocation)
@@ -151,7 +242,11 @@ namespace rendering_engine
         owner.indices.free(allocation.indices);
         if (allocation.clusters.size != 0)
         {
-            m_clusters.free(allocation.clusters);
+            m_clusters.allocator.free(allocation.clusters);
+        }
+        if (allocation.cluster_geometry.size != 0)
+        {
+            m_geometry.allocator.free(allocation.cluster_geometry);
         }
     }
 
@@ -179,6 +274,11 @@ namespace rendering_engine
         // built from; a device without ray queries ignores the usage.
         vertex_descriptor.usage =
             gpu::buffer_usage_vertex | gpu::buffer_usage_copy_dst | gpu::buffer_usage_acceleration_structure_input;
+        // A mesh shader reads the vertices as storage.
+        if (m_device->features().mesh_shader)
+        {
+            vertex_descriptor.usage |= gpu::buffer_usage_storage;
+        }
         vertex_descriptor.hint = gpu::buffer_usage_hint::static_data;
         opened.vertex_buffer = m_device->create_buffer(vertex_descriptor);
 

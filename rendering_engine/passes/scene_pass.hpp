@@ -263,7 +263,19 @@ namespace rendering_engine
         {
             gpu::pipeline shading{};
             gpu::pipeline depth{};
+            // The pipelines are the material's mesh twins, which draw the
+            // clusters of the item's batch the GPU culling kept
+            // (gpu_culling::draw_meshes).
+            bool mesh{false};
+            // The buffer the mesh stage reads the clusters' geometry from.
+            gpu::buffer cluster_geometry{};
         };
+
+        // The slot-1 group a mesh batch of record set @p record_set binds,
+        // over the frame's draw records, the culling's buffers, the
+        // clusters' geometry @p geometry and the vertices of @p vertices;
+        // built on first use and again when any of them changes.
+        gpu::bind_group mesh_group(uint32_t record_set, gpu::buffer vertices, gpu::buffer geometry) const;
 
         struct view_state;
 
@@ -496,6 +508,10 @@ namespace rendering_engine
         // at the view being drawn's, picked by prepare(), and are null
         // when the setting is off.
         gpu_culling* m_culling{nullptr};
+        // This frame's view state, whose mesh groups the walk binds, and
+        // the frame's draw records they read.
+        view_state* m_state{nullptr};
+        gpu::buffer m_draw_records{};
         depth_pyramid* m_pyramid{nullptr};
         // The view being drawn's instance culling (its view_state's);
         // null when the setting is off.

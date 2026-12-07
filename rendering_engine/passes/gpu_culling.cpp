@@ -34,6 +34,10 @@ namespace
     // Bytes of one indirect record (VkDrawIndexedIndirectCommand).
     constexpr uint32_t record_stride = 20;
 
+    // Bytes of one mesh-task launch: VkDrawMeshTasksIndirectCommandEXT's
+    // three words and the task count.
+    constexpr uint32_t mesh_launch_stride = 16;
+
     gpu::shader_module compile(gpu::device& device, const char* path)
     {
         gpu::shader_module_descriptor descriptor{};
@@ -86,7 +90,9 @@ namespace rendering_engine
                                        gpu::shader_bindings::cull_records,
                                        gpu::shader_bindings::cull_counts,
                                        gpu::shader_bindings::cull_history,
-                                       gpu::shader_bindings::cull_clusters})
+                                       gpu::shader_bindings::cull_clusters,
+                                       gpu::shader_bindings::cull_tasks,
+                                       gpu::shader_bindings::cull_mesh_launches})
         {
             layout.entries.push_back(entry(binding, gpu::binding_kind::storage_buffer));
         }
@@ -139,6 +145,8 @@ namespace rendering_engine
         }
         buffers.insert(buffers.end(), m_records.begin(), m_records.end());
         buffers.insert(buffers.end(), m_counts.begin(), m_counts.end());
+        buffers.insert(buffers.end(), m_tasks.begin(), m_tasks.end());
+        buffers.insert(buffers.end(), m_launches.begin(), m_launches.end());
         for (gpu::buffer buffer : buffers)
         {
             if (buffer.valid())
@@ -320,6 +328,19 @@ namespace rendering_engine
                    batches.size() * 2 * sizeof(uint32_t),
                    gpu::buffer_usage_storage | gpu::buffer_usage_indirect | gpu::buffer_usage_copy_src,
                    set == 0 ? "gpu cull counts" : "gpu cull second-phase counts");
+            // A mesh task (two words) per record slot, and a launch (four
+            // words, the shape of an indirect mesh-task command and the
+            // task count) per batch.
+            ensure(m_tasks[set],
+                   m_tasks_capacity[set],
+                   static_cast<std::size_t>(plan.record_count()) * 2 * sizeof(uint32_t),
+                   gpu::buffer_usage_storage,
+                   set == 0 ? "gpu cull mesh tasks" : "gpu cull second-phase mesh tasks");
+            ensure(m_launches[set],
+                   m_launches_capacity[set],
+                   batches.size() * mesh_launch_stride,
+                   gpu::buffer_usage_storage | gpu::buffer_usage_indirect,
+                   set == 0 ? "gpu cull mesh launches" : "gpu cull second-phase mesh launches");
         }
         if (!members.empty())
         {
@@ -389,6 +410,10 @@ namespace rendering_engine
             descriptor.entries.push_back(texture);
             descriptor.entries.push_back(
                 buffer_slot(gpu::shader_bindings::cull_clusters, gpu::binding_kind::storage_buffer, clusters));
+            descriptor.entries.push_back(
+                buffer_slot(gpu::shader_bindings::cull_tasks, gpu::binding_kind::storage_buffer, m_tasks[set]));
+            descriptor.entries.push_back(buffer_slot(
+                gpu::shader_bindings::cull_mesh_launches, gpu::binding_kind::storage_buffer, m_launches[set]));
             m_groups[set] = gpu.create_bind_group(descriptor);
         }
         m_group_pyramid = pyramid;
@@ -519,5 +544,22 @@ namespace rendering_engine
                                             static_cast<std::size_t>(batch) * sizeof(uint32_t),
                                             entry.record_count,
                                             record_stride);
+    }
+
+    void gpu_culling::draw_meshes(gpu::render_pass_encoder& encoder, uint32_t batch, uint32_t record_set) const
+    {
+        encoder.draw_mesh_tasks_indirect(
+            m_launches[record_set], static_cast<std::size_t>(batch) * mesh_launch_stride, 1, mesh_launch_stride);
+    }
+
+    gpu_culling::mesh_inputs gpu_culling::mesh_buffers(uint32_t record_set) const
+    {
+        mesh_inputs inputs;
+        inputs.members = m_members;
+        inputs.batches = m_batches;
+        inputs.tasks = m_tasks[record_set];
+        inputs.launches = m_launches[record_set];
+        inputs.clusters = m_cluster_buffer.valid() ? m_cluster_buffer : m_empty_clusters;
+        return inputs;
     }
 } // namespace rendering_engine

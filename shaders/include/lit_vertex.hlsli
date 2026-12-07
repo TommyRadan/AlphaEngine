@@ -23,6 +23,10 @@
 //   AE_MATERIAL_BY_INDEX  the draw's material slot is handed to the
 //                         fragment stage, which reads its material's record
 //                         at it
+//   AE_MESH_SHADER        the stage is compiled as the mesh stage of a mesh
+//                         pipeline (ms_main below), which draws a cluster the
+//                         GPU culling kept: it reads the cluster's vertices
+//                         from the mesh arena and runs lit_vertex on each
 #ifndef AE_LIT_VERTEX_HLSLI
 #define AE_LIT_VERTEX_HLSLI
 
@@ -110,6 +114,9 @@ vertex_output lit_vertex(vertex_input input)
     // An instanced draw is a direct draw whose instance index counts its
     // instances, so it reads its record at the pushed index alone.
     DrawData draw = draw_record_pushed();
+#elif defined(AE_MESH_SHADER)
+    // The mesh stage names the draw's record itself (ms_main).
+    DrawData draw = u_draws[input.instance];
 #else
     DrawData draw = draw_record(input.instance);
 #endif
@@ -183,5 +190,130 @@ float3 perturb_normal(float3 N, float4 worldTangent, float3 tangentNormal)
     float3 B = cross(N, T) * worldTangent.w;
     return normalize(mul(tangentNormal, float3x3(T, B, N)));
 }
+
+#ifdef AE_MESH_SHADER
+// The mesh stage of a lit material's mesh pipeline: one workgroup per
+// cluster the GPU culling kept in a batch (rendering_engine::gpu_culling,
+// shaders/passes/gpu_cull_compact.hlsl), the batch's index pushed in place
+// of a draw index. A workgroup reads its task (the cull plan's member and
+// the cluster among the member's), the cluster's geometry in the mesh
+// arena (rendering_engine::pack_cluster_geometry: its vertices, then its
+// triangles), loads each vertex's record from the arena page and runs the
+// same lit_vertex a vertex pipeline runs on it, so the two draw the same
+// image. Rigid, uninstanced draws of the standard records only (position,
+// uv and normal, then the tangent, which HAS_TANGENTS reads), as many words
+// a record as the batch says.
+
+// rendering_engine::gpu_cull_member, as CullMember in include/gpu_cull.hlsli.
+struct MeshMember
+{
+    float4 boundsMin;
+    float4 boundsMax;
+    uint indexCount;
+    uint firstIndex;
+    int baseVertex;
+    uint drawIndex;
+    uint firstCluster;
+    uint clusterCount;
+    uint clusterFlags;
+    uint padding;
+    float4 worldRows[3];
+};
+
+// rendering_engine::gpu_cull_batch, as CullBatch.
+struct MeshBatch
+{
+    uint firstMember;
+    uint memberCount;
+    uint firstRecord;
+    uint view;
+    uint recordCount;
+    uint vertexWords;
+    uint padding0;
+    uint padding1;
+};
+
+[[vk::binding(BINDING_MESH_MEMBERS, 1)]] StructuredBuffer<MeshMember> u_mesh_members;
+[[vk::binding(BINDING_MESH_BATCHES, 1)]] StructuredBuffer<MeshBatch> u_mesh_batches;
+[[vk::binding(BINDING_MESH_TASKS, 1)]] StructuredBuffer<uint2> u_mesh_tasks;
+[[vk::binding(BINDING_MESH_LAUNCHES, 1)]] StructuredBuffer<uint4> u_mesh_launches;
+// rendering_engine::gpu_cluster, four float4s a cluster.
+[[vk::binding(BINDING_MESH_CLUSTERS, 1)]] StructuredBuffer<float4> u_mesh_clusters;
+[[vk::binding(BINDING_MESH_CLUSTER_GEOMETRY, 1)]] StructuredBuffer<uint> u_mesh_cluster_geometry;
+[[vk::binding(BINDING_MESH_VERTICES, 1)]] StructuredBuffer<uint> u_mesh_vertices;
+
+// Must match rendering_engine::max_cluster_vertices and
+// max_cluster_triangles, and the launch rows of gpu_cull_compact.hlsl.
+#define AE_MESH_MAX_VERTICES 64
+#define AE_MESH_MAX_TRIANGLES 124
+#define AE_MESH_LAUNCH_ROW 65535u
+
+float mesh_vertex_word(uint at)
+{
+    return asfloat(u_mesh_vertices[at]);
+}
+
+// The record of vertex @p vertex of the arena page, @p words 32-bit words a
+// record, as the vertex input of a vertex pipeline would fetch it
+// (assets::vertex_position_uv_normal and its tangent twin).
+vertex_input load_mesh_vertex(uint vertex, uint words)
+{
+    uint at = vertex * words;
+    vertex_input input = (vertex_input)0;
+    input.position = float3(mesh_vertex_word(at), mesh_vertex_word(at + 1u), mesh_vertex_word(at + 2u));
+    input.uv = float2(mesh_vertex_word(at + 3u), mesh_vertex_word(at + 4u));
+    input.normal = float3(mesh_vertex_word(at + 5u), mesh_vertex_word(at + 6u), mesh_vertex_word(at + 7u));
+#ifdef HAS_TANGENTS
+    input.tangent = float4(
+        mesh_vertex_word(at + 8u), mesh_vertex_word(at + 9u), mesh_vertex_word(at + 10u), mesh_vertex_word(at + 11u));
+#endif
+    return input;
+}
+
+[outputtopology("triangle")]
+[numthreads(AE_MESH_MAX_VERTICES, 1, 1)]
+void ms_main(uint3 group : SV_GroupID,
+             uint lane : SV_GroupThreadID,
+             out vertices vertex_output verts[AE_MESH_MAX_VERTICES],
+             out indices uint3 triangles[AE_MESH_MAX_TRIANGLES])
+{
+    uint batchIndex = u_draw_index.index;
+    uint task = group.x + group.y * AE_MESH_LAUNCH_ROW;
+    // A launch spans whole rows; the workgroups past the batch's tasks
+    // draw nothing.
+    MeshBatch batch = u_mesh_batches[batchIndex];
+    MeshMember member = (MeshMember)0;
+    uint geometry = 0u;
+    uint vertexCount = 0u;
+    uint triangleCount = 0u;
+    if (task < u_mesh_launches[batchIndex].w)
+    {
+        uint2 kept = u_mesh_tasks[batch.firstRecord + task];
+        member = u_mesh_members[kept.x];
+        uint cluster = (member.firstCluster + kept.y) * 4u;
+        triangleCount = asuint(u_mesh_clusters[cluster + 1u].w) / 3u;
+        geometry = asuint(u_mesh_clusters[cluster + 3u].w);
+        vertexCount = u_mesh_cluster_geometry[geometry];
+    }
+    // Once per workgroup, before any output is written.
+    SetMeshOutputCounts(vertexCount, triangleCount);
+
+    if (lane < vertexCount)
+    {
+        // An index of the geometry plus its base vertex: the vertex of the
+        // page, which an indexed draw's vertex index names too.
+        uint vertex = uint(int(u_mesh_cluster_geometry[geometry + 1u + lane]) + member.baseVertex);
+        vertex_input input = load_mesh_vertex(vertex, batch.vertexWords);
+        input.instance = member.drawIndex;
+        input.ae_vertex_id = vertex;
+        verts[lane] = lit_vertex(input);
+    }
+    for (uint t = lane; t < triangleCount; t += AE_MESH_MAX_VERTICES)
+    {
+        uint corners = u_mesh_cluster_geometry[geometry + 1u + vertexCount + t];
+        triangles[t] = uint3(corners & 0xffu, (corners >> 8) & 0xffu, (corners >> 16) & 0xffu);
+    }
+}
+#endif // AE_MESH_SHADER
 
 #endif // AE_LIT_VERTEX_HLSLI

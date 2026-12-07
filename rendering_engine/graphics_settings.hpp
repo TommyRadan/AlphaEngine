@@ -208,6 +208,14 @@ namespace rendering_engine
          */
         bool cluster_culling{true};
 
+        /**
+         * @brief Whether the clusters @ref cluster_culling keeps are drawn through mesh shaders where the device has
+         *        them (@c gpu::device_features::mesh_shader): the standard material's mesh pipeline draws each kept
+         *        cluster as a mesh workgroup, a batch as one mesh-task launch. Off, or on a device without them,
+         *        each kept cluster is an indirect draw of its own. On by default.
+         */
+        bool mesh_shaders{true};
+
         /** @brief Upper bound of @ref anisotropy, the most samples any desktop GPU's anisotropic filter takes. */
         static constexpr unsigned int max_anisotropy = 16;
 
