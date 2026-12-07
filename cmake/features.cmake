@@ -41,8 +41,11 @@
 # component of a feature the build lacks loads as a placeholder, and a
 # script that calls into one raises a Lua error. In the shared form
 # (ALPHAENGINE_SHARED, shared_engine.cmake) the library holds, and
-# exports, only the code of the features the build has. At least one GPU
-# backend is on.
+# exports, only the code of the features the build has. With every GPU
+# backend off the build has the null backend alone, which every build has
+# (rendering_engine/gpu/backend/null/): an engine that runs headless only,
+# a dedicated server's (alpha_add_game(... SERVER)), which needs no GPU
+# library at build or run time.
 #
 # A game chooses them before it adds the engine, as cache entries on the
 # command line or in a preset, or as variables of its own CMakeLists.txt:
@@ -93,8 +96,7 @@ if(ALPHAENGINE_WITH_METAL AND NOT APPLE)
     message(FATAL_ERROR "ALPHAENGINE_WITH_METAL: the Metal backend builds for Apple platforms only")
 endif()
 if(NOT ALPHAENGINE_WITH_VULKAN AND NOT ALPHAENGINE_WITH_D3D12 AND NOT ALPHAENGINE_WITH_METAL)
-    message(FATAL_ERROR "Every GPU backend is off: turn on one of ALPHAENGINE_WITH_VULKAN, ALPHAENGINE_WITH_D3D12 "
-        "(Windows) and ALPHAENGINE_WITH_METAL (Apple platforms)")
+    message(STATUS "Every GPU backend is off: the engine runs headless only, on the null backend")
 endif()
 
 set(ALPHAENGINE_FEATURES "")
