@@ -9,6 +9,7 @@
 #include <assets/cluster_pages.hpp>
 #include <core/log.hpp>
 #include <core/profiler.hpp>
+#include <core/vfs/vfs.hpp>
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <rendering_engine/resources/mesh_asset.hpp>
@@ -100,7 +101,7 @@ namespace rendering_engine
             budget_bytes,
             max_loading,
             [this](cluster_page_ref ref, const assets::cluster_page&, std::span<const std::byte> payload)
-            { return upload(m_meshes[ref.mesh], ref.page, payload, false); },
+            { return upload(m_meshes[ref.mesh], ref.page, payload); },
             [this](cluster_page_ref ref) { release(m_meshes[ref.mesh], ref.page); });
     }
 
@@ -258,10 +259,10 @@ namespace rendering_engine
     }
 
     std::optional<std::uint32_t>
-    cluster_streaming::upload(mesh_entry& entry, std::uint32_t page, std::span<const std::byte> payload, bool root)
+    cluster_streaming::upload(mesh_entry& entry, std::uint32_t page, std::span<const std::byte> payload)
     {
-        (void)root;
-        if (!entry.live || entry.expired || entry.asset.expired() || page >= entry.placements.size())
+        if (!entry.live || entry.expired || entry.whole.has_value() || entry.asset.expired() ||
+            page >= entry.placements.size())
         {
             return std::nullopt;
         }
@@ -327,7 +328,7 @@ namespace rendering_engine
         {
             return;
         }
-        if (!entry.expired)
+        if (!entry.expired && !entry.whole.has_value())
         {
             const assets::cluster_paging& paging = *entry.paging;
             const assets::cluster_page& description = paging.pages[page];
@@ -395,6 +396,178 @@ namespace rendering_engine
         return entry != nullptr ? entry->paging.get() : nullptr;
     }
 
+    bool cluster_streaming::held_whole(const mesh_asset& asset) const
+    {
+        const mesh_entry* entry = find(asset);
+        return entry != nullptr && entry->whole.has_value();
+    }
+
+    bool cluster_streaming::hold_whole(const mesh_asset& asset)
+    {
+        mesh_entry* found = find(asset);
+        if (found == nullptr)
+        {
+            return false;
+        }
+        if (found->whole.has_value())
+        {
+            return true;
+        }
+        mesh_entry& entry = *found;
+        const std::shared_ptr<mesh_asset> owner = entry.asset.lock();
+        if (owner == nullptr)
+        {
+            return false;
+        }
+        const assets::cluster_paging& paging = *entry.paging;
+        // Every page's payload: in memory, or read from the cooked model.
+        std::vector<std::vector<std::byte>> payloads(paging.pages.size());
+        for (std::uint32_t page = 0; page < paging.pages.size(); ++page)
+        {
+            const assets::cluster_page& description = paging.pages[page];
+            if (!description.bytes.empty())
+            {
+                payloads[page] = description.bytes;
+                continue;
+            }
+            std::string error;
+            if (paging.file.empty() ||
+                !core::default_vfs().read_file_range(
+                    paging.file, paging.section + description.offset, description.size, payloads[page], &error))
+            {
+                LOG_WRN("cluster streaming: a mesh drawn whole keeps streaming: page %u could not be read: %s",
+                        page,
+                        error.c_str());
+                return false;
+            }
+        }
+
+        // The pages' vertices back to back, each page's words moved to its
+        // vertices' place, and the indices of the full level's clusters
+        // first, so the whole-mesh range is the full level.
+        const std::size_t full_level = owner->clusters.size();
+        std::vector<std::byte> vertices;
+        std::vector<std::uint32_t> words;
+        std::vector<std::uint32_t> page_vertex(paging.pages.size());
+        std::vector<std::uint32_t> page_word(paging.pages.size());
+        std::uint32_t vertex_total = 0;
+        for (std::uint32_t page = 0; page < paging.pages.size(); ++page)
+        {
+            const assets::cluster_page& description = paging.pages[page];
+            const std::span<const std::uint32_t> page_words =
+                assets::cluster_page_geometry(description, payloads[page]);
+            const std::span<const std::byte> page_vertices =
+                assets::cluster_page_vertices(description, payloads[page], entry.vertex_stride);
+            if (page_words.empty() || page_vertices.empty())
+            {
+                LOG_WRN("cluster streaming: a mesh drawn whole keeps streaming: page %u is not whole", page);
+                return false;
+            }
+            page_vertex[page] = vertex_total;
+            page_word[page] = static_cast<std::uint32_t>(words.size());
+            vertices.insert(vertices.end(), page_vertices.begin(), page_vertices.end());
+            words.insert(words.end(), page_words.begin(), page_words.end());
+            vertex_total += description.vertex_count;
+        }
+        std::uint64_t index_total = 0;
+        for (const assets::mesh_cluster& cluster : entry.clusters)
+        {
+            index_total += cluster.index_count;
+        }
+        const std::optional<cluster_page_placement> placed = entry.arena->reserve_cluster_page(
+            entry.records.page, vertices.size(), entry.vertex_stride, index_total, words.size());
+        if (!placed.has_value())
+        {
+            LOG_WRN("cluster streaming: a mesh drawn whole keeps streaming: its arena page has no room for it");
+            return false;
+        }
+        const std::uint32_t first_vertex = mesh_arena::first_vertex_of(*placed, entry.vertex_stride);
+
+        // Each cluster's vertex list moved to the run, and its triangles as
+        // indices, the full level's first.
+        std::vector<std::uint32_t> runs(entry.clusters.size());
+        std::vector<std::uint32_t> indices;
+        indices.reserve(static_cast<std::size_t>(index_total));
+        for (const bool full : {true, false})
+        {
+            for (std::uint32_t c = 0; c < entry.clusters.size(); ++c)
+            {
+                if ((c < full_level) != full)
+                {
+                    continue;
+                }
+                const std::uint32_t page = paging.groups[paging.group[c]].page;
+                const std::uint32_t at = page_word[page] + paging.geometry[c];
+                const std::uint32_t used = words[at];
+                runs[c] = static_cast<std::uint32_t>(indices.size());
+                for (std::uint32_t t = 0; t < entry.clusters[c].index_count / 3; ++t)
+                {
+                    const std::uint32_t packed = words[at + 1 + used + t];
+                    for (std::uint32_t corner = 0; corner < 3; ++corner)
+                    {
+                        const std::uint32_t local = words[at + 1 + ((packed >> (corner * 8)) & 0xffu)];
+                        indices.push_back(first_vertex + page_vertex[page] + local);
+                    }
+                }
+            }
+        }
+        for (std::uint32_t page = 0; page < paging.pages.size(); ++page)
+        {
+            const std::uint32_t end =
+                page + 1 < paging.pages.size() ? page_word[page + 1] : static_cast<std::uint32_t>(words.size());
+            // Rewrite only the vertex lists, which each cluster's first word counts.
+            const assets::cluster_page& description = paging.pages[page];
+            for (std::uint32_t g = description.first_group; g < description.first_group + description.group_count; ++g)
+            {
+                const assets::cluster_group& group = paging.groups[g];
+                for (std::uint32_t m = group.first_member; m < group.first_member + group.member_count; ++m)
+                {
+                    const std::uint32_t at = page_word[page] + paging.geometry[paging.members[m]];
+                    const std::uint32_t used = words[at];
+                    for (std::uint32_t v = 0; v < used && at + 1 + v < end; ++v)
+                    {
+                        words[at + 1 + v] += first_vertex + page_vertex[page];
+                    }
+                }
+            }
+        }
+
+        // No more streaming: the pages' ranges go, the whole mesh is
+        // written and every record names its place in it. The mesh stays
+        // with the streamer, which no longer uploads or patches it, so its
+        // id is not handed to another mesh while it lives.
+        entry.whole = *placed;
+        for (std::uint32_t page = 0; page < entry.placements.size(); ++page)
+        {
+            release(entry, page);
+        }
+        entry.arena->write_cluster_page(*placed, vertices.data(), indices, words);
+        entry.first_index = static_cast<std::uint32_t>(placed->indices.offset / sizeof(std::uint32_t));
+        mesh_arena& arena = *entry.arena;
+        for (std::uint32_t c = 0; c < entry.clusters.size(); ++c)
+        {
+            const std::uint32_t page = paging.groups[paging.group[c]].page;
+            arena.patch_cluster(entry.records, c, cluster_word::first_index, runs[c]);
+            arena.patch_cluster(entry.records,
+                                c,
+                                cluster_word::geometry,
+                                static_cast<std::uint32_t>(placed->geometry.offset) + page_word[page] +
+                                    paging.geometry[c]);
+            arena.patch_cluster(entry.records, c, cluster_word::flags, 0u);
+        }
+        arena.flush_cluster_patches();
+        std::uint32_t full_indices = 0;
+        for (std::size_t c = 0; c < full_level && c < entry.clusters.size(); ++c)
+        {
+            full_indices += entry.clusters[c].index_count;
+        }
+        owner->first_index = entry.first_index;
+        owner->index_count = full_indices;
+        owner->vertex_count = first_vertex + vertex_total;
+        LOG_DBG("cluster streaming: a mesh drawn whole is held whole, %u vertices", vertex_total);
+        return true;
+    }
+
     std::size_t cluster_streaming::mesh_count() const noexcept
     {
         return static_cast<std::size_t>(
@@ -421,7 +594,24 @@ namespace rendering_engine
                 {
                     release(entry, page);
                 }
+                if (entry.whole.has_value())
+                {
+                    entry.arena->free_cluster_page(*entry.whole);
+                }
                 entry = mesh_entry{};
+            }
+        }
+        // A mesh a whole-mesh path drew is held whole from now on.
+        for (mesh_entry& entry : m_meshes)
+        {
+            if (!entry.live || entry.whole.has_value())
+            {
+                continue;
+            }
+            const std::shared_ptr<mesh_asset> asset = entry.asset.lock();
+            if (asset != nullptr && asset->wants_whole.load(std::memory_order_relaxed))
+            {
+                hold_whole(*asset);
             }
         }
         m_streamer.update();

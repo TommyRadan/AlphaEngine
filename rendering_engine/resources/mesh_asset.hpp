@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -126,6 +127,21 @@ namespace rendering_engine
         // its root page, the coarsest surface. Its draws address the arena
         // page from @ref base_vertex 0.
         bool streamed{false};
+
+        // Set by a path that draws a streamed mesh whole (an instanced draw,
+        // a skinned one, or one while cluster culling is off), which its
+        // root page alone would draw coarse: the cluster streaming then
+        // holds the mesh whole from its next update on.
+        mutable std::atomic<bool> wants_whole{false};
+
+        /** @brief Asks, for a streamed mesh, that it be held whole (@ref wants_whole). */
+        void ask_whole() const noexcept
+        {
+            if (streamed)
+            {
+                wants_whole.store(true, std::memory_order_relaxed);
+            }
+        }
 
         /**
          * @brief Whether a mesh shader can draw the clusters: they are on the

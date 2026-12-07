@@ -26,9 +26,13 @@
  * selection runs: the pages whose clusters it draws, and the finer pages of
  * the clusters it draws in their place.
  *
- * What reads a streamed mesh whole reads its root page: a draw that does
- * not cull by cluster, and the ray-tracing structures built over the mesh
- * (its vertex count runs to the root page's last vertex from vertex 0).
+ * A path that draws a streamed mesh whole (an instanced draw, a skinned
+ * one, a mesh particle, or any draw while cluster culling is off) asks for
+ * it whole (@c mesh_asset::ask_whole): its next update reads every page and
+ * holds the mesh whole, its full level first, so that path draws the full
+ * level and the mesh streams no more. Until then it draws the root page,
+ * and so do the ray-tracing structures built over a streamed mesh (its
+ * vertex count runs to the root page's last vertex from vertex 0).
  * Geometry with lightmap UVs (the bake and the lightmap lookup address its
  * vertices) or morph targets does not stream, and keeps its whole hierarchy
  * in the arena, as does every mesh while cluster streaming is off;
@@ -136,6 +140,18 @@ namespace rendering_engine
             return m_streamer.stats();
         }
 
+        /**
+         * @brief Holds the streamed mesh @p asset whole: reads every page
+         *        (from its cooked model, or memory), places them in one run of
+         *        its arena page with the full level's indices first, patches
+         *        every record to held and stops streaming it. False, leaving
+         *        it streaming, when a page cannot be read or placed.
+         */
+        bool hold_whole(const mesh_asset& asset);
+
+        /** @brief Whether @p asset is held whole after streaming. */
+        bool held_whole(const mesh_asset& asset) const;
+
         /** @brief Streamed meshes held. */
         std::size_t mesh_count() const noexcept;
 
@@ -164,6 +180,8 @@ namespace rendering_engine
             // Per group, the clusters simplified from it.
             std::vector<std::vector<std::uint32_t>> sourced_by;
             std::vector<std::optional<cluster_page_placement>> placements;
+            // Where the whole mesh lives once held whole (@ref hold_whole).
+            std::optional<cluster_page_placement> whole;
             bool live{false};
             // The asset is gone: releasing a page frees its ranges only.
             bool expired{false};
@@ -172,8 +190,7 @@ namespace rendering_engine
         // Places @p payload of page @p page of @p entry in its arena page
         // and patches its clusters' records; the geometry words' base, or
         // nothing when it does not fit.
-        std::optional<std::uint32_t>
-        upload(mesh_entry& entry, std::uint32_t page, std::span<const std::byte> payload, bool root);
+        std::optional<std::uint32_t> upload(mesh_entry& entry, std::uint32_t page, std::span<const std::byte> payload);
         // Patches page @p page's clusters back to absent and frees its ranges.
         void release(mesh_entry& entry, std::uint32_t page);
         mesh_entry* find(const mesh_asset& asset);
