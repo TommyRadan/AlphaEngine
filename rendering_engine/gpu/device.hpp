@@ -144,7 +144,8 @@ namespace rendering_engine::gpu
         bool vertex_index_includes_base_vertex{true};
         // Acceleration structures and inline ray queries from compute and
         // pixel shaders (gpu/acceleration_structure.hpp): Vulkan's
-        // VK_KHR_acceleration_structure with VK_KHR_ray_query. Without
+        // VK_KHR_acceleration_structure with VK_KHR_ray_query, Metal's
+        // supportsRaytracing. Without
         // it no structure is created and a caller takes its fallback.
         bool ray_query{false};
     };

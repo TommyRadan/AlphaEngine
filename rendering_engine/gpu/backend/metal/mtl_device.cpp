@@ -154,6 +154,9 @@ namespace rendering_engine::gpu::backend::metal
         m_features.debug_labels = true;
         // Compute writes cube-map mip levels through a view of each level.
         m_features.compute_prefilter = true;
+        // Acceleration structures and intersection queries, read through
+        // the Tier 2 argument buffers every bind group is.
+        m_features.ray_query = m_device->supportsRaytracing();
 
         m_limits = {};
         m_limits.max_texture_size_2d = 16384;
@@ -265,6 +268,9 @@ namespace rendering_engine::gpu::backend::metal
                 }
             });
         m_memory_heaps.for_each([this](mtl_memory_heap& record) { release_deferred(record.heap); });
+        m_acceleration_structures.for_each([this](mtl_acceleration_structure& record)
+                                           { release_acceleration_structure(record); });
+        m_acceleration_structures.clear();
         m_buffers.clear();
         m_mesh_bytes = 0;
         m_buffer_bytes = 0;

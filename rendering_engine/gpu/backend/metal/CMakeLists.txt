@@ -14,6 +14,7 @@ if(ALPHAENGINE_WITH_METAL)
         mtl_command_encoder.hpp
         mtl_device.cpp
         mtl_device.hpp
+        mtl_device_acceleration_structure.cpp
         mtl_device_buffer.cpp
         mtl_device_pipeline.cpp
         mtl_device_texture.cpp

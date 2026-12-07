@@ -124,6 +124,7 @@ namespace rendering_engine::gpu::backend::metal
             collect(resources.sampled_images);
             collect(resources.separate_images);
             collect(resources.separate_samplers);
+            collect(resources.acceleration_structures);
             std::sort(sets.begin(), sets.end());
             sets.erase(std::unique(sets.begin(), sets.end()), sets.end());
             return sets;
@@ -218,8 +219,20 @@ namespace rendering_engine::gpu::backend::metal
                         compiler.add_msl_resource_binding(image);
                         break;
                     }
-                    case binding_kind::sampler:
                     case binding_kind::acceleration_structure:
+                    {
+                        // The structure's resource ID in its member. It is
+                        // declared as a buffer-indexed resource, the one kind
+                        // every SPIRV-Cross release pads argument buffers for;
+                        // inline_acceleration_structure_members gives the
+                        // member its structure type.
+                        spirv_cross::MSLResourceBinding structure =
+                            resource_binding(*model, set, slot.binding, spirv_cross::SPIRType::Void);
+                        structure.msl_buffer = slot.member;
+                        compiler.add_msl_resource_binding(structure);
+                        break;
+                    }
+                    case binding_kind::sampler:
                         break;
                     }
                 }
@@ -231,7 +244,7 @@ namespace rendering_engine::gpu::backend::metal
             compiler.add_msl_resource_binding(push);
 
             msl_shader shader{};
-            shader.source = compiler.compile();
+            shader.source = inline_acceleration_structure_members(compiler.compile());
             const spirv_cross::SmallVector<spirv_cross::EntryPoint> entry_points =
                 compiler.get_entry_points_and_stages();
             if (entry_points.empty())

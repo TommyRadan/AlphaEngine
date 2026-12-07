@@ -245,8 +245,17 @@ namespace rendering_engine::gpu::backend::metal
                 bound.groups[group] = record->argument_data;
                 // The resources the argument buffer refers to are made
                 // resident once per encoder, for every stage and usage they
-                // are read with.
-                for (const mtl_bound_resource& resource : record->resources)
+                // are read with, the structures a traced top-level one names
+                // among them.
+                std::vector<mtl_bound_resource> traced;
+                const std::vector<mtl_bound_resource>* residents = &record->resources;
+                if (!record->acceleration_structures.empty())
+                {
+                    traced = record->resources;
+                    m_device.acceleration_structure_residents(*record, traced);
+                    residents = &traced;
+                }
+                for (const mtl_bound_resource& resource : *residents)
                 {
                     const MTL::RenderStages stages = render_stages_of(resource);
                     const MTL::ResourceUsage usage = usage_of(resource);
@@ -774,7 +783,15 @@ namespace rendering_engine::gpu::backend::metal
             }
             m_encoder->setBuffer(record->arguments, record->arguments_offset, group);
             m_bound_groups[group] = record->argument_data;
-            for (const mtl_bound_resource& resource : record->resources)
+            std::vector<mtl_bound_resource> traced;
+            const std::vector<mtl_bound_resource>* residents = &record->resources;
+            if (!record->acceleration_structures.empty())
+            {
+                traced = record->resources;
+                m_device.acceleration_structure_residents(*record, traced);
+                residents = &traced;
+            }
+            for (const mtl_bound_resource& resource : *residents)
             {
                 const MTL::ResourceUsage usage = usage_of(resource);
                 auto [it, added] = m_resident.try_emplace(resource.resource, usage);
@@ -1019,6 +1036,24 @@ namespace rendering_engine::gpu::backend::metal
     {
         MTL::CommandBuffer* const commands = command_buffer();
         return commands != nullptr ? commands->blitCommandEncoder() : nullptr;
+    }
+
+    void mtl_command_encoder::build_bottom_level(acceleration_structure target, acceleration_structure_build_mode mode)
+    {
+        m_device.encode_bottom_level_build(command_buffer(), target, mode);
+    }
+
+    void mtl_command_encoder::build_top_level(acceleration_structure target,
+                                              std::span<const acceleration_structure_instance> instances,
+                                              acceleration_structure_build_mode mode)
+    {
+        m_device.encode_top_level_build(command_buffer(), target, instances, mode);
+    }
+
+    void mtl_command_encoder::compact_acceleration_structure(acceleration_structure target,
+                                                             acceleration_structure source)
+    {
+        m_device.encode_acceleration_structure_compaction(command_buffer(), target, source);
     }
 
     void mtl_command_encoder::copy_buffer_to_buffer(

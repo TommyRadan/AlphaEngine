@@ -114,4 +114,18 @@ namespace rendering_engine::gpu::backend::metal
      */
     std::optional<argument_layout> make_argument_layout(const bind_group_layout_descriptor& descriptor,
                                                         std::string& error);
+
+    /**
+     * @brief @p msl with every acceleration structure of an argument buffer
+     *        held in its member itself, as a resource ID, which is how a
+     *        bind group writes it.
+     *
+     * Older SPIRV-Cross releases (the Vulkan SDK's 1.3.296 among them) emit
+     * an acceleration structure member as a pointer to one and read it
+     * through that pointer; newer ones emit the structure itself. This
+     * rewrites the pointer form into the direct one, member and reads
+     * alike, so either release serves the same argument layout, and leaves
+     * source that has no such member as it is.
+     */
+    std::string inline_acceleration_structure_members(std::string msl);
 } // namespace rendering_engine::gpu::backend::metal

@@ -50,8 +50,10 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include <rendering_engine/gpu/backend/handle_pool.hpp>
@@ -64,6 +66,8 @@
 
 namespace MTL
 {
+    class AccelerationStructure;
+    class AccelerationStructureDescriptor;
     class BinaryArchive;
     class BlitCommandEncoder;
     class Buffer;
@@ -220,6 +224,40 @@ namespace rendering_engine::gpu::backend::metal
         std::byte* argument_data{nullptr};
         uint32_t dynamic_count{0};
         std::vector<mtl_bound_resource> resources;
+        // The acceleration structures the group binds, by handle id, with
+        // the stages that read them: the bottom-level structures a
+        // top-level one names change with each build, so they are made
+        // resident from its current build when the group is bound
+        // (mtl_device::acceleration_structure_residents).
+        std::vector<std::pair<uint64_t, shader_stages>> acceleration_structures;
+    };
+
+    struct mtl_acceleration_structure
+    {
+        // The descriptor it was created from: a bottom-level build reads
+        // its geometry, a top-level one its capacity, both its flags.
+        acceleration_structure_descriptor descriptor;
+        MTL::AccelerationStructure* structure{nullptr};
+        // Sized for the larger of a build and a refit; none for a
+        // compacted structure that cannot be refit.
+        MTL::Buffer* scratch{nullptr};
+        // A top-level structure's instances, one region of max_instances
+        // records per frame slot, in shared memory.
+        MTL::Buffer* instances{nullptr};
+        uint64_t instance_region_stride{0};
+        // The bottom-level structures the last top-level build named, in
+        // the order its instances index them; the structure reads them, so
+        // a pass that traces it makes each resident.
+        std::vector<MTL::AccelerationStructure*> bottom_levels;
+        uint32_t built_instances{0};
+        bool built{false};
+        // With acceleration_structure_allow_compaction: the four bytes the
+        // build writes the compacted size to, the command buffer that
+        // writes them (retained until read), and the size once read.
+        MTL::Buffer* compacted_size_buffer{nullptr};
+        MTL::CommandBuffer* compaction_commands{nullptr};
+        uint64_t compacted_size{0};
+        uint64_t memory_bytes{0};
     };
 
     struct mtl_query_set
@@ -276,8 +314,13 @@ namespace rendering_engine::gpu::backend::metal
         void destroy(pipeline handle) override;
         void destroy(bind_group handle) override;
         void destroy(query_set handle) override;
-        // No acceleration structures yet: the device reports no ray queries.
-        void destroy(acceleration_structure /*handle*/) override {}
+        void destroy(acceleration_structure handle) override;
+
+        // Acceleration structures (mtl_device_acceleration_structure.cpp).
+        acceleration_structure
+        create_acceleration_structure(const acceleration_structure_descriptor& descriptor) override;
+        uint64_t acceleration_structure_compacted_size(acceleration_structure source) override;
+        acceleration_structure create_compacted_acceleration_structure(acceleration_structure source) override;
         void destroy(memory_heap handle) override;
 
         void set_debug_name(buffer handle, const char* name) override;
@@ -365,6 +408,26 @@ namespace rendering_engine::gpu::backend::metal
         // Release @p object once every frame that could still use it has
         // completed.
         void release_deferred(NS::Object* object);
+
+        // Encode on @p commands a build or refit of the bottom-level
+        // structure @p target from its geometry. Metal tracks the hazards
+        // of every resource the device made, so nothing else is recorded.
+        void encode_bottom_level_build(MTL::CommandBuffer* commands,
+                                       acceleration_structure target,
+                                       acceleration_structure_build_mode mode);
+        // The same for the top-level structure @p target over @p instances.
+        void encode_top_level_build(MTL::CommandBuffer* commands,
+                                    acceleration_structure target,
+                                    std::span<const acceleration_structure_instance> instances,
+                                    acceleration_structure_build_mode mode);
+        // Encode the compacting copy of @p source into @p target.
+        void encode_acceleration_structure_compaction(MTL::CommandBuffer* commands,
+                                                      acceleration_structure target,
+                                                      acceleration_structure source);
+        // Appends to @p out every structure @p group binds and, for a
+        // top-level one, the bottom-level structures its last build names,
+        // each read by the stages of its slot.
+        void acceleration_structure_residents(const mtl_bind_group& group, std::vector<mtl_bound_resource>& out);
 
         const mtl_buffer* lookup_buffer(buffer handle) const
         {
@@ -471,6 +534,14 @@ namespace rendering_engine::gpu::backend::metal
             uint64_t frame{0};
             NS::Object* object{nullptr};
         };
+
+        // Helpers of mtl_device_acceleration_structure.cpp.
+        void release_acceleration_structure(mtl_acceleration_structure& record);
+        // A descriptor of @p record's geometry (bottom level) or of
+        // @p instance_count instances (top level), autoreleased; null on a
+        // buffer that no longer exists.
+        MTL::AccelerationStructureDescriptor*
+        describe(const mtl_acceleration_structure& record, uint32_t instance_count, uint64_t instance_offset);
 
         void create_swapchain_depth();
         void release_completed(uint64_t completed_frame);
@@ -599,6 +670,7 @@ namespace rendering_engine::gpu::backend::metal
         handle_pool<mtl_bind_group> m_bind_groups;
         handle_pool<mtl_query_set> m_query_sets;
         handle_pool<mtl_memory_heap> m_memory_heaps;
+        handle_pool<mtl_acceleration_structure> m_acceleration_structures;
 
         // The open transfer batch: uploads, mip generation and the copies a
         // texture's creation needs, in one command buffer.
