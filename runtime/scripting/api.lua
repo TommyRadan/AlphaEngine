@@ -1365,6 +1365,26 @@ time = {}
 ---@field environment_size? integer texels along the environment's cube face, 32 by default
 ---@field environment_update_angle? number radians the sun moves before the environment is built again
 
+--- A layer of volumetric clouds; every field left out keeps the default.
+---@class cloud_settings
+---@field bottom? number the layer's base above the ground, metres
+---@field thickness? number metres
+---@field coverage? number from 0 (clear) to 1 (overcast)
+---@field density? number extinction per metre at full density
+---@field shape_scale? number metres per tile of the shape noise
+---@field detail_scale? number metres per tile of the detail noise
+---@field weather_scale? number metres per tile of the weather map
+---@field detail_strength? number how deep the detail erodes the edges, from 0 to 1
+---@field wind? vec2 metres per second along world X and Y
+---@field forward_scattering? number the forward lobe's anisotropy
+---@field back_scattering? number the backward lobe's anisotropy
+---@field back_weight? number the backward lobe's share, from 0 to 1
+---@field ambient_strength? number the sky light's strength on the clouds
+---@field fade_distance? number metres over which far clouds fade into the sky
+---@field max_distance? number metres along a view ray the layer is marched
+---@field steps? integer the steps of a view ray's march, from 8 to 128
+---@field light_steps? integer the steps toward the sun from each, from 1 to 16
+
 --- An image-based-lighting environment and sky background.
 ---@class environment
 
@@ -1386,6 +1406,10 @@ function render.set_fog(settings) end
 --- lights the ambient from it; nil turns it off.
 ---@param settings atmosphere_settings?
 function render.set_atmosphere(settings) end
+--- Draws a layer of volumetric clouds over the sky, lit by the atmosphere's sun and sky, or by the first directional
+--- light and the ambient without one; nil turns it off.
+---@param settings cloud_settings?
+function render.set_clouds(settings) end
 --- Builds an environment from the engine's procedural sky.
 ---@param settings? sky_settings
 ---@return environment

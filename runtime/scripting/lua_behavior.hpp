@@ -578,7 +578,14 @@
  *   @c ozone_width, @c ground_albedo, @c ground_height,
  *   @c sun_angular_radius, @c sun_disk_intensity, @c environment_size and
  *   @c environment_update_angle, each left out keeping the Earth's), and
- *   @c set_atmosphere(nil) turns it off.
+ *   @c set_atmosphere(nil) turns it off. @c set_clouds(settings) draws a
+ *   layer of volumetric clouds over the sky (rendering_engine/lighting/
+ *   clouds.hpp: @c bottom, @c thickness, @c coverage, @c density,
+ *   @c shape_scale, @c detail_scale, @c weather_scale, @c detail_strength,
+ *   @c wind, a @c vec2, @c forward_scattering, @c back_scattering,
+ *   @c back_weight, @c ambient_strength, @c fade_distance, @c max_distance,
+ *   @c steps and @c light_steps, each left out keeping its default), and
+ *   @c set_clouds(nil) turns it off.
  * - @c engine — @c quit() asks the engine to quit, as closing the window
  *   does: the frame loop ends after the frame (and @c "quit" reaches the
  *   listeners in the next input stage); @c environment(name) reads one of

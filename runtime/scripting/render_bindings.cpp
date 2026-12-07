@@ -28,6 +28,7 @@
 #include <platform/window.hpp>
 #include <rendering_engine/fog.hpp>
 #include <rendering_engine/lighting/atmosphere.hpp>
+#include <rendering_engine/lighting/clouds.hpp>
 #include <rendering_engine/lighting/environment_probe.hpp>
 #include <rendering_engine/lighting/procedural_sky.hpp>
 #include <rendering_engine/render_texture.hpp>
@@ -71,6 +72,7 @@ namespace
             raise(std::string{function} + ": '" + key + "' is a " +
                   (std::is_same_v<T, float>         ? "number"
                    : std::is_same_v<T, std::string> ? "string"
+                   : std::is_same_v<T, math::vec2>  ? "vec2"
                                                     : "vec3"));
         }
         out = value.as<T>();
@@ -167,6 +169,47 @@ namespace
         }
         return atmosphere;
     }
+    rendering_engine::cloud_settings clouds_from(const sol::table& table)
+    {
+        rendering_engine::cloud_settings clouds{};
+        clouds.enabled = true;
+        const char* function = "render.set_clouds";
+        read_entry(table, function, "bottom", clouds.bottom);
+        read_entry(table, function, "thickness", clouds.thickness);
+        read_entry(table, function, "coverage", clouds.coverage);
+        read_entry(table, function, "density", clouds.density);
+        read_entry(table, function, "shape_scale", clouds.shape_scale);
+        read_entry(table, function, "detail_scale", clouds.detail_scale);
+        read_entry(table, function, "weather_scale", clouds.weather_scale);
+        read_entry(table, function, "detail_strength", clouds.detail_strength);
+        read_entry(table, function, "wind", clouds.wind);
+        read_entry(table, function, "forward_scattering", clouds.forward_scattering);
+        read_entry(table, function, "back_scattering", clouds.back_scattering);
+        read_entry(table, function, "back_weight", clouds.back_weight);
+        read_entry(table, function, "ambient_strength", clouds.ambient_strength);
+        read_entry(table, function, "fade_distance", clouds.fade_distance);
+        read_entry(table, function, "max_distance", clouds.max_distance);
+        float steps = static_cast<float>(clouds.steps);
+        float light_steps = static_cast<float>(clouds.light_steps);
+        read_entry(table, function, "steps", steps);
+        read_entry(table, function, "light_steps", light_steps);
+        if (!(steps >= 8.0f && steps <= 128.0f) || !(light_steps >= 1.0f && light_steps <= 16.0f))
+        {
+            raise("render.set_clouds: 'steps' is from 8 to 128 and 'light_steps' from 1 to 16");
+        }
+        clouds.steps = static_cast<std::uint32_t>(steps);
+        clouds.light_steps = static_cast<std::uint32_t>(light_steps);
+        if (!(clouds.thickness > 0.0f) || !(clouds.shape_scale > 0.0f) || !(clouds.detail_scale > 0.0f) ||
+            !(clouds.weather_scale > 0.0f))
+        {
+            raise("render.set_clouds: the thickness and the noises' scales are above 0");
+        }
+        if (!(clouds.coverage >= 0.0f && clouds.coverage <= 1.0f))
+        {
+            raise("render.set_clouds: 'coverage' is from 0 to 1");
+        }
+        return clouds;
+    }
 } // namespace
 
 void runtime::scripting::bind_render(script_host::state& host)
@@ -226,6 +269,19 @@ void runtime::scripting::bind_render(script_host::state& host)
             raise("render.set_atmosphere takes a table of atmosphere settings, or nil for none");
         }
         renderer_of(owner->services, "render.set_atmosphere").set_atmosphere(atmosphere);
+    };
+    render["set_clouds"] = [owner](const sol::object& settings)
+    {
+        rendering_engine::cloud_settings clouds{};
+        if (settings.get_type() == sol::type::table)
+        {
+            clouds = clouds_from(settings.as<sol::table>());
+        }
+        else if (settings.get_type() != sol::type::lua_nil)
+        {
+            raise("render.set_clouds takes a table of cloud settings, or nil for none");
+        }
+        renderer_of(owner->services, "render.set_clouds").set_clouds(clouds);
     };
     render["create_sky"] = [owner](sol::optional<sol::table> settings)
     {
