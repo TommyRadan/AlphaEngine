@@ -37,3 +37,7 @@ endif()
 if(ALPHAENGINE_WITH_AUDIO)
     target_sources(alpha_world PRIVATE audio_bindings.cpp)
 endif()
+# Lua's net table, with the engine's networking.
+if(ALPHAENGINE_WITH_NETWORKING)
+    target_sources(alpha_world PRIVATE network_bindings.cpp)
+endif()

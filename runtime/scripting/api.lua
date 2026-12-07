@@ -1418,6 +1418,80 @@ function events.off(id) end
 ---@param payload? any
 function events.emit(name, payload) end
 
+--- A server on the network transport (net.host). A peer is a client's slot on it; a delivery is "reliable" (the
+--- default: once, in order, up to 256 KiB) or "unreliable" (at most 1 KiB, maybe lost).
+---@class net_server
+local net_server = {}
+---@return integer
+function net_server:port() end
+---@return string
+function net_server:address() end
+---@return boolean
+function net_server:running() end
+---@return integer
+function net_server:connected_count() end
+---@param peer integer
+---@return boolean
+function net_server:connected(peer) end
+---@param peer integer
+---@return integer
+function net_server:client_id(peer) end
+--- False when the payload is too large for its channel or the queue is full.
+---@param peer integer
+---@param data string
+---@param delivery? "reliable"|"unreliable"
+---@return boolean
+function net_server:send(peer, data, delivery) end
+---@param data string
+---@param delivery? "reliable"|"unreliable"
+---@return integer sent
+function net_server:broadcast(data, delivery) end
+---@return { peer: integer, data: string, delivery: string }?
+function net_server:receive() end
+--- The next client to connect or leave.
+---@return { event: "connected"|"disconnected", peer: integer, id: integer }?
+function net_server:poll() end
+---@param peer integer
+---@return table
+function net_server:stats(peer) end
+---@param conditions { latency_ms: number?, jitter_ms: number?, loss_percent: number?, duplicate_percent: number? }
+function net_server:set_conditions(conditions) end
+---@param peer integer
+function net_server:disconnect(peer) end
+function net_server:close() end
+
+--- A client on the network transport (net.join).
+---@class net_client
+local net_client = {}
+---@return "connecting"|"connected"|"failed"|"disconnected"
+function net_client:status() end
+---@return string
+function net_client:failure() end
+---@param data string
+---@param delivery? "reliable"|"unreliable"
+---@return boolean
+function net_client:send(data, delivery) end
+---@return { data: string, delivery: string }?
+function net_client:receive() end
+---@return table
+function net_client:stats() end
+---@param conditions { latency_ms: number?, jitter_ms: number?, loss_percent: number?, duplicate_percent: number? }
+function net_client:set_conditions(conditions) end
+function net_client:close() end
+
+--- Servers and clients made with the project's networking settings, updated every frame (with networking).
+net = {}
+---@param options? { address: string?, port: integer?, max_clients: integer? }
+---@return net_server
+function net.host(options) end
+---@param address string "address:port"
+---@param options? { id: integer? }
+---@return net_client
+function net.join(address, options) end
+--- Every open server's and client's traffic, summed.
+---@return { servers: integer, clients: integer, connections: integer, sent_kbps: number, received_kbps: number, rtt_ms: number, packet_loss_percent: number }
+function net.totals() end
+
 ---@class input_player
 ---@field index integer read only
 local input_player = {}

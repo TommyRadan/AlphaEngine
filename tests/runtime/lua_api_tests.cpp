@@ -14,6 +14,7 @@
 #include <variant>
 #include <vector>
 
+#include <alpha/config.hpp>
 #include <assets/behavior_tree.hpp>
 #include <assets/string_table.hpp>
 #include <core/audio/audio.hpp>
@@ -51,6 +52,9 @@
 #include <runtime/gameplay/game_framework.hpp>
 #include <runtime/localization.hpp>
 #include <runtime/navigation/navigation_world.hpp>
+#if ALPHA_WITH_NETWORKING
+#include <runtime/networking.hpp>
+#endif
 #include <runtime/node.hpp>
 #include <runtime/physics/physics_world.hpp>
 #include <runtime/physics/ragdoll.hpp>
@@ -1661,7 +1665,7 @@ local checker = { properties = { problems = "" } }
 
 -- The global tables whose every entry the stub must declare.
 local plain_tables = { "input", "physics", "audio", "events", "engine", "render", "scenes", "saves", "navigation", "prefab",
-                       "assets", "materials", "log", "localization", "world", "perception", "gameplay" }
+                       "assets", "materials", "log", "localization", "world", "perception", "gameplay", "net" }
 
 function checker:on_start()
     local problems = {}
@@ -1669,18 +1673,21 @@ function checker:on_start()
                       physics = physics, audio = audio, events = events, scenes = scenes, saves = saves,
                       navigation = navigation, prefab = prefab, assets = assets, materials = materials, engine = engine,
                       render = render, log = log,
-                      localization = localization, world = world, perception = perception, gameplay = gameplay }
+                      localization = localization, world = world, perception = perception, gameplay = gameplay,
+                      net = net }
     local known = {}
+    -- The net table exists with the engine's networking alone.
+    local optional = { net = true }
     for _, entry in ipairs(declared_functions) do
         local owner, name = entry[1], entry[2]
         known[owner .. "." .. name] = true
         local table = globals[owner]
-        if table == nil or table[name] == nil then
+        if (table == nil and not optional[owner]) or (table ~= nil and table[name] == nil) then
             problems[#problems + 1] = "declared but not bound: " .. owner .. "." .. name
         end
     end
     for _, owner in ipairs(plain_tables) do
-        for name in pairs(globals[owner]) do
+        for name in pairs(globals[owner] or {}) do
             if not known[owner .. "." .. name] then
                 problems[#problems + 1] = "bound but not declared: " .. owner .. "." .. name
             end
@@ -1700,6 +1707,10 @@ function checker:on_start()
                         audio_source = holder:audio_source(), audio_bus = audio.bus("master"),
                         pawn = walker:pawn(), player = gameplay.add_player(),
                         audio_effect = audio.bus("master"):add_effect({ type = "eq" }) }
+    if net ~= nil then
+        instances.net_server = net.host({})
+        instances.net_client = net.join("127.0.0.1:" .. instances.net_server:port())
+    end
     for _, entry in ipairs(declared_methods) do
         local class, name = entry[1], entry[2]
         local instance = instances[class]
@@ -2990,3 +3001,78 @@ return zone
     INFO(text(*user, "bad_preset"));
     CHECK(text(*user, "bad_preset").find("preset") != std::string::npos);
 }
+
+#if ALPHA_WITH_NETWORKING
+TEST_CASE("lua: a script hosts a server and joins it, and the two exchange reliable and unreliable messages")
+{
+    engine_fixture fixture;
+    runtime::lua_behavior* game = fixture.attach("game", "game.lua", R"(
+local game = { properties = { status = "", joined = "", at_server = "", at_client = "", unreliable = 0,
+                              bad_port = "", bad_delivery = "", closed = "" } }
+function game:on_start()
+    self.server = net.host({ max_clients = 2 })
+    self.client = net.join("127.0.0.1:" .. self.server:port(), { id = 77 })
+    local ok, err = pcall(net.host, { port = 70000 })
+    self.bad_port = ok and "" or tostring(err)
+end
+function game:on_update()
+    self.status = self.client:status()
+    local event = self.server:poll()
+    if event then
+        self.joined = event.event .. " " .. tostring(event.id)
+        self.peer = event.peer
+    end
+    if self.status == "connected" and self.peer ~= nil and not self.sent then
+        self.sent = true
+        self.client:send("hello server")
+        self.client:send("blip", "unreliable")
+        self.server:send(self.peer, "hello client", "reliable")
+        local ok, err = pcall(function() self.client:send("x", "sometimes") end)
+        self.bad_delivery = ok and "" or tostring(err)
+    end
+    local message = self.server:receive()
+    while message do
+        if message.delivery == "reliable" then
+            self.at_server = message.data .. " from " .. tostring(self.server:client_id(message.peer))
+        else
+            self.unreliable = self.unreliable + 1
+        end
+        message = self.server:receive()
+    end
+    local reply = self.client:receive()
+    while reply do
+        self.at_client = reply.data
+        reply = self.client:receive()
+    end
+    if self.at_client ~= "" and self.at_server ~= "" and self.unreliable > 0 and self.closed == "" then
+        self.client:close()
+        local ok, err = pcall(function() self.client:send("late") end)
+        self.closed = self.client:status() .. ", " .. (ok and "" or tostring(err))
+    end
+end
+return game
+)");
+    REQUIRE(game != nullptr);
+    // The hub's own clock, which it stamps the server and client with as they open.
+    double time = fixture.engine.network->now();
+    for (int frame = 0; frame < 600 && !game->has_failed(); ++frame)
+    {
+        fixture.frame();
+        time += 1.0 / 60.0;
+        fixture.engine.network->update(time);
+        if (!text(*game, "closed").empty())
+        {
+            break;
+        }
+    }
+    CHECK_FALSE(game->has_failed());
+    CHECK(text(*game, "joined") == "connected 77");
+    CHECK(text(*game, "at_server") == "hello server from 77");
+    CHECK(text(*game, "at_client") == "hello client");
+    CHECK(number(*game, "unreliable") == 1.0f);
+    CHECK(text(*game, "bad_port").find("0 to 65535") != std::string::npos);
+    CHECK(text(*game, "bad_delivery").find("not a delivery") != std::string::npos);
+    CHECK(text(*game, "closed").find("disconnected, ") == 0);
+    CHECK(text(*game, "closed").find("closed") != std::string::npos);
+}
+#endif

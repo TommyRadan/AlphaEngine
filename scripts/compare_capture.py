@@ -33,7 +33,8 @@ stats: every field of every frame except "timing", "pipelines",
 "memory", "streaming" (which follows when the I/O thread's reads land)
 "scripting" (the Lua state's memory, which the collector moves) and
 "world" (the streamed world's cells, which follow the I/O thread too)
-must be equal; the timing is summarised side by side instead
+and "network" (the network's traffic, which follows the sockets) must be
+equal; the timing is summarised side by side instead
 (mean CPU render time, mean CPU time of the scheduler stages, mean GPU
 frame time), and so are the pipeline compiles (variants compiled ahead of
 the draw, those compiled while a frame recorded, and the last frame that
@@ -41,7 +42,8 @@ compiled one) and the device memory of the last frame (render targets
 and the transient heaps they share, every other texture, mesh buffers and
 other buffers), the texture streamer's largest resident bytes against
 its budget, and the streamed world's most cells loaded and HLODs drawn
-and its longest frame of main-thread work.
+and its longest frame of main-thread work, and the network's most
+connections and traffic.
 
 dir: compares every *.png and *.jsonl the two directories share.
 
@@ -260,7 +262,7 @@ def compare_metric(a_path, b_path, min_psnr, min_ssim, diff_path=None):
 
 
 # Per-frame fields that are reported side by side rather than compared.
-UNCOMPARED = ("timing", "pipelines", "memory", "streaming", "scripting", "world")
+UNCOMPARED = ("timing", "pipelines", "memory", "streaming", "scripting", "world", "network")
 
 
 def load_stats(path):
@@ -376,6 +378,17 @@ def compare_stats(a_path, b_path):
         return f"at most {peak_loaded} cells loaded and {peak_hlods} HLODs drawn, at most {peak_ms:.3f} ms a frame"
 
     print(f"       world streaming    A {world(a)}   B {world(b)}")
+
+    def network(frames):
+        lines = [f.get("network") for f in frames if f.get("network")]
+        if not lines:
+            return "no network"
+        peak = max(n.get("connections", 0) for n in lines)
+        sent = max(n.get("sent_kbps", 0.0) for n in lines)
+        received = max(n.get("received_kbps", 0.0) for n in lines)
+        return f"at most {peak} connections, {sent:.1f} kbps sent and {received:.1f} kbps received"
+
+    print(f"       network            A {network(a)}   B {network(b)}")
     return ok
 
 

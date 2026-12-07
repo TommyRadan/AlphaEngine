@@ -348,6 +348,9 @@ namespace runtime
         /** @brief Registers the @c localization table over @p host's localization. */
         void bind_localization(script_host::state& host);
 
+        /** @brief Lua's @c net table: servers and clients on the network transport (with the engine's networking). */
+        void bind_networking(script_host::state& host);
+
         /** @brief Registers the @c world table over @p host's world streamer. */
         void bind_world_streaming(script_host::state& host);
 
