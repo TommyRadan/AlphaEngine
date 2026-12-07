@@ -64,6 +64,19 @@ namespace runtime::physics
         capsule,
         /** Convex hull of @ref collider_settings::points. */
         convex_hull,
+        /**
+         * The surface of the node's @ref runtime::terrain_component, its
+         * holes cut out (assets::is_terrain_sample_hole), at the terrain's
+         * size and height scale times the node's world scale; it ignores
+         * @ref collider_settings::fit_to_mesh and the dimensions. It has no
+         * volume, so it is meant for a static body (a node with no
+         * rigidbody); on a dynamic one it moves as a kinematic body. A
+         * brush the terrain applies changes the samples it reaches at the
+         * next step, and a new heightmap or splat map, size or height
+         * scale builds it again; there is no body while the node has no
+         * terrain with a heightmap.
+         */
+        heightfield,
     };
 
     /** @brief Opaque id of a contact listener, for removing it again. */

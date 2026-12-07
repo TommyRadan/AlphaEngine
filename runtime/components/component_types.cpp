@@ -1680,7 +1680,8 @@ namespace
     bool set_collider_shape(collider_component& collider, physics::collider_shape shape)
     {
         if (shape != physics::collider_shape::box && shape != physics::collider_shape::sphere &&
-            shape != physics::collider_shape::capsule && shape != physics::collider_shape::convex_hull)
+            shape != physics::collider_shape::capsule && shape != physics::collider_shape::convex_hull &&
+            shape != physics::collider_shape::heightfield)
         {
             return false;
         }
@@ -1720,8 +1721,10 @@ namespace
             .enumerators({{"box", static_cast<int64_t>(collider_shape::box)},
                           {"sphere", static_cast<int64_t>(collider_shape::sphere)},
                           {"capsule", static_cast<int64_t>(collider_shape::capsule)},
-                          {"convex_hull", static_cast<int64_t>(collider_shape::convex_hull)}});
-        add_collider_field(collider, "fit_to_mesh", &collider_settings::fit_to_mesh);
+                          {"convex_hull", static_cast<int64_t>(collider_shape::convex_hull)},
+                          {"heightfield", static_cast<int64_t>(collider_shape::heightfield)}});
+        add_collider_field(collider, "fit_to_mesh", &collider_settings::fit_to_mesh)
+            .when([](const collider_component& c) { return c.shape() != collider_shape::heightfield; });
         add_collider_field(collider, "half_extents", &collider_settings::half_extents)
             .when([](const collider_component& c) { return c.shape() == collider_shape::box; });
         add_collider_field(collider, "radius", &collider_settings::radius)
@@ -1730,7 +1733,8 @@ namespace
         add_collider_field(collider, "half_height", &collider_settings::half_height)
             .when([](const collider_component& c) { return c.shape() == collider_shape::capsule; });
         add_collider_field(collider, "center", &collider_settings::center)
-            .when([](const collider_component& c) { return c.shape() != collider_shape::convex_hull; });
+            .when([](const collider_component& c)
+                  { return c.shape() != collider_shape::convex_hull && c.shape() != collider_shape::heightfield; });
         add_collider_field(collider, "points", &collider_settings::points)
             .when([](const collider_component& c) { return c.shape() == collider_shape::convex_hull; });
         add_collider_field(collider, "trigger", &collider_settings::is_trigger);
