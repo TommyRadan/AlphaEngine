@@ -35,6 +35,8 @@ target_sources(alpha_assets PRIVATE
     ktx2_layout.hpp
     ktx2_writer.cpp
     ktx2_writer.hpp
+    virtual_texture.cpp
+    virtual_texture.hpp
     irradiance_volume.cpp
     irradiance_volume.hpp
     lightmap.cpp

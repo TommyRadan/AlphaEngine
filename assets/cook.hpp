@@ -14,7 +14,9 @@
  *   colour space its meta's @c color_space names (@c "srgb" or
  *   @c "linear"), with its mip chain when @c mipmaps is set
  *   (assets/ktx2_writer.hpp); a source that is already KTX2 is copied as it
- *   is;
+ *   is; one whose meta sets @c virtual is cut into the pages of a virtual
+ *   texture instead, @c cooked/<guid>.vtex (assets/virtual_texture.hpp), of
+ *   the meta's @c page_size and @c page_border texels;
  * - every **model** (glTF / GLB) as a cooked model, @c cooked/<guid>.amodel
  *   (assets/cooked_model.hpp): the imported document, its image files named
  *   by path, so they load from their own cooked textures, each primitive
