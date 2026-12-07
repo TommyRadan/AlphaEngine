@@ -163,11 +163,15 @@ foreach(script IN ITEMS record_shader_variants.py compare_capture.py)
     endif()
 endforeach()
 
-# The engine says which features it has.
-if(NOT "vulkan" IN_LIST ALPHAENGINE_FEATURES AND NOT "d3d12" IN_LIST ALPHAENGINE_FEATURES
-   AND NOT "metal" IN_LIST ALPHAENGINE_FEATURES)
-    message(FATAL_ERROR "The engine names no GPU backend among its features ('${ALPHAENGINE_FEATURES}')")
-endif()
+# The engine says which features it has: each GPU backend it builds (a
+# build with none, a dedicated server's, has the null backend alone).
+foreach(backend IN ITEMS vulkan d3d12 metal)
+    string(TOUPPER "${backend}" option)
+    if(ALPHAENGINE_WITH_${option} AND NOT "${backend}" IN_LIST ALPHAENGINE_FEATURES)
+        message(FATAL_ERROR "The engine builds ${backend} and names no ${backend} among its features "
+            "('${ALPHAENGINE_FEATURES}')")
+    endif()
+endforeach()
 if(NOT ALPHAENGINE_WITH_PHYSICS AND TARGET Jolt)
     message(FATAL_ERROR "The engine has no physics and builds Jolt all the same")
 endif()
