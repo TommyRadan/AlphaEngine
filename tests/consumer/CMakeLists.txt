@@ -54,8 +54,10 @@
 #
 # and, configured with -DCMAKE_BUILD_TYPE=Development (or Debug):
 #
-#   build-consumer/bin/tool/alpha_consumer_tool_tests
-#   build-consumer/bin/tool/alpha_consumer_tool --frames 60
+#   build-consumer/bin/lua_game/alpha_consumer_tool_tests
+#   build-consumer/bin/lua_game/alpha_consumer_tool --frames 60
+#
+# (the tool written beside the Lua game, whose project it runs).
 #
 # ALPHAENGINE_ROOT names the engine's source tree, the repository root
 # this directory is in by default.
@@ -98,7 +100,8 @@ project(alpha_consumer CXX)
 # The game's own configurations, which the engine must leave as they are
 # (with Development among a multi-config generator's, from
 # AlphaEnginePreProject.cmake), and output directory, under which each game's executable goes in a
-# directory of its own beside its project.json.
+# directory of its own beside its project.json (the tool's beside the Lua
+# game's, whose project it runs).
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set(consumer_build_type "${CMAKE_BUILD_TYPE}")
 set(consumer_configuration_types "${CMAKE_CONFIGURATION_TYPES}")
