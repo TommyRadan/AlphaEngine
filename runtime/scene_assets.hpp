@@ -153,6 +153,10 @@ namespace runtime
         // default (rendering_engine::standard_material::set_anisotropy_strength).
         float anisotropy_strength{0.0f};
         float anisotropy_rotation{0.0f};
+        // The scattering profile's colour and radius, none by default
+        // (rendering_engine::standard_material::set_subsurface_color).
+        core::math::vec3 subsurface_color{0.0f, 0.0f, 0.0f};
+        float subsurface_radius{0.0f};
         bool tangents{true};
         bool skinned{false};
         // Whether the material draws an instanced mesh, each instance placed
