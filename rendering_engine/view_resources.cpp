@@ -21,11 +21,14 @@ namespace rendering_engine
         release_targets();
     }
 
-    bool
-    view_resources::resize(uint32_t render_width, uint32_t render_height, uint32_t output_width, uint32_t output_height)
+    bool view_resources::resize(uint32_t render_width,
+                                uint32_t render_height,
+                                uint32_t output_width,
+                                uint32_t output_height,
+                                gpu::texture_format ldr_format)
     {
         if (m_scene_color.target.valid() && render_width == m_render_width && render_height == m_render_height &&
-            output_width == m_output_width && output_height == m_output_height)
+            output_width == m_output_width && output_height == m_output_height && ldr_format == m_ldr_format)
         {
             return false;
         }
@@ -51,10 +54,10 @@ namespace rendering_engine
         // The LDR target the tonemap pass resolves into and the final pass
         // samples. The swapchain cannot be bound as a shader input, so the
         // final anti-aliasing pass reads its tonemapped source from this
-        // rgba8 intermediate and writes the view's output. No depth: the
-        // post chain runs depth-disabled.
+        // intermediate and writes the view's output. No depth: the post
+        // chain runs depth-disabled.
         gpu::render_target_descriptor ldr_color_descriptor{};
-        ldr_color_descriptor.color = {{gpu::texture_format::rgba8_unorm}};
+        ldr_color_descriptor.color = {{ldr_format}};
         ldr_color_descriptor.width = output_width;
         ldr_color_descriptor.height = output_height;
         ldr_color_descriptor.with_depth = false;
@@ -75,6 +78,7 @@ namespace rendering_engine
         m_render_height = render_height;
         m_output_width = output_width;
         m_output_height = output_height;
+        m_ldr_format = ldr_format;
 
         // What the last frame published names the released targets.
         m_resources.clear();

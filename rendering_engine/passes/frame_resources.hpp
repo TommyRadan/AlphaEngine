@@ -405,6 +405,12 @@ namespace rendering_engine
         // target's top-left corner; its size is the view's output size.
         view_rect viewport{};
 
+        // How far over SDR white the tonemap may take a highlight, as a
+        // ratio: above 1 while the view draws into the composition target of
+        // HDR output (see rendering_engine::hdr_headroom), 1 otherwise, which
+        // keeps the SDR curve.
+        float hdr_headroom{1.0f};
+
         // Whether the pass that writes the output clears the whole target
         // first: true for the first view to write it in the frame.
         bool clear{true};

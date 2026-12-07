@@ -18,6 +18,7 @@
 #include <rendering_engine/gpu/shader_hot_reload.hpp>
 #include <rendering_engine/passes/post/fullscreen_triangle.hpp>
 #include <rendering_engine/passes/view_bind_group.hpp>
+#include <rendering_engine/view_resources.hpp>
 
 namespace
 {
@@ -27,14 +28,16 @@ namespace
     // enumerator values exactly: 0 = none (clamp only), 1 = Reinhard,
     // 2 = ACES filmic.
 
-    // The std140 { float, int, float, int } block fills the 16-byte
-    // minimum: the exposure sits at offset 0, the operator at offset 4,
-    // the grading intensity at offset 8 and the gamma-encode switch at
-    // offset 12.
-    constexpr std::size_t tonemap_ubo_size = 16;
+    // The std140 block: the exposure sits at offset 0, the operator at
+    // offset 4, the grading intensity at offset 8, the gamma-encode switch
+    // at offset 12 and the HDR headroom at offset 16, padded to 32 bytes.
+    constexpr std::size_t tonemap_ubo_size = 32;
 
-    std::array<std::byte, tonemap_ubo_size>
-    pack_uniforms(float exposure, rendering_engine::tonemap_operator op, float grading_intensity, bool encode_gamma)
+    std::array<std::byte, tonemap_ubo_size> pack_uniforms(float exposure,
+                                                          rendering_engine::tonemap_operator op,
+                                                          float grading_intensity,
+                                                          bool encode_gamma,
+                                                          float headroom)
     {
         std::array<std::byte, tonemap_ubo_size> bytes{};
         const std::int32_t op_value = static_cast<std::int32_t>(op);
@@ -43,6 +46,7 @@ namespace
         std::memcpy(bytes.data() + sizeof(float), &op_value, sizeof(std::int32_t));
         std::memcpy(bytes.data() + 2 * sizeof(float), &grading_intensity, sizeof(float));
         std::memcpy(bytes.data() + 3 * sizeof(float), &encode_value, sizeof(std::int32_t));
+        std::memcpy(bytes.data() + 4 * sizeof(float), &headroom, sizeof(float));
         return bytes;
     }
 } // namespace
@@ -134,8 +138,10 @@ namespace rendering_engine
             pipeline_descriptor.blend = blend;
             pipeline_descriptor.rasterizer = rasterizer;
             pipeline_descriptor.bind_group_layouts.push_back(m_input_layout);
-            // It resolves into the rgba8 LDR target, without depth.
-            pipeline_descriptor.attachments = {gpu::attachment_formats::single_color(gpu::texture_format::rgba8_unorm)};
+            // It resolves into the LDR target, without depth: rgba8, or
+            // rgba16f for a view drawing into the composition of HDR output.
+            pipeline_descriptor.attachments = {gpu::attachment_formats::single_color(gpu::texture_format::rgba8_unorm),
+                                               gpu::attachment_formats::single_color(view_hdr_ldr_color_format)};
             m_pipelines[variant] = gpu.create_pipeline(pipeline_descriptor);
         }
     }
@@ -235,11 +241,16 @@ namespace rendering_engine
         // grading blend does while grading draws, and the gamma encode the
         // view's output: an output that encodes sRGB on store (an sRGB
         // swapchain, a render texture) takes linear colour, since the
-        // encode here would apply gamma twice.
+        // encode here would apply gamma twice. The headroom is the output's:
+        // above 1 only for a view drawing into the composition of HDR output.
         const view_output* output = resources.find(frame_resources::output);
         const bool encode_gamma = output != nullptr ? !output->srgb : !m_device->swapchain_encodes_srgb();
-        const std::array<std::byte, tonemap_ubo_size> bytes = pack_uniforms(
-            ctx.post.exposure, ctx.post.tonemap_op, grading ? ctx.post.grading.intensity : 1.0f, encode_gamma);
+        const float headroom = output != nullptr ? output->hdr_headroom : 1.0f;
+        const std::array<std::byte, tonemap_ubo_size> bytes = pack_uniforms(ctx.post.exposure,
+                                                                            ctx.post.tonemap_op,
+                                                                            grading ? ctx.post.grading.intensity : 1.0f,
+                                                                            encode_gamma,
+                                                                            headroom);
         m_tonemap_offset = gpu::upload(*m_device, bytes.data(), bytes.size()).dynamic_offset();
 
         // Bind this frame's HDR image and the optional inputs. The handles

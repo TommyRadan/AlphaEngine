@@ -8,6 +8,7 @@
 #include <alpha/config.hpp>
 #include <assets/png_encode.hpp>
 #include <core/log.hpp>
+#include <core/math/half.hpp>
 #include <core/os/os.hpp>
 #include <core/profiler.hpp>
 #include <core/time.hpp>
@@ -28,8 +29,11 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -256,15 +260,36 @@ void runtime::frame_capture::write_screenshot(rendering_engine::renderer& render
 
     const std::uint32_t width = renderer.ldr_color_width();
     const std::uint32_t height = renderer.ldr_color_height();
+    const gpu::texture_format format = renderer.ldr_color_format();
     gpu::texture_copy_region region{};
     region.width = width;
     region.height = height;
-    std::vector<std::uint8_t> pixels(gpu::texture_region_bytes(gpu::texture_format::rgba8_unorm, region));
+    std::vector<std::uint8_t> read(gpu::texture_region_bytes(format, region));
     if (width == 0 || height == 0 ||
-        !renderer.device().read_texture(renderer.ldr_color_texture(), region, pixels.data(), pixels.size()))
+        !renderer.device().read_texture(renderer.ldr_color_texture(), region, read.data(), read.size()))
     {
         LOG_ERR("Cannot read back frame %u for the screenshot", frame_number);
         return;
+    }
+
+    // In HDR output the LDR target is rgba16f, holding the same
+    // gamma-encoded colour with highlights over SDR white (1); the PNG
+    // keeps the SDR range, as an SDR display would show it.
+    std::vector<std::uint8_t> pixels;
+    if (format == gpu::texture_format::rgba16_float)
+    {
+        pixels.resize(static_cast<std::size_t>(width) * height * 4);
+        for (std::size_t i = 0; i < pixels.size(); ++i)
+        {
+            std::uint16_t bits = 0;
+            std::memcpy(&bits, read.data() + i * sizeof(bits), sizeof(bits));
+            const float value = std::clamp(core::math::half_to_float(bits), 0.0f, 1.0f);
+            pixels[i] = static_cast<std::uint8_t>(std::lround(value * 255.0f));
+        }
+    }
+    else
+    {
+        pixels = std::move(read);
     }
 
     // Every target stores the top of its picture in row 0

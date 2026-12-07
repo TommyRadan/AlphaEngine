@@ -522,6 +522,13 @@ namespace rendering_engine
         gpu::texture ldr_color_texture() const;
 
         /**
+         * @brief The format of @ref ldr_color_texture: rgba8, or rgba16f while
+         *        the primary view draws into the composition of HDR output,
+         *        where it holds highlights over SDR white (1).
+         */
+        gpu::texture_format ldr_color_format() const;
+
+        /**
          * @brief Per-pixel motion vectors the velocity pass published for
          *        the primary view's last frame (@ref frame_resources::velocity), or an
          *        invalid handle when it published none. Only rewritten
@@ -803,6 +810,13 @@ namespace rendering_engine
         color_target m_composition{};
         uint32_t m_composition_width{0};
         uint32_t m_composition_height{0};
+        // The headroom the views on the swapchain tonemap into
+        // (view_output::hdr_headroom): above 1 while the device presents in
+        // an HDR encoding, 1 otherwise. See update_display_output.
+        float m_hdr_headroom{1.0f};
+        // The peak, in nits, the HDR10 metadata was last handed to the
+        // device with; 0 before the first.
+        float m_hdr_metadata_peak{0.0f};
         // The display output pass once HDR output has been on (it joins the
         // list then), owned by the list.
         display_output_pass* m_display_output{nullptr};

@@ -37,6 +37,16 @@ namespace rendering_engine
     /// The format of the depth attachment of a view's HDR scene colour.
     inline constexpr gpu::texture_format view_scene_depth_format = gpu::texture_format::depth24;
 
+    /// The format of a view's LDR colour, the tonemap pass's output: display-referred colour in [0, 1].
+    inline constexpr gpu::texture_format view_ldr_color_format = gpu::texture_format::rgba8_unorm;
+
+    /**
+     * @brief The format of the LDR colour of a view drawing into the
+     *        composition target of HDR output, where the tonemap takes
+     *        highlights over SDR white (1).
+     */
+    inline constexpr gpu::texture_format view_hdr_ldr_color_format = gpu::texture_format::rgba16_float;
+
     /**
      * @brief Everything one view keeps, owned by the renderer under the
      *        view's @ref view_key.
@@ -74,10 +84,17 @@ namespace rendering_engine
          *        @p output_height, or rebuilds them when a size differs: new
          *        targets first, so every handle a pass compares against
          *        changes, while the old ones are retired until the next
-         *        @ref release_retired. True when it built anything. Between
-         *        frames, or at the top of one before any pass prepares.
+         *        @ref release_retired. The LDR target is of @p ldr_format
+         *        (@ref view_ldr_color_format, or @ref view_hdr_ldr_color_format
+         *        in HDR output) and is rebuilt when it differs. True when it
+         *        built anything. Between frames, or at the top of one before
+         *        any pass prepares.
          */
-        bool resize(uint32_t render_width, uint32_t render_height, uint32_t output_width, uint32_t output_height);
+        bool resize(uint32_t render_width,
+                    uint32_t render_height,
+                    uint32_t output_width,
+                    uint32_t output_height,
+                    gpu::texture_format ldr_format = view_ldr_color_format);
 
         /**
          * @brief Releases the targets @ref resize replaced the frame before
@@ -126,6 +143,12 @@ namespace rendering_engine
         color_target ldr_color() const noexcept
         {
             return m_ldr_color;
+        }
+
+        /** @brief The format of @ref ldr_color (see @ref resize). */
+        gpu::texture_format ldr_format() const noexcept
+        {
+            return m_ldr_format;
         }
 
         /**
@@ -185,6 +208,7 @@ namespace rendering_engine
         uint32_t m_render_height{0};
         uint32_t m_output_width{0};
         uint32_t m_output_height{0};
+        gpu::texture_format m_ldr_format{view_ldr_color_format};
         color_target m_scene_color{};
         gpu::texture m_scene_depth{};
         color_target m_ldr_color{};
