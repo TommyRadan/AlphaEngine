@@ -40,6 +40,7 @@
 #include <assets/mesh_data.hpp>
 #include <assets/mesh_generators.hpp>
 #include <assets/mesh_optimize.hpp>
+#include <assets/particle_effect.hpp>
 #include <assets/reflection_capture.hpp>
 #include <assets/sequence.hpp>
 #include <assets/string_table.hpp>
@@ -280,13 +281,14 @@ namespace assets
         // Whether @p file, an asset of @p importer copied as it is, reads as
         // one; logs the reason when it does not. A behaviour tree, a world
         // (an engine's or a plugin's, which is copied rather than given
-        // HLODs) and a physics material (with the engine's physics) are
-        // parsed, as is a sequence, a material graph has to generate its
-        // shader and a visual script its Lua; every other asset passes.
+        // HLODs), a particle effect and a physics material (with the
+        // engine's physics) are parsed, as is a sequence, a material graph
+        // has to generate its shader and a visual script its Lua; every
+        // other asset passes.
         bool check_asset(const std::filesystem::path& file, const std::string& label, const std::string& importer)
         {
             if (importer == "behavior_tree" || importer == "world" || importer == "material_graph" ||
-                importer == "visual_script" || importer == "sequence")
+                importer == "visual_script" || importer == "sequence" || importer == "particle_effect")
             {
                 std::string text;
                 std::string error;
@@ -318,6 +320,11 @@ namespace assets
                 if (importer == "visual_script" && !generate_visual_script(text, label, error).has_value())
                 {
                     LOG_ERR("cook: %s is not a visual script: %s", label.c_str(), error.c_str());
+                    return false;
+                }
+                if (importer == "particle_effect" && !parse_particle_effect(text, label, &error).has_value())
+                {
+                    LOG_ERR("cook: %s is not a particle effect: %s", label.c_str(), error.c_str());
                     return false;
                 }
                 return true;

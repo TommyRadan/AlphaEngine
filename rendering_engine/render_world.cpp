@@ -447,6 +447,32 @@ const rendering_engine::decal_proxy* rendering_engine::render_world::decal(decal
     return m_decals.get(decal);
 }
 
+rendering_engine::particle_proxy_handle
+rendering_engine::render_world::create_particle_effect(const particle_proxy& proxy)
+{
+    assert(!m_in_frame && "particle effect proxies are created between frames");
+    particle_proxy added = proxy;
+    added.id = m_next_particle_effect_id++;
+    return m_particle_effects.insert(std::move(added));
+}
+
+void rendering_engine::render_world::destroy_particle_effect(particle_proxy_handle effect)
+{
+    assert(!m_in_frame && "particle effect proxies are destroyed between frames");
+    m_particle_effects.erase(effect);
+}
+
+rendering_engine::particle_proxy* rendering_engine::render_world::particle_effect(particle_proxy_handle effect) noexcept
+{
+    return m_particle_effects.get(effect);
+}
+
+const rendering_engine::particle_proxy*
+rendering_engine::render_world::particle_effect(particle_proxy_handle effect) const noexcept
+{
+    return m_particle_effects.get(effect);
+}
+
 void rendering_engine::render_world::collect_drawn_decals(std::vector<const decal_proxy*>& out) const
 {
     out.clear();

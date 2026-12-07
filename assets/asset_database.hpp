@@ -126,6 +126,7 @@ namespace assets
      * (.strings.json, a string table, assets/string_table.hpp),
      * @c physics_material (.physmat.json, assets/physics_material.hpp),
      * @c ragdoll (.ragdoll.json, assets/ragdoll.hpp),
+     * @c particle_effect (.particles.json, assets/particle_effect.hpp),
      * @c behavior_tree (.btree.json, assets/behavior_tree.hpp),
      * @c animation_graph (.animgraph.json,
      * runtime/animation/animation_graph.hpp), @c world (.world.json, a

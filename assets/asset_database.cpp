@@ -207,6 +207,10 @@ namespace assets
         {
             return "ragdoll";
         }
+        if (ends_with(".particles.json"))
+        {
+            return "particle_effect";
+        }
         if (ends_with(".btree.json"))
         {
             return "behavior_tree";
