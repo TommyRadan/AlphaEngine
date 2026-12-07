@@ -15,6 +15,8 @@ target_sources(alpha_assets PRIVATE
     bvh.hpp
     cache_key.hpp
     color.hpp
+    cluster_hierarchy.cpp
+    cluster_hierarchy.hpp
     cook.cpp
     cook.hpp
     cooked_model.cpp

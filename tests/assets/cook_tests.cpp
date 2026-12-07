@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstring>
 #include <filesystem>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -163,7 +164,18 @@ TEST_CASE("cook: a cooked model reads back as the document it was written from")
     cluster.cone_apex = core::math::vec3{0.0f, 0.0f, -1.0f};
     cluster.cone_axis = core::math::vec3{0.0f, 0.0f, 1.0f};
     cluster.cone_cutoff = 0.5f;
+    cluster.lod_center = core::math::vec3{0.0f, 0.5f, 0.0f};
+    cluster.lod_radius = 2.0f;
+    cluster.lod_error = 0.125f;
+    cluster.parent_center = core::math::vec3{0.0f, 1.0f, 0.0f};
+    cluster.parent_radius = 3.0f;
+    cluster.parent_error = 0.5f;
     primitive.geometry.clusters = {cluster};
+    assets::mesh_cluster coarser = cluster;
+    coarser.first_index = 3;
+    coarser.lod_error = 0.5f;
+    coarser.parent_error = std::numeric_limits<float>::max();
+    primitive.geometry.cluster_hierarchy = {cluster, coarser};
     primitive.geometry.vertex_stride = 4;
     primitive.geometry.bounds =
         core::math::aabb{core::math::vec3{-1.0f, -2.0f, -3.0f}, core::math::vec3{1.0f, 2.0f, 3.0f}};
@@ -243,6 +255,14 @@ TEST_CASE("cook: a cooked model reads back as the document it was written from")
     CHECK(read_cluster.cone_apex.z == -1.0f);
     CHECK(read_cluster.cone_axis.z == 1.0f);
     CHECK(read_cluster.cone_cutoff == 0.5f);
+    CHECK(read_cluster.lod_radius == 2.0f);
+    CHECK(read_cluster.lod_error == 0.125f);
+    CHECK(read_cluster.parent_center.y == 1.0f);
+    CHECK(read_cluster.parent_error == 0.5f);
+    REQUIRE(read.primitives[0].geometry.cluster_hierarchy.size() == 2);
+    CHECK(read.primitives[0].geometry.cluster_hierarchy[1].first_index == 3);
+    CHECK(read.primitives[0].geometry.cluster_hierarchy[1].lod_error == 0.5f);
+    CHECK(read.primitives[0].geometry.cluster_hierarchy[1].parent_error == std::numeric_limits<float>::max());
     REQUIRE(read.primitives[0].geometry.bounds.has_value());
     CHECK(read.primitives[0].geometry.bounds->min.z == -3.0f);
     CHECK(read.primitives[0].skinned);

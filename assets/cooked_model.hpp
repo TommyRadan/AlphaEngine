@@ -10,8 +10,9 @@
  * the node hierarchy and root nodes with their morph-target weights, every
  * primitive's vertex records, indices, bounds, material, levels of detail
  * (@ref mesh_data::lods), morph targets (@ref mesh_data::morph_targets),
- * lightmap UVs (@ref mesh_data::lightmap_uvs) and clusters
- * (@ref mesh_data::clusters),
+ * lightmap UVs (@ref mesh_data::lightmap_uvs), clusters
+ * (@ref mesh_data::clusters) and cluster hierarchy
+ * (@ref mesh_data::cluster_hierarchy),
  * the materials, the textures with their samplers, the skins and the
  * animation tracks with their weight curves — as little-endian binary after
  * the magic @c "AEMODEL\0" and a format version. Its images come in two kinds: one
@@ -48,10 +49,12 @@ namespace assets
      *        no lightmap UVs, versions 1 to 4 no material extensions:
      *        the @c KHR_materials_* data of @ref gltf_material, and versions
      *        1 to 5 no texture samplers, so their textures read with the
-     *        default @ref gltf_texture::sampler, and versions 1 to 6 no
-     *        clusters, @ref mesh_data::clusters).
+     *        default @ref gltf_texture::sampler, versions 1 to 6 no
+     *        clusters, @ref mesh_data::clusters, and versions 1 to 7 no
+     *        cluster hierarchy, @ref mesh_data::cluster_hierarchy, nor the
+     *        clusters' errors).
      */
-    inline constexpr uint32_t cooked_model_version = 7;
+    inline constexpr uint32_t cooked_model_version = 8;
 
     /**
      * @brief @p document in the cooked model format.

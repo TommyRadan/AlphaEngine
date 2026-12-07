@@ -99,6 +99,7 @@ namespace rendering_engine
         if (!data.indices.empty())
         {
             asset->clusters = data.clusters;
+            asset->cluster_hierarchy = data.cluster_hierarchy;
         }
         asset->vertex_count = static_cast<uint32_t>(data.vertex_bytes.size() / data.vertex_stride);
 

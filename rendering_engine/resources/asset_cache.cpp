@@ -18,6 +18,7 @@
 #include <utility>
 
 #include <assets/asset_database.hpp>
+#include <assets/cluster_hierarchy.hpp>
 #include <assets/color.hpp>
 #include <assets/cooked_model.hpp>
 #include <assets/gltf_importer.hpp>
@@ -235,6 +236,7 @@ namespace rendering_engine
             for (assets::gltf_primitive& primitive : document.primitives)
             {
                 assets::build_clusters(primitive.geometry);
+                assets::build_cluster_hierarchy(primitive.geometry);
             }
             return document;
         }
@@ -1079,10 +1081,12 @@ namespace rendering_engine
         }
 
         // Miss: build the geometry (outside the lock — a builder may reach
-        // back into the cache) and upload it once, cut into clusters when it
-        // is large enough to cull by parts.
+        // back into the cache) and upload it once, cut into clusters with
+        // their level-of-detail hierarchy when it is large enough to cull by
+        // parts.
         assets::mesh_data data = builder();
         assets::build_clusters(data);
+        assets::build_cluster_hierarchy(data);
         if (data.vertex_stride == 0 || data.vertex_bytes.size() < data.vertex_stride)
         {
             LOG_ERR("asset_cache: mesh builder for '%s' produced no geometry (stride %u, %zu bytes); nothing uploaded",
