@@ -41,6 +41,7 @@
 #include <runtime/components/joint_component.hpp>
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/mesh_component.hpp>
+#include <runtime/components/ragdoll_component.hpp>
 #include <runtime/components/renderable_component.hpp>
 #include <runtime/components/rigidbody_component.hpp>
 #include <runtime/components/ui_element_component.hpp>
@@ -309,6 +310,7 @@ TEST_CASE("reflection: every built-in component type is registered under its sce
         {"collider", typeid(runtime::collider_component)},
         {"character_controller", typeid(runtime::character_controller_component)},
         {"joint", typeid(runtime::joint_component)},
+        {"ragdoll", typeid(runtime::ragdoll_component)},
         {"audio_source", typeid(runtime::audio_source_component)},
         {"audio_listener", typeid(runtime::audio_listener_component)},
         {"lua_behavior", typeid(runtime::lua_behavior)},
@@ -637,6 +639,39 @@ TEST_CASE("reflection: a collider saves its layer and its physics material's pat
     made.set_material(runtime::physics::make_material({}));
     coded.add_component(std::move(made));
     CHECK(runtime::save_subtree(coded).to_string().find("physmat") == std::string::npos);
+}
+
+TEST_CASE("reflection: a ragdoll saves its asset's path and its settings, and loads them back")
+{
+    tests::temporary_directory content;
+    const std::filesystem::path figure = content.write_file(
+        "figure.ragdoll.json", R"({"parts": [{"joint": "hips", "shape": "sphere", "radius": 0.2, "mass": 10}]})");
+    engine_fixture fixture;
+    runtime::node& source = fixture.scene().create_node(core::string_id{"figure"});
+    runtime::ragdoll_component ragdoll{runtime::physics::load_ragdoll(figure)};
+    REQUIRE(ragdoll.ragdoll() != nullptr);
+    ragdoll.set_mode(runtime::physics::ragdoll_mode::powered);
+    ragdoll.set_pinned(true);
+    ragdoll.set_motor_frequency(12.0f);
+    ragdoll.set_motor_max_torque(150.0f);
+    ragdoll.set_layer(3);
+    source.add_component(std::move(ragdoll));
+
+    const nlohmann::json entries = check_round_trip(fixture.scene(), source);
+    REQUIRE(entries.size() == 1);
+    const std::string fields = entries.front().dump();
+    CAPTURE(fields);
+    CHECK(fields.find("figure.ragdoll.json") != std::string::npos);
+    CHECK(fields.find("\"powered\"") != std::string::npos);
+    CHECK(fields.find("\"pinned\":true") != std::string::npos);
+    CHECK(fields.find("\"layer\":3") != std::string::npos);
+
+    // Kinematic, the motors' settings are not saved; a ragdoll made in code has no path to save.
+    runtime::node& coded = fixture.scene().create_node(core::string_id{"coded"});
+    coded.add_component(runtime::ragdoll_component{runtime::physics::make_ragdoll({})});
+    const std::string saved = runtime::save_subtree(coded).to_string();
+    CHECK(saved.find("ragdoll.json") == std::string::npos);
+    CHECK(saved.find("motor_frequency") == std::string::npos);
 }
 
 TEST_CASE("reflection: a clone of a light keeps every setting of its kind")

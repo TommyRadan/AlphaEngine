@@ -63,6 +63,11 @@
  *   collide, the limits and soft limits that apply to its kind, and its
  *   motor (mode, targets, force, torque and spring); every angle in
  *   degrees. A connected node game code set directly is saved as its name.
+ * - @c "ragdoll": the ragdoll asset as a VFS path
+ *   (runtime/physics/ragdoll.hpp; one made in code has no path and is not
+ *   saved), the mode, whether a powered ragdoll's root is pinned, its
+ *   motors' frequency, damping and largest torque, and the collision
+ *   layer. A blend under way and the bodies' poses are not saved.
  * - @c "audio_source": the clip as a VFS path and how it plays;
  *   @c "audio_listener" has no settings.
  * - @c "behavior_tree": the tree as an asset reference (a @c .btree.json)
@@ -143,6 +148,7 @@
 #include <runtime/components/perception_component.hpp>
 #include <runtime/components/placeholder_component.hpp>
 #include <runtime/components/prefab_instance_component.hpp>
+#include <runtime/components/ragdoll_component.hpp>
 #include <runtime/components/reflection_probe_component.hpp>
 #include <runtime/components/renderable_component.hpp>
 #include <runtime/components/rigidbody_component.hpp>
@@ -2010,6 +2016,66 @@ namespace
         add_joint_field(joint, "motor_damping", &joint_settings::motor_damping).when(driven);
     }
 
+    using runtime::ragdoll_component;
+
+    std::string ragdoll_reference(const std::shared_ptr<const physics::ragdoll_asset>& ragdoll)
+    {
+        return ragdoll != nullptr && !ragdoll->key.empty() ? runtime::file_reference(ragdoll->key) : std::string{};
+    }
+
+    std::optional<std::shared_ptr<const physics::ragdoll_asset>>
+    load_ragdoll_reference(const std::string& reference, const runtime::engine_services* /*services*/)
+    {
+        if (reference.empty())
+        {
+            return std::shared_ptr<const physics::ragdoll_asset>{};
+        }
+        std::shared_ptr<const physics::ragdoll_asset> ragdoll = physics::load_ragdoll(core::os::utf8_path(reference));
+        if (ragdoll == nullptr)
+        {
+            return std::nullopt;
+        }
+        return ragdoll;
+    }
+
+    bool set_ragdoll_mode(ragdoll_component& ragdoll, physics::ragdoll_mode mode)
+    {
+        if (mode != physics::ragdoll_mode::kinematic && mode != physics::ragdoll_mode::simulated &&
+            mode != physics::ragdoll_mode::powered)
+        {
+            return false;
+        }
+        ragdoll.set_mode(mode);
+        return true;
+    }
+
+    void register_ragdoll(runtime::type_registry& registry)
+    {
+        using physics::ragdoll_mode;
+        auto ragdoll = registry.register_component<ragdoll_component>("ragdoll");
+        ragdoll
+            .field("ragdoll",
+                   &ragdoll_component::ragdoll,
+                   &ragdoll_component::set_ragdoll,
+                   ragdoll_reference,
+                   load_ragdoll_reference)
+            .asset("ragdoll");
+        ragdoll.field("mode", &ragdoll_component::mode, set_ragdoll_mode)
+            .enumerators({{"kinematic", static_cast<int64_t>(ragdoll_mode::kinematic)},
+                          {"simulated", static_cast<int64_t>(ragdoll_mode::simulated)},
+                          {"powered", static_cast<int64_t>(ragdoll_mode::powered)}});
+        const auto powered = [](const ragdoll_component& r) { return r.mode() == ragdoll_mode::powered; };
+        ragdoll.field("pinned", &ragdoll_component::pinned, &ragdoll_component::set_pinned).when(powered);
+        ragdoll.field("motor_frequency", &ragdoll_component::motor_frequency, &ragdoll_component::set_motor_frequency)
+            .when(powered);
+        ragdoll.field("motor_damping", &ragdoll_component::motor_damping, &ragdoll_component::set_motor_damping)
+            .when(powered);
+        ragdoll
+            .field("motor_max_torque", &ragdoll_component::motor_max_torque, &ragdoll_component::set_motor_max_torque)
+            .when(powered);
+        ragdoll.field("layer", &ragdoll_component::layer, &ragdoll_component::set_layer);
+    }
+
 #endif
 
 #if ALPHA_WITH_AUDIO
@@ -2329,6 +2395,7 @@ void runtime::register_component_types(type_registry& registry)
     register_navigation(registry);
     register_perception(registry);
     register_joint(registry);
+    register_ragdoll(registry);
 #endif
 #if ALPHA_WITH_AUDIO
     register_audio(registry);

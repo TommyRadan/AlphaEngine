@@ -3,8 +3,9 @@
 
 /**
  * @file physics.hpp
- * @brief Rigid bodies, characters, joints, navigation and AI perception: the rigid-body, collider, character
- *        controller and joint components, the physics world's queries, the navigation mesh, its path queries, its
+ * @brief Rigid bodies, characters, joints, ragdolls, navigation and AI perception: the rigid-body, collider,
+ *        character controller, joint and ragdoll components (with the ragdoll assets they lay over a skeleton,
+ *        alpha::physics::load_ragdoll), the physics world's queries, the navigation mesh, its path queries, its
  *        agents and links and its bake, and the perception and perceivable components with the noises gameplay
  *        makes for them (alpha::ai::perception_world, alpha::ai::noise).
  *
@@ -30,6 +31,7 @@
 #include <runtime/components/nav_link_component.hpp>
 #include <runtime/components/navmesh_component.hpp>
 #include <runtime/components/perception_component.hpp>
+#include <runtime/components/ragdoll_component.hpp>
 #include <runtime/components/rigidbody_component.hpp>
 #include <runtime/navigation/navigation_world.hpp>
 #include <runtime/physics/physics_events.hpp>
@@ -49,8 +51,10 @@ namespace alpha
     using runtime::perceived_target;
     using runtime::perception_component;
     using runtime::perception_settings;
+    using runtime::ragdoll_component;
     using runtime::rigidbody_component;
-    /// The physics world, its queries and events, and the body, collider, character and joint settings.
+    /// The physics world, its queries and events, the body, collider, character, joint and ragdoll settings, and
+    /// ragdoll assets.
     namespace physics = runtime::physics;
     /// The navigation world (its path queries and crowd) and the agents' settings.
     namespace navigation = runtime::navigation;

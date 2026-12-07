@@ -1388,13 +1388,16 @@ namespace runtime
             const engine_services* services = services_of(*stepped.owner);
             if (const physics::world* world = services != nullptr ? services->physics : nullptr; world != nullptr)
             {
-                query = [world](const math::vec3& origin,
-                                const math::vec3& direction,
-                                float distance,
-                                std::uint32_t mask) -> std::optional<ground_hit>
+                // The rays pass through the animator's own node's bodies:
+                // the parts of a ragdoll laid over the skeleton.
+                query = [world, owner = stepped.owner](const math::vec3& origin,
+                                                       const math::vec3& direction,
+                                                       float distance,
+                                                       std::uint32_t mask) -> std::optional<ground_hit>
                 {
+                    const runtime::node* ignore[] = {owner};
                     const std::optional<physics::raycast_hit> hit =
-                        world->raycast(math::ray{origin, direction}, distance, false, mask);
+                        world->raycast(math::ray{origin, direction}, distance, false, mask, ignore);
                     if (!hit)
                     {
                         return std::nullopt;

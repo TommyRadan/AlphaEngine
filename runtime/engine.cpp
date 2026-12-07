@@ -63,6 +63,7 @@
 #if ALPHA_WITH_PHYSICS
 #include <assets/navmesh_data.hpp>
 #include <runtime/ai/perception.hpp>
+#include <runtime/components/ragdoll_component.hpp>
 #include <runtime/navigation/navigation_world.hpp>
 #include <runtime/physics/physics_settings.hpp>
 #include <runtime/physics/physics_world.hpp>
@@ -850,6 +851,13 @@ namespace runtime
             game,
             [this](const frame_time&) { scenes->fixed_update(); });
 #if ALPHA_WITH_PHYSICS
+        // Every ragdoll's targets come from its animator's latest pose,
+        // before the world steps.
+        add(stage::physics,
+            "ragdoll_targets",
+            order::ragdoll_targets,
+            game,
+            [this](const frame_time& frame) { drive_ragdolls(*scenes, frame.delta); });
         add(stage::physics,
             "physics_step",
             order::physics_step,
@@ -930,8 +938,16 @@ namespace runtime
             always,
             [this](const frame_time&) { scenes->apply_deferred(); });
 
-        // The animators write their poses, between the last two fixed steps;
+        // The ragdolls lay their bodies' poses over their animators'; the
+        // animators write their poses, between the last two fixed steps;
         // then every pose moved by the update and the animation settles.
+#if ALPHA_WITH_PHYSICS
+        add(stage::animation,
+            "ragdoll_poses",
+            order::ragdoll_poses,
+            game,
+            [this](const frame_time& frame) { pose_ragdolls(*scenes, frame.alpha); });
+#endif
         add(stage::animation,
             "animation",
             order::animation,
