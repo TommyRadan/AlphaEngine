@@ -202,6 +202,13 @@ namespace rendering_engine::gpu::shader_bindings
     // extension maps, which end at 39.
     constexpr uint32_t virtual_shadow = 40;
 
+    // Set 0 as well, published by the ray-traced shadow pass and bound by
+    // the scene pass: the sun's ray-traced shadow at each pixel
+    // (passes/ray_traced_shadow_pass.hpp, include/ray_traced_shadows.hlsli),
+    // past the material sets' extension maps and the virtual shadow buffer,
+    // since every number up to 31 is spent in set 0.
+    constexpr uint32_t ray_traced_shadows = 45;
+
     // Set 0 of the GPU culling kernels, which bind it alone
     // (passes/gpu_culling.hpp, shaders/passes/gpu_cull*.hlsl): the
     // views a dispatch tests against, the members and batches of the

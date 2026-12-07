@@ -358,6 +358,10 @@ namespace rendering_engine
             .with_env("ALPHAENGINE_GROUND_GRID")
             .with_cli("--ground-grid", core::settings_cli_style::presence)
             .with_help("  --ground-grid            draw the ground grid from the first frame (tools builds)\n");
+        graphics_section.add_flag("ray_traced_shadows", &graphics_settings::ray_traced_shadows)
+            .with_env("ALPHAENGINE_RAY_TRACED_SHADOWS")
+            .with_cli("--ray-traced-shadows", core::settings_cli_style::presence)
+            .with_help("  --ray-traced-shadows     ray trace the sun's shadow where the device has ray queries\n");
         graphics_section.add_count("anisotropy", &graphics_settings::anisotropy, 1, graphics_settings::max_anisotropy)
             .with_env("ALPHAENGINE_ANISOTROPY")
             .with_cli("--anisotropy")
@@ -469,7 +473,7 @@ namespace rendering_engine
                         "async_compute=%s "
                         "reflection_probe_resolution=%u reflection_probe_budget=%u decal_budget=%u decal_atlas_size=%u "
                         "particle_budget=%u lightmap_page_size=%u lightmap_pages=%u hdr_output=%s paper_white=%.0f "
-                        "hdr_peak=%.0f",
+                        "hdr_peak=%.0f ray_traced_shadows=%s",
                         graphics_backend_name(s.backend),
                         d3d12_adapter_name(s.adapter),
                         debug_layer_mode_name(s.debug_layer),
@@ -496,7 +500,8 @@ namespace rendering_engine
                         s.lightmap_pages,
                         hdr_output_mode_name(s.hdr_output),
                         static_cast<double>(s.paper_white),
-                        static_cast<double>(s.hdr_peak));
+                        static_cast<double>(s.hdr_peak),
+                        core::on_off(s.ray_traced_shadows));
             });
 
         core::typed_section<camera_settings> camera_section = core::add_typed_section(registry, "camera", camera);

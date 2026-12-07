@@ -38,6 +38,7 @@
 #include "include/light_clusters.hlsli"
 #include "include/decals.hlsli"
 #include "include/shadows.hlsli"
+#include "include/ray_traced_shadows.hlsli"
 #include "include/fog.hlsli"
 #include "include/area_lights.hlsli"
 #include "include/brdf.hlsli"
@@ -318,7 +319,7 @@ float3 shade_lit_surface(lit_surface surface,
     {
         float3 L = normalize(-u_lights.directional[i].direction.xyz);
         float3 radiance = u_lights.directional[i].color.rgb;
-        float shadow = directional_shadow(input.worldPosition, i, N, L);
+        float shadow = sun_shadow(input.position, input.worldPosition, i, N, L);
 #ifdef AE_ANISOTROPIC
         Lo += shadow * brdf_anisotropic(
             N, V, L, radiance, albedo, metalness, roughness, F0, f90, anisotropyT, anisotropyB, anisotropy);

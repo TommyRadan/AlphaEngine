@@ -486,6 +486,7 @@ namespace assets
             "PI",
             "POSITION",
             "R",
+            "RAY_TRACED_SHADOW_DEPTH_TOLERANCE",
             "SSR_EDGE_FADE",
             "SSR_ROUGHNESS_FADE",
             "SSR_SELF_BIAS",

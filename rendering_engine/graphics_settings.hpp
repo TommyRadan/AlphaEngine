@@ -252,6 +252,18 @@ namespace rendering_engine
          */
         bool ground_grid{false};
 
+        /**
+         * @brief Whether the sun's shadow is ray traced, on a device with ray queries.
+         *
+         * When on and the device has them (@c gpu::device_features::ray_query), the renderer builds the scene's
+         * acceleration structures each frame (@c rendering_engine::ray_tracing_scene) and the ray-traced shadow pass
+         * traces one ray per pixel toward the shadow-casting directional light, which the lit materials take in
+         * place of the cascaded shadow maps' lookup (@c rendering_engine::ray_traced_shadow_pass); the depth
+         * pre-pass then runs on every view. Without ray queries the renderer warns once and keeps the shadow maps.
+         * Off by default. Read once during rendering-engine init.
+         */
+        bool ray_traced_shadows{false};
+
         /** @brief Upper bound of @ref local_light_budget. */
         static constexpr unsigned int max_local_light_budget = 65536;
 

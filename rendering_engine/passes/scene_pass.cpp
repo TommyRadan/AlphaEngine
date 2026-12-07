@@ -87,6 +87,10 @@ namespace rendering_engine
         // darken their ambient light by.
         constexpr uint32_t ambient_occlusion_binding = gpu::shader_bindings::ambient_occlusion;
 
+        // The ray-traced shadow pass's result, which the lit materials take
+        // the sun's shadow from in place of the cascades'.
+        constexpr uint32_t ray_traced_shadows_binding = gpu::shader_bindings::ray_traced_shadows;
+
         // The renderer's reflection probes and the light cluster pass's
         // lists of them, which the lit materials blend.
         constexpr uint32_t reflection_probes_binding = gpu::shader_bindings::reflection_probes;
@@ -174,6 +178,7 @@ namespace rendering_engine
         gpu::buffer bound_shadow_tiles{};
         gpu::buffer bound_virtual_shadow{};
         gpu::texture bound_ambient_occlusion{};
+        gpu::texture bound_ray_traced_shadows{};
         reflection_probe_data bound_probes{};
         gpu::texture bound_decal_atlas{};
         baked_lighting_data bound_baked{};
@@ -231,6 +236,10 @@ namespace rendering_engine
         gpu::bind_group_layout_entry ambient_occlusion_entry{ambient_occlusion_binding, gpu::binding_kind::texture};
         ambient_occlusion_entry.own_sampler = false;
         descriptor.entries.push_back(ambient_occlusion_entry);
+        // Read the same way (Load, in include/ray_traced_shadows.hlsli).
+        gpu::bind_group_layout_entry ray_traced_shadows_entry{ray_traced_shadows_binding, gpu::binding_kind::texture};
+        ray_traced_shadows_entry.own_sampler = false;
+        descriptor.entries.push_back(ray_traced_shadows_entry);
         descriptor.entries.push_back({reflection_probes_binding, gpu::binding_kind::storage_buffer});
         gpu::bind_group_layout_entry probe_atlas_entry{reflection_probe_atlas_binding, gpu::binding_kind::texture};
         probe_atlas_entry.dimension = gpu::texture_dimension::d2_array;
@@ -416,6 +425,7 @@ namespace rendering_engine
                                               const directional_shadow_data* shadow,
                                               const local_shadow_data* local_shadows,
                                               gpu::texture ambient_occlusion,
+                                              gpu::texture ray_traced_shadows,
                                               const reflection_probe_data* reflection_probes,
                                               gpu::texture decal_atlas,
                                               const screen_space_reflection_data* reflections,
@@ -434,6 +444,9 @@ namespace rendering_engine
         const gpu::buffer virtual_shadow =
             shadow != nullptr && shadow->virtual_pages.valid() ? shadow->virtual_pages : m_no_virtual_shadow;
         const gpu::texture occlusion = ambient_occlusion.valid() ? ambient_occlusion : m_no_ambient_occlusion;
+        // The texel of no occlusion is also a texel of no traced shadow: red
+        // 1, green a view depth no fragment has.
+        const gpu::texture traced = ray_traced_shadows.valid() ? ray_traced_shadows : m_no_ambient_occlusion;
         reflection_probe_data probes = reflection_probes != nullptr ? *reflection_probes : reflection_probe_data{};
         if (!probes.probes.valid())
         {
@@ -448,10 +461,10 @@ namespace rendering_engine
             baked = baked_lighting_data{m_no_lightmaps, m_no_baked_data};
         }
         if (state.frame_bind_group.valid() && occlusion == state.bound_ambient_occlusion &&
-            baked.atlas == state.bound_baked.atlas && baked.data == state.bound_baked.data &&
-            decal_array == state.bound_decal_atlas && clusters.decals == state.bound_clusters.decals &&
-            reflection_history == state.bound_reflection_history && probes.probes == state.bound_probes.probes &&
-            probes.atlas == state.bound_probes.atlas &&
+            traced == state.bound_ray_traced_shadows && baked.atlas == state.bound_baked.atlas &&
+            baked.data == state.bound_baked.data && decal_array == state.bound_decal_atlas &&
+            clusters.decals == state.bound_clusters.decals && reflection_history == state.bound_reflection_history &&
+            probes.probes == state.bound_probes.probes && probes.atlas == state.bound_probes.atlas &&
             clusters.probe_clusters == state.bound_clusters.probe_clusters &&
             clusters.probe_indices == state.bound_clusters.probe_indices && shadow_map == state.bound_shadow_map &&
             shadow_sampler == state.bound_shadow_sampler && shadow_atlas == state.bound_shadow_atlas &&
@@ -553,6 +566,12 @@ namespace rendering_engine
         occlusion_slot.texture_value = occlusion;
         frame_bind_group_descriptor.entries.push_back(occlusion_slot);
 
+        gpu::binding_value traced_slot{};
+        traced_slot.binding = ray_traced_shadows_binding;
+        traced_slot.kind = gpu::binding_kind::texture;
+        traced_slot.texture_value = traced;
+        frame_bind_group_descriptor.entries.push_back(traced_slot);
+
         // The probe atlas binds nothing (a placeholder of its dimension)
         // when there is none; the count the materials read is then 0.
         frame_bind_group_descriptor.entries.push_back(
@@ -600,6 +619,7 @@ namespace rendering_engine
         state.bound_shadow_tiles = shadow_tiles;
         state.bound_virtual_shadow = virtual_shadow;
         state.bound_ambient_occlusion = occlusion;
+        state.bound_ray_traced_shadows = traced;
         state.bound_probes = probes;
         state.bound_decal_atlas = decal_array;
         state.bound_baked = baked;
@@ -743,6 +763,7 @@ namespace rendering_engine
                                  shadow,
                                  local_shadows,
                                  resources.get(frame_resources::ambient_occlusion),
+                                 resources.get(frame_resources::ray_traced_shadows),
                                  resources.find(frame_resources::reflection_probes),
                                  resources.get(frame_resources::decal_atlas),
                                  resources.find(frame_resources::screen_space_reflections),
