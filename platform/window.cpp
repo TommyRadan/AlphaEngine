@@ -185,8 +185,27 @@ namespace platform
                 settings.metal_view ? "Metal" : (settings.vulkan_surface ? "Vulkan" : "native"));
     }
 
+    void window::init_headless()
+    {
+        LOG_INF("Init platform::window (headless)");
+        if (!SDL_InitSubSystem(SDL_INIT_EVENTS))
+        {
+            LOG_FTL("Could not initialize the events subsystem: %s", SDL_GetError());
+            throw std::runtime_error{"Could not initialize the events subsystem"};
+        }
+        m_headless = true;
+    }
+
     void window::quit()
     {
+        if (m_headless)
+        {
+            SDL_QuitSubSystem(SDL_INIT_EVENTS);
+            m_headless = false;
+            LOG_INF("Quit platform::window (headless)");
+            return;
+        }
+
         // Close the gamepads before the subsystem that owns them goes.
         m_gamepads.clear();
         m_window.reset();

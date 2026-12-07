@@ -3,6 +3,7 @@
 
 #include <runtime/engine.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <filesystem>
@@ -12,6 +13,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -102,6 +104,8 @@ namespace runtime
                 return rendering_engine::gpu::backend_type::d3d12;
             case rendering_engine::graphics_backend::metal:
                 return rendering_engine::gpu::backend_type::metal;
+            case rendering_engine::graphics_backend::null:
+                return rendering_engine::gpu::backend_type::null;
             }
             throw std::logic_error{"to_backend_type: unknown graphics_backend"};
         }
@@ -291,16 +295,23 @@ namespace runtime
         // its first request, so it is up before anything that reads.
         io = std::make_unique<core::async_io>(core::default_vfs());
         events = std::make_unique<core::event_bus>();
+        const rendering_engine::gpu::backend_type backend = resolve_backend(settings->graphics);
+        m_headless = backend == rendering_engine::gpu::backend_type::null;
 #if ALPHA_WITH_AUDIO
-        // The mixer plays and decodes through the platform's audio device.
-        audio = std::make_unique<core::audio>(std::make_unique<platform::sdl_audio_output>(),
-                                              std::make_unique<platform::sdl_audio_decoder>());
+        // The mixer plays and decodes through the platform's audio device;
+        // a headless engine opens none, and its mixer decodes but plays
+        // nothing.
+        std::unique_ptr<core::audio_output> audio_output;
+        if (!m_headless)
+        {
+            audio_output = std::make_unique<platform::sdl_audio_output>();
+        }
+        audio = std::make_unique<core::audio>(std::move(audio_output), std::make_unique<platform::sdl_audio_decoder>());
 #endif
         // Maps physical input to actions and axes from the same raw events the window will emit once it starts
         // pumping OS events; it only needs the bus, so it can be constructed here, ahead of the window.
         input = std::make_unique<core::input>();
         window = std::make_unique<platform::window>();
-        const rendering_engine::gpu::backend_type backend = resolve_backend(settings->graphics);
         gpu = rendering_engine::gpu::create_device(backend, device_options_for(settings->graphics));
         // Vulkan presents through a Vulkan surface and Metal through the
         // CAMetalLayer of a Metal view; any other backend presents to the
@@ -564,7 +575,14 @@ namespace runtime
         // device. The renderer is handed every subsystem and setting it
         // reads; it loads through the asset cache only from its first frame,
         // after the cache is initialised below.
-        window->init(settings->window);
+        if (m_headless)
+        {
+            window->init_headless();
+        }
+        else
+        {
+            window->init(settings->window);
+        }
         // What the GPU device reads from the process before it comes up: the
         // per-user directory its shader and pipeline caches live in, and the
         // loader's layer path when a validation layer ships beside the
@@ -575,7 +593,10 @@ namespace runtime
             rendering_engine::gpu::set_default_shader_cache_directory(pref_path / "shader_cache");
         }
         publish_bundled_layer_path();
-        gpu->init(surface_for(*window, *settings), settings->graphics.frames_in_flight);
+        // A headless engine's null device presents nothing, so it takes no
+        // surface.
+        gpu->init(m_headless ? rendering_engine::gpu::surface_desc{} : surface_for(*window, *settings),
+                  settings->graphics.frames_in_flight);
         gpu->set_display_hdr_state(display_hdr_state_of(*window));
         gpu->set_texture_anisotropy(static_cast<float>(settings->graphics.anisotropy));
         // Graphics pipeline variants compile ahead of the draw on the job
@@ -1164,6 +1185,26 @@ namespace runtime
             [this](const frame_time&) { m_tools->end_frame(); });
     }
 
+    void engine::pace_headless_frame()
+    {
+        const unsigned int rate = settings->graphics.headless_frame_rate;
+        if (rate == 0)
+        {
+            return;
+        }
+        const auto period = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+            std::chrono::duration<double>(1.0 / static_cast<double>(rate)));
+        const auto now = std::chrono::steady_clock::now();
+        // A frame that ran past its share starts the next one from now
+        // rather than running frames back to back to catch up.
+        m_next_headless_frame = std::max(m_next_headless_frame + period, now);
+        if (m_next_headless_frame > now)
+        {
+            PROFILE_SCOPE("headless frame pacing");
+            std::this_thread::sleep_until(m_next_headless_frame);
+        }
+    }
+
     void engine::tick()
     {
         // A frame of the CPU profiler's timeline begins here, and its zone
@@ -1181,10 +1222,25 @@ namespace runtime
         // transform propagation and audio (see the list in engine.hpp).
         systems->run_frame();
 
+        // A headless engine draws nothing: it counts the frame for the
+        // frame limit and sleeps out the rest of the frame's share of a
+        // second, since no swapchain paces it.
+        if (m_headless)
+        {
+            ++m_frames_rendered;
+            const unsigned int frame_limit = settings->diagnostics.frame_limit;
+            if (frame_limit != 0 && m_frames_rendered >= frame_limit)
+            {
+                LOG_INF("Frame limit of %u reached; requesting quit", frame_limit);
+                events->emit<core::quit_requested>();
+                m_quit_requested = true;
+            }
+            pace_headless_frame();
+        }
         // A minimized window has no drawable (the Vulkan surface reports a
         // zero extent), so the frame is neither extracted nor presented
         // until the window is restored; the stages above keep running.
-        if (!window->is_minimized())
+        else if (!window->is_minimized())
         {
             systems->run_render_extract();
             // The device presents the frame at the end of renderer->render().

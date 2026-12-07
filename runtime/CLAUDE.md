@@ -13,6 +13,11 @@ nothing looks it up (there is no global engine, and one engine per process is a 
 — `engine::asset_database`, which writes missing meta files only in tools builds and which the asset cache loads by GUID through
 — the window, the GPU device against the window's surface, the renderer, the tools, the asset cache, physics, scripting, the scenes) and adds the engine's own systems to the scheduler;
 the application's loop (`app/CLAUDE.md`) calls `engine::tick()` until `is_quit_requested()` is true, and the destructor tears every subsystem down in reverse.
+On the null graphics backend (`graphics.backend` `null`, `--backend null`) the engine runs **headless** (`engine::is_headless`), as a dedicated server does:
+the window brings up SDL's events subsystem alone (`platform::window::init_headless`, so SIGINT and SIGTERM still quit), the mixer has no output,
+and the renderer, the asset cache and the materials come up on the null GPU device (`rendering_engine/gpu/backend/null/`), so scenes load as they do on a client,
+while each frame skips the `render_extract` stage and the renderer and sleeps out the rest of its share of a second at `graphics.headless_frame_rate` (60 by default, 0 unpaced),
+and `--frames` counts these frames.
 The game goes in after `init`: the application loads its project's startup scene and runs the bootstraps of the game modules its project names,
 from the modules the game offered it (`runtime::game_module_registry`, `runtime/game_module.hpp`, which the game's `app::register_modules` fills).
 Game code is handed its engine instead of looking it up: `runtime::engine_services` (`runtime/engine_services.hpp`, `engine::services()`) holds non-owning pointers to the engine's subsystems,
