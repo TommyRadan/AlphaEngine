@@ -94,8 +94,16 @@ namespace runtime
 
         /** @brief Adds a force (N) through the centre of mass for the next step. */
         void add_force(const core::math::vec3& force);
-        /** @brief Adds a force (N) at world-space @p point for the next step. */
-        void add_force_at(const core::math::vec3& force, const core::math::vec3& point);
+        /**
+         * @brief Adds a force (N) at world-space @p point for the next step.
+         * @param wake Whether the force wakes a sleeping body and keeps it
+         *        awake while it is applied, as by default. Without, a
+         *        sleeping body is left asleep and the force dropped, and an
+         *        awake body falls asleep once it comes to rest under the
+         *        force, as one held up by water does; @ref wake_up wakes it
+         *        in time for the force to push it at the next step.
+         */
+        void add_force_at(const core::math::vec3& force, const core::math::vec3& point, bool wake = true);
         /** @brief Adds a torque (N m) for the next step. */
         void add_torque(const core::math::vec3& torque);
         /** @brief Applies an impulse (N s) through the centre of mass at the next step. */

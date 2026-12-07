@@ -25,6 +25,7 @@
 #include <runtime/physics/physics_debug_draw.hpp>
 #include <runtime/physics/physics_world.hpp>
 #include <runtime/scene.hpp>
+#include <tests/runtime/physics_fixture.hpp>
 
 // A physics world is built here without the engine: it is brought up against the test's own event bus, and the
 // bodies are registered through the world's attach calls with the heap state a rigidbody or collider component
@@ -459,4 +460,40 @@ TEST_CASE("physics: a dynamic body reports where the last step left it, which it
     world.detach(shape);
     world.quit();
     scene.quit();
+}
+
+TEST_CASE("physics: a force that does not wake a body lets it fall asleep under it, and is dropped while it sleeps")
+{
+    tests::physics_fixture fixture;
+    fixture.add_floor();
+    // Two cubes resting on the floor, each held up by half its weight every step: one by a force that wakes it, the
+    // other by one that does not.
+    const core::math::vec3 woken_at{-2.0f, 0.0f, 0.5f};
+    const core::math::vec3 held_at{2.0f, 0.0f, 0.5f};
+    runtime::physics::rigidbody_state& woken = fixture.add_cube(woken_at);
+    runtime::physics::rigidbody_state& held = fixture.add_cube(held_at);
+    const core::math::vec3 half_weight = fixture.world.gravity() * (-0.5f * held.settings.mass);
+    for (int i = 0; i < 256; ++i)
+    {
+        woken.forces_at.push_back({half_weight, woken_at, true});
+        held.forces_at.push_back({half_weight, held_at, false});
+        fixture.world.step(tests::physics_fixture::step_seconds);
+    }
+    CHECK_FALSE(woken.sleeping);
+    CHECK(held.sleeping);
+
+    // Asleep, it is left asleep by such a force, however strong.
+    for (int i = 0; i < 8; ++i)
+    {
+        held.forces_at.push_back({half_weight * 4.0f, held_at, false});
+        fixture.world.step(tests::physics_fixture::step_seconds);
+    }
+    CHECK(held.sleeping);
+
+    // Woken for the same step, it is pushed by it.
+    held.forces_at.push_back({half_weight * 4.0f, held_at, false});
+    held.wake_requested = true;
+    fixture.world.step(tests::physics_fixture::step_seconds);
+    CHECK_FALSE(held.sleeping);
+    CHECK(held.linear_velocity.z > 0.0f);
 }

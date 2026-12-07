@@ -197,6 +197,13 @@ namespace runtime::physics
     {
         core::math::vec3 force{};
         core::math::vec3 point{};
+        /**
+         * @brief For a force: whether it wakes a sleeping body and keeps it
+         *        awake while it is applied. Without, it pushes an awake body
+         *        only, which falls asleep once it comes to rest under it,
+         *        and a sleeping body is left asleep. An impulse always wakes.
+         */
+        bool wake{true};
     };
 
     /**

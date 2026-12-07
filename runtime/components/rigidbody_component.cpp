@@ -202,9 +202,9 @@ namespace runtime
         state().force += force;
     }
 
-    void rigidbody_component::add_force_at(const core::math::vec3& force, const core::math::vec3& point)
+    void rigidbody_component::add_force_at(const core::math::vec3& force, const core::math::vec3& point, bool wake)
     {
-        state().forces_at.push_back(physics::point_force{force, point});
+        state().forces_at.push_back(physics::point_force{force, point, wake});
     }
 
     void rigidbody_component::add_torque(const core::math::vec3& torque)
