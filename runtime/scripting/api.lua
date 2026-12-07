@@ -279,6 +279,8 @@ function node:rigidbody() end
 function node:character_controller() end
 ---@return joint?
 function node:joint() end
+---@return ragdoll?
+function node:ragdoll() end
 ---@return audio_source?
 function node:audio_source() end
 --- The node's pawn component, which a player possesses (gameplay), or nil.
@@ -716,6 +718,38 @@ function joint:set_limits(min, max) end
 ---@param mode "off"|"velocity"|"position"
 ---@param target? number
 function joint:set_motor(mode, target) end
+
+---@class ragdoll
+---@field mode "kinematic"|"simulated"|"powered" assigning switches with no blend
+---@field pinned boolean powered, the root part stays kinematic on its animated pose
+---@field motor_frequency number Hz, how stiffly a powered ragdoll holds the animated pose
+---@field motor_damping number 0 bounces, 1 settles without overshoot
+---@field motor_max_torque number newton metres, the most a powered motor turns with
+---@field layer integer the collision layer of every part, 0..31
+---@field simulated boolean read only: its bodies are in the simulation
+---@field sleeping boolean read only: every body sleeps
+---@field speed number read only: the fastest body's speed, metres per second
+---@field blend number read only: how much it poses the model, 1 limp or powered, falling to 0 as it blends back
+local ragdoll = {}
+--- Switches to mode from the next step on; back to "kinematic", blends to the animation over blend_seconds.
+---@param mode "kinematic"|"simulated"|"powered"
+---@param blend_seconds? number
+function ragdoll:set_mode(mode, blend_seconds) end
+--- Stands the model up where the ragdoll lies and blends back to the animation; false when it cannot.
+---@param blend_seconds? number
+---@return boolean
+function ragdoll:recover(blend_seconds) end
+--- Pushes the dynamic parts at the next step: all of them by mass, or at point the part nearest it.
+---@param impulse vec3 newton seconds
+---@param point? vec3
+function ragdoll:add_impulse(impulse, point) end
+--- Sets every dynamic part's velocity at the next step.
+---@param velocity vec3
+function ragdoll:set_velocity(velocity) end
+--- Where the body on the joint named joint is after the last step, or nil.
+---@param joint string
+---@return vec3?
+function ragdoll:part_position(joint) end
 
 ---@class audio_source
 ---@field playing boolean read only

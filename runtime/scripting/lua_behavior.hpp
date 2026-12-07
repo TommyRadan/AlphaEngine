@@ -107,7 +107,7 @@
  *   parent's frame), @c active_in_hierarchy, @c destroy_pending (read
  *   only); @c look_at(target[, up]); @c parent (assignable, @c nil for the
  *   scene root), @c children(), @c find(name), @c scene(); @c light(),
- *   @c camera(), @c decal(), @c terrain(), @c rigidbody(), @c character_controller(), @c joint(),
+ *   @c camera(), @c decal(), @c terrain(), @c rigidbody(), @c character_controller(), @c joint(), @c ragdoll(),
  *   @c audio_source(), @c pawn(), @c spawn_point() (@c nil when the node has none); @c script([path]) (the @c self of
  * the node's first scripted behaviour, or of the first running the script at @p path; @c nil when there is none), @c
  * scripts() (every scripted behaviour's @c self, in the order they were added),
@@ -408,7 +408,17 @@
  *   @c motor_max_force, @c motor_max_torque, @c simulated, @c position (a
  *   hinge's angle, a slider's position, a distance joint's length),
  *   @c rotation (read only), @c set_limits(min, max),
- *   @c set_motor(mode[, target]); an audio source: @c play(), @c stop(),
+ *   @c set_motor(mode[, target]); a ragdoll: @c mode (@c "kinematic",
+ *   @c "simulated" or @c "powered"; assigning switches with no blend),
+ *   @c pinned, @c motor_frequency, @c motor_damping, @c motor_max_torque,
+ *   @c layer, and the read-only @c simulated, @c sleeping, @c speed and
+ *   @c blend (how much it poses the model: 1 limp or powered, falling to
+ *   0 as it blends back), @c set_mode(mode[, blend_seconds]) (back to
+ *   kinematic, blending to the animation over @p blend_seconds),
+ *   @c recover([blend_seconds]) (stands the model up where it lies and
+ *   blends back; false when it cannot), @c add_impulse(i[, point]),
+ *   @c set_velocity(v) and @c part_position(joint) (@c nil without a part
+ *   there or bodies); an audio source: @c play(), @c stop(),
  *   @c playing, @c gain, @c pitch, @c bus (the mixer bus it plays into,
  *   by name), @c min_distance, @c max_distance, @c rolloff, @c curve
  *   (@c "linear", @c "inverse", @c "exponential" or @c "custom") and
