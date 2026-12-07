@@ -18,7 +18,11 @@
 #include <rendering_engine/renderer.hpp>
 #include <rendering_engine/resources/texture_streamer.hpp>
 #include <rendering_engine/resources/virtual_texture.hpp>
+#include <runtime/components/foliage_component.hpp>
 #include <runtime/engine_settings.hpp>
+#include <runtime/node.hpp>
+#include <runtime/scene.hpp>
+#include <runtime/scene_manager.hpp>
 #include <runtime/scheduler.hpp>
 #include <runtime/world_streaming.hpp>
 
@@ -81,7 +85,8 @@ void runtime::frame_capture::after_frame(unsigned int frame_number,
                                          double render_ms,
                                          [[maybe_unused]] const script_host* scripts,
                                          const world_streamer* world,
-                                         [[maybe_unused]] const network_totals* network)
+                                         [[maybe_unused]] const network_totals* network,
+                                         scene_manager* scenes)
 {
     if (m_stats.is_open())
     {
@@ -237,6 +242,59 @@ void runtime::frame_capture::after_frame(unsigned int frame_number,
                              {"peak_hlods", cells.peak_hlods},
                              {"cells_loaded", cells.cells_loaded},
                              {"cells_unloaded", cells.cells_unloaded}};
+        }
+
+        // The foliage layers, while there are any: their plants, the cells
+        // drawn and culled by distance on the CPU and their plants, the
+        // plants each level of detail draws, and the layers' draws, those
+        // made and those switched to another level this frame. The GPU's
+        // own culling of the plants one by one is in "draws".
+        if (scenes != nullptr)
+        {
+            uint64_t layers = 0;
+            uint64_t plants = 0;
+            uint64_t cells_drawn = 0;
+            uint64_t cells_culled = 0;
+            uint64_t plants_drawn = 0;
+            uint64_t plants_culled = 0;
+            uint64_t draws = 0;
+            uint64_t draws_created = 0;
+            uint64_t draws_switched = 0;
+            std::vector<uint64_t> per_level(rendering_engine::foliage_max_levels, 0);
+            for (std::size_t index = 0; index < scenes->scene_count(); ++index)
+            {
+                scenes->scene_at(index).each<foliage_component>(
+                    [&](node&, foliage_component& foliage)
+                    {
+                        const rendering_engine::foliage_draw_stats& drawn = foliage.stats();
+                        ++layers;
+                        plants += drawn.instances;
+                        cells_drawn += drawn.selection.cells_drawn;
+                        cells_culled += drawn.selection.cells_culled;
+                        plants_drawn += drawn.selection.instances_drawn;
+                        plants_culled += drawn.selection.instances_culled;
+                        draws += drawn.draws;
+                        draws_created += drawn.draws_created;
+                        draws_switched += drawn.draws_switched;
+                        for (std::size_t level = 0; level < per_level.size(); ++level)
+                        {
+                            per_level[level] += drawn.selection.instances_per_level[level];
+                        }
+                    });
+            }
+            if (layers > 0)
+            {
+                line["foliage"] = {{"layers", layers},
+                                   {"instances", plants},
+                                   {"cells_drawn", cells_drawn},
+                                   {"cells_culled", cells_culled},
+                                   {"instances_drawn", plants_drawn},
+                                   {"instances_culled", plants_culled},
+                                   {"instances_per_level", per_level},
+                                   {"draws", draws},
+                                   {"draws_created", draws_created},
+                                   {"draws_switched", draws_switched}};
+            }
         }
 
         nlohmann::json stages = nlohmann::json::object();

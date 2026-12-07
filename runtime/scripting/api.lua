@@ -272,6 +272,8 @@ function node:terrain() end
 --- The node's particle effect, the handle get_component("particles") gives.
 ---@return particles?
 function node:particles() end
+---@return foliage?
+function node:foliage() end
 ---@return reflection_probe?
 function node:reflection_probe() end
 ---@return irradiance_volume?
@@ -669,6 +671,31 @@ function terrain:height_at(x, y) end
 ---@param y number
 ---@return vec3
 function terrain:normal_at(x, y) end
+
+--- A foliage layer: plants of a few types in its node's space, drawn at the level of detail their distance calls
+--- for and swaying in the wind.
+---@class foliage
+---@field layer string GUID or path of the .foliage.json description it draws; assigning reads it, "" clears it
+---@field instances string GUID or path of the .foliage file of its plants; assigning reads it, "" scatters them
+---@field instance_count integer the plants (read only)
+---@field wind_direction vec2 the way the wind blows, in the world's XY plane
+---@field wind_strength number how far, in metres, the wind leans a plant's top
+---@field wind_frequency number the sways a second
+local foliage = {}
+--- Scatters the description's rules again, over the node's terrain or the description's area.
+---@return integer placed the plants it placed
+function foliage:scatter() end
+--- What the last frame drew.
+---@return foliage_stats
+function foliage:stats() end
+
+---@class foliage_stats
+---@field instances integer the layer's plants
+---@field cells_drawn integer the cells within their types' draw distance
+---@field cells_culled integer the cells past it
+---@field instances_drawn integer the plants of the cells drawn, before the GPU culls them one by one
+---@field instances_culled integer the plants of the cells culled
+---@field draws integer the instanced draws, one per cell drawn
 
 --- A local reflection probe: the scene captured around its node, which the lit materials inside its box reflect.
 ---@class reflection_probe

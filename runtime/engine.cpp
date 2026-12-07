@@ -1263,10 +1263,11 @@ namespace runtime
                                        m_services.scripts,
                                        world.get(),
 #if ALPHA_WITH_NETWORKING
-                                       &network->totals());
+                                       &network->totals(),
 #else
-                                       nullptr);
+                                       nullptr,
 #endif
+                                       scenes.get());
             }
             const unsigned int frame_limit = settings->diagnostics.frame_limit;
             if (frame_limit != 0 && m_frames_rendered >= frame_limit)

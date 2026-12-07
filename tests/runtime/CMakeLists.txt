@@ -11,6 +11,7 @@ target_sources(alpha_tests PRIVATE
     animator_pose_tests.cpp
     behavior_tree_tests.cpp
     decal_component_tests.cpp
+    foliage_component_tests.cpp
     game_module_tests.cpp
     gameplay_tests.cpp
     graph_material_tests.cpp

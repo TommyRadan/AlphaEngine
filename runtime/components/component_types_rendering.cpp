@@ -44,6 +44,10 @@
  *   material as a @c "standard" description (drawn instanced), the mask and
  *   the baked placements as asset references. The copies are placed by the
  *   terrain's node.
+ * - @c "foliage": the layer's description (a @c .foliage.json) and its
+ *   plants (a @c .foliage; empty for plants its rules scatter) as asset
+ *   references, and the wind's direction, strength and frequency. The
+ *   plants are placed by its node.
  * - @c "renderable" and @c "ui_element": registered so they have names,
  *   but what they hold (a mesh source or a UI element built in code) has
  *   no data form yet, so a populated one is saved as a placeholder and left
@@ -85,6 +89,7 @@
 #include <rendering_engine/resources/mesh_asset.hpp>
 #include <runtime/components/camera_component.hpp>
 #include <runtime/components/decal_component.hpp>
+#include <runtime/components/foliage_component.hpp>
 #include <runtime/components/irradiance_volume_component.hpp>
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/mesh_component.hpp>
@@ -1696,6 +1701,36 @@ namespace
                 { c.set_baked(reference, services); })
             .asset("scatter");
     }
+
+    void register_foliage(runtime::type_registry& registry)
+    {
+        using component = runtime::foliage_component;
+        registry.register_component<component>("foliage")
+            .field(
+                "layer",
+                [](const component& c) { return c.layer_reference(); },
+                [](component& c, const std::string& reference, const runtime::engine_services* services)
+                { c.set_layer(reference, services); })
+            .asset("foliage_layer")
+            .field(
+                "instances",
+                [](const component& c) { return c.instances_reference(); },
+                [](component& c, const std::string& reference, const runtime::engine_services* services)
+                { c.set_instances(reference, services); })
+            .asset("foliage")
+            .field(
+                "wind_direction",
+                [](const component& c) { return c.wind.direction; },
+                [](component& c, const math::vec2& value) { c.wind.direction = value; })
+            .field(
+                "wind_strength",
+                [](const component& c) { return c.wind.strength; },
+                [](component& c, float value) { c.wind.strength = value; })
+            .field(
+                "wind_frequency",
+                [](const component& c) { return c.wind.frequency; },
+                [](component& c, float value) { c.wind.frequency = value; });
+    }
 } // namespace
 
 void runtime::register_rendering_component_types(type_registry& registry)
@@ -1709,6 +1744,7 @@ void runtime::register_rendering_component_types(type_registry& registry)
     register_terrain(registry);
     register_particles(registry);
     register_scatter(registry);
+    register_foliage(registry);
     register_mesh(registry);
 }
 

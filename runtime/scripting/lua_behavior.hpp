@@ -120,6 +120,7 @@
  *   - @c character_controller()
  *   - @c decal()
  *   - @c destructible()
+ *   - @c foliage()
  *   - @c joint()
  *   - @c light()
  *   - @c particles()
@@ -434,7 +435,12 @@
  *   read, and @c "" clears it), @c resolution, @c has_holes and
  *   @c tile_count (read only), @c height_at(x, y) (the surface's height in
  *   the world under the world point, @c nil off the terrain or in a hole)
- *   and @c normal_at(x, y); a reflection
+ *   and @c normal_at(x, y); a foliage layer (@c node:foliage()): @c layer
+ *   and @c instances (the GUIDs or paths of its description and its plants;
+ *   assigning one reads it, an error when it does not read, and @c ""
+ *   clears it, the plants then scattered by the description's rules),
+ *   @c instance_count (read only), @c wind_direction, @c wind_strength,
+ *   @c wind_frequency, @c scatter() and @c stats(); a reflection
  *   probe (@c node:reflection_probe()): @c size, @c blend_distance,
  *   @c intensity, @c priority, @c baked_capture (the path of the
  *   @c .probe.ktx2 it takes in place of capturing; assigning one loads it,

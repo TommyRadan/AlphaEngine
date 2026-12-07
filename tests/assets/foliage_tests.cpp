@@ -7,10 +7,13 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <assets/foliage.hpp>
+#include <assets/foliage_layer.hpp>
 #include <assets/image.hpp>
 #include <assets/terrain.hpp>
 #include <core/math/math.hpp>
@@ -226,4 +229,121 @@ TEST_CASE("foliage files keep every plant")
     other[0] = std::byte{'X'};
     CHECK_FALSE(assets::decode_foliage(other, error).has_value());
     CHECK(error == "not a foliage file");
+}
+
+namespace
+{
+    constexpr std::string_view meadow_layer = R"({
+        "format": "alphaengine.foliage_layer",
+        "version": 1,
+        "cell_size": 16,
+        "area": { "min": [-50, -40], "max": [50, 40] },
+        "types": [
+            {
+                "name": "grass",
+                "levels": [ { "mesh": "quad:1x1" }, { "mesh": "quad:1x1", "lod": 2, "distance": 20 } ],
+                "cull_distance": 45,
+                "hysteresis": 0.1,
+                "albedo": "textures/grass.png",
+                "color": [0.5, 0.75, 0.25],
+                "roughness": 0.9,
+                "alpha_cutoff": 0.4,
+                "height": 0.7,
+                "flutter": 0.05,
+                "casts_shadow": false,
+                "tint_variation": 0.2,
+                "scatter": { "density": 3, "scale": [0.5, 1.5], "height": [1, 30], "max_slope": 25,
+                             "layer": 2, "sink": 0.1, "seed": 9 }
+            },
+            { "levels": [ { "mesh": "gltf:models/rock.glb#mesh0/prim0" } ] }
+        ]
+    })";
+
+    // @p text's error, or "" when it reads.
+    std::string error_of(std::string_view text)
+    {
+        std::string error;
+        return assets::parse_foliage_layer(text, &error).has_value() ? std::string{} : error;
+    }
+
+    // The meadow with its first @p from replaced by @p to.
+    std::string meadow_with(std::string_view from, std::string_view to)
+    {
+        std::string text{meadow_layer};
+        const std::size_t at = text.find(from);
+        REQUIRE(at != std::string::npos);
+        text.replace(at, from.size(), to);
+        return text;
+    }
+} // namespace
+
+TEST_CASE("foliage layer descriptions read every setting of their types")
+{
+    std::string error;
+    const std::optional<assets::foliage_layer> layer = assets::parse_foliage_layer(meadow_layer, &error);
+    REQUIRE_MESSAGE(layer.has_value(), error);
+    CHECK(layer->cell_size == doctest::Approx(16.0f));
+    REQUIRE(layer->area.has_value());
+    CHECK(layer->area->min.y == doctest::Approx(-40.0f));
+    CHECK(layer->area->max.x == doctest::Approx(50.0f));
+    REQUIRE(layer->types.size() == 2);
+
+    const assets::foliage_layer_type& grass = layer->types[0];
+    CHECK(grass.name == "grass");
+    REQUIRE(grass.levels.size() == 2);
+    CHECK(grass.levels[0] == assets::foliage_layer_level{"quad:1x1", 0, 0.0f});
+    CHECK(grass.levels[1] == assets::foliage_layer_level{"quad:1x1", 2, 20.0f});
+    CHECK(grass.cull_distance == doctest::Approx(45.0f));
+    CHECK(grass.hysteresis == doctest::Approx(0.1f));
+    CHECK(grass.albedo == "textures/grass.png");
+    CHECK(grass.color.y == doctest::Approx(0.75f));
+    CHECK(grass.color.w == doctest::Approx(1.0f));
+    CHECK(grass.roughness == doctest::Approx(0.9f));
+    CHECK(grass.alpha_cutoff == doctest::Approx(0.4f));
+    CHECK(grass.height == doctest::Approx(0.7f));
+    CHECK(grass.flutter == doctest::Approx(0.05f));
+    CHECK_FALSE(grass.casts_shadow);
+    CHECK(grass.tint_variation == doctest::Approx(0.2f));
+    REQUIRE(grass.scatter.has_value());
+    CHECK(grass.scatter->type == 0);
+    CHECK(grass.scatter->density == doctest::Approx(3.0f));
+    CHECK(grass.scatter->min_scale == doctest::Approx(0.5f));
+    CHECK(grass.scatter->max_scale == doctest::Approx(1.5f));
+    CHECK(grass.scatter->min_height == doctest::Approx(1.0f));
+    CHECK(grass.scatter->max_height == doctest::Approx(30.0f));
+    CHECK(grass.scatter->max_slope == doctest::Approx(25.0f));
+    CHECK(grass.scatter->layer == 2);
+    CHECK(grass.scatter->sink == doctest::Approx(0.1f));
+    CHECK(grass.scatter->seed == 9);
+
+    // The second type takes every default, and has no rule of its own.
+    const assets::foliage_layer_type& rock = layer->types[1];
+    CHECK(rock.levels.size() == 1);
+    CHECK(rock.cull_distance == doctest::Approx(100.0f));
+    CHECK(rock.casts_shadow);
+    CHECK_FALSE(rock.scatter.has_value());
+    const std::vector<assets::foliage_scatter_rule> rules = layer->scatter_rules();
+    REQUIRE(rules.size() == 1);
+    CHECK(rules[0] == *grass.scatter);
+}
+
+TEST_CASE("foliage layer descriptions say what is wrong with one that does not read")
+{
+    CHECK(error_of("[]") == "not a JSON object");
+    CHECK(error_of(meadow_with("alphaengine.foliage_layer", "alphaengine.scene")).find("format") != std::string::npos);
+    CHECK(error_of(meadow_with("\"version\": 1", "\"version\": 2")).find("version") != std::string::npos);
+    CHECK(error_of(meadow_with("\"cell_size\"", "\"cell\"")) == "'cell' is not a key of the format");
+    CHECK(error_of(meadow_with("\"roughness\": 0.9", "\"roughness\": 1.5")).find("type 0: 'roughness'") !=
+          std::string::npos);
+    CHECK(error_of(meadow_with("\"distance\": 20", "\"distance\": 0")) ==
+          "type 0, level 1: its distance is not beyond the level before");
+    CHECK(error_of(meadow_with("\"cull_distance\": 45", "\"cull_distance\": 15")) ==
+          "type 0: 'cull_distance' is not beyond the last level's distance");
+    CHECK(error_of(meadow_with("\"scale\": [0.5, 1.5]", "\"scale\": [1.5, 0.5]")).find("type 0, scatter") !=
+          std::string::npos);
+    CHECK(error_of(meadow_with("\"layer\": 2", "\"layer\": 4")).find("'layer'") != std::string::npos);
+    CHECK(error_of(meadow_with("\"min\": [-50, -40], \"max\": [50, 40]", "\"min\": [50, -40], \"max\": [-50, 40]")) ==
+          "area: 'max' is not beyond 'min' along both axes");
+    CHECK(error_of(meadow_with("{ \"mesh\": \"gltf:models/rock.glb#mesh0/prim0\" }", "{ \"lod\": 1 }")) ==
+          "type 1, level 0: it names no mesh");
 }

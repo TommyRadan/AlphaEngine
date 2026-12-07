@@ -1825,13 +1825,15 @@ function checker:on_start()
     local holder = self.node:scene():create_node("holder")
     holder:add_component("rigidbody", { type = "dynamic" })
     holder:add_component("audio_source", {})
+    holder:add_component("foliage", {})
     local walker = self.node:scene():create_node("walker")
     walker:add_component("character_controller", {})
     walker:add_component("pawn", {})
     local instances = { node = self.node, scene = self.node:scene(),
                         component = holder:get_component("rigidbody"), rigidbody = holder:rigidbody(),
                         character_controller = walker:character_controller(),
-                        audio_source = holder:audio_source(), audio_bus = audio.bus("master"),
+                        audio_source = holder:audio_source(), foliage = holder:foliage(),
+                        audio_bus = audio.bus("master"),
                         pawn = walker:pawn(), player = gameplay.add_player(),
                         audio_effect = audio.bus("master"):add_effect({ type = "eq" }) }
     if net ~= nil then

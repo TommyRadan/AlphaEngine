@@ -49,6 +49,7 @@
 #include <runtime/components/behavior_component.hpp>
 #include <runtime/components/camera_component.hpp>
 #include <runtime/components/decal_component.hpp>
+#include <runtime/components/foliage_component.hpp>
 #include <runtime/components/irradiance_volume_component.hpp>
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/reflection_probe_component.hpp>
@@ -324,6 +325,32 @@ namespace
             {
                 raise("the terrain of node '" + label(target) + "' could not read the " +
                       (splat ? "splat map '" : "heightmap '") + reference + "' (the log has the reason)");
+            }
+        }
+    };
+
+    struct foliage_ref
+    {
+        node_ref owner;
+
+        runtime::foliage_component& resolve() const
+        {
+            return component_of<runtime::foliage_component>(owner, "foliage");
+        }
+
+        // Reads the layer's description (or, with @p plants, its plants)
+        // @p reference names through the node's scene's services; an error
+        // when it does not read.
+        void set_file(bool plants, const std::string& reference) const
+        {
+            runtime::node& target = owner.resolve();
+            const runtime::engine_services* services = runtime::services_of(target);
+            const bool read =
+                plants ? resolve().set_instances(reference, services) : resolve().set_layer(reference, services);
+            if (!read)
+            {
+                raise("the foliage of node '" + label(target) + "' could not read the " +
+                      (plants ? "plants '" : "layer '") + reference + "' (the log has the reason)");
             }
         }
     };
@@ -773,6 +800,53 @@ namespace
             runtime::scripting::function_member(type.lua_state(),
                                                 [](const terrain_ref& self, float x, float y)
                                                 { return self.resolve().normal_at(self.owner.resolve(), x, y); });
+    }
+
+    void bind_foliage(sol::table& types)
+    {
+        sol::usertype<foliage_ref> type = types.new_usertype<foliage_ref>("foliage", sol::no_constructor);
+        // The description and the plants, by the reference each was read
+        // from; assigning one reads it, and "" clears it (the plants then
+        // scattered by the description's rules again).
+        type["layer"] = sol::property([](const foliage_ref& self) { return self.resolve().layer_reference(); },
+                                      [](const foliage_ref& self, const std::string& reference)
+                                      { self.set_file(false, reference); });
+        type["instances"] = sol::property([](const foliage_ref& self) { return self.resolve().instances_reference(); },
+                                          [](const foliage_ref& self, const std::string& reference)
+                                          { self.set_file(true, reference); });
+        type["instance_count"] =
+            sol::readonly_property([](const foliage_ref& self) { return self.resolve().instances().size(); });
+        type["wind_direction"] = sol::property([](const foliage_ref& self) { return self.resolve().wind.direction; },
+                                               [](const foliage_ref& self, const math::vec2& value)
+                                               { self.resolve().wind.direction = value; });
+        type["wind_strength"] =
+            sol::property([](const foliage_ref& self) { return self.resolve().wind.strength; },
+                          [](const foliage_ref& self, float value) { self.resolve().wind.strength = value; });
+        type["wind_frequency"] =
+            sol::property([](const foliage_ref& self) { return self.resolve().wind.frequency; },
+                          [](const foliage_ref& self, float value) { self.resolve().wind.frequency = value; });
+        // Scatters the description's rules again, over the node's terrain
+        // or the description's area, and returns how many plants it placed.
+        type["scatter"] = runtime::scripting::function_member(
+            type.lua_state(), [](const foliage_ref& self) { return self.resolve().scatter(self.owner.resolve()); });
+        // What the last frame drew: the plants, the cells drawn and culled
+        // by distance and their plants, and the draws.
+        type["stats"] =
+            runtime::scripting::function_member(type.lua_state(),
+                                                [](const foliage_ref& self, sol::this_state state)
+                                                {
+                                                    const rendering_engine::foliage_draw_stats& drawn =
+                                                        self.resolve().stats();
+                                                    sol::state_view lua{state};
+                                                    sol::table stats = lua.create_table();
+                                                    stats["instances"] = drawn.instances;
+                                                    stats["cells_drawn"] = drawn.selection.cells_drawn;
+                                                    stats["cells_culled"] = drawn.selection.cells_culled;
+                                                    stats["instances_drawn"] = drawn.selection.instances_drawn;
+                                                    stats["instances_culled"] = drawn.selection.instances_culled;
+                                                    stats["draws"] = drawn.draws;
+                                                    return stats;
+                                                });
     }
 
     void bind_irradiance_volume(sol::table& types)
@@ -1544,6 +1618,9 @@ namespace
         type["terrain"] = runtime::scripting::function_member(
             type.lua_state(),
             [](const node_ref& self) { return component_ref<runtime::terrain_component, terrain_ref>(self); });
+        type["foliage"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const node_ref& self) { return component_ref<runtime::foliage_component, foliage_ref>(self); });
         type["reflection_probe"] = runtime::scripting::function_member(
             type.lua_state(),
             [](const node_ref& self)
@@ -1963,6 +2040,7 @@ void runtime::scripting::bind_world(sol::state& lua,
     bind_camera(types);
     bind_decal(types);
     bind_terrain(types);
+    bind_foliage(types);
     bind_reflection_probe(types);
     bind_irradiance_volume(types);
 #if ALPHA_WITH_PHYSICS
