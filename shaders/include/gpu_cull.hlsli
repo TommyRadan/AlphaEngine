@@ -19,7 +19,11 @@
 
 // flags.x: the phase (0 a single phase, 1 the first of two, 2 the second);
 // flags.y: whether the dispatch tests the depth pyramid (in the first phase,
-// the previous frame's, through previousViewProjection). eye.w: how a
+// the previous frame's, through previousViewProjection); flags.z and w, as
+// the bits of floats: the pixels a world length covers per unit of distance
+// from eye.xyz (negated: at any distance, an orthographic view), and the most
+// pixels a cluster's level-of-detail error may cover
+// (rendering_engine::cull_eye). eye.w: how a
 // cluster's backface cone is tested, 0 not at all, 1 from the eye at
 // eye.xyz, 2 along the view direction eye.xyz (an orthographic view).
 struct CullView
@@ -48,7 +52,8 @@ struct CullViews
 
 // boundsMin.w holds the member's view index, boundsMax.w its first record
 // slot, as the bits of a uint. clusterFlags bit 0: the clusters may be culled
-// by their cones. worldRows: the first three rows of the world matrix.
+// by their cones. errorScale: how much the world matrix grows a length at
+// most. worldRows: the first three rows of the world matrix.
 struct CullMember
 {
     float4 boundsMin;
@@ -60,7 +65,7 @@ struct CullMember
     uint firstCluster;
     uint clusterCount;
     uint clusterFlags;
-    uint padding;
+    float errorScale;
     float4 worldRows[3];
 };
 
@@ -81,13 +86,18 @@ struct CullBatch
 
 // rendering_engine::gpu_cluster: the object-space box with the first index
 // (relative to the mesh's) in boundsMin.w and the index count in boundsMax.w,
-// as the bits of a uint, and the cone's apex with its cutoff in w and axis.
+// as the bits of a uint, the cone's apex with its cutoff in w and axis, the
+// spheres its level-of-detail error and its parent's are measured in, and the
+// two errors in errors.xy.
 struct CullCluster
 {
     float4 boundsMin;
     float4 boundsMax;
     float4 coneApex;
     float4 coneAxis;
+    float4 lodSphere;
+    float4 parentSphere;
+    float4 errors;
 };
 
 // VkDrawIndexedIndirectCommand: 20 bytes, the stride the draws take.

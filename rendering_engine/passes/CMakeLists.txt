@@ -10,6 +10,8 @@ target_sources(alpha_render PRIVATE
     depth_prepass.hpp
     depth_pyramid.cpp
     depth_pyramid.hpp
+    cluster_lod.cpp
+    cluster_lod.hpp
     dynamic_irradiance_pass.cpp
     dynamic_irradiance_pass.hpp
     cull_plan.cpp

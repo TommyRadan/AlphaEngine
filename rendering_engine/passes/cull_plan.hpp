@@ -62,6 +62,9 @@ namespace rendering_engine
         uint32_t cluster_count{0};
         bool cone_cull{false};
         core::math::mat4 world{};
+        // How much @ref world grows a length at most, which the clusters'
+        // level-of-detail errors and spheres are scaled to world units by.
+        float world_scale{1.0f};
     };
 
     /** @brief Bits of @ref gpu_cull_member::cluster_flags. */
@@ -77,8 +80,9 @@ namespace rendering_engine
      *        box (the view it is tested against in the minimum's w, and
      *        its first record slot in the maximum's w, as the bits of a
      *        uint), the indexed draw it becomes if kept, its clusters
-     *        (the first, the count, @ref cull_cluster_flags) and the first
-     *        three rows of its world matrix, which place them.
+     *        (the first, the count, @ref cull_cluster_flags, and the scale of
+     *        their level-of-detail errors) and the first three rows of its
+     *        world matrix, which place them.
      */
     struct gpu_cull_member
     {
@@ -91,7 +95,7 @@ namespace rendering_engine
         uint32_t first_cluster{0};
         uint32_t cluster_count{0};
         uint32_t cluster_flags{0};
-        uint32_t padding{0};
+        float error_scale{1.0f};
         std::array<core::math::vec4, 3> world_rows{};
     };
 

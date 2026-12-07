@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
+#include <cmath>
 #include <vector>
 
 #include <core/log.hpp>
@@ -60,6 +62,38 @@ namespace
 
 namespace rendering_engine
 {
+    cull_eye camera_cull_eye(const core::math::mat4& world,
+                             const core::math::mat4& projection,
+                             uint32_t viewport_height,
+                             float lod_threshold,
+                             bool cone_test)
+    {
+        cull_eye eye{};
+        const bool perspective = projection.m[11] != 0.0f;
+        eye.position = core::math::vec3{world.m[12], world.m[13], world.m[14]};
+        if (cone_test && perspective)
+        {
+            eye.test = cull_cone_test::point;
+        }
+        else if (cone_test)
+        {
+            const core::math::vec3 forward{-world.m[8], -world.m[9], -world.m[10]};
+            const float length = core::math::length(forward);
+            if (length > 0.0f)
+            {
+                eye.position = forward / length;
+                eye.test = cull_cone_test::direction;
+            }
+        }
+        // A cluster's level of detail is picked by the pixels its error
+        // covers at the view's resolution, at any distance under an
+        // orthographic projection.
+        const float scale = std::abs(projection.m[5]) * static_cast<float>(viewport_height) * 0.5f;
+        eye.lod_scale = perspective ? scale : -scale;
+        eye.lod_threshold = lod_threshold;
+        return eye;
+    }
+
     gpu_culling::gpu_culling(gpu::device& device, const char* name, bool history)
         : m_device(&device), m_name(name), m_history_enabled(history)
     {
@@ -365,6 +399,8 @@ namespace rendering_engine
             if (view < eyes.size())
             {
                 entry.eye = core::math::vec4{eyes[view].position, static_cast<float>(eyes[view].test)};
+                entry.flags[2] = std::bit_cast<uint32_t>(eyes[view].lod_scale);
+                entry.flags[3] = std::bit_cast<uint32_t>(eyes[view].lod_threshold);
             }
         }
         m_views.counts[0] = m_member_count;

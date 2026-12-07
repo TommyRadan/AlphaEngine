@@ -157,6 +157,11 @@ namespace rendering_engine
         // @c mesh_draw_layout_descriptor).
         gpu::buffer draw_records{};
 
+        // The most pixels a level of detail's error may cover on screen
+        // (graphics_settings::lod_error_pixels), which the GPU culling picks
+        // each cluster's level of a cluster hierarchy by.
+        float lod_error_pixels{1.0f};
+
         // One entry per overlay mesh proxy (@ref mesh_description::overlay),
         // in the world's proxy order, built with @ref scene_draws: the
         // debug pass draws them on top of everything, never culled.

@@ -225,7 +225,7 @@ struct MeshMember
     uint firstCluster;
     uint clusterCount;
     uint clusterFlags;
-    uint padding;
+    float errorScale;
     float4 worldRows[3];
 };
 
@@ -246,7 +246,7 @@ struct MeshBatch
 [[vk::binding(BINDING_MESH_BATCHES, 1)]] StructuredBuffer<MeshBatch> u_mesh_batches;
 [[vk::binding(BINDING_MESH_TASKS, 1)]] StructuredBuffer<uint2> u_mesh_tasks;
 [[vk::binding(BINDING_MESH_LAUNCHES, 1)]] StructuredBuffer<uint4> u_mesh_launches;
-// rendering_engine::gpu_cluster, four float4s a cluster.
+// rendering_engine::gpu_cluster, seven float4s a cluster.
 [[vk::binding(BINDING_MESH_CLUSTERS, 1)]] StructuredBuffer<float4> u_mesh_clusters;
 [[vk::binding(BINDING_MESH_CLUSTER_GEOMETRY, 1)]] StructuredBuffer<uint> u_mesh_cluster_geometry;
 [[vk::binding(BINDING_MESH_VERTICES, 1)]] StructuredBuffer<uint> u_mesh_vertices;
@@ -299,7 +299,7 @@ void ms_main(uint3 group : SV_GroupID,
     {
         uint2 kept = u_mesh_tasks[batch.firstRecord + task];
         member = u_mesh_members[kept.x];
-        uint cluster = (member.firstCluster + kept.y) * 4u;
+        uint cluster = (member.firstCluster + kept.y) * 7u;
         triangleCount = asuint(u_mesh_clusters[cluster + 1u].w) / 3u;
         geometry = asuint(u_mesh_clusters[cluster + 3u].w);
         vertexCount = u_mesh_cluster_geometry[geometry];

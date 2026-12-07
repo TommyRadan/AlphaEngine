@@ -86,6 +86,43 @@ bool cull_backfacing(CullView view, CullMember member, CullCluster cluster)
     return dot(toApex, axis) >= cutoff;
 }
 
+// The level selection's CPU twins are in passes/cluster_lod.hpp.
+//
+// The pixels @p error, measured in @p sphere (object space), covers on
+// screen at most: the error and the sphere placed by the member's world
+// matrix and seen from the sphere's nearest point to the eye. A negative
+// scale is an orthographic view's, the same at any distance.
+float cull_projected_error(CullView view, CullMember member, float4 sphere, float error)
+{
+    float scale = asfloat(view.flags.z);
+    if (error >= 3.0e38)
+    {
+        return 3.0e38;
+    }
+    float worldError = error * member.errorScale;
+    if (scale < 0.0)
+    {
+        return worldError * -scale;
+    }
+    float3 center = cull_transform_point(member, sphere.xyz);
+    float distance = length(center - view.eye.xyz) - sphere.w * member.errorScale;
+    return worldError * scale / max(distance, 1.0e-4);
+}
+
+// Whether the cluster is the level drawn for the view: its own error covers
+// at most the threshold and its parent's more. Without a scale every cluster
+// of the finest level is (an error of 0, under a coarser parent's).
+bool cull_selected_level(CullView view, CullMember member, CullCluster cluster)
+{
+    float threshold = asfloat(view.flags.w);
+    if (asfloat(view.flags.z) == 0.0)
+    {
+        return cluster.errors.x <= 0.0 && cluster.errors.y > 0.0;
+    }
+    return cull_projected_error(view, member, cluster.lodSphere, cluster.errors.x) <= threshold &&
+           cull_projected_error(view, member, cluster.parentSphere, cluster.errors.y) > threshold;
+}
+
 [numthreads(WIDTH, 1, 1)]
 void cs_main(uint3 group_id : SV_GroupID, uint3 local_id : SV_GroupThreadID)
 {
@@ -130,7 +167,8 @@ void cs_main(uint3 group_id : SV_GroupID, uint3 local_id : SV_GroupThreadID)
             float3 worldMin;
             float3 worldMax;
             cull_world_box(member, cluster.boundsMin.xyz, cluster.boundsMax.xyz, worldMin, worldMax);
-            keep = cull_in_frustum(view, worldMin, worldMax) && !cull_backfacing(view, member, cluster);
+            keep = cull_selected_level(view, member, cluster) && cull_in_frustum(view, worldMin, worldMax) &&
+                   !cull_backfacing(view, member, cluster);
             if (keep && testPyramid)
             {
                 keep = !cull_occluded(pyramidViewProjection, worldMin, worldMax);

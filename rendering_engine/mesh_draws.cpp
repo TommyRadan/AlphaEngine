@@ -45,6 +45,20 @@ namespace rendering_engine
             record.lightmap_fill = lightmap->fill;
         }
 
+        // The length of @p world's longest axis: how much it grows a length
+        // at most.
+        float largest_scale(const core::math::mat4& world)
+        {
+            float largest = 0.0f;
+            for (int column = 0; column < 3; ++column)
+            {
+                largest = std::max(largest,
+                                   core::math::length(core::math::vec3{
+                                       world.m[column * 4 + 0], world.m[column * 4 + 1], world.m[column * 4 + 2]}));
+            }
+            return largest;
+        }
+
         // Whether @p world's three axes have lengths within a hundredth of
         // one another.
         bool scales_uniformly(const core::math::mat4& world)
@@ -172,7 +186,15 @@ namespace rendering_engine
                 // A placed mesh with levels of detail draws the level its
                 // size on screen calls for; an instanced one, whose
                 // instances lie anywhere, its full level.
-                if (!geometry->lods.empty() && !source.instanced && proxy.cull_bounded)
+                // A mesh whose clusters pick their own levels on the GPU
+                // (a cluster hierarchy) draws its full level here.
+                const bool cluster_levels = m_cluster_culling && !geometry->cluster_hierarchy.empty() && !skinned &&
+                                            geometry->morph_target_count == 0 && geometry->has_gpu_clusters();
+                if (cluster_levels)
+                {
+                    resources.lod = 0;
+                }
+                if (!geometry->lods.empty() && !source.instanced && proxy.cull_bounded && !cluster_levels)
                 {
                     resources.lod = select_lod(geometry->lods, proxy.cull_bounds, proxy.world, lod, resources.lod);
                     level_first_index = geometry->lods[resources.lod].first_index;
@@ -249,9 +271,10 @@ namespace rendering_engine
                     draw.cluster_geometry_buffer = geometry->arena->cluster_geometry_buffer();
                 }
                 draw.first_cluster = geometry->first_cluster;
-                draw.cluster_count = static_cast<uint32_t>(geometry->clusters.size());
+                draw.cluster_count = static_cast<uint32_t>(geometry->gpu_clusters().size());
                 draw.world = proxy.world;
                 draw.uniform_scale = scales_uniformly(proxy.world);
+                draw.world_scale = largest_scale(proxy.world);
             }
             item.draw_index = slot;
             draw.drawable = drawable;

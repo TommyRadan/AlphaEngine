@@ -265,6 +265,8 @@ namespace rendering_engine
         std::vector<draw_item> m_items;
         std::vector<core::math::aabb> m_item_bounds;
         std::vector<uint8_t> m_item_bounded;
+        // The draw each item came from, whose clusters the culling casts.
+        std::vector<shadow_caster_clusters> m_item_clusters;
         // Beside @ref m_items: whether each caster changed since the frame
         // before (mesh_draw::changed), and its proxy's handle index.
         std::vector<uint8_t> m_item_changed;
