@@ -73,6 +73,15 @@ namespace rendering_engine::gpu
      */
     bool dxil_needs_ray_query(std::string_view source);
 
+    /**
+     * @brief The macro every DXIL compile defines: Direct3D 12's vertex
+     *        index of an indexed draw leaves out the base vertex
+     *        (@c device_features::vertex_index_includes_base_vertex is
+     *        false), so a stage that hands on a vertex index of its own, as
+     *        a mesh stage does, leaves it out too where this is defined.
+     */
+    constexpr std::string_view dxil_vertex_index_define = "AE_VERTEX_INDEX_EXCLUDES_BASE_VERTEX";
+
     /** @brief What @ref rewrite_for_dxil did besides the rewrite itself. */
     struct dxil_rewrite_result
     {

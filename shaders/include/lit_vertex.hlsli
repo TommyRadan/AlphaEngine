@@ -301,11 +301,19 @@ void ms_main(uint3 group : SV_GroupID,
     if (lane < vertexCount)
     {
         // An index of the geometry plus its base vertex: the vertex of the
-        // page, which an indexed draw's vertex index names too.
-        uint vertex = uint(int(u_mesh_cluster_geometry[geometry + 1u + lane]) + member.baseVertex);
+        // page, which an indexed draw's vertex index names too, but on a
+        // device whose vertex index leaves the base vertex out (Direct3D
+        // 12, AE_VERTEX_INDEX_EXCLUDES_BASE_VERTEX), where the index alone
+        // is what its vertex stage hands the baked lighting.
+        uint index = u_mesh_cluster_geometry[geometry + 1u + lane];
+        uint vertex = uint(int(index) + member.baseVertex);
         vertex_input input = load_mesh_vertex(vertex, batch.vertexWords);
         input.instance = member.drawIndex;
+#ifdef AE_VERTEX_INDEX_EXCLUDES_BASE_VERTEX
+        input.ae_vertex_id = index;
+#else
         input.ae_vertex_id = vertex;
+#endif
         verts[lane] = lit_vertex(input);
     }
     for (uint t = lane; t < triangleCount; t += AE_MESH_MAX_VERTICES)

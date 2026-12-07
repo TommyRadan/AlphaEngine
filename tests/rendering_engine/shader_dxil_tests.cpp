@@ -243,3 +243,22 @@ float4 ps_main([[vk::location(0)]] float3 colour : COLOR) : SV_Target0
         CHECK(dxil.front() == dxil_magic);
     }
 }
+
+TEST_CASE("dxil: a DXIL compile defines that the vertex index leaves out the base vertex, and a SPIR-V one does not")
+{
+    // Direct3D 12's SV_VertexID of an indexed draw leaves out the base
+    // vertex, Vulkan's counts it: a stage that hands on a vertex index of
+    // its own (a mesh stage's to the baked lighting) follows the define.
+    const std::string name{gpu::dxil_vertex_index_define};
+    const std::string dxil_only = "#ifndef " + name + "\n#error the DXIL compile defines it\n#endif\n" +
+                                  "[numthreads(1, 1, 1)]\nvoid cs_main() {}\n";
+    const std::string spirv_only = "#ifdef " + name + "\n#error the SPIR-V compile leaves it undefined\n#endif\n" +
+                                   "[numthreads(1, 1, 1)]\nvoid cs_main() {}\n";
+    const std::vector<uint32_t> dxil = gpu::compile_hlsl(
+        dxil_only, gpu::shader_stage::compute, gpu::shader_compile_options{}, gpu::shader_target::dxil);
+    REQUIRE_FALSE(dxil.empty());
+    CHECK(dxil.front() == dxil_magic);
+    const std::vector<uint32_t> spirv = gpu::compile_hlsl(
+        spirv_only, gpu::shader_stage::compute, gpu::shader_compile_options{}, gpu::shader_target::spirv);
+    CHECK_FALSE(spirv.empty());
+}
