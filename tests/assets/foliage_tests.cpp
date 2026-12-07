@@ -241,7 +241,9 @@ namespace
         "types": [
             {
                 "name": "grass",
-                "levels": [ { "mesh": "quad:1x1" }, { "mesh": "quad:1x1", "lod": 2, "distance": 20 } ],
+                "levels": [ { "mesh": "quad:1x1" }, { "mesh": "quad:1x1", "lod": 2, "distance": 20 },
+                            { "mesh": "quad:2x2", "distance": 30, "billboard": true,
+                              "albedo": "textures/grass_card.png" } ],
                 "cull_distance": 45,
                 "hysteresis": 0.1,
                 "albedo": "textures/grass.png",
@@ -290,9 +292,10 @@ TEST_CASE("foliage layer descriptions read every setting of their types")
 
     const assets::foliage_layer_type& grass = layer->types[0];
     CHECK(grass.name == "grass");
-    REQUIRE(grass.levels.size() == 2);
+    REQUIRE(grass.levels.size() == 3);
     CHECK(grass.levels[0] == assets::foliage_layer_level{"quad:1x1", 0, 0.0f});
     CHECK(grass.levels[1] == assets::foliage_layer_level{"quad:1x1", 2, 20.0f});
+    CHECK(grass.levels[2] == assets::foliage_layer_level{"quad:2x2", 0, 30.0f, true, "textures/grass_card.png"});
     CHECK(grass.cull_distance == doctest::Approx(45.0f));
     CHECK(grass.hysteresis == doctest::Approx(0.1f));
     CHECK(grass.albedo == "textures/grass.png");
@@ -346,4 +349,8 @@ TEST_CASE("foliage layer descriptions say what is wrong with one that does not r
           "area: 'max' is not beyond 'min' along both axes");
     CHECK(error_of(meadow_with("{ \"mesh\": \"gltf:models/rock.glb#mesh0/prim0\" }", "{ \"lod\": 1 }")) ==
           "type 1, level 0: it names no mesh");
+    CHECK(error_of(meadow_with("\"billboard\": true", "\"billboard\": 1")) ==
+          "type 0, level 2: 'billboard' is not a boolean");
+    CHECK(error_of(meadow_with("\"casts_shadow\": false", "\"casts_shadow\": \"no\"")) ==
+          "type 0: 'casts_shadow' is not a boolean");
 }

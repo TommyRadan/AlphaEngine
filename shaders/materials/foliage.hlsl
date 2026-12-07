@@ -16,6 +16,13 @@
 // flutter of foliage.y metres across the wind faster than the sway. A
 // plant scaled up sways the further, and every vertex sinks as it leans,
 // so the plant bends rather than stretches.
+//
+// With FOLIAGE_BILLBOARD (a plant's impostor) the mesh is a card standing
+// in its X-Z plane, its foot at the origin: each vertex is placed again
+// where the plant stands, its X along the horizontal that crosses the line
+// to the camera and its Z up the plant's up, both at the plant's scale, and
+// its normal tipped from the camera towards the sky, before the wind moves
+// it.
 
 #define AE_VERTEX_DISPLACEMENT
 
@@ -32,8 +39,19 @@ void displace_vertex(inout float3 world_position,
     // Where the plant stands, and how far it is scaled up: the model
     // matrix's translation and the length of its up axis.
     float3 origin = float3(model_matrix[0].w, model_matrix[1].w, model_matrix[2].w);
-    float scale = length(float3(model_matrix[0].z, model_matrix[1].z, model_matrix[2].z));
+    float3 up_axis = float3(model_matrix[0].z, model_matrix[1].z, model_matrix[2].z);
+    float scale = length(up_axis);
     float height = max(foliage.x, 1e-3);
+
+#ifdef FOLIAGE_BILLBOARD
+    float3 up = up_axis / max(scale, 1e-6);
+    float3 to_camera = camera_position - origin;
+    float3 facing = to_camera - up * dot(to_camera, up);
+    facing = dot(facing, facing) > 1e-8 ? normalize(facing) : float3(0.0, -1.0, 0.0);
+    float3 right = cross(up, facing);
+    world_position = origin + (right * local_position.x + up * local_position.z) * scale;
+    world_normal = normalize(facing + up * 0.5);
+#endif
     float bend = saturate(local_position.z / height);
     bend *= bend;
 

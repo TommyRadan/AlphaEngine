@@ -356,6 +356,18 @@ TEST_CASE("foliage material: instanced, cut out, swaying, and its shadow caster 
         rendering_engine::destroy_alpha_tested_shadow_pipeline(device, alpha);
         device.destroy(item.instance_buffer);
     }
+    {
+        // A billboard's cards turn to the camera, in a variant of its own.
+        std::unique_ptr<rendering_engine::material> card = rendering_engine::make_foliage_material(tmpl, true);
+        REQUIRE(card != nullptr);
+        CHECK(card->has_keyword(rendering_engine::foliage_material_names::billboard));
+        CHECK(card->has_keyword("INSTANCED"));
+        CHECK(card->is_alpha_tested());
+        CHECK(card->pipeline().valid());
+        CHECK(device.pipeline_errors().empty());
+        std::unique_ptr<rendering_engine::material> plant = rendering_engine::make_foliage_material(tmpl);
+        CHECK_FALSE(plant->has_keyword(rendering_engine::foliage_material_names::billboard));
+    }
     library.quit();
 }
 
@@ -502,6 +514,73 @@ TEST_CASE("foliage renderer: draws the cells within reach, switching and droppin
         CHECK_FALSE(foliage.draw_of(0).valid());
         CHECK_FALSE(foliage.draw_of(1).valid());
         CHECK(world.mesh(second) == nullptr);
+    }
+    library.quit();
+}
+
+TEST_CASE("foliage renderer: a billboard level casts no shadow and is culled by the box its card sweeps")
+{
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+    rendering_engine::gpu::backend::null::null_device device;
+    tests::material_layouts layouts{device};
+    rendering_engine::material_library library;
+    layouts.init(library);
+    {
+        const std::shared_ptr<rendering_engine::material_template> tmpl =
+            rendering_engine::foliage_material_template(library);
+        std::unique_ptr<rendering_engine::material> plant = rendering_engine::make_foliage_material(tmpl);
+        std::unique_ptr<rendering_engine::material> card = rendering_engine::make_foliage_material(tmpl, true);
+        const std::shared_ptr<const rendering_engine::mesh_asset> tree =
+            rendering_engine::upload_mesh(device, blade(2.0f), assets::vertex_format::position_uv_normal);
+        REQUIRE(tree != nullptr);
+
+        const auto plants = std::make_shared<const std::vector<assets::foliage_instance>>(
+            std::vector<assets::foliage_instance>{{core::math::vec3{2.0f, 2.0f, 0.0f}, 0.0f, 1.0f, 0}});
+        const std::array<core::math::aabb, 1> bounds{tree->bounds};
+        std::array<rendering_engine::foliage_type_draw, 1> types{};
+        types[0].levels[0] = {tree, 0, plant.get()};
+        types[0].levels[1] = {tree, 0, card.get(), true};
+        types[0].distances.levels = 2;
+        types[0].distances.switch_distance = {20.0f, 0.0f, 0.0f};
+        types[0].distances.cull_distance = 100.0f;
+        types[0].distances.hysteresis = 0.0f;
+
+        rendering_engine::render_world world;
+        rendering_engine::foliage_renderer foliage;
+        foliage.set_instances(world, plants, bounds, 10.0f);
+        const core::math::mat4 identity{};
+
+        // Near, the plant's own geometry casts and is culled by its bounds.
+        foliage.update(world, core::math::vec3{0.0f, 0.0f, 0.0f}, identity, types, rendering_engine::layer_default);
+        REQUIRE(foliage.draw_of(0).valid());
+        const rendering_engine::mesh_proxy* near_draw = world.mesh(foliage.draw_of(0));
+        REQUIRE(near_draw != nullptr);
+        CHECK(near_draw->source.casts_shadow);
+        CHECK_FALSE(near_draw->source.instance_bounds.has_value());
+
+        // Far, its card casts nothing and is culled by the box it sweeps
+        // as it turns about the plant's up.
+        foliage.update(world, core::math::vec3{50.0f, 0.0f, 0.0f}, identity, types, rendering_engine::layer_default);
+        const rendering_engine::mesh_proxy* far_draw = world.mesh(foliage.draw_of(0));
+        REQUIRE(far_draw != nullptr);
+        CHECK(far_draw->source.mat == card.get());
+        CHECK_FALSE(far_draw->source.casts_shadow);
+        REQUIRE(far_draw->source.instance_bounds.has_value());
+        const core::math::aabb& swept = *far_draw->source.instance_bounds;
+        CHECK(swept.min.x == doctest::Approx(-0.1f));
+        CHECK(swept.max.x == doctest::Approx(0.1f));
+        CHECK(swept.min.y == doctest::Approx(-0.1f));
+        CHECK(swept.max.y == doctest::Approx(0.1f));
+        CHECK(swept.min.z == doctest::Approx(0.0f));
+        CHECK(swept.max.z == doctest::Approx(2.0f));
+
+        // Back near, it casts again and is culled by its geometry's bounds.
+        foliage.update(world, core::math::vec3{0.0f, 0.0f, 0.0f}, identity, types, rendering_engine::layer_default);
+        near_draw = world.mesh(foliage.draw_of(0));
+        REQUIRE(near_draw != nullptr);
+        CHECK(near_draw->source.casts_shadow);
+        CHECK_FALSE(near_draw->source.instance_bounds.has_value());
+        foliage.clear(world);
     }
     library.quit();
 }

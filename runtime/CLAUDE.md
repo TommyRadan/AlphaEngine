@@ -105,7 +105,8 @@ The renderer sees a scene's meshes, lights and cameras only through **render ext
 - `ui_element_component` pools and has each write its proxy in the scene's `render_world`
   — a terrain's tiles picked from the active camera every frame (`rendering_engine::terrain_renderer`, the terrain extracted after the cameras);
   a foliage layer's plants (a `.foliage.json` description's types, read from a `.foliage` file or scattered by its rules over the node's terrain)
-  drawn as one instanced draw per cell of a type within its draw distance, at the level of detail the cell's distance from the active camera calls for and swaying in the component's wind
+  drawn as one instanced draw per cell of a type within its draw distance, at the level of detail the cell's distance from the active camera calls for
+  (its far level a billboard, a card facing the camera, where the layer says so) and swaying in the component's wind
   (`rendering_engine::foliage_renderer`, the layer extracted after the terrains, which it stands on);
   a light's, camera's or decal's settings, and a particle effect's spawns, controls and world matrices this frame and last, every frame;
   a pose (from the node's world matrix, for a camera composed with the component's `offset`) only when the node's world-matrix stamp (`node::world_version`) moved;

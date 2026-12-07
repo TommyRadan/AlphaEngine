@@ -19,7 +19,9 @@
  *             "name": "grass",
  *             "levels": [
  *                 { "mesh": "gltf:models/grass.glb#mesh0/prim0" },
- *                 { "mesh": "gltf:models/grass.glb#mesh1/prim0", "distance": 25 }
+ *                 { "mesh": "gltf:models/grass.glb#mesh1/prim0", "distance": 25 },
+ *                 { "mesh": "gltf:models/grass_card.glb#mesh0/prim0", "distance": 45,
+ *                   "billboard": true, "albedo": "textures/grass_card.png" }
  *             ],
  *             "cull_distance": 60,
  *             "hysteresis": 0.05,
@@ -51,9 +53,14 @@
  *     mesh component names one, its geometry in the plant's own space: +Z
  *     up and its origin at the plant's foot, as the file holds it, so a
  *     glTF mesh authored +Y up lies on its side), which of the mesh's own
- *     levels it draws (@c lod, a cooked model's; 0 when absent) and the
+ *     levels it draws (@c lod, a cooked model's; 0 when absent), the
  *     distance it begins at (@c distance, absent or 0 for the first, rising
- *     from level to level);
+ *     from level to level), whether it is a billboard (@c billboard, an
+ *     impostor of the plant: a card in the plant's X-Z plane, its foot at
+ *     the origin, turned about the plant's up to face the viewer, which
+ *     casts no shadow; false when absent) and the texture it draws with in
+ *     place of the type's @c albedo (@c albedo, an impostor's picture of
+ *     the plant; the type's when absent);
  *   - @c cull_distance: past which the type draws nothing, beyond the last
  *     level's distance; 100 when absent;
  *   - @c hysteresis: how far, as a fraction of a switch distance, a viewer
@@ -110,6 +117,13 @@ namespace assets
 
         /** @brief The distance from the viewer, in metres, it begins at: 0 for the first level. */
         float distance{0.0f};
+
+        /** @brief Whether the level is a billboard, its mesh a card turned to face the viewer (see the file comment).
+         */
+        bool billboard{false};
+
+        /** @brief The texture it draws with in place of the type's albedo, a VFS path; empty for the type's. */
+        std::string albedo;
 
         friend bool operator==(const foliage_layer_level&, const foliage_layer_level&) = default;
     };

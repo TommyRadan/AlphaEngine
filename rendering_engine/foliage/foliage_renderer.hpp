@@ -46,6 +46,15 @@ namespace rendering_engine
 
         /** @brief The material, not owned, which draws instanced geometry; null draws nothing. */
         material* mat{nullptr};
+
+        /**
+         * @brief Whether the level is a billboard, whose material turns the
+         *        geometry, a card, to face the camera
+         *        (foliage_material.hpp): it casts no shadow, and the GPU
+         *        culls each plant by the upright box the card sweeps as it
+         *        turns about the plant's up.
+         */
+        bool billboard{false};
     };
 
     /** @brief How one type of plant is drawn. */

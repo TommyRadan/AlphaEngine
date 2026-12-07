@@ -171,16 +171,24 @@ namespace runtime
             return m_renderer.stats();
         }
 
-        /** @brief Type @p type's material, null until an extraction makes it, or for a type the layer lacks. */
-        rendering_engine::material* material(std::size_t type) const noexcept;
+        /**
+         * @brief The material level @p level of type @p type draws with:
+         *        the type's, or the level's own for a billboard or a level
+         *        with an albedo of its own; null until an extraction makes
+         *        it, or for a type or a level the layer lacks.
+         */
+        rendering_engine::material* material(std::size_t type, std::size_t level = 0) const noexcept;
 
     private:
-        // What a type is drawn with, made by the extraction.
+        // What a type is drawn with, made by the extraction: its levels'
+        // meshes, its material, a level's own for a billboard or a level
+        // with an albedo of its own, and the textures they draw.
         struct type_resources
         {
             std::array<std::shared_ptr<const rendering_engine::mesh_asset>, assets::foliage_layer_max_levels> meshes{};
             std::unique_ptr<rendering_engine::material> material;
-            std::shared_ptr<rendering_engine::texture_asset> albedo;
+            std::array<std::unique_ptr<rendering_engine::material>, assets::foliage_layer_max_levels> level_materials{};
+            std::vector<std::shared_ptr<rendering_engine::texture_asset>> albedos;
         };
 
         // Makes the materials and finds the meshes; false when the layer
