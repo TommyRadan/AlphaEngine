@@ -38,6 +38,7 @@ target_sources(alpha_tests PRIVATE
     gltf_material_tests.cpp
     graphics_settings_tests.cpp
     instance_culling_tests.cpp
+    lens_flare_tests.cpp
     light_cluster_tests.cpp
     light_selection_tests.cpp
     ltc_tests.cpp

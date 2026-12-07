@@ -40,7 +40,9 @@ the scene pass renders into an off-screen HDR target, a post chain resolves it t
 (which hands the passes after it its resolved image as the scene colour), the depth of field (`passes/post/depth_of_field_pass.hpp`, its circle of confusion,
 bokeh kernel and parameter block device-free and unit-tested in `passes/post/depth_of_field.hpp`: the blur of what lies off the active camera's focus by its lens,
 `camera/lens_settings.hpp`, in half-resolution near and far fields composited in place, after the upscaler, at the output resolution,
-so it serves every upscaler at any render scale), motion blur, bloom and auto exposure, then tonemap,
+so it serves every upscaler at any render scale), motion blur, bloom (which also draws the lens flare a camera's lens asks for,
+its ghosts and halo gathered from the bloom pyramid's blurred highlights, `passes/post/lens_flare.hpp`, device-free and unit-tested)
+and auto exposure, then tonemap,
 which also draws the film effects a camera's lens asks for (chromatic aberration, vignette, film grain and sharpening, in a variant of its own,
 their parameters device-free and unit-tested in `passes/post/film_effects.hpp`), then FXAA, the alternative to temporal AA,
 which copies while temporal AA runs — and the UI pass composites on top.

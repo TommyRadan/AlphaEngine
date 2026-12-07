@@ -766,6 +766,7 @@ local irradiance_volume = {}
 ---@field focal_length number perspective only: millimetres (1 to 2000); longer blurs more
 ---@field blade_count integer perspective only: the aperture's blades, the bokeh's sides; a disc below 3
 ---@field blade_rotation number perspective only: the aperture polygon's rotation, radians
+---@field lens_flare number the lens flare's brightness, 0 (off) to 16
 ---@field chromatic_aberration number the red and blue's parting at the corners, a fraction of the height (0 to 0.05; 0 off)
 ---@field vignette number how much the corners darken, 0 (off) to 1 (black)
 ---@field film_grain number the film grain's strength, 0 (off) to 1

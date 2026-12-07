@@ -423,6 +423,64 @@ namespace rendering_engine
     }
 
     /**
+     * @brief Runtime-tunable lens flare (@ref post_settings::lens_flare).
+     *
+     * How bright a camera's flare is is the camera's
+     * (@c lens_settings::lens_flare); these settings are the renderer's, for
+     * every camera: whether a camera that asks for a flare gets one at all,
+     * and its shape. @ref bloom_pass draws it from the highlights its bright
+     * pass keeps (above @ref bloom_settings::threshold), blurred by its
+     * pyramid: along the line from each highlight through the image's
+     * centre, a row of @ref ghost_count ghosts @ref ghost_spacing apart, and
+     * a halo, a ring @ref halo_radius around the centre for a light at it,
+     * each split into its colours by @ref dispersion, and adds them over the
+     * HDR image. It runs while bloom is off too, the bright pass and the
+     * pyramid then serving the flare alone. On by default, so the camera
+     * decides; with no camera asking, the bloom pass draws exactly what it
+     * did without it.
+     */
+    struct lens_flare_settings
+    {
+        bool enabled{true};
+
+        /// Brightness, past bloom's threshold, a blurred highlight needs to
+        /// flare, from 0 to @ref max_threshold: 0 flares all bloom keeps.
+        float threshold{0.0f};
+
+        /// Ghosts in the row, from 0 to @ref max_ghost_count.
+        int ghost_count{4};
+
+        /// The step from one ghost to the next, a fraction of the way from
+        /// the highlight's mirror image to the image's centre, from 0 to 1.
+        float ghost_spacing{0.35f};
+
+        /// The halo's radius, in image heights, from 0 to
+        /// @ref max_halo_radius.
+        float halo_radius{0.45f};
+
+        /// The halo's brightness beside the ghosts', from 0 (none) to
+        /// @ref max_halo_strength.
+        float halo_strength{0.5f};
+
+        /// How far apart the red and the blue of each ghost and of the halo
+        /// lie, in image heights, from 0 to @ref max_dispersion.
+        float dispersion{0.004f};
+
+        /// The highest @ref threshold the pass draws with.
+        static constexpr float max_threshold = 64.0f;
+        /// The most ghosts the pass draws.
+        static constexpr int max_ghost_count = 8;
+        /// The widest halo the pass draws.
+        static constexpr float max_halo_radius = 1.0f;
+        /// The brightest halo the pass draws.
+        static constexpr float max_halo_strength = 4.0f;
+        /// The widest dispersion the pass draws.
+        static constexpr float max_dispersion = 0.05f;
+
+        constexpr bool operator==(const lens_flare_settings& other) const noexcept = default;
+    };
+
+    /**
      * @brief Runtime-tunable chromatic aberration
      *        (@ref post_settings::chromatic_aberration).
      *
@@ -624,6 +682,11 @@ namespace rendering_engine
 
         motion_blur_settings motion_blur{};
         bloom_settings bloom{};
+
+        /// The renderer's switch and shape of the lens flare a camera's lens
+        /// asks for, which @ref bloom_pass draws.
+        lens_flare_settings lens_flare{};
+
         auto_exposure_settings auto_exposure{};
         color_grading_settings grading{};
 

@@ -31,14 +31,15 @@ namespace rendering_engine
      * @ref blade_count blades, or a disc for fewer than three.
      *
      * The rest are the flaws of a real lens and of film, each off at 0, the
-     * default, and stronger above it: the colours of the image parting
-     * toward its edges (@ref chromatic_aberration), its corners darkening
+     * default, and stronger above it: the flare of the image's brightest
+     * lights (@ref lens_flare), the colours of the image parting toward its
+     * edges (@ref chromatic_aberration), its corners darkening
      * (@ref vignette), the grain of the film (@ref film_grain), and a
      * sharpening of its detail (@ref sharpen). They apply to a camera of
      * either projection. The renderer's post settings
-     * (@c post_settings::chromatic_aberration and the rest) can turn each
-     * off for every camera and give its shape; with all of them at 0 the
-     * image is exactly what it is without them.
+     * (@c post_settings::lens_flare and the rest) can turn each off for
+     * every camera and give its shape; with all of them at 0 the image is
+     * exactly what it is without them.
      *
      * Plain settings with no validation of their own: @c camera::set_lens
      * holds each field to its range (@ref min_aperture and the rest).
@@ -68,6 +69,12 @@ namespace rendering_engine
         /// Rotation of the aperture's polygon, in radians, from its first
         /// corner on the image's +x axis.
         float blade_rotation{0.0f};
+
+        /// How bright the lens flare is: the ghosts and the halo the image's
+        /// brightest lights cast through the lens, added over the image by
+        /// this factor (1 adds them at the brightness of the blurred
+        /// highlights they come from), up to @ref max_lens_flare.
+        float lens_flare{0.0f};
 
         /// Lateral chromatic aberration: how far apart the red and the blue
         /// of the image lie at its corners, as a fraction of the image's
@@ -103,6 +110,8 @@ namespace rendering_engine
         static constexpr float max_focus_distance = 1.0e6f;
         /// The most blades @c camera::set_lens keeps.
         static constexpr int32_t max_blade_count = 16;
+        /// The brightest lens flare @c camera::set_lens keeps.
+        static constexpr float max_lens_flare = 16.0f;
         /// The widest chromatic aberration @c camera::set_lens keeps.
         static constexpr float max_chromatic_aberration = 0.05f;
 
