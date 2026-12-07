@@ -16,11 +16,31 @@
 #include <core/export.hpp>
 #include <core/math/math.hpp>
 #include <rendering_engine/resources/gltf_model.hpp>
+#include <runtime/animation/animation_clip.hpp>
+#include <runtime/animation/skeleton.hpp>
 #include <runtime/scheduler.hpp>
 
 namespace runtime
 {
     struct node;
+
+    /**
+     * @brief The skeleton @ref instantiate_gltf poses a model by: one joint
+     *        per node of @p document (joint k is node k, its bind pose the
+     *        node's TRS in the file's space), one skin per glTF skin and the
+     *        document's humanoid rig; null when the file has neither skins nor
+     *        animations, so nothing would pose it.
+     */
+    ALPHA_API std::shared_ptr<const animation::skeleton> gltf_skeleton(const assets::gltf_document& document);
+
+    /**
+     * @brief One clip per animation of @p document, with its events, over the
+     *        joints of @ref gltf_skeleton: what @ref instantiate_gltf hands the
+     *        model's animator, and what another skeleton retargets a model's
+     *        clips from (@ref animator_component::retarget_clips).
+     */
+    ALPHA_API std::vector<std::shared_ptr<const animation::animation_clip>>
+    gltf_clips(const assets::gltf_document& document);
 
     /**
      * @brief Creates one @ref node per glTF node reachable from

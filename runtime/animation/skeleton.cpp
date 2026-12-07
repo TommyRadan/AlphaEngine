@@ -6,16 +6,32 @@
 #include <algorithm>
 #include <cstdint>
 #include <numeric>
+#include <optional>
+#include <string>
 #include <utility>
 
 #include <core/log.hpp>
 
 namespace runtime::animation
 {
-    skeleton::skeleton(std::vector<skeleton_joint> joints, std::vector<skeleton_skin> skins)
-        : m_joints{std::move(joints)}, m_skins{std::move(skins)}
+    skeleton::skeleton(std::vector<skeleton_joint> joints,
+                       std::vector<skeleton_skin> skins,
+                       assets::humanoid_map humanoid)
+        : m_joints{std::move(joints)}, m_skins{std::move(skins)}, m_humanoid{humanoid}
     {
         const std::size_t count = m_joints.size();
+
+        for (std::size_t b = 0; b < assets::humanoid_bone_count; ++b)
+        {
+            if (m_humanoid.joints[b] != assets::humanoid_map::npos && m_humanoid.joints[b] >= count)
+            {
+                LOG_WRN("skeleton: the humanoid bone '%s' names joint %zu of %zu; left out",
+                        std::string{assets::humanoid_bone_name(static_cast<assets::humanoid_bone>(b))}.c_str(),
+                        m_humanoid.joints[b],
+                        count);
+                m_humanoid.joints[b] = assets::humanoid_map::npos;
+            }
+        }
 
         for (std::size_t j = 0; j < count; ++j)
         {
@@ -120,6 +136,11 @@ namespace runtime::animation
         return m_joints.size();
     }
 
+    const assets::humanoid_map& skeleton::humanoid() const noexcept
+    {
+        return m_humanoid;
+    }
+
     std::size_t skeleton::find_joint(std::string_view name) const noexcept
     {
         for (std::size_t j = 0; j < m_joints.size(); ++j)
@@ -128,6 +149,11 @@ namespace runtime::animation
             {
                 return j;
             }
+        }
+        if (const std::optional<assets::humanoid_bone> bone = assets::find_humanoid_bone(name))
+        {
+            const std::size_t joint = m_humanoid[*bone];
+            return joint != assets::humanoid_map::npos ? joint : no_joint;
         }
         return no_joint;
     }

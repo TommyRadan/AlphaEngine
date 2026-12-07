@@ -347,6 +347,13 @@
  *   latest step's movement and turn in the target's frame, a @c vec3 and a
  *   @c quat), @c set_ik_target(name, target, weight) (aims the graph's
  *   IK solver at a world-space @c vec3 or a node, @c nil turning it off),
+ *   @c retarget(model, options) (adds the clips of another model, an
+ *   @c assets.model handle, retargeted onto the animator's skeleton
+ *   through both models' humanoid rigs, runtime/animation/retarget.hpp;
+ *   @c false while the model loads, an error when it failed to or either
+ *   rig lacks a bone retargeting needs; @c options.plant_feet, @c true by
+ *   default, turns the legs so the feet go where the model's go),
+ *   @c clip_names() (the names of the animator's clips),
  *   @c set_update_lod(on) (@c true updates the animator less often with
  *   distance and while unseen, @c false every fixed step, @c nil follows
  *   the engine's @c animation.update_lod setting; runtime/animation/update_lod.hpp),

@@ -3,9 +3,10 @@
 
 /**
  * @file skeleton.hpp
- * @brief The skeleton asset: a joint hierarchy with its bind pose, and the
+ * @brief The skeleton asset: a joint hierarchy with its bind pose, the
  *        skins (joint palettes with inverse bind matrices) that deform
- *        meshes by it.
+ *        meshes by it, and which of its joints are the bones of the
+ *        humanoid rig.
  */
 
 #pragma once
@@ -16,6 +17,7 @@
 #include <string_view>
 #include <vector>
 
+#include <assets/humanoid_rig.hpp>
 #include <core/export.hpp>
 #include <core/math/math.hpp>
 
@@ -69,11 +71,21 @@ namespace runtime::animation
      * or closes a cycle is logged and the joint made a root instead; a skin
      * entry naming no joint poses its vertices by the identity, and missing
      * inverse bind matrices are identity (glTF's default).
+     *
+     * **Humanoid rig.** A skeleton may say which of its joints are the
+     * bones of the humanoid rig (assets/humanoid_rig.hpp), as its model's
+     * meta maps them: what retargeting plays another skeleton's clips on it
+     * through (runtime/animation/retarget.hpp), and what lets an animation
+     * graph name a joint by its humanoid bone (@ref find_joint), so one
+     * graph drives every humanoid. A bone mapped to a joint out of range is
+     * logged and left out.
      */
     struct ALPHA_API skeleton
     {
         skeleton() = default;
-        explicit skeleton(std::vector<skeleton_joint> joints, std::vector<skeleton_skin> skins = {});
+        explicit skeleton(std::vector<skeleton_joint> joints,
+                          std::vector<skeleton_skin> skins = {},
+                          assets::humanoid_map humanoid = {});
 
         const std::vector<skeleton_joint>& joints() const noexcept;
         const std::vector<skeleton_skin>& skins() const noexcept;
@@ -85,7 +97,14 @@ namespace runtime::animation
             return m_order;
         }
 
-        /** @brief The first joint named @p name, or @ref no_joint. */
+        /** @brief The joint of each humanoid bone; empty when the skeleton has no humanoid rig. */
+        const assets::humanoid_map& humanoid() const noexcept;
+
+        /**
+         * @brief The first joint named @p name, else the joint the humanoid
+         *        rig maps the bone named @p name to (@c "left_foot", say), or
+         *        @ref no_joint.
+         */
         std::size_t find_joint(std::string_view name) const noexcept;
 
         /** @brief Every joint's @ref skeleton_joint::bind_pose, index-aligned with @ref joints. */
@@ -120,6 +139,7 @@ namespace runtime::animation
     private:
         std::vector<skeleton_joint> m_joints;
         std::vector<skeleton_skin> m_skins;
+        assets::humanoid_map m_humanoid;
 
         // Joint indices with every parent ahead of its children.
         std::vector<std::size_t> m_order;

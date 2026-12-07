@@ -10,6 +10,8 @@ target_sources(alpha_world PRIVATE
     graph_instance.hpp
     ik.cpp
     ik.hpp
+    retarget.cpp
+    retarget.hpp
     skeleton.cpp
     skeleton.hpp
     update_lod.cpp
