@@ -114,14 +114,26 @@ namespace
         return out;
     }
 
+    /**
+     * @brief The field @p key of @p fields, or @p fallback when the field is absent or not a @p T.
+     *
+     * The key reaches sol2 as a pointer, not a string literal: with a literal key GCC's optimiser reports a false
+     * out-of-bounds read inside sol2's field lookup (-Warray-bounds), an error with warnings as errors.
+     */
+    template<typename T>
+    T field_or(const sol::table& fields, const char* key, T fallback)
+    {
+        return fields.get_or<T>(key, fallback);
+    }
+
     // Conditions from a table of latency_ms, jitter_ms, loss_percent and duplicate_percent, each 0 when absent.
     net::conditions conditions_of(const sol::table& fields)
     {
         net::conditions out;
-        out.latency_ms = fields.get_or("latency_ms", 0.0f);
-        out.jitter_ms = fields.get_or("jitter_ms", 0.0f);
-        out.loss_percent = fields.get_or("loss_percent", 0.0f);
-        out.duplicate_percent = fields.get_or("duplicate_percent", 0.0f);
+        out.latency_ms = field_or(fields, "latency_ms", 0.0f);
+        out.jitter_ms = field_or(fields, "jitter_ms", 0.0f);
+        out.loss_percent = field_or(fields, "loss_percent", 0.0f);
+        out.duplicate_percent = field_or(fields, "duplicate_percent", 0.0f);
         if (out.latency_ms < 0.0f || out.jitter_ms < 0.0f || out.loss_percent < 0.0f || out.loss_percent > 100.0f ||
             out.duplicate_percent < 0.0f || out.duplicate_percent > 100.0f)
         {
@@ -222,9 +234,9 @@ void runtime::scripting::bind_networking(script_host::state& host)
         int max_clients = 8;
         if (options)
         {
-            address = options->get_or("address", address);
-            port = options->get_or("port", port);
-            max_clients = options->get_or("max_clients", max_clients);
+            address = field_or(*options, "address", address);
+            port = field_or(*options, "port", port);
+            max_clients = field_or(*options, "max_clients", max_clients);
         }
         if (port < 0 || port > 65535)
         {
@@ -243,7 +255,7 @@ void runtime::scripting::bind_networking(script_host::state& host)
     // raises when the address is not one. Its status() follows the connection.
     table["join"] = [owner](const std::string& address, sol::optional<sol::table> options)
     {
-        std::uint64_t id = options ? options->get_or<std::uint64_t>("id", 0) : 0;
+        std::uint64_t id = options ? field_or<std::uint64_t>(*options, "id", 0) : 0;
         if (id == 0)
         {
             id = random_client_id();
