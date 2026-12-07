@@ -201,6 +201,12 @@ namespace
             return static_cast<rendering_engine::point_light&>(light).cast_shadow;
         case rendering_engine::light_type::spot:
             return static_cast<rendering_engine::spot_light&>(light).cast_shadow;
+        case rendering_engine::light_type::rect:
+            return static_cast<rendering_engine::rect_light&>(light).cast_shadow;
+        case rendering_engine::light_type::disc:
+            return static_cast<rendering_engine::disc_light&>(light).cast_shadow;
+        case rendering_engine::light_type::tube:
+            return static_cast<rendering_engine::tube_light&>(light).cast_shadow;
         default:
             no_such_light_field(light, "cast_shadow");
         }

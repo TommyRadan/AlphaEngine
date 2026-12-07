@@ -43,7 +43,10 @@ namespace rendering_engine
     // @c cone w (area_shape_*); a rect its half-width axis in @c direction
     // (w 1 for two-sided) and its half-height axis in @c cone xyz, a disc
     // its two radius axes there, and a tube its half axis in @c direction
-    // xyz and its radius in @c cone x. It has no shadow tile.
+    // xyz and its radius in @c cone x. A shadowed one holds its first
+    // shadow tile in @c position w, as a point light does, and the size its
+    // shadow widens its filter by in @c attenuation y (0 for a fixed
+    // filter).
     struct gpu_local_light
     {
         float position[4];    // xyz world position, w the first shadow tile (-1 for none)
@@ -62,17 +65,20 @@ namespace rendering_engine
     {
         core::math::mat4 view_projection{}; // the light-space view-projection the tile was rendered with
         float rect[4]{};                    // the tile in atlas texture coordinates: xy its corner, zw its size
-        float params[4]{};                  // x the receiver depth bias, y the atlas texel size, z the far plane
+        float params[4]{}; // x the receiver depth bias, y the atlas texel size, z the far plane, w the near plane
     };
     static_assert(sizeof(gpu_shadow_tile) == 96, "gpu_shadow_tile mirrors the std430 ShadowTile struct");
 
     // A local light that casts through the atlas: its index among the
-    // packed local lights (point i at i, spot i after the points) and the
-    // index of its first tile in the tiles buffer.
+    // packed local lights (point i at i, spot i after the points, area
+    // light i after the spots), the index of its first tile in the tiles
+    // buffer and, for an area light whose shadow widens its filter with
+    // its size, that size (area_light_size; 0 for a fixed filter).
     struct local_shadow_light
     {
         uint32_t local_index{0};
         int32_t first_tile{-1};
+        float penumbra{0.0f};
     };
 
     // std140 mirror of the per-frame @c Lights block bound in set 0 at

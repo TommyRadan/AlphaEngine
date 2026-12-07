@@ -283,3 +283,50 @@ TEST_CASE("shadow tile cache: the caster signature tells casters and their order
     CHECK(ab == shadow_caster_signature(shadow_caster_signature(seed, a), b));
     CHECK(shadow_caster_signature(seed, a) != seed);
 }
+
+TEST_CASE("shadow atlas: an area light's face pick finds the tile each of its faces renders")
+{
+    rendering_engine::light_proxy rect;
+    rect.type = rendering_engine::light_type::rect;
+    rect.direction = core::math::vec3{0.0f, 0.0f, -1.0f};
+    rect.tangent = core::math::vec3{0.0f, 1.0f, 0.0f};
+    const auto faces = rendering_engine::area_shadow_faces(rect);
+
+    // One-sided: five tiles, faces 0, 2, 3, 4 and 5, and nothing behind it.
+    const std::array<int, 6> one_sided{0, -1, 1, 2, 3, 4};
+    for (std::size_t face = 0; face < faces.size(); ++face)
+    {
+        CAPTURE(face);
+        CHECK(rendering_engine::area_shadow_tile(rect, faces[face].dir * 3.0f) == one_sided[face]);
+    }
+    CHECK(rendering_engine::area_shadow_tile(rect, core::math::vec3{0.2f, 0.1f, 2.0f}) == -1);
+    // Its frame: forward straight down, so straight below is its first face.
+    CHECK(rendering_engine::area_shadow_tile(rect, core::math::vec3{0.1f, -0.2f, -2.0f}) == 0);
+
+    // Two-sided: all six, in order.
+    rect.two_sided = true;
+    for (std::size_t face = 0; face < faces.size(); ++face)
+    {
+        CAPTURE(face);
+        CHECK(rendering_engine::area_shadow_tile(rect, faces[face].dir) == static_cast<int>(face));
+    }
+
+    // Each face's up lies across its look direction.
+    for (const rendering_engine::shadow_cube_face& face : faces)
+    {
+        CHECK(core::math::dot(face.dir, face.up) == doctest::Approx(0.0f));
+    }
+
+    // A tube's faces are a point light's, on the world axes.
+    rendering_engine::light_proxy tube;
+    tube.type = rendering_engine::light_type::tube;
+    tube.direction = core::math::vec3{1.0f, 0.0f, 0.0f};
+    tube.tangent = core::math::vec3{0.0f, 1.0f, 0.0f};
+    const auto tube_faces = rendering_engine::area_shadow_faces(tube);
+    const auto point_faces = rendering_engine::point_shadow_faces();
+    for (std::size_t face = 0; face < tube_faces.size(); ++face)
+    {
+        CHECK(tube_faces[face].dir == point_faces[face].dir);
+        CHECK(rendering_engine::area_shadow_tile(tube, point_faces[face].dir) == static_cast<int>(face));
+    }
+}

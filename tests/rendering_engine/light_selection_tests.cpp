@@ -410,3 +410,61 @@ TEST_CASE("light selection: a disc's and a tube's settings and pose reach their 
     CHECK(tube_proxy.position.x == doctest::Approx(1.0f));
     CHECK(tube_proxy.tangent.x == doctest::Approx(-1.0f));
 }
+
+TEST_CASE("light selection: an area light's shadow renders five faces one-sided, six two-sided or as a tube")
+{
+    light_proxy rect;
+    rect.type = light_type::rect;
+    CHECK(rendering_engine::area_shadow_face_count(rect) == 5);
+    rect.two_sided = true;
+    CHECK(rendering_engine::area_shadow_face_count(rect) == 6);
+    light_proxy disc;
+    disc.type = light_type::disc;
+    CHECK(rendering_engine::area_shadow_face_count(disc) == 5);
+    light_proxy tube;
+    tube.type = light_type::tube;
+    CHECK(rendering_engine::area_shadow_face_count(tube) == 6);
+
+    // Its penumbra size is the side of a square of the area it shows.
+    rect.width = 2.0f;
+    rect.height = 0.5f;
+    CHECK(rendering_engine::area_light_size(rect) == doctest::Approx(1.0f));
+    disc.radius = 1.0f;
+    CHECK(rendering_engine::area_light_size(disc) == doctest::Approx(std::sqrt(math::pi)));
+    light_proxy point;
+    point.type = light_type::point;
+    CHECK(rendering_engine::area_light_size(point) == 0.0f);
+}
+
+TEST_CASE("light selection: a shadowed area light's tile and penumbra reach its packed entry after the spots")
+{
+    light_set lights;
+    lights.add(light_type::point, math::vec3{1.0f, 0.0f, 0.0f}, 4.0f);
+    lights.add(light_type::spot, math::vec3{2.0f, 0.0f, 0.0f}, 4.0f);
+    light_proxy& rect = lights.add(light_type::rect, math::vec3{3.0f, 0.0f, 0.0f}, 6.0f);
+    rect.cast_shadow = true;
+    lights.add(light_type::disc, math::vec3{4.0f, 0.0f, 0.0f}, 6.0f);
+
+    view_lights selected;
+    rendering_engine::select_view_lights(lights.enabled, nullptr, math::vec3{0.0f, 0.0f, 0.0f}, 16, selected);
+    REQUIRE(selected.shadow_casters.size() == 1);
+    CHECK(selected.shadow_casters[0].light == &rect);
+    CHECK(selected.shadow_casters[0].index == 0);
+    CHECK(selected.first_shadow_caster(light_type::rect) == &selected.shadow_casters[0]);
+
+    rendering_engine::gpu_lights block{};
+    std::vector<rendering_engine::gpu_local_light> local;
+    rendering_engine::pack_lights(selected, block, local);
+    REQUIRE(local.size() == 4);
+    // An area light carries no falloff terms: y waits for its penumbra.
+    CHECK(local[2].attenuation[1] == 0.0f);
+    CHECK(local[2].position[3] == -1.0f);
+
+    // Area light 0 is local light 2, after the point and the spot.
+    const std::array<rendering_engine::local_shadow_light, 1> shadows{{{2, 7, 1.5f}}};
+    rendering_engine::set_shadow_tiles(shadows, local);
+    CHECK(local[2].position[3] == 7.0f);
+    CHECK(local[2].attenuation[1] == 1.5f);
+    CHECK(local[3].position[3] == -1.0f);
+    CHECK(local[3].attenuation[1] == 0.0f);
+}

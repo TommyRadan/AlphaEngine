@@ -151,10 +151,11 @@ namespace rendering_engine
         float inner_angle{0.349065850f};
         float outer_angle{0.523598776f};
 
-        // Whether the light renders a shadow map (directional, point and
-        // spot): the first directional one, and the view's most relevant
-        // point and spot ones, as many as the shadow settings allow and the
-        // shadow atlas holds (see @ref view_lights).
+        // Whether the light renders a shadow map (directional, point, spot
+        // and area lights): the first directional one, and the view's most
+        // relevant point, spot and area ones, as many as the shadow
+        // settings allow of each kind and the shadow atlas holds (see
+        // @ref view_lights).
         bool cast_shadow{false};
     };
 

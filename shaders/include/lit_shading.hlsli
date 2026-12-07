@@ -9,7 +9,7 @@
 // (include/decals.hlsli), then Cook-Torrance direct lighting for the
 // packed directional lights and the point and spot lights of the
 // fragment's light cluster (with the directional shadow and the point and
-// spot lights' atlas shadows), its area lights through linearly
+// spot lights' atlas shadows), its area lights, shadowed, through linearly
 // transformed cosines (include/area_lights.hlsli), image-based ambient
 // from the environment tables when one is attached, its diffuse light from the draw's lightmap
 // where it has one (include/baked_lighting.hlsli), occluded by the
@@ -261,7 +261,11 @@ float3 shade_lit_surface(lit_surface surface,
             AreaLightIntegrals area = area_light_integrals(
                 input.worldPosition, N, V, light.position.xyz, light.direction, light.cone, ltcInverse, ltcMagnitude);
             float3 specular = F0 * area.specular.x + (f90 - F0) * area.specular.y;
-            Lo += light.color.rgb * window * (areaKD * albedo * area.diffuse + specular);
+            float shadow = area_shadow(input.worldPosition,
+                                       index - u_lights.counts.y - u_lights.counts.z,
+                                       N,
+                                       toLight / max(dist, 0.0001));
+            Lo += light.color.rgb * window * shadow * (areaKD * albedo * area.diffuse + specular);
         }
         else
         {

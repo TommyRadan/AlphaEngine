@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
 
 namespace rendering_engine
 {
@@ -365,5 +366,74 @@ namespace rendering_engine
         const auto level = static_cast<uint32_t>(std::bit_width(rank + 1u) - 1u);
         const uint32_t size = level >= 32 ? 0 : base_size >> level;
         return std::max(size, min_size);
+    }
+
+    std::array<shadow_cube_face, 6> point_shadow_faces() noexcept
+    {
+        return {{
+            {{1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}},
+            {{-1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}},
+            {{0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}},
+            {{0.0f, -1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}},
+            {{0.0f, 0.0f, 1.0f}, {1.0f, 0.0f, 0.0f}},
+            {{0.0f, 0.0f, -1.0f}, {1.0f, 0.0f, 0.0f}},
+        }};
+    }
+
+    std::array<shadow_cube_face, 6> area_shadow_faces(const light_proxy& light) noexcept
+    {
+        if (light.type == light_type::tube)
+        {
+            return point_shadow_faces();
+        }
+        const core::math::vec3 forward = core::math::normalize(light.direction);
+        const core::math::vec3 tangent = core::math::normalize(light.tangent);
+        const core::math::vec3 up = core::math::cross(forward, tangent);
+        return {{
+            {forward, up},
+            {-forward, up},
+            {tangent, up},
+            {-tangent, up},
+            {up, forward},
+            {-up, forward},
+        }};
+    }
+
+    int area_shadow_tile(const light_proxy& light, const core::math::vec3& to_receiver) noexcept
+    {
+        core::math::vec3 local = to_receiver;
+        const bool tube = light.type == light_type::tube;
+        if (!tube)
+        {
+            const core::math::vec3 forward = core::math::normalize(light.direction);
+            const core::math::vec3 tangent = core::math::normalize(light.tangent);
+            const core::math::vec3 up = core::math::cross(forward, tangent);
+            local = core::math::vec3{core::math::dot(to_receiver, forward),
+                                     core::math::dot(to_receiver, tangent),
+                                     core::math::dot(to_receiver, up)};
+        }
+        const core::math::vec3 a{std::abs(local.x), std::abs(local.y), std::abs(local.z)};
+        int face = 0;
+        if (a.x >= a.y && a.x >= a.z)
+        {
+            face = local.x >= 0.0f ? 0 : 1;
+        }
+        else if (a.y >= a.z)
+        {
+            face = local.y >= 0.0f ? 2 : 3;
+        }
+        else
+        {
+            face = local.z >= 0.0f ? 4 : 5;
+        }
+        if (!tube && !light.two_sided)
+        {
+            if (face == 1)
+            {
+                return -1;
+            }
+            return face == 0 ? 0 : face - 1;
+        }
+        return face;
     }
 } // namespace rendering_engine

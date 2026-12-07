@@ -63,24 +63,6 @@ namespace
     static_assert(rendering_engine::max_local_shadow_tiles <= rendering_engine::max_cull_views,
                   "every tile of a view fits one cull plan");
 
-    // The look direction and up of each cube face a point light renders,
-    // in the order +X, -X, +Y, -Y, +Z, -Z, which the lit shaders pick a
-    // face in (point_shadow_face in shadows.hlsli).
-    struct face_basis
-    {
-        math::vec3 dir;
-        math::vec3 up;
-    };
-
-    constexpr std::array<face_basis, rendering_engine::point_shadow_face_count> face_bases = {{
-        {{1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}},
-        {{-1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}},
-        {{0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}},
-        {{0.0f, -1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}},
-        {{0.0f, 0.0f, 1.0f}, {1.0f, 0.0f, 0.0f}},
-        {{0.0f, 0.0f, -1.0f}, {1.0f, 0.0f, 0.0f}},
-    }};
-
     // The field of view of a cube face rendered into a tile of @p size
     // texels with @p guard texels round the face proper: a 90-degree face
     // spans size - 2 * guard texels, so the view's half-angle tangent is
@@ -154,6 +136,8 @@ namespace rendering_engine
         m_point_tile_size = std::clamp(settings.point_tile_size, m_min_tile_size, m_atlas_size);
         m_max_spot_lights = std::min(settings.max_shadowed_spot_lights, shadow_settings::max_spot_shadow_count);
         m_max_point_lights = std::min(settings.max_shadowed_point_lights, shadow_settings::max_point_shadow_count);
+        m_max_area_lights = std::min(settings.max_shadowed_area_lights, shadow_settings::max_area_shadow_count);
+        m_area_penumbra = settings.area_penumbra;
         m_cache_tiles = settings.cache_static_tiles;
 
         // The atlas, sampled by the lit materials with nearest, clamped
@@ -396,6 +380,7 @@ namespace rendering_engine
         entry.params[0] = shadow_bias;
         entry.params[1] = texel;
         entry.params[2] = far_plane;
+        entry.params[3] = light_near;
 
         m_tile_entries.push_back(entry);
         m_tiles.push_back(view);
@@ -430,30 +415,38 @@ namespace rendering_engine
         }
         m_atlas_writer = &state;
 
-        // The view's shadow-casting point and spot lights, the most relevant
-        // first, up to the count the settings allow of each kind: a spot
-        // light asks for one tile, a point light for six, whose edge halves
+        // The view's shadow-casting point, spot and area lights, the most
+        // relevant first, up to the count the settings allow of each kind: a
+        // spot light asks for one tile, a point light for six and an area
+        // light for five or six (area_shadow_face_count), whose edge halves
         // with the light's rank among the lights of its kind.
         m_requests.clear();
         std::vector<const local_shadow_caster*>& casters = m_casters;
         casters.clear();
         const uint32_t point_count =
             ctx.selected_lights != nullptr ? static_cast<uint32_t>(ctx.selected_lights->point.size()) : 0u;
+        const uint32_t spot_count =
+            ctx.selected_lights != nullptr ? static_cast<uint32_t>(ctx.selected_lights->spot.size()) : 0u;
         if (ctx.selected_lights != nullptr)
         {
             uint32_t spots = 0;
             uint32_t points = 0;
+            uint32_t areas = 0;
             for (const local_shadow_caster& caster : ctx.selected_lights->shadow_casters)
             {
-                const bool point = caster.light->type == light_type::point;
-                uint32_t& rank = point ? points : spots;
-                if (rank >= (point ? m_max_point_lights : m_max_spot_lights))
+                const light_type type = caster.light->type;
+                const bool point = type == light_type::point;
+                const bool area = is_area_light(type);
+                uint32_t& rank = point ? points : area ? areas : spots;
+                if (rank >= (point ? m_max_point_lights : area ? m_max_area_lights : m_max_spot_lights))
                 {
                     ++state.unshadowed;
                     continue;
                 }
-                const uint32_t base = point ? m_point_tile_size : m_spot_tile_size;
-                const uint32_t tiles = point ? static_cast<uint32_t>(point_shadow_face_count) : 1u;
+                const uint32_t base = point || area ? m_point_tile_size : m_spot_tile_size;
+                const uint32_t tiles = point  ? static_cast<uint32_t>(point_shadow_face_count)
+                                       : area ? area_shadow_face_count(*caster.light)
+                                              : 1u;
                 m_requests.push_back({caster.key, tiles, shadow_atlas_tile_size(base, rank, m_min_tile_size)});
                 casters.push_back(&caster);
                 ++rank;
@@ -480,14 +473,40 @@ namespace rendering_engine
                 // proper sits point_face_guard texels inside its tile.
                 const math::mat4 projection =
                     math::perspective(face_fov(grant.tile_size, point_face_guard), 1.0f, light_near, far);
+                const std::array<shadow_cube_face, point_shadow_face_count> faces = point_shadow_faces();
                 for (int face = 0; face < point_shadow_face_count; ++face)
                 {
-                    const face_basis& basis = face_bases[static_cast<std::size_t>(face)];
+                    const shadow_cube_face& basis = faces[static_cast<std::size_t>(face)];
                     const math::mat4 view = math::look_at(light.position, light.position + basis.dir, basis.up);
                     add_tile(
                         grant.tiles[static_cast<std::size_t>(face)], projection * view, far, m_point_pipelines, ctx);
                 }
                 state.lights[state.light_count++] = {casters[i]->index, first_tile};
+                continue;
+            }
+            if (is_area_light(light.type))
+            {
+                // A point light's cube from the light's centre, a tube's on
+                // the world axes and a rect's or a disc's in its own frame,
+                // without the face behind a one-sided one.
+                const math::mat4 projection =
+                    math::perspective(face_fov(grant.tile_size, point_face_guard), 1.0f, light_near, far);
+                const std::array<shadow_cube_face, point_shadow_face_count> bases = area_shadow_faces(light);
+                const uint32_t faces = area_shadow_face_count(light);
+                uint32_t tile = 0;
+                for (uint32_t face = 0; face < static_cast<uint32_t>(point_shadow_face_count); ++face)
+                {
+                    if (faces < static_cast<uint32_t>(point_shadow_face_count) && face == 1)
+                    {
+                        continue;
+                    }
+                    const shadow_cube_face& basis = bases[face];
+                    const math::mat4 view = math::look_at(light.position, light.position + basis.dir, basis.up);
+                    add_tile(grant.tiles[tile++], projection * view, far, m_point_pipelines, ctx);
+                }
+                const float penumbra = m_area_penumbra ? area_light_size(light) : 0.0f;
+                state.lights[state.light_count++] = {
+                    point_count + spot_count + casters[i]->index, first_tile, penumbra};
                 continue;
             }
 

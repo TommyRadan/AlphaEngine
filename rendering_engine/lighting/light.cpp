@@ -76,7 +76,7 @@ void rendering_engine::copy_light_settings(const light& settings, light_proxy& o
         out.width = rect.width;
         out.height = rect.height;
         out.two_sided = rect.two_sided;
-        out.cast_shadow = false;
+        out.cast_shadow = rect.cast_shadow;
         break;
     }
     case light_type::disc:
@@ -85,7 +85,7 @@ void rendering_engine::copy_light_settings(const light& settings, light_proxy& o
         out.range = disc.range;
         out.radius = disc.radius;
         out.two_sided = disc.two_sided;
-        out.cast_shadow = false;
+        out.cast_shadow = disc.cast_shadow;
         break;
     }
     case light_type::tube:
@@ -94,7 +94,7 @@ void rendering_engine::copy_light_settings(const light& settings, light_proxy& o
         out.range = tube.range;
         out.radius = tube.radius;
         out.length = tube.length;
-        out.cast_shadow = false;
+        out.cast_shadow = tube.cast_shadow;
         break;
     }
     }

@@ -20,7 +20,7 @@ namespace rendering_engine
      * owner's world +Y axis, the owner's scale aside (see @ref place_light).
      * Its colour times its intensity is the radiance of its surface, as a
      * @ref rect_light's is of its face; the range only windows it to
-     * nothing, measured from the centre. It casts no shadow.
+     * nothing, measured from the centre.
      */
     struct ALPHA_API tube_light : light
     {
@@ -40,6 +40,13 @@ namespace rendering_engine
 
         /** @brief The tube's radius, in world units. */
         float radius{0.05f};
+
+        /**
+         * @brief Renders a shadow from the light's centre into the shadow
+         *        atlas, as a point light does (see @ref local_shadow_pass),
+         *        its penumbra widened by the light's size.
+         */
+        bool cast_shadow{false};
 
         /**
          * @brief Distance from the centre at which the light is windowed to

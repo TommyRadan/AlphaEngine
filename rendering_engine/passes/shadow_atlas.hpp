@@ -18,6 +18,8 @@
 #include <vector>
 
 #include <core/math/mat4.hpp>
+#include <core/math/vec3.hpp>
+#include <rendering_engine/render_proxies.hpp>
 
 namespace rendering_engine
 {
@@ -253,4 +255,37 @@ namespace rendering_engine
      *        after them, and so on, never below @p min_size.
      */
     uint32_t shadow_atlas_tile_size(uint32_t base_size, uint32_t rank, uint32_t min_size) noexcept;
+
+    /** @brief The look direction and up of one cube face a light's shadow renders. */
+    struct shadow_cube_face
+    {
+        core::math::vec3 dir{1.0f, 0.0f, 0.0f};
+        core::math::vec3 up{0.0f, 0.0f, 1.0f};
+    };
+
+    /**
+     * @brief A point light's six cube faces, +X, -X, +Y, -Y, +Z, -Z, in the
+     *        order its tiles hold them and the lit shaders pick a face in
+     *        (point_shadow_face in shaders/include/shadows.hlsli).
+     */
+    std::array<shadow_cube_face, 6> point_shadow_faces() noexcept;
+
+    /**
+     * @brief An area light's six cube faces, in the order of
+     *        @ref point_shadow_faces: a tube's are a point light's, on the
+     *        world axes; a rect's and a disc's are in its own frame, its
+     *        forward axis for X, its tangent for Y and their cross product
+     *        for Z. A one-sided rect or disc renders all but the second
+     *        (behind it), so its tiles hold faces 0, 2, 3, 4 and 5.
+     */
+    std::array<shadow_cube_face, 6> area_shadow_faces(const light_proxy& light) noexcept;
+
+    /**
+     * @brief Which of an area light's tiles holds the receiver at
+     *        @p to_receiver from its centre, or -1 for one behind a one-sided
+     *        rect or disc, which it lights nothing at: the CPU twin of the
+     *        face pick in area_shadow (shaders/include/shadows.hlsli), the
+     *        face of the major axis of @p to_receiver in the faces' frame.
+     */
+    int area_shadow_tile(const light_proxy& light, const core::math::vec3& to_receiver) noexcept;
 } // namespace rendering_engine

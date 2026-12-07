@@ -484,6 +484,16 @@ namespace rendering_engine
             .with_env("ALPHAENGINE_SHADOWED_POINT_LIGHTS")
             .with_cli("--shadowed-point-lights")
             .with_help("  --shadowed-point-lights <n>  point lights a view shadows, 0 to 4\n");
+        shadows_section
+            .add_count("max_shadowed_area_lights",
+                       &shadow_settings::max_shadowed_area_lights,
+                       0,
+                       shadow_settings::max_area_shadow_count)
+            .with_env("ALPHAENGINE_SHADOWED_AREA_LIGHTS")
+            .with_cli("--shadowed-area-lights")
+            .with_help("  --shadowed-area-lights <n>   area lights a view shadows, 0 to 2\n");
+        shadows_section.add_flag("area_penumbra", &shadow_settings::area_penumbra)
+            .with_env("ALPHAENGINE_SHADOW_AREA_PENUMBRA");
         shadows_section.add_flag("cache_static_tiles", &shadow_settings::cache_static_tiles)
             .with_env("ALPHAENGINE_SHADOW_CACHE");
         shadows_section.set_log_resolved(
@@ -491,7 +501,7 @@ namespace rendering_engine
             {
                 LOG_INF(
                     "Shadow settings: resolution=%u distance=%.1f cascades=%u bias=%.5f slope_bias=%.2f pcf_kernel=%u "
-                    "atlas=%u spot_tile=%u point_tile=%u min_tile=%u spots=%u points=%u",
+                    "atlas=%u spot_tile=%u point_tile=%u min_tile=%u spots=%u points=%u areas=%u area_penumbra=%s",
                     s.resolution,
                     static_cast<double>(s.distance),
                     s.cascade_count,
@@ -503,7 +513,9 @@ namespace rendering_engine
                     s.point_tile_size,
                     s.min_tile_size,
                     s.max_shadowed_spot_lights,
-                    s.max_shadowed_point_lights);
+                    s.max_shadowed_point_lights,
+                    s.max_shadowed_area_lights,
+                    s.area_penumbra ? "on" : "off");
             });
     }
 

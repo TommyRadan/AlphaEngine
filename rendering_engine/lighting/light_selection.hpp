@@ -31,9 +31,9 @@ namespace rendering_engine
         const light_proxy* light{nullptr};
 
         // The light's index among the view's lights of its kind
-        // (@ref view_lights::point or @ref view_lights::spot), which is
-        // its index in the packed point or spot range the lit shaders loop
-        // over.
+        // (@ref view_lights::point, @ref view_lights::spot or
+        // @ref view_lights::area), which is its index in the packed point,
+        // spot or area range the lit shaders loop over.
         uint32_t index{0};
 
         // Its @ref light_relevance from the view's eye.
@@ -83,7 +83,7 @@ namespace rendering_engine
         // directional light, or -1 for none.
         int32_t directional_shadow_caster{-1};
 
-        // The shadow-casting lights among @ref point and @ref spot, the
+        // The shadow-casting lights among @ref point, @ref spot and @ref area, the
         // most relevant first (enable order between equals): the order a
         // shadow pass picks its casters in.
         std::vector<local_shadow_caster> shadow_casters;
@@ -149,6 +149,27 @@ namespace rendering_engine
      * close by. An unbounded light (no range) scores its full power.
      */
     ALPHA_API float light_relevance(const light_proxy& light, const core::math::vec3& eye) noexcept;
+
+    /**
+     * @brief The area an area light shows: a rect's or a disc's face, a
+     *        tube's outline seen across its axis (its diameter times its
+     *        length, and its caps); 0 for any other light.
+     */
+    ALPHA_API float area_light_shown_area(const light_proxy& light) noexcept;
+
+    /**
+     * @brief An area light's size for its shadow's penumbra: the square
+     *        root of the area it shows (@ref area_light_shown_area), the side
+     *        of a square of that area.
+     */
+    ALPHA_API float area_light_size(const light_proxy& light) noexcept;
+
+    /**
+     * @brief The cube faces an area light's shadow renders: five for a
+     *        one-sided rect or disc, which lights nothing behind its face,
+     *        and six for a two-sided one or a tube.
+     */
+    ALPHA_API uint32_t area_shadow_face_count(const light_proxy& light) noexcept;
 
     /**
      * @brief Selects the lights a view shades with (see @ref view_lights).
