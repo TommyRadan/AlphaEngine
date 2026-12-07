@@ -157,6 +157,13 @@ Its overlay renderer, `d3d12_overlay_renderer.cpp`,
 owns every `ImGui_ImplDX12_*` call: ImGui's textures and the engine textures an editor shows take their views from the shader-visible CBV/SRV/UAV heap every pass list binds,
 and the overlay records into the debug pass's list, built for the swapchain's format without depth.
 
+The null backend (`gpu/backend/null/`, `gpu::backend_type::null`, in every build) is a device with no GPU behind it.
+`null_device` hands out handles, keeps what is written to a buffer and the descriptors of its samplers and bind groups,
+holds every pipeline to what its shaders' SPIR-V binds as the Vulkan backend does,
+and makes no swapchain, command encoder or overlay renderer,
+so a headless engine (a dedicated server) loads materials, meshes and scenes on it and never draws.
+The unit tests build on it too (`set_runs_compute` lets a command encoder record compute passes and a texture read back as zeros).
+
 The Metal backend (`gpu/backend/metal/`, built only for Apple platforms, on Apple's metal-cpp with its one implementation unit `mtl_metal_cpp.cpp`;
 Metal is the default backend there): `mtl_device` brings up the system default `MTL::Device` and one command queue, presents through the `CAMetalLayer` of the window's Metal view
 (`surface_desc::create_metal_view` / `metal_layer`;

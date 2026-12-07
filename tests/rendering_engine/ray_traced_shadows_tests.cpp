@@ -10,18 +10,18 @@
 #include <assets/vertex.hpp>
 #include <core/math/mat4.hpp>
 #include <core/math/vec3.hpp>
+#include <rendering_engine/gpu/backend/null/null_device.hpp>
 #include <rendering_engine/lighting/ray_tracing_scene.hpp>
 #include <rendering_engine/mesh_proxy.hpp>
 #include <rendering_engine/passes/ray_traced_shadow_pass.hpp>
 #include <rendering_engine/resources/mesh_asset.hpp>
-#include <tests/support/null_device.hpp>
 
 namespace
 {
     namespace re = rendering_engine;
 
     // A lit, indexed triangle mesh as the asset cache places one.
-    std::shared_ptr<re::mesh_asset> lit_mesh(tests::null_device& device)
+    std::shared_ptr<re::mesh_asset> lit_mesh(rendering_engine::gpu::backend::null::null_device& device)
     {
         auto mesh = std::make_shared<re::mesh_asset>(device);
         mesh->vertex_buffer.id = 1;
@@ -43,14 +43,14 @@ namespace
 
 TEST_CASE("ray-traced shadows: a placed, shadow-casting lit mesh is ray traceable")
 {
-    tests::null_device device;
+    rendering_engine::gpu::backend::null::null_device device;
     const auto mesh = lit_mesh(device);
     CHECK(re::ray_traceable(placed(mesh)));
 }
 
 TEST_CASE("ray-traced shadows: what a ray cannot see as built is left out")
 {
-    tests::null_device device;
+    rendering_engine::gpu::backend::null::null_device device;
     const auto mesh = lit_mesh(device);
 
     re::mesh_proxy hidden = placed(mesh);
@@ -136,7 +136,7 @@ TEST_CASE("ray-traced shadows: the parameter block holds the matrices, the way t
 
 TEST_CASE("ray-traced shadows: without ray queries the scene makes no structure and the pass never runs")
 {
-    tests::null_device device;
+    rendering_engine::gpu::backend::null::null_device device;
     REQUIRE_FALSE(device.features().ray_query);
     re::ray_traced_shadow_pass pass{device};
     re::ray_tracing_scene scene{device};

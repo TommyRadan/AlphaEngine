@@ -12,10 +12,10 @@
 #include <assets/image.hpp>
 #include <assets/virtual_texture.hpp>
 #include <core/log.hpp>
+#include <rendering_engine/gpu/backend/null/null_device.hpp>
 #include <rendering_engine/resources/texture_asset.hpp>
 #include <rendering_engine/resources/virtual_texture.hpp>
 #include <rendering_engine/resources/virtual_texture_residency.hpp>
-#include <tests/support/null_device.hpp>
 #include <tests/support/test_support.hpp>
 
 namespace
@@ -32,7 +32,7 @@ namespace
 
 TEST_CASE("virtual texture: an image held in memory streams the pages its feedback asks for")
 {
-    tests::null_device device;
+    rendering_engine::gpu::backend::null::null_device device;
     rendering_engine::virtual_texture_system system;
     system.init(device, nullptr, small_atlas());
 
@@ -78,7 +78,7 @@ TEST_CASE("virtual texture: an image held in memory streams the pages its feedba
 
 TEST_CASE("virtual texture: a texture let go gives its id back")
 {
-    tests::null_device device;
+    rendering_engine::gpu::backend::null::null_device device;
     rendering_engine::virtual_texture_system system;
     system.init(device, nullptr, small_atlas());
     const assets::image image{64, 64, assets::color{0, 0, 0, 255}};
@@ -98,7 +98,7 @@ TEST_CASE("virtual texture: a texture let go gives its id back")
 
 TEST_CASE("virtual texture: textures whose pages differ from the atlas's are refused")
 {
-    tests::null_device device;
+    rendering_engine::gpu::backend::null::null_device device;
     rendering_engine::virtual_texture_system system;
     system.init(device, nullptr, small_atlas());
     const assets::image image{64, 64, assets::color{0, 0, 0, 255}};
@@ -117,7 +117,7 @@ TEST_CASE("virtual texture: textures whose pages differ from the atlas's are ref
 
 TEST_CASE("virtual texture: with virtual texturing off nothing is made")
 {
-    tests::null_device device;
+    rendering_engine::gpu::backend::null::null_device device;
     rendering_engine::virtual_texture_system system;
     rendering_engine::virtual_texturing_settings settings = small_atlas();
     settings.enabled = false;

@@ -10,12 +10,12 @@
 #include <string_view>
 #include <vector>
 
+#include <rendering_engine/gpu/backend/null/null_device.hpp>
 #include <rendering_engine/gpu/bind_group.hpp>
 #include <rendering_engine/gpu/pipeline.hpp>
 #include <rendering_engine/gpu/shader.hpp>
 #include <rendering_engine/gpu/shader_compiler.hpp>
 #include <rendering_engine/gpu/spirv_reflection.hpp>
-#include <tests/support/null_device.hpp>
 #include <tests/support/test_support.hpp>
 
 namespace
@@ -75,7 +75,7 @@ float4 ps_main(float3 colour : COLOR) : SV_Target0
         return gpu::compile_hlsl_to_spirv(mesh_source, stage, gpu::shader_compile_options{});
     }
 
-    gpu::shader_module create_module(tests::null_device& device, gpu::shader_stage stage)
+    gpu::shader_module create_module(rendering_engine::gpu::backend::null::null_device& device, gpu::shader_stage stage)
     {
         gpu::shader_module_descriptor descriptor{};
         descriptor.stage = stage;
@@ -151,7 +151,7 @@ TEST_CASE("mesh pipeline: task and mesh stages compile and are checked against t
 
 TEST_CASE("mesh pipeline: a device builds a mesh pipeline only when it has mesh shaders")
 {
-    tests::null_device device;
+    rendering_engine::gpu::backend::null::null_device device;
     gpu::pipeline_descriptor descriptor{};
     descriptor.task_shader = create_module(device, gpu::shader_stage::task);
     descriptor.mesh_shader = create_module(device, gpu::shader_stage::mesh);
