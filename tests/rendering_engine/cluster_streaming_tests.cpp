@@ -9,6 +9,7 @@
 #include <cstring>
 #include <map>
 #include <memory>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -18,11 +19,18 @@
 #include <assets/mesh_generators.hpp>
 #include <assets/mesh_optimize.hpp>
 #include <assets/vertex.hpp>
+#include <rendering_engine/foliage/foliage_material.hpp>
 #include <rendering_engine/gpu/backend/null/null_device.hpp>
+#include <rendering_engine/material_library.hpp>
+#include <rendering_engine/materials/material.hpp>
+#include <rendering_engine/mesh_draws.hpp>
 #include <rendering_engine/passes/cluster_lod.hpp>
+#include <rendering_engine/render_world.hpp>
 #include <rendering_engine/resources/cluster_streaming.hpp>
 #include <rendering_engine/resources/mesh_arena.hpp>
 #include <rendering_engine/resources/mesh_asset.hpp>
+#include <tests/support/material_fixture.hpp>
+#include <tests/support/test_support.hpp>
 
 namespace
 {
@@ -384,4 +392,127 @@ TEST_CASE("cluster streaming: a view asks for the finer pages it would draw, nea
     const auto tight = streamed_at(2.0f, total / 3);
     CHECK(tight > 1);
     CHECK(tight <= near);
+}
+
+TEST_CASE("cluster streaming: a streamed mesh drawn whole, instanced or without cluster culling, is held whole")
+{
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+    rendering_engine::gpu::backend::null::null_device device;
+    tests::material_layouts layouts{device};
+    rendering_engine::material_library library;
+    layouts.init(library);
+    {
+        const std::shared_ptr<rendering_engine::material_template> plants =
+            rendering_engine::foliage_material_template(library);
+        REQUIRE(plants != nullptr);
+        const std::unique_ptr<rendering_engine::material> plant = rendering_engine::make_foliage_material(plants);
+        REQUIRE(plant != nullptr);
+
+        const assets::mesh_data data = paged_sphere();
+        uint32_t full_level_indices = 0;
+        for (std::size_t c = 0; c < data.clusters.size(); ++c)
+        {
+            full_level_indices += data.cluster_hierarchy[c].index_count;
+        }
+
+        for (const bool instanced : {true, false})
+        {
+            CAPTURE(instanced);
+            auto arena = std::make_shared<rendering_engine::mesh_arena>(device);
+            rendering_engine::cluster_streaming streaming;
+            streaming.init(device, nullptr, true, 1ull << 30u, 8);
+            std::shared_ptr<rendering_engine::mesh_asset> asset =
+                rendering_engine::upload_mesh(device, data, data.format, "sphere", arena, &streaming);
+            REQUIRE(asset != nullptr);
+            REQUIRE(asset->streamed);
+            // A few finer pages streamed in first.
+            rendering_engine::cluster_lod_view near;
+            near.eye = core::math::vec3{0.0f, 0.0f, 2.0f};
+            near.scale = 540.0f;
+            for (int frame = 0; frame < 4; ++frame)
+            {
+                rendering_engine::request_cluster_pages(streaming, *asset, near, core::math::mat4{}, 1.0f);
+                streaming.update();
+            }
+            CHECK(streaming.stats().residency.resident_pages > 1);
+            CHECK(asset->index_count < full_level_indices);
+
+            // One frame of the mesh drawn whole: instanced, or with the
+            // cluster culling off.
+            rendering_engine::render_world world;
+            rendering_engine::mesh_description description{};
+            description.mesh = asset;
+            description.mat = plant.get();
+            description.check_format = false;
+            description.instanced = instanced;
+            description.bounds = asset->bounds;
+            const auto handle = world.create_mesh(description, core::math::mat4{});
+            if (instanced)
+            {
+                const std::vector<rendering_engine::mesh_instance> records(1);
+                world.write_mesh_instances(
+                    handle,
+                    records,
+                    0,
+                    1,
+                    rendering_engine::mesh_indirect_args{.index_count = asset->index_count, .instance_count = 1});
+            }
+            rendering_engine::mesh_draw_builder builder;
+            builder.init(device);
+            builder.set_cluster_culling(instanced);
+            world.update_spatial_index();
+            builder.build(world, device, rendering_engine::lod_view{});
+            CHECK(asset->wants_whole.load());
+            CHECK_FALSE(streaming.held_whole(*asset));
+
+            // The next update holds it whole: the whole-mesh range is the
+            // full level, every record held, and the cut closed at every
+            // threshold through both paths.
+            streaming.update();
+            CHECK(streaming.held_whole(*asset));
+            CHECK(asset->index_count == full_level_indices);
+            for (uint32_t c = 0; c < asset->cluster_hierarchy.size(); ++c)
+            {
+                CHECK(arena->cluster_word_of(asset->allocation, c, rendering_engine::cluster_word::flags) == 0u);
+            }
+            check_cut(device, *arena, *asset);
+
+            // The whole-mesh range draws the full level's triangles: a
+            // closed surface over as many triangles.
+            const gpu_view gpu = read_back(device, *arena, *asset);
+            std::vector<std::array<position, 3>> whole;
+            for (uint32_t i = 0; i < asset->index_count; i += 3)
+            {
+                std::array<position, 3> corners{};
+                for (uint32_t corner = 0; corner < 3; ++corner)
+                {
+                    const uint32_t vertex = gpu.indices[asset->first_index + i + corner] + asset->base_vertex;
+                    REQUIRE(vertex < asset->vertex_count);
+                    std::memcpy(corners[corner].data(),
+                                gpu.vertices.data() + std::size_t{vertex} * asset->vertex_stride,
+                                sizeof(position));
+                }
+                whole.push_back(corners);
+            }
+            CHECK(whole.size() * 3 == full_level_indices);
+            CHECK(closed(whole));
+
+            // It streams no more: asking for pages and updating changes
+            // nothing, and its ranges go with it.
+            const uint64_t held_bytes = arena->used_bytes();
+            rendering_engine::request_cluster_pages(streaming, *asset, near, core::math::mat4{}, 1.0f);
+            streaming.update();
+            CHECK(streaming.held_whole(*asset));
+            CHECK(arena->used_bytes() == held_bytes);
+            builder.release(device);
+            world.destroy_mesh(handle);
+            description = {};
+            asset.reset();
+            streaming.update();
+            CHECK(streaming.mesh_count() == 0);
+            CHECK(arena->used_bytes() == 0);
+            streaming.quit();
+        }
+    }
+    library.quit();
 }

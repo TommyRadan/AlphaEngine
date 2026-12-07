@@ -210,6 +210,8 @@ namespace rendering_engine
                 placement.textured = texture != nullptr && texture->texture.valid();
                 if (emitter.render.mode == assets::particle_render_mode::mesh)
                 {
+                    // Drawn whole: a streamed mesh is held whole for it.
+                    mesh->ask_whole();
                     placement.index_count = mesh->index_count;
                     placement.first_index = mesh->first_index;
                     placement.base_vertex = mesh->base_vertex;

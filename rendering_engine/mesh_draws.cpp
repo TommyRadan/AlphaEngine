@@ -262,8 +262,14 @@ namespace rendering_engine
             }
             // A rigid placement of the full level culls cluster by cluster.
             const bool full_level = geometry->lods.empty() || resources.lod == 0;
-            if (m_cluster_culling && drawable && !source.instanced && !skinned && geometry->morph_target_count == 0 &&
-                full_level && geometry->has_gpu_clusters())
+            const bool by_cluster = m_cluster_culling && drawable && !source.instanced && !skinned &&
+                                    geometry->morph_target_count == 0 && full_level && geometry->has_gpu_clusters();
+            if (drawable && !by_cluster)
+            {
+                // Drawn whole: a streamed mesh is held whole for it.
+                geometry->ask_whole();
+            }
+            if (by_cluster)
             {
                 draw.cluster_buffer = geometry->arena->cluster_buffer();
                 if (m_mesh_shaders && geometry->has_mesh_cluster_geometry())
