@@ -24,8 +24,9 @@
 
 namespace JPH
 {
-    // Jolt's own name, declared as the library spells it.
+    // Jolt's own names, declared as the library spells them.
     class PhysicsSystem; // NOLINT(readability-identifier-naming)
+    class TempAllocator; // NOLINT(readability-identifier-naming)
 } // namespace JPH
 
 namespace runtime::physics
@@ -61,10 +62,15 @@ namespace runtime::physics
         /**
          * @brief Before a step of @p delta_seconds: builds, rebuilds and
          *        removes bodies, applies the settings that change in place,
-         *        moves the pinned particles towards their owners, blows the
-         *        wind and applies the pending velocity changes.
+         *        moves the pinned particles towards their owners, skins the
+         *        skinned bodies to their joints, blows the wind and applies
+         *        the pending velocity changes; @p temp is the world's scratch
+         *        allocator.
          */
-        void sync_in(JPH::PhysicsSystem& system, float delta_seconds, object_layer_fn object_layer);
+        void sync_in(JPH::PhysicsSystem& system,
+                     float delta_seconds,
+                     object_layer_fn object_layer,
+                     JPH::TempAllocator& temp);
 
         /** @brief After a step: reports every built body's particles and whether it sleeps. */
         void sync_out(JPH::PhysicsSystem& system);

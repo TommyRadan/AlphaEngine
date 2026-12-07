@@ -22,6 +22,7 @@
 #include <Jolt/Jolt.h>
 // clang-format on
 
+#include <Jolt/Core/TempAllocator.h>
 #include <Jolt/Physics/Body/Body.h>
 #include <Jolt/Physics/Body/BodyInterface.h>
 #include <Jolt/Physics/Body/BodyLock.h>
@@ -111,6 +112,71 @@ namespace runtime::physics
             return particle < mesh.pinned.size() && mesh.pinned[particle] != 0;
         }
 
+        // Whether particle @p particle does not simulate: pinned to the
+        // owner, or, skinned, held where skinning puts it.
+        bool is_kinematic(const soft_body_mesh& mesh, std::size_t particle)
+        {
+            return mesh.skinned() ? !(mesh.max_distances[particle] > 0.0f) : is_pinned(mesh, particle);
+        }
+
+        // Whether @p state's skinned mesh has a joint matrix for every joint
+        // it weighs.
+        bool skin_ready(const soft_body_state& state)
+        {
+            const soft_body_mesh& mesh = *state.mesh;
+            for (std::size_t i = 0; i < mesh.positions.size(); ++i)
+            {
+                for (std::size_t k = 0; k < 4; ++k)
+                {
+                    if (!(mesh.skin_weights[i][k] > 0.0f))
+                    {
+                        break;
+                    }
+                    if (mesh.skin_joints[i][k] >= state.joint_matrices.size())
+                    {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+
+        // Where skinning puts particle @p particle of @p state's skinned mesh
+        // in the world.
+        math::vec3 skinned_position(const soft_body_state& state, std::size_t particle)
+        {
+            const soft_body_mesh& mesh = *state.mesh;
+            math::vec3 position{};
+            for (std::size_t k = 0; k < 4; ++k)
+            {
+                const float weight = mesh.skin_weights[particle][k];
+                if (!(weight > 0.0f))
+                {
+                    break;
+                }
+                position +=
+                    transform_point(state.joint_matrices[mesh.skin_joints[particle][k]], mesh.positions[particle]) *
+                    weight;
+            }
+            return position;
+        }
+
+        // Where the body is anchored this step, to tell a teleport from a
+        // move: the owner's origin, or where skinning puts the first
+        // particle.
+        math::vec3 anchor_of(const soft_body_state& state, const math::mat4& placed)
+        {
+            return state.mesh->skinned() ? skinned_position(state, 0) : translation_of(placed);
+        }
+
+        JPH::Mat44 to_jolt(const math::mat4& m)
+        {
+            return JPH::Mat44{JPH::Vec4{m.m[0], m.m[1], m.m[2], m.m[3]},
+                              JPH::Vec4{m.m[4], m.m[5], m.m[6], m.m[7]},
+                              JPH::Vec4{m.m[8], m.m[9], m.m[10], m.m[11]},
+                              JPH::Vec4{m.m[12], m.m[13], m.m[14], m.m[15]}};
+        }
+
         float finite_or(float value, float fallback)
         {
             return std::isfinite(value) ? value : fallback;
@@ -129,8 +195,14 @@ namespace runtime::physics
             // The owner's world matrix at the previous step, which the
             // pinned particles were driven to.
             math::mat4 placed{};
+            // Where the body was anchored at the previous step (see
+            // anchor_of).
+            math::vec3 anchor{};
             // Seconds simulated since it was built: the phase of the gusts.
             float time{0.0f};
+            // Scratch of the joint matrices handed to the skinning, relative
+            // to the body.
+            std::vector<JPH::Mat44> joints;
             // Scratch of the wind: each particle's change of velocity and
             // the wind it met.
             std::vector<JPH::Vec3> wind_change;
@@ -182,7 +254,8 @@ namespace runtime::physics
         bool build(JPH::PhysicsSystem& system,
                    record& entry,
                    const math::mat4& placed,
-                   soft_body_simulation::object_layer_fn object_layer)
+                   soft_body_simulation::object_layer_fn object_layer,
+                   JPH::TempAllocator& temp)
         {
             soft_body_state& state = *entry.state;
             const std::shared_ptr<const soft_body_mesh>& mesh = state.mesh;
@@ -191,24 +264,41 @@ namespace runtime::physics
             std::size_t moving = 0;
             for (std::size_t i = 0; i < particles; ++i)
             {
-                moving += is_pinned(*mesh, i) ? 0 : 1;
+                moving += is_kinematic(*mesh, i) ? 0 : 1;
             }
             const float mass = settings.mass > 0.0f && std::isfinite(settings.mass) ? settings.mass : 1.0f;
             const float inverse_mass = moving > 0 ? static_cast<float>(moving) / mass : 0.0f;
 
             // The particles are laid out relative to the owner's origin,
-            // which is where the body starts.
-            const math::vec3 origin = translation_of(placed);
+            // which is where the body starts. A skinned mesh's particles are
+            // its bind pose, which the skinning reads, and are put where
+            // skinning puts them once the body is made, around the middle of
+            // the skinned particles.
+            const bool skinned = mesh->skinned();
+            std::vector<math::vec3> world_positions(particles);
+            math::vec3 origin = translation_of(placed);
+            if (skinned)
+            {
+                origin = math::vec3{};
+                for (std::size_t i = 0; i < particles; ++i)
+                {
+                    world_positions[i] = skinned_position(state, i);
+                    origin += world_positions[i] / static_cast<float>(particles);
+                }
+            }
             JPH::Ref<JPH::SoftBodySharedSettings> shared = new JPH::SoftBodySharedSettings();
             shared->mVertices.reserve(particles);
-            std::vector<math::vec3> world_positions(particles);
             for (std::size_t i = 0; i < particles; ++i)
             {
-                world_positions[i] = transform_point(placed, mesh->positions[i]);
-                const math::vec3 local = world_positions[i] - origin;
+                math::vec3 local = mesh->positions[i];
+                if (!skinned)
+                {
+                    world_positions[i] = transform_point(placed, mesh->positions[i]);
+                    local = world_positions[i] - origin;
+                }
                 JPH::SoftBodySharedSettings::Vertex vertex;
                 vertex.mPosition = JPH::Float3{local.x, local.y, local.z};
-                vertex.mInvMass = is_pinned(*mesh, i) ? 0.0f : inverse_mass;
+                vertex.mInvMass = is_kinematic(*mesh, i) ? 0.0f : inverse_mass;
                 shared->mVertices.push_back(vertex);
             }
             for (std::size_t t = 0; t + 2 < mesh->triangles.size(); t += 3)
@@ -246,6 +336,38 @@ namespace runtime::physics
             {
                 shared->CalculateVolumeConstraintVolumes();
             }
+            if (skinned)
+            {
+                // The joint matrices handed over each step already take the
+                // bind pose to the world, so every inverse bind matrix is
+                // the identity.
+                for (std::size_t j = 0; j < state.joint_matrices.size(); ++j)
+                {
+                    shared->mInvBindMatrices.emplace_back(static_cast<JPH::uint32>(j), JPH::Mat44::sIdentity());
+                }
+                const float back_stop = finite_or(settings.back_stop_distance, -1.0f);
+                for (std::size_t i = 0; i < particles; ++i)
+                {
+                    const float max_distance = std::max(0.0f, finite_or(mesh->max_distances[i], 0.0f));
+                    JPH::SoftBodySharedSettings::Skinned skin{
+                        static_cast<JPH::uint32>(i),
+                        max_distance,
+                        back_stop < 0.0f ? FLT_MAX : back_stop,
+                        std::max(0.0f, finite_or(settings.back_stop_radius, 1.0f))};
+                    for (std::size_t k = 0; k < 4; ++k)
+                    {
+                        const float weight = mesh->skin_weights[i][k];
+                        if (!(weight > 0.0f))
+                        {
+                            break;
+                        }
+                        skin.mWeights[k] = JPH::SoftBodySharedSettings::SkinWeight{mesh->skin_joints[i][k], weight};
+                    }
+                    skin.NormalizeWeights();
+                    shared->mSkinnedConstraints.push_back(skin);
+                }
+                shared->CalculateSkinnedConstraintNormals();
+            }
             shared->Optimize();
 
             JPH::SoftBodyCreationSettings creation{shared,
@@ -261,11 +383,16 @@ namespace runtime::physics
                 return false;
             }
             entry.body = body->GetID();
+            if (skinned)
+            {
+                skin(*body, entry, temp, true);
+            }
             bodies.AddBody(entry.body, JPH::EActivation::Activate);
             by_body[entry.body.GetIndexAndSequenceNumber()] = &entry;
             entry.built_mesh = mesh;
             entry.built = baked_of(settings);
             entry.placed = placed;
+            entry.anchor = anchor_of(state, placed);
             entry.time = 0.0f;
             entry.warned = false;
             state.previous = world_positions;
@@ -289,6 +416,26 @@ namespace runtime::physics
             creation.mAllowSleeping = settings.allow_sleeping;
         }
 
+        // Hands the skinned constraints where the state's joint matrices put
+        // the particles this step; @p hard puts every particle there, at
+        // rest. The body is never turned (its rotation is made the
+        // identity), so the matrices are brought into its frame by its
+        // position alone.
+        static void skin(JPH::Body& body, record& entry, JPH::TempAllocator& temp, bool hard)
+        {
+            const soft_body_state& state = *entry.state;
+            const JPH::RMat44 to_world = body.GetCenterOfMassTransform();
+            const math::vec3 origin = from_jolt_position(to_world.GetTranslation());
+            const math::mat4 to_body = math::translate(-origin);
+            entry.joints.clear();
+            for (const math::mat4& joint : state.joint_matrices)
+            {
+                entry.joints.push_back(to_jolt(to_body * joint));
+            }
+            auto& motion = *static_cast<JPH::SoftBodyMotionProperties*>(body.GetMotionProperties());
+            motion.SkinVertices(to_world, entry.joints.data(), static_cast<JPH::uint>(entry.joints.size()), hard, temp);
+        }
+
         static float wind_speed(const soft_body_settings& settings)
         {
             return math::length(settings.wind);
@@ -298,7 +445,8 @@ namespace runtime::physics
         // particles to where @p placed puts them over the step, and pushes
         // the others by the wind and the pending velocity change. Returns
         // whether the body has to be woken.
-        static bool drive(JPH::Body& body, record& entry, const math::mat4& placed, float delta_seconds)
+        static bool
+        drive(JPH::Body& body, record& entry, const math::mat4& placed, float delta_seconds, JPH::TempAllocator& temp)
         {
             soft_body_state& state = *entry.state;
             const soft_body_settings& settings = state.settings;
@@ -312,8 +460,10 @@ namespace runtime::physics
             body.SetFriction(std::max(0.0f, finite_or(settings.friction, 0.2f)));
             body.SetRestitution(std::clamp(finite_or(settings.restitution, 0.0f), 0.0f, 1.0f));
             const bool windy = wind_speed(settings) > 0.0f && settings.wind_drag > 0.0f;
-            // Setting it resets the body's sleep timer, so only a change is set.
-            const bool may_sleep = settings.allow_sleeping && !windy;
+            // Setting it resets the body's sleep timer, so only a change is
+            // set. A skinned body moves with its joints, so it never sleeps.
+            const bool skinned = entry.built_mesh->skinned();
+            const bool may_sleep = settings.allow_sleeping && !windy && !skinned;
             if (body.GetAllowSleeping() != may_sleep)
             {
                 body.SetAllowSleeping(may_sleep);
@@ -326,11 +476,16 @@ namespace runtime::physics
             bool wake = state.wake_requested;
 
             // Pinned particles move at the velocity that lands them where
-            // the owner puts them at the end of the step.
-            const bool moved = !(placed == entry.placed);
+            // the owner puts them at the end of the step; a skinned body's
+            // particles follow its joints through the skinned constraints.
+            const bool moved = skinned || !(placed == entry.placed);
+            if (skinned)
+            {
+                skin(body, entry, temp, false);
+            }
             for (std::size_t i = 0; i < vertices.size() && i < mesh.positions.size(); ++i)
             {
-                if (!is_pinned(mesh, i))
+                if (skinned || !is_pinned(mesh, i))
                 {
                     continue;
                 }
@@ -459,15 +614,20 @@ namespace runtime::physics
         }
     }
 
-    void soft_body_simulation::sync_in(JPH::PhysicsSystem& system, float delta_seconds, object_layer_fn object_layer)
+    void soft_body_simulation::sync_in(JPH::PhysicsSystem& system,
+                                       float delta_seconds,
+                                       object_layer_fn object_layer,
+                                       JPH::TempAllocator& temp)
     {
         PROFILE_SCOPE("physics.soft_bodies_in");
         for (const auto& owned : m_impl->records)
         {
             impl::record& entry = *owned;
             soft_body_state& state = *entry.state;
+            // A skinned body waits for a joint matrix of every joint it
+            // weighs.
             const bool usable = state.active && state.mesh != nullptr && !state.mesh->positions.empty() &&
-                                !state.mesh->triangles.empty();
+                                !state.mesh->triangles.empty() && (!state.mesh->skinned() || skin_ready(state));
             if (!usable)
             {
                 m_impl->forget_body(entry);
@@ -478,10 +638,9 @@ namespace runtime::physics
             const math::mat4 placed = entry.owner->world_matrix();
             if (!entry.body.IsInvalid())
             {
-                const bool stale =
-                    state.rebuild_requested || entry.built_mesh != state.mesh ||
-                    entry.built != baked_of(state.settings) ||
-                    math::distance(translation_of(placed), translation_of(entry.placed)) > k_teleport_distance;
+                const bool stale = state.rebuild_requested || entry.built_mesh != state.mesh ||
+                                   entry.built != baked_of(state.settings) ||
+                                   math::distance(anchor_of(state, placed), entry.anchor) > k_teleport_distance;
                 if (stale)
                 {
                     m_impl->forget_body(entry);
@@ -490,7 +649,7 @@ namespace runtime::physics
             }
             if (entry.body.IsInvalid())
             {
-                if (!m_impl->build(system, entry, placed, object_layer))
+                if (!m_impl->build(system, entry, placed, object_layer, temp))
                 {
                     state.clear_pending();
                     continue;
@@ -501,13 +660,14 @@ namespace runtime::physics
                 JPH::BodyLockWrite lock{system.GetBodyLockInterface(), entry.body};
                 if (lock.Succeeded())
                 {
-                    wake = impl::drive(lock.GetBody(), entry, placed, delta_seconds);
+                    wake = impl::drive(lock.GetBody(), entry, placed, delta_seconds, temp);
                 }
             }
             if (wake)
             {
                 system.GetBodyInterface().ActivateBody(entry.body);
             }
+            entry.anchor = anchor_of(state, placed);
             state.clear_pending();
         }
     }
