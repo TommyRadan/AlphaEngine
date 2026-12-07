@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstring>
 #include <fstream>
 #include <memory>
 #include <mutex>
@@ -41,6 +42,17 @@ namespace
         std::size_t frames_next{0};
         std::size_t frames_stored{0};
         std::uint64_t frame_count{0};
+
+        // Each counter's ring, in the order the counters were first recorded.
+        struct counter_ring
+        {
+            const char* name{nullptr};
+            std::vector<core::profiler::counter_sample> samples;
+            std::size_t next{0};
+            std::size_t stored{0};
+        };
+        std::mutex counters_mutex;
+        std::vector<counter_ring> counters;
 
         std::atomic<bool> recording{true};
         const std::chrono::steady_clock::time_point epoch{std::chrono::steady_clock::now()};
@@ -164,6 +176,40 @@ void core::profiler::mark_frame() noexcept
     }
 }
 
+void core::profiler::record_counter(const char* name, double value) noexcept
+{
+    if (!recording() || name == nullptr)
+    {
+        return;
+    }
+    registry& s = state();
+    const std::uint64_t time = now_ns();
+    try
+    {
+        std::lock_guard<std::mutex> lock{s.counters_mutex};
+        auto ring = std::find_if(s.counters.begin(),
+                                 s.counters.end(),
+                                 [name](const registry::counter_ring& each)
+                                 { return each.name == name || std::strcmp(each.name, name) == 0; });
+        if (ring == s.counters.end())
+        {
+            if (s.counters.size() >= counters_kept)
+            {
+                return;
+            }
+            ring = s.counters.insert(s.counters.end(), registry::counter_ring{name, {}, 0, 0});
+            ring->samples.resize(counter_samples_kept);
+        }
+        ring->samples[ring->next] = counter_sample{time, value};
+        ring->next = (ring->next + 1) % ring->samples.size();
+        ring->stored = std::min(ring->stored + 1, ring->samples.size());
+    }
+    catch (...) // NOLINT(bugprone-empty-catch): dropping the sample is the handling.
+    {
+        // As in record_zone: a sample that cannot be stored is dropped.
+    }
+}
+
 core::profiler::capture core::profiler::snapshot(std::uint64_t since_ns)
 {
     registry& s = state();
@@ -223,6 +269,24 @@ core::profiler::capture core::profiler::snapshot(std::uint64_t since_ns)
             }
         }
     }
+    {
+        std::lock_guard<std::mutex> lock{s.counters_mutex};
+        result.counters.reserve(s.counters.size());
+        for (const registry::counter_ring& ring : s.counters)
+        {
+            counter_capture& counter = result.counters.emplace_back();
+            counter.name = ring.name;
+            const std::size_t start = ring.stored < ring.samples.size() ? 0 : ring.next;
+            for (std::size_t i = 0; i < ring.stored; ++i)
+            {
+                const counter_sample& sample = ring.samples[(start + i) % ring.samples.size()];
+                if (sample.time_ns >= since_ns)
+                {
+                    counter.samples.push_back(sample);
+                }
+            }
+        }
+    }
     return result;
 }
 
@@ -256,10 +320,14 @@ void core::profiler::clear()
             buffer->dropped = 0;
         }
     }
-    std::lock_guard<std::mutex> lock{s.frames_mutex};
-    s.frames.clear();
-    s.frames_next = 0;
-    s.frames_stored = 0;
+    {
+        std::lock_guard<std::mutex> lock{s.frames_mutex};
+        s.frames.clear();
+        s.frames_next = 0;
+        s.frames_stored = 0;
+    }
+    std::lock_guard<std::mutex> lock{s.counters_mutex};
+    s.counters.clear();
 }
 
 std::string core::profiler::chrome_trace(const capture& from)
@@ -306,6 +374,20 @@ std::string core::profiler::chrome_trace(const capture& from)
                           {"pid", k_process_id},
                           {"tid", 0},
                           {"ts", to_microseconds(frame.time_ns)}});
+    }
+    for (const counter_capture& counter : from.counters)
+    {
+        const char* name = counter.name != nullptr ? counter.name : "(unnamed)";
+        for (const counter_sample& sample : counter.samples)
+        {
+            events.push_back({{"name", name},
+                              {"cat", "counter"},
+                              {"ph", "C"},
+                              {"pid", k_process_id},
+                              {"tid", 0},
+                              {"ts", to_microseconds(sample.time_ns)},
+                              {"args", {{"value", sample.value}}}});
+        }
     }
 
     const nlohmann::json trace{{"traceEvents", std::move(events)}, {"displayTimeUnit", "ms"}};

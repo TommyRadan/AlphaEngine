@@ -157,6 +157,29 @@ namespace runtime
                 });
         }
 
+#if ALPHA_WITH_NETWORKING
+        void register_networking(core::settings_registry& registry, network_settings& networking)
+        {
+            core::typed_section<network_settings> section = core::add_typed_section(registry, "networking", networking);
+            section.add_text("key", &network_settings::key).with_env("ALPHAENGINE_NETWORK_KEY");
+            section.add_count("timeout_seconds", &network_settings::timeout_seconds, 1u, 3600u);
+            section.add_number("simulate_latency_ms", &network_settings::simulate_latency_ms, 0.0f, 10'000.0f)
+                .with_cli("--net-latency")
+                .with_help("  --net-latency <ms>        delay added to every packet each side sends\n");
+            section.add_number("simulate_jitter_ms", &network_settings::simulate_jitter_ms, 0.0f, 10'000.0f)
+                .with_cli("--net-jitter")
+                .with_help("  --net-jitter <ms>         up to this much more or less delay per packet\n");
+            section.add_number("simulate_loss_percent", &network_settings::simulate_loss_percent, 0.0f, 100.0f)
+                .with_cli("--net-loss")
+                .with_help("  --net-loss <percent>      share of the packets each side sends that are dropped\n");
+            section
+                .add_number("simulate_duplicate_percent", &network_settings::simulate_duplicate_percent, 0.0f, 100.0f)
+                .with_cli("--net-duplicates")
+                .with_help("  --net-duplicates <percent>\n"
+                           "                           share of the packets each side sends that are sent twice\n");
+        }
+#endif
+
         void register_scripting(core::settings_registry& registry, scripting_settings& scripting)
         {
             core::typed_section<scripting_settings> section = core::add_typed_section(registry, "scripting", scripting);
@@ -261,6 +284,9 @@ namespace runtime
         register_content_and_diagnostics(registry, out.content, out.diagnostics);
         register_time(registry, out.time);
         register_scripting(registry, out.scripting);
+#if ALPHA_WITH_NETWORKING
+        register_networking(registry, out.networking);
+#endif
         register_modules(registry, out.modules);
         register_localization(registry, out.localization);
         gameplay::register_settings(registry, out.gameplay);
@@ -301,6 +327,7 @@ namespace runtime
         text += registry.help_lines_for("diagnostics");
         text += registry.help_lines_for("time");
         text += registry.help_lines_for("scripting");
+        text += registry.help_lines_for("networking");
         text += registry.help_lines_for("modules");
         text += registry.help_lines_for("localization");
         text += registry.help_lines_for("gameplay");

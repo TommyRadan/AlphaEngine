@@ -22,6 +22,9 @@
 #if ALPHA_WITH_SCRIPTING
 #include <runtime/scripting/script_host.hpp>
 #endif
+#if ALPHA_WITH_NETWORKING
+#include <runtime/networking.hpp>
+#endif
 
 #include <nlohmann/json.hpp>
 
@@ -70,7 +73,8 @@ void runtime::frame_capture::after_frame(unsigned int frame_number,
                                          const core::time& clock,
                                          double render_ms,
                                          [[maybe_unused]] const script_host* scripts,
-                                         const world_streamer* world)
+                                         const world_streamer* world,
+                                         [[maybe_unused]] const network_totals* network)
 {
     if (m_stats.is_open())
     {
@@ -161,6 +165,22 @@ void runtime::frame_capture::after_frame(unsigned int frame_number,
         {
             const script_host::memory_stats script_memory = scripts->memory();
             line["scripting"] = {{"bytes", script_memory.bytes}, {"allocations", script_memory.allocations}};
+        }
+#endif
+
+        // The network, while a server or client is open: the connections up,
+        // the bandwidth sent and received over them, and their average round
+        // trip and packet loss.
+#if ALPHA_WITH_NETWORKING
+        if (network != nullptr && (network->servers > 0 || network->clients > 0))
+        {
+            line["network"] = {{"servers", network->servers},
+                               {"clients", network->clients},
+                               {"connections", network->connections},
+                               {"sent_kbps", network->sent_kbps},
+                               {"received_kbps", network->received_kbps},
+                               {"rtt_ms", network->rtt_ms},
+                               {"packet_loss_percent", network->packet_loss_percent}};
         }
 #endif
 

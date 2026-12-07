@@ -245,6 +245,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/gltf_instantiate.hpp
     runtime/localization.hpp
     runtime/navigation/navigation_world.hpp
+    runtime/networking.hpp
     runtime/node.hpp
     runtime/node_handle.hpp
     runtime/physics/physics_body.hpp

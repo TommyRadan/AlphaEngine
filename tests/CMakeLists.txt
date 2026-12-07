@@ -210,6 +210,7 @@ endif()
 if(ALPHAENGINE_WITH_NETWORKING)
     target_sources(alpha_tests PRIVATE
         core/net_transport_tests.cpp
+        runtime/networking_tests.cpp
     )
 endif()
 if(ALPHAENGINE_WITH_AUDIO AND ALPHAENGINE_WITH_PHYSICS)

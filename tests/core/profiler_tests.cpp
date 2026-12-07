@@ -272,3 +272,55 @@ TEST_CASE("profiler: the zone macros record only in a build with the profiler's 
     CHECK(recorded.frames.empty());
 #endif
 }
+
+TEST_CASE("profiler: counters keep their samples in order, wrap their ring, stop while not recording and export as "
+          "counter events")
+{
+    const recording_guard guard;
+    core::profiler::set_recording(true);
+    core::profiler::clear();
+    core::profiler::record_counter("test bandwidth", 1.5);
+    core::profiler::record_counter("test rtt", 40.0);
+    core::profiler::record_counter("test bandwidth", 2.5);
+    core::profiler::set_recording(false);
+    core::profiler::record_counter("test bandwidth", 99.0);
+    core::profiler::set_recording(true);
+
+    core::profiler::capture recorded = core::profiler::snapshot();
+    REQUIRE(recorded.counters.size() == 2);
+    CHECK(std::string_view{recorded.counters[0].name} == "test bandwidth");
+    REQUIRE(recorded.counters[0].samples.size() == 2);
+    CHECK(recorded.counters[0].samples[0].value == doctest::Approx(1.5));
+    CHECK(recorded.counters[0].samples[1].value == doctest::Approx(2.5));
+    CHECK(recorded.counters[0].samples[0].time_ns <= recorded.counters[0].samples[1].time_ns);
+
+    const nlohmann::json trace = nlohmann::json::parse(core::profiler::chrome_trace(recorded));
+    int counter_events = 0;
+    for (const nlohmann::json& event : trace["traceEvents"])
+    {
+        if (event["ph"] == "C")
+        {
+            ++counter_events;
+            CHECK(event["args"].contains("value"));
+        }
+    }
+    CHECK(counter_events == 3);
+
+    // A full ring keeps the newest samples, oldest first; a snapshot since a time keeps the samples from then on.
+    for (std::size_t index = 0; index < core::profiler::counter_samples_kept + 10; ++index)
+    {
+        core::profiler::record_counter("test rtt", static_cast<double>(index));
+    }
+    const std::uint64_t later = core::profiler::now_ns();
+    core::profiler::record_counter("test rtt", -1.0);
+    recorded = core::profiler::snapshot();
+    REQUIRE(recorded.counters[1].samples.size() == core::profiler::counter_samples_kept);
+    CHECK(recorded.counters[1].samples.front().value == doctest::Approx(11.0));
+    CHECK(recorded.counters[1].samples.back().value == doctest::Approx(-1.0));
+    const core::profiler::capture since = core::profiler::snapshot(later);
+    REQUIRE(since.counters[1].samples.size() == 1);
+    CHECK(since.counters[1].samples[0].value == doctest::Approx(-1.0));
+
+    core::profiler::clear();
+    CHECK(core::profiler::snapshot().counters.empty());
+}

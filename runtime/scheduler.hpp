@@ -143,6 +143,7 @@ namespace runtime
         // stage::update
         inline constexpr int physics_interpolation = -300; ///< Simulated nodes placed between the last two steps.
         inline constexpr int script_reload = -200;         ///< Tools builds: changed scripts are reloaded.
+        inline constexpr int network = -150;               ///< Every server and client sends, receives and advances.
         inline constexpr int gltf_spawn = -100;            ///< Pending @c instantiate_gltf_when_ready spawns.
         inline constexpr int scene_update = 0;             ///< Every scene's @c on_update, in hierarchy order.
         inline constexpr int sequences = 470;              ///< Every sequence player, after the scripts' updates.

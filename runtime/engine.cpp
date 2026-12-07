@@ -75,6 +75,9 @@
 #include <runtime/scripting/script_game_rules.hpp>
 #include <runtime/scripting/script_host.hpp>
 #endif
+#if ALPHA_WITH_NETWORKING
+#include <runtime/networking.hpp>
+#endif
 
 namespace runtime
 {
@@ -331,6 +334,9 @@ namespace runtime
 #if ALPHA_WITH_SCRIPTING
         scripts = std::make_unique<runtime::script_host>();
 #endif
+#if ALPHA_WITH_NETWORKING
+        network = std::make_unique<runtime::network_hub>();
+#endif
         // Every scene the manager creates feeds this renderer's world: its
         // render_world member exists from construction (renderer::init has
         // not built the passes yet, but the world holds no GPU resource),
@@ -360,6 +366,9 @@ namespace runtime
 #endif
 #if ALPHA_WITH_SCRIPTING
         m_services.scripts = scripts.get();
+#endif
+#if ALPHA_WITH_NETWORKING
+        m_services.network = network.get();
 #endif
         scenes = std::make_unique<runtime::scene_manager>(renderer->world(), &m_services);
         m_services.scenes = scenes.get();
@@ -593,6 +602,9 @@ namespace runtime
             }
         }
 #endif
+#if ALPHA_WITH_NETWORKING
+        network->init(settings->networking);
+#endif
 #if ALPHA_WITH_SCRIPTING
         // Before the scenes, so the game modules' bootstraps and scene files
         // can attach scripted behaviours; scripts read through the VFS
@@ -652,6 +664,10 @@ namespace runtime
 #if ALPHA_WITH_SCRIPTING
         // Every scripted behaviour went with its scene; close the Lua state.
         scripts->quit();
+#endif
+#if ALPHA_WITH_NETWORKING
+        // The servers and clients game code still holds stop and disconnect.
+        network->quit();
 #endif
 #if ALPHA_WITH_PHYSICS
         // Every physics component has unregistered with its scene.
@@ -874,6 +890,12 @@ namespace runtime
             order::deferred_commands,
             always,
             [this](const frame_time&) { scenes->apply_deferred(); });
+#if ALPHA_WITH_NETWORKING
+        // Every server and client, in real time and paused or not, before
+        // the scripts' updates read what arrived; what they send goes out at
+        // the next frame's update.
+        add(stage::update, "network", order::network, always, [this](const frame_time&) { network->update(); });
+#endif
         // The streamed world's cells, after the drain, so no scene walk is
         // under way, and paused or not, so a paused game still finishes
         // loading what is around it.
@@ -1090,7 +1112,12 @@ namespace runtime
                                        *time,
                                        render_ms,
                                        m_services.scripts,
-                                       world.get());
+                                       world.get(),
+#if ALPHA_WITH_NETWORKING
+                                       &network->totals());
+#else
+                                       nullptr);
+#endif
             }
             const unsigned int frame_limit = settings->diagnostics.frame_limit;
             if (frame_limit != 0 && m_frames_rendered >= frame_limit)

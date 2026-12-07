@@ -23,6 +23,7 @@ namespace runtime
     struct scheduler;
     struct script_host;
     class world_streamer;
+    struct network_totals;
 
     /**
      * @brief Writes what the diagnostics settings ask of a run's rendered frames: a PNG of one frame
@@ -55,6 +56,8 @@ namespace runtime
          * @param scripts The script host, whose Lua state's memory the line records; null for none.
          * @param world The world streamer, whose cells and time the line records while it has a world (a
          *        @c world object, which @c scripts/compare_capture.py reports rather than compares); null for none.
+         * @param network The network's totals, which the line records while a server or client is open (a
+         *        @c network object, reported rather than compared too); null for none.
          */
         void after_frame(unsigned int frame_number,
                          rendering_engine::renderer& renderer,
@@ -63,7 +66,8 @@ namespace runtime
                          const core::time& clock,
                          double render_ms,
                          const script_host* scripts,
-                         const world_streamer* world);
+                         const world_streamer* world,
+                         const network_totals* network);
 
         /**
          * @brief Flushes and closes the statistics file and writes the CPU profiler's trace, if one is asked for.

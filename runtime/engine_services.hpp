@@ -52,6 +52,7 @@ namespace runtime
     struct scheduler;
     struct script_host;
     class world_streamer;
+    class network_hub;
 } // namespace runtime
 namespace runtime::physics
 {
@@ -123,6 +124,8 @@ namespace runtime
         ai::perception_world* perception{nullptr};
         /** @brief The Lua state scripted behaviours run in. */
         script_host* scripts{nullptr};
+        /** @brief The servers and clients the game opens on the network transport (runtime/networking.hpp). */
+        network_hub* network{nullptr};
         /** @brief Every scene: the persistent one plus whatever is loaded. */
         scene_manager* scenes{nullptr};
         /** @brief Save games: slots in the user's preference directory (runtime/save_game.hpp). */

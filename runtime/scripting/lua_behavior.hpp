@@ -540,6 +540,38 @@
  *   @c "scene_loaded" (see @c scenes) and @c "locale_changed"
  *   (@c locale, @c previous; see @c localization); a script cannot emit
  *   those.
+ * - @c net (with the engine's networking) — servers and clients on the
+ *   network transport (core/net/transport.hpp), made by the engine's
+ *   network hub with the project's @c networking settings (the shared key,
+ *   the timeout and the simulated conditions) and updated by it every
+ *   frame, before the scripts' updates: @c host([options]) starts a server
+ *   on @c options.address (@c "127.0.0.1" by default) and @c options.port
+ *   (0, a free one, by default) for up to @c options.max_clients clients
+ *   (8), and @c join(address[, options]) starts connecting a client to
+ *   @c "address:port" as @c options.id (a random id by default); either
+ *   raises when it cannot. A server has @c port(), @c address(),
+ *   @c running(), @c connected_count(), @c connected(peer),
+ *   @c client_id(peer), @c send(peer, data[, delivery]) and
+ *   @c broadcast(data[, delivery]) (false, or the number sent to, when a
+ *   payload is too large for its channel or a queue is full),
+ *   @c receive() (the next message, @c {peer, data, delivery}, or @c nil),
+ *   @c poll() (the next client to connect or leave, @c {event, peer, id},
+ *   @c event @c "connected" or @c "disconnected", or @c nil),
+ *   @c stats(peer), @c set_conditions(conditions), @c disconnect(peer) and
+ *   @c close(); a client has @c status() (@c "connecting",
+ *   @c "connected", @c "failed" or @c "disconnected"), @c failure(),
+ *   @c send(data[, delivery]), @c receive() (@c {data, delivery} or
+ *   @c nil), @c stats(), @c set_conditions(conditions) and @c close(). A
+ *   peer is a client's slot on its server; data is a Lua string (any
+ *   bytes); a delivery is @c "reliable" (the default: once, in order, up to
+ *   256 KiB) or @c "unreliable" (at most 1 KiB, maybe lost); a link's
+ *   stats are @c rtt_ms, @c min_rtt_ms, @c jitter_ms,
+ *   @c packet_loss_percent, @c sent_kbps, @c received_kbps, @c acked_kbps
+ *   and the @c packets_sent, @c packets_received and @c packets_acked;
+ *   conditions are a table of @c latency_ms, @c jitter_ms, @c loss_percent
+ *   and @c duplicate_percent. @c totals() sums every open server's and
+ *   client's traffic. A server or client stays open while the script holds
+ *   it (close it in @c on_destroy), and a closed one raises an error.
  * - UI widgets — @c node:add_panel([props]) (a flat rectangle; @c size, a
  *   @c vec2 in pixels, 100 by 100 by default) and @c node:add_label(props)
  *   (text; @c font, the VFS path of a TrueType font or a font asset, the

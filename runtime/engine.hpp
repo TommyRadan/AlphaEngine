@@ -87,6 +87,7 @@ namespace runtime
 {
     struct save_games;
     struct script_host;
+    class network_hub;
     class localization;
     class world_streamer;
 } // namespace runtime
@@ -314,6 +315,11 @@ namespace runtime
         // every scripted behaviour is gone before the state closes.
 #if ALPHA_WITH_SCRIPTING
         std::unique_ptr<runtime::script_host> scripts;
+#endif
+        // The servers and clients the game opens, updated every frame. Outlives
+        // the script host, so the scripts' servers and clients close first.
+#if ALPHA_WITH_NETWORKING
+        std::unique_ptr<runtime::network_hub> network;
 #endif
         // Every scene: the persistent one plus whatever is loaded. New
         // content goes to scenes->active_scene().

@@ -209,6 +209,36 @@ namespace runtime
     };
 
     /**
+     * @brief The network transport's settings (runtime/networking.hpp), read once by the engine's
+     *        @c network_hub when it comes up; with the engine's networking only.
+     */
+    struct network_settings
+    {
+        /**
+         * @brief The key a game's servers and clients share, as 64 hexadecimal digits: a client makes its connect
+         *        token with it and a server accepts only tokens made with its own. Empty, the hub uses a fixed
+         *        development key and warns that any build of the engine can connect. Set from
+         *        @c networking.key in settings.json (a project's settings, say) or @c ALPHAENGINE_NETWORK_KEY.
+         */
+        std::string key;
+
+        /** @brief Seconds a connection may stay silent before it times out. @c networking.timeout_seconds. */
+        unsigned int timeout_seconds{10};
+
+        /**
+         * @brief Network conditions simulated on what every server and client the hub makes sends: a delay in
+         *        milliseconds, up to this much more or less at random, the share of packets dropped and of
+         *        packets sent twice, in percent. @c networking.simulate_latency_ms (@c --net-latency),
+         *        @c simulate_jitter_ms (@c --net-jitter), @c simulate_loss_percent (@c --net-loss) and
+         *        @c simulate_duplicate_percent (@c --net-duplicates).
+         */
+        float simulate_latency_ms{0.0f};
+        float simulate_jitter_ms{0.0f};
+        float simulate_loss_percent{0.0f};
+        float simulate_duplicate_percent{0.0f};
+    };
+
+    /**
      * @brief The limits every script runs under, read once by the script host when it comes up. Owned by
      *        @c runtime: the host lives in its scripting layer.
      */
@@ -326,6 +356,7 @@ namespace runtime
         diagnostics_settings diagnostics;
         time_settings time;
         scripting_settings scripting;
+        network_settings networking;
         module_settings modules;
         localization_settings localization;
         gameplay::gameplay_settings gameplay;
