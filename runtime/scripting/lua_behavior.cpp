@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <utility>
 
+#include <assets/visual_script.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
 #include <runtime/components/behavior_component.hpp>
@@ -327,6 +328,35 @@ std::optional<runtime::field_value> runtime::lua_behavior::property(std::string_
     }
     // The script put something of another kind there; the default stands in.
     return scripting::to_field_value(property->initial, *property);
+}
+
+std::optional<runtime::visual_script_trace> runtime::lua_behavior::read_visual_script_trace() const
+{
+    if (!is_loaded() || !assets::is_visual_script_path(m_script))
+    {
+        return std::nullopt;
+    }
+    // The generated script keeps its record in self under names a script's
+    // own fields cannot take (assets/visual_script.cpp).
+    const sol::table& self = m_instance->self;
+    visual_script_trace trace;
+    if (const sol::optional<double> step = self.raw_get<sol::optional<double>>("__vs_step"); step.has_value())
+    {
+        trace.step = static_cast<std::uint64_t>(*step);
+    }
+    if (const sol::optional<sol::table> nodes = self.raw_get<sol::optional<sol::table>>("__vs_trace");
+        nodes.has_value())
+    {
+        for (const auto& [key, value] : *nodes)
+        {
+            if (key.get_type() == sol::type::string && value.get_type() == sol::type::number)
+            {
+                trace.nodes.emplace_back(key.as<std::string>(), static_cast<std::uint64_t>(value.as<double>()));
+            }
+        }
+        std::sort(trace.nodes.begin(), trace.nodes.end());
+    }
+    return trace;
 }
 
 bool runtime::lua_behavior::set_property(std::string_view name, const field_value& value)
