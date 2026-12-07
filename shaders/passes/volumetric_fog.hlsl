@@ -103,12 +103,17 @@ float fog_density(float3 p)
 }
 
 // The directional caster's shadow at a point in the medium: one
-// hardware-compared (bilinear PCF) tap of the cascade covering it. There
+// hardware-compared (bilinear PCF) tap of the virtual shadow map's level or
+// the cascade covering it. There
 // is no surface, so no slope-scaled receiver bias; the cascade's constant
 // bias alone keeps a point on an occluder from shadowing itself. The
 // march jitter and the TAA resolve stand in for a wider kernel.
 float volume_directional_shadow(float3 p, int lightIndex)
 {
+    if (virtual_shadow_active())
+    {
+        return lightIndex == int(virtual_shadow[0].z) ? virtual_shadow_filtered(p, 0.0, 1) : 1.0;
+    }
     if (u_shadow.params.x == 0.0 || lightIndex != int(u_shadow.params.z))
     {
         return 1.0;

@@ -61,6 +61,9 @@ namespace rendering_engine
         // Directional shadow data shares the per-frame group.
         constexpr uint32_t shadow_map_binding = gpu::shader_bindings::shadow_map;
         constexpr uint32_t shadow_binding = gpu::shader_bindings::shadow;
+        // The directional virtual shadow map's clipmap and page tables,
+        // whose pages are the texture at shadow_map_binding while it runs.
+        constexpr uint32_t virtual_shadow_binding = gpu::shader_bindings::virtual_shadow;
 
         // std140 layout of the per-frame Shadow block (the directional
         // cascades): mat4 lightViewProj[max_shadow_cascades] at offset 0
@@ -169,6 +172,7 @@ namespace rendering_engine
         gpu::sampler bound_shadow_sampler{};
         gpu::texture bound_shadow_atlas{};
         gpu::buffer bound_shadow_tiles{};
+        gpu::buffer bound_virtual_shadow{};
         gpu::texture bound_ambient_occlusion{};
         reflection_probe_data bound_probes{};
         gpu::texture bound_decal_atlas{};
@@ -202,7 +206,7 @@ namespace rendering_engine
         // Room for every entry below up front: without it, GCC 13 at -O3
         // reports a stringop-overflow in the vector's growth path that
         // cannot happen.
-        descriptor.entries.reserve(20);
+        descriptor.entries.reserve(21);
         descriptor.entries.push_back(frame_block(view_globals_binding));
         descriptor.entries.push_back(frame_block(lights_binding));
         descriptor.entries.push_back({local_lights_binding, gpu::binding_kind::storage_buffer});
@@ -242,6 +246,7 @@ namespace rendering_engine
         lightmap_entry.dimension = gpu::texture_dimension::d2_array;
         descriptor.entries.push_back(lightmap_entry);
         descriptor.entries.push_back({baked_lighting_data_binding, gpu::binding_kind::storage_buffer});
+        descriptor.entries.push_back({virtual_shadow_binding, gpu::binding_kind::storage_buffer});
         return descriptor;
     }
 
@@ -272,6 +277,16 @@ namespace rendering_engine
         no_tiles_descriptor.initial_data = &no_tile;
         m_no_shadow_tiles = gpu.create_buffer(no_tiles_descriptor);
         gpu.set_debug_name(m_no_shadow_tiles, "scene no shadow tiles");
+
+        // What the virtual shadow binding reads on a frame no virtual shadow
+        // pass publishes its buffer: an inactive header row.
+        const std::array<uint32_t, 4> no_virtual_shadow{};
+        gpu::buffer_descriptor no_virtual_descriptor{};
+        no_virtual_descriptor.size = sizeof(no_virtual_shadow);
+        no_virtual_descriptor.usage = gpu::buffer_usage_storage;
+        no_virtual_descriptor.initial_data = no_virtual_shadow.data();
+        m_no_virtual_shadow = gpu.create_buffer(no_virtual_descriptor);
+        gpu.set_debug_name(m_no_virtual_shadow, "scene no virtual shadow");
 
         // Red 1 is full visibility and green 0 a view depth no fragment
         // has (include/ambient_occlusion.hlsli).
@@ -349,6 +364,11 @@ namespace rendering_engine
             gpu.destroy(m_no_shadow_tiles);
             m_no_shadow_tiles = {};
         }
+        if (m_no_virtual_shadow.valid())
+        {
+            gpu.destroy(m_no_virtual_shadow);
+            m_no_virtual_shadow = {};
+        }
         if (m_no_ambient_occlusion.valid())
         {
             gpu.destroy(m_no_ambient_occlusion);
@@ -411,6 +431,8 @@ namespace rendering_engine
         const gpu::sampler shadow_sampler = shadow != nullptr ? shadow->sampler : gpu::sampler{};
         const gpu::texture shadow_atlas = local_shadows != nullptr ? local_shadows->atlas : gpu::texture{};
         const gpu::buffer shadow_tiles = local_shadows != nullptr ? local_shadows->tiles : m_no_shadow_tiles;
+        const gpu::buffer virtual_shadow =
+            shadow != nullptr && shadow->virtual_pages.valid() ? shadow->virtual_pages : m_no_virtual_shadow;
         const gpu::texture occlusion = ambient_occlusion.valid() ? ambient_occlusion : m_no_ambient_occlusion;
         reflection_probe_data probes = reflection_probes != nullptr ? *reflection_probes : reflection_probe_data{};
         if (!probes.probes.valid())
@@ -433,8 +455,9 @@ namespace rendering_engine
             clusters.probe_clusters == state.bound_clusters.probe_clusters &&
             clusters.probe_indices == state.bound_clusters.probe_indices && shadow_map == state.bound_shadow_map &&
             shadow_sampler == state.bound_shadow_sampler && shadow_atlas == state.bound_shadow_atlas &&
-            shadow_tiles == state.bound_shadow_tiles && clusters.params == state.bound_clusters.params &&
-            clusters.clusters == state.bound_clusters.clusters && clusters.indices == state.bound_clusters.indices)
+            shadow_tiles == state.bound_shadow_tiles && virtual_shadow == state.bound_virtual_shadow &&
+            clusters.params == state.bound_clusters.params && clusters.clusters == state.bound_clusters.clusters &&
+            clusters.indices == state.bound_clusters.indices)
         {
             return;
         }
@@ -512,6 +535,12 @@ namespace rendering_engine
         tiles_slot.buffer_value = shadow_tiles;
         frame_bind_group_descriptor.entries.push_back(tiles_slot);
 
+        gpu::binding_value virtual_shadow_slot{};
+        virtual_shadow_slot.binding = virtual_shadow_binding;
+        virtual_shadow_slot.kind = gpu::binding_kind::storage_buffer;
+        virtual_shadow_slot.buffer_value = virtual_shadow;
+        frame_bind_group_descriptor.entries.push_back(virtual_shadow_slot);
+
         gpu::binding_value atlas_slot{};
         atlas_slot.binding = local_shadow_atlas_binding;
         atlas_slot.kind = gpu::binding_kind::texture;
@@ -569,6 +598,7 @@ namespace rendering_engine
         state.bound_shadow_sampler = shadow_sampler;
         state.bound_shadow_atlas = shadow_atlas;
         state.bound_shadow_tiles = shadow_tiles;
+        state.bound_virtual_shadow = virtual_shadow;
         state.bound_ambient_occlusion = occlusion;
         state.bound_probes = probes;
         state.bound_decal_atlas = decal_array;

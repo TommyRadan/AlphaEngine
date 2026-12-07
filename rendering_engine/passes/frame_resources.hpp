@@ -160,6 +160,14 @@ namespace rendering_engine
 
         // Caster / cascade pairs culled this frame, for the render stats.
         uint32_t culled{0};
+
+        // The buffer of the directional virtual shadow map's clipmap and
+        // page tables (passes/virtual_shadow_map.hpp), when the virtual
+        // shadow pass publishes this in place of the cascades: @ref map is
+        // then its page pool, one layer of square pages, @ref active stays
+        // false and the lit shaders read the buffer's own active flag.
+        // Invalid from the cascaded pass.
+        gpu::buffer virtual_pages{};
     };
 
     /** @brief Upper bound of the local lights one view shadows through the atlas. */

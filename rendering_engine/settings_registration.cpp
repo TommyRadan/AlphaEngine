@@ -33,6 +33,9 @@ namespace rendering_engine
         constexpr float k_max_shadow_slope_bias = 16.0f;
         constexpr unsigned int k_min_shadow_atlas_size = 512;
         constexpr unsigned int k_max_shadow_atlas_size = 16384;
+        constexpr float k_min_virtual_first_extent = 0.25f;
+        constexpr unsigned int k_max_virtual_page_budget = 4096;
+        constexpr float k_max_virtual_bias = 16.0f;
         constexpr unsigned int k_min_shadow_tile_size = 32;
 
         constexpr float k_max_exposure = 64.0f;
@@ -526,12 +529,43 @@ namespace rendering_engine
             .with_env("ALPHAENGINE_SHADOW_AREA_PENUMBRA");
         shadows_section.add_flag("cache_static_tiles", &shadow_settings::cache_static_tiles)
             .with_env("ALPHAENGINE_SHADOW_CACHE");
+        shadows_section.add_flag("virtual_shadow_maps", &shadow_settings::virtual_shadow_maps)
+            .with_env("ALPHAENGINE_VIRTUAL_SHADOW_MAPS")
+            .with_cli("--virtual-shadow-maps", core::settings_cli_style::presence)
+            .with_help("  --virtual-shadow-maps    shadow the sun through the virtual shadow map, not the cascades\n");
+        shadows_section
+            .add_count("virtual_levels", &shadow_settings::virtual_levels, 1, shadow_settings::max_virtual_levels)
+            .with_env("ALPHAENGINE_VIRTUAL_SHADOW_LEVELS");
+        shadows_section
+            .add_number("virtual_first_extent",
+                        &shadow_settings::virtual_first_extent,
+                        k_min_virtual_first_extent,
+                        k_max_shadow_distance)
+            .with_env("ALPHAENGINE_VIRTUAL_SHADOW_FIRST_EXTENT");
+        shadows_section
+            .add_number("virtual_depth_range",
+                        &shadow_settings::virtual_depth_range,
+                        k_min_shadow_distance,
+                        k_max_shadow_distance)
+            .with_env("ALPHAENGINE_VIRTUAL_SHADOW_DEPTH_RANGE");
+        shadows_section
+            .add_count("virtual_pool_size",
+                       &shadow_settings::virtual_pool_size,
+                       k_min_shadow_atlas_size,
+                       k_max_shadow_atlas_size)
+            .with_env("ALPHAENGINE_VIRTUAL_SHADOW_POOL_SIZE");
+        shadows_section
+            .add_count("virtual_page_budget", &shadow_settings::virtual_page_budget, 1, k_max_virtual_page_budget)
+            .with_env("ALPHAENGINE_VIRTUAL_SHADOW_PAGE_BUDGET");
+        shadows_section.add_number("virtual_bias", &shadow_settings::virtual_bias, 0.0f, k_max_virtual_bias)
+            .with_env("ALPHAENGINE_VIRTUAL_SHADOW_BIAS");
         shadows_section.set_log_resolved(
             [](const shadow_settings& s)
             {
                 LOG_INF(
                     "Shadow settings: resolution=%u distance=%.1f cascades=%u bias=%.5f slope_bias=%.2f pcf_kernel=%u "
-                    "atlas=%u spot_tile=%u point_tile=%u min_tile=%u spots=%u points=%u areas=%u area_penumbra=%s",
+                    "atlas=%u spot_tile=%u point_tile=%u min_tile=%u spots=%u points=%u areas=%u area_penumbra=%s "
+                    "virtual=%s levels=%u first_extent=%.2f depth_range=%.1f pool=%u page_budget=%u virtual_bias=%.2f",
                     s.resolution,
                     static_cast<double>(s.distance),
                     s.cascade_count,
@@ -545,7 +579,14 @@ namespace rendering_engine
                     s.max_shadowed_spot_lights,
                     s.max_shadowed_point_lights,
                     s.max_shadowed_area_lights,
-                    s.area_penumbra ? "on" : "off");
+                    s.area_penumbra ? "on" : "off",
+                    core::on_off(s.virtual_shadow_maps),
+                    s.virtual_levels,
+                    static_cast<double>(s.virtual_first_extent),
+                    static_cast<double>(s.virtual_depth_range),
+                    s.virtual_pool_size,
+                    s.virtual_page_budget,
+                    static_cast<double>(s.virtual_bias));
             });
     }
 

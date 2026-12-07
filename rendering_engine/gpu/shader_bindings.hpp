@@ -59,8 +59,9 @@ namespace rendering_engine::gpu::shader_bindings
 
     // Set 2, owned by each material: the params block and its sampled maps.
     // Materials with a single map (phong's diffuse, points' sprite) take the
-    // albedo slot. Every number from 0 to 31 is spent below, and the
-    // standard material's extension maps start at 32; up to 63 is free.
+    // albedo slot. Every number from 0 to 31 is spent below, the
+    // standard material's extension maps take 32 to 39 and the virtual
+    // shadow map 40; up to 63 is free.
     constexpr uint32_t material_params = 3;
     constexpr uint32_t material_albedo_map = 4;
     constexpr uint32_t material_normal_map = 5;
@@ -192,6 +193,14 @@ namespace rendering_engine::gpu::shader_bindings
     // kernel's bounds leave to the scene's sets. The traces' settings ride
     // in the per_frame block.
     constexpr uint32_t screen_space_reflection_history = 31;
+
+    // Set 0, published by the virtual shadow pass and bound by the scene
+    // pass: the buffer the lit materials read the directional virtual
+    // shadow map through, its clipmap and each level's page table
+    // (passes/virtual_shadow_map.hpp, include/shadows.hlsli), whose pages
+    // live in the depth texture at shadow_map. Past the standard material's
+    // extension maps, which end at 39.
+    constexpr uint32_t virtual_shadow = 40;
 
     // Set 0 of the GPU culling kernels, which bind it alone
     // (passes/gpu_culling.hpp, shaders/passes/gpu_cull*.hlsl): the

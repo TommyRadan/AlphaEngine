@@ -27,6 +27,15 @@ namespace rendering_engine
      * edge takes smaller tiles, and one that fits nowhere, or is past the count, is lit unshadowed. A tile
      * whose light and casters did not change since the frame before is not rendered again while
      * @ref cache_static_tiles is set.
+     *
+     * With @ref virtual_shadow_maps set the directional light casts through a virtual shadow map in place of
+     * the cascades (@c virtual_shadow_pass, @c virtual_shadow_map.hpp): @ref virtual_levels camera-centred
+     * clipmap levels of 128-texel pages, level 0 @ref virtual_first_extent world units across and each level
+     * after twice the one before, so a receiver's texels keep about the same size on screen near and far. Only
+     * the pages a visible receiver needs take a slot of the physical pool, one depth texture of
+     * @ref virtual_pool_size texels a side, rendered at most @ref virtual_page_budget a frame, the coarsest
+     * first; a page keeps its depth until a caster reaching it changes or the light turns. The budget of
+     * memory is the pool alone: 4096 texels a side, 64 MiB of 32-bit depth, holds 1024 pages.
      */
     struct shadow_settings
     {
@@ -35,6 +44,9 @@ namespace rendering_engine
 
         /** @brief Upper bound of @ref pcf_kernel. */
         static constexpr unsigned int max_pcf_kernel = 8;
+
+        /** @brief Upper bound of @ref virtual_levels. */
+        static constexpr unsigned int max_virtual_levels = 16;
 
         /** @brief Upper bound of @ref max_shadowed_spot_lights. */
         static constexpr unsigned int max_spot_shadow_count = 8;
@@ -115,5 +127,37 @@ namespace rendering_engine
          *        instead of being rendered again (see @c shadow_tile_cache).
          */
         bool cache_static_tiles{true};
+
+        /**
+         * @brief Whether the directional light casts through the virtual shadow map instead of the cascades.
+         */
+        bool virtual_shadow_maps{false};
+
+        /** @brief Clipmap levels of the virtual shadow map, 1 to @ref max_virtual_levels. */
+        unsigned int virtual_levels{8};
+
+        /**
+         * @brief World edge of the virtual shadow map's first level; level n spans 2^n times it, and the last
+         *        level's reach, about 0.4 of its edge, is the distance the sun's shadow covers.
+         */
+        float virtual_first_extent{8.0f};
+
+        /** @brief Light-space depth, in world units, every virtual page's box spans around the camera. */
+        float virtual_depth_range{500.0f};
+
+        /**
+         * @brief Edge length, in texels, of the virtual shadow map's physical pool, rounded down to a multiple
+         *        of the 128-texel page and clamped to the device's texture-size limit.
+         */
+        unsigned int virtual_pool_size{4096};
+
+        /** @brief Virtual pages rendered at most per frame; the rest wait for the frames after. */
+        unsigned int virtual_page_budget{256};
+
+        /**
+         * @brief Receiver-side depth bias of the virtual shadow map, in texels of the level read; the lit
+         *        shader scales it up on surfaces that turn away from the light.
+         */
+        float virtual_bias{1.5f};
     };
 } // namespace rendering_engine

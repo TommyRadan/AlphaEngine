@@ -60,6 +60,7 @@
 #include <rendering_engine/passes/shadow_settings.hpp>
 #include <rendering_engine/passes/skybox_pass.hpp>
 #include <rendering_engine/passes/ui_pass.hpp>
+#include <rendering_engine/passes/virtual_shadow_pass.hpp>
 #include <rendering_engine/passes/volumetric_clouds_pass.hpp>
 #include <rendering_engine/post_process_settings.hpp>
 #include <rendering_engine/resources/asset_cache.hpp>
@@ -387,7 +388,17 @@ void rendering_engine::renderer::init(const render_services& services)
     // shadowed point and spot lights, which the scene pass samples the same
     // frame.
     const shadow_settings shadow_config = services.shadows != nullptr ? *services.shadows : shadow_settings{};
-    auto shadow = std::make_unique<shadow_pass>(device, shadow_config, graphics.gpu_culling);
+    // The sun casts through the virtual shadow map in the cascades' place
+    // when the settings ask for it, under the cascades' pass name.
+    std::unique_ptr<pass> shadow;
+    if (shadow_config.virtual_shadow_maps)
+    {
+        shadow = std::make_unique<virtual_shadow_pass>(device, shadow_config);
+    }
+    else
+    {
+        shadow = std::make_unique<shadow_pass>(device, shadow_config, graphics.gpu_culling);
+    }
     auto local_shadow = std::make_unique<local_shadow_pass>(device, shadow_config, graphics.gpu_culling);
     // Above the parallel draw threshold the scene pass records its draws
     // from the job pool's workers (Vulkan only); 0 keeps it serial.

@@ -356,6 +356,10 @@ namespace rendering_engine
         // on a frame no local shadow pass publishes its own.
         gpu::buffer m_no_shadow_tiles{};
 
+        // The inactive header the per-frame group binds as the virtual
+        // shadow map on a frame no virtual shadow pass publishes its own.
+        gpu::buffer m_no_virtual_shadow{};
+
         // The texel the per-frame group binds as the ambient occlusion on a
         // frame no ambient occlusion pass publishes it: full visibility at a
         // view depth no surface has, so the lit materials darken nothing.
