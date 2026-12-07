@@ -128,6 +128,8 @@ namespace rendering_engine
             float ior{1.5f};
             float specular_factor{1.0f};
             core::math::vec3 specular_color{1.0f, 1.0f, 1.0f};
+            float clearcoat_factor{0.0f};
+            float clearcoat_roughness{0.0f};
         };
 
         // Sets every scalar surface value at once, in one upload of the
@@ -223,6 +225,18 @@ namespace rendering_engine
         float specular_factor() const noexcept;
         void set_specular_color(const core::math::vec3& color);
         const core::math::vec3& specular_color() const noexcept;
+
+        // The clear coat (KHR_materials_clearcoat): a dielectric layer of
+        // index 1.5 over the whole surface, with a specular lobe of its own
+        // on the surface's interpolated normal. The factor says how much of
+        // it there is, 0 (none, the default) to 1; the surface below loses
+        // the light the layer reflects. Its perceptual roughness runs from
+        // 0 (the default, a mirror finish) to 1. A factor above 0 draws the
+        // material through the clear coat's variant.
+        void set_clearcoat_factor(float factor);
+        float clearcoat_factor() const noexcept;
+        void set_clearcoat_roughness(float roughness);
+        float clearcoat_roughness() const noexcept;
 
         // Bind KHR_materials_specular's maps: the specular map's alpha
         // scales the specular factor (data: linear by default), the
@@ -351,6 +365,8 @@ namespace rendering_engine
         float m_ior{1.5f};
         float m_specular_factor{1.0f};
         core::math::vec3 m_specular_color{1.0f, 1.0f, 1.0f};
+        float m_clearcoat_factor{0.0f};
+        float m_clearcoat_roughness{0.0f};
         float m_ibl_intensity{1.0f};
         bool m_tangents{true};
         bool m_skinned{false};
@@ -384,7 +400,7 @@ namespace rendering_engine
 
         // The floats of the per-material block (iblParams, specular and the
         // rest; see standard_material.cpp).
-        static constexpr std::size_t param_count = 20;
+        static constexpr std::size_t param_count = 24;
 
         gpu::buffer m_material_ubo{};
         // What the per-material block holds, so an upload that would write

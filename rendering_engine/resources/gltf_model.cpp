@@ -140,6 +140,12 @@ namespace rendering_engine
                 material->set_specular_factor(description.specular->factor);
                 material->set_specular_color(description.specular->color_factor);
             }
+            // KHR_materials_clearcoat: the layer's amount and roughness.
+            if (description.clearcoat.has_value())
+            {
+                material->set_clearcoat_factor(description.clearcoat->factor);
+                material->set_clearcoat_roughness(description.clearcoat->roughness_factor);
+            }
 
             // Each map binds the cache's texture, shared with the model's
             // textures and followed by a debug hot reload.

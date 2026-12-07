@@ -15,6 +15,8 @@
 #include <rendering_engine/materials/material.hpp>
 #include <rendering_engine/materials/material_parameters.hpp>
 #include <rendering_engine/materials/material_template.hpp>
+#include <rendering_engine/materials/pipeline_variant.hpp>
+#include <rendering_engine/materials/standard_material.hpp>
 #include <rendering_engine/passes/local_shadow_pass.hpp>
 #include <rendering_engine/passes/pass.hpp>
 #include <rendering_engine/passes/shadow_casters.hpp>
@@ -154,6 +156,45 @@ TEST_CASE("material library: the standard material builds its pipelines against 
     CHECK_FALSE(fixture.device.create_pipeline(bare).valid());
     CHECK(fixture.device.pipeline_errors().size() == 1);
     fixture.device.destroy(module);
+}
+
+TEST_CASE("material library: a standard material with a clear coat draws through the clear coat's variant")
+{
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+    library_fixture fixture;
+
+    std::unique_ptr<rendering_engine::material> created = fixture.library.create_material("standard");
+    auto* standard = dynamic_cast<rendering_engine::standard_material*>(created.get());
+    REQUIRE(standard != nullptr);
+    const uint64_t clearcoat = rendering_engine::keyword_bit(rendering_engine::material_keyword::use_clearcoat);
+    CHECK((standard->variant_key().keywords & clearcoat) == 0);
+
+    // The roughness alone leaves the variant; a factor above 0 selects the
+    // clear coat's, whose shaders build against the material's layouts.
+    standard->set_clearcoat_roughness(0.3f);
+    CHECK((standard->variant_key().keywords & clearcoat) == 0);
+    standard->set_clearcoat_factor(0.75f);
+    CHECK((standard->variant_key().keywords & clearcoat) != 0);
+    CHECK(standard->clearcoat_factor() == 0.75f);
+    CHECK(standard->clearcoat_roughness() == 0.3f);
+    CHECK(standard->pipeline().valid());
+    CHECK(fixture.device.pipeline_errors().empty());
+
+    // Held to 0 to 1; a factor of 0 drops the variant again.
+    standard->set_clearcoat_factor(2.0f);
+    CHECK(standard->clearcoat_factor() == 1.0f);
+    standard->set_clearcoat_roughness(-1.0f);
+    CHECK(standard->clearcoat_roughness() == 0.0f);
+    standard->set_clearcoat_factor(0.0f);
+    CHECK((standard->variant_key().keywords & clearcoat) == 0);
+
+    // set_surface sets the coat with the other scalars, held the same way.
+    standard->set_surface({.clearcoat_factor = 0.5f, .clearcoat_roughness = 4.0f});
+    CHECK((standard->variant_key().keywords & clearcoat) != 0);
+    CHECK(standard->clearcoat_factor() == 0.5f);
+    CHECK(standard->clearcoat_roughness() == 1.0f);
+    standard->set_surface({});
+    CHECK((standard->variant_key().keywords & clearcoat) == 0);
 }
 
 TEST_CASE("material library: an alpha-tested graph's instances start cut out, with a shadow caster of the graph")

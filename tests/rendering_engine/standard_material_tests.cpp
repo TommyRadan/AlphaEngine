@@ -23,11 +23,11 @@ TEST_CASE("standard material: the dielectric reflectance of an index of refracti
     CHECK(standard_material::dielectric_f0(1.6f) > standard_material::dielectric_f0(1.5f));
 }
 
-TEST_CASE("standard material: its record holds five parameter rows and the maps' indices")
+TEST_CASE("standard material: its record holds six parameter rows and the maps' indices")
 {
     const rendering_engine::material_template_descriptor descriptor =
         rendering_engine::standard_material::template_descriptor({});
-    CHECK(descriptor.material_record_size == 176);
+    CHECK(descriptor.material_record_size == 192);
 }
 
 TEST_CASE("standard material: its pipelines hold at most 16 samplers per stage, the extension maps sharing one")

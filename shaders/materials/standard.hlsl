@@ -31,6 +31,10 @@
 //   USE_SPECULAR_COLOR_MAP
 //                      the specular colour scaled by specularColorMap.rgb
 //                      (its specularColorTexture)
+//   USE_CLEARCOAT      a clear coat over the surface, of the material's
+//                      clear coat factor and roughness
+//                      (KHR_materials_clearcoat), its normal the
+//                      interpolated one
 //   HAS_TANGENTS       the vertex stage forwards a tangent frame
 //   SKINNED            the joint indices (location 4) and weights (5) of
 //                      the skinned record move the vertex by the draw's
@@ -75,6 +79,7 @@ struct StandardRecord
     float4 params;
     float4 iblParams;
     float4 specular;
+    float4 clearcoat;
     // A texture (even) and a sampler (odd) index per map, in the order
     // albedo, normal, metalness / ORM, roughness, emissive, occlusion,
     // irradiance, prefiltered, BRDF table, specular, specular colour.
@@ -120,7 +125,7 @@ uint map_index(uint component)
 #define specularColorMap record_texture_2d(10u)
 #define specularColorMap_sampler record_sampler(10u)
 #else
-// A constant buffer, five float4 rows, 80 bytes
+// A constant buffer, six float4 rows, 96 bytes
 // (standard_material::material_ubo_size).
 struct Material
 {
@@ -129,6 +134,7 @@ struct Material
     float4 params;    // x metalness, y roughness, z opacity, w occlusion strength
     float4 iblParams; // x enabled, y intensity, z alpha cutoff (ALPHA_TEST), w dielectric F0 from the ior
     float4 specular;  // rgb specular colour (linear), a specular factor
+    float4 clearcoat; // x clear coat factor, y clear coat roughness
 };
 
 [[vk::binding(BINDING_MATERIAL_PARAMS, 2)]] ConstantBuffer<Material> u_material;
@@ -262,6 +268,12 @@ float4 ps_main(vertex_output input, bool front_facing : SV_IsFrontFace) : SV_Tar
 #endif
     surface.dielectric_f0 = min(u_material.iblParams.w * specularColor, ((float3)(1.0)));
     surface.specular_weight = specularWeight;
+    // KHR_materials_clearcoat: the layer lies on the interpolated normal,
+    // on the side being shaded.
+    float3 geometricNormal = normalize(input.worldNormal);
+    surface.clearcoat = u_material.clearcoat.x;
+    surface.clearcoat_roughness = u_material.clearcoat.y;
+    surface.clearcoat_normal = front_facing ? geometricNormal : -geometricNormal;
 #ifdef USE_EMISSIVE_MAP
     surface.emissive *= emissiveMap.Sample(emissiveMap_sampler, input.texCoord).rgb;
 #endif

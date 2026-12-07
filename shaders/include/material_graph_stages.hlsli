@@ -74,6 +74,10 @@ float4 ps_main(vertex_output input, bool front_facing : SV_IsFrontFace) : SV_Tar
     // A graph's dielectric reflects as an index of refraction of 1.5 does.
     lit.dielectric_f0 = ((float3)(0.04));
     lit.specular_weight = 1.0;
+    // A graph has no clear coat.
+    lit.clearcoat = 0.0;
+    lit.clearcoat_roughness = 0.0;
+    lit.clearcoat_normal = lit.normal;
 
     float4 environment = material_param(environment);
     float3 color = shade_lit_surface(lit, input, front_facing, environment.x > 0.5, environment.y);

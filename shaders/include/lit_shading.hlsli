@@ -13,8 +13,9 @@
 // transformed cosines (include/area_lights.hlsli), image-based ambient
 // from the environment tables when one is attached, its diffuse light from the draw's lightmap
 // where it has one (include/baked_lighting.hlsli), occluded by the
-// surface's own occlusion or the screen's, emissive, and distance fog
-// unless NO_FOG is set.
+// surface's own occlusion or the screen's, emissive, a clear coat over
+// all of it where USE_CLEARCOAT is set, and distance fog unless NO_FOG is
+// set.
 //
 // The includer declares the environment's maps before it includes this
 // file, under the names ibl_ambient samples: irradianceMap (a TextureCube,
@@ -62,6 +63,13 @@ struct lit_surface
     // Scales its dielectric specular, F0 and f90 alike (specularFactor); 1
     // leaves it.
     float specular_weight;
+    // How much of a clear coat lies over it, 0 to 1 (KHR_materials_clearcoat's
+    // clearcoatFactor), drawn only where USE_CLEARCOAT is set: a dielectric
+    // layer of index 1.5 with its own perceptual roughness and unit
+    // world-space normal, on the side being shaded.
+    float clearcoat;
+    float clearcoat_roughness;
+    float3 clearcoat_normal;
 };
 
 // Geometric specular anti-aliasing (Tokuyoshi & Kaplanyan 2019,
@@ -120,10 +128,29 @@ void shading_table_ltc(float roughness, float nDotV, out float4 inverse, out flo
     magnitude = brdfLut.SampleLevel(brdfLut_sampler, magnitudeCoord, 0.0).xy;
 }
 
-// Image-based ambient: diffuse irradiance plus prefiltered specular
-// weighted by the split-sum environment BRDF, scaled by intensity. The
-// prefiltered cube is the skybox mip chain, so perceptual roughness
-// selects the LOD.
+// The environment's light along R for a surface of the given perceptual
+// roughness: the prefiltered cube, the skybox mip chain, at the LOD the
+// roughness selects, where the local reflection probes and then the
+// screen-space reflections do not take over.
+float3 ibl_reflection(float3 worldPosition, float3 R, float roughness)
+{
+    uint width;
+    uint height;
+    uint levels;
+    prefilteredMap.GetDimensions(0, width, height, levels);
+    float maxLod = float(levels - 1);
+    float3 prefiltered = prefilteredMap.SampleLevel(prefilteredMap_sampler, R, roughness * maxLod).rgb;
+    // The local reflection probes around the surface take over from the
+    // environment where their boxes reach.
+    prefiltered = local_reflections(worldPosition, R, roughness, prefiltered);
+    // What the reflection meets on screen takes over from both where the
+    // trace through the previous frame finds it.
+    return screen_space_reflections(worldPosition, R, roughness, prefiltered);
+}
+
+// Image-based ambient: diffuse irradiance plus the environment's
+// reflection (ibl_reflection) weighted by the split-sum environment BRDF,
+// scaled by intensity.
 float3 ibl_ambient(float3 worldPosition,
                    float3 N,
                    float3 V,
@@ -145,19 +172,7 @@ float3 ibl_ambient(float3 worldPosition,
         worldPosition, N, bakedCoord, irradianceMap.Sample(irradianceMap_sampler, N).rgb);
     float3 diffuse = irradiance * albedo;
 
-    float3 R = reflect(-V, N);
-    uint width;
-    uint height;
-    uint levels;
-    prefilteredMap.GetDimensions(0, width, height, levels);
-    float maxLod = float(levels - 1);
-    float3 prefiltered = prefilteredMap.SampleLevel(prefilteredMap_sampler, R, roughness * maxLod).rgb;
-    // The local reflection probes around the surface take over from the
-    // environment where their boxes reach.
-    prefiltered = local_reflections(worldPosition, R, roughness, prefiltered);
-    // What the reflection meets on screen takes over from both where the
-    // trace through the previous frame finds it.
-    prefiltered = screen_space_reflections(worldPosition, R, roughness, prefiltered);
+    float3 prefiltered = ibl_reflection(worldPosition, reflect(-V, N), roughness);
     float2 envBrdf = shading_table_brdf(nDotV, roughness);
     float3 specular = prefiltered * (F * envBrdf.x + f90 * envBrdf.y);
 
@@ -209,6 +224,14 @@ float3 shade_lit_surface(lit_surface surface,
     float f90 = lerp(surface.specular_weight, 1.0, metalness);
 
     float3 Lo = ((float3)(0.0));
+#ifdef USE_CLEARCOAT
+    // The clear coat keeps its own normal and roughness, which the decals
+    // leave as they are, clamped and widened as the base's are.
+    float3 Nc = surface.clearcoat_normal;
+    float coatRoughness = specular_aa_roughness(Nc, clamp(surface.clearcoat_roughness, 0.04, 1.0));
+    float coatNDotV = clamp(dot(Nc, V), 1e-4, 1.0);
+    float3 coatLo = ((float3)(0.0));
+#endif
 
     for (int i = 0; i < u_lights.counts.x; ++i)
     {
@@ -216,6 +239,9 @@ float3 shade_lit_surface(lit_surface surface,
         float3 radiance = u_lights.directional[i].color.rgb;
         float shadow = directional_shadow(input.worldPosition, i, N, L);
         Lo += shadow * brdf(N, V, L, radiance, albedo, metalness, roughness, F0, f90);
+#ifdef USE_CLEARCOAT
+        coatLo += shadow * clearcoat_brdf(Nc, V, L, radiance, coatRoughness);
+#endif
     }
 
     // The LTC cell of the surface, for the area lights.
@@ -226,6 +252,14 @@ float3 shade_lit_surface(lit_surface surface,
     {
         shading_table_ltc(roughness, nDotV, ltcInverse, ltcMagnitude);
     }
+#ifdef USE_CLEARCOAT
+    float4 coatLtcInverse = float4(1.0, 0.0, 0.0, 1.0);
+    float2 coatLtcMagnitude = float2(1.0, 0.0);
+    if (u_lights.counts.w > 0)
+    {
+        shading_table_ltc(coatRoughness, coatNDotV, coatLtcInverse, coatLtcMagnitude);
+    }
+#endif
     float3 areaKD = (((float3)(1.0)) - fresnel_schlick(nDotV, F0, f90)) * (1.0 - metalness);
 
     // The point, spot and area lights of this fragment's cluster, in
@@ -250,6 +284,9 @@ float3 shade_lit_surface(lit_surface surface,
             float3 radiance = light.color.rgb * atten;
             float shadow = point_shadow(input.worldPosition, i, N, L);
             Lo += shadow * brdf(N, V, L, radiance, albedo, metalness, roughness, F0, f90);
+#ifdef USE_CLEARCOAT
+            coatLo += shadow * clearcoat_brdf(Nc, V, L, radiance, coatRoughness);
+#endif
         }
         else if (index >= u_lights.counts.y + u_lights.counts.z)
         {
@@ -266,6 +303,19 @@ float3 shade_lit_surface(lit_surface surface,
                                        N,
                                        toLight / max(dist, 0.0001));
             Lo += light.color.rgb * window * shadow * (areaKD * albedo * area.diffuse + specular);
+#ifdef USE_CLEARCOAT
+            AreaLightIntegrals coatArea = area_light_integrals(input.worldPosition,
+                                                               Nc,
+                                                               V,
+                                                               light.position.xyz,
+                                                               light.direction,
+                                                               light.cone,
+                                                               coatLtcInverse,
+                                                               coatLtcMagnitude);
+            float coatSpecular =
+                AE_CLEARCOAT_F0 * coatArea.specular.x + (1.0 - AE_CLEARCOAT_F0) * coatArea.specular.y;
+            coatLo += light.color.rgb * window * shadow * coatSpecular;
+#endif
         }
         else
         {
@@ -279,14 +329,25 @@ float3 shade_lit_surface(lit_surface surface,
             float3 radiance = light.color.rgb * atten;
             float shadow = spot_shadow(input.worldPosition, i, N, L);
             Lo += shadow * brdf(N, V, L, radiance, albedo, metalness, roughness, F0, f90);
+#ifdef USE_CLEARCOAT
+            coatLo += shadow * clearcoat_brdf(Nc, V, L, radiance, coatRoughness);
+#endif
         }
     }
 
     float3 ambient;
+#ifdef USE_CLEARCOAT
+    float3 coatAmbient = ((float3)(0.0));
+#endif
     if (ibl_enabled)
     {
         ambient = ibl_ambient(
             input.worldPosition, N, V, albedo, metalness, roughness, F0, f90, BAKED_LIGHTING_COORD(input), ibl_intensity);
+#ifdef USE_CLEARCOAT
+        float2 coatEnvBrdf = shading_table_brdf(coatNDotV, coatRoughness);
+        coatAmbient = ibl_reflection(input.worldPosition, reflect(-V, Nc), coatRoughness) *
+                      (AE_CLEARCOAT_F0 * coatEnvBrdf.x + coatEnvBrdf.y) * ibl_intensity;
+#endif
     }
     else
     {
@@ -299,9 +360,18 @@ float3 shade_lit_surface(lit_surface surface,
     // The surface's own occlusion and the screen's both stand for what
     // hides the environment from the surface, so the stronger one applies
     // rather than their product. Direct light is never occluded here.
-    ambient *= min(surface.occlusion, scene_ambient_occlusion(input.position, input.worldPosition));
+    float occlusion = min(surface.occlusion, scene_ambient_occlusion(input.position, input.worldPosition));
+    ambient *= occlusion;
 
     float3 color = ambient + Lo + surface.emissive;
+#ifdef USE_CLEARCOAT
+    // What the coat reflects at the view's angle no longer reaches the
+    // surface below, nor leaves it (the glTF layering of the clear coat
+    // over the whole of the base, its emission included).
+    float coatFresnel = fresnel_schlick(coatNDotV, ((float3)(AE_CLEARCOAT_F0)), 1.0).x;
+    color = color * (1.0 - surface.clearcoat * coatFresnel) +
+            surface.clearcoat * (coatLo + coatAmbient * occlusion);
+#endif
 #ifndef NO_FOG
     color = apply_fog(color, input.worldPosition, input.cameraPosition);
 #endif
