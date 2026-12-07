@@ -450,6 +450,19 @@ namespace assets
                 out.values(target.tangents);
             }
             out.values(geometry.lightmap_uvs);
+            out.put(static_cast<uint32_t>(geometry.clusters.size()));
+            for (const mesh_cluster& cluster : geometry.clusters)
+            {
+                out.put(cluster.first_index);
+                out.put(cluster.index_count);
+                out.put(cluster.bounds.min);
+                out.put(cluster.bounds.max);
+                out.put(cluster.sphere_center);
+                out.put(cluster.sphere_radius);
+                out.put(cluster.cone_apex);
+                out.put(cluster.cone_axis);
+                out.put(cluster.cone_cutoff);
+            }
         }
 
         gltf_primitive read_primitive(reader& in, const std::string& identity, uint32_t version)
@@ -512,6 +525,28 @@ namespace assets
                 if (!geometry.lightmap_uvs.empty() && geometry.lightmap_uvs.size() != vertex_count)
                 {
                     throw std::runtime_error{"the lightmap UVs do not match the primitive's vertices"};
+                }
+            }
+            if (version >= 7)
+            {
+                const std::size_t full_level =
+                    geometry.lods.empty() ? geometry.indices.size() : geometry.lods.front().index_count;
+                geometry.clusters.resize(in.count(sizeof(uint32_t) * 2 + sizeof(float) * 17));
+                for (mesh_cluster& cluster : geometry.clusters)
+                {
+                    cluster.first_index = in.get<uint32_t>();
+                    cluster.index_count = in.get<uint32_t>();
+                    cluster.bounds.min = in.get<core::math::vec3>();
+                    cluster.bounds.max = in.get<core::math::vec3>();
+                    cluster.sphere_center = in.get<core::math::vec3>();
+                    cluster.sphere_radius = in.get<float>();
+                    cluster.cone_apex = in.get<core::math::vec3>();
+                    cluster.cone_axis = in.get<core::math::vec3>();
+                    cluster.cone_cutoff = in.get<float>();
+                    if (static_cast<std::size_t>(cluster.first_index) + cluster.index_count > full_level)
+                    {
+                        throw std::runtime_error{"a cluster lies past the primitive's full level"};
+                    }
                 }
             }
             return primitive;

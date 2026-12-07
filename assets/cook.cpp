@@ -189,9 +189,10 @@ namespace assets
                 lightmapped += *generated;
             }
             // Every primitive is reordered for the GPU and given its levels of
-            // detail, unless the meta turns either off.
+            // detail and its clusters, unless the meta turns any off.
             const bool optimize = settings.value("optimize", true);
             const bool lods = settings.value("lods", true);
+            const bool clusters = settings.value("clusters", true);
             for (gltf_primitive& primitive : document.primitives)
             {
                 if (optimize)
@@ -201,6 +202,10 @@ namespace assets
                 if (lods)
                 {
                     generate_lods(primitive.geometry);
+                }
+                if (clusters)
+                {
+                    build_clusters(primitive.geometry);
                 }
             }
             return write_cooked_model(document, source_root, path_prefix);

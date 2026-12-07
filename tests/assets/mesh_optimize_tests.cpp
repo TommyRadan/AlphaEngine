@@ -98,3 +98,72 @@ TEST_CASE("mesh optimize: geometry without indices, or too small to simplify, ke
     CHECK(assets::generate_lods(quad) == 1);
     CHECK(quad.lods.empty());
 }
+
+TEST_CASE("mesh optimize: clusters tile the full level and bound their triangles")
+{
+    assets::mesh_data mesh = assets::mesh_generators::generate(assets::mesh_generators::sphere{32, 64});
+    REQUIRE(assets::optimize_mesh(mesh));
+    REQUIRE(assets::generate_lods(mesh) > 1);
+    const assets::mesh_data before = mesh;
+    const uint32_t full = mesh.lods.front().index_count;
+
+    const assets::cluster_options options{};
+    const uint32_t count = assets::build_clusters(mesh, options);
+    REQUIRE(count > 1);
+    REQUIRE(mesh.clusters.size() == count);
+    CHECK(mesh.indices.size() == before.indices.size());
+    CHECK(mesh.lods.size() == before.lods.size());
+    // The full level draws the same triangles, the coarser levels the same indices.
+    CHECK(triangles_of(mesh, 0, full) == triangles_of(before, 0, full));
+    CHECK(std::equal(mesh.indices.begin() + full, mesh.indices.end(), before.indices.begin() + full));
+
+    uint32_t next = 0;
+    for (const assets::mesh_cluster& cluster : mesh.clusters)
+    {
+        CHECK(cluster.first_index == next);
+        CHECK(cluster.index_count > 0);
+        CHECK(cluster.index_count % 3 == 0);
+        CHECK(cluster.index_count <= options.max_triangles * 3);
+        std::set<uint32_t> vertices;
+        for (uint32_t i = cluster.first_index; i < cluster.first_index + cluster.index_count; ++i)
+        {
+            vertices.insert(mesh.indices[i]);
+            float p[3];
+            std::memcpy(p, mesh.vertex_bytes.data() + std::size_t{mesh.indices[i]} * mesh.vertex_stride, sizeof(p));
+            CHECK(p[0] >= cluster.bounds.min.x);
+            CHECK(p[1] >= cluster.bounds.min.y);
+            CHECK(p[2] >= cluster.bounds.min.z);
+            CHECK(p[0] <= cluster.bounds.max.x);
+            CHECK(p[1] <= cluster.bounds.max.y);
+            CHECK(p[2] <= cluster.bounds.max.z);
+            const float dx = p[0] - cluster.sphere_center.x;
+            const float dy = p[1] - cluster.sphere_center.y;
+            const float dz = p[2] - cluster.sphere_center.z;
+            CHECK(dx * dx + dy * dy + dz * dz <= cluster.sphere_radius * cluster.sphere_radius * 1.0001f + 1.0e-6f);
+        }
+        CHECK(vertices.size() <= options.max_vertices);
+        next += cluster.index_count;
+    }
+    CHECK(next == full);
+
+    // A sphere's clusters each face one way, so some can be culled as back faces.
+    CHECK(std::any_of(mesh.clusters.begin(),
+                      mesh.clusters.end(),
+                      [](const assets::mesh_cluster& cluster) { return cluster.cone_cutoff < 1.0f; }));
+    CHECK(assets::build_clusters(mesh) == 0);
+}
+
+TEST_CASE("mesh optimize: small, unindexed and skinned geometry gets no clusters")
+{
+    assets::mesh_data small = assets::mesh_generators::generate(assets::mesh_generators::sphere{4, 8});
+    CHECK(assets::build_clusters(small) == 0);
+    CHECK(small.clusters.empty());
+
+    assets::mesh_data unindexed = assets::mesh_generators::generate(assets::mesh_generators::sphere{32, 64});
+    unindexed.indices.clear();
+    CHECK(assets::build_clusters(unindexed) == 0);
+
+    assets::mesh_data skinned = assets::mesh_generators::generate(assets::mesh_generators::sphere{32, 64});
+    skinned.format = assets::vertex_format::position_uv_normal_tangent_skin;
+    CHECK(assets::build_clusters(skinned) == 0);
+}
