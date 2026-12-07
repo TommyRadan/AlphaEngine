@@ -204,6 +204,38 @@ namespace
             {
                 standard->set_subsurface_radius(number());
             }
+            else if (name == "transmission_factor")
+            {
+                standard->set_transmission_factor(number());
+            }
+            else if (name == "thickness")
+            {
+                standard->set_thickness(number());
+            }
+            else if (name == "attenuation_distance")
+            {
+                standard->set_attenuation_distance(number());
+            }
+            else if (name == "attenuation_color")
+            {
+                if (!value.is<math::vec3>())
+                {
+                    raise("material setting 'attenuation_color' is a vec3");
+                }
+                standard->set_attenuation_color(value.as<math::vec3>());
+            }
+            else if (name == "diffuse_transmission_factor")
+            {
+                standard->set_diffuse_transmission_factor(number());
+            }
+            else if (name == "diffuse_transmission_color")
+            {
+                if (!value.is<math::vec3>())
+                {
+                    raise("material setting 'diffuse_transmission_color' is a vec3");
+                }
+                standard->set_diffuse_transmission_color(value.as<math::vec3>());
+            }
             else if (name == "alpha_cutoff")
             {
                 standard->set_alpha_cutoff(number());
@@ -355,6 +387,14 @@ namespace
          &rendering_engine::standard_material::set_sheen_roughness_map,
          assets::color_space::linear},
         {"anisotropy_map", &rendering_engine::standard_material::set_anisotropy_map, assets::color_space::linear},
+        {"transmission_map", &rendering_engine::standard_material::set_transmission_map, assets::color_space::linear},
+        {"thickness_map", &rendering_engine::standard_material::set_thickness_map, assets::color_space::linear},
+        {"diffuse_transmission_map",
+         &rendering_engine::standard_material::set_diffuse_transmission_map,
+         assets::color_space::linear},
+        {"diffuse_transmission_color_map",
+         &rendering_engine::standard_material::set_diffuse_transmission_color_map,
+         assets::color_space::srgb},
     };
 
     const standard_map* find_standard_map(const rendering_engine::material& material, const std::string& name)

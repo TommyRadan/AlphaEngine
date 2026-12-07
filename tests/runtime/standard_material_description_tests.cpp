@@ -173,3 +173,58 @@ TEST_CASE("standard material description: the anisotropy's map is a texture fiel
     REQUIRE(std::holds_alternative<std::string>(value));
     CHECK(std::get<std::string>(value) == "textures/brushed.png");
 }
+
+TEST_CASE("standard material description: the transmission, the volume and the diffuse transmission are fields, off by "
+          "default")
+{
+    const runtime::type_info* type = runtime::default_type_registry().find(std::string_view{"standard"});
+    REQUIRE(type != nullptr);
+    const runtime::standard_material_description description;
+    CHECK(description.transmission_factor == 0.0f);
+    CHECK(description.thickness == 0.0f);
+    CHECK(description.attenuation_distance == 0.0f);
+    CHECK(description.attenuation_color.x == 1.0f);
+    CHECK(description.diffuse_transmission_factor == 0.0f);
+    CHECK(description.diffuse_transmission_color.y == 1.0f);
+    for (const char* name : {"transmission_factor", "thickness", "attenuation_distance", "diffuse_transmission_factor"})
+    {
+        CAPTURE(name);
+        const runtime::field_info* field = type->find_field(name);
+        REQUIRE(field != nullptr);
+        runtime::standard_material_description changed;
+        CHECK(field->set(&changed, runtime::field_value{0.5f}, nullptr));
+        const runtime::field_value value = field->get(&changed);
+        REQUIRE(std::holds_alternative<float>(value));
+        CHECK(std::get<float>(value) == 0.5f);
+    }
+    for (const char* name : {"attenuation_color", "diffuse_transmission_color"})
+    {
+        CAPTURE(name);
+        const runtime::field_info* field = type->find_field(name);
+        REQUIRE(field != nullptr);
+        runtime::standard_material_description changed;
+        CHECK(field->set(&changed, runtime::field_value{core::math::vec3{0.2f, 0.4f, 0.6f}}, nullptr));
+        const runtime::field_value value = field->get(&changed);
+        REQUIRE(std::holds_alternative<core::math::vec3>(value));
+        CHECK(std::get<core::math::vec3>(value).z == 0.6f);
+    }
+}
+
+TEST_CASE("standard material description: the transmission's, the volume's and the diffuse transmission's maps are "
+          "texture fields")
+{
+    const runtime::type_info* type = runtime::default_type_registry().find(std::string_view{"standard"});
+    REQUIRE(type != nullptr);
+    for (const char* name :
+         {"transmission_map", "thickness_map", "diffuse_transmission_map", "diffuse_transmission_color_map"})
+    {
+        CAPTURE(name);
+        const runtime::field_info* field = type->find_field(name);
+        REQUIRE(field != nullptr);
+        runtime::standard_material_description changed;
+        CHECK(field->set(&changed, runtime::field_value{std::string{"textures/glass.png"}}, nullptr));
+        const runtime::field_value value = field->get(&changed);
+        REQUIRE(std::holds_alternative<std::string>(value));
+        CHECK(std::get<std::string>(value) == "textures/glass.png");
+    }
+}

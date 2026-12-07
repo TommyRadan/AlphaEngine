@@ -189,6 +189,16 @@ namespace runtime
             number(description.subsurface_color.y);
             number(description.subsurface_color.z);
             number(description.subsurface_radius);
+            number(description.transmission_factor);
+            number(description.thickness);
+            number(description.attenuation_distance);
+            number(description.attenuation_color.x);
+            number(description.attenuation_color.y);
+            number(description.attenuation_color.z);
+            number(description.diffuse_transmission_factor);
+            number(description.diffuse_transmission_color.x);
+            number(description.diffuse_transmission_color.y);
+            number(description.diffuse_transmission_color.z);
             number(description.tangents);
             number(description.skinned);
             number(description.instanced);
@@ -207,6 +217,10 @@ namespace runtime
             text(description.sheen_color_map);
             text(description.sheen_roughness_map);
             text(description.anisotropy_map);
+            text(description.transmission_map);
+            text(description.thickness_map);
+            text(description.diffuse_transmission_map);
+            text(description.diffuse_transmission_color_map);
             return key;
         }
 
@@ -285,7 +299,13 @@ namespace runtime
                                 .anisotropy_strength = description.anisotropy_strength,
                                 .anisotropy_rotation = description.anisotropy_rotation,
                                 .subsurface_color = description.subsurface_color,
-                                .subsurface_radius = description.subsurface_radius});
+                                .subsurface_radius = description.subsurface_radius,
+                                .transmission_factor = description.transmission_factor,
+                                .thickness = description.thickness,
+                                .attenuation_distance = description.attenuation_distance,
+                                .attenuation_color = description.attenuation_color,
+                                .diffuse_transmission_factor = description.diffuse_transmission_factor,
+                                .diffuse_transmission_color = description.diffuse_transmission_color});
             target.set_tangents(description.tangents);
             target.set_skinned(description.skinned);
             target.set_instanced(description.instanced);
@@ -365,6 +385,27 @@ namespace runtime
                      "anisotropy",
                      linear,
                      [&target](auto&& map) { target.set_anisotropy_map(std::forward<decltype(map)>(map)); });
+            bind_map(cache,
+                     description.transmission_map,
+                     "transmission",
+                     linear,
+                     [&target](auto&& map) { target.set_transmission_map(std::forward<decltype(map)>(map)); });
+            bind_map(cache,
+                     description.thickness_map,
+                     "thickness",
+                     linear,
+                     [&target](auto&& map) { target.set_thickness_map(std::forward<decltype(map)>(map)); });
+            bind_map(cache,
+                     description.diffuse_transmission_map,
+                     "diffuse transmission",
+                     linear,
+                     [&target](auto&& map) { target.set_diffuse_transmission_map(std::forward<decltype(map)>(map)); });
+            bind_map(cache,
+                     description.diffuse_transmission_color_map,
+                     "diffuse transmission colour",
+                     srgb,
+                     [&target](auto&& map)
+                     { target.set_diffuse_transmission_color_map(std::forward<decltype(map)>(map)); });
             return made;
         }
 
