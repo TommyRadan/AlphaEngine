@@ -28,6 +28,9 @@ namespace runtime::replication
         constexpr std::uint8_t k_magic_second = 0xA1;
         constexpr std::uint8_t k_snapshot = 1;
         constexpr std::uint8_t k_client_update = 2;
+        constexpr std::uint8_t k_call = 3;
+        // The calls that wait for a receive_call before the oldest is dropped.
+        constexpr std::size_t k_max_waiting_calls = 1024;
 
         // An entry's flags: it carries how to make the node; its values are a delta against a baseline.
         constexpr std::uint8_t k_flag_spawn = 1;
@@ -211,6 +214,62 @@ namespace runtime::replication
             return nullptr;
         }
 
+        // Writes a remote call: its node's id, its name and its arguments. False when it is not one.
+        bool encode_call(byte_writer& out,
+                         std::uint32_t node_id,
+                         std::string_view name,
+                         std::span<const field_value> arguments)
+        {
+            if (name.empty() || name.size() > max_call_name || arguments.size() > max_call_arguments)
+            {
+                return false;
+            }
+            write_header(out, k_call);
+            out.varint(node_id);
+            out.text(name);
+            out.varint(arguments.size());
+            for (const field_value& argument : arguments)
+            {
+                encode_value(out, argument);
+            }
+            return true;
+        }
+
+        // Reads what encode_call wrote (after the header); nothing when the bytes are not a call.
+        std::optional<rpc_call> decode_call(byte_reader& in)
+        {
+            rpc_call call;
+            std::uint64_t node_id = 0;
+            std::uint64_t count = 0;
+            if (!in.varint(node_id) || node_id > 0xFFFFFFFFu || !in.text(call.name) || call.name.empty() ||
+                call.name.size() > max_call_name || !in.varint(count) || count > max_call_arguments)
+            {
+                return std::nullopt;
+            }
+            call.node_id = static_cast<std::uint32_t>(node_id);
+            call.arguments.reserve(static_cast<std::size_t>(count));
+            for (std::uint64_t i = 0; i < count; ++i)
+            {
+                std::optional<field_value> argument = decode_value(in);
+                if (!argument)
+                {
+                    return std::nullopt;
+                }
+                call.arguments.push_back(std::move(*argument));
+            }
+            if (!in.done())
+            {
+                return std::nullopt;
+            }
+            return call;
+        }
+
+        // The message kind of a replication message (its third byte).
+        std::uint8_t kind_of(std::span<const std::byte> payload) noexcept
+        {
+            return payload.size() >= 3 ? static_cast<std::uint8_t>(payload[2]) : 0;
+        }
+
         // The messages @p data starts like a replication message of.
         bool starts_replication(std::span<const std::byte> data) noexcept
         {
@@ -322,6 +381,42 @@ namespace runtime::replication
         return field->set(object, value, services);
     }
 
+    // ---------------------------------------------------------------- both
+
+    replicator::replicator(scene& world) : m_scene{&world}, m_root{world.root.handle()} {}
+
+    bool replicator::scene_loaded() const noexcept
+    {
+        const node* root = m_root.get();
+        return root != nullptr && root->scene() == m_scene;
+    }
+
+    std::optional<rpc_call> replicator::receive_call()
+    {
+        if (m_calls.empty())
+        {
+            return std::nullopt;
+        }
+        rpc_call next = std::move(m_calls.front());
+        m_calls.pop_front();
+        return next;
+    }
+
+    void replicator::queue_call(rpc_call call)
+    {
+        ++m_stats.calls_received;
+        if (m_calls.size() >= k_max_waiting_calls)
+        {
+            m_calls.pop_front();
+            if (!m_dropped_calls)
+            {
+                LOG_WRN("replication: more than %zu remote calls wait; the oldest are dropped", k_max_waiting_calls);
+                m_dropped_calls = true;
+            }
+        }
+        m_calls.push_back(std::move(call));
+    }
+
     // ---------------------------------------------------------------- server
 
     struct server_replicator::entity
@@ -378,7 +473,7 @@ namespace runtime::replication
     server_replicator::server_replicator(std::shared_ptr<core::net::server> transport,
                                          scene& world,
                                          replication_settings settings)
-        : m_transport{std::move(transport)}, m_scene{&world}, m_settings{settings},
+        : replicator{world}, m_transport{std::move(transport)}, m_settings{settings},
           m_filtered{std::make_shared<std::deque<core::net::message>>()}
     {
         if (m_settings.rate_hz <= 0.0f)
@@ -424,9 +519,11 @@ namespace runtime::replication
     {
         const double elapsed = m_last_time < 0.0 ? 0.0 : std::max(time - m_last_time, 0.0);
         m_last_time = time;
-        if (m_transport == nullptr || !m_transport->running())
+        if (m_transport == nullptr || !m_transport->running() || !scene_loaded())
         {
             m_filtered->clear();
+            m_entities.clear();
+            m_stats.nodes = 0;
             return;
         }
         track_clients();
@@ -490,6 +587,11 @@ namespace runtime::replication
             in.u8(ignored);
             in.u8(ignored);
             in.u8(kind);
+            if (kind == k_call)
+            {
+                take_call(**view, in, received.channel);
+                continue;
+            }
             std::uint8_t has_ack = 0;
             if (kind != k_client_update || !in.u8(has_ack))
             {
@@ -509,6 +611,76 @@ namespace runtime::replication
             }
             apply_upstream(**view, in);
         }
+    }
+
+    void server_replicator::take_call(const client_view& view, byte_reader& in, core::net::delivery channel)
+    {
+        std::optional<rpc_call> call = decode_call(in);
+        if (!call)
+        {
+            ++m_stats.rejected;
+            return;
+        }
+        call->sender = view.client_id;
+        call->channel = channel;
+        if (node* target = find(call->node_id))
+        {
+            call->target = target->handle();
+        }
+        queue_call(std::move(*call));
+    }
+
+    int server_replicator::call(std::uint64_t client,
+                                node* target,
+                                std::string_view name,
+                                std::span<const field_value> arguments,
+                                core::net::delivery channel)
+    {
+        if (m_transport == nullptr || !m_transport->running())
+        {
+            return 0;
+        }
+        std::uint32_t node_id = 0;
+        if (target != nullptr)
+        {
+            const replicated_component* component = target->get_component<replicated_component>();
+            node_id = component != nullptr ? component->network_id : 0;
+            if (node_id == 0 || find(node_id) != target)
+            {
+                LOG_WRN("replication: the call '%.*s' is about a node with no network id yet",
+                        static_cast<int>(name.size()),
+                        name.data());
+                return 0;
+            }
+        }
+        byte_writer out;
+        if (!encode_call(out, node_id, name, arguments))
+        {
+            LOG_WRN("replication: '%.*s' is not a remote call: a name of 1 to %zu bytes and at most %zu arguments",
+                    static_cast<int>(std::min(name.size(), max_call_name)),
+                    name.data(),
+                    max_call_name,
+                    max_call_arguments);
+            return 0;
+        }
+        int sent = 0;
+        if (client == 0)
+        {
+            sent = m_transport->broadcast(channel, out.data());
+        }
+        else
+        {
+            for (int peer = 0; peer < m_transport->settings().max_clients; ++peer)
+            {
+                if (m_transport->connected(peer) && m_transport->client_id(peer) == client)
+                {
+                    sent = m_transport->send(peer, channel, out.data()) ? 1 : 0;
+                    break;
+                }
+            }
+        }
+        m_stats.calls_sent += static_cast<std::uint64_t>(sent);
+        return sent;
     }
 
     void server_replicator::acknowledge(client_view& view, std::uint16_t latest, std::uint32_t mask)
@@ -887,7 +1059,7 @@ namespace runtime::replication
     client_replicator::client_replicator(std::shared_ptr<core::net::client> transport,
                                          scene& world,
                                          replication_settings settings)
-        : m_transport{std::move(transport)}, m_scene{&world}, m_settings{settings},
+        : replicator{world}, m_transport{std::move(transport)}, m_settings{settings},
           m_filtered{std::make_shared<std::deque<core::net::message>>()}
     {
         if (m_settings.rate_hz <= 0.0f)
@@ -928,6 +1100,11 @@ namespace runtime::replication
         return m_latest;
     }
 
+    void client_replicator::set_spawn_parent(node* parent)
+    {
+        m_spawn_parent = parent != nullptr ? parent->handle() : node_handle{};
+    }
+
     void client_replicator::update(double time)
     {
         const double elapsed = m_last_time < 0.0 ? 0.0 : std::max(time - m_last_time, 0.0);
@@ -936,7 +1113,24 @@ namespace runtime::replication
         {
             const core::net::message received = std::move(m_filtered->front());
             m_filtered->pop_front();
-            apply_snapshot(received.payload, time);
+            if (!scene_loaded())
+            {
+                continue;
+            }
+            if (kind_of(received.payload) == k_call)
+            {
+                take_call(received.payload, received.channel);
+            }
+            else
+            {
+                apply_snapshot(received.payload, time);
+            }
+        }
+        if (!scene_loaded())
+        {
+            m_entities.clear();
+            m_stats.nodes = 0;
+            return;
         }
         interpolate(time);
         if (m_transport == nullptr || m_transport->status() != core::net::client::state::connected)
@@ -951,6 +1145,63 @@ namespace runtime::replication
             m_since_upstream = 0.0;
             m_acknowledge = false;
         }
+    }
+
+    void client_replicator::take_call(std::span<const std::byte> payload, core::net::delivery channel)
+    {
+        byte_reader in{payload.subspan(3)};
+        std::optional<rpc_call> call = decode_call(in);
+        if (!call)
+        {
+            ++m_stats.rejected;
+            return;
+        }
+        call->channel = channel;
+        if (node* target = find(call->node_id))
+        {
+            call->target = target->handle();
+        }
+        queue_call(std::move(*call));
+    }
+
+    bool client_replicator::call(node* target,
+                                 std::string_view name,
+                                 std::span<const field_value> arguments,
+                                 core::net::delivery channel)
+    {
+        if (m_transport == nullptr || m_transport->status() != core::net::client::state::connected)
+        {
+            return false;
+        }
+        std::uint32_t node_id = 0;
+        if (target != nullptr)
+        {
+            const replicated_component* component = target->get_component<replicated_component>();
+            node_id = component != nullptr ? component->network_id : 0;
+            if (node_id == 0 || find(node_id) != target)
+            {
+                LOG_WRN("replication: the call '%.*s' is about a node the server does not replicate here",
+                        static_cast<int>(name.size()),
+                        name.data());
+                return false;
+            }
+        }
+        byte_writer out;
+        if (!encode_call(out, node_id, name, arguments))
+        {
+            LOG_WRN("replication: '%.*s' is not a remote call: a name of 1 to %zu bytes and at most %zu arguments",
+                    static_cast<int>(std::min(name.size(), max_call_name)),
+                    name.data(),
+                    max_call_name,
+                    max_call_arguments);
+            return false;
+        }
+        if (!m_transport->send(channel, out.data()))
+        {
+            return false;
+        }
+        ++m_stats.calls_sent;
+        return true;
     }
 
     void client_replicator::apply_snapshot(std::span<const std::byte> payload, double time)
@@ -1152,7 +1403,8 @@ namespace runtime::replication
         node* target = nullptr;
         if (kind == k_kind_prefab)
         {
-            target = instantiate_prefab(key, m_scene->root);
+            node* parent = m_spawn_parent.get();
+            target = instantiate_prefab(key, parent != nullptr ? *parent : m_scene->root);
         }
         else if (kind == k_kind_path)
         {

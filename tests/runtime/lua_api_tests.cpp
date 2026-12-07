@@ -1773,6 +1773,7 @@ function checker:on_start()
     if net ~= nil then
         instances.net_server = net.host({})
         instances.net_client = net.join("127.0.0.1:" .. instances.net_server:port())
+        instances.net_replicator = net.replicate(instances.net_server, self.node:scene())
     end
     for _, entry in ipairs(declared_methods) do
         local class, name = entry[1], entry[2]
@@ -3137,5 +3138,85 @@ return game
     CHECK(text(*game, "bad_delivery").find("not a delivery") != std::string::npos);
     CHECK(text(*game, "closed").find("disconnected, ") == 0);
     CHECK(text(*game, "closed").find("closed") != std::string::npos);
+}
+
+TEST_CASE("lua: a script replicates a scene over a server to a client's scene, and the two call each other")
+{
+    engine_fixture fixture;
+    fixture.engine.scenes->load(core::string_id{"mirror"}, runtime::load_mode::additive);
+    runtime::lua_behavior* game = fixture.attach("game", "game.lua", R"(
+local game = { properties = { mirrored = "", at_server = "", at_client = "", ids = "", stats = "", bad_endpoint = "",
+                              bad_argument = "", done = false } }
+function game:on_start()
+    self.server = net.host({})
+    self.client = net.join("127.0.0.1:" .. self.server:port(), { id = 91 })
+    local mirror = scenes.find("mirror")
+    self.crate = self.node:scene():create_node("crate")
+    self.crate:add_component("replicated", { properties = "position", interpolate = false })
+    self.copy = mirror:create_node("crate")
+    self.copy:add_component("replicated", { properties = "position", interpolate = false })
+    self.at_host = net.replicate(self.server, self.node:scene(), { rate_hz = 30, bytes_per_second = 6000 })
+    self.at_guest = net.replicate(self.client, mirror)
+    local ok, err = pcall(net.replicate, self.node, mirror)
+    self.bad_endpoint = ok and "" or tostring(err)
+    ok, err = pcall(function() self.at_guest:call(nil, "x", { {} }) end)
+    self.bad_argument = ok and "" or tostring(err)
+    self.crate.position = vec3.new(1, 2, 3)
+end
+function game:on_update()
+    if self.done or self.client:status() ~= "connected" then
+        return
+    end
+    local id = self.at_host:id(self.crate)
+    if id ~= 0 and self.at_guest:node(id) ~= nil and not self.called then
+        self.called = true
+        self.ids = tostring(id == self.at_guest:id(self.copy)) .. " " .. tostring(self.at_host:node(id) == self.crate)
+        self.at_guest:call(self.copy, "push", { 5, 0.5, "hard", vec3.new(0, 1, 0), true })
+        self.at_host:call(self.crate, "pushed", { "ok" }, { to = 91, delivery = "unreliable" })
+    end
+    local call = self.at_host:receive()
+    if call then
+        self.at_server = call.name .. " " .. tostring(call.node == self.crate) .. " " .. call.sender .. " "
+                         .. call.arguments[1] .. " " .. call.arguments[2] .. " " .. call.arguments[3] .. " "
+                         .. call.arguments[4].y .. " " .. tostring(call.arguments[5]) .. " " .. call.delivery
+    end
+    local reply = self.at_guest:receive()
+    if reply then
+        self.at_client = reply.name .. " " .. tostring(reply.node == self.copy) .. " " .. reply.sender .. " "
+                         .. reply.arguments[1] .. " " .. reply.delivery
+    end
+    local p = self.copy.position
+    self.mirrored = p.x .. " " .. p.y .. " " .. p.z
+    if self.at_server ~= "" and self.at_client ~= "" then
+        local stats = self.at_host:stats()
+        self.stats = stats.budget .. " " .. tostring(stats.snapshots > 0) .. " " .. stats.calls_sent .. " "
+                     .. self.at_guest:stats().calls_received
+        self.at_guest:close()
+        self.done = not self.at_guest:open()
+    end
+end
+return game
+)");
+    REQUIRE(game != nullptr);
+    double time = fixture.engine.network->now();
+    for (int frame = 0; frame < 600 && !game->has_failed(); ++frame)
+    {
+        fixture.frame();
+        time += 1.0 / 60.0;
+        fixture.engine.network->update(time);
+        if (flag(*game, "done"))
+        {
+            break;
+        }
+    }
+    CHECK_FALSE(game->has_failed());
+    CHECK(flag(*game, "done"));
+    CHECK(text(*game, "mirrored") == "1.0 2.0 3.0");
+    CHECK(text(*game, "ids") == "true true");
+    CHECK(text(*game, "at_server") == "push true 91 5 0.5 hard 1.0 true reliable");
+    CHECK(text(*game, "at_client") == "pushed true 0 ok unreliable");
+    CHECK(text(*game, "stats") == "200 true 1 1");
+    CHECK(text(*game, "bad_endpoint").find("over a server") != std::string::npos);
+    CHECK(text(*game, "bad_argument").find("argument 1") != std::string::npos);
 }
 #endif

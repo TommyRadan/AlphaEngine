@@ -236,6 +236,14 @@ namespace runtime
         float simulate_jitter_ms{0.0f};
         float simulate_loss_percent{0.0f};
         float simulate_duplicate_percent{0.0f};
+
+        /**
+         * @brief Snapshots a second a server's replication sends each client, and the bytes a second they may take
+         *        per client (runtime/replication/replication.hpp). @c networking.replication_rate_hz and
+         *        @c networking.replication_bytes_per_second.
+         */
+        float replication_rate_hz{20.0f};
+        unsigned int replication_bytes_per_second{16000};
     };
 
     /**
