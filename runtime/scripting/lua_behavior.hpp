@@ -480,7 +480,8 @@
  *   a soft body: @c pin (@c "none", @c "min_x",
  *   @c "max_x", @c "min_y", @c "max_y", @c "min_z" or @c "max_z"),
  *   @c wind, @c wind_drag, @c wind_turbulence, @c pressure,
- *   @c gravity_factor, @c linear_damping, the read-only @c simulated,
+ *   @c gravity_factor, @c linear_damping, @c skin_joint,
+ *   @c skin_max_distance, the read-only @c skinned, @c simulated,
  *   @c sleeping and @c particle_count, @c add_velocity(v), @c wake(),
  *   @c rebuild() and @c particle_position(i) (from 1; @c nil out of range
  *   or before it is simulated);

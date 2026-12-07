@@ -196,6 +196,13 @@ a flag's edge on its pole, a curtain's on its rail)
 and, every rendered frame after the behaviours, hands the node's `mesh_component` the particles blended between the last two steps, with normals and tangents and, double-sided, a back face
 (`mesh_component::set_deformed_mesh`);
 Lua reaches it through `node:soft_body()`.
+**Cloth on a character** is a skinned soft body: a `soft_body_mesh` with skin weights and a max distance per particle,
+which the world skins with the state's joint matrices each step through Jolt's skinned constraints
+(a particle of max distance 0 follows the skin, the others swing within their distance of it, kept off what they cover by a back stop).
+A `soft_body_component` with a `skin_joint` binds its mesh, where it lies, to that joint of the animator on its node or above it (or on a child of one of those)
+and hands the world the joint's matrix each fixed step (`on_fixed_update`), its pinned side held on the joint and the rest free up to `skin_max_distance` at the far side,
+so a cape rides on its wearer's chest and streams out behind;
+`set_mesh_data` gives it a mesh made in code in place of the mesh component's procedural shape.
 
 A `vehicle_component` (`"vehicle"`, `runtime/components/vehicle_component.hpp`) makes its node's dynamic body a wheeled vehicle on Jolt's vehicle constraint, from pairs of wheels on axles.
 Its settings (`runtime::physics::vehicle_settings`) hold each axle's wheels, suspension, steering, brakes, anti-roll bar and whether it is driven,

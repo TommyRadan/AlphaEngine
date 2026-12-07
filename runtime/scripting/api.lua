@@ -851,6 +851,9 @@ function destructible:restore() end
 ---@field pressure number the gas inside a closed mesh, 0 for none
 ---@field gravity_factor number
 ---@field linear_damping number
+---@field skin_joint string the joint of the animator on the node or above it that the body follows; "" for none
+---@field skin_max_distance number metres the side furthest from the pinned one swings from where the joint carries it
+---@field skinned boolean read only: bound to its joint and following it
 ---@field simulated boolean read only: the body is in the simulation
 ---@field sleeping boolean read only
 ---@field particle_count integer read only
