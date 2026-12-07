@@ -14,6 +14,7 @@ target_sources(alpha_tests PRIVATE
     clouds_tests.cpp
     cluster_geometry_tests.cpp
     cluster_lod_tests.cpp
+    cluster_page_residency_tests.cpp
     coordinate_convention_tests.cpp
     cull_plan_tests.cpp
     d3d12_mesh_dispatch_tests.cpp
