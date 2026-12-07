@@ -46,4 +46,18 @@ namespace rendering_engine
         }
         return "unknown";
     }
+
+    const char* subsurface_scattering_level_name(subsurface_scattering_level level) noexcept
+    {
+        switch (level)
+        {
+        case subsurface_scattering_level::low:
+            return "low";
+        case subsurface_scattering_level::medium:
+            return "medium";
+        case subsurface_scattering_level::high:
+            return "high";
+        }
+        return "unknown";
+    }
 } // namespace rendering_engine

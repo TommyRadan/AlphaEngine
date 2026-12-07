@@ -64,7 +64,10 @@
 //                      anisotropyTexture), with USE_ANISOTROPY
 //   USE_SUBSURFACE     each light's diffuse term pre-integrated over the
 //                      surface's curvature by the material's scattering
-//                      profile (include/subsurface.hlsli)
+//                      profile, or, while the screen-space diffusion
+//                      runs, its diffuse and its other light written
+//                      apart on a checkerboard for the diffusion to blur
+//                      (include/subsurface.hlsli)
 //   HAS_TANGENTS       the vertex stage forwards a tangent frame
 //   SKINNED            the joint indices (location 4) and weights (5) of
 //                      the skinned record move the vertex by the draw's
@@ -186,7 +189,7 @@ struct Material
     float4 specular;  // rgb specular colour (linear), a specular factor
     float4 clearcoat; // x clear coat factor, y clear coat roughness
     float4 sheen;     // rgb sheen colour (linear), a sheen roughness
-    float4 anisotropy; // x anisotropy strength, y and z the cosine and sine of its rotation
+    float4 anisotropy; // x anisotropy strength, y and z the cosine and sine of its rotation, w scattering profile
     float4 subsurface; // rgb scattering colour, a scattering radius (world units)
 };
 
@@ -388,6 +391,7 @@ float4 ps_main(vertex_output input, bool front_facing : SV_IsFrontFace) : SV_Tar
     // The scattering profile.
     surface.subsurface_color = u_material.subsurface.rgb;
     surface.subsurface_radius = u_material.subsurface.a;
+    surface.subsurface_profile = u_material.anisotropy.w;
 #ifdef USE_EMISSIVE_MAP
     surface.emissive *= emissiveMap.Sample(emissiveMap_sampler, input.texCoord).rgb;
 #endif
@@ -400,5 +404,9 @@ float4 ps_main(vertex_output input, bool front_facing : SV_IsFrontFace) : SV_Tar
         discard;
     }
 #endif
+#ifdef USE_SUBSURFACE
+    return subsurface_output(color, alpha, input.position.xy, surface.subsurface_profile);
+#else
     return float4(color, alpha);
+#endif
 }

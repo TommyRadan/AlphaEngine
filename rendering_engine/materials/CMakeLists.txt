@@ -28,6 +28,8 @@ target_sources(alpha_render PRIVATE
     point_cloud_material.hpp
     standard_material.cpp
     standard_material.hpp
+    subsurface_profiles.cpp
+    subsurface_profiles.hpp
     ui_material.cpp
     ui_material.hpp
 )

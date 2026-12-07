@@ -48,6 +48,17 @@ namespace rendering_engine
     /** @brief The lowercase name of @p level (`low`, `medium`, `high`). */
     ALPHA_API const char* depth_of_field_level_name(depth_of_field_level level) noexcept;
 
+    /** @brief Quality selected by @ref post_process_settings::subsurface_scattering_quality. */
+    enum class subsurface_scattering_level
+    {
+        low,    /**< No screen-space pass: the materials pre-integrate their scattering over the curvature. */
+        medium, /**< The screen-space diffusion with 11 taps a direction. */
+        high,   /**< The screen-space diffusion with 21 taps a direction. */
+    };
+
+    /** @brief The lowercase name of @p level (`low`, `medium`, `high`). */
+    ALPHA_API const char* subsurface_scattering_level_name(subsurface_scattering_level level) noexcept;
+
     /**
      * @brief Startup values of the post-processing chain, read once during rendering-engine init.
      *
@@ -149,6 +160,15 @@ namespace rendering_engine
 
         /** @brief The largest depth-of-field blur radius, as a fraction of the image height. */
         float depth_of_field_max_radius{0.02f};
+
+        /**
+         * @brief Whether the screen-space diffusion blurs the lighting of the surfaces with a scattering profile;
+         *        off, they pre-integrate it over their curvature.
+         */
+        bool subsurface_scattering{true};
+
+        /** @brief The screen-space diffusion's taps, or `low` for the pre-integrated term alone. */
+        subsurface_scattering_level subsurface_scattering_quality{subsurface_scattering_level::medium};
 
         /** @brief Whether motion blur smears the HDR scene colour along the per-pixel motion vectors. */
         bool motion_blur{false};

@@ -191,6 +191,21 @@ namespace rendering_engine
             return std::nullopt;
         }
 
+        std::optional<subsurface_scattering_level> parse_subsurface_scattering_level(std::string_view text)
+        {
+            text = core::trim(text);
+            for (const subsurface_scattering_level level : {subsurface_scattering_level::low,
+                                                            subsurface_scattering_level::medium,
+                                                            subsurface_scattering_level::high})
+            {
+                if (core::equals_ignoring_case(text, subsurface_scattering_level_name(level)))
+                {
+                    return level;
+                }
+            }
+            return std::nullopt;
+        }
+
         // ALPHAENGINE_<KEY>: the field's environment variable, derived from its `post` key.
         std::string post_env_name(std::string_view key)
         {
@@ -736,6 +751,19 @@ namespace rendering_engine
                                              k_max_depth_of_field_max_radius),
                           "depth_of_field_max_radius",
                           "  --depth-of-field-max-radius <r>       largest blur, a fraction of the height\n");
+        with_post_surface(section.add_flag("subsurface_scattering", &post_process_settings::subsurface_scattering),
+                          "subsurface_scattering",
+                          "  --subsurface-scattering <on|off>      screen-space diffusion under skin and wax\n");
+        with_post_surface(section.add_choice(
+                              "subsurface_scattering_quality",
+                              [](std::string_view s) { return parse_subsurface_scattering_level(s).has_value(); },
+                              [](post_process_settings& s, std::string_view text)
+                              { s.subsurface_scattering_quality = *parse_subsurface_scattering_level(text); },
+                              [](const post_process_settings& s) -> std::string
+                              { return subsurface_scattering_level_name(s.subsurface_scattering_quality); },
+                              "one of low|medium|high"),
+                          "subsurface_scattering_quality",
+                          "  --subsurface-scattering-quality <q>   low (pre-integrated), medium or high\n");
         with_post_surface(section.add_flag("motion_blur", &post_process_settings::motion_blur),
                           "motion_blur",
                           "  --motion-blur <on|off>                motion blur from the velocity buffer\n");
@@ -841,6 +869,9 @@ namespace rendering_engine
                         core::on_off(s.depth_of_field),
                         depth_of_field_level_name(s.depth_of_field_quality),
                         static_cast<double>(s.depth_of_field_max_radius));
+                LOG_INF("Post settings: subsurface_scattering=%s (quality=%s)",
+                        core::on_off(s.subsurface_scattering),
+                        subsurface_scattering_level_name(s.subsurface_scattering_quality));
             });
     }
 } // namespace rendering_engine

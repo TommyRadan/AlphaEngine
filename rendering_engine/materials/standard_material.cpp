@@ -17,6 +17,7 @@
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/gpu/shader_bindings.hpp>
 #include <rendering_engine/lighting/environment_probe.hpp>
+#include <rendering_engine/materials/subsurface_profiles.hpp>
 #include <rendering_engine/mesh_proxy.hpp>
 #include <rendering_engine/renderables/draw_data.hpp>
 #include <rendering_engine/resources/texture_asset.hpp>
@@ -33,7 +34,8 @@ namespace
     //   80 clearcoat   (x clear coat factor, y clear coat roughness)
     //   96 sheen       (rgb sheen colour, linear; a sheen roughness)
     //   112 anisotropy (x anisotropy strength, y and z the cosine and sine
-    //                   of its rotation)
+    //                   of its rotation; w the number of the scattering
+    //                   profile, subsurface_profiles.hpp)
     //   128 subsurface (rgb scattering colour; a scattering radius)
     // 144 bytes total. Which maps are sampled is a compile-time keyword,
     // not a flag in here.
@@ -280,6 +282,7 @@ namespace rendering_engine
 
     standard_material::~standard_material()
     {
+        standard_subsurface_profiles().release(m_subsurface_profile);
         // Drop the bind group before the buffers / textures it
         // references.
         release_per_material_bind_group();
@@ -355,6 +358,7 @@ namespace rendering_engine
         m_anisotropy_rotation = held_rotation(values.anisotropy_rotation);
         m_subsurface_color = held_sheen_color(values.subsurface_color);
         m_subsurface_radius = held_subsurface_radius(values.subsurface_radius);
+        update_subsurface_profile();
         update_keywords();
         upload_params();
     }
@@ -601,6 +605,7 @@ namespace rendering_engine
     void standard_material::set_subsurface_color(const core::math::vec3& color)
     {
         m_subsurface_color = held_sheen_color(color);
+        update_subsurface_profile();
         update_keywords();
         upload_params();
     }
@@ -613,6 +618,7 @@ namespace rendering_engine
     void standard_material::set_subsurface_radius(float radius)
     {
         m_subsurface_radius = held_subsurface_radius(radius);
+        update_subsurface_profile();
         update_keywords();
         upload_params();
     }
@@ -620,6 +626,20 @@ namespace rendering_engine
     float standard_material::subsurface_radius() const noexcept
     {
         return m_subsurface_radius;
+    }
+
+    uint32_t standard_material::subsurface_profile() const noexcept
+    {
+        return m_subsurface_profile;
+    }
+
+    void standard_material::update_subsurface_profile()
+    {
+        // The new hold comes before the old one goes, so a profile this
+        // material alone holds keeps its number when nothing changed.
+        const uint32_t profile = standard_subsurface_profiles().acquire(m_subsurface_color, m_subsurface_radius);
+        standard_subsurface_profiles().release(m_subsurface_profile);
+        m_subsurface_profile = profile;
     }
 
     void standard_material::set_clearcoat_map(const assets::image& image, assets::color_space space)
@@ -1343,6 +1363,7 @@ namespace rendering_engine
         payload[28] = m_anisotropy_strength;
         payload[29] = std::cos(m_anisotropy_rotation);
         payload[30] = std::sin(m_anisotropy_rotation);
+        payload[31] = static_cast<float>(m_subsurface_profile);
         payload[32] = m_subsurface_color.x;
         payload[33] = m_subsurface_color.y;
         payload[34] = m_subsurface_color.z;

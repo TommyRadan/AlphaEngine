@@ -69,6 +69,9 @@ namespace rendering_engine
         globals.height_fog_params =
             core::math::vec4{ctx.fog.height_falloff, ctx.fog.reference_height, height_fog_start, 0.0f};
 
+        globals.subsurface = core::math::vec4{
+            subsurface_diffusion_active(ctx.post.subsurface, ctx.subsurface_draws) ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f};
+
         return globals;
     }
 } // namespace rendering_engine
