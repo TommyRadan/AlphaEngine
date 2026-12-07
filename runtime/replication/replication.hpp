@@ -81,7 +81,7 @@
 namespace runtime
 {
     struct node;
-    class scene;
+    struct scene;
 } // namespace runtime
 
 namespace runtime::replication
