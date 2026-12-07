@@ -34,7 +34,10 @@ namespace runtime
      * so it waits for the GPU once. It is the primary view's picture at its output resolution, whatever the render
      * scale: the scene after the temporal upscaler's resolve (temporal AA, or FSR 2 upscaling the scene from the
      * render resolution) and the HDR post chain, before FXAA (which only copies it while the temporal upscaler
-     * runs) and the UI and debug overlays.
+     * runs) and the UI and debug overlays. A screenshot path ending in @c .pfm writes a float image (a Portable
+     * FloatMap, RGB, rows bottom to top) of the frame as composed instead: in HDR output the composition target the
+     * display output pass encodes, the post chain with the UI and the tool overlays, gamma-2.2-encoded with 1 at SDR
+     * white and highlights above it; otherwise the LDR target as above, in [0, 1].
      * Each statistics line holds the frame number, the clock, the render passes in recording order with their
      * enabled state, the renderer's draw statistics, and a @c timing object with the CPU time of every scheduler
      * stage and of the render call and the GPU time of every pass. Everything outside @c timing is reproducible
@@ -77,6 +80,9 @@ namespace runtime
 
     private:
         void write_screenshot(rendering_engine::renderer& renderer, unsigned int frame_number);
+
+        /** @brief Writes the float screenshot (a @c .pfm path) of @p frame_number. */
+        void write_float_screenshot(rendering_engine::renderer& renderer, unsigned int frame_number);
 
         std::string m_screenshot_path;
         unsigned int m_screenshot_frame{0};

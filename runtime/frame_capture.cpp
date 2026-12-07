@@ -12,6 +12,7 @@
 #include <core/os/os.hpp>
 #include <core/profiler.hpp>
 #include <core/time.hpp>
+#include <rendering_engine/display_output.hpp>
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/gpu/texture.hpp>
 #include <rendering_engine/renderer.hpp>
@@ -250,7 +251,16 @@ void runtime::frame_capture::after_frame(unsigned int frame_number,
 
     if (!m_screenshot_path.empty() && frame_number == m_screenshot_frame)
     {
-        write_screenshot(renderer, frame_number);
+        const bool float_image =
+            m_screenshot_path.size() >= 4 && m_screenshot_path.compare(m_screenshot_path.size() - 4, 4, ".pfm") == 0;
+        if (float_image)
+        {
+            write_float_screenshot(renderer, frame_number);
+        }
+        else
+        {
+            write_screenshot(renderer, frame_number);
+        }
     }
 }
 
@@ -309,6 +319,72 @@ void runtime::frame_capture::write_screenshot(rendering_engine::renderer& render
         return;
     }
     LOG_INF("Wrote frame %u (%ux%u) to '%s'", frame_number, width, height, m_screenshot_path.c_str());
+}
+
+void runtime::frame_capture::write_float_screenshot(rendering_engine::renderer& renderer, unsigned int frame_number)
+{
+    namespace gpu = rendering_engine::gpu;
+
+    // The composition target while HDR output is on, else the LDR target.
+    const gpu::texture composition = renderer.composition_texture();
+    const bool composed = composition.valid();
+    const gpu::texture source = composed ? composition : renderer.ldr_color_texture();
+    const gpu::texture_format format = composed ? rendering_engine::composition_format : renderer.ldr_color_format();
+    const std::uint32_t width = composed ? renderer.composition_width() : renderer.ldr_color_width();
+    const std::uint32_t height = composed ? renderer.composition_height() : renderer.ldr_color_height();
+    gpu::texture_copy_region region{};
+    region.width = width;
+    region.height = height;
+    std::vector<std::uint8_t> read(gpu::texture_region_bytes(format, region));
+    if (width == 0 || height == 0 || !renderer.device().read_texture(source, region, read.data(), read.size()))
+    {
+        LOG_ERR("Cannot read back frame %u for the screenshot", frame_number);
+        return;
+    }
+
+    // A PFM stores its rows bottom to top; every target stores the top of
+    // its picture in row 0, so the rows are written in reverse.
+    const bool half = format == gpu::texture_format::rgba16_float;
+    const std::string header = "PF\n" + std::to_string(width) + " " + std::to_string(height) + "\n-1.0\n";
+    std::vector<std::uint8_t> file(header.begin(), header.end());
+    file.reserve(file.size() + static_cast<std::size_t>(width) * height * 3 * sizeof(float));
+    for (std::uint32_t row = height; row-- > 0;)
+    {
+        for (std::uint32_t column = 0; column < width; ++column)
+        {
+            const std::size_t texel = static_cast<std::size_t>(row) * width + column;
+            for (std::size_t channel = 0; channel < 3; ++channel)
+            {
+                float value = 0.0f;
+                if (half)
+                {
+                    std::uint16_t bits = 0;
+                    std::memcpy(&bits, read.data() + (texel * 4 + channel) * sizeof(bits), sizeof(bits));
+                    value = core::math::half_to_float(bits);
+                }
+                else
+                {
+                    value = static_cast<float>(read[texel * 4 + channel]) / 255.0f;
+                }
+                std::uint8_t bytes[sizeof(float)];
+                std::memcpy(bytes, &value, sizeof(float));
+                file.insert(file.end(), bytes, bytes + sizeof(float));
+            }
+        }
+    }
+
+    std::string error;
+    if (!core::os::write_file(core::os::utf8_path(m_screenshot_path), file.data(), file.size(), &error))
+    {
+        LOG_ERR("Cannot write the screenshot '%s': %s", m_screenshot_path.c_str(), error.c_str());
+        return;
+    }
+    LOG_INF("Wrote frame %u (%ux%u, %s) to '%s'",
+            frame_number,
+            width,
+            height,
+            composed ? "composition" : "LDR",
+            m_screenshot_path.c_str());
 }
 
 void runtime::frame_capture::quit()

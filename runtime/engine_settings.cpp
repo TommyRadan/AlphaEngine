@@ -64,7 +64,7 @@ namespace runtime
                 .with_env("ALPHAENGINE_SCREENSHOT")
                 .with_cli("--screenshot")
                 .with_help("  --screenshot <file.png>  write the tonemapped image of one frame (see "
-                           "--screenshot-frame)\n");
+                           "--screenshot-frame); <file.pfm> writes the frame as composed, as floats\n");
             diagnostics_section
                 .add_count("screenshot_frame", &diagnostics_settings::screenshot_frame, 0, 1'000'000'000u)
                 .with_env("ALPHAENGINE_SCREENSHOT_FRAME")
