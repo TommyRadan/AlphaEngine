@@ -4,7 +4,8 @@
 /**
  * @file component_types_physics.cpp
  * @brief Registers the physics components: bodies, colliders, character
- *        controllers, joints, ragdolls, destructibles and vehicles (with
+ *        controllers, joints, ragdolls, destructibles, vehicles and soft
+ *        bodies (with
  *        the engine's physics).
  *
  * - @c "rigidbody": body type, mass, friction, restitution, damping,
@@ -43,6 +44,12 @@
  *   them, so a reader knows the entries once it has read the counts. Every
  *   angle is in degrees. What the game asks of it (its input) and how it
  *   drives are not saved.
+ * - @c "soft_body": the side pinned to the node, the mass, the stretch,
+ *   shear and bend compliances and the kind of bend, the pressure, the
+ *   solver iterations, the damping, friction, restitution, gravity factor
+ *   and particle radius, whether it is double-sided and may sleep, the
+ *   wind (its velocity, drag and turbulence) and the collision layer. The
+ *   particles' positions are not saved.
  */
 
 #include <runtime/components/component_types_areas.hpp>
@@ -65,6 +72,7 @@
 #include <runtime/components/joint_component.hpp>
 #include <runtime/components/ragdoll_component.hpp>
 #include <runtime/components/rigidbody_component.hpp>
+#include <runtime/components/soft_body_component.hpp>
 #include <runtime/components/vehicle_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/reflection.hpp>
@@ -639,6 +647,85 @@ namespace
                           {"cylinder", static_cast<std::int64_t>(physics::wheel_cast::cylinder)}});
         vehicle.instance_fields(list_fields);
     }
+    using runtime::soft_body_component;
+
+    // A soft body field over the member @p member of its settings.
+    template<typename V>
+    void soft_body_field(runtime::type_builder<soft_body_component>& builder,
+                         const char* name,
+                         V physics::soft_body_settings::*member)
+    {
+        builder.field(
+            name,
+            [member](const soft_body_component& body) { return body.settings().*member; },
+            [member](soft_body_component& body, V value)
+            {
+                physics::soft_body_settings settings = body.settings();
+                settings.*member = value;
+                body.set_settings(settings);
+            });
+    }
+
+    void register_soft_body(runtime::type_registry& registry)
+    {
+        using physics::soft_body_bend;
+        using physics::soft_body_pin;
+        auto body = registry.register_component<soft_body_component>("soft_body");
+        body.field(
+                "pin",
+                [](const soft_body_component& b) { return b.pin(); },
+                [](soft_body_component& b, soft_body_pin pin)
+                {
+                    if (pin < soft_body_pin::none || pin > soft_body_pin::max_z)
+                    {
+                        return false;
+                    }
+                    b.set_pin(pin);
+                    return true;
+                })
+            .enumerators({{"none", static_cast<int64_t>(soft_body_pin::none)},
+                          {"min_x", static_cast<int64_t>(soft_body_pin::min_x)},
+                          {"max_x", static_cast<int64_t>(soft_body_pin::max_x)},
+                          {"min_y", static_cast<int64_t>(soft_body_pin::min_y)},
+                          {"max_y", static_cast<int64_t>(soft_body_pin::max_y)},
+                          {"min_z", static_cast<int64_t>(soft_body_pin::min_z)},
+                          {"max_z", static_cast<int64_t>(soft_body_pin::max_z)}});
+        soft_body_field(body, "mass", &physics::soft_body_settings::mass);
+        soft_body_field(body, "stretch_compliance", &physics::soft_body_settings::stretch_compliance);
+        soft_body_field(body, "shear_compliance", &physics::soft_body_settings::shear_compliance);
+        soft_body_field(body, "bend_compliance", &physics::soft_body_settings::bend_compliance);
+        body.field(
+                "bend",
+                [](const soft_body_component& b) { return b.settings().bend; },
+                [](soft_body_component& b, soft_body_bend bend)
+                {
+                    if (bend < soft_body_bend::none || bend > soft_body_bend::dihedral)
+                    {
+                        return false;
+                    }
+                    physics::soft_body_settings settings = b.settings();
+                    settings.bend = bend;
+                    b.set_settings(settings);
+                    return true;
+                })
+            .enumerators({{"none", static_cast<int64_t>(soft_body_bend::none)},
+                          {"distance", static_cast<int64_t>(soft_body_bend::distance)},
+                          {"dihedral", static_cast<int64_t>(soft_body_bend::dihedral)}});
+        soft_body_field(body, "pressure", &physics::soft_body_settings::pressure);
+        soft_body_field(body, "iterations", &physics::soft_body_settings::iterations);
+        soft_body_field(body, "linear_damping", &physics::soft_body_settings::linear_damping);
+        soft_body_field(body, "friction", &physics::soft_body_settings::friction);
+        soft_body_field(body, "restitution", &physics::soft_body_settings::restitution);
+        soft_body_field(body, "gravity_factor", &physics::soft_body_settings::gravity_factor);
+        soft_body_field(body, "vertex_radius", &physics::soft_body_settings::vertex_radius);
+        soft_body_field(body, "double_sided", &physics::soft_body_settings::double_sided);
+        soft_body_field(body, "allow_sleeping", &physics::soft_body_settings::allow_sleeping);
+        soft_body_field(body, "wind", &physics::soft_body_settings::wind);
+        soft_body_field(body, "wind_drag", &physics::soft_body_settings::wind_drag);
+        soft_body_field(body, "wind_turbulence", &physics::soft_body_settings::wind_turbulence);
+        soft_body_field(body, "layer", &physics::soft_body_settings::layer);
+    }
+
 } // namespace
 
 void runtime::register_physics_body_component_types(type_registry& registry)
@@ -654,4 +741,5 @@ void runtime::register_physics_joint_component_types(type_registry& registry)
     register_ragdoll(registry);
     register_destructible(registry);
     register_vehicle(registry);
+    register_soft_body(registry);
 }

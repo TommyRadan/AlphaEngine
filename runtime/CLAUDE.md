@@ -187,6 +187,15 @@ and switched back to kinematic it blends from the pose it left back to the anima
 `recover` stands the character up where the ragdoll lies, moving the node above the skeleton's top joint (a character controller's) upright onto the ground under it, facing the way the ragdoll faces,
 and blends back.
 Lua reaches it through `node:ragdoll()`.
+A **soft body** (`runtime/physics/soft_body.hpp`) is a mesh of particles the world simulates with Jolt's soft bodies (`runtime/physics/soft_body_simulation.cpp`, the second unit that includes Jolt):
+built from a `soft_body_state` whose `soft_body_mesh` holds the welded triangles at rest and which particles are pinned,
+held together by edge, shear and bend constraints (and a pressure, for a closed mesh), each free particle kept within its rest distance of the nearest pinned one;
+before each step its pinned particles move to where its owner's world matrix puts them and the wind pushes its triangles, and after it the state reports every particle in world space.
+A `soft_body_component` (`"soft_body"`, `runtime/components/soft_body_component.hpp`) makes its node's procedural mesh one (welded with `physics::weld`, the side `pin` names pinned with `pin_side`:
+a flag's edge on its pole, a curtain's on its rail)
+and, every rendered frame after the behaviours, hands the node's `mesh_component` the particles blended between the last two steps, with normals and tangents and, double-sided, a back face
+(`mesh_component::set_deformed_mesh`);
+Lua reaches it through `node:soft_body()`.
 
 A `vehicle_component` (`"vehicle"`, `runtime/components/vehicle_component.hpp`) makes its node's dynamic body a wheeled vehicle on Jolt's vehicle constraint, from pairs of wheels on axles.
 Its settings (`runtime::physics::vehicle_settings`) hold each axle's wheels, suspension, steering, brakes, anti-roll bar and whether it is driven,
@@ -311,7 +320,7 @@ a cut without a time), each frame after the world matrices settle, into an outpu
 above a scene's cameras), disabled while there is no view target so the scene's cameras draw.
 
 Physics, audio and Lua scripting are optional features of the build (`ALPHA_WITH_PHYSICS`, `ALPHA_WITH_AUDIO`, `ALPHA_WITH_SCRIPTING` from `<alpha/config.hpp>`;
-root `CLAUDE.md`): without one, its directory, its components (`rigidbody`, `collider`, `character_controller`, `joint`, `perception` and `perceivable`;
+root `CLAUDE.md`): without one, its directory, its components (`rigidbody`, `collider`, `character_controller`, `joint`, `ragdoll`, `destructible`, `soft_body`, `perception` and `perceivable`;
 `audio_source`, `audio_listener` and `audio_event`), its systems, its Lua bindings and the engine's member for it are compiled out, and code that reaches one guards it with `#if`.
 
 `runtime::animation` (`runtime/animation/`) holds `skeleton` and `animation_clip`, the CPU data and sampling behind skinned meshes and morph-target weights (a track's weight curves,

@@ -299,6 +299,26 @@ namespace runtime
         /** @brief Places the mesh's lightmap UVs in its lightmap; see @ref lightmap_scale_offset. */
         void set_lightmap_scale_offset(const core::math::vec4& scale_offset);
 
+        /**
+         * @brief Draws @p mesh, uploaded on @p device, in place of the
+         *        geometry the component was built with, until
+         *        @ref clear_deformed_mesh: what a soft body draws its
+         *        particles with each frame. The material, @ref mesh and
+         *        @ref local_bounds stay those of the geometry at rest, so a
+         *        scene file saves the mesh it names and a collider fits the
+         *        shape at rest. An empty @p mesh draws nothing.
+         */
+        void set_deformed_mesh(rendering_engine::gpu::device& device, const assets::mesh_data& mesh);
+
+        /** @brief Draws the geometry the component was built with again. */
+        void clear_deformed_mesh();
+
+        /** @brief Whether a deformed mesh is drawn in place of the geometry at rest. */
+        bool is_deformed() const noexcept
+        {
+            return m_deformed;
+        }
+
         /** @brief The proxy in its scene's world; invalid while it has none. */
         rendering_engine::mesh_proxy_handle proxy() const noexcept
         {
@@ -320,6 +340,11 @@ namespace runtime
         std::shared_ptr<rendering_engine::mesh_asset> m_private_mesh;
         std::optional<core::math::aabb> m_bounds;
         bool m_private{false};
+        // The geometry drawn in place of the rest while deformed, and its
+        // bounds.
+        std::shared_ptr<rendering_engine::mesh_asset> m_deformed_mesh;
+        std::optional<core::math::aabb> m_deformed_bounds;
+        bool m_deformed{false};
         std::shared_ptr<const lightmap_asset> m_lightmap;
         core::math::vec4 m_lightmap_scale_offset{1.0f, 1.0f, 0.0f, 0.0f};
 

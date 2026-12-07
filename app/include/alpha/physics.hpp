@@ -3,11 +3,11 @@
 
 /**
  * @file physics.hpp
- * @brief Rigid bodies, characters, joints, ragdolls, vehicles, navigation and AI perception: the rigid-body,
- *        collider, character controller, joint, ragdoll and vehicle components (with the ragdoll assets they lay
- *        over a skeleton, alpha::physics::load_ragdoll), the physics world's queries, the navigation mesh, its path
- *        queries, its agents and links and its bake, and the perception and perceivable components with the noises
- *        gameplay makes for them (alpha::ai::perception_world, alpha::ai::noise).
+ * @brief Rigid bodies, characters, joints, ragdolls, vehicles, soft bodies, navigation and AI perception: the
+ *        rigid-body, collider, character controller, joint, ragdoll, vehicle and soft body components (with the ragdoll
+ *        assets they lay over a skeleton, alpha::physics::load_ragdoll), the physics world's queries, the navigation
+ *        mesh, its path queries, its agents and links and its bake, and the perception and perceivable components with
+ *        the noises gameplay makes for them (alpha::ai::perception_world, alpha::ai::noise).
  *
  * @par Stability
  * Unstable: may change in a minor release (app/CLAUDE.md).
@@ -33,6 +33,7 @@
 #include <runtime/components/perception_component.hpp>
 #include <runtime/components/ragdoll_component.hpp>
 #include <runtime/components/rigidbody_component.hpp>
+#include <runtime/components/soft_body_component.hpp>
 #include <runtime/components/vehicle_component.hpp>
 #include <runtime/navigation/navigation_world.hpp>
 #include <runtime/physics/physics_events.hpp>
@@ -54,9 +55,10 @@ namespace alpha
     using runtime::perception_settings;
     using runtime::ragdoll_component;
     using runtime::rigidbody_component;
+    using runtime::soft_body_component;
     using runtime::vehicle_component;
-    /// The physics world, its queries and events, the body, collider, character, joint, ragdoll and vehicle
-    /// settings, and ragdoll assets.
+    /// The physics world, its queries and events, the body, collider, character, joint, ragdoll, vehicle and soft
+    /// body settings, and ragdoll assets.
     namespace physics = runtime::physics;
     /// The navigation world (its path queries and crowd) and the agents' settings.
     namespace navigation = runtime::navigation;

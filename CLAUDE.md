@@ -260,7 +260,7 @@ There is no `docs/` tree: reference material lives in doxygen comments next to t
   - `ALPHAENGINE_WITH_METAL` (Apple platforms)
   - `ALPHAENGINE_WITH_NETWORKING` (yojimbo, the network transport `core/net`, the engine's network hub `runtime/networking.hpp`, replication `runtime/replication` and the `replicated` component,
     and Lua's `net` table)
-  - `ALPHAENGINE_WITH_PHYSICS` (Jolt, `runtime/physics`, the rigidbody, collider, character controller, joint, ragdoll and destructible components, the ragdoll assets and the debris pool,
+  - `ALPHAENGINE_WITH_PHYSICS` (Jolt, `runtime/physics`, the rigidbody, collider, character controller, joint, ragdoll, destructible and soft body components, the ragdoll assets and the debris pool,
     Lua's `physics` table,
     and navigation: Recast and Detour, `runtime/navigation`, the navigation components, Lua's `navigation` table, and AI perception: `runtime/ai/perception`, the perception components,
     Lua's `perception` table)
