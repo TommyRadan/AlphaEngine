@@ -23,6 +23,7 @@
 #include <rendering_engine/gpu/bindless.hpp>
 #include <rendering_engine/gpu/buffer.hpp>
 #include <rendering_engine/gpu/command_encoder.hpp>
+#include <rendering_engine/gpu/display.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu/overlay_renderer.hpp>
 #include <rendering_engine/gpu/pipeline.hpp>
@@ -647,6 +648,54 @@ namespace rendering_engine::gpu
         // is rebuilt.
         virtual bool swapchain_encodes_srgb() const = 0;
 
+        // -- Display output -----------------------------------------------
+
+        // Ask for the swapchain to present in @p encoding. The device
+        // rebuilds its swapchain at the top of the next frame that finds
+        // the encoding it presents in differ from what
+        // @ref resolve_display_encoding gives for this request and the
+        // display's capabilities, so a display that lacks the encoding
+        // keeps (or returns to) SDR. @ref display_encoding::sdr, the
+        // default, is what every device starts with.
+        void request_display_encoding(display_encoding encoding) noexcept
+        {
+            m_requested_display_encoding = encoding;
+        }
+
+        // The encoding last asked for with @ref request_display_encoding.
+        display_encoding requested_display_encoding() const noexcept
+        {
+            return m_requested_display_encoding;
+        }
+
+        // The encoding the swapchain presents in now: what a frame's
+        // final pass encodes for. Changes only at a frame top.
+        virtual display_encoding active_display_encoding() const = 0;
+
+        // What the display the device presents to offers: the encodings
+        // the device can present in there, and, where the graphics API or
+        // the window system reports them, whether the system's HDR mode
+        // is on and the display's SDR white and peak luminance.
+        virtual display_capabilities query_display_capabilities() const = 0;
+
+        // What the window system reports about the display (the engine
+        // forwards it at start-up and whenever it changes); a backend
+        // whose graphics API reports less completes its capabilities
+        // from it (@ref merge_display_state).
+        void set_display_hdr_state(const display_hdr_state& state) noexcept
+        {
+            m_display_hdr_state = state;
+        }
+
+        // The HDR10 metadata the display is handed while the device
+        // presents in @ref display_encoding::hdr10, from the next frame
+        // on, where the graphics API carries it.
+        void set_hdr_metadata(const hdr_metadata& metadata) noexcept
+        {
+            m_hdr_metadata = metadata;
+            ++m_hdr_metadata_revision;
+        }
+
         // Allocate an off-screen render target: zero or more colour
         // attachments and an optional depth attachment, as
         // @ref render_target_descriptor lays out. Every attachment the
@@ -806,6 +855,15 @@ namespace rendering_engine::gpu
         device_features m_features{};
         device_limits m_limits{};
         device_info m_info{};
+
+        // The display output state the non-virtual setters above keep for
+        // the backend, which reads it at its frame top. The revision
+        // counts @ref set_hdr_metadata calls, so a backend applies new
+        // metadata once.
+        display_encoding m_requested_display_encoding{display_encoding::sdr};
+        display_hdr_state m_display_hdr_state{};
+        hdr_metadata m_hdr_metadata{};
+        uint32_t m_hdr_metadata_revision{0};
 
     private:
         float m_texture_lod_bias{0.0f};

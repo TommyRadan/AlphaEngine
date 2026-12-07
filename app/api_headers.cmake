@@ -107,6 +107,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     rendering_engine/gpu/buffer.hpp
     rendering_engine/gpu/command_encoder.hpp
     rendering_engine/gpu/device.hpp
+    rendering_engine/gpu/display.hpp
     rendering_engine/gpu/handle.hpp
     rendering_engine/gpu/overlay_renderer.hpp
     rendering_engine/gpu/pipeline.hpp

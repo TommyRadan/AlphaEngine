@@ -599,6 +599,16 @@ namespace rendering_engine::gpu::backend::metal
         return false;
     }
 
+    display_encoding mtl_device::active_display_encoding() const
+    {
+        return display_encoding::sdr;
+    }
+
+    display_capabilities mtl_device::query_display_capabilities() const
+    {
+        return merge_display_state(display_capabilities{}, m_display_hdr_state);
+    }
+
     // -- Capabilities ----------------------------------------------------------
 
     texture_usage mtl_device::format_support(texture_format format) const
