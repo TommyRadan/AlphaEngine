@@ -309,7 +309,7 @@ function node:scripts() end
 ---@return table
 function node:add_script(path, properties) end
 --- Adds a component of a registered type ("light", "camera", "decal", "particles", "mesh", "rigidbody",
---- "collider", "character_controller", "joint", ...).
+--- "collider", "character_controller", "joint", "vehicle", ...).
 ---@param type string
 ---@param fields? table registered fields to set before it attaches
 ---@return component
@@ -447,13 +447,27 @@ function component:valid() end
 -- set_root_motion(target, mode), root_motion() and set_ik_target(name, target, weight); a rigidbody add_force(f), add_force_at(f, p), add_torque(t),
 -- add_impulse(i), add_impulse_at(i, p), add_angular_impulse(i), wake_up() and is_sleeping(); a
 -- character controller move(v), jump(speed), set_velocity(v), velocity() and is_grounded(); a joint
--- position() and is_simulated(); a navigation agent set_destination(v), stop(), destination() (nil
+-- position() and is_simulated(); a vehicle set_input(throttle, steering, brake, handbrake) (brake
+-- and handbrake 0 when left out), set_throttle(v), set_steering(v), set_brake(v), set_handbrake(v),
+-- set_gear(n), input(), is_simulated(), forward_speed(), engine_rpm(), gear(), wheel_count(),
+-- wheels_in_contact() and wheel(i) (a vehicle_wheel); a navigation agent set_destination(v), stop(), destination() (nil
 -- without one), arrived(), velocity() and on_mesh(); a behaviour tree blackboard(), status(),
 -- active_path() and halt(); a perception component target(), sees(node), visible(), last_seen(),
 -- heard(), heard_source() and forget(); an audio source play(), stop() and is_playing(); an audio
 -- event play(), stop(), is_playing() and set_parameter(name, value); a sequence
 -- player play(), pause(), stop(), seek(time), time(), length() and is_playing(); a particle effect
 -- the methods of particles below.
+
+--- One wheel of a vehicle as of the last physics step (a vehicle's wheel(i): 2i - 1 is axle i's left
+--- wheel, 2i its right one).
+---@class vehicle_wheel
+---@field contact boolean whether it touches the ground
+---@field contact_point vec3? where it touches, in world space
+---@field contact_node node? the node it stands on
+---@field suspension_length number metres from its suspension's attachment to its centre
+---@field steer_angle number degrees, positive to the left
+---@field rotation number degrees about its axle
+---@field spin number degrees per second, positive rolling forward
 
 --- A behaviour tree's blackboard (a behaviour tree component's blackboard(), a Lua leaf's ctx.blackboard).
 ---@class blackboard

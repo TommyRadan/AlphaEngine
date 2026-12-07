@@ -291,7 +291,7 @@
  *   component of the type registered under the name @p type (the name a
  *   scene file uses: @c "light", @c "camera", @c "decal", @c "particles", @c "mesh",
  *   @c "rigidbody",
- *   @c "collider", @c "character_controller", @c "joint",
+ *   @c "collider", @c "character_controller", @c "joint", @c "vehicle",
  *   @c "audio_source", @c "audio_reverb_zone", @c "audio_event", ... and
  *   any a game module
  *   registers), with the registered fields @p fields names set before it
@@ -341,7 +341,17 @@
  *   @c wake_up() and @c is_sleeping(); for a character controller,
  *   @c move(v), @c jump(speed), @c set_velocity(v), @c velocity() and
  *   @c is_grounded(); for a joint, @c position() and
- *   @c is_simulated(); for a navigation agent (@c "nav_agent"),
+ *   @c is_simulated(); for a vehicle, @c set_input(throttle, steering,
+ *   brake, handbrake) (the brake and handbrake 0 when left out),
+ *   @c set_throttle(v), @c set_steering(v), @c set_brake(v),
+ *   @c set_handbrake(v), @c set_gear(n), @c input() (a table of the five),
+ *   @c is_simulated(), @c forward_speed(), @c engine_rpm(), @c gear(),
+ *   @c wheel_count(), @c wheels_in_contact() and @c wheel(i) (wheel @p i,
+ *   1-based, as a table: @c contact, @c contact_point and @c contact_node
+ *   while it touches the ground, @c suspension_length, @c steer_angle,
+ *   @c rotation and @c spin; an error past the last wheel), its settings
+ *   being its fields (@c max_engine_torque, @c axle_1, ...); for a
+ *   navigation agent (@c "nav_agent"),
  *   @c set_destination(v), @c stop(), @c destination() (@c nil without
  *   one), @c arrived(), @c velocity() and @c on_mesh(); for a behaviour
  *   tree (@c "behavior_tree"), @c blackboard() (its blackboard: @c get(key),
