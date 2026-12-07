@@ -62,6 +62,23 @@ namespace rendering_engine::gpu
         debug_layer_mode debug_layer{debug_layer_mode::automatic};
     };
 
+    // What the device renders on, filled by the backend during @c init and
+    // read through @ref device::info: what a frame's time on this device
+    // stands for, such as a time budget a script checks.
+    struct device_info
+    {
+        // The API the device renders through.
+        backend_type backend{backend_type::vulkan};
+        // A software rasterizer (WARP on Direct3D 12, lavapipe on Vulkan)
+        // rather than a GPU: the frame's GPU work runs on the CPU, beside
+        // the engine's own threads.
+        bool software{false};
+        // The API's validation checks every call: the Direct3D 12 debug
+        // layer, the Khronos validation layer the engine enables in a tools
+        // build, or Metal's API validation (@c MTL_DEBUG_LAYER).
+        bool validation{false};
+    };
+
     // What the device can do, filled by the backend during @c init
     // from the physical device it brought up and read through
     // @ref device::features. Every flag is a hard gate:
@@ -321,6 +338,13 @@ namespace rendering_engine::gpu
         const device_limits& limits() const noexcept
         {
             return m_limits;
+        }
+
+        // What the device renders on, valid after @ref init. See
+        // @ref device_info.
+        const device_info& info() const noexcept
+        {
+            return m_info;
         }
 
         // The uses (@ref texture_usage bits) a texture of @p format
@@ -778,9 +802,10 @@ namespace rendering_engine::gpu
 
     protected:
         // Filled by the backend in @c init; see @ref features /
-        // @ref limits.
+        // @ref limits / @ref info.
         device_features m_features{};
         device_limits m_limits{};
+        device_info m_info{};
 
     private:
         float m_texture_lod_bias{0.0f};

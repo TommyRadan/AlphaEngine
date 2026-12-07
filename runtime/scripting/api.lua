@@ -1531,6 +1531,12 @@ time = {}
 --- An image-based-lighting environment and sky background.
 ---@class environment
 
+--- What the graphics device renders on.
+---@class device_info
+---@field backend string "vulkan", "d3d12" or "metal"
+---@field software boolean a software rasterizer (WARP, lavapipe) on the CPU rather than a GPU
+---@field validation boolean the API's validation checks every call (the D3D12 debug layer, Vulkan's validation layer, Metal's API validation)
+
 --- A texture a camera renders into and a material samples; each holder keeps it alive.
 ---@class render_texture
 ---@field width integer read only
@@ -1560,6 +1566,9 @@ function render.create_sky(settings) end
 --- Makes the environment the scene's background and lit materials' ambient; nil clears it.
 ---@param environment environment?
 function render.set_environment(environment) end
+--- What the graphics device renders on, or nil while the engine does not render.
+---@return device_info?
+function render.device() end
 
 engine = {}
 --- Asks the engine to quit, as closing the window does; the frame loop ends after the frame.
