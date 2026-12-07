@@ -43,6 +43,25 @@ namespace rendering_engine
                                             float radius,
                                             float error);
 
+    /** @brief Which of a cluster's groups are held (see @c cluster_cut_selected). */
+    struct cluster_residency
+    {
+        // Whether the cluster's own group is resident.
+        bool present{true};
+        // Whether the finer group the cluster stands for is absent, so that
+        // the cluster is drawn in its place.
+        bool source_absent{false};
+    };
+
+    /**
+     * @brief The cut rule over projected errors: a resident cluster is drawn
+     *        when its parent's error covers more than @p threshold and its
+     *        own covers at most @p threshold or its finer group is absent.
+     *        With every group resident the cut it draws is closed.
+     */
+    ALPHA_API bool
+    cluster_cut_selected(float own_error, float parent_error, float threshold, const cluster_residency& residency = {});
+
     /**
      * @brief Whether @p view draws @p cluster of a hierarchy: its own error
      *        covers at most the threshold and its parent's more (without a
@@ -51,5 +70,6 @@ namespace rendering_engine
     ALPHA_API bool cluster_level_selected(const cluster_lod_view& view,
                                           const core::math::mat4& world,
                                           float world_scale,
-                                          const assets::mesh_cluster& cluster);
+                                          const assets::mesh_cluster& cluster,
+                                          const cluster_residency& residency = {});
 } // namespace rendering_engine

@@ -109,18 +109,46 @@ float cull_projected_error(CullView view, CullMember member, float4 sphere, floa
     return worldError * scale / max(distance, 1.0e-4);
 }
 
-// Whether the cluster is the level drawn for the view: its own error covers
-// at most the threshold and its parent's more. Without a scale every cluster
-// of the finest level is (an error of 0, under a coarser parent's).
-bool cull_selected_level(CullView view, CullMember member, CullCluster cluster)
+// Which of a cluster's groups the GPU holds: whether its own is resident,
+// and whether the finer group it stands for is absent, so that it is drawn
+// in that group's place. The cluster buffer holds every mesh's whole
+// hierarchy, so each group is resident.
+struct ClusterResidency
 {
-    float threshold = asfloat(view.flags.w);
+    bool present;
+    bool sourceAbsent;
+};
+
+ClusterResidency cull_cluster_residency(CullMember member, uint cluster)
+{
+    ClusterResidency residency;
+    residency.present = true;
+    residency.sourceAbsent = false;
+    return residency;
+}
+
+// The cut rule over projected errors (cluster_cut_selected's twin): a
+// resident cluster whose parent's error covers more than the threshold, and
+// whose own covers at most the threshold or whose finer group is absent.
+bool cull_cut_rule(float ownError, float parentError, float threshold, ClusterResidency residency)
+{
+    return residency.present && parentError > threshold && (ownError <= threshold || residency.sourceAbsent);
+}
+
+// Whether the cluster is the level drawn for the view. Without a scale the
+// rule runs on the raw errors against 0, which keeps the finest level (an
+// error of 0, under a coarser parent's).
+bool cull_selected_level(CullView view, CullMember member, CullCluster cluster, uint clusterIndex)
+{
+    ClusterResidency residency = cull_cluster_residency(member, clusterIndex);
     if (asfloat(view.flags.z) == 0.0)
     {
-        return cluster.errors.x <= 0.0 && cluster.errors.y > 0.0;
+        return cull_cut_rule(cluster.errors.x, cluster.errors.y, 0.0, residency);
     }
-    return cull_projected_error(view, member, cluster.lodSphere, cluster.errors.x) <= threshold &&
-           cull_projected_error(view, member, cluster.parentSphere, cluster.errors.y) > threshold;
+    return cull_cut_rule(cull_projected_error(view, member, cluster.lodSphere, cluster.errors.x),
+                         cull_projected_error(view, member, cluster.parentSphere, cluster.errors.y),
+                         asfloat(view.flags.w),
+                         residency);
 }
 
 [numthreads(WIDTH, 1, 1)]
@@ -167,7 +195,7 @@ void cs_main(uint3 group_id : SV_GroupID, uint3 local_id : SV_GroupThreadID)
             float3 worldMin;
             float3 worldMax;
             cull_world_box(member, cluster.boundsMin.xyz, cluster.boundsMax.xyz, worldMin, worldMax);
-            keep = cull_selected_level(view, member, cluster) && cull_in_frustum(view, worldMin, worldMax) &&
+            keep = cull_selected_level(view, member, cluster, local) && cull_in_frustum(view, worldMin, worldMax) &&
                    !cull_backfacing(view, member, cluster);
             if (keep && testPyramid)
             {
