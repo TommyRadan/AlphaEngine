@@ -56,10 +56,12 @@ namespace rendering_engine::gpu::backend::d3d12
         static constexpr texture_format depth_format = texture_format::depth32_float;
 
         /**
-         * @brief Creates the swapchain for @p hwnd at @p width x @p height.
+         * @brief Creates the swapchain for @p hwnd at @p width x @p height,
+         *        on the device of @p adapter.
          * @return false, after logging why, when it cannot be created.
          */
         bool create(IDXGIFactory4* factory,
+                    IDXGIAdapter1* adapter,
                     ID3D12Device* device,
                     ID3D12CommandQueue* queue,
                     HWND hwnd,
@@ -176,6 +178,10 @@ namespace rendering_engine::gpu::backend::d3d12
         void read_capabilities();
 
         ID3D12Device* m_device{nullptr};
+        // The device's adapter, whose outputs read_capabilities looks the
+        // window's display up among, and the window.
+        com_ptr<IDXGIAdapter1> m_adapter;
+        HWND m_hwnd{nullptr};
         com_ptr<IDXGISwapChain3> m_swapchain;
         std::array<com_ptr<ID3D12Resource>, buffer_count> m_buffers{};
         std::array<D3D12_CPU_DESCRIPTOR_HANDLE, buffer_count> m_rtvs{};
