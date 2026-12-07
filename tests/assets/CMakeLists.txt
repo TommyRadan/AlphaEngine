@@ -4,6 +4,7 @@
 # The unit tests of assets/, one file per area; tests/CMakeLists.txt adds this
 # directory.
 target_sources(alpha_tests PRIVATE
+    animation_compression_tests.cpp
     asset_database_tests.cpp
     behavior_tree_tests.cpp
     bvh_tests.cpp

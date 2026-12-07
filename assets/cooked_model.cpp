@@ -103,6 +103,41 @@ namespace assets
                     put<uint8_t>(static_cast<uint8_t>(key.ease));
                 }
             }
+
+            void channel(const quantized_channel& value)
+            {
+                put<uint8_t>(static_cast<uint8_t>(value.mode));
+                put<uint8_t>(value.components);
+                put<uint8_t>(value.quantized ? 1 : 0);
+                put<uint32_t>(static_cast<uint32_t>(value.times.size()));
+                raw(value.times.data(), value.times.size() * sizeof(float));
+                const std::size_t count = value.times.size() * value.components;
+                if (value.quantized)
+                {
+                    raw(value.minimum.data(), value.components * sizeof(float));
+                    raw(value.extent.data(), value.components * sizeof(float));
+                    if (value.values.size() != count)
+                    {
+                        throw std::runtime_error{"a compressed channel has the wrong number of values"};
+                    }
+                    raw(value.values.data(), count * sizeof(uint16_t));
+                }
+                else
+                {
+                    if (value.exact.size() != count)
+                    {
+                        throw std::runtime_error{"a compressed channel has the wrong number of values"};
+                    }
+                    raw(value.exact.data(), count * sizeof(float));
+                }
+            }
+        };
+
+        // How an animation's tracks are written.
+        enum class animation_encoding : uint8_t
+        {
+            curves,
+            compressed,
         };
 
         struct reader
@@ -188,6 +223,42 @@ namespace assets
                     key.in_tangent = get<T>();
                     key.out_tangent = get<T>();
                     key.ease = static_cast<core::math::easing>(get<uint8_t>());
+                }
+                return value;
+            }
+
+            // A compressed channel of @p components components per key (or
+            // none, with no keys).
+            quantized_channel channel(uint8_t components)
+            {
+                quantized_channel value;
+                const auto mode = get<uint8_t>();
+                if (mode > static_cast<uint8_t>(core::math::interpolation::linear))
+                {
+                    throw std::runtime_error{"a compressed channel has an unknown interpolation"};
+                }
+                value.mode = static_cast<core::math::interpolation>(mode);
+                value.components = get<uint8_t>();
+                value.quantized = get<uint8_t>() != 0;
+                const std::size_t keys = count(sizeof(float));
+                if (value.components != components && !(value.components == 0 && keys == 0))
+                {
+                    throw std::runtime_error{"a compressed channel has the wrong number of components"};
+                }
+                value.times.resize(keys);
+                raw(value.times.data(), keys * sizeof(float));
+                const std::size_t total = keys * value.components;
+                if (value.quantized)
+                {
+                    raw(value.minimum.data(), value.components * sizeof(float));
+                    raw(value.extent.data(), value.components * sizeof(float));
+                    value.values.resize(total);
+                    raw(value.values.data(), total * sizeof(uint16_t));
+                }
+                else
+                {
+                    value.exact.resize(total);
+                    raw(value.exact.data(), total * sizeof(float));
                 }
                 return value;
             }
@@ -555,7 +626,8 @@ namespace assets
 
     std::vector<std::byte> write_cooked_model(const gltf_document& document,
                                               const std::filesystem::path& content_root,
-                                              std::string_view path_prefix)
+                                              std::string_view path_prefix,
+                                              std::span<const std::optional<compressed_animation>> compressed)
     {
         static_assert(
             std::is_trivially_copyable_v<core::math::vec3> && std::is_trivially_copyable_v<core::math::vec4> &&
@@ -643,20 +715,44 @@ namespace assets
         }
 
         out.put<uint32_t>(static_cast<uint32_t>(document.animations.size()));
-        for (const gltf_animation& animation : document.animations)
+        for (std::size_t a = 0; a < document.animations.size(); ++a)
         {
+            const gltf_animation& animation = document.animations[a];
             out.text(animation.name);
-            out.put<uint32_t>(static_cast<uint32_t>(animation.tracks.size()));
-            for (const gltf_node_track& track : animation.tracks)
+            const compressed_animation* packed =
+                a < compressed.size() && compressed[a].has_value() ? &*compressed[a] : nullptr;
+            if (packed != nullptr)
             {
-                out.index(track.node);
-                out.curve(track.translation);
-                out.curve(track.rotation);
-                out.curve(track.scale);
-                out.put<uint32_t>(static_cast<uint32_t>(track.weights.size()));
-                for (const core::math::curve<float>& weights : track.weights)
+                out.put(animation_encoding::compressed);
+                out.put<uint32_t>(static_cast<uint32_t>(packed->tracks.size()));
+                for (const compressed_track& track : packed->tracks)
                 {
-                    out.curve(weights);
+                    out.index(track.node);
+                    out.channel(track.translation);
+                    out.channel(track.rotation);
+                    out.channel(track.scale);
+                    out.put<uint32_t>(static_cast<uint32_t>(track.weights.size()));
+                    for (const core::math::curve<float>& weights : track.weights)
+                    {
+                        out.curve(weights);
+                    }
+                }
+            }
+            else
+            {
+                out.put(animation_encoding::curves);
+                out.put<uint32_t>(static_cast<uint32_t>(animation.tracks.size()));
+                for (const gltf_node_track& track : animation.tracks)
+                {
+                    out.index(track.node);
+                    out.curve(track.translation);
+                    out.curve(track.rotation);
+                    out.curve(track.scale);
+                    out.put<uint32_t>(static_cast<uint32_t>(track.weights.size()));
+                    for (const core::math::curve<float>& weights : track.weights)
+                    {
+                        out.curve(weights);
+                    }
                 }
             }
             out.put<uint32_t>(static_cast<uint32_t>(animation.events.size()));
@@ -786,13 +882,27 @@ namespace assets
             for (gltf_animation& animation : document.animations)
             {
                 animation.name = in.text();
+                const auto encoding = version >= 8 ? in.get<animation_encoding>() : animation_encoding::curves;
+                if (encoding != animation_encoding::curves && encoding != animation_encoding::compressed)
+                {
+                    throw std::runtime_error{"an animation has an unknown encoding"};
+                }
                 animation.tracks.resize(in.count(1));
                 for (gltf_node_track& track : animation.tracks)
                 {
                     track.node = in.index();
-                    track.translation = in.curve<core::math::vec3>();
-                    track.rotation = in.curve<core::math::quat>();
-                    track.scale = in.curve<core::math::vec3>();
+                    if (encoding == animation_encoding::compressed)
+                    {
+                        track.translation = decode_vec3(in.channel(3));
+                        track.rotation = decode_quat(in.channel(4));
+                        track.scale = decode_vec3(in.channel(3));
+                    }
+                    else
+                    {
+                        track.translation = in.curve<core::math::vec3>();
+                        track.rotation = in.curve<core::math::quat>();
+                        track.scale = in.curve<core::math::vec3>();
+                    }
                     if (version >= 3)
                     {
                         track.weights.resize(in.count(sizeof(uint8_t) + sizeof(uint32_t)));

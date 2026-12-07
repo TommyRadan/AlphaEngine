@@ -24,6 +24,7 @@
 #include <nlohmann/json.hpp>
 
 #include <alpha/config.hpp>
+#include <assets/animation_compression.hpp>
 #include <assets/asset_database.hpp>
 #include <assets/behavior_tree.hpp>
 #include <assets/color.hpp>
@@ -222,7 +223,40 @@ namespace assets
                     build_clusters(primitive.geometry);
                 }
             }
-            return write_cooked_model(document, source_root, path_prefix);
+            // Each animation is compressed within the meta's error bound (or
+            // the default one), unless the meta turns compression off.
+            std::vector<std::optional<compressed_animation>> compressed;
+            compressed.reserve(document.animations.size());
+            for (const gltf_animation& clip : document.animations)
+            {
+                compressed.push_back(compress_animation(document, clip, animation->compression));
+                if (!animation->compression.enabled)
+                {
+                    continue;
+                }
+                if (const std::optional<compressed_animation>& packed = compressed.back())
+                {
+                    LOG_DBG("cook: %s: animation '%s' compressed to %zu of %zu keys and %zu of %zu bytes, within "
+                            "%.3g m (bound %.3g m)",
+                            label.c_str(),
+                            clip.name.c_str(),
+                            packed->kept_keys,
+                            packed->source_keys,
+                            packed->kept_bytes,
+                            packed->source_bytes,
+                            static_cast<double>(packed->error),
+                            static_cast<double>(animation->compression.max_error));
+                }
+                else
+                {
+                    LOG_DBG("cook: %s: animation '%s' stored as its curves: compression would not hold it within %.3g "
+                            "m or would not make it smaller",
+                            label.c_str(),
+                            clip.name.c_str(),
+                            static_cast<double>(animation->compression.max_error));
+                }
+            }
+            return write_cooked_model(document, source_root, path_prefix, compressed);
         }
 
         /** @brief An audio asset encoded to the format its meta names, and that format's extension. */

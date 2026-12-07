@@ -68,6 +68,35 @@ namespace assets
                 }
             }
         }
+        if (animation.contains("compression"))
+        {
+            const nlohmann::json& compression = animation["compression"];
+            if (compression.is_boolean() && !compression.get<bool>())
+            {
+                read.compression.enabled = false;
+                return read;
+            }
+            if (!compression.is_object())
+            {
+                error = "\"animation.compression\" is neither false nor an object";
+                return std::nullopt;
+            }
+            for (const auto& [key, target] : {std::pair{"max_error", &read.compression.max_error},
+                                              std::pair{"shell_distance", &read.compression.shell_distance}})
+            {
+                const auto value = compression.find(key);
+                if (value == compression.end())
+                {
+                    continue;
+                }
+                if (!value->is_number() || !(value->get<double>() > 0.0))
+                {
+                    error = std::string{"\"animation.compression."} + key + "\" is not a number more than 0";
+                    return std::nullopt;
+                }
+                *target = value->get<float>();
+            }
+        }
         return read;
     }
 

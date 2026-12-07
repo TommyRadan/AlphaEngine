@@ -4,8 +4,8 @@
 /**
  * @file model_animation.hpp
  * @brief What a model's meta asks of its animations: the events each one
- *        fires (footsteps, hits), read from the meta's @c animation
- *        object.
+ *        fires (footsteps, hits) and how the cook compresses them, read
+ *        from the meta's @c animation object.
  *
  * The events of a model's animations are authored in its meta, under its
  * @c settings, keyed by the animation's name:
@@ -15,7 +15,8 @@
  *     "events": {
  *       "walk": [ { "time": 0.0, "name": "footstep", "data": "left" },
  *                 { "time": 0.4, "name": "footstep", "data": "right" } ]
- *     }
+ *     },
+ *     "compression": { "max_error": 0.0001, "shell_distance": 0.03 }
  *   }
  * }
  * @endcode
@@ -24,6 +25,12 @@
  * A tools build's loose import gives the document its meta's events
  * (@ref apply_animation_events); the cook writes them into the cooked model,
  * which a cooked build reads them back from.
+ *
+ * The cook compresses a model's animations within an error bound
+ * (assets/animation_compression.hpp). @c compression is @c false to store
+ * them as they are, or an object whose @c max_error and @c shell_distance
+ * (both in metres, more than 0) replace the defaults; without it the cook
+ * compresses with the defaults.
  */
 
 #pragma once
@@ -36,6 +43,7 @@
 
 #include <nlohmann/json_fwd.hpp>
 
+#include <assets/animation_compression.hpp>
 #include <assets/gltf_importer.hpp>
 
 namespace assets
@@ -45,6 +53,9 @@ namespace assets
     {
         /** @brief The events of each animation, by its name, in the order the meta lists them. */
         std::map<std::string, std::vector<gltf_animation_event>, std::less<>> events;
+
+        /** @brief How the cook compresses the model's animations. */
+        animation_compression_settings compression;
     };
 
     /**
@@ -54,7 +65,9 @@ namespace assets
      *        malformed: an @c animation or @c events that is not an object,
      *        an animation's events that are not an array, or an event without
      *        a @c name string, with a @c time that is not a number of 0 or
-     *        more, or a @c data that is not a string.
+     *        more, or a @c data that is not a string, or a @c compression
+     *        that is neither @c false nor an object, or whose @c max_error or
+     *        @c shell_distance is not a number more than 0.
      */
     std::optional<model_animation_settings> read_model_animation_settings(const nlohmann::json& settings,
                                                                           std::string& error);

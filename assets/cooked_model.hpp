@@ -13,8 +13,9 @@
  * lightmap UVs (@ref mesh_data::lightmap_uvs) and clusters
  * (@ref mesh_data::clusters),
  * the materials, the textures with their samplers, the skins and the
- * animation tracks with their weight curves and events — as little-endian
- * binary after the magic @c "AEMODEL\0" and a format version. Its images come in two kinds: one
+ * animation tracks with their weight curves and events, each animation as
+ * its curves or compressed (assets/animation_compression.hpp) — as
+ * little-endian binary after the magic @c "AEMODEL\0" and a format version. Its images come in two kinds: one
  * with a file of its own is written as that file's path relative to the
  * content root, which a reader resolves (to the cooked texture, in a cooked
  * build) and decodes; one embedded in the glTF (a GLB chunk, a data URI) is
@@ -32,10 +33,12 @@
 #include <filesystem>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include <assets/animation_compression.hpp>
 #include <assets/gltf_importer.hpp>
 #include <assets/image.hpp>
 
@@ -50,7 +53,7 @@ namespace assets
      *        1 to 5 no texture samplers, so their textures read with the
      *        default @ref gltf_texture::sampler, versions 1 to 6 no
      *        clusters, @ref mesh_data::clusters, and versions 1 to 7 no
-     *        animation events).
+     *        animation events or compressed animations).
      */
     inline constexpr uint32_t cooked_model_version = 8;
 
@@ -64,10 +67,17 @@ namespace assets
      * (@c engine: @c engine:/textures/a.png, for a model of the engine's
      * content, assets/engine_content.hpp). Pixels of an image with a file
      * are not written (the file, or its cooked texture, holds them).
+     *
+     * @p compressed holds, per animation of the document in order, the
+     * compressed form @ref compress_animation made of it, written in place of
+     * its curves; an animation past its end, or with none, is written as its
+     * curves. Reading the model back decompresses it (@ref
+     * decompress_animation), so the reader sees ordinary curves either way.
      */
     std::vector<std::byte> write_cooked_model(const gltf_document& document,
                                               const std::filesystem::path& content_root,
-                                              std::string_view path_prefix = {});
+                                              std::string_view path_prefix = {},
+                                              std::span<const std::optional<compressed_animation>> compressed = {});
 
     /**
      * @brief Turns an image file a cooked model names into its pixels:
