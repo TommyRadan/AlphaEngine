@@ -25,6 +25,8 @@ target_sources(alpha_world PRIVATE
     reflection_probe_component.hpp
     mesh_component.cpp
     mesh_component.hpp
+    particle_component.cpp
+    particle_component.hpp
     pawn_component.cpp
     pawn_component.hpp
     placeholder_component.hpp
