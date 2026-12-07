@@ -44,8 +44,9 @@ namespace rendering_engine::gpu::backend::d3d12
                 // Read through the texture slot at the same binding.
                 continue;
             case binding_kind::acceleration_structure:
-                // The device reports no ray queries, so no layout names one.
-                continue;
+                // A shader resource view of the structure, in the table.
+                slot.table_slot = tables.table_size++;
+                break;
             }
             tables.slots.push_back(slot);
         }

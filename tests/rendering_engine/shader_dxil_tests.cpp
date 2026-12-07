@@ -106,6 +106,43 @@ TEST_CASE("dxil rewrite: a point-sprite coordinate parameter becomes the pixel's
     CHECK_FALSE(contains(result.source, "POINT_COORD"));
 }
 
+TEST_CASE("dxil rewrite: a shader that traces rays inline is told apart by its identifiers")
+{
+    CHECK(gpu::dxil_needs_ray_query("RayQuery<RAY_FLAG_NONE> q;"));
+    CHECK(gpu::dxil_needs_ray_query("RaytracingAccelerationStructure scene : register(t0, space0);"));
+    CHECK_FALSE(gpu::dxil_needs_ray_query("float4 ps_main() : SV_Target0 { return 1; }"));
+    // Part of a longer identifier is not the type.
+    CHECK_FALSE(gpu::dxil_needs_ray_query("uint my_RayQuery_count; uint RayQuery2;"));
+}
+
+TEST_CASE("dxil: a compute shader with an inline ray query compiles for shader model 6.5")
+{
+    const std::string source = "[[vk::binding(0, 1)]] RaytracingAccelerationStructure scene;\n"
+                               "[[vk::binding(1, 1)]] RWStructuredBuffer<uint> hits;\n"
+                               "[numthreads(1, 1, 1)] void cs_main(uint3 id : SV_DispatchThreadID)\n"
+                               "{\n"
+                               "    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> query;\n"
+                               "    RayDesc ray;\n"
+                               "    ray.Origin = float3(0, 0, -1);\n"
+                               "    ray.Direction = float3(0, 0, 1);\n"
+                               "    ray.TMin = 0;\n"
+                               "    ray.TMax = 10;\n"
+                               "    query.TraceRayInline(scene, 0, 0xff, ray);\n"
+                               "    query.Proceed();\n"
+                               "    hits[id.x] = query.CommittedStatus() == COMMITTED_TRIANGLE_HIT ? 1u : 0u;\n"
+                               "}\n";
+    const gpu::dxil_rewrite_result rewritten = gpu::rewrite_for_dxil(source, gpu::shader_stage::compute);
+    REQUIRE(rewritten.error.empty());
+    // The structure is a shader resource in its group's space.
+    CHECK(contains(rewritten.source, "register(t0, space1)"));
+
+    gpu::shader_compile_options options{};
+    const std::vector<uint32_t> code =
+        gpu::compile_hlsl(source, gpu::shader_stage::compute, options, gpu::shader_target::dxil);
+    REQUIRE_FALSE(code.empty());
+    CHECK(code[0] == dxil_magic);
+}
+
 TEST_CASE("dxil: every library variant the build precompiles compiles to DXIL")
 {
     // shaders/variants.json, the variants a Release build precompiles,

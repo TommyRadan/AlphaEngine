@@ -285,6 +285,24 @@ namespace rendering_engine::gpu
         }
     } // namespace
 
+    bool dxil_needs_ray_query(std::string_view source)
+    {
+        for (const std::string_view word :
+             {std::string_view{"RayQuery"}, std::string_view{"RaytracingAccelerationStructure"}})
+        {
+            for (size_t at = source.find(word); at != std::string_view::npos; at = source.find(word, at + 1))
+            {
+                const size_t end = at + word.size();
+                if ((at == 0 || !is_identifier_char(source[at - 1])) &&
+                    (end >= source.size() || !is_identifier_char(source[end])))
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     int32_t dxil_bindless_space_of(std::string_view type)
     {
         constexpr std::string_view types[] = {

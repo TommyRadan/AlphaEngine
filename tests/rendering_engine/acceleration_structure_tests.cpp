@@ -10,6 +10,8 @@
 
 #include <core/math/mat4.hpp>
 #include <rendering_engine/gpu/acceleration_structure.hpp>
+#include <rendering_engine/gpu/backend/d3d12/d3d12_layout_tables.hpp>
+#include <rendering_engine/gpu/bind_group.hpp>
 
 namespace
 {
@@ -182,4 +184,24 @@ TEST_CASE("acceleration structures: sizes align up to a power of two, and not at
     CHECK(gpu::align_acceleration_structure_size(257, 256) == 512);
     CHECK(gpu::align_acceleration_structure_size(77, 1) == 77);
     CHECK(gpu::align_acceleration_structure_size(77, 0) == 77);
+}
+
+TEST_CASE("acceleration structures: direct3d 12 gives a structure a view in its group's table and no sampler")
+{
+    namespace d3d12 = rendering_engine::gpu::backend::d3d12;
+    gpu::bind_group_layout_descriptor descriptor{};
+    gpu::bind_group_layout_entry structure{};
+    structure.binding = 0;
+    structure.kind = gpu::binding_kind::acceleration_structure;
+    gpu::bind_group_layout_entry results{};
+    results.binding = 1;
+    results.kind = gpu::binding_kind::storage_texture;
+    descriptor.entries = {structure, results};
+    const d3d12::d3d12_layout_tables tables = d3d12::make_layout_tables(descriptor);
+    REQUIRE(tables.slots.size() == 2);
+    CHECK(tables.slots[0].table_slot == 0);
+    CHECK(tables.slots[0].sampler_slot == UINT32_MAX);
+    CHECK(tables.slots[1].table_slot == 1);
+    CHECK(tables.table_size == 2);
+    CHECK(tables.sampler_table_size == 0);
 }

@@ -187,6 +187,22 @@ namespace rendering_engine::gpu::backend::d3d12
         {
             m_features.timestamp_queries = true;
         }
+        // Inline ray tracing: raytracing tier 1.1 for RayQuery, shader
+        // model 6.5 to compile it, and the DXR device interface.
+        D3D12_FEATURE_DATA_D3D12_OPTIONS5 options5{};
+        D3D12_FEATURE_DATA_SHADER_MODEL shader_model{};
+        shader_model.HighestShaderModel = D3D_SHADER_MODEL_6_5;
+        m_device5.Reset();
+        if (SUCCEEDED(m_device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS5, &options5, sizeof(options5))) &&
+            options5.RaytracingTier >= D3D12_RAYTRACING_TIER_1_1 &&
+            SUCCEEDED(m_device->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &shader_model, sizeof(shader_model))) &&
+            shader_model.HighestShaderModel >= D3D_SHADER_MODEL_6_5 && SUCCEEDED(m_device.As(&m_device5)))
+        {
+            m_features.ray_query = true;
+        }
+        LOG_INF("d3d12: inline ray tracing %s (raytracing tier %d)",
+                m_features.ray_query ? "on" : "off",
+                static_cast<int>(options5.RaytracingTier));
 
         m_limits = device_limits{};
         m_limits.max_texture_size_2d = D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION;
@@ -347,6 +363,7 @@ namespace rendering_engine::gpu::backend::d3d12
         m_transfer.destroy();
         // Nothing executes any more: every resource goes now, before the
         // allocator its memory came from.
+        destroy_acceleration_structures();
         m_query_sets.for_each(
             [](d3d12_query_set& record)
             {
@@ -424,6 +441,7 @@ namespace rendering_engine::gpu::backend::d3d12
         m_dsv_heap.destroy();
         m_messages.detach();
         m_queue.Reset();
+        m_device5.Reset();
         m_device.Reset();
         m_adapter.Reset();
         m_factory.Reset();

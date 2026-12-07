@@ -275,6 +275,46 @@ namespace rendering_engine::gpu::backend::d3d12
         std::vector<uint64_t> written;
     };
 
+    // A buffer an acceleration structure owns outright (its storage, its
+    // scratch, a top-level structure's instances, the compacted size's
+    // post-build target and read-back), outside the buffer table.
+    struct d3d12_owned_buffer
+    {
+        ID3D12Resource* resource{nullptr};
+        D3D12MA::Allocation* allocation{nullptr};
+        D3D12_GPU_VIRTUAL_ADDRESS address{0};
+        uint64_t size{0};
+        // Mapped for the instances and the read-back; null otherwise.
+        std::byte* mapped{nullptr};
+    };
+
+    struct d3d12_acceleration_structure
+    {
+        // The descriptor it was created from: a bottom-level build reads
+        // its geometry, a top-level one its capacity, both its flags.
+        acceleration_structure_descriptor descriptor;
+        // In D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE for
+        // its whole life; its address is the structure.
+        d3d12_owned_buffer storage;
+        // Sized for the larger of a build and an update; in COMMON, which
+        // a build promotes to unordered access.
+        d3d12_owned_buffer scratch;
+        // A top-level structure's instances, one region of max_instances
+        // records per frame slot, in GENERIC_READ for its whole life.
+        d3d12_owned_buffer instances;
+        uint64_t instance_region_stride{0};
+        uint32_t built_instances{0};
+        bool built{false};
+        // With acceleration_structure_allow_compaction: the eight bytes
+        // the build's post-build information is written to, the
+        // read-back copy of them, the fence value the copy completes
+        // with, and the size once read.
+        d3d12_owned_buffer postbuild;
+        d3d12_owned_buffer postbuild_readback;
+        uint64_t postbuild_fence{0};
+        uint64_t compacted_size{0};
+    };
+
     struct d3d12_memory_heap
     {
         uint64_t size{0};
