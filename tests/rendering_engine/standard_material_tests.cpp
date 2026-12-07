@@ -3,14 +3,18 @@
 
 #include <doctest/doctest.h>
 
+#include <assets/texture_sampler.hpp>
 #include <rendering_engine/gpu/bind_group.hpp>
+#include <rendering_engine/gpu/sampler_cache.hpp>
 #include <rendering_engine/gpu/shader_bindings.hpp>
+#include <rendering_engine/gpu/texture.hpp>
 #include <rendering_engine/materials/standard_material.hpp>
 #include <rendering_engine/passes/scene_pass.hpp>
 
 // What the standard material works out without a device: the dielectric
 // reflectance it hands the shader for an index of refraction, the size of
-// its record, and the samplers its layouts hold.
+// its record, the samplers its layouts hold and the sampler a map's
+// sampling names.
 
 TEST_CASE("standard material: the dielectric reflectance of an index of refraction, exactly 0.04 at 1.5")
 {
@@ -63,4 +67,47 @@ TEST_CASE("standard material: its pipelines hold at most 16 samplers per stage, 
         }
     }
     CHECK(found == 4);
+}
+
+TEST_CASE("standard material: a map's default sampling is its cached texture's own sampler, any other is read as named")
+{
+    namespace gpu = rendering_engine::gpu;
+    using rendering_engine::standard_material;
+
+    // A texture of the asset cache: mipmapped, trilinear, repeating and
+    // anisotropic.
+    gpu::texture_descriptor cached{};
+    cached.mipmaps = true;
+    cached.anisotropic = true;
+    cached.mipmap_filter = gpu::mipmap_mode::linear;
+    CHECK(standard_material::map_sampler_descriptor({}, 8.0f, -0.5f) ==
+          gpu::texture_sampler_descriptor(cached, 9, 8.0f, -0.5f));
+
+    // Clamped and mirrored, nearest and without mips: no anisotropy, which
+    // would blur the nearest filter, and no bias, with no level to bias.
+    assets::texture_sampler pixelated;
+    pixelated.wrap_u = assets::texture_wrap::clamp_to_edge;
+    pixelated.wrap_v = assets::texture_wrap::mirrored_repeat;
+    pixelated.mag_filter = assets::texture_filter::nearest;
+    pixelated.min_filter = assets::texture_filter::nearest;
+    pixelated.mip_filter = assets::texture_mip_filter::none;
+    const gpu::sampler_descriptor exact = standard_material::map_sampler_descriptor(pixelated, 8.0f, -0.5f);
+    CHECK(exact.address_u == gpu::address_mode::clamp_edge);
+    CHECK(exact.address_v == gpu::address_mode::mirrored_repeat);
+    CHECK(exact.address_w == gpu::address_mode::repeat);
+    CHECK(exact.mag_filter == gpu::filter_mode::nearest);
+    CHECK(exact.min_filter == gpu::filter_mode::nearest);
+    CHECK(exact.mipmap == gpu::mipmap_mode::none);
+    CHECK(exact.max_anisotropy == 1.0f);
+    CHECK(exact.lod_bias == 0.0f);
+
+    // A mip filter keeps the bias; any filter but trilinear drops the
+    // anisotropy.
+    assets::texture_sampler nearest_levels;
+    nearest_levels.mip_filter = assets::texture_mip_filter::nearest;
+    const gpu::sampler_descriptor stepped = standard_material::map_sampler_descriptor(nearest_levels, 8.0f, -0.5f);
+    CHECK(stepped.mipmap == gpu::mipmap_mode::nearest);
+    CHECK(stepped.min_filter == gpu::filter_mode::linear);
+    CHECK(stepped.max_anisotropy == 1.0f);
+    CHECK(stepped.lod_bias == -0.5f);
 }

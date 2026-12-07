@@ -11,9 +11,11 @@
 
 #include <assets/color.hpp>
 #include <assets/image.hpp>
+#include <assets/texture_sampler.hpp>
 #include <core/export.hpp>
 #include <core/math/vec3.hpp>
 #include <rendering_engine/gpu/handle.hpp>
+#include <rendering_engine/gpu/texture.hpp>
 #include <rendering_engine/gpu/types.hpp>
 #include <rendering_engine/materials/material.hpp>
 #include <rendering_engine/materials/material_template.hpp>
@@ -153,6 +155,16 @@ namespace rendering_engine
         // reference to it, and follows it when its texture is replaced (an
         // asynchronous load resolving, a debug hot reload; see
         // @ref refresh_texture_assets). A null asset clears the map.
+        //
+        // A shared map can also be given the sampling it is read with (the
+        // overloads taking an @c assets::texture_sampler). The default reads
+        // it through its texture's own sampler, which for a texture of the
+        // asset cache is that same default: repeat, trilinear, at the
+        // device's texture anisotropy and level-of-detail bias. Any other
+        // reads it through a sampler of the instance's, built from it by
+        // @ref map_sampler_descriptor and bound beside the texture. Binding
+        // the map again without one, or clearing it, goes back to the
+        // default.
 
         // Bind an albedo (base-colour) texture; its rgb multiplies the
         // base colour and its alpha the output alpha. Replaces any
@@ -160,6 +172,7 @@ namespace rendering_engine
         // data: sRGB by default.
         void set_albedo_map(const assets::image& image, assets::color_space space = assets::color_space::srgb);
         void set_albedo_map(std::shared_ptr<texture_asset> texture);
+        void set_albedo_map(std::shared_ptr<texture_asset> texture, const assets::texture_sampler& sampler);
         void clear_albedo_map();
 
         // Bind a tangent-space normal map; perturbs the shading normal
@@ -168,6 +181,7 @@ namespace rendering_engine
         // default (an sRGB decode would bend the normals).
         void set_normal_map(const assets::image& image, assets::color_space space = assets::color_space::linear);
         void set_normal_map(std::shared_ptr<texture_asset> texture);
+        void set_normal_map(std::shared_ptr<texture_asset> texture, const assets::texture_sampler& sampler);
         void clear_normal_map();
 
         // Bind a metalness map; its red channel multiplies the metalness
@@ -175,6 +189,7 @@ namespace rendering_engine
         // map is bound.
         void set_metalness_map(const assets::image& image, assets::color_space space = assets::color_space::linear);
         void set_metalness_map(std::shared_ptr<texture_asset> texture);
+        void set_metalness_map(std::shared_ptr<texture_asset> texture, const assets::texture_sampler& sampler);
         void clear_metalness_map();
 
         // Bind a roughness map; its red channel multiplies the roughness
@@ -182,6 +197,7 @@ namespace rendering_engine
         // map is bound.
         void set_roughness_map(const assets::image& image, assets::color_space space = assets::color_space::linear);
         void set_roughness_map(std::shared_ptr<texture_asset> texture);
+        void set_roughness_map(std::shared_ptr<texture_asset> texture, const assets::texture_sampler& sampler);
         void clear_roughness_map();
 
         // Bind an ambient-occlusion map; its red channel scales the
@@ -190,6 +206,7 @@ namespace rendering_engine
         // R channel while both are bound.
         void set_occlusion_map(const assets::image& image, assets::color_space space = assets::color_space::linear);
         void set_occlusion_map(std::shared_ptr<texture_asset> texture);
+        void set_occlusion_map(std::shared_ptr<texture_asset> texture, const assets::texture_sampler& sampler);
         void clear_occlusion_map();
 
         // Bind one packed occlusion / roughness / metallic map — R
@@ -201,6 +218,7 @@ namespace rendering_engine
         // @ref set_occlusion_strength(0). Data: linear by default.
         void set_orm_map(const assets::image& image, assets::color_space space = assets::color_space::linear);
         void set_orm_map(std::shared_ptr<texture_asset> texture);
+        void set_orm_map(std::shared_ptr<texture_asset> texture, const assets::texture_sampler& sampler);
         void clear_orm_map();
 
         // How much the occlusion source (the separate map, else the packed
@@ -249,14 +267,18 @@ namespace rendering_engine
         // specular colour map in its order.
         void set_clearcoat_map(const assets::image& image, assets::color_space space = assets::color_space::linear);
         void set_clearcoat_map(std::shared_ptr<texture_asset> texture);
+        void set_clearcoat_map(std::shared_ptr<texture_asset> texture, const assets::texture_sampler& sampler);
         void clear_clearcoat_map();
         void set_clearcoat_roughness_map(const assets::image& image,
                                          assets::color_space space = assets::color_space::linear);
         void set_clearcoat_roughness_map(std::shared_ptr<texture_asset> texture);
+        void set_clearcoat_roughness_map(std::shared_ptr<texture_asset> texture,
+                                         const assets::texture_sampler& sampler);
         void clear_clearcoat_roughness_map();
         void set_clearcoat_normal_map(const assets::image& image,
                                       assets::color_space space = assets::color_space::linear);
         void set_clearcoat_normal_map(std::shared_ptr<texture_asset> texture);
+        void set_clearcoat_normal_map(std::shared_ptr<texture_asset> texture, const assets::texture_sampler& sampler);
         void clear_clearcoat_normal_map();
 
         // Bind KHR_materials_specular's maps: the specular map's alpha
@@ -267,21 +289,37 @@ namespace rendering_engine
         // These are the glTF extension maps, and they share one sampler:
         // without the bindless tier, each is sampled through the sampling
         // state of the first one bound, in the order specular, specular
-        // colour, so they take a single sampler binding between them; a
-        // later map whose own sampling state differs is still read with
-        // the first one's. With the bindless tier, each keeps its own.
+        // colour, clear coat, clear coat roughness, clear coat normal (its
+        // texture's own, or the sampler its sampling names), so they take a
+        // single sampler binding between them; a later map whose own
+        // sampling state differs is still read with the first one's. With
+        // the bindless tier, each keeps its own.
         void set_specular_map(const assets::image& image, assets::color_space space = assets::color_space::linear);
         void set_specular_map(std::shared_ptr<texture_asset> texture);
+        void set_specular_map(std::shared_ptr<texture_asset> texture, const assets::texture_sampler& sampler);
         void clear_specular_map();
         void set_specular_color_map(const assets::image& image, assets::color_space space = assets::color_space::srgb);
         void set_specular_color_map(std::shared_ptr<texture_asset> texture);
+        void set_specular_color_map(std::shared_ptr<texture_asset> texture, const assets::texture_sampler& sampler);
         void clear_specular_color_map();
 
         // Bind an emissive map; multiplied into the emissive term. Colour
         // data: sRGB by default.
         void set_emissive_map(const assets::image& image, assets::color_space space = assets::color_space::srgb);
         void set_emissive_map(std::shared_ptr<texture_asset> texture);
+        void set_emissive_map(std::shared_ptr<texture_asset> texture, const assets::texture_sampler& sampler);
         void clear_emissive_map();
+
+        // The standalone sampler a map read with @p sampler binds: its wrap
+        // modes on U and V (W repeats) and its filters. The default's
+        // filtering, linear within and between levels, filters
+        // anisotropically at @p anisotropy, as the device's sampler of a
+        // surface texture does (@c gpu::device::texture_anisotropy); any
+        // other filtering is read exactly as named, with no anisotropy,
+        // which would blur a nearest filter. A sampler with a mip filter
+        // takes @p lod_bias (@c gpu::device::texture_lod_bias).
+        static gpu::sampler_descriptor
+        map_sampler_descriptor(const assets::texture_sampler& sampler, float anisotropy, float lod_bias);
 
         // Attach an image-based-lighting environment. Its irradiance,
         // prefiltered specular (the skybox mip chain) and BRDF LUT replace
@@ -403,20 +441,27 @@ namespace rendering_engine
             std::shared_ptr<texture_asset> asset;
             // The asset's generation the bind group was built against.
             uint64_t generation{0};
+            // The sampling the map is read with, and the sampler the
+            // instance built from it when it is not the default; without
+            // one, the map is read through its texture's own sampler.
+            assets::texture_sampler sampling{};
+            gpu::sampler sampler{};
 
             gpu::texture handle() const;
             bool bound() const;
         };
 
-        // The texture bound at the first extension slot: the first glTF
-        // extension map that is bound, in slot order, whose sampler every
-        // extension map is read through; none when no extension map is.
-        gpu::texture extension_sampler_carrier() const;
+        // The first glTF extension map that is bound, in slot order: what
+        // the first extension slot binds, whose sampler every extension map
+        // is read through; null when no extension map is.
+        const map_slot* extension_sampler_slot() const;
 
         // Drop whatever @p slot holds (freeing a private upload).
         void release_slot(map_slot& slot);
         void set_slot_image(map_slot& slot, const assets::image& image, assets::color_space space);
-        void set_slot_asset(map_slot& slot, std::shared_ptr<texture_asset> texture);
+        void set_slot_asset(map_slot& slot,
+                            std::shared_ptr<texture_asset> texture,
+                            const assets::texture_sampler& sampling = {});
         void clear_slot(map_slot& slot);
 
         // The floats of the per-material block (iblParams, specular and the

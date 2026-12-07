@@ -118,6 +118,18 @@ namespace tests
         return it != m_layouts.end() ? &it->second : nullptr;
     }
 
+    const gpu::sampler_descriptor* null_device::find_sampler(gpu::sampler handle) const
+    {
+        const auto it = m_samplers.find(handle.id);
+        return it != m_samplers.end() ? &it->second : nullptr;
+    }
+
+    const gpu::bind_group_descriptor* null_device::find_bind_group(gpu::bind_group handle) const
+    {
+        const auto it = m_bind_groups.find(handle.id);
+        return it != m_bind_groups.end() ? &it->second : nullptr;
+    }
+
     void null_device::init(const gpu::surface_desc& /*surface*/, uint32_t /*frames_in_flight*/) {}
 
     void null_device::quit() {}
@@ -161,11 +173,21 @@ namespace tests
         return {};
     }
 
-    void null_device::set_texture_anisotropy(float /*level*/) {}
-
-    gpu::sampler null_device::create_sampler(const gpu::sampler_descriptor& /*descriptor*/)
+    void null_device::set_texture_anisotropy(float level)
     {
-        return gpu::sampler{next_id()};
+        m_texture_anisotropy = level;
+    }
+
+    float null_device::texture_anisotropy() const noexcept
+    {
+        return m_texture_anisotropy;
+    }
+
+    gpu::sampler null_device::create_sampler(const gpu::sampler_descriptor& descriptor)
+    {
+        const gpu::sampler handle{next_id()};
+        m_samplers[handle.id] = descriptor;
+        return handle;
     }
 
     gpu::shader_module null_device::create_shader_module(const gpu::shader_module_descriptor& descriptor)
@@ -257,9 +279,11 @@ namespace tests
         return {};
     }
 
-    gpu::bind_group null_device::create_bind_group(const gpu::bind_group_descriptor& /*descriptor*/)
+    gpu::bind_group null_device::create_bind_group(const gpu::bind_group_descriptor& descriptor)
     {
-        return gpu::bind_group{next_id()};
+        const gpu::bind_group handle{next_id()};
+        m_bind_groups[handle.id] = descriptor;
+        return handle;
     }
 
     gpu::query_set null_device::create_query_set(const gpu::query_set_descriptor& /*descriptor*/)
@@ -280,7 +304,10 @@ namespace tests
         m_textures.erase(handle.id);
     }
 
-    void null_device::destroy(gpu::sampler /*handle*/) {}
+    void null_device::destroy(gpu::sampler handle)
+    {
+        m_samplers.erase(handle.id);
+    }
 
     void null_device::destroy(gpu::shader_module handle)
     {
@@ -298,7 +325,10 @@ namespace tests
         m_compute_pipelines.erase(handle.id);
     }
 
-    void null_device::destroy(gpu::bind_group /*handle*/) {}
+    void null_device::destroy(gpu::bind_group handle)
+    {
+        m_bind_groups.erase(handle.id);
+    }
 
     void null_device::destroy(gpu::query_set /*handle*/) {}
 

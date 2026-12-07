@@ -28,14 +28,16 @@ namespace tests
     /**
      * @brief A @c gpu::device with no GPU behind it.
      *
-     * Every create call hands out a new handle, and a buffer keeps the bytes
-     * written into it. A pipeline is checked as the Vulkan backend checks
-     * it, against what its shaders' SPIR-V binds
-     * (@c gpu::check_pipeline_bindings): one whose layouts do not hold its
-     * shaders' resources is not created, and the mismatch is kept in
-     * @ref pipeline_errors. Nothing is drawn: a command encoder, a
-     * swapchain or an overlay renderer is never made. The device reports no
-     * optional feature, so a template on it does not draw by index.
+     * Every create call hands out a new handle, a buffer keeps the bytes
+     * written into it, and a sampler and a bind group keep the descriptors
+     * they were created from (@ref find_sampler, @ref find_bind_group). A
+     * pipeline is checked as the Vulkan backend checks it, against what its
+     * shaders' SPIR-V binds (@c gpu::check_pipeline_bindings): one whose
+     * layouts do not hold its shaders' resources is not created, and the
+     * mismatch is kept in @ref pipeline_errors. Nothing is drawn: a command
+     * encoder, a swapchain or an overlay renderer is never made. The device
+     * reports no optional feature, so a template on it does not draw by
+     * index.
      *
      * With @ref set_runs_compute, it stands in for a device that computes:
      * a command encoder records compute passes, counting their dispatches,
@@ -102,6 +104,19 @@ namespace tests
         const rendering_engine::gpu::bind_group_layout_descriptor*
         find_layout(rendering_engine::gpu::bind_group_layout handle) const;
 
+        /** @brief The descriptor the live sampler @p handle was created from, or null. */
+        const rendering_engine::gpu::sampler_descriptor* find_sampler(rendering_engine::gpu::sampler handle) const;
+
+        /** @brief The live samplers. */
+        std::size_t sampler_count() const noexcept
+        {
+            return m_samplers.size();
+        }
+
+        /** @brief The descriptor the live bind group @p handle was created from, or null. */
+        const rendering_engine::gpu::bind_group_descriptor*
+        find_bind_group(rendering_engine::gpu::bind_group handle) const;
+
         void init(const rendering_engine::gpu::surface_desc& surface, uint32_t frames_in_flight) override;
         void quit() override;
         rendering_engine::gpu::texture_usage
@@ -117,6 +132,7 @@ namespace tests
         create_memory_heap(const rendering_engine::gpu::memory_heap_descriptor& descriptor) override;
         rendering_engine::gpu::memory_usage memory_stats() const override;
         void set_texture_anisotropy(float level) override;
+        float texture_anisotropy() const noexcept override;
         rendering_engine::gpu::sampler
         create_sampler(const rendering_engine::gpu::sampler_descriptor& descriptor) override;
         rendering_engine::gpu::shader_module
@@ -220,6 +236,9 @@ namespace tests
         std::map<uint64_t, rendering_engine::gpu::pipeline_descriptor> m_pipelines;
         std::vector<std::string> m_pipeline_errors;
         std::map<uint64_t, rendering_engine::gpu::texture_descriptor> m_textures;
+        std::map<uint64_t, rendering_engine::gpu::sampler_descriptor> m_samplers;
+        std::map<uint64_t, rendering_engine::gpu::bind_group_descriptor> m_bind_groups;
+        float m_texture_anisotropy{1.0f};
         std::set<uint64_t> m_compute_pipelines;
         bool m_runs_compute{false};
         std::size_t m_dispatches{0};

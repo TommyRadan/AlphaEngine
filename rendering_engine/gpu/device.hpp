@@ -363,6 +363,12 @@ namespace rendering_engine::gpu
         // @c rendering_engine::graphics_settings::anisotropy; 1 until then.
         virtual void set_texture_anisotropy(float level) = 0;
 
+        // The level @ref set_texture_anisotropy set, 1 until then: what a
+        // standalone sampler that stands in for a surface texture's own (a
+        // material map read through a sampler of its material's) asks for,
+        // so it filters as the texture's own sampler would.
+        virtual float texture_anisotropy() const noexcept = 0;
+
         // The level-of-detail bias of the samplers baked onto textures
         // created with @c texture_descriptor::anisotropic (the surface
         // textures: material maps, image assets), from the next
