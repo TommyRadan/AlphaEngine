@@ -8,11 +8,26 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
 #include <vector>
 
 #include <assets/foliage.hpp>
 #include <core/math/math.hpp>
 #include <rendering_engine/foliage/foliage_cells.hpp>
+#include <rendering_engine/foliage/foliage_material.hpp>
+#include <rendering_engine/gpu/backend/null/null_device.hpp>
+#include <rendering_engine/gpu/buffer.hpp>
+#include <rendering_engine/material_library.hpp>
+#include <rendering_engine/materials/material.hpp>
+#include <rendering_engine/materials/material_template.hpp>
+#include <rendering_engine/mesh_proxy.hpp>
+#include <rendering_engine/passes/shadow_casters.hpp>
+#include <rendering_engine/renderables/draw_data.hpp>
+#include <rendering_engine/renderables/draw_item.hpp>
+#include <tests/support/material_fixture.hpp>
+#include <tests/support/test_support.hpp>
 
 namespace
 {
@@ -35,6 +50,37 @@ namespace
         const float dz = std::max({box.min.z - point.z, 0.0f, point.z - box.max.z});
         return std::sqrt(dx * dx + dy * dy + dz * dz);
     }
+
+    // The light and draw-data layouts the shadow passes build their casters
+    // against.
+    struct shadow_layouts
+    {
+        explicit shadow_layouts(rendering_engine::gpu::device& on) : device(&on)
+        {
+            rendering_engine::gpu::bind_group_layout_entry entry{0,
+                                                                 rendering_engine::gpu::binding_kind::uniform_buffer};
+            entry.has_dynamic_offset = true;
+            rendering_engine::gpu::bind_group_layout_descriptor light_descriptor{};
+            light_descriptor.entries.push_back(entry);
+            light = on.create_bind_group_layout(light_descriptor);
+            draw = on.create_bind_group_layout(rendering_engine::draw_data_layout_descriptor());
+        }
+
+        ~shadow_layouts()
+        {
+            device->destroy(light);
+            device->destroy(draw);
+        }
+
+        shadow_layouts(const shadow_layouts&) = delete;
+        shadow_layouts& operator=(const shadow_layouts&) = delete;
+        shadow_layouts(shadow_layouts&&) = delete;
+        shadow_layouts& operator=(shadow_layouts&&) = delete;
+
+        rendering_engine::gpu::device* device;
+        rendering_engine::gpu::bind_group_layout light{};
+        rendering_engine::gpu::bind_group_layout draw{};
+    };
 } // namespace
 
 TEST_CASE("foliage picks a level of detail by distance, holding it near a switch")
@@ -232,4 +278,63 @@ TEST_CASE("foliage culls and picks the levels of a million plants")
     CHECK(levels == at_step);
     rendering_engine::select_foliage_cells(grid.cells(), lods, viewer, levels);
     CHECK(levels == back);
+}
+
+TEST_CASE("foliage material: instanced, cut out, swaying, and its shadow caster sways alike")
+{
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+    rendering_engine::gpu::backend::null::null_device device;
+    tests::material_layouts layouts{device};
+    rendering_engine::material_library library;
+    layouts.init(library);
+
+    const rendering_engine::material_template_descriptor descriptor =
+        rendering_engine::foliage_material_template(rendering_engine::gpu::bind_group_layout{});
+    CHECK_FALSE(rendering_engine::validate_material_template(descriptor).has_value());
+
+    CHECK(library.find_template(rendering_engine::foliage_material_names::template_name) == nullptr);
+    const std::shared_ptr<rendering_engine::material_template> tmpl =
+        rendering_engine::foliage_material_template(library);
+    REQUIRE(tmpl != nullptr);
+    CHECK(rendering_engine::foliage_material_template(library) == tmpl);
+    CHECK(tmpl->has_shadow_caster());
+
+    {
+        std::unique_ptr<rendering_engine::material> plant = rendering_engine::make_foliage_material(tmpl);
+        REQUIRE(plant != nullptr);
+        CHECK(plant->has_keyword("INSTANCED"));
+        CHECK(plant->is_alpha_tested());
+        CHECK(plant->params().double_sided);
+        CHECK_FALSE(plant->draws_in_depth_prepass());
+        CHECK(plant->required_vertex_format() == assets::vertex_format::position_uv_normal);
+        CHECK(plant->pipeline().valid());
+
+        rendering_engine::set_foliage_wind(*plant,
+                                           rendering_engine::foliage_wind{core::math::vec2{0.0f, 2.0f}, 0.3f, 0.5f});
+        const std::optional<core::math::vec4> wind = plant->parameter(rendering_engine::foliage_material_names::wind);
+        REQUIRE(wind.has_value());
+        CHECK(wind->x == doctest::Approx(0.0f));
+        CHECK(wind->y == doctest::Approx(1.0f));
+        CHECK(wind->z == doctest::Approx(0.3f));
+        CHECK(wind->w == doctest::Approx(0.5f));
+
+        // Its instanced draws cast through its own caster, which compiles
+        // with the instance stream and the wind.
+        const shadow_layouts shadow{device};
+        rendering_engine::alpha_tested_shadow_pipeline alpha =
+            rendering_engine::make_alpha_tested_shadow_pipeline(shadow.light, shadow.draw, {}, {}, {}, {});
+        rendering_engine::gpu::buffer_descriptor stream{};
+        stream.size = 4 * sizeof(rendering_engine::mesh_instance);
+        stream.usage = rendering_engine::gpu::buffer_usage_vertex;
+        rendering_engine::draw_item item{};
+        item.mat = plant.get();
+        item.instance_buffer = device.create_buffer(stream);
+        rendering_engine::prepare_alpha_tested_shadow_pipeline(device, alpha, item);
+        REQUIRE(alpha.template_casters.size() == 1);
+        CHECK(rendering_engine::alpha_tested_shadow_pipeline_for(alpha, item).valid());
+        CHECK(device.pipeline_errors().empty());
+        rendering_engine::destroy_alpha_tested_shadow_pipeline(device, alpha);
+        device.destroy(item.instance_buffer);
+    }
+    library.quit();
 }

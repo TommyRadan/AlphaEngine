@@ -58,6 +58,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     include/transmission.hlsli
     include/virtual_texture.hlsli
     materials/basic.hlsl
+    materials/foliage.hlsl
     materials/grid.hlsl
     materials/instanced.hlsl
     materials/line.hlsl
