@@ -13,6 +13,7 @@ target_sources(alpha_tests PRIVATE
     bindless_tests.cpp
     clouds_tests.cpp
     cluster_page_residency_tests.cpp
+    cluster_page_streamer_tests.cpp
     coordinate_convention_tests.cpp
     cull_plan_tests.cpp
     debug_draw_tests.cpp

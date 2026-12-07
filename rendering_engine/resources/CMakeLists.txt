@@ -6,6 +6,8 @@ target_sources(alpha_render PRIVATE
     asset_cache.hpp
     cluster_page_residency.cpp
     cluster_page_residency.hpp
+    cluster_page_streamer.cpp
+    cluster_page_streamer.hpp
     font_asset.cpp
     font_asset.hpp
     gltf_model.cpp
