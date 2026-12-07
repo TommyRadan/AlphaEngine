@@ -54,11 +54,34 @@ namespace assets
      *        1 to 5 no texture samplers, so their textures read with the
      *        default @ref gltf_texture::sampler, versions 1 to 6 no
      *        clusters, @ref mesh_data::clusters, versions 1 to 7 no
-     *        animation events or compressed animations, and versions 1 to
-     *        8 no cluster hierarchy, @ref mesh_data::cluster_hierarchy, nor
-     *        the clusters' errors).
+     *        animation events or compressed animations, versions 1 to 8
+     *        no cluster hierarchy, @ref mesh_data::cluster_hierarchy, nor
+     *        the clusters' errors, and versions 1 to 9 no cluster pages,
+     *        @ref mesh_data::cluster_pages).
      */
-    inline constexpr uint32_t cooked_model_version = 9;
+    inline constexpr uint32_t cooked_model_version = 10;
+
+    /**
+     * @brief The bytes a cooked model with cluster pages ends in: where its
+     *        page section starts, a 64-bit offset, and the magic
+     *        @c "AEPAGES\0".
+     *
+     * A model whose geometry has cluster pages (@ref mesh_data::cluster_pages)
+     * holds their payloads after the document, back to back, each at its
+     * @ref cluster_page::offset from the section's start, then this
+     * trailer; @ref read_cooked_model reads the document and leaves the
+     * payloads where they are, so a renderer reads each page as a range of
+     * the file when it needs it.
+     */
+    inline constexpr std::size_t cooked_model_trailer_size = 16;
+
+    /**
+     * @brief Where the page section of the cooked model whose last bytes are
+     *        @p trailer starts (the size of its document), or
+     *        @c std::nullopt when they are not a page section's trailer.
+     *        @p trailer may be the whole model.
+     */
+    std::optional<uint64_t> cooked_model_page_section(std::span<const std::byte> trailer) noexcept;
 
     /**
      * @brief @p document in the cooked model format.
@@ -92,6 +115,10 @@ namespace assets
     /**
      * @brief Reads a cooked model from @p bytes back into the document
      *        @c import_gltf would have made of its source.
+     *
+     * @p bytes is the whole model, or its document alone (the bytes before
+     * its page section, @ref cooked_model_page_section); the cluster pages'
+     * payloads are left in the file, their @ref cluster_page::bytes empty.
      *
      * @p source is the source glTF's path as the engine names it (through
      * the VFS); its canonical identity (@c core::vfs::canonical_key) becomes
