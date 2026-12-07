@@ -17,7 +17,7 @@ The engine logs at `error` while the tests run, since several of them feed it ma
   when one case runs longer than `ALPHAENGINE_TESTS_CASE_TIMEOUT` seconds (default 180, `0` for no limit), so a deadlock fails the run in minutes with or without the trace;
   a case that waits on another thread bounds its own wait as well and fails with a message (`tests/core/async_io_tests.cpp`).
 - `support/` — what the tests share: `temporary_directory` (a scratch directory removed afterwards), `scoped_environment_variable`,
-  `scoped_log_level` and `read_file`, and `null_device`, a `gpu::device` with no GPU behind it (`null_device.hpp`), all in namespace `tests`.
+  `scoped_log_level` and `read_file`, all in namespace `tests`.
 - `consumer/` — not a unit test:
   - two minimal games that add the engine with `add_subdirectory()` and define their executables with `alpha_add_game()`,
     `lua_game/` (a scene and Lua scripts, no native code, with a label drawn in the engine's built-in font) and `native_game/` (a game module in C++), each with its `project.json` and `content/`;
@@ -80,7 +80,7 @@ its own helpers the same way (`<tests/support/test_support.hpp>`), and nothing f
   and the backend's device-free decisions in `rendering_engine/gpu/backend/vulkan/vk_negotiate.hpp` (the target links the Vulkan headers, not the loader).
   No backend's device comes up here.
   What is built on a device — the material library and its templates, a pass's pipelines
-  — is built on `tests::null_device`, which hands out handles, keeps what is written to a buffer and the descriptors of its samplers and bind groups,
+  — is built on the null backend's device (`gpu::backend::null::null_device`, `rendering_engine/gpu/backend/null/null_device.hpp`), which hands out handles, keeps what is written to a buffer and the descriptors of its samplers and bind groups,
   and holds every pipeline to what its shaders' SPIR-V binds, as a backend does (`gpu::check_pipeline_bindings`), refusing one whose layouts do not match;
   it draws nothing, so a test reads what was built (`material_library_tests.cpp`), never an image.
   With `set_runs_compute` it stands in for a device that computes: a command encoder records compute passes,

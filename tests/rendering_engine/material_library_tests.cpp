@@ -17,6 +17,7 @@
 #include <assets/image.hpp>
 #include <assets/texture_sampler.hpp>
 #include <core/math/math.hpp>
+#include <rendering_engine/gpu/backend/null/null_device.hpp>
 #include <rendering_engine/gpu/shader_bindings.hpp>
 #include <rendering_engine/gpu/shader_hot_reload.hpp>
 #include <rendering_engine/gpu/texture.hpp>
@@ -36,7 +37,6 @@
 #include <rendering_engine/renderables/draw_item.hpp>
 #include <rendering_engine/resources/texture_asset.hpp>
 #include <tests/support/material_fixture.hpp>
-#include <tests/support/null_device.hpp>
 #include <tests/support/test_support.hpp>
 
 namespace gpu = rendering_engine::gpu;
@@ -95,7 +95,7 @@ namespace
         library_fixture(library_fixture&&) = delete;
         library_fixture& operator=(library_fixture&&) = delete;
 
-        tests::null_device device;
+        rendering_engine::gpu::backend::null::null_device device;
         tests::material_layouts layouts;
         tests::mounted_content content;
         rendering_engine::material_library library;
@@ -647,7 +647,7 @@ TEST_CASE("shadow casters: the light block carries the camera's position and the
 TEST_CASE("shadow casters: the shadow passes' pipelines bind what their shaders read of the light block")
 {
     const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
-    tests::null_device device;
+    rendering_engine::gpu::backend::null::null_device device;
     const rendering_engine::shadow_settings settings{};
     {
         const rendering_engine::shadow_pass directional{device, settings};
