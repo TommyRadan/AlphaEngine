@@ -85,6 +85,7 @@ target_sources(alpha_tests PRIVATE
     view_list_tests.cpp
     virtual_shadow_map_tests.cpp
     virtual_texture_residency_tests.cpp
+    virtual_texture_tests.cpp
 )
 
 # The tests of the optional features the build has (cmake/features.cmake).
