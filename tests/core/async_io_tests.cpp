@@ -3,16 +3,20 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <initializer_list>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 #include <core/memory_tracking.hpp>
@@ -26,6 +30,36 @@ namespace
     std::string text_of(const std::vector<std::byte>& bytes)
     {
         return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
+    }
+
+    // How long a test waits for the I/O thread before it gives up and fails; the waits are bounded so a thread that
+    // never answers fails the case with a message instead of holding the run.
+    constexpr std::chrono::seconds k_patience{20};
+
+    // Polls @p condition until it holds, or until the patience is spent.
+    template<typename Condition>
+    bool wait_until(Condition condition)
+    {
+        const auto deadline = std::chrono::steady_clock::now() + k_patience;
+        while (!condition())
+        {
+            if (std::chrono::steady_clock::now() >= deadline)
+            {
+                return false;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds{1});
+        }
+        return true;
+    }
+
+    // Waits for every ticket to be ready, within the patience.
+    bool wait_ready(std::initializer_list<core::io_ticket*> tickets)
+    {
+        return wait_until(
+            [&] {
+                return std::all_of(
+                    tickets.begin(), tickets.end(), [](const core::io_ticket* ticket) { return ticket->ready(); });
+            });
     }
 
     // A mount whose reads wait until the test opens a gate, so a test can
@@ -52,7 +86,8 @@ namespace
             std::unique_lock lock{self.mutex};
             self.entered = true;
             self.changed.notify_all();
-            self.changed.wait(lock, [&self] { return self.open; });
+            // A gate nobody opens lets the read through after the patience, so the I/O thread is not held for good.
+            self.changed.wait_for(lock, k_patience, [&self] { return self.open; });
             self.order.push_back(relative);
             out.assign(relative.size(), std::byte{'x'});
             return true;
@@ -66,10 +101,10 @@ namespace
             return std::nullopt;
         }
 
-        void wait_entered()
+        bool wait_entered()
         {
             std::unique_lock lock{mutex};
-            changed.wait(lock, [this] { return entered; });
+            return changed.wait_for(lock, k_patience, [this] { return entered; });
         }
         void release()
         {
@@ -92,11 +127,7 @@ TEST_CASE("async io: a read finishes on the I/O thread with the file's bytes, wh
     core::io_ticket range = io.read({.path = "a.txt", .offset = 2, .size = 3});
     core::io_ticket tail = io.read({.path = "a.txt", .offset = 5});
     core::io_ticket missing = io.read({.path = "missing.txt"});
-    for (core::io_ticket* ticket : {&whole, &range, &tail, &missing})
-    {
-        ticket->wait();
-        CHECK(ticket->ready());
-    }
+    REQUIRE_MESSAGE(wait_ready({&whole, &range, &tail, &missing}), "the I/O thread did not finish the reads");
     CHECK(whole.status() == core::io_status::done);
     CHECK(text_of(whole.take_bytes()) == "abcdefgh");
     CHECK(whole.take_bytes().empty());
@@ -117,7 +148,7 @@ TEST_CASE("async io: queued reads are served by priority, then in the order they
 
     // The first read holds the thread while the rest queue up behind it.
     core::io_ticket first = io.read({.path = "first"});
-    gate.wait_entered();
+    REQUIRE_MESSAGE(gate.wait_entered(), "the I/O thread did not start the first read");
     core::io_ticket low = io.read({.path = "low", .priority = 0});
     core::io_ticket high = io.read({.path = "high", .priority = 5});
     core::io_ticket low_later = io.read({.path = "low_later", .priority = 0});
@@ -130,6 +161,7 @@ TEST_CASE("async io: queued reads are served by priority, then in the order they
     CHECK_FALSE(first.cancel());
 
     gate.release();
+    REQUIRE_MESSAGE(wait_ready({&first, &low, &high, &low_later, &raised}), "the I/O thread did not serve the queue");
     io.wait_idle();
     CHECK(gate.order == std::vector<std::string>{"first", "raised", "high", "low", "low_later"});
     CHECK(dropped.take_bytes().empty());
@@ -148,6 +180,7 @@ TEST_CASE("async io: the completion runs once a read is done, and unread bytes a
         core::io_ticket ticket = io.read({.path = "b.bin"},
                                          [&completions](core::io_ticket& done)
                                          { completions += done.status() == core::io_status::done ? 1 : 0; });
+        REQUIRE_MESSAGE(wait_until([&completions] { return completions.load() == 1; }), "the completion did not run");
         io.wait_idle();
         CHECK(completions == 1);
         CHECK(core::memory::stats(core::memory::tag::io).bytes == before + 1000);
@@ -167,7 +200,7 @@ TEST_CASE("async io: destroying the I/O thread cancels what it has not started")
     {
         core::async_io io{files};
         started = io.read({.path = "started"});
-        gate.wait_entered();
+        REQUIRE_MESSAGE(gate.wait_entered(), "the I/O thread did not start the read");
         queued = io.read({.path = "queued"});
         gate.release();
     }
@@ -191,7 +224,7 @@ TEST_CASE("async io: a write creates or replaces the file on the I/O thread, and
     core::io_ticket first = io.write({.path = target, .bytes = bytes_of("first")});
     core::io_ticket second = io.write({.path = target, .bytes = bytes_of("second")});
     core::io_ticket read_back = io.read({.path = target});
-    read_back.wait();
+    REQUIRE_MESSAGE(wait_ready({&read_back}), "the I/O thread did not serve the read");
     CHECK(first.status() == core::io_status::done);
     CHECK(first.is_write());
     CHECK(first.take_bytes().empty());
@@ -202,7 +235,7 @@ TEST_CASE("async io: a write creates or replaces the file on the I/O thread, and
 
     // A path under a regular file cannot be created.
     core::io_ticket blocked = io.write({.path = target / "child.txt", .bytes = bytes_of("x")});
-    blocked.wait();
+    REQUIRE_MESSAGE(wait_ready({&blocked}), "the I/O thread did not serve the write");
     CHECK(blocked.status() == core::io_status::failed);
     CHECK_FALSE(blocked.error().empty());
 }

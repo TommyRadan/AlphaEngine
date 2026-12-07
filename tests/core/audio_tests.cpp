@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <memory>
@@ -261,9 +262,17 @@ TEST_CASE("audio: the mix runs on another thread while the main thread plays and
 
     // Wait for the device thread's first block, so the loop below runs while
     // the mix is running on that thread instead of possibly finishing first.
-    while (blocks.load(std::memory_order_relaxed) == 0)
+    // The wait is bounded: a device thread that never mixes ends the case with a message, not the run.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{20};
+    while (blocks.load(std::memory_order_relaxed) == 0 && std::chrono::steady_clock::now() < deadline)
     {
-        std::this_thread::yield();
+        std::this_thread::sleep_for(std::chrono::milliseconds{1});
+    }
+    if (blocks.load(std::memory_order_relaxed) == 0)
+    {
+        running.store(false, std::memory_order_relaxed);
+        device.join();
+        FAIL("the device thread mixed no block");
     }
 
     std::vector<core::audio_voice_id> voices;
