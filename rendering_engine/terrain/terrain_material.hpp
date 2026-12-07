@@ -63,6 +63,28 @@ namespace rendering_engine
 
         /** @brief The terrain's side in metres (@c float4, in @c x), which the layers tile across. */
         inline constexpr std::string_view terrain = "terrain";
+
+        /**
+         * @brief The slot that holds the page table of a virtual texture
+         *        drawn as the terrain's albedo, once across it, in place of
+         *        the layers' blend (resources/virtual_texture.hpp), while
+         *        @ref virtual_albedo_keyword is set: the first layer's, which
+         *        the virtual albedo does not sample, since a template has at
+         *        most @c max_material_texture_slots slots.
+         */
+        inline constexpr std::string_view virtual_albedo_table = layer_albedo[0];
+
+        /** @brief The slot of the virtual albedo's page atlas: the second layer's, likewise. */
+        inline constexpr std::string_view virtual_albedo_atlas = layer_albedo[1];
+
+        /** @brief The virtual albedo's layout vector (@c float4, @c virtual_texture::layout_vector). */
+        inline constexpr std::string_view virtual_albedo_layout = "virtual_albedo_layout";
+
+        /** @brief The virtual albedo's pages vector (@c float4, @c virtual_texture::pages_vector). */
+        inline constexpr std::string_view virtual_albedo_pages = "virtual_albedo_pages";
+
+        /** @brief The template's keyword set while a virtual albedo is bound. */
+        inline constexpr std::string_view virtual_albedo_keyword = "VIRTUAL_ALBEDO";
     } // namespace terrain_material_names
 
     /**

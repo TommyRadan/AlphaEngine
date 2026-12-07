@@ -118,6 +118,8 @@
     {"path": "passes/tonemap.hlsl", "stage": "fragment", "defines": [["USE_COLOR_GRADING", "1"]]},
     {"path": "passes/tonemap.hlsl", "stage": "fragment", "defines": [["USE_COLOR_GRADING", "1"], ["USE_AUTO_EXPOSURE", "1"]]},
     {"path": "passes/velocity.hlsl", "stage": "fragment", "defines": []},
+    {"path": "passes/virtual_texture_feedback.hlsl", "stage": "fragment", "defines": []},
+    {"path": "passes/virtual_texture_feedback.hlsl", "stage": "vertex", "defines": []},
     {"path": "passes/volumetric_clouds.hlsl", "stage": "fragment", "defines": []},
     {"path": "passes/volumetric_clouds_composite.hlsl", "stage": "fragment", "defines": []},
     {"path": "passes/volumetric_clouds_composite.hlsl", "stage": "vertex", "defines": []},

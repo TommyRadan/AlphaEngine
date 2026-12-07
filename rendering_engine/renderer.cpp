@@ -59,6 +59,7 @@
 #include <rendering_engine/passes/shadow_settings.hpp>
 #include <rendering_engine/passes/skybox_pass.hpp>
 #include <rendering_engine/passes/ui_pass.hpp>
+#include <rendering_engine/passes/virtual_texture_feedback_pass.hpp>
 #include <rendering_engine/passes/volumetric_clouds_pass.hpp>
 #include <rendering_engine/post_process_settings.hpp>
 #include <rendering_engine/resources/asset_cache.hpp>
@@ -542,6 +543,13 @@ void rendering_engine::renderer::init(const render_services& services)
     add_pass(std::make_unique<volumetric_clouds_pass>(device), pass_placement::in(render_stage::scene));
     add_pass(std::make_unique<particle_pass>(), pass_placement::in(render_stage::scene));
     add_pass(std::make_unique<reflection_history_pass>(), pass_placement::in(render_stage::scene));
+    // The virtual textures' feedback, which also runs the frame's page
+    // streaming; it draws only while a virtual texture is drawn.
+    if (services.assets != nullptr)
+    {
+        add_pass(std::make_unique<virtual_texture_feedback_pass>(device, services.assets->virtual_textures()),
+                 pass_placement::in(render_stage::scene));
+    }
     // Motion vectors are computed from the finalised scene depth, before
     // the post chain consumes the colour.
     add_pass(std::move(velocity), pass_placement::in(render_stage::post));
