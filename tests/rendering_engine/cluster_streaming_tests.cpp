@@ -333,3 +333,55 @@ TEST_CASE("cluster streaming: geometry that cannot stream says why and is placed
     CHECK_FALSE(streaming.refusal(unpaged).empty());
     streaming.quit();
 }
+
+TEST_CASE("cluster streaming: a view asks for the finer pages it would draw, near more than far, within the budget")
+{
+    rendering_engine::gpu::backend::null::null_device device;
+    auto arena = std::make_shared<rendering_engine::mesh_arena>(device);
+    const assets::mesh_data data = paged_sphere();
+    const std::size_t pages = data.cluster_pages.pages.size();
+    std::uint64_t total = 0;
+    for (const assets::cluster_page& page : data.cluster_pages.pages)
+    {
+        total += page.size;
+    }
+    const core::math::mat4 world = core::math::mat4{};
+
+    // The pages held after a view at @p distance has asked for 32 frames
+    // under @p budget.
+    const auto streamed_at = [&](float distance, std::uint64_t budget)
+    {
+        rendering_engine::cluster_streaming streaming;
+        streaming.init(device, nullptr, true, budget, 8);
+        auto asset = rendering_engine::upload_mesh(device, data, data.format, "sphere", arena, &streaming);
+        REQUIRE(asset != nullptr);
+        REQUIRE(asset->streamed);
+        rendering_engine::cluster_lod_view view;
+        view.eye = core::math::vec3{0.0f, 0.0f, distance};
+        view.scale = 540.0f;
+        view.threshold = 1.0f;
+        for (int frame = 0; frame < 32; ++frame)
+        {
+            rendering_engine::request_cluster_pages(streaming, *asset, view, world, 1.0f);
+            streaming.update();
+            CHECK(streaming.stats().residency.resident_bytes + streaming.stats().residency.loading_bytes <=
+                  std::max(budget, std::uint64_t{data.cluster_pages.pages.front().size}));
+        }
+        check_cut(device, *arena, *asset);
+        const auto held = streaming.stats().residency.resident_pages;
+        asset.reset();
+        streaming.update();
+        streaming.quit();
+        return held;
+    };
+
+    const auto far = streamed_at(1000.0f, 1ull << 30u);
+    const auto near = streamed_at(2.0f, 1ull << 30u);
+    CHECK(far == 1);
+    CHECK(near > far);
+    CHECK(near <= pages);
+    // A budget of a third of the pages: the near view holds what fits.
+    const auto tight = streamed_at(2.0f, total / 3);
+    CHECK(tight > 1);
+    CHECK(tight <= near);
+}
