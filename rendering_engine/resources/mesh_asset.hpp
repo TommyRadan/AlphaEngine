@@ -87,6 +87,11 @@ namespace rendering_engine
         // indices from @ref first_index (copied from
         // @c assets::mesh_data::lods); empty for geometry with one level.
         std::vector<assets::mesh_lod> lods;
+        // The clusters of the full level, each a run of its indices from
+        // @ref first_index (copied from @c assets::mesh_data::clusters),
+        // kept on the CPU for the renderer's cluster culling; empty for
+        // geometry without clusters.
+        std::vector<assets::mesh_cluster> clusters;
 
         // The geometry's lightmap UVs, one per vertex (copied from
         // @c assets::mesh_data::lightmap_uvs), kept on the CPU: the renderer

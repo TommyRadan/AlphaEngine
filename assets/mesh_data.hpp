@@ -55,6 +55,32 @@ namespace assets
     };
 
     /**
+     * @brief One cluster (meshlet) of indexed geometry's full level: a run
+     *        of its indices, at most a few dozen triangles over at most a few
+     *        dozen vertices, with the bounds a renderer culls it by.
+     *
+     * The clusters tile the full level's indices in order, so drawing every
+     * cluster draws the full mesh. @ref bounds and the bounding sphere
+     * (@ref sphere_center, @ref sphere_radius) enclose the cluster's
+     * triangles in object space. The cone (@ref cone_apex, @ref cone_axis,
+     * @ref cone_cutoff) bounds their facing: from an eye at @c e, every
+     * triangle faces away, and the cluster can be culled as back faces, when
+     * @c dot(normalize(cone_apex - e), cone_axis) @c >= @c cone_cutoff. A
+     * cutoff of 1 or more never culls (the triangles face too many ways).
+     */
+    struct mesh_cluster
+    {
+        uint32_t first_index{0};
+        uint32_t index_count{0};
+        core::math::aabb bounds{};
+        core::math::vec3 sphere_center{};
+        float sphere_radius{0.0f};
+        core::math::vec3 cone_apex{};
+        core::math::vec3 cone_axis{};
+        float cone_cutoff{1.0f};
+    };
+
+    /**
      * @brief One morph target (blend shape) of indexed geometry: an offset
      *        per vertex of each channel it moves, added to the base vertex
      *        scaled by the target's weight.
@@ -137,6 +163,11 @@ namespace assets
         // overlapping (assets/lightmap_uv.hpp). Kept beside the records
         // rather than in them, so every vertex format can carry them.
         std::vector<core::math::vec2> lightmap_uvs;
+        // The clusters of the full level, in index order, when the geometry
+        // has them (the cook step builds them, assets/mesh_optimize.hpp):
+        // each a run of the full level's indices, together all of them.
+        // Empty for geometry without clusters, which a renderer culls whole.
+        std::vector<mesh_cluster> clusters;
 
         /**
          * @brief Bounds of the positions in @ref vertex_bytes, reading a

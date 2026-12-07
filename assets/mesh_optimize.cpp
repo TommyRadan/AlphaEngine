@@ -3,8 +3,11 @@
 
 #include <assets/mesh_optimize.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <vector>
+
+#include <core/math/aabb.hpp>
 
 #include <core/math/vec2.hpp>
 #include <core/math/vec3.hpp>
@@ -153,5 +156,78 @@ namespace assets
         mesh.indices.insert(mesh.indices.end(), appended.begin(), appended.end());
         mesh.lods = std::move(lods);
         return static_cast<uint32_t>(mesh.lods.size());
+    }
+
+    uint32_t build_clusters(mesh_data& mesh, const cluster_options& options)
+    {
+        if (!optimizable(mesh) || !mesh.clusters.empty() || !mesh.morph_targets.empty() ||
+            mesh.format == vertex_format::position_uv_normal_tangent_skin || options.max_vertices < 3 ||
+            options.max_triangles < 1)
+        {
+            return 0;
+        }
+        const std::size_t level_indices = mesh.lods.empty() ? mesh.indices.size() : mesh.lods.front().index_count;
+        if (level_indices / 3 < std::max<std::size_t>(options.min_triangles, 1))
+        {
+            return 0;
+        }
+        const std::size_t vertex_count = vertex_count_of(mesh);
+        const float* positions = positions_of(mesh);
+
+        const std::size_t bound =
+            meshopt_buildMeshletsBound(level_indices, options.max_vertices, options.max_triangles);
+        std::vector<meshopt_Meshlet> meshlets(bound);
+        std::vector<unsigned int> meshlet_vertices(bound * options.max_vertices);
+        std::vector<unsigned char> meshlet_triangles(bound * options.max_triangles * 3);
+        const std::size_t count = meshopt_buildMeshlets(meshlets.data(),
+                                                        meshlet_vertices.data(),
+                                                        meshlet_triangles.data(),
+                                                        mesh.indices.data(),
+                                                        level_indices,
+                                                        positions,
+                                                        vertex_count,
+                                                        mesh.vertex_stride,
+                                                        options.max_vertices,
+                                                        options.max_triangles,
+                                                        options.cone_weight);
+        meshlets.resize(count);
+
+        std::vector<uint32_t> reordered;
+        reordered.reserve(level_indices);
+        std::vector<mesh_cluster> clusters;
+        clusters.reserve(count);
+        for (const meshopt_Meshlet& meshlet : meshlets)
+        {
+            unsigned int* local_vertices = &meshlet_vertices[meshlet.vertex_offset];
+            unsigned char* local_triangles = &meshlet_triangles[meshlet.triangle_offset];
+            meshopt_optimizeMeshlet(local_vertices, local_triangles, meshlet.triangle_count, meshlet.vertex_count);
+            const meshopt_Bounds bounds = meshopt_computeMeshletBounds(
+                local_vertices, local_triangles, meshlet.triangle_count, positions, vertex_count, mesh.vertex_stride);
+
+            mesh_cluster cluster;
+            cluster.first_index = static_cast<uint32_t>(reordered.size());
+            cluster.index_count = meshlet.triangle_count * 3;
+            bool first = true;
+            for (uint32_t i = 0; i < meshlet.triangle_count * 3; ++i)
+            {
+                const uint32_t vertex = local_vertices[local_triangles[i]];
+                reordered.push_back(vertex);
+                const float* p =
+                    reinterpret_cast<const float*>(mesh.vertex_bytes.data() + std::size_t{vertex} * mesh.vertex_stride);
+                const core::math::vec3 position{p[0], p[1], p[2]};
+                cluster.bounds =
+                    first ? core::math::aabb{position, position} : core::math::merge(cluster.bounds, position);
+                first = false;
+            }
+            cluster.sphere_center = {bounds.center[0], bounds.center[1], bounds.center[2]};
+            cluster.sphere_radius = bounds.radius;
+            cluster.cone_apex = {bounds.cone_apex[0], bounds.cone_apex[1], bounds.cone_apex[2]};
+            cluster.cone_axis = {bounds.cone_axis[0], bounds.cone_axis[1], bounds.cone_axis[2]};
+            cluster.cone_cutoff = bounds.cone_cutoff;
+            clusters.push_back(cluster);
+        }
+        std::copy(reordered.begin(), reordered.end(), mesh.indices.begin());
+        mesh.clusters = std::move(clusters);
+        return static_cast<uint32_t>(mesh.clusters.size());
     }
 } // namespace assets

@@ -154,6 +154,16 @@ TEST_CASE("cook: a cooked model reads back as the document it was written from")
     primitive.geometry.vertex_bytes = {std::byte{1}, std::byte{2}, std::byte{3}, std::byte{4}};
     primitive.geometry.indices = {0, 1, 2, 2, 1, 0};
     primitive.geometry.lods = {assets::mesh_lod{0, 3, 0.0f}, assets::mesh_lod{3, 3, 0.25f}};
+    assets::mesh_cluster cluster;
+    cluster.first_index = 0;
+    cluster.index_count = 3;
+    cluster.bounds = core::math::aabb{core::math::vec3{-1.0f, 0.0f, 0.0f}, core::math::vec3{1.0f, 1.0f, 0.5f}};
+    cluster.sphere_center = core::math::vec3{0.0f, 0.5f, 0.25f};
+    cluster.sphere_radius = 1.25f;
+    cluster.cone_apex = core::math::vec3{0.0f, 0.0f, -1.0f};
+    cluster.cone_axis = core::math::vec3{0.0f, 0.0f, 1.0f};
+    cluster.cone_cutoff = 0.5f;
+    primitive.geometry.clusters = {cluster};
     primitive.geometry.vertex_stride = 4;
     primitive.geometry.bounds =
         core::math::aabb{core::math::vec3{-1.0f, -2.0f, -3.0f}, core::math::vec3{1.0f, 2.0f, 3.0f}};
@@ -224,6 +234,15 @@ TEST_CASE("cook: a cooked model reads back as the document it was written from")
     CHECK(read.primitives[0].geometry.lods[1].first_index == 3);
     CHECK(read.primitives[0].geometry.lods[1].index_count == 3);
     CHECK(read.primitives[0].geometry.lods[1].error == 0.25f);
+    REQUIRE(read.primitives[0].geometry.clusters.size() == 1);
+    const assets::mesh_cluster& read_cluster = read.primitives[0].geometry.clusters[0];
+    CHECK(read_cluster.index_count == 3);
+    CHECK(read_cluster.bounds.max.z == 0.5f);
+    CHECK(read_cluster.sphere_center.y == 0.5f);
+    CHECK(read_cluster.sphere_radius == 1.25f);
+    CHECK(read_cluster.cone_apex.z == -1.0f);
+    CHECK(read_cluster.cone_axis.z == 1.0f);
+    CHECK(read_cluster.cone_cutoff == 0.5f);
     REQUIRE(read.primitives[0].geometry.bounds.has_value());
     CHECK(read.primitives[0].geometry.bounds->min.z == -3.0f);
     CHECK(read.primitives[0].skinned);
