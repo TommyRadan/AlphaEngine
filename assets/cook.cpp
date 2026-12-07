@@ -29,6 +29,7 @@
 #include <assets/color.hpp>
 #include <assets/cooked_model.hpp>
 #include <assets/engine_content.hpp>
+#include <assets/fracture.hpp>
 #include <assets/gltf_importer.hpp>
 #include <assets/hlod_build.hpp>
 #include <assets/image.hpp>
@@ -461,6 +462,28 @@ namespace assets
             return bytes;
         }
 #endif
+
+        // The fracture asset at @p source cut into its pieces, in their
+        // cooked form; empty on failure.
+        std::vector<std::byte> cook_fracture(const std::filesystem::path& source, const std::string& label)
+        {
+            std::string text;
+            if (!core::os::read_text_file(source, text))
+            {
+                LOG_ERR("cook: could not read %s", label.c_str());
+                return {};
+            }
+            std::string error;
+            const std::optional<fracture_settings> settings = parse_fracture_settings(text, label, &error);
+            std::optional<fractured_mesh> fracture =
+                settings.has_value() ? build_fracture(*settings, &error) : std::nullopt;
+            if (!fracture.has_value())
+            {
+                LOG_ERR("cook: %s is not a fracture: %s", label.c_str(), error.c_str());
+                return {};
+            }
+            return write_cooked_fracture(*fracture);
+        }
 
         // The baked reflection probe capture at @p source, checked as it is
         // read and shipped as it is; empty on failure.
@@ -1044,7 +1067,8 @@ namespace assets
             {
                 if (record.importer == "texture" || record.importer == "model" || record.importer == "strings" ||
                     record.importer == "reflection_capture" || record.importer == "lightmap" ||
-                    record.importer == "irradiance_volume" || (alpha::config::physics && record.importer == "navmesh"))
+                    record.importer == "irradiance_volume" || record.importer == "fracture" ||
+                    (alpha::config::physics && record.importer == "navmesh"))
                 {
                     std::vector<std::byte> bytes;
                     std::string_view extension;
@@ -1095,6 +1119,12 @@ namespace assets
                         bytes = cook_irradiance_volume(file, label);
                         extension = ".irradiance.ktx2";
                         count = &report.irradiance_volumes;
+                    }
+                    else if (record.importer == "fracture")
+                    {
+                        bytes = cook_fracture(file, label);
+                        extension = ".afrac";
+                        count = &report.fractures;
                     }
                     else
                     {
@@ -1202,14 +1232,15 @@ namespace assets
             report.failed.emplace_back(asset_manifest_name);
         }
         LOG_INF("cook: %zu textures, %zu models, %zu encoded audio clips, %zu string tables, %zu navigation meshes, "
-                "%zu reflection probe captures, %zu world cell HLODs, %zu lightmaps, %zu irradiance volumes "
-                "and %zu other assets "
+                "%zu fractures, %zu reflection probe captures, %zu world cell HLODs, %zu lightmaps, "
+                "%zu irradiance volumes and %zu other assets "
                 "(%zu of them the engine's, %zu the plugins') from %s into %s%s",
                 report.textures,
                 report.models,
                 report.audio,
                 report.string_tables,
                 report.navmeshes,
+                report.fractures,
                 report.reflection_captures,
                 report.hlods,
                 report.lightmaps,

@@ -211,6 +211,10 @@ namespace assets
         {
             return "particle_effect";
         }
+        if (ends_with(".fracture.json"))
+        {
+            return "fracture";
+        }
         if (ends_with(".btree.json"))
         {
             return "behavior_tree";
