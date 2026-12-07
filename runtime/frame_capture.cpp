@@ -189,6 +189,18 @@ void runtime::frame_capture::after_frame(unsigned int frame_number,
                              {"pending_reads", streaming.pending_reads},
                              {"uploaded_bytes", streaming.uploaded_bytes},
                              {"transitions", streaming.transitions}};
+        // The streamed meshes' cluster pages, while any streams.
+        if (streaming.cluster_meshes != 0)
+        {
+            line["streaming"]["clusters"] = {{"meshes", streaming.cluster_meshes},
+                                             {"resident_bytes", streaming.cluster_resident_bytes},
+                                             {"budget_bytes", streaming.cluster_budget_bytes},
+                                             {"resident_pages", streaming.cluster_resident_pages},
+                                             {"loading_pages", streaming.cluster_loading_pages},
+                                             {"missing_pages", streaming.cluster_missing_pages},
+                                             {"uploaded_pages", streaming.cluster_uploaded_pages},
+                                             {"released_pages", streaming.cluster_released_pages}};
+        }
 
         // The virtual textures: the pages resident in the atlas against its
         // slots, the reads in flight, the pages uploaded this frame and the

@@ -58,8 +58,10 @@ namespace core
 
 namespace rendering_engine
 {
+    class cluster_streaming;
     struct gltf_asset;
     struct gltf_model;
+    struct render_world;
     struct renderer;
 
     namespace gpu
@@ -201,8 +203,27 @@ namespace rendering_engine
          */
         void update_streaming(std::span<const texture_demand> demands);
 
-        /** @brief What the texture streamer holds and did in the latest @ref update_streaming. */
+        /**
+         * @brief What the texture streamer and the cluster streaming hold and
+         *        did in the latest @ref update_streaming and
+         *        @ref update_cluster_streaming.
+         */
         const streaming_stats& streaming() const noexcept;
+
+        /**
+         * @brief One frame of cluster page streaming
+         *        (resources/cluster_streaming.hpp): asks for the pages the
+         *        active camera of @p world needs at @p lod_error_pixels on a
+         *        viewport @p viewport_height pixels high, and carries out the
+         *        plan. Main thread, before the renderer records the frame.
+         */
+        void update_cluster_streaming(const render_world& world, float viewport_height, float lod_error_pixels);
+
+        /** @brief The streamed meshes' cluster pages. */
+        cluster_streaming& clusters() noexcept
+        {
+            return *m_clusters;
+        }
 
         /**
          * @brief How virtual textures stream their pages
@@ -651,6 +672,9 @@ namespace rendering_engine
         core::async_io* m_io{nullptr};
         streaming_settings m_streaming_settings{.enabled = false};
         texture_streamer m_streamer;
+        std::unique_ptr<cluster_streaming> m_clusters;
+        // The latest texture and cluster streaming statistics, gathered by streaming().
+        mutable streaming_stats m_streaming_stats;
         virtual_texturing_settings m_virtual_texturing_settings{.enabled = false};
         virtual_texture_system m_virtual_textures;
         std::shared_ptr<texture_asset> m_placeholder;

@@ -736,16 +736,31 @@ namespace rendering_engine
             .with_env("ALPHAENGINE_TEXTURE_UPLOAD_KB");
         section.add_count(
             "max_pending_reads", &streaming_settings::max_pending_reads, 1, streaming_settings::max_max_pending_reads);
+        section.add_flag("clusters", &streaming_settings::clusters)
+            .with_env("ALPHAENGINE_CLUSTER_STREAMING")
+            .with_cli("--cluster-streaming")
+            .with_help("  --cluster-streaming <on|off>\n"
+                       "                           stream the cluster pages of virtualized geometry\n");
+        section
+            .add_count("cluster_budget_mb",
+                       &streaming_settings::cluster_budget_mb,
+                       1,
+                       streaming_settings::max_cluster_budget_mb)
+            .with_env("ALPHAENGINE_CLUSTER_BUDGET")
+            .with_cli("--cluster-budget")
+            .with_help("  --cluster-budget <MiB>   memory the streamed meshes' cluster pages may hold\n");
         section.set_log_resolved(
             [](const streaming_settings& s)
             {
                 LOG_INF("Streaming settings resolved: enabled=%s texture_budget_mb=%u floor_size=%u "
-                        "upload_kb_per_frame=%u max_pending_reads=%u",
+                        "upload_kb_per_frame=%u max_pending_reads=%u clusters=%s cluster_budget_mb=%u",
                         core::on_off(s.enabled),
                         s.texture_budget_mb,
                         s.floor_size,
                         s.upload_kb_per_frame,
-                        s.max_pending_reads);
+                        s.max_pending_reads,
+                        core::on_off(s.clusters),
+                        s.cluster_budget_mb);
             });
     }
 

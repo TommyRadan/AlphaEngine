@@ -56,5 +56,22 @@ namespace rendering_engine
 
         /** @brief The most reads the streamer keeps queued on the I/O thread at once. */
         unsigned int max_pending_reads{8};
+
+        /**
+         * @brief Stream the cluster pages of virtualized geometry
+         *        (resources/cluster_streaming.hpp): a mesh whose cluster
+         *        hierarchy the cook cut into pages holds only the pages a view
+         *        needs; off, every mesh holds its whole hierarchy.
+         */
+        bool clusters{true};
+
+        /** @brief Upper bound of @ref cluster_budget_mb. */
+        static constexpr unsigned int max_cluster_budget_mb = 65536;
+
+        /**
+         * @brief The memory, in MiB, the streamed meshes' cluster pages may
+         *        hold together; their root pages are kept whatever it is.
+         */
+        unsigned int cluster_budget_mb{256};
     };
 } // namespace rendering_engine

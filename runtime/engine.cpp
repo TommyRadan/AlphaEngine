@@ -1177,6 +1177,8 @@ namespace runtime
                 const platform::window_extent drawable = window->pixel_size();
                 collect_texture_demand(renderer->world(), static_cast<float>(drawable.height), m_texture_demand);
                 assets->update_streaming(m_texture_demand);
+                assets->update_cluster_streaming(
+                    renderer->world(), static_cast<float>(drawable.height), settings->graphics.lod_error_pixels);
             });
         add(stage::render_extract,
             "overlay_finish",
