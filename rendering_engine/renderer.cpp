@@ -59,6 +59,7 @@
 #include <rendering_engine/passes/shadow_pass.hpp>
 #include <rendering_engine/passes/shadow_settings.hpp>
 #include <rendering_engine/passes/skybox_pass.hpp>
+#include <rendering_engine/passes/subsurface_scattering_pass.hpp>
 #include <rendering_engine/passes/ui_pass.hpp>
 #include <rendering_engine/passes/virtual_shadow_pass.hpp>
 #include <rendering_engine/passes/volumetric_clouds_pass.hpp>
@@ -178,6 +179,9 @@ namespace
         settings.auto_exposure.speed_up = source.auto_exposure_speed_up;
         settings.auto_exposure.speed_down = source.auto_exposure_speed_down;
         settings.auto_exposure.compensation = source.auto_exposure_compensation;
+
+        settings.subsurface.enabled = source.subsurface_scattering;
+        settings.subsurface.quality = source.subsurface_scattering_quality;
 
         settings.grading.lut = source.grading_lut;
         settings.grading.intensity = source.grading_intensity;
@@ -545,6 +549,11 @@ void rendering_engine::renderer::init(const render_services& services)
     // post_settings::screen_space_reflections enables them.
     add_pass(std::make_unique<screen_space_reflection_pass>(device), pass_placement::in(render_stage::scene));
     add_pass(std::move(scene), pass_placement::in(render_stage::scene));
+    // The screen-space subsurface diffusion blurs, in place, the diffuse
+    // light the scattering materials hand it apart, before the sky and
+    // the particles draw over the scene; it records nothing on a frame
+    // without a scattering material or with the diffusion off.
+    add_pass(std::make_unique<subsurface_scattering_pass>(device), pass_placement::in(render_stage::scene));
     // The atmosphere's sky-view table, drawn for each view the skybox
     // then draws the atmosphere's sky in; inert while none is set.
     add_pass(std::make_unique<atmosphere_pass>(device), pass_placement::in(render_stage::scene));
@@ -843,6 +852,14 @@ void rendering_engine::renderer::render()
     frame_context frame{};
     frame.lights = m_frame_lights;
     frame.scene_draws = m_mesh_draws.scene_draws();
+    frame.subsurface_draws = std::any_of(frame.scene_draws.begin(),
+                                         frame.scene_draws.end(),
+                                         [](const mesh_draw& draw)
+                                         {
+                                             return draw.drawable && draw.item.mat != nullptr &&
+                                                    (draw.item.mat->variant_key().keywords &
+                                                     keyword_bit(material_keyword::use_subsurface)) != 0;
+                                         });
     frame.overlay_draws = m_mesh_draws.overlay_draws();
     frame.jobs = m_services.jobs;
     frame.ui_draws = m_ui_draws.draws();

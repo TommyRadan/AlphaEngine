@@ -96,6 +96,9 @@ struct lit_surface
     // radius, and the radius, in world units, 0 for none.
     float3 subsurface_color;
     float subsurface_radius;
+    // The profile's number in the profile table, which the screen-space
+    // diffusion reads it by, 0 for none (include/subsurface.hlsli).
+    float subsurface_profile;
 };
 
 // Geometric specular anti-aliasing (Tokuyoshi & Kaplanyan 2019,
@@ -304,6 +307,11 @@ float3 shade_lit_surface(lit_surface surface,
     float3 subsurfaceSpread = subsurface_spread(surface.subsurface_color,
                                                 surface.subsurface_radius,
                                                 subsurface_curvature(normalize(input.worldNormal), input.worldPosition));
+    // While the screen-space diffusion runs for the profile, each light's
+    // diffuse is the plain cosine, which the pass blurs, kept apart here
+    // to hand it the diffuse alone.
+    bool subsurfaceSplit = subsurface_split_active(surface.subsurface_profile);
+    float3 subsurfaceLightDiffuse = ((float3)(0.0));
 #endif
 
     for (int i = 0; i < u_lights.counts.x; ++i)
@@ -318,8 +326,16 @@ float3 shade_lit_surface(lit_surface surface,
         Lo += shadow * brdf(N, V, L, radiance, albedo, metalness, roughness, F0, f90);
 #endif
 #ifdef USE_SUBSURFACE
-        Lo += subsurface_light_delta(
-            N, V, L, radiance, albedo, metalness, F0, f90, shadow, subsurfaceSpread, surface.subsurface_color);
+        if (subsurfaceSplit)
+        {
+            subsurfaceLightDiffuse +=
+                subsurface_light_diffuse(N, V, L, radiance, albedo, metalness, F0, f90, shadow);
+        }
+        else
+        {
+            Lo += subsurface_light_delta(
+                N, V, L, radiance, albedo, metalness, F0, f90, shadow, subsurfaceSpread, surface.subsurface_color);
+        }
 #endif
 #ifdef USE_SHEEN
         sheenLo += shadow * sheen_brdf(N, V, L, radiance, sheenColor, sheenRoughness);
@@ -376,8 +392,16 @@ float3 shade_lit_surface(lit_surface surface,
             Lo += shadow * brdf(N, V, L, radiance, albedo, metalness, roughness, F0, f90);
 #endif
 #ifdef USE_SUBSURFACE
-            Lo += subsurface_light_delta(
-                N, V, L, radiance, albedo, metalness, F0, f90, shadow, subsurfaceSpread, surface.subsurface_color);
+            if (subsurfaceSplit)
+            {
+                subsurfaceLightDiffuse +=
+                    subsurface_light_diffuse(N, V, L, radiance, albedo, metalness, F0, f90, shadow);
+            }
+            else
+            {
+                Lo += subsurface_light_delta(
+                    N, V, L, radiance, albedo, metalness, F0, f90, shadow, subsurfaceSpread, surface.subsurface_color);
+            }
 #endif
 #ifdef USE_SHEEN
             sheenLo += shadow * sheen_brdf(N, V, L, radiance, sheenColor, sheenRoughness);
@@ -401,6 +425,12 @@ float3 shade_lit_surface(lit_surface surface,
                                        N,
                                        toLight / max(dist, 0.0001));
             Lo += light.color.rgb * window * shadow * (areaKD * albedo * area.diffuse + specular);
+#ifdef USE_SUBSURFACE
+            if (subsurfaceSplit)
+            {
+                subsurfaceLightDiffuse += light.color.rgb * window * shadow * areaKD * albedo * area.diffuse;
+            }
+#endif
 #ifdef USE_SHEEN
             // The sheen's lobe is broad: it takes the area light as a
             // diffuse surface of its directional albedo would.
@@ -438,8 +468,16 @@ float3 shade_lit_surface(lit_surface surface,
             Lo += shadow * brdf(N, V, L, radiance, albedo, metalness, roughness, F0, f90);
 #endif
 #ifdef USE_SUBSURFACE
-            Lo += subsurface_light_delta(
-                N, V, L, radiance, albedo, metalness, F0, f90, shadow, subsurfaceSpread, surface.subsurface_color);
+            if (subsurfaceSplit)
+            {
+                subsurfaceLightDiffuse +=
+                    subsurface_light_diffuse(N, V, L, radiance, albedo, metalness, F0, f90, shadow);
+            }
+            else
+            {
+                Lo += subsurface_light_delta(
+                    N, V, L, radiance, albedo, metalness, F0, f90, shadow, subsurfaceSpread, surface.subsurface_color);
+            }
 #endif
 #ifdef USE_SHEEN
             sheenLo += shadow * sheen_brdf(N, V, L, radiance, sheenColor, sheenRoughness);
@@ -451,6 +489,11 @@ float3 shade_lit_surface(lit_surface surface,
     }
 
     float3 ambient;
+#ifdef USE_SUBSURFACE
+    // The ambient's diffuse share, kept apart for the split as each
+    // light's is.
+    float3 subsurfaceAmbientDiffuse = ((float3)(0.0));
+#endif
 #ifdef USE_CLEARCOAT
     float3 coatAmbient = ((float3)(0.0));
 #endif
@@ -472,6 +515,18 @@ float3 shade_lit_surface(lit_surface surface,
                               f90,
                               BAKED_LIGHTING_COORD(input),
                               ibl_intensity);
+#ifdef USE_SUBSURFACE
+        if (subsurfaceSplit)
+        {
+            float3 ambientKD = (1.0 - fresnel_schlick_roughness(max(dot(N, V), 0.0), F0, f90, roughness)) *
+                               (1.0 - metalness);
+            subsurfaceAmbientDiffuse = ambientKD * albedo * ibl_intensity *
+                                       scene_diffuse_irradiance(input.worldPosition,
+                                                                N,
+                                                                BAKED_LIGHTING_COORD(input),
+                                                                irradianceMap.Sample(irradianceMap_sampler, N).rgb);
+        }
+#endif
 #ifdef USE_SHEEN
         sheenAmbient = scene_diffuse_irradiance(input.worldPosition,
                                                 N,
@@ -493,6 +548,9 @@ float3 shade_lit_surface(lit_surface surface,
         float3 flatIrradiance =
             scene_diffuse_irradiance(input.worldPosition, N, BAKED_LIGHTING_COORD(input), u_lights.ambient.rgb);
         ambient = flatIrradiance * albedo * (1.0 - metalness);
+#ifdef USE_SUBSURFACE
+        subsurfaceAmbientDiffuse = ambient;
+#endif
 #ifdef USE_SHEEN
         sheenAmbient = flatIrradiance * sheenColor * sheenAlbedo;
 #endif
@@ -519,6 +577,25 @@ float3 shade_lit_surface(lit_surface surface,
     float coatFresnel = fresnel_schlick(coatNDotV, ((float3)(AE_CLEARCOAT_F0)), 1.0).x;
     color = color * (1.0 - surface.clearcoat * coatFresnel) +
             surface.clearcoat * (coatLo + coatAmbient * occlusion);
+#endif
+#ifdef USE_SUBSURFACE
+    // The diffuse share of the colour, scaled as the colour was: under the
+    // sheen, occluded as the ambient, under the clear coat and fogged.
+    float3 subsurfaceDiffuse = subsurfaceLightDiffuse + subsurfaceAmbientDiffuse * occlusion;
+#ifdef USE_SHEEN
+    subsurfaceDiffuse *= sheenScaling;
+#endif
+#ifdef USE_CLEARCOAT
+    subsurfaceDiffuse *= 1.0 - surface.clearcoat * coatFresnel;
+#endif
+#ifndef NO_FOG
+    // The fog blends the colour toward its own linearly: what it leaves of
+    // the diffuse is the fogged diffuse less the fog of black.
+    subsurfaceDiffuse = apply_fog(subsurfaceDiffuse, input.worldPosition, input.cameraPosition) -
+                        apply_fog(((float3)(0.0)), input.worldPosition, input.cameraPosition);
+#endif
+    ae_subsurface_split = subsurfaceSplit;
+    ae_subsurface_diffuse = subsurfaceDiffuse;
 #endif
 #ifndef NO_FOG
     color = apply_fog(color, input.worldPosition, input.cameraPosition);

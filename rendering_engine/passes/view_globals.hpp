@@ -75,9 +75,14 @@ namespace rendering_engine
         core::math::vec4 reflection_trace;
         core::math::vec4 reflection_history;
         core::math::vec4 reflection_lens;
+        // x 1 while the screen-space subsurface diffusion runs for the view
+        // (subsurface_diffusion_active), when the materials with a
+        // scattering profile hand it their diffuse and specular light
+        // apart, else 0; yzw unused.
+        core::math::vec4 subsurface;
     };
 
-    static_assert(sizeof(view_globals) == 608, "ViewGlobals is seven std140 mat4s and ten vec4s");
+    static_assert(sizeof(view_globals) == 624, "ViewGlobals is seven std140 mat4s and eleven vec4s");
     static_assert(offsetof(view_globals, view) == 0);
     static_assert(offsetof(view_globals, projection) == 64);
     static_assert(offsetof(view_globals, view_projection) == 128);
@@ -95,6 +100,7 @@ namespace rendering_engine
     static_assert(offsetof(view_globals, reflection_trace) == 560);
     static_assert(offsetof(view_globals, reflection_history) == 576);
     static_assert(offsetof(view_globals, reflection_lens) == 592);
+    static_assert(offsetof(view_globals, subsurface) == 608);
 
     // The block for @p ctx's active camera, which must be non-null. With
     // @p apply_jitter the projection (and everything derived from it)

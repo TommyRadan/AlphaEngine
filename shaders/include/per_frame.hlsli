@@ -8,7 +8,7 @@
 // The lights and the shadow data stay in their own blocks of the same set
 // (lights.hlsli, shadows.hlsli).
 //
-// A constant buffer, 608 bytes, mirroring rendering_engine::view_globals
+// A constant buffer, 624 bytes, mirroring rendering_engine::view_globals
 // (rendering_engine/passes/view_globals.hpp) byte-for-byte:
 //     0   float4x4 viewMatrix
 //    64   float4x4 projectionMatrix            carries the temporal-AA jitter
@@ -36,6 +36,10 @@
 //   576   float4 reflectionHistory             settings (ScreenSpaceReflectionParams,
 //   592   float4 reflectionLens                include/screen_space_reflection_trace.hlsli),
 //                                              0 while there is no history
+//   608   float4 subsurface                    x 1 while the screen-space
+//                                              subsurface diffusion runs
+//                                              (include/subsurface.hlsli),
+//                                              else 0
 #ifndef AE_PER_FRAME_HLSLI
 #define AE_PER_FRAME_HLSLI
 
@@ -60,6 +64,7 @@ struct ViewGlobals
     float4 reflectionTrace;
     float4 reflectionHistory;
     float4 reflectionLens;
+    float4 subsurface;
 };
 
 [[vk::binding(BINDING_PER_FRAME, 0)]] ConstantBuffer<ViewGlobals> u_frame;

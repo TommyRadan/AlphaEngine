@@ -14,6 +14,7 @@
 #define AE_SUBSURFACE_HLSLI
 
 #include "include/constants.hlsli"
+#include "include/per_frame.hlsli"
 
 // The widest spread, in radians, the profile is drawn with: past it the
 // closed form below leaves the integral, and a profile that wide wraps
@@ -121,6 +122,61 @@ float3 subsurface_light_delta(float3 N,
     float3 scattered = subsurface_diffuse3(nDotL, spread) * subsurface_shadow(terminatorShadow, color);
     float3 plain = ((float3)(max(nDotL, 0.0) * shadow));
     return kD * albedo / PI * radiance * (scattered - plain);
+}
+
+// The screen-space diffusion (rendering_engine::subsurface_scattering_pass)
+// blurs a scattering surface's diffuse light across the screen while it
+// runs (ViewGlobals.subsurface.x), for a material whose profile has a
+// number in the profile table (rendering_engine::subsurface_profiles).
+// The surface then lights each light's diffuse with the plain cosine,
+// which the blur spreads, and hands the pass its diffuse and its other
+// light apart on a checkerboard: the pixels whose x + y is even keep the
+// diffuse, the others the rest, and every one the profile's number,
+// negated, in its alpha, which no other surface writes below 0.
+bool subsurface_split_active(float profile)
+{
+    return u_frame.subsurface.x > 0.5 && profile > 0.5;
+}
+
+// The plain diffuse of one light the split hands the diffusion, as brdf
+// (include/brdf.hlsli) computes it, times its shadow.
+float3 subsurface_light_diffuse(float3 N,
+                                float3 V,
+                                float3 L,
+                                float3 radiance,
+                                float3 albedo,
+                                float metalness,
+                                float3 F0,
+                                float f90,
+                                float shadow)
+{
+    float nDotL = max(dot(N, L), 0.0);
+    float3 halfway = V + L;
+    float3 H = halfway * rsqrt(max(dot(halfway, halfway), 1e-8));
+    float3 F = F0 + (f90 - F0) * pow(clamp(1.0 - max(dot(H, V), 0.0), 0.0, 1.0), 5.0);
+    float3 kD = (((float3)(1.0)) - F) * (1.0 - metalness);
+    return kD * albedo / PI * radiance * nDotL * shadow;
+}
+
+// What shade_lit_surface (include/lit_shading.hlsli) leaves for the
+// material's output: whether this fragment splits its light, and its
+// diffuse light, lit and fogged as its whole colour is.
+static bool ae_subsurface_split = false;
+static float3 ae_subsurface_diffuse = ((float3)(0.0));
+
+// The fragment's output at pixel position @p position: its colour and
+// alpha unchanged unless it splits, else its diffuse or the rest of its
+// colour by the checkerboard, with the profile's number in its alpha.
+float4 subsurface_output(float3 color, float alpha, float2 position, float profile)
+{
+    if (!ae_subsurface_split)
+    {
+        return float4(color, alpha);
+    }
+    uint2 pixel = uint2(position);
+    bool diffusePixel = ((pixel.x + pixel.y) & 1u) == 0u;
+    float3 diffuse = min(ae_subsurface_diffuse, color);
+    return float4(diffusePixel ? diffuse : max(color - diffuse, ((float3)(0.0))), -profile);
 }
 
 #endif // AE_SUBSURFACE_HLSLI

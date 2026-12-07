@@ -87,6 +87,7 @@ float4 ps_main(vertex_output input, bool front_facing : SV_IsFrontFace) : SV_Tar
     // Nor a scattering profile.
     lit.subsurface_color = ((float3)(0.0));
     lit.subsurface_radius = 0.0;
+    lit.subsurface_profile = 0.0;
 
     float4 environment = material_param(environment);
     float3 color = shade_lit_surface(lit, input, front_facing, environment.x > 0.5, environment.y);

@@ -61,6 +61,7 @@ namespace rendering_engine
         inline constexpr const char* ambient_occlusion = "ambient_occlusion";
         inline constexpr const char* screen_space_reflections = "screen_space_reflections";
         inline constexpr const char* scene = "scene";
+        inline constexpr const char* subsurface_scattering = "subsurface_scattering";
         inline constexpr const char* atmosphere = "atmosphere";
         inline constexpr const char* skybox = "skybox";
         inline constexpr const char* volumetric_clouds = "volumetric_clouds";
@@ -262,6 +263,14 @@ namespace rendering_engine
         // records nothing while it is off or no camera is active, and the
         // scene pass then clears the scene depth itself.
         bool depth_prepass{false};
+
+        // Whether a drawable scene draw's material has a scattering profile
+        // (the standard material's @c USE_SUBSURFACE variant), found once
+        // per frame from @ref scene_draws: with the settings in @ref post it
+        // decides whether the screen-space diffusion runs
+        // (@ref subsurface_diffusion_active), so a frame without one spends
+        // nothing on it.
+        bool subsurface_draws{false};
 
         // Runtime-tunable post-processing chain parameters, copied from
         // @ref renderer::set_post_settings each frame. Each post pass reads

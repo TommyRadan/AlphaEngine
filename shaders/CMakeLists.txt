@@ -123,6 +123,8 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/shadow_instanced.hlsl
     passes/shadow_skinned.hlsl
     passes/skybox.hlsl
+    passes/subsurface_blur.hlsl
+    passes/subsurface_composite.hlsl
     passes/taa_resolve.hlsl
     passes/tonemap.hlsl
     passes/velocity.hlsl

@@ -64,6 +64,7 @@ target_sources(alpha_tests PRIVATE
     spirv_reflection_tests.cpp
     staging_pages_tests.cpp
     standard_material_tests.cpp
+    subsurface_scattering_tests.cpp
     subsurface_tests.cpp
     taa_resolve_math_tests.cpp
     temporal_upscaler_tests.cpp

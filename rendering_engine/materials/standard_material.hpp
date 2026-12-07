@@ -303,6 +303,12 @@ namespace rendering_engine
         void set_subsurface_radius(float radius);
         float subsurface_radius() const noexcept;
 
+        // The number of the profile among standard_subsurface_profiles()
+        // (subsurface_profiles.hpp), which the screen-space diffusion reads
+        // the profile by; 0 without one, or when the table is full, which
+        // leaves the material to its pre-integrated scattering.
+        uint32_t subsurface_profile() const noexcept;
+
         // Bind the anisotropy's map (data: linear by default), read only
         // while the anisotropy strength is above 0: its RG, from [0, 1] to
         // [-1, 1], give the direction in the tangent frame, which the
@@ -483,6 +489,10 @@ namespace rendering_engine
         // skinning and alpha-test flags, and rebind the variant if it changed.
         void update_keywords();
 
+        // Holds the profile of the scattering colour and radius in
+        // standard_subsurface_profiles(), letting go of the one held before.
+        void update_subsurface_profile();
+
         // (Re)create the per-material bind group against the current map
         // handles, then push the latest params into the UBO.
         void rebuild_bind_group();
@@ -508,6 +518,7 @@ namespace rendering_engine
         float m_anisotropy_rotation{0.0f};
         core::math::vec3 m_subsurface_color{0.0f, 0.0f, 0.0f};
         float m_subsurface_radius{0.0f};
+        uint32_t m_subsurface_profile{0};
         float m_ibl_intensity{1.0f};
         bool m_tangents{true};
         bool m_skinned{false};

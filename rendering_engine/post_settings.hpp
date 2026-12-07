@@ -5,6 +5,8 @@
 
 #include <string>
 
+#include <rendering_engine/post_process_settings.hpp>
+
 namespace rendering_engine
 {
     /**
@@ -378,6 +380,49 @@ namespace rendering_engine
     };
 
     /**
+     * @brief Runtime-tunable subsurface scattering (@ref post_settings::subsurface).
+     *
+     * The materials with a scattering profile (@c standard_material::set_subsurface_radius) scatter light under
+     * their surface. While the diffusion runs (@ref subsurface_diffusion_active) they hand the
+     * @ref subsurface_scattering_pass their diffuse and their specular light apart, and it blurs the diffuse
+     * across the screen by each profile; otherwise each pre-integrates its scattering over its curvature. On by
+     * default, at medium quality; a frame with no scattering material draws nothing in the pass.
+     */
+    struct subsurface_scattering_settings
+    {
+        bool enabled{true};
+
+        /// The diffusion's taps, or @c low for the pre-integrated term alone.
+        subsurface_scattering_level quality{subsurface_scattering_level::medium};
+
+        constexpr bool operator==(const subsurface_scattering_settings& other) const noexcept = default;
+    };
+
+    /**
+     * @brief Whether the screen-space diffusion runs for a view: @p settings enable it above the low quality,
+     *        and the frame draws a material with a scattering profile (@p subsurface_draws).
+     */
+    inline bool subsurface_diffusion_active(const subsurface_scattering_settings& settings, bool subsurface_draws)
+    {
+        return settings.enabled && settings.quality != subsurface_scattering_level::low && subsurface_draws;
+    }
+
+    /** @brief The diffusion's taps along each of its two directions at @p quality (0 at @c low). */
+    inline int subsurface_diffusion_taps(subsurface_scattering_level quality)
+    {
+        switch (quality)
+        {
+        case subsurface_scattering_level::low:
+            return 0;
+        case subsurface_scattering_level::medium:
+            return 11;
+        case subsurface_scattering_level::high:
+            return 21;
+        }
+        return 0;
+    }
+
+    /**
      * @brief Runtime-tunable eye adaptation (@ref post_settings::auto_exposure).
      *
      * @ref auto_exposure_pass meters the HDR image tonemap is about to map
@@ -456,6 +501,9 @@ namespace rendering_engine
         /// The renderer's switch and quality of the depth of field a
         /// camera's lens asks for.
         depth_of_field_settings depth_of_field{};
+
+        /// The scattering under the surfaces with a scattering profile.
+        subsurface_scattering_settings subsurface{};
 
         motion_blur_settings motion_blur{};
         bloom_settings bloom{};
