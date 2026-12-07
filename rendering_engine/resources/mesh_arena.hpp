@@ -40,7 +40,10 @@ namespace rendering_engine
      *        or @ref no_cluster_geometry; then the sphere its level-of-detail
      *        error is measured in and its parent's (the centre, the radius in
      *        w), and the two errors (@c assets::mesh_cluster::lod_error and
-     *        @c parent_error in x and y).
+     *        @c parent_error in x and y), with the cluster's residency flags
+     *        in z as the bits of a uint (@ref cluster_absent,
+     *        @ref cluster_source_absent; 0 for a mesh whose clusters are all
+     *        held).
      */
     struct gpu_cluster
     {
@@ -54,6 +57,30 @@ namespace rendering_engine
     };
 
     static_assert(sizeof(gpu_cluster) == 112, "a cluster is seven vec4s");
+
+    /**
+     * @brief A residency flag of @ref gpu_cluster: the cluster's group is not
+     *        held (its page is not resident), so the culling never selects it.
+     */
+    inline constexpr uint32_t cluster_absent = 1u;
+
+    /**
+     * @brief A residency flag of @ref gpu_cluster: the finer group the
+     *        cluster was simplified from is not held, so the culling draws the
+     *        cluster in that group's place whatever its own error.
+     */
+    inline constexpr uint32_t cluster_source_absent = 2u;
+
+    /** @brief The words of a @ref gpu_cluster record @ref mesh_arena::patch_cluster changes. */
+    enum class cluster_word : uint32_t
+    {
+        // The first of its indices, relative to the mesh's first index.
+        first_index = 3,
+        // Where its geometry starts in the cluster geometry buffer.
+        geometry = 15,
+        // Its residency flags.
+        flags = 26,
+    };
 
     /** @brief The geometry offset of a cluster without geometry for mesh shaders. */
     inline constexpr uint32_t no_cluster_geometry = 0xffffffffu;
@@ -69,7 +96,8 @@ namespace rendering_engine
      *        @p geometry of the cluster geometry buffer.
      */
     ALPHA_API gpu_cluster pack_cluster(const assets::mesh_cluster& cluster,
-                                       uint32_t geometry = no_cluster_geometry) noexcept;
+                                       uint32_t geometry = no_cluster_geometry,
+                                       uint32_t flags = 0) noexcept;
 
     /**
      * @brief The geometry a mesh shader draws @p cluster of the geometry
@@ -164,6 +192,24 @@ namespace rendering_engine
                                                    uint64_t index_count,
                                                    std::span<const assets::mesh_cluster> clusters = {});
 
+        /**
+         * @brief Sets word @p word of the record of cluster @p cluster (of
+         *        @p allocation's clusters) to @p value, on the CPU at once
+         *        and on the GPU at the next @ref flush_cluster_patches; false
+         *        when the allocation has no such cluster.
+         */
+        bool
+        patch_cluster(const mesh_arena_allocation& allocation, uint32_t cluster, cluster_word word, uint32_t value);
+
+        /** @brief A word of a placed cluster record, as the CPU holds it (0 past the records). */
+        uint32_t cluster_word_of(const mesh_arena_allocation& allocation, uint32_t cluster, cluster_word word) const;
+
+        /**
+         * @brief Writes the cluster records @ref patch_cluster changed since
+         *        the last flush, as one write of the span they cover.
+         */
+        void flush_cluster_patches();
+
         /** @brief Returns @p allocation's ranges to their page. */
         void free(const mesh_arena_allocation& allocation);
 
@@ -244,6 +290,9 @@ namespace rendering_engine
 
         gpu::device* m_device;
         std::vector<page> m_pages;
+        // The words of the cluster buffer patched since the last flush.
+        std::size_t m_patched_first{SIZE_MAX};
+        std::size_t m_patched_end{0};
         word_store m_clusters{"mesh arena clusters", sizeof(gpu_cluster) / sizeof(uint32_t)};
         word_store m_geometry{"mesh arena cluster geometry", 1};
     };

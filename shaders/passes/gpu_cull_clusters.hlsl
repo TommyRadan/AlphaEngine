@@ -111,8 +111,10 @@ float cull_projected_error(CullView view, CullMember member, float4 sphere, floa
 
 // Which of a cluster's groups the GPU holds: whether its own is resident,
 // and whether the finer group it stands for is absent, so that it is drawn
-// in that group's place. The cluster buffer holds every mesh's whole
-// hierarchy, so each group is resident.
+// in that group's place. The cluster's record carries both as flags in
+// errors.z (rendering_engine::cluster_absent and cluster_source_absent),
+// which the cluster page streamer sets as pages arrive and leave; a mesh
+// whose hierarchy is held whole keeps them 0.
 struct ClusterResidency
 {
     bool present;
@@ -121,9 +123,10 @@ struct ClusterResidency
 
 ClusterResidency cull_cluster_residency(CullMember member, uint cluster)
 {
+    uint flags = asuint(clusters[member.firstCluster + cluster].errors.z);
     ClusterResidency residency;
-    residency.present = true;
-    residency.sourceAbsent = false;
+    residency.present = (flags & 1u) == 0u;
+    residency.sourceAbsent = (flags & 2u) != 0u;
     return residency;
 }
 

@@ -54,6 +54,16 @@ namespace rendering_engine
     };
 
     /**
+     * @brief The residency a cluster record's flags give
+     *        (@c gpu_cluster::errors.z, resources/mesh_arena.hpp): bit 0
+     *        sets its group absent, bit 1 its finer source group absent.
+     */
+    inline cluster_residency cluster_residency_of_flags(uint32_t flags) noexcept
+    {
+        return cluster_residency{.present = (flags & 1u) == 0u, .source_absent = (flags & 2u) != 0u};
+    }
+
+    /**
      * @brief The cut rule over projected errors: a resident cluster is drawn
      *        when its parent's error covers more than @p threshold and its
      *        own covers at most @p threshold or its finer group is absent.

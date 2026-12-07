@@ -13,7 +13,7 @@
 
 namespace rendering_engine
 {
-    gpu_cluster pack_cluster(const assets::mesh_cluster& cluster, uint32_t geometry) noexcept
+    gpu_cluster pack_cluster(const assets::mesh_cluster& cluster, uint32_t geometry, uint32_t flags) noexcept
     {
         gpu_cluster packed;
         packed.bounds_min = core::math::vec4{cluster.bounds.min, std::bit_cast<float>(cluster.first_index)};
@@ -22,7 +22,7 @@ namespace rendering_engine
         packed.cone_axis = core::math::vec4{cluster.cone_axis, std::bit_cast<float>(geometry)};
         packed.lod_sphere = core::math::vec4{cluster.lod_center, cluster.lod_radius};
         packed.parent_sphere = core::math::vec4{cluster.parent_center, cluster.parent_radius};
-        packed.errors = core::math::vec4{cluster.lod_error, cluster.parent_error, 0.0f, 0.0f};
+        packed.errors = core::math::vec4{cluster.lod_error, cluster.parent_error, std::bit_cast<float>(flags), 0.0f};
         return packed;
     }
 
@@ -236,6 +236,48 @@ namespace rendering_engine
             m_geometry.allocator.free(placed.cluster_geometry);
             placed.cluster_geometry = {};
         }
+    }
+
+    bool mesh_arena::patch_cluster(const mesh_arena_allocation& allocation,
+                                   uint32_t cluster,
+                                   cluster_word word,
+                                   uint32_t value)
+    {
+        if (cluster >= allocation.clusters.size)
+        {
+            return false;
+        }
+        const auto at = static_cast<std::size_t>((allocation.clusters.offset + cluster) * m_clusters.unit_words +
+                                                 static_cast<uint32_t>(word));
+        if (at >= m_clusters.words.size())
+        {
+            return false;
+        }
+        m_clusters.words[at] = value;
+        m_patched_first = std::min(m_patched_first, at);
+        m_patched_end = std::max(m_patched_end, at + 1);
+        return true;
+    }
+
+    uint32_t
+    mesh_arena::cluster_word_of(const mesh_arena_allocation& allocation, uint32_t cluster, cluster_word word) const
+    {
+        const auto at = static_cast<std::size_t>((allocation.clusters.offset + cluster) * m_clusters.unit_words +
+                                                 static_cast<uint32_t>(word));
+        return cluster < allocation.clusters.size && at < m_clusters.words.size() ? m_clusters.words[at] : 0u;
+    }
+
+    void mesh_arena::flush_cluster_patches()
+    {
+        if (m_patched_first < m_patched_end && m_clusters.buffer.valid())
+        {
+            m_device->write_buffer(m_clusters.buffer,
+                                   m_clusters.words.data() + m_patched_first,
+                                   (m_patched_end - m_patched_first) * sizeof(uint32_t),
+                                   m_patched_first * sizeof(uint32_t));
+        }
+        m_patched_first = SIZE_MAX;
+        m_patched_end = 0;
     }
 
     void mesh_arena::free(const mesh_arena_allocation& allocation)
