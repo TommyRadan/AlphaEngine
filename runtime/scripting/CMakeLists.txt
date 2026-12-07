@@ -8,6 +8,7 @@ target_sources(alpha_world PRIVATE
     debug_protocol.cpp
     debug_protocol.hpp
     event_bindings.cpp
+    gameplay_bindings.cpp
     localization_bindings.cpp
     lua_behavior.cpp
     lua_behavior.hpp
@@ -20,6 +21,7 @@ target_sources(alpha_world PRIVATE
     scene_bindings.cpp
     script_debugger.cpp
     script_debugger.hpp
+    script_game_rules.hpp
     script_host.cpp
     script_host.hpp
     script_leaf.hpp

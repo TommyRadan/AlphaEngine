@@ -45,6 +45,7 @@
 #include <runtime/components/ui_element_component.hpp>
 #include <runtime/engine.hpp>
 #include <runtime/engine_settings.hpp>
+#include <runtime/gameplay/game_framework.hpp>
 #include <runtime/localization.hpp>
 #include <runtime/navigation/navigation_world.hpp>
 #include <runtime/node.hpp>
@@ -76,10 +77,12 @@ namespace
             }
             engine.scripts->init(engine.services());
             engine.scenes->init();
+            engine.gameplay->init(engine.services(), {});
         }
 
         ~engine_fixture()
         {
+            engine.gameplay->quit();
             engine.scenes->quit();
             engine.scripts->quit();
             engine.physics->quit();
@@ -1550,7 +1553,7 @@ local checker = { properties = { problems = "" } }
 
 -- The global tables whose every entry the stub must declare.
 local plain_tables = { "input", "physics", "audio", "events", "engine", "render", "scenes", "saves", "navigation", "prefab",
-                       "assets", "materials", "log", "localization", "world", "perception" }
+                       "assets", "materials", "log", "localization", "world", "perception", "gameplay" }
 
 function checker:on_start()
     local problems = {}
@@ -1558,7 +1561,7 @@ function checker:on_start()
                       physics = physics, audio = audio, events = events, scenes = scenes, saves = saves,
                       navigation = navigation, prefab = prefab, assets = assets, materials = materials, engine = engine,
                       render = render, log = log,
-                      localization = localization, world = world, perception = perception }
+                      localization = localization, world = world, perception = perception, gameplay = gameplay }
     local known = {}
     for _, entry in ipairs(declared_functions) do
         local owner, name = entry[1], entry[2]
@@ -1582,10 +1585,12 @@ function checker:on_start()
     holder:add_component("audio_source", {})
     local walker = self.node:scene():create_node("walker")
     walker:add_component("character_controller", {})
+    walker:add_component("pawn", {})
     local instances = { node = self.node, scene = self.node:scene(),
                         component = holder:get_component("rigidbody"), rigidbody = holder:rigidbody(),
                         character_controller = walker:character_controller(),
                         audio_source = holder:audio_source(), audio_bus = audio.bus("master"),
+                        pawn = walker:pawn(), player = gameplay.add_player(),
                         audio_effect = audio.bus("master"):add_effect({ type = "eq" }) }
     for _, entry in ipairs(declared_methods) do
         local class, name = entry[1], entry[2]

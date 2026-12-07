@@ -281,6 +281,12 @@ function node:character_controller() end
 function node:joint() end
 ---@return audio_source?
 function node:audio_source() end
+--- The node's pawn component, which a player possesses (gameplay), or nil.
+---@return pawn?
+function node:pawn() end
+--- The node's spawn point component, or nil.
+---@return component?
+function node:spawn_point() end
 --- The self of the node's first scripted behaviour, or of the first running the script at path.
 ---@param path? string
 ---@return table?
@@ -1203,6 +1209,143 @@ function navigation.debug_draw() end
 ---@param path string
 ---@return integer
 function navigation.bake(path) end
+
+-------------------------------------------------------------------------------
+-- The gameplay framework: the game mode, its state, players, spawning and the camera.
+-------------------------------------------------------------------------------
+
+--- A pawn component: the input its player (or a script) hands it. Its fields are auto_possess, move_speed,
+--- jump_speed, turn_rate (degrees per second), view_relative and jump_action.
+---@class pawn: component
+local pawn = {}
+--- The movement input: x right (+) and left (-), y forward (+) and back (-).
+---@return vec2
+function pawn:move() end
+---@param x vec2|number
+---@param y? number
+function pawn:set_move(x, y) end
+--- The look input: x right (+) and left (-), y up (+) and down (-).
+---@return vec2
+function pawn:look() end
+---@param x vec2|number
+---@param y? number
+function pawn:set_look(x, y) end
+---@param name string
+---@return boolean
+function pawn:action_down(name) end
+--- Whether the action was pressed during the latest fixed step.
+---@param name string
+---@return boolean
+function pawn:action_pressed(name) end
+---@param name string
+---@return boolean
+function pawn:action_released(name) end
+---@param name string
+---@param down boolean
+---@param pressed? boolean
+---@param released? boolean
+function pawn:set_action(name, down, pressed, released) end
+--- The player that possesses the pawn, or nil.
+---@return player?
+function pawn:player() end
+
+--- A player of the game, numbered from 0 as input.player numbers them; an error to use once it is gone.
+---@class player
+---@field index integer read only
+local player = {}
+---@return node?
+function player:pawn() end
+--- Possesses a node with a pawn component; false when the game mode refuses it.
+---@param pawn node
+---@return boolean
+function player:possess(pawn) end
+function player:unpossess() end
+--- Spawns the player at the point, or at the one the game mode chooses, as the prefab or the mode's pawn.
+---@param point? node
+---@param prefab? string
+---@return node?
+function player:spawn(point, prefab) end
+--- The input axes and actions the player hands its pawn, by their input binding names.
+---@return { move_x: string, move_y: string, look_x: string, look_y: string, actions: string[] }
+function player:input() end
+--- Replaces the names given (move_x, move_y, look_x, look_y, actions), keeping the others.
+---@param names table
+function player:set_input(names) end
+
+--- The running game's state.
+---@class game_state
+---@field phase string the game's phase, as its rules name it; empty as the mode starts
+---@field elapsed number read only: seconds of game time since the mode started
+---@field values blackboard read only: values by key
+
+---@class gameplay_view
+---@field position vec3
+---@field rotation quat
+---@field field_of_view number radians
+---@field near_clip number
+---@field far_clip number
+
+-- A game mode written in Lua is a script on a node with a "game_mode" component (or named by the project's
+-- gameplay.game_mode); any of these hooks it defines stands in for the default rules': on_game_start(),
+-- on_game_end(), choose_spawn_point(player, candidates), make_pawn(player, point, prefab),
+-- can_possess(player, pawn), on_possessed(player, pawn), on_unpossessed(player, pawn) and
+-- on_player_spawned(player, pawn).
+gameplay = {}
+---@return boolean
+function gameplay.started() end
+--- The node the game mode runs on, or nil for the default rules.
+---@return node?
+function gameplay.mode() end
+---@return game_state
+function gameplay.state() end
+---@return integer
+function gameplay.player_count() end
+--- The player numbered index, from 0, or nil.
+---@param index integer
+---@return player?
+function gameplay.player(index) end
+---@return player[]
+function gameplay.players() end
+---@return player?
+function gameplay.add_player() end
+--- The player that possesses the node, or nil.
+---@param pawn node
+---@return player?
+function gameplay.controller_of(pawn) end
+--- Gives each player the pawn marked for it, then spawns the others when there is a pawn prefab.
+function gameplay.start_players() end
+--- The enabled spawn points, of the tag when one is given.
+---@param tag? string
+---@return node[]
+function gameplay.spawn_points(tag) end
+---@param player player
+---@param point? node
+---@param prefab? string
+---@return node?
+function gameplay.spawn(player, point, prefab) end
+--- The node the game is seen through, or nil.
+---@return node?
+function gameplay.view_target() end
+--- Shows the game through the node (nil lets the scene's cameras arbitrate again), blending over the seconds
+--- (0, the default, cuts) along the easing curve ("linear", "in_out_cubic", the default, "out_back", ...).
+---@param target node?
+---@param seconds? number
+---@param easing? string
+function gameplay.set_view_target(target, seconds, easing) end
+---@return boolean
+function gameplay.blending() end
+--- How far the blend has run, from 0 to 1, before its curve eases it; 1 when none runs.
+---@return number
+function gameplay.blend_progress() end
+--- How far the view stands from the blend's start to its target, eased.
+---@return number
+function gameplay.blend_alpha() end
+--- The view the gameplay camera was last given, or nil.
+---@return gameplay_view?
+function gameplay.view() end
+--- The node of the gameplay camera, or nil before the first view target.
+---@return node?
+function gameplay.camera() end
 
 -------------------------------------------------------------------------------
 -- Perception.
