@@ -294,9 +294,11 @@ TEST_CASE("foliage component: the plants of a type with a collision stand as cap
     fixture.step();
     CHECK(fixture.hit_from_above(grove, 100.0f + tree->position.x, tree->position.y).has_value());
 
-    // Removing the component takes its bodies out of the world.
+    // Removing the component takes its bodies out of the world. The tree
+    // is one of the component's instances, so its position is kept first.
+    const math::vec3 tree_position = tree->position;
     grove.remove_component<runtime::foliage_component>();
-    CHECK_FALSE(fixture.hit_from_above(grove, 100.0f + tree->position.x, tree->position.y).has_value());
+    CHECK_FALSE(fixture.hit_from_above(grove, 100.0f + tree_position.x, tree_position.y).has_value());
 }
 
 TEST_CASE("foliage component: a brush paints onto the colliders below a layer with no terrain")
