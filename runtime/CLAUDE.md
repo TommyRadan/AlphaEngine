@@ -206,6 +206,10 @@ limp or powered, it poses the skeleton from its bodies through the animator's po
 and switched back to kinematic it blends from the pose it left back to the animation over the seconds `set_mode` names;
 `recover` stands the character up where the ragdoll lies, moving the node above the skeleton's top joint (a character controller's) upright onto the ground under it, facing the way the ragdoll faces,
 and blends back.
+**Physical animation**: a profile of the asset (`set_profile`) drives each part on its own (`physics::ragdoll_state::drives`, resolved per part or per region by `resolve_ragdoll_profile`): kinematic parts follow the animation while powered ones hold it with motors of their own strength and damping,
+the model showing each part's body by its own blend (`animator_component::set_pose_override`'s per-joint weights), eased over a blend time when the profile changes;
+`hit` pushes the part nearest a point and weakens it and its neighbours, recovering along a curve (`hit_weakness`);
+with the asset's balance, a character playing a profile goes limp when its centre of mass leaves the ground between its feet by a margin or its root part tilts past a limit (`balance_lost`), and once it has lain at rest it recovers and takes its profile up again (`balance_state`).
 Lua reaches it through `node:ragdoll()`.
 A **soft body** (`runtime/physics/soft_body.hpp`) is a mesh of particles the world simulates with Jolt's soft bodies (`runtime/physics/soft_body_simulation.cpp`, the second unit that includes Jolt):
 built from a `soft_body_state` whose `soft_body_mesh` holds the welded triangles at rest and which particles are pinned,

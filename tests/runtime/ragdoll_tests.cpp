@@ -261,3 +261,100 @@ TEST_CASE("ragdoll: a ragdoll file loads once while held, and a file that is no 
     CHECK(physics::load_ragdoll(content.path() / "missing.ragdoll.json") == nullptr);
     CHECK(physics::make_ragdoll({})->key.empty());
 }
+
+namespace
+{
+    // Every part of the figure but the head and the forearm.
+    physics::ragdoll_definition figure_definition()
+    {
+        assets::ragdoll asset;
+        asset.parts = {part("hips", assets::ragdoll_shape::box),
+                       part("spine"),
+                       part("upper_arm_l"),
+                       part("upper_leg_l"),
+                       part("lower_leg_l"),
+                       part("foot_l", assets::ragdoll_shape::sphere)};
+        std::string error;
+        std::optional<physics::ragdoll_definition> definition = physics::resolve_ragdoll(asset, figure(), &error);
+        INFO(error);
+        REQUIRE(definition.has_value());
+        return *definition;
+    }
+} // namespace
+
+TEST_CASE("ragdoll: a profile's regions drive the parts under their joints, a later region over an earlier")
+{
+    const physics::ragdoll_definition definition = figure_definition();
+    assets::ragdoll_profile profile;
+    profile.name = "upper_body";
+    profile.drive = assets::ragdoll_drive{assets::ragdoll_drive_mode::kinematic, 1.0f, 1.0f, 0.0f};
+    profile.regions.push_back(assets::ragdoll_region{
+        "spine", true, assets::ragdoll_drive{assets::ragdoll_drive_mode::powered, 0.6f, 0.8f, 1.0f}});
+    // The upper arm alone, over the spine's region; its children are not parts.
+    profile.regions.push_back(assets::ragdoll_region{
+        "upper_arm_l", false, assets::ragdoll_drive{assets::ragdoll_drive_mode::simulated, 0.0f, 1.0f, 0.5f}});
+    // A joint the skeleton lacks reaches nothing.
+    profile.regions.push_back(assets::ragdoll_region{"tail", true, assets::ragdoll_drive{}});
+
+    const std::vector<physics::ragdoll_part_drive> drives =
+        physics::resolve_ragdoll_profile(definition, figure(), profile);
+    REQUIRE(drives.size() == definition.parts.size());
+    const auto drive_of = [&](const char* joint_name) -> const physics::ragdoll_part_drive&
+    { return drives[static_cast<std::size_t>(&on(definition, joint_name) - definition.parts.data())]; };
+    CHECK(drive_of("hips").mode == physics::ragdoll_mode::kinematic);
+    CHECK(drive_of("hips").blend == 0.0f);
+    CHECK(drive_of("upper_leg_l").mode == physics::ragdoll_mode::kinematic);
+    CHECK(drive_of("foot_l").mode == physics::ragdoll_mode::kinematic);
+    CHECK(drive_of("spine").mode == physics::ragdoll_mode::powered);
+    CHECK(drive_of("spine").strength == doctest::Approx(0.6f));
+    CHECK(drive_of("spine").damping == doctest::Approx(0.8f));
+    CHECK(drive_of("spine").blend == 1.0f);
+    CHECK(drive_of("upper_arm_l").mode == physics::ragdoll_mode::simulated);
+    CHECK(drive_of("upper_arm_l").blend == doctest::Approx(0.5f));
+}
+
+TEST_CASE("ragdoll: a hit's weakening starts whole, eases away and is gone at the recovery time")
+{
+    CHECK(physics::hit_weakness(0.8f, 0.0f, 1.0f) == doctest::Approx(0.8f));
+    CHECK(physics::hit_weakness(0.8f, 0.5f, 1.0f) == doctest::Approx(0.4f));
+    CHECK(physics::hit_weakness(0.8f, 1.0f, 1.0f) == 0.0f);
+    CHECK(physics::hit_weakness(0.8f, 3.0f, 1.0f) == 0.0f);
+    CHECK(physics::hit_weakness(0.8f, 0.0f, 0.0f) == 0.0f);
+    CHECK(physics::hit_weakness(2.0f, 0.0f, 1.0f) == doctest::Approx(1.0f));
+    // It eases out of the hit and into the recovery: slow at both ends, never rising.
+    float before = physics::hit_weakness(1.0f, 0.0f, 1.0f);
+    for (int i = 1; i <= 20; ++i)
+    {
+        const float now = physics::hit_weakness(1.0f, static_cast<float>(i) / 20.0f, 1.0f);
+        CHECK(now <= before);
+        before = now;
+    }
+    CHECK(1.0f - physics::hit_weakness(1.0f, 0.05f, 1.0f) < 0.01f);
+    CHECK(physics::hit_weakness(1.0f, 0.95f, 1.0f) < 0.01f);
+}
+
+TEST_CASE("ragdoll: the balance holds over the feet and is lost past the margin or the tilt")
+{
+    const math::vec3 up{0.0f, 0.0f, 1.0f};
+    const std::vector<math::dvec3> feet{{0.0, 0.15, 0.0}, {0.0, -0.15, 0.0}};
+    // Between the feet, above them: no distance.
+    CHECK(physics::support_distance({0.0, 0.0, 1.0}, feet, up) == doctest::Approx(0.0));
+    // In front of the line between them.
+    CHECK(physics::support_distance({0.3, 0.0, 1.0}, feet, up) == doctest::Approx(0.3));
+    // Beyond one foot, along the line.
+    CHECK(physics::support_distance({0.0, 0.25, 1.0}, feet, up) == doctest::Approx(0.1));
+    // Three feet: inside the triangle, and outside it.
+    const std::vector<math::dvec3> tripod{{0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}};
+    CHECK(physics::support_distance({0.2, 0.2, 0.5}, tripod, up) == doctest::Approx(0.0));
+    CHECK(physics::support_distance({-0.5, 0.2, 0.5}, tripod, up) == doctest::Approx(0.5));
+    CHECK(physics::support_distance({0.0, 0.0, 1.0}, std::vector<math::dvec3>{}, up) == 0.0);
+
+    const float tilt = 0.7853982f;
+    CHECK_FALSE(physics::balance_lost({0.1, 0.0, 1.0}, feet, up, up, 0.15f, tilt));
+    CHECK(physics::balance_lost({0.2, 0.0, 1.0}, feet, up, up, 0.15f, tilt));
+    // Leaning 60 degrees over the feet, past a 45 degree limit.
+    const math::vec3 leaning{std::sin(1.0471976f), 0.0f, std::cos(1.0471976f)};
+    CHECK(physics::balance_lost({0.0, 0.0, 1.0}, feet, up, leaning, 0.15f, tilt));
+    const math::vec3 slight{std::sin(0.3f), 0.0f, std::cos(0.3f)};
+    CHECK_FALSE(physics::balance_lost({0.0, 0.0, 1.0}, feet, up, slight, 0.15f, tilt));
+}

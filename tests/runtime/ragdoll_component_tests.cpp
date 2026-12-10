@@ -335,3 +335,113 @@ TEST_CASE("ragdoll component: an asset that does not fit the skeleton builds no 
     CHECK(fixture.physics.ragdoll_count() == 0);
     CHECK_FALSE(fixture.ragdoll().recover(0.5f));
 }
+
+namespace
+{
+    // The figure's ragdoll with a profile that keeps the hips and the leg on the animation while the spine, the head
+    // and the arm hold it with their motors, and, with @p balance, feet on the leg's part.
+    assets::ragdoll profiled_ragdoll(bool balance)
+    {
+        assets::ragdoll asset = figure_ragdoll();
+        assets::ragdoll_profile& profile = asset.profiles.emplace_back();
+        profile.name = "upper_body";
+        profile.drive = assets::ragdoll_drive{assets::ragdoll_drive_mode::kinematic, 1.0f, 1.0f, 0.0f};
+        profile.regions.push_back(assets::ragdoll_region{
+            "spine", true, assets::ragdoll_drive{assets::ragdoll_drive_mode::powered, 1.0f, 1.0f, 1.0f}});
+        if (balance)
+        {
+            asset.balance.feet = {"leg"};
+            asset.balance.margin = 0.09f;
+            asset.balance.rest_seconds = 0.5f;
+            asset.balance.recover_seconds = 0.3f;
+        }
+        return asset;
+    }
+} // namespace
+
+TEST_CASE("ragdoll component: a profile keeps the leg on the animation while a hit sways the upper body")
+{
+    figure_fixture fixture{profiled_ragdoll(false)};
+    runtime::ragdoll_component& ragdoll = fixture.ragdoll();
+    ragdoll.set_motor_max_torque(80.0f);
+    CHECK_FALSE(ragdoll.set_profile("missing"));
+    REQUIRE(ragdoll.set_profile("upper_body", 0.2f));
+    fixture.step(1.0);
+    CHECK(ragdoll.profile() == "upper_body");
+    CHECK(ragdoll.blend() == doctest::Approx(1.0f));
+    REQUIRE(ragdoll.part_strength("head").has_value());
+    CHECK(*ragdoll.part_strength("head") == doctest::Approx(1.0f));
+    check_near(*ragdoll.part_position("head"), fixture.animated_position("head"), 0.05f);
+
+    runtime::ragdoll_hit_reaction reaction;
+    reaction.drop = 0.9f;
+    reaction.spread = 1;
+    reaction.recovery_seconds = 1.0f;
+    ragdoll.hit(*ragdoll.part_position("head"), math::vec3{20.0f, 0.0f, 0.0f}, reaction);
+    fixture.step(0.15);
+    // The struck head and its neighbour the spine sag; the leg, kinematic, keeps the animation.
+    CHECK(*ragdoll.part_strength("head") < 0.5f);
+    CHECK(*ragdoll.part_strength("spine") < 0.8f);
+    CHECK(*ragdoll.part_strength("leg") == doctest::Approx(1.0f));
+    const float sway = *ragdoll.part_offset("head");
+    CAPTURE(sway);
+    CHECK(sway > 0.05f);
+    CHECK(*ragdoll.part_offset("leg") < 1.0e-3f);
+    check_near(fixture.node("leg").world_position(), fixture.animated_position("leg"), 1.0e-3f);
+    // The head's body shows: the model follows it.
+    check_near(fixture.node("head").world_position(), *ragdoll.part_position("head"), 1.0e-3f);
+
+    fixture.step(2.0);
+    CHECK(*ragdoll.part_strength("head") == doctest::Approx(1.0f));
+    check_near(*ragdoll.part_position("head"), fixture.animated_position("head"), 0.05f);
+    CHECK(ragdoll.balance_state() == runtime::ragdoll_balance_state::standing);
+
+    // A mode drops the profile.
+    ragdoll.set_mode(physics::ragdoll_mode::kinematic);
+    fixture.step();
+    CHECK(ragdoll.profile().empty());
+    CHECK_FALSE(ragdoll.part_strength("head").has_value());
+}
+
+TEST_CASE("ragdoll component: knocked off balance it falls, rests, gets up and takes its profile up again")
+{
+    figure_fixture fixture{profiled_ragdoll(true)};
+    runtime::ragdoll_component& ragdoll = fixture.ragdoll();
+    ragdoll.set_motor_max_torque(80.0f);
+    REQUIRE(ragdoll.set_profile("upper_body"));
+    fixture.step(1.0);
+    CHECK(ragdoll.balance_state() == runtime::ragdoll_balance_state::standing);
+
+    runtime::ragdoll_hit_reaction reaction;
+    reaction.drop = 1.0f;
+    reaction.spread = 2;
+    reaction.recovery_seconds = 2.0f;
+    ragdoll.hit(*ragdoll.part_position("head"), math::vec3{-60.0f, 0.0f, 0.0f}, reaction);
+    bool fell = false;
+    for (int i = 0; i < 120 && !fell; ++i)
+    {
+        fixture.step();
+        fell = ragdoll.balance_state() == runtime::ragdoll_balance_state::fallen;
+    }
+    REQUIRE(fell);
+    CHECK(ragdoll.mode() == physics::ragdoll_mode::simulated);
+    CHECK(ragdoll.profile() == "upper_body");
+
+    bool got_up = false;
+    bool stood = false;
+    for (int i = 0; i < 600 && !stood; ++i)
+    {
+        fixture.step();
+        got_up = got_up || ragdoll.balance_state() == runtime::ragdoll_balance_state::getting_up;
+        stood = got_up && ragdoll.balance_state() == runtime::ragdoll_balance_state::standing;
+    }
+    CHECK(got_up);
+    REQUIRE(stood);
+    fixture.step(1.0);
+    CHECK(ragdoll.mode() == physics::ragdoll_mode::kinematic);
+    REQUIRE(ragdoll.part_strength("head").has_value());
+    // Upright again where it lay, on its profile.
+    CHECK(ragdoll.blend() == doctest::Approx(1.0f));
+    check_near(*ragdoll.part_position("head"), fixture.animated_position("head"), 0.05f);
+    CHECK(fixture.animated_position("head").z > 1.5f);
+}

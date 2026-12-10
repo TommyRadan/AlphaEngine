@@ -310,4 +310,186 @@ namespace runtime::physics
         }
         return definition;
     }
+
+    namespace
+    {
+        ragdoll_mode mode_of(assets::ragdoll_drive_mode mode) noexcept
+        {
+            switch (mode)
+            {
+            case assets::ragdoll_drive_mode::kinematic:
+                return ragdoll_mode::kinematic;
+            case assets::ragdoll_drive_mode::simulated:
+                return ragdoll_mode::simulated;
+            case assets::ragdoll_drive_mode::powered:
+                break;
+            }
+            return ragdoll_mode::powered;
+        }
+
+        ragdoll_part_drive drive_of(const assets::ragdoll_drive& drive) noexcept
+        {
+            return ragdoll_part_drive{mode_of(drive.mode), drive.strength, drive.damping, drive.blend};
+        }
+
+        // Whether joint @p joint is @p ancestor or lies under it.
+        bool under(const animation::skeleton& skeleton, std::size_t joint, std::size_t ancestor) noexcept
+        {
+            const std::vector<animation::skeleton_joint>& joints = skeleton.joints();
+            for (std::size_t at = joint, depth = 0; at < joints.size() && depth <= joints.size();
+                 at = joints[at].parent, ++depth)
+            {
+                if (at == ancestor)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        struct ground_point
+        {
+            double x{0.0};
+            double y{0.0};
+        };
+
+        double cross(const ground_point& o, const ground_point& a, const ground_point& b) noexcept
+        {
+            return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+        }
+
+        double distance_to_segment(const ground_point& p, const ground_point& a, const ground_point& b) noexcept
+        {
+            const double dx = b.x - a.x;
+            const double dy = b.y - a.y;
+            const double length_squared = dx * dx + dy * dy;
+            double t = length_squared > 0.0 ? ((p.x - a.x) * dx + (p.y - a.y) * dy) / length_squared : 0.0;
+            t = std::clamp(t, 0.0, 1.0);
+            const double ex = a.x + dx * t - p.x;
+            const double ey = a.y + dy * t - p.y;
+            return std::sqrt(ex * ex + ey * ey);
+        }
+    } // namespace
+
+    std::vector<ragdoll_part_drive> resolve_ragdoll_profile(const ragdoll_definition& definition,
+                                                            const animation::skeleton& skeleton,
+                                                            const assets::ragdoll_profile& profile)
+    {
+        std::vector<ragdoll_part_drive> drives(definition.parts.size(), drive_of(profile.drive));
+        for (const assets::ragdoll_region& region : profile.regions)
+        {
+            const std::size_t joint = skeleton.find_joint(region.joint);
+            if (joint == no_joint)
+            {
+                continue;
+            }
+            for (std::size_t i = 0; i < definition.parts.size(); ++i)
+            {
+                const std::size_t part_joint = definition.parts[i].joint;
+                if (part_joint == joint || (region.include_children && under(skeleton, part_joint, joint)))
+                {
+                    drives[i] = drive_of(region.drive);
+                }
+            }
+        }
+        return drives;
+    }
+
+    float hit_weakness(float drop, float elapsed, float recovery_seconds) noexcept
+    {
+        const float share = std::clamp(drop, 0.0f, 1.0f);
+        if (!(recovery_seconds > 0.0f) || elapsed >= recovery_seconds)
+        {
+            return 0.0f;
+        }
+        const float t = std::clamp(elapsed / recovery_seconds, 0.0f, 1.0f);
+        return share * (1.0f - t * t * (3.0f - 2.0f * t));
+    }
+
+    double support_distance(const math::dvec3& center_of_mass,
+                            std::span<const math::dvec3> feet,
+                            const math::vec3& up) noexcept
+    {
+        if (feet.empty())
+        {
+            return 0.0;
+        }
+        // Two axes across the ground.
+        const math::vec3 normal = math::length(up) > k_degenerate ? math::normalize(up) : math::vec3{0.0f, 0.0f, 1.0f};
+        const math::vec3 other =
+            std::abs(normal.x) < 0.9f ? math::vec3{1.0f, 0.0f, 0.0f} : math::vec3{0.0f, 1.0f, 0.0f};
+        const math::vec3 first = math::normalize(math::cross(normal, other));
+        const math::vec3 second = math::cross(normal, first);
+        const auto flat = [&first, &second](const math::dvec3& p)
+        {
+            return ground_point{p.x * first.x + p.y * first.y + p.z * first.z,
+                                p.x * second.x + p.y * second.y + p.z * second.z};
+        };
+
+        // The feet's convex hull, counter-clockwise (Andrew's monotone chain).
+        std::vector<ground_point> points;
+        points.reserve(feet.size());
+        for (const math::dvec3& foot : feet)
+        {
+            points.push_back(flat(foot));
+        }
+        std::sort(points.begin(),
+                  points.end(),
+                  [](const ground_point& a, const ground_point& b) { return a.x < b.x || (a.x == b.x && a.y < b.y); });
+        std::vector<ground_point> hull(2 * points.size());
+        std::size_t k = 0;
+        for (const ground_point& p : points)
+        {
+            while (k >= 2 && cross(hull[k - 2], hull[k - 1], p) <= 0.0)
+            {
+                --k;
+            }
+            hull[k++] = p;
+        }
+        for (std::size_t i = points.size() - 1, lower = k + 1; i-- > 0;)
+        {
+            while (k >= lower && cross(hull[k - 2], hull[k - 1], points[i]) <= 0.0)
+            {
+                --k;
+            }
+            hull[k++] = points[i];
+        }
+        hull.resize(k > 1 ? k - 1 : k);
+
+        const ground_point c = flat(center_of_mass);
+        if (hull.size() == 1)
+        {
+            return distance_to_segment(c, hull[0], hull[0]);
+        }
+        bool inside = hull.size() >= 3;
+        double nearest = distance_to_segment(c, hull.back(), hull.front());
+        for (std::size_t i = 0; i < hull.size(); ++i)
+        {
+            const ground_point& a = hull[i];
+            const ground_point& b = hull[(i + 1) % hull.size()];
+            inside = inside && cross(a, b, c) >= 0.0;
+            nearest = std::min(nearest, distance_to_segment(c, a, b));
+        }
+        return inside ? 0.0 : nearest;
+    }
+
+    bool balance_lost(const math::dvec3& center_of_mass,
+                      std::span<const math::dvec3> feet,
+                      const math::vec3& up,
+                      const math::vec3& pelvis_up,
+                      float margin,
+                      float max_tilt) noexcept
+    {
+        if (support_distance(center_of_mass, feet, up) > static_cast<double>(margin))
+        {
+            return true;
+        }
+        const float lengths = math::length(up) * math::length(pelvis_up);
+        if (!(lengths > k_degenerate))
+        {
+            return false;
+        }
+        const float cosine = std::clamp(math::dot(up, pelvis_up) / lengths, -1.0f, 1.0f);
+        return std::acos(cosine) > max_tilt;
+    }
 } // namespace runtime::physics

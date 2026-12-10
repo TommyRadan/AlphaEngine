@@ -513,10 +513,15 @@ namespace runtime
          * nodes, animated or not, and to the skins' palettes; once the
          * override is cleared, a bound node of a joint no clip animates is
          * put back at its bind pose. A joint index past the skeleton's
-         * end is skipped.
+         * end is skipped. With @p joint_weights (index-aligned with
+         * @p joints), each joint blends by its own weight times @p weight,
+         * so part of the skeleton keeps the animation while the rest takes
+         * the poses.
          */
-        void
-        set_pose_override(std::span<const std::size_t> joints, std::span<const core::math::trs> poses, float weight);
+        void set_pose_override(std::span<const std::size_t> joints,
+                               std::span<const core::math::trs> poses,
+                               float weight,
+                               std::span<const float> joint_weights = {});
 
         /** @brief Drops the pose override; the animation alone poses the skeleton again. */
         void clear_pose_override();

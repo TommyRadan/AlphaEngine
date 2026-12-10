@@ -244,6 +244,8 @@ namespace runtime
         // back to its bind pose when the override ends.
         std::vector<std::size_t> override_joints;
         std::vector<math::trs> override_poses;
+        // Per override slot, the joint's own weight (empty: 1 each).
+        std::vector<float> override_joint_weights;
         float override_weight{0.0f};
         std::vector<std::size_t> override_slot;
         std::vector<bool> override_written;
@@ -763,9 +765,12 @@ namespace runtime
                 }
                 const math::trs animated_pose = math::to_trs(model[joint]);
                 const math::trs& target = override_poses[slot];
+                const float joint_weight = slot < override_joint_weights.size()
+                                               ? weight * std::clamp(override_joint_weights[slot], 0.0f, 1.0f)
+                                               : weight;
                 math::trs blended = animated_pose;
-                blended.translation = math::lerp(animated_pose.translation, target.translation, weight);
-                blended.rotation = math::nlerp(animated_pose.rotation, target.rotation, weight);
+                blended.translation = math::lerp(animated_pose.translation, target.translation, joint_weight);
+                blended.rotation = math::nlerp(animated_pose.rotation, target.rotation, joint_weight);
                 model[joint] = math::to_mat4(blended);
                 pose[joint] = has_parent ? math::to_trs(math::inverse(model[parent]) * model[joint]) : blended;
             }
@@ -1576,7 +1581,8 @@ namespace runtime
 
     void animator_component::set_pose_override(std::span<const std::size_t> joints,
                                                std::span<const core::math::trs> poses,
-                                               float weight)
+                                               float weight,
+                                               std::span<const float> joint_weights)
     {
         if (!m_impl || !m_impl->skeleton)
         {
@@ -1588,6 +1594,7 @@ namespace runtime
         state.override_written.resize(count, false);
         state.override_joints.clear();
         state.override_poses.clear();
+        state.override_joint_weights.clear();
         for (std::size_t i = 0; i < joints.size() && i < poses.size(); ++i)
         {
             if (joints[i] >= count || state.override_slot[joints[i]] != no_joint)
@@ -1597,6 +1604,10 @@ namespace runtime
             state.override_slot[joints[i]] = state.override_joints.size();
             state.override_joints.push_back(joints[i]);
             state.override_poses.push_back(poses[i]);
+            if (!joint_weights.empty())
+            {
+                state.override_joint_weights.push_back(i < joint_weights.size() ? joint_weights[i] : 1.0f);
+            }
         }
         state.override_weight = weight;
         state.needs_apply = true;
@@ -1610,6 +1621,7 @@ namespace runtime
         }
         m_impl->override_joints.clear();
         m_impl->override_poses.clear();
+        m_impl->override_joint_weights.clear();
         std::fill(m_impl->override_slot.begin(), m_impl->override_slot.end(), no_joint);
         m_impl->needs_apply = true;
     }

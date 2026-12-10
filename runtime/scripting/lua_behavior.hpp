@@ -534,8 +534,16 @@
  *   kinematic, blending to the animation over @p blend_seconds),
  *   @c recover([blend_seconds]) (stands the model up where it lies and
  *   blends back; false when it cannot), @c add_impulse(i[, point]),
- *   @c set_velocity(v) and @c part_position(joint) (@c nil without a part
- *   there or bodies); a destructible: @c break_impulse, @c density,
+ *   @c set_velocity(v), @c part_position(joint) (@c nil without a part
+ *   there or bodies), @c set_profile(name[, blend_seconds]) (plays the
+ *   asset's profile, @c "" none; false for a name it lacks), the read-only
+ *   @c profile, @c hit(point, impulse[, {drop, spread, recovery}]) (pushes
+ *   the part nearest @p point and weakens it and its neighbours, which
+ *   recover over @c recovery seconds), @c part_strength(joint) and
+ *   @c part_offset(joint) (@c nil without a profile, a part or bodies),
+ *   @c balance (whether it keeps its balance while playing a profile) and
+ *   the read-only @c balance_state (@c "standing", @c "fallen" or
+ *   @c "getting_up"); a destructible: @c break_impulse, @c density,
  *   @c debris_lifetime, @c burst_speed, the read-only @c broken and
  *   @c pieces, @c break_at(point[, impulse]) (breaks it at the next fixed
  *   step; false when it is broken or has no fracture) and @c restore();

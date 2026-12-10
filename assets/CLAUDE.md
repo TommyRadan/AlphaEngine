@@ -47,7 +47,8 @@ It holds:
   `physics_combine`, read from a `.physmat.json` file by `parse_physics_material`, which the asset database claims for the `physics_material` importer and the cook checks and copies,
   and `combine_physics_values`, the combination itself);
 - ragdoll assets (`ragdoll.hpp`, with the engine's physics only: `assets::ragdoll`, the physics asset of a skeleton — a body per named joint, a capsule along its bone, a sphere or a box, with its mass,
-  and the cone or hinge joint, with its limits, that ties it to the nearest ancestor joint's body — and what its parts share (friction, damping, joint friction, the model's forward and up axes),
+  and the cone or hinge joint, with its limits, that ties it to the nearest ancestor joint's body — what its parts share (friction, damping, joint friction, the model's forward and up axes),
+  its profiles for physical animation (each part's or region's mode, motor strength and damping and blend) and its balance (the feet, the margin and tilt it falls past, how it rests and gets up),
   read from a `.ragdoll.json` file by `parse_ragdoll`,
   which the asset database claims for the `ragdoll` importer and the cook checks and copies;
   `runtime/physics/ragdoll.hpp` builds it against a skeleton);

@@ -27,13 +27,16 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
 #include <assets/ragdoll.hpp>
 #include <core/export.hpp>
+#include <core/math/dvec3.hpp>
 #include <core/math/quat.hpp>
 #include <core/math/vec3.hpp>
+#include <runtime/physics/physics_body.hpp>
 
 namespace runtime::animation
 {
@@ -169,4 +172,47 @@ namespace runtime::physics
      */
     ALPHA_API std::optional<ragdoll_definition>
     resolve_ragdoll(const assets::ragdoll& asset, const animation::skeleton& skeleton, std::string* error = nullptr);
+
+    /**
+     * @brief Every part's drive under @p profile (index-aligned with
+     *        @p definition's parts): the profile's own values, then each of
+     *        its regions in order over the part on its joint and, with
+     *        children, every part on a joint under it in @p skeleton. A
+     *        region whose joint the skeleton lacks reaches no part.
+     */
+    ALPHA_API std::vector<ragdoll_part_drive> resolve_ragdoll_profile(const ragdoll_definition& definition,
+                                                                      const animation::skeleton& skeleton,
+                                                                      const assets::ragdoll_profile& profile);
+
+    /**
+     * @brief What is left, @p elapsed seconds after a hit, of the share
+     *        @p drop (0 to 1) it took off a part's strength: all of it at
+     *        the hit, none after @p recovery_seconds, easing back in and
+     *        out between (a smoothstep), so a struck limb sags at once and
+     *        firms up again without a jolt. None for a recovery of 0.
+     */
+    ALPHA_API float hit_weakness(float drop, float elapsed, float recovery_seconds) noexcept;
+
+    /**
+     * @brief How far, across the ground square to @p up, @p center_of_mass
+     *        lies outside the ground the feet stand on: the convex hull of
+     *        @p feet seen from above (a segment for two, a point for one);
+     *        0 inside it, and 0 with no feet.
+     */
+    ALPHA_API double support_distance(const core::math::dvec3& center_of_mass,
+                                      std::span<const core::math::dvec3> feet,
+                                      const core::math::vec3& up) noexcept;
+
+    /**
+     * @brief Whether a character has lost its balance: its centre of mass
+     *        lies more than @p margin outside the ground its feet stand on
+     *        (@ref support_distance), or its pelvis's up axis @p pelvis_up
+     *        leans more than @p max_tilt radians from @p up.
+     */
+    ALPHA_API bool balance_lost(const core::math::dvec3& center_of_mass,
+                                std::span<const core::math::dvec3> feet,
+                                const core::math::vec3& up,
+                                const core::math::vec3& pelvis_up,
+                                float margin,
+                                float max_tilt) noexcept;
 } // namespace runtime::physics

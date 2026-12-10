@@ -27,8 +27,10 @@
  * - @c "ragdoll": the ragdoll asset as a VFS path
  *   (runtime/physics/ragdoll.hpp; one made in code has no path and is not
  *   saved), the mode, whether a powered ragdoll's root is pinned, its
- *   motors' frequency, damping and largest torque, and the collision
- *   layer. A blend under way and the bodies' poses are not saved.
+ *   motors' frequency, damping and largest torque, the collision layer and
+ *   the profile it plays, when it plays one. A blend under way, the hits'
+ *   weakening, where its balance stands and the bodies' poses are not
+ *   saved.
  * - @c "destructible": the fracture asset as a VFS path (a
  *   @c .fracture.json; one made in code has no path and is not saved), the
  *   impulse that breaks it, its pieces' density, lifetime and burst speed.
@@ -398,8 +400,16 @@ namespace
             .enumerators({{"kinematic", static_cast<int64_t>(ragdoll_mode::kinematic)},
                           {"simulated", static_cast<int64_t>(ragdoll_mode::simulated)},
                           {"powered", static_cast<int64_t>(ragdoll_mode::powered)}});
-        const auto powered = [](const ragdoll_component& r) { return r.mode() == ragdoll_mode::powered; };
-        ragdoll.field("pinned", &ragdoll_component::pinned, &ragdoll_component::set_pinned).when(powered);
+        // After the mode, which drops a profile, and before the motors, which a profile drives with.
+        ragdoll
+            .field("profile",
+                   &ragdoll_component::profile,
+                   [](ragdoll_component& r, const std::string& name) { r.set_profile(name); })
+            .when([](const ragdoll_component& r) { return !r.profile().empty(); });
+        const auto powered = [](const ragdoll_component& r)
+        { return r.mode() == ragdoll_mode::powered || !r.profile().empty(); };
+        ragdoll.field("pinned", &ragdoll_component::pinned, &ragdoll_component::set_pinned)
+            .when([](const ragdoll_component& r) { return r.mode() == ragdoll_mode::powered; });
         ragdoll.field("motor_frequency", &ragdoll_component::motor_frequency, &ragdoll_component::set_motor_frequency)
             .when(powered);
         ragdoll.field("motor_damping", &ragdoll_component::motor_damping, &ragdoll_component::set_motor_damping)

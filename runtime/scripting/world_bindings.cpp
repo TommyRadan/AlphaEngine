@@ -1379,6 +1379,59 @@ namespace
                 const std::optional<math::dvec3> position = self.resolve().part_position(joint);
                 return position ? sol::optional<math::dvec3>{*position} : sol::nullopt;
             });
+        type["profile"] = sol::readonly_property([](const ragdoll_ref& self) { return self.resolve().profile(); });
+        type["set_profile"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const ragdoll_ref& self, const std::string& name, sol::optional<float> blend_seconds)
+            { return self.resolve().set_profile(name, blend_seconds.value_or(0.0f)); });
+        type["hit"] =
+            runtime::scripting::function_member(type.lua_state(),
+                                                [](const ragdoll_ref& self,
+                                                   const math::dvec3& point,
+                                                   const math::vec3& impulse,
+                                                   const sol::optional<sol::table>& options)
+                                                {
+                                                    runtime::ragdoll_hit_reaction reaction;
+                                                    if (options)
+                                                    {
+                                                        reaction.drop = options->get_or("drop", reaction.drop);
+                                                        reaction.spread = options->get_or("spread", reaction.spread);
+                                                        reaction.recovery_seconds =
+                                                            options->get_or("recovery", reaction.recovery_seconds);
+                                                    }
+                                                    self.resolve().hit(point, impulse, reaction);
+                                                });
+        type["part_strength"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const ragdoll_ref& self, const std::string& joint) -> sol::optional<float>
+            {
+                const std::optional<float> strength = self.resolve().part_strength(joint);
+                return strength ? sol::optional<float>{*strength} : sol::nullopt;
+            });
+        type["part_offset"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const ragdoll_ref& self, const std::string& joint) -> sol::optional<float>
+            {
+                const std::optional<float> offset = self.resolve().part_offset(joint);
+                return offset ? sol::optional<float>{*offset} : sol::nullopt;
+            });
+        type["balance"] =
+            sol::property([](const ragdoll_ref& self) { return self.resolve().balance_enabled(); },
+                          [](const ragdoll_ref& self, bool enabled) { self.resolve().set_balance_enabled(enabled); });
+        type["balance_state"] = sol::readonly_property(
+            [](const ragdoll_ref& self) -> std::string
+            {
+                switch (self.resolve().balance_state())
+                {
+                case runtime::ragdoll_balance_state::fallen:
+                    return "fallen";
+                case runtime::ragdoll_balance_state::getting_up:
+                    return "getting_up";
+                case runtime::ragdoll_balance_state::standing:
+                    break;
+                }
+                return "standing";
+            });
     }
 
     constexpr std::array<std::pair<const char*, runtime::physics::soft_body_pin>, 7> k_soft_body_pins{{

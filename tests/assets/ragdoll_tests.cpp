@@ -173,3 +173,59 @@ TEST_CASE("ragdoll asset: the cook copies a ragdoll that reads as one and report
     CHECK(std::filesystem::exists(output.path() / "physics/robot.ragdoll.json"));
     CHECK_FALSE(std::filesystem::exists(output.path() / "physics/broken.ragdoll.json"));
 }
+
+TEST_CASE("ragdoll asset: profiles and the balance are read, a region taking the profile's values it leaves out")
+{
+    std::string error;
+    const std::optional<assets::ragdoll> robot = assets::parse_ragdoll(R"({
+        "parts": [ { "joint": "hips", "shape": "box" }, { "joint": "spine" } ],
+        "profiles": [
+            { "name": "upper_body", "mode": "kinematic", "strength": 0.5, "blend": 0,
+              "regions": [ { "joint": "spine", "mode": "powered", "blend": 1 },
+                           { "joint": "head", "children": false, "damping": 2 } ] },
+            { "name": "limp", "mode": "simulated" }
+        ],
+        "balance": { "feet": [ "foot_l", "foot_r" ], "tilt_joint": "spine", "margin": 0.2, "max_tilt": 40,
+                     "recover": false }
+    })",
+                                                                       "robot",
+                                                                       &error);
+    INFO(error);
+    REQUIRE(robot.has_value());
+    REQUIRE(robot->profiles.size() == 2);
+    const assets::ragdoll_profile* upper = assets::find_ragdoll_profile(*robot, "upper_body");
+    REQUIRE(upper != nullptr);
+    CHECK(upper->drive.mode == assets::ragdoll_drive_mode::kinematic);
+    CHECK(upper->drive.strength == doctest::Approx(0.5f));
+    CHECK(upper->drive.blend == 0.0f);
+    REQUIRE(upper->regions.size() == 2);
+    CHECK(upper->regions[0].joint == "spine");
+    CHECK(upper->regions[0].include_children);
+    CHECK(upper->regions[0].drive.mode == assets::ragdoll_drive_mode::powered);
+    CHECK(upper->regions[0].drive.strength == doctest::Approx(0.5f));
+    CHECK(upper->regions[0].drive.blend == 1.0f);
+    CHECK_FALSE(upper->regions[1].include_children);
+    CHECK(upper->regions[1].drive.mode == assets::ragdoll_drive_mode::kinematic);
+    CHECK(upper->regions[1].drive.damping == doctest::Approx(2.0f));
+    CHECK(assets::find_ragdoll_profile(*robot, "limp")->drive.mode == assets::ragdoll_drive_mode::simulated);
+    CHECK(assets::find_ragdoll_profile(*robot, "missing") == nullptr);
+    CHECK(robot->balance.enabled());
+    CHECK(robot->balance.feet == std::vector<std::string>{"foot_l", "foot_r"});
+    CHECK(robot->balance.tilt_joint == "spine");
+    CHECK(robot->balance.margin == doctest::Approx(0.2f));
+    CHECK(robot->balance.max_tilt == doctest::Approx(40.0f));
+    CHECK_FALSE(robot->balance.recover);
+    CHECK(robot->balance.rest_seconds == doctest::Approx(1.0f));
+
+    const char* const parts = R"("parts": [ { "joint": "hips" } ])";
+    CHECK_FALSE(
+        assets::parse_ragdoll(std::string{"{"} + parts + R"(, "profiles": [ { "mode": "powered" } ] })", "x", &error));
+    CHECK(error.find("name") != std::string::npos);
+    CHECK_FALSE(assets::parse_ragdoll(
+        std::string{"{"} + parts + R"(, "profiles": [ { "name": "a" }, { "name": "a" } ] })", "x", &error));
+    CHECK(error.find("two profiles") != std::string::npos);
+    CHECK_FALSE(assets::parse_ragdoll(
+        std::string{"{"} + parts + R"(, "profiles": [ { "name": "a", "blend": 2 } ] })", "x", &error));
+    CHECK_FALSE(assets::parse_ragdoll(std::string{"{"} + parts + R"(, "balance": { "margin": 1 } })", "x", &error));
+    CHECK(error.find("feet") != std::string::npos);
+}

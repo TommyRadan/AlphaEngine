@@ -43,10 +43,137 @@ namespace runtime
         float previous_weight{0.0f};
         float blend_seconds{0.0f};
 
+        // Physical animation: the profile played and, while it is to be
+        // worked out again, how far its blend shows the bodies to start
+        // with and over how long it eases in; the drives it eases from and
+        // to, how far it has, and the drives it is at before the hits.
+        std::string profile;
+        bool profile_pending{false};
+        float profile_start_blend{0.0f};
+        float profile_seconds{0.0f};
+        std::vector<physics::ragdoll_part_drive> from_drives;
+        std::vector<physics::ragdoll_part_drive> to_drives;
+        std::vector<physics::ragdoll_part_drive> eased_drives;
+        float profile_t{1.0f};
+
+        // Per part: the share of strength the latest hit on it took, the
+        // seconds since, and the time it recovers over.
+        std::vector<float> hit_drop;
+        std::vector<float> hit_elapsed;
+        std::vector<float> hit_recovery;
+
+        // The balance: whether it is kept, where the character stands, and
+        // how long it has lain at rest.
+        bool balance_on{true};
+        ragdoll_balance_state balance{ragdoll_balance_state::standing};
+        float rest_time{0.0f};
+
         // Scratch, kept to avoid allocating every step.
         std::vector<math::mat4> model;
         std::vector<std::size_t> joints;
         std::vector<math::trs> poses;
+        std::vector<float> joint_weights;
+        std::vector<math::dvec3> feet;
+
+        bool profiled() const noexcept
+        {
+            return state.definition != nullptr && !state.drives.empty() &&
+                   state.drives.size() == state.definition->parts.size();
+        }
+
+        int part_named(std::string_view joint) const noexcept
+        {
+            if (state.definition == nullptr)
+            {
+                return -1;
+            }
+            const std::vector<physics::ragdoll_part_definition>& parts = state.definition->parts;
+            for (std::size_t i = 0; i < parts.size(); ++i)
+            {
+                if (parts[i].joint_name == joint)
+                {
+                    return static_cast<int>(i);
+                }
+            }
+            return -1;
+        }
+
+        void size_hits(std::size_t count)
+        {
+            if (hit_drop.size() != count)
+            {
+                hit_drop.assign(count, 0.0f);
+                hit_elapsed.assign(count, 0.0f);
+                hit_recovery.assign(count, 0.0f);
+            }
+        }
+
+        // Works the profile's drives out again where asked, eases towards
+        // them and takes off what the hits took, into the state's drives.
+        void update_drives(const animation::skeleton& skeleton, float step_seconds)
+        {
+            const physics::ragdoll_definition& definition = *state.definition;
+            const std::size_t count = definition.parts.size();
+            size_hits(count);
+            for (float& elapsed : hit_elapsed)
+            {
+                elapsed += step_seconds;
+            }
+            if (profile.empty() || balance != ragdoll_balance_state::standing)
+            {
+                if (balance == ragdoll_balance_state::standing)
+                {
+                    state.drives.clear();
+                }
+                return;
+            }
+            if (profile_pending || to_drives.size() != count)
+            {
+                const assets::ragdoll_profile* found =
+                    asset != nullptr ? assets::find_ragdoll_profile(asset->settings, profile) : nullptr;
+                if (found == nullptr)
+                {
+                    profile.clear();
+                    state.drives.clear();
+                    return;
+                }
+                to_drives = physics::resolve_ragdoll_profile(definition, skeleton, *found);
+                // Switching from another profile, it eases from where that one is.
+                if (eased_drives.size() == count && (!profile_pending || profile_start_blend < 0.0f))
+                {
+                    from_drives = eased_drives;
+                }
+                else
+                {
+                    from_drives = to_drives;
+                    for (physics::ragdoll_part_drive& drive : from_drives)
+                    {
+                        drive.blend = std::max(profile_start_blend, 0.0f);
+                    }
+                }
+                profile_t = profile_seconds > 0.0f ? 0.0f : 1.0f;
+                profile_pending = false;
+            }
+            else if (profile_t < 1.0f)
+            {
+                profile_t = profile_seconds > 0.0f ? std::min(profile_t + step_seconds / profile_seconds, 1.0f) : 1.0f;
+            }
+            eased_drives.resize(count);
+            state.drives.resize(count);
+            for (std::size_t i = 0; i < count; ++i)
+            {
+                const physics::ragdoll_part_drive& from = from_drives[i];
+                const physics::ragdoll_part_drive& to = to_drives[i];
+                physics::ragdoll_part_drive& eased = eased_drives[i];
+                eased.mode = to.mode;
+                eased.strength = math::lerp(from.strength, to.strength, profile_t);
+                eased.damping = math::lerp(from.damping, to.damping, profile_t);
+                eased.blend = math::lerp(from.blend, to.blend, profile_t);
+                physics::ragdoll_part_drive& driven = state.drives[i];
+                driven = eased;
+                driven.strength *= 1.0f - physics::hit_weakness(hit_drop[i], hit_elapsed[i], hit_recovery[i]);
+            }
+        }
 
         bool has_bodies() const noexcept
         {
@@ -227,6 +354,15 @@ namespace runtime
     }
 
     void ragdoll_component::set_mode(physics::ragdoll_mode mode, float blend_seconds)
+    {
+        impl& current = state();
+        current.profile.clear();
+        current.state.drives.clear();
+        current.balance = ragdoll_balance_state::standing;
+        apply_mode(mode, blend_seconds);
+    }
+
+    void ragdoll_component::apply_mode(physics::ragdoll_mode mode, float blend_seconds)
     {
         impl& current = state();
         physics::ragdoll_state& ragdoll = current.state;
@@ -427,8 +563,267 @@ namespace runtime
         frame->transform.set_position(placed_position);
         frame->transform.set_quaternion(math::normalize(placed.rotation));
 
-        set_mode(physics::ragdoll_mode::kinematic, blend_seconds);
+        apply_mode(physics::ragdoll_mode::kinematic, blend_seconds);
+        if (current->balance == ragdoll_balance_state::fallen)
+        {
+            current->balance = ragdoll_balance_state::getting_up;
+        }
         return true;
+    }
+
+    bool ragdoll_component::set_profile(std::string_view name, float blend_seconds)
+    {
+        impl& current = state();
+        if (name.empty())
+        {
+            current.profile.clear();
+            current.state.drives.clear();
+            current.balance = ragdoll_balance_state::standing;
+            return true;
+        }
+        if (current.asset == nullptr || assets::find_ragdoll_profile(current.asset->settings, name) == nullptr)
+        {
+            return false;
+        }
+        // From a mode, the profile starts from what the mode shows: all of
+        // the bodies when they pose the model, none when they follow it.
+        const bool shown = current.state.settings.mode != physics::ragdoll_mode::kinematic && current.has_bodies();
+        current.profile_start_blend = current.profiled() ? -1.0f : (shown ? 1.0f : 0.0f);
+        if (!current.profiled())
+        {
+            current.eased_drives.clear();
+        }
+        current.profile = std::string{name};
+        current.profile_pending = true;
+        current.profile_seconds = blend_seconds > 0.0f && std::isfinite(blend_seconds) ? blend_seconds : 0.0f;
+        if (current.state.settings.mode != physics::ragdoll_mode::kinematic)
+        {
+            current.state.settings.mode = physics::ragdoll_mode::kinematic;
+            current.snapshot.clear();
+            current.weight = 0.0f;
+            current.previous_weight = 0.0f;
+        }
+        return true;
+    }
+
+    const std::string& ragdoll_component::profile() const
+    {
+        static const std::string none;
+        const impl* current = state_or_null();
+        return current != nullptr ? current->profile : none;
+    }
+
+    void ragdoll_component::hit(const core::math::dvec3& point,
+                                const core::math::vec3& impulse,
+                                const ragdoll_hit_reaction& reaction)
+    {
+        impl& current = state();
+        current.state.impulses.push_back(physics::ragdoll_impulse{impulse, point, true});
+        if (!current.has_bodies())
+        {
+            return;
+        }
+        const std::vector<physics::ragdoll_part_definition>& parts = current.state.definition->parts;
+        const std::size_t count = parts.size();
+        current.size_hits(count);
+        std::size_t nearest = 0;
+        double nearest_distance = -1.0;
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            const double distance = math::length(current.state.current[i].position - point);
+            if (nearest_distance < 0.0 || distance < nearest_distance)
+            {
+                nearest = i;
+                nearest_distance = distance;
+            }
+        }
+        // How many joints away each part is from the struck one, within the spread.
+        std::vector<int> away(count, -1);
+        away[nearest] = 0;
+        const int spread = std::max(reaction.spread, 0);
+        for (int level = 0; level < spread; ++level)
+        {
+            for (std::size_t i = 0; i < count; ++i)
+            {
+                if (away[i] != level)
+                {
+                    continue;
+                }
+                for (std::size_t j = 0; j < count; ++j)
+                {
+                    const bool linked =
+                        parts[j].parent == static_cast<int>(i) || parts[i].parent == static_cast<int>(j);
+                    if (linked && away[j] < 0)
+                    {
+                        away[j] = level + 1;
+                    }
+                }
+            }
+        }
+        const float drop = std::clamp(reaction.drop, 0.0f, 1.0f);
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            if (away[i] < 0)
+            {
+                continue;
+            }
+            const float share = drop / static_cast<float>(1 << away[i]);
+            const float left =
+                physics::hit_weakness(current.hit_drop[i], current.hit_elapsed[i], current.hit_recovery[i]);
+            current.hit_drop[i] = std::max(left, share);
+            current.hit_elapsed[i] = 0.0f;
+            current.hit_recovery[i] = std::max(reaction.recovery_seconds, 0.0f);
+        }
+    }
+
+    std::optional<float> ragdoll_component::part_strength(std::string_view joint) const
+    {
+        const impl* current = state_or_null();
+        if (current == nullptr || !current->profiled())
+        {
+            return std::nullopt;
+        }
+        const int part = current->part_named(joint);
+        if (part < 0)
+        {
+            return std::nullopt;
+        }
+        return current->state.drives[static_cast<std::size_t>(part)].strength;
+    }
+
+    std::optional<float> ragdoll_component::part_offset(std::string_view joint) const
+    {
+        const impl* current = state_or_null();
+        if (current == nullptr || !current->has_bodies() ||
+            current->state.targets.size() != current->state.current.size())
+        {
+            return std::nullopt;
+        }
+        const int part = current->part_named(joint);
+        if (part < 0)
+        {
+            return std::nullopt;
+        }
+        const auto index = static_cast<std::size_t>(part);
+        return static_cast<float>(
+            math::length(current->state.current[index].position - current->state.targets[index].position));
+    }
+
+    bool ragdoll_component::balance_enabled() const
+    {
+        const impl* current = state_or_null();
+        return current == nullptr || current->balance_on;
+    }
+
+    void ragdoll_component::set_balance_enabled(bool enabled)
+    {
+        state().balance_on = enabled;
+    }
+
+    ragdoll_balance_state ragdoll_component::balance_state() const
+    {
+        const impl* current = state_or_null();
+        return current != nullptr ? current->balance : ragdoll_balance_state::standing;
+    }
+
+    void ragdoll_component::keep_balance(const animation::skeleton& skeleton, float step_seconds)
+    {
+        impl& current = state();
+        const physics::ragdoll_state& ragdoll = current.state;
+        if (current.asset == nullptr || ragdoll.definition == nullptr)
+        {
+            return;
+        }
+        const assets::ragdoll_balance& balance = current.asset->settings.balance;
+        if (!balance.enabled() || !current.balance_on)
+        {
+            if (current.balance == ragdoll_balance_state::getting_up &&
+                ragdoll.settings.mode == physics::ragdoll_mode::kinematic && current.weight <= 0.0f)
+            {
+                current.balance = ragdoll_balance_state::standing;
+            }
+            return;
+        }
+        const physics::ragdoll_definition& definition = *ragdoll.definition;
+        switch (current.balance)
+        {
+        case ragdoll_balance_state::standing:
+        {
+            if (current.profile.empty() || !current.profiled() || !current.has_bodies())
+            {
+                return;
+            }
+            math::dvec3 weighted{};
+            double mass = 0.0;
+            for (std::size_t i = 0; i < definition.parts.size(); ++i)
+            {
+                weighted += ragdoll.current[i].position * static_cast<double>(definition.parts[i].mass);
+                mass += definition.parts[i].mass;
+            }
+            current.feet.clear();
+            for (const std::string& name : balance.feet)
+            {
+                const int part = definition.part_of(skeleton.find_joint(name));
+                if (part >= 0)
+                {
+                    current.feet.push_back(ragdoll.current[static_cast<std::size_t>(part)].position);
+                }
+            }
+            if (current.feet.empty() || !(mass > 0.0))
+            {
+                return;
+            }
+            // The tilt is the named part's, else the root part's: the model's
+            // up as that part carries it, turned from where the bind pose has it.
+            int tilted = balance.tilt_joint.empty() ? 0 : definition.part_of(skeleton.find_joint(balance.tilt_joint));
+            tilted = std::max(tilted, 0);
+            const auto tilted_index = static_cast<std::size_t>(tilted);
+            const math::vec3 pelvis_up = math::normalize(ragdoll.current[tilted_index].rotation *
+                                                         math::inverse(definition.parts[tilted_index].bind_rotation)) *
+                                         definition.up;
+            const math::vec3 world_up{0.0f, 0.0f, 1.0f};
+            if (physics::balance_lost(weighted / mass,
+                                      current.feet,
+                                      world_up,
+                                      pelvis_up,
+                                      balance.margin * ragdoll.scale,
+                                      balance.max_tilt * 0.017453292f))
+            {
+                // It falls: every part goes limp, keeping how it moves.
+                current.state.drives.clear();
+                std::fill(current.hit_drop.begin(), current.hit_drop.end(), 0.0f);
+                apply_mode(physics::ragdoll_mode::simulated, 0.0f);
+                current.balance = ragdoll_balance_state::fallen;
+                current.rest_time = 0.0f;
+            }
+            return;
+        }
+        case ragdoll_balance_state::fallen:
+            current.rest_time =
+                ragdoll.speed < balance.rest_speed * ragdoll.scale ? current.rest_time + step_seconds : 0.0f;
+            if (balance.recover && current.rest_time >= balance.rest_seconds)
+            {
+                recover(balance.recover_seconds);
+            }
+            return;
+        case ragdoll_balance_state::getting_up:
+            if (ragdoll.settings.mode == physics::ragdoll_mode::kinematic && current.weight <= 0.0f)
+            {
+                // Up again: the profile eases back in from the animation, the
+                // bodies at rest where the animation stands them, not moving
+                // as fast as the blend that stood them up.
+                current.balance = ragdoll_balance_state::standing;
+                current.state.teleport_requested = true;
+                if (!current.profile.empty())
+                {
+                    current.profile_pending = true;
+                    current.profile_start_blend = 0.0f;
+                    current.profile_seconds = balance.recover_seconds;
+                    current.eased_drives.clear();
+                }
+            }
+            return;
+        }
     }
 
     const physics::ragdoll_definition* ragdoll_component::definition() const
@@ -465,6 +860,15 @@ namespace runtime
         if (current->state.settings.mode != physics::ragdoll_mode::kinematic)
         {
             return current->has_bodies() ? 1.0f : 0.0f;
+        }
+        if (current->profiled() && current->has_bodies())
+        {
+            float shown = 0.0f;
+            for (const physics::ragdoll_part_drive& drive : current->state.drives)
+            {
+                shown = std::max(shown, drive.blend);
+            }
+            return shown;
         }
         return current->weight;
     }
@@ -539,10 +943,16 @@ namespace runtime
             current.snapshot.clear();
             current.weight = 0.0f;
             current.previous_weight = 0.0f;
+            ragdoll.drives.clear();
+            current.to_drives.clear();
+            current.eased_drives.clear();
+            current.profile_pending = !current.profile.empty();
+            current.hit_drop.clear();
         }
         if (ragdoll.definition == nullptr)
         {
             ragdoll.targets.clear();
+            ragdoll.drives.clear();
             return;
         }
         const physics::ragdoll_definition& definition = *ragdoll.definition;
@@ -581,6 +991,9 @@ namespace runtime
             node* part_node = animator->bound_node(joint);
             ragdoll.part_nodes[i] = part_node != nullptr ? part_node->handle() : node_handle{};
         }
+
+        keep_balance(**skeleton, step_seconds);
+        current.update_drives(**skeleton, step_seconds);
     }
 
     void ragdoll_component::pose(node& owner, float alpha)
@@ -593,7 +1006,9 @@ namespace runtime
         }
         const physics::ragdoll_state& ragdoll = current->state;
         const physics::ragdoll_definition* definition = ragdoll.definition.get();
-        const bool bodies = current->has_bodies() && ragdoll.settings.mode != physics::ragdoll_mode::kinematic;
+        const bool profiled = current->profiled();
+        const bool bodies =
+            current->has_bodies() && (ragdoll.settings.mode != physics::ragdoll_mode::kinematic || profiled);
         const bool blending = definition != nullptr && current->snapshot.size() == definition->parts.size() &&
                               (current->weight > 0.0f || current->previous_weight > 0.0f);
         if (!bodies && !blending)
@@ -618,6 +1033,17 @@ namespace runtime
         }
         const float weight =
             bodies ? 1.0f : current->previous_weight + (current->weight - current->previous_weight) * t;
+        if (bodies && profiled && ragdoll.settings.mode == physics::ragdoll_mode::kinematic)
+        {
+            // Each part shows its body by its own blend.
+            current->joint_weights.resize(count);
+            for (std::size_t i = 0; i < count; ++i)
+            {
+                current->joint_weights[i] = ragdoll.drives[i].blend;
+            }
+            animator->set_pose_override(current->joints, current->poses, weight, current->joint_weights);
+            return;
+        }
         animator->set_pose_override(current->joints, current->poses, weight);
     }
 
