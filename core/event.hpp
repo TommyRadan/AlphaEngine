@@ -279,6 +279,7 @@ namespace core
         mouse_key_code m_key_code;
         float m_x;
         float m_y;
+        bool m_from_touch{false}; /**< Whether the OS made it from a finger, which @ref finger_up also reports. */
     };
 
     /**
@@ -292,6 +293,7 @@ namespace core
         mouse_key_code m_key_code;
         float m_x;
         float m_y;
+        bool m_from_touch{false}; /**< Whether the OS made it from a finger, which @ref finger_down also reports. */
     };
 
     /**
@@ -308,10 +310,41 @@ namespace core
      */
     struct mouse_move
     {
-        float m_delta_x; /**< Horizontal motion since the previous report. */
-        float m_delta_y; /**< Vertical motion since the previous report. */
-        float m_x;       /**< Cursor x position, relative to the window. */
-        float m_y;       /**< Cursor y position, relative to the window. */
+        float m_delta_x;          /**< Horizontal motion since the previous report. */
+        float m_delta_y;          /**< Vertical motion since the previous report. */
+        float m_x;                /**< Cursor x position, relative to the window. */
+        float m_y;                /**< Cursor y position, relative to the window. */
+        bool m_from_touch{false}; /**< Whether the OS made it from a finger, which @ref finger_motion also reports. */
+    };
+
+    /**
+     * @brief A finger touched the window: which finger (an id unique while
+     *        it stays down) and where, in window coordinates (logical
+     *        points, as the mouse's).
+     */
+    struct finger_down
+    {
+        std::uint64_t m_finger{0};
+        float m_x{0.0f};
+        float m_y{0.0f};
+    };
+
+    /** @brief A finger left the window, where it was last, as @ref finger_down reports it. */
+    struct finger_up
+    {
+        std::uint64_t m_finger{0};
+        float m_x{0.0f};
+        float m_y{0.0f};
+    };
+
+    /** @brief A finger moved on the window, to where and by how much, in window coordinates. */
+    struct finger_motion
+    {
+        std::uint64_t m_finger{0};
+        float m_x{0.0f};
+        float m_y{0.0f};
+        float m_delta_x{0.0f};
+        float m_delta_y{0.0f};
     };
 
     /**

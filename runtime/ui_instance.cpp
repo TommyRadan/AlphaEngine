@@ -241,6 +241,20 @@ namespace runtime
         return true;
     }
 
+    bool ui_instance::listen(std::string_view name,
+                             ui_input_type type,
+                             std::function<void(ui_input&)> handler,
+                             bool capture) const
+    {
+        ui_document_state::widget_entry* entry = document != nullptr ? document->find(name) : nullptr;
+        if (entry == nullptr)
+        {
+            return false;
+        }
+        entry->listeners.push_back(ui_input_listener{type, capture, std::move(handler)});
+        return true;
+    }
+
     std::string ui_instance::text(std::string_view name) const
     {
         const ui_document_state::widget_entry* entry = document != nullptr ? document->find(name) : nullptr;

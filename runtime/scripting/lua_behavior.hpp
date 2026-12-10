@@ -778,7 +778,13 @@
  *   slider, progress bar or tab view) or @c "bind" (a list view's row,
  *   named @c widget, now shows item @c value, counted from 0), or a text
  *   field's @c "text_changed" and @c "submit" (Enter), whose @c value is
- *   the field's text, whether the pointer, the keyboard or code caused it;
+ *   the field's text, whether the pointer, the keyboard or code caused it,
+ *   or @c on(event, function(event) [, capture]) with an input event's
+ *   name (runtime/ui_events.hpp: @c "pointer_down", @c "drag",
+ *   @c "key_down", ...), called with the event, lent for the call, as it
+ *   reaches the widget and bubbles back up from one inside it (with
+ *   @c capture, on its way down), whose @c stop(), @c prevent_default()
+ *   and @c capture_pointer() steer it;
  *   a text field's @c text (setting it fires @c "text_changed"),
  *   @c focus() and @c blur(), which give it the keyboard and take it, and
  *   @c focused; @c scroll, a scroll or list view's offset,
@@ -789,7 +795,8 @@
  *   @c "value_changed"; the pointer goes to the topmost such widget under
  *   it (runtime/ui_pointer.hpp), and an @c on_click to the topmost widget
  *   under it that has one; and
- *   @c on_click(function) and @c on_hover(function(over)) (@c nil clears
+ *   @c on_click(function) and @c on_hover(function(over)), deprecated for
+ *   @c on("click") and @c on("pointer_enter") / @c on("pointer_leave") (@c nil clears
  *   it), set from a hook and belonging to that behaviour, as an event
  *   subscription does: called from the mouse events, in the frame's input
  *   stage, so they keep working while the game is paused. Widgets need a

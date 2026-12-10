@@ -24,6 +24,7 @@
 #include <rendering_engine/ui/stylesheet.hpp>
 #include <rendering_engine/ui/widgets.hpp>
 #include <runtime/node_handle.hpp>
+#include <runtime/ui_events.hpp>
 
 namespace core
 {
@@ -173,6 +174,9 @@ namespace runtime
             float caret_x{0.0f};
             /** @brief Seconds since a focused text field's caret last blinked on. */
             float blink{0.0f};
+            /** @brief The listeners of its input events (runtime/ui_events.hpp), called in the order they were added.
+             */
+            std::vector<ui_input_listener> listeners;
             /** @brief The C++ handlers of its events, called in the order they were added. */
             std::vector<std::pair<ui_event_type, std::function<void(const ui_event&)>>> handlers;
         };
