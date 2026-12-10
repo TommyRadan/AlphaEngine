@@ -113,6 +113,23 @@ const rendering_engine::ui::style_shape& rendering_engine::ui::panel::get_shape(
     return m_shape;
 }
 
+void rendering_engine::ui::panel::set_backdrop_blur(float blur)
+{
+    blur = std::max(blur, 0.0f);
+    if (blur == m_backdrop_blur)
+    {
+        return;
+    }
+    m_backdrop_blur = blur;
+    m_dirty = true;
+    changed();
+}
+
+float rendering_engine::ui::panel::get_backdrop_blur() const
+{
+    return m_backdrop_blur;
+}
+
 void rendering_engine::ui::panel::release_owned_texture()
 {
     if (m_owns_texture && m_texture.valid())
@@ -362,7 +379,16 @@ rendering_engine::ui_element_data rendering_engine::ui::panel::capture_quads()
         }
         m_dirty = false;
     }
-    return m_batch.capture();
+    ui_element_data data = m_batch.capture();
+    if (m_backdrop_blur > 0.0f)
+    {
+        ui_backdrop backdrop;
+        backdrop.rect = m_rect.as_clip();
+        backdrop.radius = m_corner_radius;
+        backdrop.blur = m_backdrop_blur;
+        data.backdrop = backdrop;
+    }
+    return data;
 }
 
 void rendering_engine::ui::panel::add_shadows(const sprite_quad& base, bool inset)

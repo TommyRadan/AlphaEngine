@@ -93,6 +93,8 @@ target_sources(alpha_render PRIVATE
     transient_aliasing.hpp
     transient_pool.cpp
     transient_pool.hpp
+    ui_backdrop.cpp
+    ui_backdrop.hpp
     ui_pass.cpp
     ui_pass.hpp
     view_bind_group.hpp

@@ -135,6 +135,7 @@ namespace runtime
             panel.set_corner_radius(style.border_radius * scale);
             panel.set_border_gradient(style.border_gradient);
             panel.set_shape(style.shape);
+            panel.set_backdrop_blur(style.backdrop_blur * scale);
             std::vector<ui::style_shadow> shadows = style.box_shadows;
             for (ui::style_shadow& shadow : shadows)
             {

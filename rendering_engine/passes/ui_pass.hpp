@@ -103,6 +103,43 @@ namespace rendering_engine
         std::vector<gpu::bind_group> m_draw_groups;
         std::vector<uint32_t> m_draw_offsets;
 
+        // A panel's backdrop (rendering_engine/passes/ui_backdrop.hpp): the blur's two steps and the draw of what
+        // they made, their constants and the regions they draw, for each draw that has one.
+        struct backdrop_step
+        {
+            std::size_t draw{0};
+            uint32_t horizontal_offset{0};
+            uint32_t vertical_offset{0};
+            uint32_t draw_offset{0};
+            ui_scissor blur_scissor;
+            ui_scissor draw_scissor;
+        };
+        // Makes the backdrop's shaders, layout and pipelines the first time a frame has a backdrop.
+        bool ensure_backdrop_pipelines();
+        // Sizes the two half-resolution targets the blur draws into to the composition, and the groups over them.
+        void ensure_backdrop_targets(gpu::texture composition);
+        // Releases the targets and groups, once a frame has no backdrop.
+        void release_backdrop_targets();
+        // Blurs the composition behind @p step into the second target.
+        void record_backdrop_blur(gpu::command_encoder& encoder, const backdrop_step& step);
+
+        std::vector<backdrop_step> m_backdrops;
+        gpu::shader_module m_fullscreen_shader{};
+        gpu::shader_module m_blur_shader{};
+        gpu::shader_module m_backdrop_shader{};
+        gpu::buffer m_fullscreen_vertices{};
+        gpu::bind_group_layout m_backdrop_layout{};
+        gpu::pipeline m_blur_pipeline{};
+        gpu::pipeline m_backdrop_pipeline{};
+        bool m_backdrop_failed{false};
+        // The composition the targets follow, and the targets: the blur along x, then along y.
+        gpu::texture m_backdrop_source{};
+        uint32_t m_backdrop_width{0};
+        uint32_t m_backdrop_height{0};
+        color_target m_blur_targets[2]{};
+        // Groups over the composition, the first target and the second, in the order the steps read them.
+        gpu::bind_group m_backdrop_groups[3]{};
+
         // The drawable size the block is built for.
         uint32_t m_width{0};
         uint32_t m_height{0};

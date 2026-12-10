@@ -178,6 +178,8 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/surface_cache_lighting.hlsl
     passes/taa_resolve.hlsl
     passes/tonemap.hlsl
+    passes/ui_backdrop.hlsl
+    passes/ui_backdrop_blur.hlsl
     passes/variable_rate_shading.hlsl
     passes/variable_rate_shading_overlay.hlsl
     passes/velocity.hlsl

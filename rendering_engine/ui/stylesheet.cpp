@@ -854,6 +854,29 @@ namespace rendering_engine::ui
                      style.text_gradient = read ? std::move(gradient) : style.text_gradient;
                      return read;
                  }},
+                {"backdrop-filter",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     // blur(<length>), or none.
+                     const std::string text = lower(trim(value));
+                     if (text == "none")
+                     {
+                         style.backdrop_blur = 0.0f;
+                         return true;
+                     }
+                     if (text.size() < 6 || text.rfind("blur(", 0) != 0 || text.back() != ')')
+                     {
+                         return false;
+                     }
+                     const std::optional<float> length =
+                         parse_length(std::string_view{text}.substr(5, text.size() - 6));
+                     if (!length || *length < 0.0f)
+                     {
+                         return false;
+                     }
+                     style.backdrop_blur = *length;
+                     return true;
+                 }},
                 {"mask",
                  [](computed_style& style, std::string_view value)
                  {
@@ -1800,8 +1823,9 @@ namespace rendering_engine::ui
                a.scale_y == b.scale_y && a.rotate == b.rotate && a.transitions == b.transitions &&
                a.background_gradient == b.background_gradient && a.border_gradient == b.border_gradient &&
                a.text_gradient == b.text_gradient && a.box_shadows == b.box_shadows && a.shape == b.shape &&
-               a.mask == b.mask && a.mask_image == b.mask_image && a.text_shadows == b.text_shadows &&
-               a.text_outline_width == b.text_outline_width && same(a.text_outline_color, b.text_outline_color);
+               a.mask == b.mask && a.mask_image == b.mask_image && a.backdrop_blur == b.backdrop_blur &&
+               a.text_shadows == b.text_shadows && a.text_outline_width == b.text_outline_width &&
+               same(a.text_outline_color, b.text_outline_color);
     }
 
     std::span<const std::string_view> transitioned_properties()

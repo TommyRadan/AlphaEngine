@@ -43,6 +43,8 @@ namespace rendering_engine
         draw_item item;
         std::optional<ui_clip> clip;
         std::optional<ui_mask> mask;
+        // The blurred backdrop drawn before this draw: its element's, on its first draw alone.
+        std::optional<ui_backdrop> backdrop;
     };
 
     /**
