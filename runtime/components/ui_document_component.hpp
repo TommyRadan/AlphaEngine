@@ -50,6 +50,7 @@ namespace rendering_engine
 
 namespace rendering_engine::ui
 {
+    struct mask_alpha;
     struct text_edit;
     class style_transitions;
 } // namespace rendering_engine::ui
@@ -152,6 +153,10 @@ namespace runtime
             rendering_engine::ui::layout_rect rect;
             /** @brief The texture its background image draws, held while it is drawn. */
             std::shared_ptr<rendering_engine::texture_asset> image;
+            /** @brief The image its mask takes its alpha from, held while it is drawn, its CPU copy and its path. */
+            std::shared_ptr<rendering_engine::texture_asset> mask_image;
+            std::shared_ptr<const rendering_engine::ui::mask_alpha> mask_alpha;
+            std::string mask_path;
             /** @brief The font a label is laid out in, held while it is drawn, and the path it was read from. */
             std::shared_ptr<rendering_engine::font_asset> font;
             std::string font_path;

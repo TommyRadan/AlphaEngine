@@ -13,6 +13,7 @@
 
 #include <core/export.hpp>
 #include <core/math/vec2.hpp>
+#include <rendering_engine/gpu/handle.hpp>
 
 namespace rendering_engine
 {
@@ -42,6 +43,31 @@ namespace rendering_engine
 
     ALPHA_API bool operator==(const ui_clip& a, const ui_clip& b);
     ALPHA_API bool operator!=(const ui_clip& a, const ui_clip& b);
+
+    /**
+     * @brief A mask a UI element's pixels are cut to beyond its scissor: a
+     *        rounded rect of the drawable, in a @ref ui_clip's affine form,
+     *        and the alpha of an image stretched over it.
+     *
+     * The UI pass hands it to the ui shader, which multiplies every
+     * fragment by the rounded rect's coverage, smoothed over a pixel, and
+     * by the image's alpha there (rendering_engine/ui/mask.hpp has the CPU
+     * twin). The rect is upright: an element's rotation turns its quads,
+     * not its mask.
+     */
+    struct ui_mask
+    {
+        ui_clip rect;
+        /** @brief The rounded rect's corner radius, in pixels. */
+        float radius{0.0f};
+        /** @brief The image whose alpha the mask takes; an invalid handle for none. */
+        gpu::texture image{};
+
+        bool operator==(const ui_mask& other) const
+        {
+            return rect == other.rect && radius == other.radius && image == other.image;
+        }
+    };
 
     /**
      * @brief A scissor rectangle in whole pixels, in the terms

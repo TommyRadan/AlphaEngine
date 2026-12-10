@@ -323,6 +323,19 @@ namespace rendering_engine::ui
      */
     ALPHA_API layout_rect compose(const layout_rect& parent, const layout_rect& child);
 
+    /**
+     * @brief A mask a widget cuts itself and its subtree to (rendering_engine/ui/mask.hpp): its rect, relative to
+     *        the drawable, with corners of @ref radius, and the image whose alpha it takes (empty for none).
+     */
+    struct placed_mask
+    {
+        layout_rect rect;
+        float radius{0.0f};
+        std::string image;
+
+        bool operator==(const placed_mask&) const = default;
+    };
+
     /** @brief A widget of a document as it is drawn, from @ref place_document. */
     struct placed_widget
     {
@@ -336,6 +349,11 @@ namespace rendering_engine::ui
         layout_rect rect;
         /** @brief The rect, relative to the drawable, the widget is clipped to, if any. */
         std::optional<layout_rect> clip;
+        /**
+         * @brief The mask the widget is cut to beyond its clip, if any: its own, where its style asks for one
+         *        (@c mask: shape, @c mask-image), else its nearest masked ancestor's.
+         */
+        std::optional<placed_mask> mask;
         /** @brief The colour, its style's applied (opaque white when neither sets one). */
         assets::color color{255, 255, 255, 255};
         /** @brief A label's font, its style's applied; empty for the instantiation's. */

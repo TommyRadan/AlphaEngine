@@ -19,6 +19,7 @@
 
 #include <assets/color.hpp>
 #include <assets/icon_atlas.hpp>
+#include <assets/image.hpp>
 #include <assets/text_shaping.hpp>
 #include <core/clipboard.hpp>
 #include <core/event.hpp>
@@ -31,6 +32,7 @@
 #include <rendering_engine/resources/asset_cache.hpp>
 #include <rendering_engine/resources/texture_asset.hpp>
 #include <rendering_engine/ui/label.hpp>
+#include <rendering_engine/ui/mask.hpp>
 #include <rendering_engine/ui/panel.hpp>
 #include <rendering_engine/ui/text_edit.hpp>
 #include <rendering_engine/ui/transitions.hpp>
@@ -297,6 +299,58 @@ namespace runtime
                     component->raise();
                 }
             }
+        }
+
+        // Cuts @p element to @p mask, or to none: the mask image's texture loaded, and its alpha read, once per path.
+        void apply_mask(ui_document_state::widget_entry& entry,
+                        ui::element& element,
+                        const std::optional<ui::placed_mask>& mask,
+                        const engine_services* services)
+        {
+            if (!mask)
+            {
+                element.clear_mask();
+                entry.mask_image.reset();
+                entry.mask_alpha.reset();
+                entry.mask_path.clear();
+                return;
+            }
+            if (mask->image != entry.mask_path)
+            {
+                entry.mask_path = mask->image;
+                entry.mask_image = mask->image.empty() ? nullptr : load_image(mask->image, services, entry.name);
+                entry.mask_alpha.reset();
+                if (!mask->image.empty())
+                {
+                    try
+                    {
+                        // The alpha a hit test reads, from the image as its file holds it.
+                        const assets::image decoded{mask->image};
+                        auto alpha = std::make_shared<ui::mask_alpha>();
+                        alpha->width = decoded.get_width();
+                        alpha->height = decoded.get_height();
+                        alpha->alpha.reserve(static_cast<std::size_t>(alpha->width) * alpha->height);
+                        for (std::size_t texel = 0; texel < alpha->alpha.capacity(); ++texel)
+                        {
+                            alpha->alpha.push_back(decoded.get_pixels()[texel].a);
+                        }
+                        entry.mask_alpha = std::move(alpha);
+                    }
+                    catch (const std::exception& error)
+                    {
+                        LOG_DBG("widget '%s': mask image '%s' is hit-tested by its rect alone: %s",
+                                entry.name.c_str(),
+                                mask->image.c_str(),
+                                error.what());
+                    }
+                }
+            }
+            ui::element_mask applied;
+            applied.rect = mask->rect;
+            applied.radius = mask->radius;
+            applied.image = entry.mask_image != nullptr ? entry.mask_image->texture : rendering_engine::gpu::texture{};
+            applied.alpha = entry.mask_alpha;
+            element.set_mask(applied);
         }
 
         void place_element(ui::element& element, const ui::placed_widget& placed)
@@ -1550,6 +1604,10 @@ namespace runtime
                 {
                     place_element(*element, placed[index]);
                 }
+            }
+            if (element != nullptr)
+            {
+                apply_mask(entry, *element, placed[index].mask, services);
             }
             if (const ui::label* label = label_of(entry))
             {

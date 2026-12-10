@@ -14,13 +14,14 @@
 #include <core/export.hpp>
 #include <core/math/vec2.hpp>
 #include <rendering_engine/ui/layout_rect.hpp>
+#include <rendering_engine/ui/mask.hpp>
 #include <rendering_engine/ui_proxy.hpp>
 
 namespace rendering_engine::ui
 {
     /**
      * @brief Something the UI pass draws: quads grouped by texture, in the
-     *        drawable's pixel space, optionally clipped to a rect.
+     *        drawable's pixel space, optionally clipped to a rect and cut to a mask.
      *
      * An element holds what it draws on the CPU and answers @ref capture
      * with it. Whoever owns it (a @c runtime::ui_element_component) keeps a
@@ -67,6 +68,24 @@ namespace rendering_engine::ui
         /** @brief Draws the element unclipped again. */
         void clear_clip();
 
+        /**
+         * @brief Cuts the element to @p mask beyond its clip
+         *        (rendering_engine/ui/mask.hpp): its pixels outside the
+         *        mask's rounded rect, or where its image is clear, are not
+         *        drawn, and @ref clip_contains answers false for points
+         *        there.
+         */
+        void set_mask(const element_mask& mask);
+
+        /** @brief Draws the element unmasked again. */
+        void clear_mask();
+
+        /** @brief The mask the element is cut to, if any. */
+        const std::optional<element_mask>& get_mask() const noexcept
+        {
+            return m_mask;
+        }
+
         /** @brief Whether the element draws; a hidden one draws nothing and keeps its quads. */
         void set_visible(bool visible);
         bool is_visible() const noexcept
@@ -82,8 +101,8 @@ namespace rendering_engine::ui
 
         /**
          * @brief Whether @p point (UI pixels) lies inside the element's clip
-         *        resolved against @p drawable; always true while it has
-         *        none. A hit test of a clipped element checks this as well,
+         *        and its mask resolved against @p drawable; always true
+         *        while it has neither. A hit test of a clipped element checks this as well,
          *        so a widget scrolled out of its viewport takes no clicks.
          *        Edges follow @ref rect::contains.
          */
@@ -116,6 +135,7 @@ namespace rendering_engine::ui
     private:
         uint64_t m_revision{1};
         std::optional<layout_rect> m_clip;
+        std::optional<element_mask> m_mask;
         bool m_visible{true};
     };
 } // namespace rendering_engine::ui

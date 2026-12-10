@@ -48,8 +48,9 @@ namespace rendering_engine
         ui_pass(const ui_pass&) = delete;
         ui_pass& operator=(const ui_pass&) = delete;
 
-        // Rewrites the UiFrame block after a resize, looks up the swapchain
-        // target and copies this frame's draw items, in paint order.
+        // Rewrites the UiFrame block after a resize, and one more for each
+        // run of draws cut to a mask, looks up the swapchain target and
+        // copies this frame's draw items, in paint order.
         void prepare(const frame_context& ctx) override;
 
         // Draws the items @ref prepare copied over the swapchain, in order.
@@ -77,13 +78,30 @@ namespace rendering_engine
         // through; handed in by the renderer and outlives the pass.
         gpu::device* m_device{nullptr};
 
-        // Uploads this frame's UiFrame block for m_width x m_height.
-        void write_frame_block();
+        // Uploads a UiFrame block for m_width x m_height, cut to @p mask where it is given, and returns its offset.
+        uint32_t write_frame_block(const ui_mask* mask);
+
+        // The per-frame group over the upload buffer with @p image as the mask's image (white for none), made the
+        // first time an image is asked for and kept while draws use it.
+        gpu::bind_group frame_group_for(gpu::texture image);
 
         gpu::bind_group_layout m_frame_layout{};
-        // Over the device's upload buffer; bound with m_frame_offset.
+        // Over the device's upload buffer and the white mask; bound with m_frame_offset.
         gpu::bind_group m_frame_bind_group{};
         uint32_t m_frame_offset{0};
+        // The mask image of a draw without one: a white texel.
+        gpu::texture m_white_mask{};
+        // The per-frame groups over each mask image in use, and whether this frame used it.
+        struct mask_group
+        {
+            gpu::texture image{};
+            gpu::bind_group group{};
+            bool used{false};
+        };
+        std::vector<mask_group> m_mask_groups;
+        // Each draw's per-frame group and offset, in m_items' order.
+        std::vector<gpu::bind_group> m_draw_groups;
+        std::vector<uint32_t> m_draw_offsets;
 
         // The drawable size the block is built for.
         uint32_t m_width{0};

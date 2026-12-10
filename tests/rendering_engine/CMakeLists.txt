@@ -118,6 +118,7 @@ target_sources(alpha_tests PRIVATE
     ui_flex_layout_tests.cpp
     ui_gradient_tests.cpp
     ui_layout_tests.cpp
+    ui_mask_tests.cpp
     ui_paint_order_tests.cpp
     ui_rich_text_tests.cpp
     ui_shadow_tests.cpp

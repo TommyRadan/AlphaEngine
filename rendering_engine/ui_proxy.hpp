@@ -44,6 +44,8 @@ namespace rendering_engine
         // The rect every group is clipped to, as a scissor; none draws
         // over the whole drawable.
         std::optional<ui_clip> clip;
+        // The mask every group is cut to, beyond the scissor; none for no mask.
+        std::optional<ui_mask> mask;
     };
 
     /**

@@ -41,6 +41,7 @@ namespace rendering_engine
         gpu::bind_group_layout_entry frame_entry{frame_binding, gpu::binding_kind::uniform_buffer};
         frame_entry.has_dynamic_offset = true;
         descriptor.entries.push_back(frame_entry);
+        descriptor.entries.push_back({mask_binding, gpu::binding_kind::texture});
         return descriptor;
     }
 
@@ -89,7 +90,7 @@ namespace rendering_engine
         descriptor.vertex_format_without_tangents = assets::vertex_format::custom;
 
         // Slot 0 is the ui pass's per-frame group (the UiFrame block at
-        // binding 0); the per-draw group at slot 1 carries the texture at
+        // binding 0, the mask's image at binding 2); the per-draw group at slot 1 carries the texture at
         // binding 1, a number of its own so it stays unique across the
         // pipeline's sets.
         descriptor.frame_layout = frame_layout;

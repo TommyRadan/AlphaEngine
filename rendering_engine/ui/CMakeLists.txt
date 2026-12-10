@@ -20,6 +20,8 @@ target_sources(alpha_render PRIVATE
     label.hpp
     layout_rect.cpp
     layout_rect.hpp
+    mask.cpp
+    mask.hpp
     panel.cpp
     panel.hpp
     rich_text.cpp

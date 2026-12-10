@@ -47,6 +47,9 @@
 // the one in rendering_engine/ui/shadow.hpp, and cut away under the box
 // (outer) or kept inside it (inset); its colour is the vertex colour.
 //
+// A draw cut to a mask (the UiFrame block's mask, set by the ui pass per
+// draw) keeps each pixel by the mask's rounded rect and its image's alpha.
+//
 // A glyph quad of a text shadow or outline (mode 7, distance field) carries
 // how much of the field's range a texel spans, how far its outline moves
 // out and its blur, the last two in pixels, turned into the field's range
@@ -86,14 +89,21 @@ struct vertex_output
 };
 
 // The ui pass's per-frame block: the pixel-space orthographic projection
-// and the drawable size it was built for (xy; zw its reciprocal).
+// and the drawable size it was built for (xy; zw its reciprocal), and the
+// mask the draw is cut to: its rect's corners in pixels, and its corner
+// radius, whether there is a mask and whether it takes its image's alpha.
 struct UiFrame
 {
     float4x4 projection;
     float4 viewport;
+    float4 maskRect;
+    float4 maskParams;
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<UiFrame> u_frame;
+// The mask's image, stretched over its rect; a white texel for none.
+[[vk::binding(2, 0)]] Texture2D mask_tex;
+[[vk::binding(2 + BINDING_SAMPLER_OFFSET, 0)]] SamplerState mask_sampler;
 
 // Group 0 is the ui pass's UiFrame block at binding 0; the per-draw group
 // carries only the texture, at a binding of its own.
@@ -191,7 +201,41 @@ float rounded_box_shadow(float2 p, float2 half_size, float radius, float sigma)
     return value;
 }
 
+// How much of the pixel at pixel the draw's mask keeps: its rounded rect's
+// coverage, smoothed over a pixel, times its image's alpha there (the CPU
+// twin is rounded_mask_coverage in rendering_engine/ui/mask.hpp); 1 with
+// no mask.
+float mask_coverage(float2 pixel)
+{
+    if (u_frame.maskParams.y < 0.5)
+    {
+        return 1.0;
+    }
+    float2 low = u_frame.maskRect.xy;
+    float2 high = u_frame.maskRect.zw;
+    float2 half_size = abs(high - low) * 0.5;
+    float radius = clamp(u_frame.maskParams.x, 0.0, min(half_size.x, half_size.y));
+    float2 q = abs(pixel - (low + high) * 0.5) - half_size + radius;
+    float distance = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
+    float coverage = saturate(0.5 - distance);
+    if (u_frame.maskParams.z > 0.5)
+    {
+        float2 uv = (pixel - low) / max(high - low, 1e-4);
+        coverage *= mask_tex.SampleLevel(mask_sampler, uv, 0.0).a;
+    }
+    return coverage;
+}
+
+float4 ps_shade(vertex_output input);
+
 float4 ps_main(vertex_output input) : SV_Target0
+{
+    float4 color = ps_shade(input);
+    color.a *= mask_coverage(input.position.xy);
+    return color;
+}
+
+float4 ps_shade(vertex_output input)
 {
 #ifdef UI_DISTANCE_FIELD
     float4 texel = tex.Sample(tex_sampler, input.texCoord);

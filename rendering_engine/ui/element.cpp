@@ -16,6 +16,10 @@ namespace rendering_engine::ui
         {
             data.clip = m_clip->as_clip();
         }
+        if (m_mask)
+        {
+            data.mask = to_ui_mask(*m_mask);
+        }
         return data;
     }
 
@@ -49,8 +53,32 @@ namespace rendering_engine::ui
         changed();
     }
 
+    void element::set_mask(const element_mask& mask)
+    {
+        if (m_mask && *m_mask == mask)
+        {
+            return;
+        }
+        m_mask = mask;
+        changed();
+    }
+
+    void element::clear_mask()
+    {
+        if (!m_mask)
+        {
+            return;
+        }
+        m_mask.reset();
+        changed();
+    }
+
     bool element::clip_contains(const rect& drawable, const core::math::vec2& point) const
     {
+        if (m_mask && !mask_contains(*m_mask, drawable, point))
+        {
+            return false;
+        }
         if (!m_clip)
         {
             return true;

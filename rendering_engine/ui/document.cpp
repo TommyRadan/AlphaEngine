@@ -801,6 +801,7 @@ namespace rendering_engine::ui
                    std::size_t parent_index,
                    const widget_layout& layout,
                    const std::optional<layout_rect>& clip,
+                   const std::optional<placed_mask>& mask,
                    std::vector<std::size_t>& path,
                    std::vector<placed_widget>& out)
         {
@@ -818,6 +819,7 @@ namespace rendering_engine::ui
                 placed.parent = parent_index;
                 placed.path = path;
                 placed.clip = clip;
+                placed.mask = mask;
                 placed.style = style;
                 if (const std::optional<layout_box>& box = state.flow[own_index]; box && parent_rect)
                 {
@@ -888,6 +890,12 @@ namespace rendering_engine::ui
                 placed.font = own.font;
                 placed.font_size = own.font_size;
 
+                // A widget that masks cuts itself and its subtree to its rounded shape or its mask image.
+                if (own.mask || !own.mask_image.empty())
+                {
+                    placed.mask = placed_mask{placed.rect, own.mask ? own.border_radius : 0.0f, own.mask_image};
+                }
+                const std::optional<placed_mask> child_mask = placed.mask;
                 const layout_rect own_rect = placed.rect;
                 out.push_back(std::move(placed));
 
@@ -896,7 +904,7 @@ namespace rendering_engine::ui
                 {
                     child_clip = own_rect;
                 }
-                place(state, entry.children, own_rect, own_index, entry.layout, child_clip, path, out);
+                place(state, entry.children, own_rect, own_index, entry.layout, child_clip, child_mask, path, out);
                 path.pop_back();
             }
         }
@@ -1160,7 +1168,15 @@ namespace rendering_engine::ui
 
         std::vector<placed_widget> out;
         std::vector<std::size_t> path;
-        place(state, doc.widgets, std::nullopt, placed_widget::npos, widget_layout{}, std::nullopt, path, out);
+        place(state,
+              doc.widgets,
+              std::nullopt,
+              placed_widget::npos,
+              widget_layout{},
+              std::nullopt,
+              std::nullopt,
+              path,
+              out);
         if (scale != 1.0f)
         {
             for (placed_widget& placed : out)
@@ -1169,6 +1185,11 @@ namespace rendering_engine::ui
                 if (placed.clip)
                 {
                     placed.clip = scaled(*placed.clip, scale);
+                }
+                if (placed.mask)
+                {
+                    placed.mask->rect = scaled(placed.mask->rect, scale);
+                    placed.mask->radius *= scale;
                 }
             }
         }

@@ -79,6 +79,7 @@ namespace rendering_engine
                 draw.item.index_count = static_cast<uint32_t>(quads * indices_per_quad);
                 draw.item.vertex_stride = sizeof(ui_vertex);
                 draw.clip = proxy.data.clip;
+                draw.mask = proxy.data.mask;
                 m_draws.push_back(draw);
             }
         }
