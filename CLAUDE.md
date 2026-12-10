@@ -152,6 +152,7 @@ There is no `docs/` tree: reference material lives in doxygen comments next to t
   `--engine-asset engine:/<path>` keeps one a native module loads),
   and an asset manifest in place of the `.meta` files — and writes a `project.json` beside it,
   and a release manifest, `release_manifest.json` (`assets/release_manifest.hpp`: the project's `content_version` and every cooked file of each chunk with its size and SHA-256),
+  against which `alpha_cook --patch-against <release_manifest.json>` also writes a content patch, an archive per chunk that changed, `content[.<chunk>].patch.<content_version>.apak`, holding the files added or changed since, the chunk's asset manifest and the files removed since as removed paths,
   so the game's executable runs the cooked build with `--project <output dir>` with no source model or image present;
   `alpha_cook --archive` packs the cooked content into one archive, `<output dir>/content.apak`, which the engine mounts as its content root;
   a project's `chunks` (`assets/content_chunks.hpp`) cook each into a content root of its own beside it, `content.<chunk>` or `content.<chunk>.apak`, and a reference into a chunk the referencing asset's chunk does not require fails the cook, naming both, unless a script makes it (a script asks whether the chunk is mounted before it loads from it).
@@ -163,7 +164,7 @@ There is no `docs/` tree: reference material lives in doxygen comments next to t
   `--no-ddc` cooks without it and `alpha_cook --ddc-trim` only trims;
   the shared store may be a team's `alpha_ddc_server` (built with the engine beside `alpha_cook`, installed with the package), `--ddc-shared http://<host>:<port>` with `--ddc-token` (`assets/ddc_http.hpp`, plain HTTP for a trusted network, linked into the build tools alone).
   See `assets/cook.hpp`, which also names the processors whose output can differ across operating systems, and why.
-- **Installing and packaging:** a game is installed and packaged with `alpha_package_game(<game> [ARCHIVE] [PROJECT <project.json>] [PROJECTS <dir>])` (`cmake/packaging.cmake`): `cmake --install build --prefix <dir>` (`--component <game>` for one game of several) stages a folder that runs wherever it is moved: the executable,
+- **Installing and packaging:** a game is installed and packaged with `alpha_package_game(<game> [ARCHIVE] [PROJECT <project.json>] [PROJECTS <dir>] [PATCH_AGAINST <release_manifest.json>])` (`cmake/packaging.cmake`): `cmake --install build --prefix <dir>` (`--component <game>` for one game of several) stages a folder that runs wherever it is moved: the executable,
   the `project.json` and the project's content cooked by `alpha_cook` at install time (`content/`, or `content.apak` with `ARCHIVE`),
   the engine content the game uses among it (under `engine/`, so the game needs no engine content directory),
   the shared engine,
@@ -174,6 +175,7 @@ There is no `docs/` tree: reference material lives in doxygen comments next to t
   `cmake --build build --target package` zips the folder into `build/packages/<game>-<version>-<system>.zip` (with several games packaged, one `<project>-<version>-<system>-<game>.zip` each).
   A project's chunks that ship (`chunks`, `assets/content_chunks.hpp`) are cooked into the folder beside `content/`;
   each chunk that does not ship (`"ships": false`) is downloadable content, taken out of the folder and zipped on its own as `build/packages/dlc/<game>-<version>-<system>-<chunk>.zip` (`cmake/package_dlc.cmake`), which a player unpacks beside the game's content.
+  With `PATCH_AGAINST <release_manifest.json>` (an earlier release's, which every install writes into the folder) the cook writes a content patch as well, taken out of the folder and zipped as `build/packages/patch/<game>-<version>-<system>-patch-<content_version>.zip` (`cmake/package_patch.cmake`).
   The engine's own build installs and packages no game (its `sdk` install component is the engine itself, below): `tests/consumer/` packages its two games,
   and AlphaSamples its runner with every project beside it (`PROJECTS`).
 - **The Vulkan SDK is a required build dependency on every platform**: `find_package(Vulkan REQUIRED)` runs unconditionally (DXC and SPIRV-Cross come from it where it has them),
@@ -259,7 +261,7 @@ There is no `docs/` tree: reference material lives in doxygen comments next to t
   builds the `debug` preset with the unit tests, runs them, and cooks the minimal game fixture (`tests/fixtures/minimal_game`) frozen,
   checking that it carries the engine's default font and nothing else of the engine's content,
   cooks it and `tests/fixtures/cook_determinism` twice, frozen, from copies at two paths, loose and archived, and compares the cooks byte for byte (`scripts/compare_cook.py`),
-  checks the rules of a plugin's manifest (`tests/cmake/plugin_manifest_tests.cmake`), the packaging of a game's downloadable chunks (`tests/cmake/package_dlc_tests.cmake`) and checks that each run-time file `alpha_add_game()` copies reaches a directory several executables share through one build command (`tests/cmake/runtime_files_tests.cmake`);
+  checks the rules of a plugin's manifest (`tests/cmake/plugin_manifest_tests.cmake`), the packaging of a game's downloadable chunks and content patches (`tests/cmake/package_dlc_tests.cmake`, `tests/cmake/package_patch_tests.cmake`) and checks that each run-time file `alpha_add_game()` copies reaches a directory several executables share through one build command (`tests/cmake/runtime_files_tests.cmake`);
   `--samples <dir>` then builds an AlphaSamples checkout (`git clone https://github.com/TommyRadan/AlphaSamples`) against this tree and runs the samples' own check (their `scripts/check.sh --engine <this tree>`): the showcases' runner smoke-run on its default project with validation,
   synchronization validation and the async compute passes forced to run as async work, and the shader variants the runs compiled held to the engine's manifest and the runner's;
   with `--samples`, `--demos` adds every sample project with validation and synchronization validation and the cooked `crate` (loose and archived), `streaming` and `lod` projects,
@@ -525,7 +527,7 @@ its include check (`cmake/module_includes.cmake`) resolves every first-party hea
 - **`tests`** (matrix: plain, ASan+UBSan) — builds Debug and runs the unit tests (under the sanitizers in the second entry),
   and (plain entry) cooks the minimal game fixture frozen and checks that it carries the engine's default font and nothing else of the engine's content,
   cooks it and the determinism fixture twice, frozen, from copies at two paths, loose and archived, and fails unless the cooks are the same bytes (`scripts/compare_cook.py`),
-  checks the rules of a plugin's manifest and the packaging of a game's downloadable chunks in CMake's script mode,
+  checks the rules of a plugin's manifest and the packaging of a game's downloadable chunks and content patches in CMake's script mode,
   and checks that each run-time file `alpha_add_game()` copies reaches a directory several executables share through one build command (`tests/cmake/runtime_files_tests.cmake`).
 - **`cook-across-systems`** — compares the Release cooks of `tests/fixtures/cook_determinism` the GCC leg of `build-linux`, `build` and `build-macos` upload, Linux against Windows and macOS (`scripts/compare_cook.py --report-only`),
   and lists the files that differ in its summary without failing (`assets/cook.hpp` says which processors may differ across operating systems).

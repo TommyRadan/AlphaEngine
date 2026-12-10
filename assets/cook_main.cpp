@@ -10,7 +10,7 @@
  * @code
  * alpha_cook [--archive] [--frozen] [--engine-content <dir>] [--engine-asset engine:/<path>]...
  *            [--ddc <dir>] [--ddc-shared <dir or http://host:port>] [--ddc-token <token>]
- *            [--ddc-limit <MiB>] [--no-ddc]
+ *            [--ddc-limit <MiB>] [--no-ddc] [--patch-against <release_manifest.json>]
  *            <project.json or its directory> <output directory>
  * alpha_cook --ddc-trim [--ddc <dir>] [--ddc-limit <MiB>]
  * <game> --project <output directory>
@@ -23,6 +23,9 @@
  * module loads). @c --frozen cooks from the meta files as they are and
  * fails, naming each file, where a source has no meta or a meta would be
  * rewritten (@c cook_options::frozen), as a build machine cooks.
+ * @c --patch-against cooks a content patch besides: an archive per chunk
+ * holding what changed since the release whose manifest it names
+ * (assets/release_manifest.hpp, @c cook_options::patch_against).
  *
  * The processors' output goes through the derived data cache
  * (assets/derived_data_cache.hpp): its local store is @c --ddc, else
@@ -57,6 +60,7 @@
 #include <assets/ddc_http.hpp>
 #include <assets/derived_data_cache.hpp>
 #include <assets/engine_content.hpp>
+#include <assets/release_manifest.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
 
@@ -65,7 +69,7 @@ namespace
     constexpr const char* k_usage =
         "usage: alpha_cook [--archive] [--frozen] [--engine-content <dir>] [--engine-asset engine:/<path>]...\n"
         "                  [--ddc <dir>] [--ddc-shared <dir or http://host:port>] [--ddc-token <token>]\n"
-        "                  [--ddc-limit <MiB>] [--no-ddc]\n"
+        "                  [--ddc-limit <MiB>] [--no-ddc] [--patch-against <release_manifest.json>]\n"
         "                  <project.json or its directory> <output directory>\n"
         "Cooks the project's content, with the engine assets it uses, into <output directory>/content\n"
         "and writes <output directory>/project.json, which a game's executable runs with\n"
@@ -80,7 +84,11 @@ namespace
         "store shared with other machines (else ALPHAENGINE_DDC_SHARED), trimmed to --ddc-limit MiB\n"
         "(10 GiB) after the cook; --no-ddc cooks without it. `alpha_cook --ddc-trim` only trims.\n"
         "--ddc-shared may name an alpha_ddc_server instead, http://<host>:<port>, sent --ddc-token\n"
-        "(else ALPHAENGINE_DDC_TOKEN).\n";
+        "(else ALPHAENGINE_DDC_TOKEN).\n"
+        "Every cook writes <output directory>/release_manifest.json, what it released. --patch-against\n"
+        "<release_manifest.json> also writes, for each chunk that changed since that release, a patch\n"
+        "beside the content, content[.<chunk>].patch.<content_version>.apak, which the engine mounts\n"
+        "above the release.\n";
 } // namespace
 
 int main(int argc, char** argv)
@@ -118,6 +126,26 @@ int main(int argc, char** argv)
         else if (argument == "--ddc-trim")
         {
             trim_only = true;
+        }
+        else if (argument == "--patch-against" && i + 1 < argc)
+        {
+            const std::filesystem::path manifest = core::os::utf8_path(argv[++i]);
+            std::string text;
+            std::string error;
+            std::optional<assets::release_manifest> release;
+            if (core::os::read_text_file(manifest, text, &error))
+            {
+                release = assets::parse_release_manifest(text, error);
+            }
+            if (!release.has_value())
+            {
+                std::fprintf(stderr,
+                             "alpha_cook: --patch-against %s: %s\n",
+                             core::os::path_to_utf8(manifest).c_str(),
+                             error.c_str());
+                return 2;
+            }
+            options.patch_against = std::move(release);
         }
         else if (argument == "--ddc-token" && i + 1 < argc)
         {

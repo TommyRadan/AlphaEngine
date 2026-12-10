@@ -24,6 +24,17 @@
  * the cook leaves them loose or packs them into an archive. The same
  * sources cooked by the same tool build give the same manifest
  * (assets/cook.hpp).
+ *
+ * A **content patch** is cooked against a release manifest
+ * (@c alpha_cook --patch-against, @c cook_options::patch_against): for each
+ * chunk whose files changed it is one archive, @ref patch_archive_name,
+ * holding the files added or changed since and the chunk's asset manifest
+ * whole, and listing the files removed since as removed paths
+ * (core/vfs/archive.hpp), so mounted above the release it patches it reads
+ * as the new release. Its asset manifest carries a @c patch object naming
+ * the content version it makes and the one it applies to
+ * (@ref content_patch_info). The cook writes the new release's manifest as
+ * well, which the next patch is cooked against, so patches chain.
  */
 
 #pragma once
@@ -62,6 +73,35 @@ namespace assets
 
         bool operator==(const release_manifest&) const = default;
     };
+
+    /** @brief What a content patch says of itself, in its asset manifest's @c patch object. */
+    struct content_patch_info
+    {
+        /** @brief The content version the patch makes. */
+        std::string content_version;
+        /** @brief The content version it applies to. */
+        std::string base_version;
+        /** @brief The chunk it patches, @c "base" for the base content. */
+        std::string chunk;
+
+        bool operator==(const content_patch_info&) const = default;
+    };
+
+    /** @brief The key of an asset manifest's @c patch object, @c "patch". */
+    inline constexpr std::string_view content_patch_key = "patch";
+
+    /**
+     * @brief The file name of @p chunk's patch to @p version beside the
+     *        content root: @c content.patch.<version>.apak for the base,
+     *        @c content.<chunk>.patch.<version>.apak for another chunk.
+     */
+    ALPHA_API std::string patch_archive_name(std::string_view chunk, std::string_view version);
+
+    /**
+     * @brief The @c patch object of an asset manifest's JSON text;
+     *        std::nullopt when it has none or it is malformed.
+     */
+    ALPHA_API std::optional<content_patch_info> read_content_patch_info(std::string_view asset_manifest_text);
 
     /**
      * @brief Whether @p version may be a project's @c content_version: one

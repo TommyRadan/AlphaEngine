@@ -40,6 +40,7 @@ The engine logs at `error` while the tests run, since several of them feed it ma
   each given a scratch directory (`cmake -DWORK_DIR=<dir> -P tests/cmake/<file>`):
   - `plugin_manifest_tests.cmake`, with no build, the rules of a plugin's manifest and of the engine versions it supports;
   - `package_dlc_tests.cmake`, with no build, the packaging of a game's chunks that do not ship, each taken out of its install folder and zipped on its own (`cmake/package_dlc.cmake`);
+  - `package_patch_tests.cmake`, with no build, the packaging of a game's content patches, taken out of its install folder and zipped on their own (`cmake/package_patch.cmake`);
   - `runtime_files_tests.cmake`, which configures and builds a project of stub executables with Ninja (it needs ninja and a C compiler) to check that each run-time file `alpha_add_game()` copies reaches a directory several executables share through one build command,
     in the configurations that copy it alone, in a single-config and a multi-config build.
 - `module/` — the test modules (outside Windows): shared libraries built with `alpha_tests` that link no engine library and bind, as a test loads them, to the engine in `alpha_tests`,

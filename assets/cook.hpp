@@ -177,10 +177,12 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include <assets/content_chunks.hpp>
+#include <assets/release_manifest.hpp>
 
 namespace assets
 {
@@ -286,6 +288,18 @@ namespace assets
          *        gets a GUID made up on it.
          */
         bool frozen{false};
+
+        /**
+         * @brief The release a content patch is cooked against
+         *        (assets/release_manifest.hpp), read from its
+         *        @c release_manifest.json; none for an ordinary cook.
+         *        @ref cook_project then also writes, beside the cooked
+         *        content, a patch archive for each chunk whose files differ
+         *        from it, and fails when the project names no
+         *        @c content_version, the release names none, or they are
+         *        the same.
+         */
+        std::optional<release_manifest> patch_against;
 
         /**
          * @brief The derived data cache (assets/derived_data_cache.hpp) the

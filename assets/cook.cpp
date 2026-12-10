@@ -1359,6 +1359,72 @@ namespace assets
             }
             return used;
         }
+
+        // Writes @p archive, the patch of the chunk cooked into @p directory from the release that listed @p released
+        // to the one listing @p cooked: the files added or changed since, the chunk's asset manifest whole with a
+        // patch object naming @p info, and the files gone since as removed paths. False on a failure, logged.
+        bool write_content_patch(const std::filesystem::path& directory,
+                                 const std::filesystem::path& archive,
+                                 const std::map<std::string, release_entry>& released,
+                                 const std::map<std::string, release_entry>& cooked,
+                                 const content_patch_info& info,
+                                 std::size_t& changed,
+                                 std::size_t& removed)
+        {
+            const std::string manifest_name{asset_manifest_name};
+            core::archive_writer writer;
+            std::string error;
+            bool ok = writer.open(archive, error);
+            for (const auto& [path, entry] : cooked)
+            {
+                const auto before = released.find(path);
+                if (!ok || (path != manifest_name && before != released.end() && before->second == entry))
+                {
+                    continue;
+                }
+                std::vector<std::byte> bytes;
+                ok = core::os::read_file(directory / core::os::utf8_path(path), bytes, &error);
+                if (ok && path == manifest_name)
+                {
+                    nlohmann::ordered_json manifest = nlohmann::ordered_json::parse(
+                        std::string_view{reinterpret_cast<const char*>(bytes.data()), bytes.size()}, nullptr, false);
+                    ok = manifest.is_object();
+                    if (ok)
+                    {
+                        manifest[std::string{content_patch_key}] = {{"content_version", info.content_version},
+                                                                    {"base_version", info.base_version},
+                                                                    {"chunk", info.chunk}};
+                        const std::string text = manifest.dump(4) + "\n";
+                        bytes.assign(reinterpret_cast<const std::byte*>(text.data()),
+                                     reinterpret_cast<const std::byte*>(text.data()) + text.size());
+                    }
+                    else
+                    {
+                        error = "the asset manifest does not read as JSON";
+                    }
+                }
+                else if (ok)
+                {
+                    ++changed;
+                }
+                ok = ok && writer.add(path, bytes.data(), bytes.size(), error);
+            }
+            for (const auto& [path, entry] : released)
+            {
+                if (ok && !cooked.contains(path))
+                {
+                    ok = writer.remove(path, error);
+                    ++removed;
+                }
+            }
+            ok = ok && writer.finish(error);
+            if (!ok)
+            {
+                LOG_ERR(
+                    "cook: could not write the patch %s: %s", core::os::path_to_utf8(archive).c_str(), error.c_str());
+            }
+            return ok;
+        }
     } // namespace
 
     cook_report cook_content(const std::filesystem::path& source,
@@ -1930,6 +1996,19 @@ namespace assets
             }
             release.content_version = version->get<std::string>();
         }
+        if (options.patch_against.has_value())
+        {
+            const std::string& base_version = options.patch_against->content_version;
+            if (release.content_version.empty() || base_version.empty() || base_version == release.content_version)
+            {
+                LOG_ERR("cook: %s: a patch needs the project's content_version and the release's, and they must "
+                        "differ (the project names '%s', the release '%s')",
+                        label.c_str(),
+                        release.content_version.c_str(),
+                        base_version.c_str());
+                return false;
+            }
+        }
 
         const cook_report cooked = cook_content(source_root, output_directory / "content", project_options);
         if (report != nullptr)
@@ -1960,6 +2039,50 @@ namespace assets
         listed = listed && write_bytes(output_directory / std::string{release_manifest_file_name},
                                        release_text.data(),
                                        release_text.size());
+        // A patch per chunk whose files differ from the release's, the release's chunk files a new chunk lacks.
+        bool patched = true;
+        if (options.patch_against.has_value() && listed)
+        {
+            static const std::map<std::string, release_entry> none;
+            for (const std::string& chunk : chunks)
+            {
+                const auto released_chunk = options.patch_against->chunks.find(chunk);
+                const std::map<std::string, release_entry>& released =
+                    released_chunk != options.patch_against->chunks.end() ? released_chunk->second : none;
+                const std::map<std::string, release_entry>& cooked_files = release.chunks.at(chunk);
+                if (released == cooked_files)
+                {
+                    LOG_INF("cook: the chunk '%s' is as released; no patch", chunk.c_str());
+                    continue;
+                }
+                const std::filesystem::path archive =
+                    output_directory / core::os::utf8_path(patch_archive_name(chunk, release.content_version));
+                std::size_t changed = 0;
+                std::size_t removed = 0;
+                const content_patch_info info{release.content_version, options.patch_against->content_version, chunk};
+                if (write_content_patch(chunk_root(output_directory / "content", chunk),
+                                        archive,
+                                        released,
+                                        cooked_files,
+                                        info,
+                                        changed,
+                                        removed))
+                {
+                    LOG_INF(
+                        "cook: patched the chunk '%s' from %s to %s into %s: %zu files added or changed, %zu removed",
+                        chunk.c_str(),
+                        info.base_version.c_str(),
+                        info.content_version.c_str(),
+                        core::os::path_to_utf8(archive).c_str(),
+                        changed,
+                        removed);
+                }
+                else
+                {
+                    patched = false;
+                }
+            }
+        }
         bool packed = true;
         document["content_root"] = "content";
         if (project_options.archive)
@@ -1991,6 +2114,6 @@ namespace assets
         }
         const std::string written = document.dump(4) + "\n";
         const bool project_written = write_bytes(output_directory / "project.json", written.data(), written.size());
-        return project_written && listed && packed && cooked.ok();
+        return project_written && listed && patched && packed && cooked.ok();
     }
 } // namespace assets

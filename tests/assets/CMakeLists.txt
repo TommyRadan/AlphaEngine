@@ -11,6 +11,7 @@ target_sources(alpha_tests PRIVATE
     cluster_hierarchy_tests.cpp
     cluster_pages_tests.cpp
     content_chunks_tests.cpp
+    content_patch_tests.cpp
     cook_tests.cpp
     cooked_model_material_tests.cpp
     cooked_model_sampler_tests.cpp

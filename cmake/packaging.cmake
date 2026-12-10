@@ -12,7 +12,8 @@
 #   alpha_package_game(<game>
 #       [ARCHIVE]
 #       [PROJECT <project.json>]
-#       [PROJECTS <directory>])
+#       [PROJECTS <directory>]
+#       [PATCH_AGAINST <release_manifest.json>])
 #
 # `cmake --install <build>` stages a self-contained folder of the game,
 # laid out flat because the executable finds what it runs beside itself
@@ -90,7 +91,17 @@
 # content.<chunk>/ (or content.<chunk>.apak), which a player unpacks
 # beside the game's content/ and the engine mounts as an installed chunk
 # (runtime/content_chunks.hpp); every install, and so every package,
-# writes those zips again (package_dlc.cmake). The CPack
+# writes those zips again (package_dlc.cmake).
+#
+# Every cook writes release_manifest.json into the folder, the record of
+# what it released (assets/release_manifest.hpp). PATCH_AGAINST names the
+# release_manifest.json of an earlier release (a path relative to the
+# calling CMakeLists.txt's directory): the cook then also writes a content
+# patch for each chunk that changed since, which the install takes out of
+# the folder and zips as
+# <build>/packages/patch/<game>-<version>-<system>-patch-<content_version>.zip,
+# for a player to unpack beside the release it applies to (package_patch.cmake);
+# the folder and the game's own zip are the new release, whole. The CPack
 # configuration is written at the end of the top-level CMakeLists.txt,
 # after every dependency's own CPack setup (several include CPack in their
 # own directories).
@@ -113,7 +124,7 @@ if(APPLE AND Vulkan_LIBRARY MATCHES "\\.dylib$")
 endif()
 
 function(alpha_package_game game)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "ARCHIVE" "PROJECT;PROJECTS" "")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "ARCHIVE" "PROJECT;PROJECTS;PATCH_AGAINST" "")
     if(arg_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "alpha_package_game(${game}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
     endif()
@@ -293,6 +304,11 @@ function(alpha_package_game game)
     if(engine_content)
         string(APPEND cook_arguments " --engine-content \"${engine_content}\"")
     endif()
+    if(arg_PATCH_AGAINST)
+        cmake_path(ABSOLUTE_PATH arg_PATCH_AGAINST BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE
+            OUTPUT_VARIABLE patch_against)
+        string(APPEND cook_arguments " --patch-against \"${patch_against}\"")
+    endif()
     install(CODE "
         set(alpha_cook_output \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}\")
         message(STATUS \"Cooking ${game}'s content into \${alpha_cook_output}\")
@@ -323,6 +339,23 @@ function(alpha_package_game game)
             message(FATAL_ERROR \"Packaging the downloadable chunks of ${project} failed (exit \${alpha_dlc_result})\")
         endif()"
         COMPONENT ${game})
+
+    # With PATCH_AGAINST, the content patches the cook wrote, out of the
+    # folder of the new release and into one zip beside the game's package
+    # (package_patch.cmake).
+    if(arg_PATCH_AGAINST)
+        install(CODE "
+            execute_process(
+                COMMAND \"${CMAKE_COMMAND}\" \"-DPROJECT=${project}\"
+                    \"-DFOLDER=\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}\" \"-DPACKAGES=${CMAKE_BINARY_DIR}/packages\"
+                    \"-DNAME=${game}-${dlc_version}-${CMAKE_SYSTEM_NAME}-patch\"
+                    -P \"${CMAKE_CURRENT_FUNCTION_LIST_DIR}/package_patch.cmake\"
+                RESULT_VARIABLE alpha_patch_result)
+            if(NOT alpha_patch_result EQUAL 0)
+                message(FATAL_ERROR \"Packaging the content patch of ${project} failed (exit \${alpha_patch_result})\")
+            endif()"
+            COMPONENT ${game})
+    endif()
 
     if(arg_PROJECTS)
         cmake_path(ABSOLUTE_PATH arg_PROJECTS BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE
