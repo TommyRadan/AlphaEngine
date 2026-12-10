@@ -30,6 +30,11 @@ namespace core
     struct event_bus;
 }
 
+namespace assets
+{
+    struct icon_atlas;
+}
+
 namespace core
 {
     enum class key_code;
@@ -141,6 +146,11 @@ namespace runtime
             /** @brief The font a label is laid out in, held while it is drawn, and the path it was read from. */
             std::shared_ptr<rendering_engine::font_asset> font;
             std::string font_path;
+            /** @brief A rich label's bold, italic and bold italic font paths, as last applied. */
+            std::string styled_fonts;
+            /** @brief A rich label's icon atlas, held while drawn, and the path it was read from. */
+            std::shared_ptr<const assets::icon_atlas> icons;
+            std::string icon_atlas_path;
             /** @brief The scale its style was applied at, in pixels per point. */
             float scale{1.0f};
             /** @brief A label's content revision at the last layout. */

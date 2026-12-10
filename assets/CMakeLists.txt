@@ -51,6 +51,8 @@ target_sources(alpha_assets PRIVATE
     hlod_build.hpp
     humanoid_rig.cpp
     humanoid_rig.hpp
+    icon_atlas.cpp
+    icon_atlas.hpp
     ies_profile.cpp
     ies_profile.hpp
     image.cpp

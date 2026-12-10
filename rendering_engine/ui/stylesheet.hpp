@@ -47,6 +47,12 @@
  * - @c opacity, 0 to 1, multiplied down the subtree;
  * - @c color, the text colour; @c font (or @c font-family), a font file's
  *   path; @c font-size, the text's pixel height;
+ * - a rich label's (rendering_engine/ui/rich_text.hpp) @c font-bold,
+ *   @c font-italic and @c font-bold-italic, the font files of its bold,
+ *   italic and bold italic text, and @c icon-atlas, the icon atlas its
+ *   icons come from;
+ * - @c text-overflow, @c clip or @c ellipsis (a label's line too long for
+ *   its box ends in an ellipsis);
  * - @c visibility, @c visible or @c hidden;
  * - layout (rendering_engine/ui/flex_layout.hpp): @c display (@c block, a
  *   widget placed by its own rect, @c flex or @c grid, a container laying
@@ -62,7 +68,8 @@
  *   widget by the display's safe area) and @c white-space (@c normal wraps
  *   a label's text to its width, @c nowrap does not).
  *
- * @c color, @c font, @c font-size and @c visibility inherit from the
+ * @c color, @c font, @c font-size, @c font-bold, @c font-italic,
+ * @c font-bold-italic, @c icon-atlas and @c visibility inherit from the
  * parent widget; the others start at their initial values. A colour is
  * @c #rgb, @c #rgba, @c #rrggbb, @c #rrggbbaa, @c rgb(r, g, b),
  * @c rgba(r, g, b, a) (channels 0 to 255, alpha 0 to 1) or one of the
@@ -184,6 +191,9 @@ namespace rendering_engine::ui
 
     /** @brief Writes @p declarations as @c "a: b; c: d", as @ref parse_declarations reads them. */
     ALPHA_API std::string serialize_declarations(const std::vector<declaration>& declarations);
+
+    /** @brief A colour as a stylesheet writes it (see the file comment); nothing for text that is none. */
+    ALPHA_API std::optional<assets::color> parse_style_color(std::string_view text);
 
     /** @brief Whether @p property is one a stylesheet may set (see the file comment). */
     ALPHA_API bool is_style_property(std::string_view property);
@@ -333,6 +343,19 @@ namespace rendering_engine::ui
         bool safe_area{false};
         /** @brief Whether a label's text wraps to the width it is laid out at. */
         bool text_wrap{true};
+        /** @brief Whether a label's line too long for its box ends in an ellipsis (@c text-overflow: ellipsis). */
+        bool text_ellipsis{false};
+        /**
+         * @brief The font files of a rich label's bold, italic and bold
+         *        italic text; empty draws the font's own, thickened or
+         *        slanted.
+         */
+        std::string font_bold;
+        std::string font_italic;
+        std::string font_bold_italic;
+        /** @brief The icon atlas a rich label's icons come from (@c .icons.json, assets/icon_atlas.hpp); empty for
+         * none. */
+        std::string icon_atlas;
     };
 
     /** @brief Whether @p a and @p b set every property alike. */

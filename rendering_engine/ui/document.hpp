@@ -47,7 +47,8 @@
  * which draw as panels and are built of parts
  * (rendering_engine/ui/widgets.hpp), with their @c value, @c min, @c max,
  * @c step, @c image and @c items, and a text field's @c text,
- * @c placeholder, @c max_length and @c password. Any
+ * @c placeholder, @c max_length and @c password; a label's @c rich reads
+ * its text as markup (rendering_engine/ui/rich_text.hpp). Any
  * widget may have a @c tooltip. Its rect is a
  * @ref layout_rect inside its parent's: @c anchor (a point: a name such as
  * @c "top_left" or @c [x, y] fractions), or @c anchor_min and @c anchor_max
@@ -231,6 +232,9 @@ namespace rendering_engine::ui
         std::optional<int> max_length;
         /** @brief Whether a text field shows its text as @c '*'s. */
         bool password{false};
+        /** @brief Whether a label's text is markup (rendering_engine/ui/rich_text.hpp): colour, bold, italic, size,
+         * icons. */
+        bool rich{false};
         std::vector<widget> children;
     };
 

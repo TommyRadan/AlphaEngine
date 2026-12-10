@@ -18,7 +18,9 @@
 // distance fields instead (one channel: 0.5 on a glyph's outline, rising
 // inside it): the fragment takes the vertex colour, with the coverage of
 // the outline as alpha, an edge as wide as one screen pixel wherever the
-// glyph is scaled to.
+// glyph is scaled to. There a quad's border width is the weight a bold
+// glyph's outline moves out by, and a border colour with alpha marks an
+// icon among the text, whose texture is drawn as an image.
 //
 // A colour quad may be cut to a rounded rect with a border (a panel's
 // border-radius and border-width): the vertex carries the shape's corners,
@@ -101,12 +103,17 @@ vertex_output vs_main(vertex_input input)
 float4 ps_main(vertex_output input) : SV_Target0
 {
 #ifdef UI_DISTANCE_FIELD
-    float field = tex.Sample(tex_sampler, input.texCoord).r;
+    float4 texel = tex.Sample(tex_sampler, input.texCoord);
+    float field = texel.r;
     // How much the field changes across one screen pixel, so the smoothed
-    // edge stays a pixel wide at any scale.
+    // edge stays a pixel wide at any scale; a bold glyph's outline is moved
+    // out by its weight (the shape's border width, 0 for regular text).
     float width = max(fwidth(field), 1e-4) * 0.5;
-    float coverage = smoothstep(0.5 - width, 0.5 + width, field);
-    return float4(input.tint.rgb, input.tint.a * coverage);
+    float outline = 0.5 - input.shape.y;
+    float coverage = smoothstep(outline - width, outline + width, field);
+    // A quad whose border colour has alpha is an icon among the text: its
+    // texture is an image, drawn as it is under the tint.
+    return input.borderColor.a > 0.0 ? texel * input.tint : float4(input.tint.rgb, input.tint.a * coverage);
 #else
     float4 color = tex.Sample(tex_sampler, input.texCoord) * input.tint;
 

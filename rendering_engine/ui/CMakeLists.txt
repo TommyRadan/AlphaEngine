@@ -20,6 +20,8 @@ target_sources(alpha_render PRIVATE
     layout_rect.hpp
     panel.cpp
     panel.hpp
+    rich_text.cpp
+    rich_text.hpp
     sprite_batch.cpp
     sprite_batch.hpp
     stylesheet.cpp
