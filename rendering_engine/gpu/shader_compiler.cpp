@@ -21,6 +21,7 @@
 #include <rendering_engine/gpu/precompiled_shaders.hpp>
 #include <rendering_engine/gpu/shader_compiler_dxc.hpp>
 #include <rendering_engine/gpu/shader_library.hpp>
+#include <rendering_engine/gpu/wgsl.hpp>
 
 namespace rendering_engine::gpu
 {
@@ -540,6 +541,8 @@ namespace rendering_engine::gpu
         {
         case shader_target::dxil:
             return "dxil";
+        case shader_target::wgsl:
+            return "wgsl";
         case shader_target::none:
             return "none";
         case shader_target::spirv:
@@ -555,9 +558,9 @@ namespace rendering_engine::gpu
     {
         core::fnv1a_64_hasher hasher;
         hasher.mix(precompiled_format_tag);
-        if (target == shader_target::dxil)
+        if (target == shader_target::dxil || target == shader_target::wgsl)
         {
-            hasher.mix("dxil");
+            hasher.mix(shader_target_name(target));
             hasher.mix("\0", 1);
         }
         hasher.mix(path);
@@ -657,6 +660,24 @@ namespace rendering_engine::gpu
         if (!runtime_shader_compilation())
         {
             return precompiled_variant(path, stage, defines, target);
+        }
+        if (target == shader_target::wgsl)
+        {
+            // WGSL is Tint's translation of the variant's SPIR-V, which the
+            // shader cache keeps.
+            const std::vector<uint32_t> spirv = compile_library_shader(path, stage, defines, shader_target::spirv);
+            const std::string unsupported = wgsl_unsupported_feature(spirv);
+            if (!unsupported.empty())
+            {
+                fail(std::string{path}, stage, ("has no WGSL form: WebGPU has no " + unsupported).c_str(), nullptr);
+            }
+            std::string error;
+            std::optional<std::string> wgsl = wgsl_from_spirv(spirv, error);
+            if (!wgsl.has_value())
+            {
+                fail(std::string{path}, stage, "does not translate to WGSL", error.c_str());
+            }
+            return wgsl_words(*wgsl);
         }
         const auto ends_with = [path](std::string_view suffix)
         { return path.size() >= suffix.size() && path.substr(path.size() - suffix.size()) == suffix; };

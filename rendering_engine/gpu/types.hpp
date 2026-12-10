@@ -44,6 +44,11 @@ namespace rendering_engine::gpu
         /** @brief A DXIL container (in whole words), for the Direct3D 12 backend. */
         dxil,
         /**
+         * @brief WGSL text in whole words (rendering_engine/gpu/wgsl.hpp, @c wgsl_words), for the WebGPU backend:
+         *        Tint's translation of the variant's SPIR-V, made as the backend takes it.
+         */
+        wgsl,
+        /**
          * @brief No code at all, for the null backend of a headless engine, which runs no shader: compiling for
          *        it compiles nothing and needs neither the shader compiler nor a precompiled variant.
          */

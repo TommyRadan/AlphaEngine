@@ -2,16 +2,18 @@
 // Copyright (c) 2015-2026 Tomislav Radanovic
 
 #include <mutex>
+#include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
-#include <rendering_engine/gpu/backend/webgpu/wgpu_device.hpp>
+#include <rendering_engine/gpu/wgsl.hpp>
 
 #include "src/tint/api/tint.h"
 
-namespace rendering_engine::gpu::backend::webgpu
+namespace rendering_engine::gpu
 {
-    bool spirv_to_wgsl(const std::vector<uint32_t>& spirv, std::string& out, std::string& error)
+    std::optional<std::string> wgsl_from_spirv(std::span<const uint32_t> spirv, std::string& error)
     {
         static std::once_flag initialized;
         std::call_once(initialized, [] { tint::Initialize(); });
@@ -24,13 +26,18 @@ namespace rendering_engine::gpu::backend::webgpu
         // the push constants come out as var<immediate>, which the device
         // turns into a uniform buffer (rendering_engine/gpu/wgsl.hpp).
         options.allowed_features = tint::wgsl::AllowedFeatures::Everything();
-        tint::Result<std::string> result = tint::SpirvToWgsl(spirv, options);
+        tint::Result<std::string> result = tint::SpirvToWgsl(spirv_for_wgsl_translation(spirv), options);
         if (result != tint::Success)
         {
             error = result.Failure().reason;
-            return false;
+            return std::nullopt;
         }
-        out = std::move(result.Get());
-        return true;
+        std::string wgsl;
+        if (!bind_push_constants(result.Get(), wgsl_push_constant_group, wgsl_push_constant_binding, wgsl, error))
+        {
+            error = "its push constants cannot be bound: " + error;
+            return std::nullopt;
+        }
+        return wgsl;
     }
-} // namespace rendering_engine::gpu::backend::webgpu
+} // namespace rendering_engine::gpu

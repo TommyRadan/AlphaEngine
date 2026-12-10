@@ -71,6 +71,7 @@
 #include <core/vfs/vfs.hpp>
 #include <rendering_engine/gpu/shader_compiler.hpp>
 #include <rendering_engine/gpu/shader_library_generators.hpp>
+#include <rendering_engine/gpu/wgsl.hpp>
 #if defined(ALPHAENGINE_SHADERC_DXIL)
 #include <rendering_engine/gpu/shader_compiler_dxc.hpp>
 #include <rendering_engine/gpu/shader_dxil_reflection.hpp>
@@ -380,14 +381,18 @@ int main(int argc, char** argv)
     compiled.reserve(variants.size() * 2);
     bool failed = false;
     // The code every variant is compiled to, each under its own key: SPIR-V
-    // for the Vulkan and Metal backends, DXIL for the Direct3D 12 one, as
-    // the build has them.
+    // for the Vulkan and Metal backends, DXIL for the Direct3D 12 one and
+    // WGSL, Tint's translation of the SPIR-V, for the WebGPU one, as the
+    // build has them. A variant Tint cannot translate fails the build.
     std::vector<gpu::shader_target> targets;
 #if defined(ALPHAENGINE_SHADERC_SPIRV)
     targets.push_back(gpu::shader_target::spirv);
 #endif
 #if defined(ALPHAENGINE_SHADERC_DXIL)
     targets.push_back(gpu::shader_target::dxil);
+#endif
+#if defined(ALPHAENGINE_SHADERC_WGSL)
+    targets.push_back(gpu::shader_target::wgsl);
 #endif
     // A variant listed by more than one manifest (the engine's and a
     // game's) is compiled once.
@@ -404,6 +409,21 @@ int main(int argc, char** argv)
             variant.description = describe(path, stage, defines) + " " + std::string{gpu::shader_target_name(target)};
             try
             {
+#if defined(ALPHAENGINE_SHADERC_WGSL)
+                // A variant that needs what WebGPU lacks (a bindless
+                // material, a mesh stage, ray queries) is one the WebGPU
+                // device never asks for, so the table holds no WGSL for it.
+                if (target == gpu::shader_target::wgsl)
+                {
+                    const std::string unsupported = gpu::wgsl_unsupported_feature(
+                        gpu::compile_library_shader(path, stage, defines, gpu::shader_target::spirv));
+                    if (!unsupported.empty())
+                    {
+                        LOG_DBG("%s: left out, WebGPU has no %s", variant.description.c_str(), unsupported.c_str());
+                        continue;
+                    }
+                }
+#endif
                 variant.key = gpu::precompiled_shader_key(path, stage, defines, target);
                 variant.words = gpu::compile_library_shader(path, stage, defines, target);
 #if defined(ALPHAENGINE_SHADERC_DXIL)

@@ -3,9 +3,13 @@
 
 #include <doctest/doctest.h>
 
+#include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
+#include <alpha/config.hpp>
+#include <rendering_engine/gpu/shader_compiler.hpp>
 #include <rendering_engine/gpu/wgsl.hpp>
 
 namespace
@@ -270,4 +274,67 @@ TEST_CASE("wgsl: a module already at SPIR-V 1.3 with nothing to change, or one t
     CHECK(rendering_engine::gpu::spirv_for_wgsl_translation(old) == old);
     const std::vector<uint32_t> broken = {0x07230203u, 0x00010500u, 0, 3, 0, op(17, 9), 1};
     CHECK(rendering_engine::gpu::spirv_for_wgsl_translation(broken) == broken);
+}
+
+TEST_CASE("wgsl: text packs into whole words with at least one NUL, and SPIR-V reads as no text")
+{
+    namespace gpu = rendering_engine::gpu;
+    for (const std::string_view text : {std::string_view{"fn f() {}"}, std::string_view{"abcd"}, std::string_view{}})
+    {
+        const std::vector<uint32_t> words = gpu::wgsl_words(text);
+        CHECK(words.size() == text.size() / 4 + 1);
+        CHECK(gpu::wgsl_text(words) == text);
+    }
+    const std::vector<uint32_t> spirv{0x07230203u, 0x00010500u, 0u, 1u, 0u};
+    CHECK(gpu::wgsl_text(spirv).empty());
+}
+
+TEST_CASE("wgsl: a variant's WGSL is keyed apart from its SPIR-V and DXIL")
+{
+    namespace gpu = rendering_engine::gpu;
+    const char* path = "passes/virtual_texture_feedback.hlsl";
+    const uint64_t wgsl = gpu::precompiled_shader_key(path, gpu::shader_stage::fragment, {}, gpu::shader_target::wgsl);
+    CHECK(wgsl != gpu::precompiled_shader_key(path, gpu::shader_stage::fragment, {}, gpu::shader_target::spirv));
+    CHECK(wgsl != gpu::precompiled_shader_key(path, gpu::shader_stage::fragment, {}, gpu::shader_target::dxil));
+}
+
+TEST_CASE("wgsl: a library shader compiles to WGSL with its push constants at the reserved binding")
+{
+    namespace gpu = rendering_engine::gpu;
+    const char* path = "passes/virtual_texture_feedback.hlsl";
+#if ALPHA_WITH_WEBGPU
+    const std::vector<uint32_t> words =
+        gpu::compile_library_shader(path, gpu::shader_stage::fragment, {}, gpu::shader_target::wgsl);
+    const std::string_view text = gpu::wgsl_text(words);
+    CHECK(text.find("@fragment") != std::string_view::npos);
+    CHECK(text.find("@group(3) @binding(200) var<uniform>") != std::string_view::npos);
+    CHECK(text.find("var<immediate>") == std::string_view::npos);
+#else
+    // Without the WebGPU backend the build has no Tint to translate with.
+    CHECK_THROWS_AS(gpu::compile_library_shader(path, gpu::shader_stage::fragment, {}, gpu::shader_target::wgsl),
+                    std::runtime_error);
+#endif
+}
+
+TEST_CASE("wgsl: a module needing what WebGPU lacks is named by the feature, and a plain one by nothing")
+{
+    namespace gpu = rendering_engine::gpu;
+    constexpr uint32_t op_capability = 17;
+    const auto capability = [](uint32_t value) { return std::vector<uint32_t>{(2u << 16) | op_capability, value}; };
+    const auto module = [&](std::vector<uint32_t> body)
+    {
+        std::vector<uint32_t> words{0x07230203u, 0x00010500u, 0u, 16u, 0u};
+        const std::vector<uint32_t> shader = capability(1);
+        words.insert(words.end(), shader.begin(), shader.end());
+        words.insert(words.end(), body.begin(), body.end());
+        return words;
+    };
+    CHECK(gpu::wgsl_unsupported_feature(module({})).empty());
+    CHECK(gpu::wgsl_unsupported_feature(module(capability(4472))) == "ray queries");
+    CHECK(gpu::wgsl_unsupported_feature(module(capability(5283))) == "mesh shaders");
+    CHECK(gpu::wgsl_unsupported_feature(module(capability(5302))) == "bindless descriptor arrays");
+    CHECK(gpu::wgsl_unsupported_feature(module({(5u << 16) | 60u, 1u, 2u, 3u, 4u})) == "image atomics");
+    // Not SPIR-V at all, or cut short: nothing to name.
+    CHECK(gpu::wgsl_unsupported_feature(std::vector<uint32_t>{1u, 2u}).empty());
+    CHECK(gpu::wgsl_unsupported_feature(module({(9u << 16) | op_capability})).empty());
 }

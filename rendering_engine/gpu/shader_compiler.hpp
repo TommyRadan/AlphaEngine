@@ -170,7 +170,7 @@ namespace rendering_engine::gpu
      *        under: a digest of the path, the stage, the definitions and the
      *        text of the source and of every file it (transitively)
      *        includes, so an edited shader or header never matches a stale
-     *        build; and, for DXIL, the target.
+     *        build; and, for DXIL and WGSL, the target.
      */
     ALPHA_API uint64_t precompiled_shader_key(std::string_view path,
                                               shader_stage stage,

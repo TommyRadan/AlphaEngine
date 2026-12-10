@@ -97,22 +97,22 @@ namespace rendering_engine::gpu::backend::webgpu
         {
             return {};
         }
-        std::string translated;
-        std::string error;
-        const std::string source_name = spirv_source_name(descriptor.code);
-        LOG_DBG("webgpu: translating %s to WGSL", source_name.empty() ? "a shader module" : source_name.c_str());
-        if (!spirv_to_wgsl(spirv_for_wgsl_translation(descriptor.code), translated, error))
+        // WGSL (shader_target::wgsl), or SPIR-V a caller compiled itself,
+        // which Tint translates here.
+        std::string wgsl{wgsl_text(descriptor.code)};
+        if (wgsl.empty())
         {
-            LOG_ERR("webgpu: %s does not translate to WGSL: %s",
-                    source_name.empty() ? "a shader module" : source_name.c_str(),
-                    error.c_str());
-            return {};
-        }
-        std::string wgsl;
-        if (!bind_push_constants(translated, wgsl_push_constant_group, wgsl_push_constant_binding, wgsl, error))
-        {
-            LOG_ERR("webgpu: a shader module's push constants cannot be bound: %s", error.c_str());
-            return {};
+            const std::string source_name = spirv_source_name(descriptor.code);
+            const char* name = source_name.empty() ? "a shader module" : source_name.c_str();
+            LOG_DBG("webgpu: translating %s to WGSL", name);
+            std::string error;
+            std::optional<std::string> translated = wgsl_from_spirv(descriptor.code, error);
+            if (!translated.has_value())
+            {
+                LOG_ERR("webgpu: %s does not translate to WGSL: %s", name, error.c_str());
+                return {};
+            }
+            wgsl = std::move(*translated);
         }
         module_record record{};
         record.stage = descriptor.stage;
