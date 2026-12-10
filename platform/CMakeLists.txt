@@ -22,12 +22,22 @@ target_sources(alpha_platform PRIVATE
     window_settings.hpp
 )
 
-# The audio device, with the engine's audio (cmake/features.cmake).
+# The audio device, with the engine's audio (cmake/features.cmake); in the
+# web build with WebAssembly threads, the mix on an AudioWorklet
+# (Emscripten's Wasm Audio Worklets, which need -sAUDIO_WORKLET and its
+# Wasm Workers).
 if(ALPHAENGINE_WITH_AUDIO)
     target_sources(alpha_platform PRIVATE
         audio_device.cpp
         audio_device.hpp
     )
+    if(EMSCRIPTEN AND ALPHAENGINE_WEB_THREADS)
+        target_sources(alpha_platform PRIVATE
+            web_audio_output.cpp
+            web_audio_output.hpp
+        )
+        target_link_options(alpha_platform INTERFACE -sAUDIO_WORKLET=1 -sWASM_WORKERS=1)
+    endif()
 endif()
 
 # The web build's content archive over HTTP (web_content.hpp), on

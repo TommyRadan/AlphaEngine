@@ -66,7 +66,9 @@
         const sound = document.getElementById('sound');
         function audio_context()
         {
-            return Module['SDL3'] && Module['SDL3'].audioContext;
+            // The threaded build's own AudioWorklet context
+            // (platform/web_audio_output.hpp), else SDL's.
+            return Module['alphaAudioContext'] || (Module['SDL3'] && Module['SDL3'].audioContext);
         }
         function unlock_audio()
         {

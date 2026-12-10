@@ -12,6 +12,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -86,4 +87,11 @@ namespace platform
      *        other build read true.
      */
     bool audio_output_unlocked() noexcept;
+
+    /**
+     * @brief The engine's audio output: in the web build with WebAssembly
+     *        threads, the mix on an AudioWorklet (platform/web_audio_output.hpp);
+     *        elsewhere @ref sdl_audio_output.
+     */
+    std::unique_ptr<core::audio_output> make_audio_output();
 } // namespace platform
