@@ -324,3 +324,149 @@ TEST_CASE("rig graph: an animator runs its rig over its graph's pose, its point 
     REQUIRE(animator.set_rig(nullptr));
     CHECK(animator.rig() == nullptr);
 }
+
+namespace
+{
+    // A tail of three bones straight back (-Z) from a base a metre up.
+    std::shared_ptr<const skeleton> tail_chain()
+    {
+        const auto at = [](const char* name, std::size_t parent, const math::vec3& translation)
+        {
+            skeleton_joint made;
+            made.name = name;
+            made.parent = parent;
+            made.bind_pose.translation = translation;
+            return made;
+        };
+        return std::make_shared<const skeleton>(std::vector<skeleton_joint>{
+            at("base", runtime::animation::no_joint, {0.0f, 1.0f, 0.0f}),
+            at("tail_1", 0, {0.0f, 0.0f, -0.3f}),
+            at("tail_2", 1, {0.0f, 0.0f, -0.3f}),
+            at("tail_3", 2, {0.0f, 0.0f, -0.3f}),
+        });
+    }
+
+    rig_instance spring_rig(const std::string& text)
+    {
+        std::string error;
+        auto graph = runtime::animation::parse_rig_graph(text, &error);
+        INFO(error);
+        REQUIRE(graph != nullptr);
+        rig_instance made{graph, tail_chain()};
+        REQUIRE(made.is_valid());
+        return made;
+    }
+
+    // One step of a sixtieth of a second with the model space at @p world, the joints' model positions after it.
+    std::vector<math::vec3> spring_step(rig_instance& instance, const math::dmat4& world, float seconds = 1.0f / 60.0f)
+    {
+        const auto chain = tail_chain();
+        std::vector<math::trs> pose = chain->bind_pose();
+        instance.set_model_to_world(world);
+        instance.evaluate(pose, nullptr, seconds);
+        std::vector<math::trs> model;
+        runtime::animation::model_pose(*chain, pose, model);
+        std::vector<math::vec3> positions;
+        for (const math::trs& joint : model)
+        {
+            positions.push_back(joint.translation);
+        }
+        return positions;
+    }
+
+    void check_lengths(const std::vector<math::vec3>& positions)
+    {
+        for (std::size_t i = 1; i < positions.size(); ++i)
+        {
+            CHECK(math::length(positions[i] - positions[i - 1]) == doctest::Approx(0.3f).epsilon(1e-3));
+        }
+    }
+} // namespace
+
+TEST_CASE("rig graph: a spring lags behind its root's move and settles back to rest after it stops")
+{
+    rig_instance instance = spring_rig(R"({ "nodes": [
+        { "type": "spring", "root": "base", "joint": "tail_3", "stiffness": 80, "damping": 6, "gravity": [0, 0, 0] } ] })");
+    REQUIRE(instance.has_springs());
+    CHECK(instance.moved_joints() == std::vector<bool>{true, true, true, false});
+    const math::vec3 rest{0.0f, 1.0f, -0.9f};
+
+    // Sideways (+X) at 3 m/s for half a second: the tip trails to -X.
+    double x = 0.0;
+    float trail = 0.0f;
+    for (int step = 0; step < 30; ++step)
+    {
+        x += 3.0 / 60.0;
+        const std::vector<math::vec3> positions = spring_step(instance, math::translate(math::dvec3{x, 0.0, 0.0}));
+        check_lengths(positions);
+        trail = std::min(trail, positions[3].x);
+    }
+    CHECK(trail < -0.1f);
+
+    // Stopped: back to rest within three seconds.
+    std::vector<math::vec3> positions;
+    for (int step = 0; step < 180; ++step)
+    {
+        positions = spring_step(instance, math::translate(math::dvec3{x, 0.0, 0.0}));
+    }
+    CHECK(math::length(positions[3] - rest) < 1e-3f);
+    check_lengths(positions);
+
+    // A turn of the model space about its up axis swings the tip the other way.
+    const math::dmat4 turned = math::translate(math::dvec3{x, 0.0, 0.0}) *
+                               math::dmat4{math::to_mat4(math::quat_from_euler(math::vec3{0.0f, 0.5f, 0.0f}))};
+    positions = spring_step(instance, turned);
+    CHECK(math::length(positions[3] - rest) > 0.05f);
+
+    // A teleport starts the spring again from the pose.
+    positions = spring_step(instance, math::translate(math::dvec3{x + 50.0, 0.0, 0.0}));
+    CHECK(math::length(positions[3] - rest) < 1e-4f);
+}
+
+TEST_CASE("rig graph: a spring hangs under gravity, keeps its bone lengths and stays out of its colliders")
+{
+    rig_instance hanging = spring_rig(R"({ "nodes": [
+        { "type": "spring", "root": "base", "joint": "tail_3", "damping": 4 } ] })");
+    std::vector<math::vec3> positions;
+    for (int step = 0; step < 600; ++step)
+    {
+        positions = spring_step(hanging, math::dmat4{1.0});
+    }
+    check_lengths(positions);
+    CHECK(math::length(positions[3] - math::vec3{0.0f, 0.1f, 0.0f}) < 0.02f);
+
+    // A sphere under the base, in the way of the hanging tail: the tail
+    // drapes over it instead, each particle its radius from the sphere's edge.
+    rig_instance draped = spring_rig(R"({ "nodes": [
+        { "type": "spring", "root": "base", "joint": "tail_3", "damping": 4, "radius": 0.02,
+          "colliders": [ { "joint": "base", "offset": [0, -0.45, 0.05], "radius": 0.2 } ] } ] })");
+    for (int step = 0; step < 600; ++step)
+    {
+        positions = spring_step(draped, math::dmat4{1.0});
+    }
+    check_lengths(positions);
+    const math::vec3 centre{0.0f, 0.55f, 0.05f};
+    for (std::size_t i = 1; i < positions.size(); ++i)
+    {
+        CHECK(math::length(positions[i] - centre) >= 0.22f - 1e-3f);
+    }
+    CHECK(math::length(positions[3] - math::vec3{0.0f, 0.1f, 0.0f}) > 0.05f);
+}
+
+TEST_CASE("rig graph: a spring needs a root above its joint and a radius on each collider")
+{
+    std::string error;
+    CHECK(runtime::animation::parse_rig_graph(R"({ "nodes": [ { "type": "spring", "joint": "tail_3" } ] })", &error) ==
+          nullptr);
+    CHECK(runtime::animation::parse_rig_graph(
+              R"({ "nodes": [ { "type": "spring", "root": "base", "joint": "tail_3",
+                   "colliders": [ { "joint": "base" } ] } ] })",
+              &error) == nullptr);
+    CHECK(error.find("radius") != std::string::npos);
+
+    // A joint that is not below the root: nothing moves.
+    rig_instance backwards = spring_rig(R"({ "nodes": [ { "type": "spring", "root": "tail_3", "joint": "base" } ] })");
+    CHECK_FALSE(backwards.has_springs());
+    const std::vector<math::vec3> positions = spring_step(backwards, math::dmat4{1.0});
+    CHECK(math::length(positions[3] - math::vec3{0.0f, 1.0f, -0.9f}) < 1e-6f);
+}

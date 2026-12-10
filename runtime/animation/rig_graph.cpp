@@ -417,6 +417,38 @@ namespace runtime::animation
                     node.kind = rig_node_kind::math;
                     read_math(entry, node, where);
                 }
+                else if (type == "spring")
+                {
+                    node.kind = rig_node_kind::spring;
+                    joint();
+                    other("root");
+                    node.stiffness = std::max(number_or(entry, "stiffness", node.stiffness, where), 0.0f);
+                    node.damping = std::max(number_or(entry, "damping", node.damping, where), 0.0f);
+                    node.gravity = vector_or(entry, "gravity", node.gravity, where);
+                    node.radius = std::max(number_or(entry, "radius", node.radius, where), 0.0f);
+                    const auto colliders = entry.find("colliders");
+                    if (colliders != entry.end())
+                    {
+                        if (!colliders->is_array())
+                        {
+                            fail(where + "'s colliders are not a list");
+                        }
+                        for (const json& collider_entry : *colliders)
+                        {
+                            const std::string collider_where = where + "'s collider";
+                            rig_collider collider;
+                            collider.joint = string_of(collider_entry, "joint", collider_where);
+                            collider.offset = vector_or(collider_entry, "offset", collider.offset, collider_where);
+                            if (!collider_entry.contains("radius"))
+                            {
+                                fail(collider_where + " has no radius");
+                            }
+                            collider.radius =
+                                std::max(number_or(collider_entry, "radius", collider.radius, collider_where), 0.0f);
+                            node.colliders.push_back(std::move(collider));
+                        }
+                    }
+                }
                 else
                 {
                     fail(where + " has the unknown type '" + type + "'");
@@ -775,6 +807,7 @@ namespace runtime::animation
                 m_effector_joints[n].push_back(joint_named(effector.joint));
             }
         }
+        m_springs.resize(m_graph->nodes.size());
         m_slots.resize(m_graph->slot_names.size());
         for (std::size_t i = 0; i < m_graph->slot_types.size(); ++i)
         {
@@ -823,6 +856,43 @@ namespace runtime::animation
                     chain(effector, m_others[n], count);
                 }
                 break;
+            case rig_node_kind::spring:
+            {
+                // The chain from the root down to the tip, which must lie below it.
+                spring_state& spring = m_springs[n];
+                const std::size_t root = m_others[n];
+                for (std::size_t at = m_joints[n]; at < count && spring.chain.size() <= count; at = joints[at].parent)
+                {
+                    spring.chain.push_back(at);
+                    if (at == root)
+                    {
+                        break;
+                    }
+                }
+                if (root >= count || spring.chain.empty() || spring.chain.back() != root || spring.chain.size() < 2)
+                {
+                    if (root < count && m_joints[n] < count)
+                    {
+                        LOG_WRN(
+                            "rig graph: the spring's joint '%s' is not below its root '%s'; the spring does nothing",
+                            m_graph->nodes[n].joint.c_str(),
+                            m_graph->nodes[n].other.c_str());
+                    }
+                    spring.chain.clear();
+                    break;
+                }
+                std::reverse(spring.chain.begin(), spring.chain.end());
+                // Every joint of the chain but the tip turns; the tip rides on its parent.
+                for (std::size_t i = 0; i + 1 < spring.chain.size(); ++i)
+                {
+                    m_moved[spring.chain[i]] = true;
+                }
+                for (const rig_collider& collider : m_graph->nodes[n].colliders)
+                {
+                    spring.collider_joints.push_back(joint_named(collider.joint));
+                }
+                break;
+            }
             default:
                 chain(m_joints[n], no_joint, 1);
                 break;
@@ -908,11 +978,174 @@ namespace runtime::animation
         return rig_value{};
     }
 
-    void rig_instance::evaluate(std::vector<math::trs>& pose, const graph_instance* graph)
+    void rig_instance::set_model_to_world(const math::dmat4& model_to_world) noexcept
+    {
+        m_world = model_to_world;
+        m_world_known = true;
+    }
+
+    void rig_instance::reset_springs() noexcept
+    {
+        for (spring_state& spring : m_springs)
+        {
+            spring.live = false;
+        }
+        m_simulated_known = false;
+    }
+
+    bool rig_instance::has_springs() const noexcept
+    {
+        return std::any_of(
+            m_springs.begin(), m_springs.end(), [](const spring_state& spring) { return !spring.chain.empty(); });
+    }
+
+    namespace
+    {
+        constexpr int spring_passes = 4;
+    } // namespace
+
+    void
+    rig_instance::step_spring(std::size_t node_index, std::vector<math::trs>& pose, float weight, float delta_seconds)
+    {
+        const rig_node& node = m_graph->nodes[node_index];
+        spring_state& spring = m_springs[node_index];
+        const std::size_t links = spring.chain.size();
+        if (links < 2)
+        {
+            return;
+        }
+        // Where the pose puts each joint of the chain, and each bone's length.
+        m_targets.resize(links);
+        for (std::size_t i = 0; i < links; ++i)
+        {
+            m_targets[i] = m_model[spring.chain[i]].translation;
+        }
+        if (!spring.live)
+        {
+            spring.current.assign(m_targets.begin() + 1, m_targets.end());
+            spring.previous = spring.current;
+            spring.live = true;
+        }
+
+        const std::size_t count = m_model.size();
+        const auto collide = [&](math::vec3& particle)
+        {
+            for (std::size_t c = 0; c < node.colliders.size(); ++c)
+            {
+                const std::size_t on = spring.collider_joints[c];
+                if (on >= count)
+                {
+                    continue;
+                }
+                const rig_collider& collider = node.colliders[c];
+                const math::trs& frame = m_model[on];
+                const math::vec3 centre = frame.translation + frame.rotation * (collider.offset * frame.scale);
+                const math::vec3 out = particle - centre;
+                const float reach = collider.radius + node.radius;
+                const float distance = math::length(out);
+                if (distance < reach)
+                {
+                    particle =
+                        distance > 1e-6f ? centre + out * (reach / distance) : centre + math::vec3{0.0f, reach, 0.0f};
+                }
+            }
+        };
+        // A few passes, each moving every particle out of the colliders and
+        // then back to its bone's length from the one above, so both hold.
+        const auto keep_lengths = [&]
+        {
+            for (int pass = 0; pass < spring_passes; ++pass)
+            {
+                for (std::size_t i = 1; i < links; ++i)
+                {
+                    const math::vec3 above = i == 1 ? m_targets[0] : spring.current[i - 2];
+                    math::vec3& particle = spring.current[i - 1];
+                    collide(particle);
+                    const float length = math::length(m_targets[i] - m_targets[i - 1]);
+                    const math::vec3 along = particle - above;
+                    const float distance = math::length(along);
+                    particle = distance > 1e-6f ? above + along * (length / distance) : m_targets[i];
+                }
+            }
+        };
+
+        if (delta_seconds > 0.0f)
+        {
+            // Steps of at most a sixtieth of a second, so a long step (a
+            // paced animator's) stays stable.
+            const int steps = std::clamp(static_cast<int>(std::ceil(delta_seconds * 60.0f - 1e-3f)), 1, 16);
+            const float step = delta_seconds / static_cast<float>(steps);
+            const float keep = std::max(1.0f - node.damping * step, 0.0f);
+            for (int s = 0; s < steps; ++s)
+            {
+                for (std::size_t i = 1; i < links; ++i)
+                {
+                    math::vec3& particle = spring.current[i - 1];
+                    const math::vec3 velocity = (particle - spring.previous[i - 1]) * keep;
+                    const math::vec3 pull = (m_targets[i] - particle) * node.stiffness + node.gravity;
+                    spring.previous[i - 1] = particle;
+                    particle += velocity + pull * (step * step);
+                }
+                keep_lengths();
+            }
+        }
+        else
+        {
+            keep_lengths();
+        }
+
+        // Each joint of the chain turned so its bone points at the particle below it.
+        for (std::size_t i = 0; i + 1 < links; ++i)
+        {
+            const std::size_t at = spring.chain[i];
+            const math::trs& frame = m_model[at];
+            const math::vec3 bone = m_model[spring.chain[i + 1]].translation - frame.translation;
+            const math::vec3 wanted = spring.current[i] - frame.translation;
+            if (math::length(bone) <= 1e-6f || math::length(wanted) <= 1e-6f)
+            {
+                continue;
+            }
+            math::trs turned = frame;
+            turned.rotation = math::normalize(rotation_between(bone, wanted) * frame.rotation);
+            const std::size_t parent = m_skeleton->joints()[at].parent;
+            const math::trs above = parent < count ? m_model[parent] : math::trs{};
+            const math::quat local = math::normalize(math::inverse(above.rotation) * turned.rotation);
+            pose[at].rotation = math::slerp(pose[at].rotation, local, weight);
+            model_pose(*m_skeleton, pose, m_model);
+        }
+    }
+
+    void rig_instance::evaluate(std::vector<math::trs>& pose, const graph_instance* graph, float delta_seconds)
     {
         if (!m_graph)
         {
             return;
+        }
+        // The springs' particles carried from where the model space stood at
+        // their last step to where it stands now, or started again after a teleport.
+        if (m_world_known)
+        {
+            if (m_simulated_known)
+            {
+                const math::dmat4 carry = math::inverse(m_world) * m_simulated_world;
+                if (math::length(math::get_translation(carry)) > spring_reset_distance)
+                {
+                    reset_springs();
+                }
+                else
+                {
+                    for (spring_state& spring : m_springs)
+                    {
+                        for (std::size_t i = 0; spring.live && i < spring.current.size(); ++i)
+                        {
+                            spring.current[i] = math::vec3{math::transform_point(carry, spring.current[i])};
+                            spring.previous[i] = math::vec3{math::transform_point(carry, spring.previous[i])};
+                        }
+                    }
+                }
+            }
+            m_simulated_world = m_world;
+            m_simulated_known = true;
         }
         const std::vector<skeleton_joint>& joints = m_skeleton->joints();
         const std::size_t count = joints.size();
@@ -1144,6 +1377,9 @@ namespace runtime::animation
             }
             case rig_node_kind::math:
                 m_slots[node.output] = compute(node.op, read(node.a, graph), read(node.b, graph), read(node.c, graph));
+                break;
+            case rig_node_kind::spring:
+                step_spring(n, pose, weight, delta_seconds);
                 break;
             }
         }

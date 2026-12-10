@@ -451,7 +451,8 @@ namespace runtime
 
         /**
          * @brief Takes the rig's point inputs from the world into the
-         *        skeleton's model space for the coming step. Main thread
+         *        skeleton's model space for the coming step, and hands its
+         *        springs where that space lies in the world. Main thread
          *        only: run by @ref advance_animators before the animators
          *        advance.
          */
