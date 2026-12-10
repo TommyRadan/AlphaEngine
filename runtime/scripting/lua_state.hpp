@@ -728,11 +728,13 @@ namespace runtime
             /** @brief A function @c widget:on set for one of a document widget's events. */
             struct handler
             {
-                /** @brief The event's name (@c runtime::ui_event_name). */
+                /** @brief The event's name (@c runtime::ui_event_name, or @c runtime::ui_input_name). */
                 std::string event;
                 sol::object function;
                 /** @brief The behaviour whose hook set it. */
                 lua_behavior* owner{nullptr};
+                /** @brief An input event's handler of the capture phase (runtime/ui_events.hpp). */
+                bool capture{false};
             };
             /** @brief The functions @c widget:on set, in the order they were set. */
             std::vector<handler> handlers;

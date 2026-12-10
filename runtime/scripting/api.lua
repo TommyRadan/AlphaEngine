@@ -1080,9 +1080,13 @@ function audio_event:parameter(name) end
 local widget = {}
 ---@return boolean
 function widget:valid() end
---- Belongs to the behaviour whose hook set it; nil clears it.
+--- Belongs to the behaviour whose hook set it; nil clears it. Deprecated: widget:on("click", ...) on a document's widget,
+--- or widget:on("pointer_up", ...).
+---@deprecated
 ---@param callback fun()?
 function widget:on_click(callback) end
+--- Deprecated: widget:on("pointer_enter", ...) and widget:on("pointer_leave", ...).
+---@deprecated
 ---@param callback fun(over: boolean)?
 function widget:on_hover(callback) end
 --- Clips the widget to a rect of the drawable placed as a top-level widget is; nil unclips it.
@@ -1105,10 +1109,14 @@ function widget:set_state(state, on) end
 function widget:has_state(state) end
 --- Calls callback(value, widget) on each of a document widget's events: "click" (a button or toggle), "value_changed",
 --- "bind" (a list view's row, widget, now shows item value, 0 first), or a text field's "text_changed" and "submit"
---- (Enter), whose value is the field's text. Belongs to the behaviour whose hook set it.
----@param event "click"|"value_changed"|"bind"|"text_changed"|"submit"
----@param callback fun(value: number|string, widget: string)
-function widget:on(event, callback) end
+--- (Enter), whose value is the field's text. Or calls callback(event) with each input event that reaches the widget
+--- (a ui_input): "pointer_down", "pointer_up", "pointer_move", "pointer_enter", "pointer_leave", "wheel", "drag",
+--- "key_down", "key_up", "text", "navigate", "submit", "cancel", "focus" or "blur", at the widget and on its way back
+--- up from a widget inside it, or with capture on its way down to one. Belongs to the behaviour whose hook set it.
+---@param event "click"|"value_changed"|"bind"|"text_changed"|"submit"|"pointer_down"|"pointer_up"|"pointer_move"|"pointer_enter"|"pointer_leave"|"wheel"|"drag"|"key_down"|"key_up"|"text"|"navigate"|"cancel"|"focus"|"blur"
+---@param callback fun(value: number|string|ui_input, widget: string?)
+---@param capture boolean?
+function widget:on(event, callback, capture) end
 --- Clicks a document widget as the pointer does: a toggle flips, a dropdown opens or closes, and "click" fires.
 function widget:click() end
 --- Opens a dropdown (its options) or a dialog.
@@ -1119,6 +1127,30 @@ function widget:close() end
 function widget:focus() end
 --- Takes the keyboard from a text field that has it.
 function widget:blur() end
+
+--- An input event of the UI as a handler of widget:on gets it, lent for the call.
+---@class ui_input
+---@field type string the event's name, as widget:on takes it
+---@field phase "capture"|"target"|"bubble"
+---@field target string the widget it is dispatched to
+---@field current string the widget whose handler is running
+---@field x number the pointer's place, in drawable pixels
+---@field y number
+---@field dx number how far the pointer moved, or the wheel turned (y)
+---@field dy number
+---@field pointer integer 0 for the mouse, a finger's id plus 1 for a finger
+---@field button string the mouse button's name
+---@field key string the key's name
+---@field text string the text typed
+---@field stopped boolean
+---@field default_prevented boolean
+local ui_input = {}
+--- Ends the event's journey after the handlers at the current widget.
+function ui_input:stop() end
+--- Keeps the widget's own reaction from happening: a button's click, a slider's drag, a text field's edit.
+function ui_input:prevent_default() end
+--- Sends the pointer's events to the current widget until the press ends.
+function ui_input:capture_pointer() end
 
 --- The widgets node:load_ui built, by name.
 ---@class ui_document

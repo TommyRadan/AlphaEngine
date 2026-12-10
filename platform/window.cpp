@@ -568,6 +568,7 @@ namespace platform
                     mouse_key_down.m_key_code = *code;
                     mouse_key_down.m_x = event.button.x;
                     mouse_key_down.m_y = event.button.y;
+                    mouse_key_down.m_from_touch = event.button.which == SDL_TOUCH_MOUSEID;
                     bus.emit<core::mouse_key_down>(mouse_key_down);
                 }
                 else
@@ -576,6 +577,7 @@ namespace platform
                     mouse_key_up.m_key_code = *code;
                     mouse_key_up.m_x = event.button.x;
                     mouse_key_up.m_y = event.button.y;
+                    mouse_key_up.m_from_touch = event.button.which == SDL_TOUCH_MOUSEID;
                     bus.emit<core::mouse_key_up>(mouse_key_up);
                 }
                 break;
@@ -598,6 +600,7 @@ namespace platform
                 motion->m_delta_y += event.motion.yrel;
                 motion->m_x = event.motion.x;
                 motion->m_y = event.motion.y;
+                motion->m_from_touch = event.motion.which == SDL_TOUCH_MOUSEID;
                 break;
             }
 
@@ -613,6 +616,40 @@ namespace platform
                 mouse_wheel.m_x = event.wheel.mouse_x;
                 mouse_wheel.m_y = event.wheel.mouse_y;
                 bus.emit<core::mouse_wheel>(mouse_wheel);
+                break;
+            }
+
+            case SDL_EVENT_FINGER_DOWN:
+            case SDL_EVENT_FINGER_UP:
+            case SDL_EVENT_FINGER_MOTION:
+            {
+                if (capture.mouse && event.type == SDL_EVENT_FINGER_DOWN)
+                {
+                    break;
+                }
+                // SDL reports a finger in fractions of the window; the engine's events are in its points.
+                int width = 0;
+                int height = 0;
+                SDL_GetWindowSize(m_window.get(), &width, &height);
+                const float x = event.tfinger.x * static_cast<float>(width);
+                const float y = event.tfinger.y * static_cast<float>(height);
+                const auto finger = static_cast<std::uint64_t>(event.tfinger.fingerID);
+                if (event.type == SDL_EVENT_FINGER_DOWN)
+                {
+                    bus.emit<core::finger_down>(core::finger_down{finger, x, y});
+                }
+                else if (event.type == SDL_EVENT_FINGER_UP)
+                {
+                    bus.emit<core::finger_up>(core::finger_up{finger, x, y});
+                }
+                else
+                {
+                    bus.emit<core::finger_motion>(core::finger_motion{finger,
+                                                                      x,
+                                                                      y,
+                                                                      event.tfinger.dx * static_cast<float>(width),
+                                                                      event.tfinger.dy * static_cast<float>(height)});
+                }
                 break;
             }
 

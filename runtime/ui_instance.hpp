@@ -130,6 +130,17 @@ namespace runtime
         /** @brief Scrolls the scroll or list view @p name to @p offset points; false for another widget. */
         bool scroll_to(std::string_view name, float offset) const;
 
+        /**
+         * @brief Calls @p handler with each input event of @p type that
+         *        reaches the widget @p name (runtime/ui_events.hpp): at it and
+         *        on the way back up from a widget inside it, or with
+         *        @p capture on the way down to one; false for no such widget.
+         */
+        bool listen(std::string_view name,
+                    ui_input_type type,
+                    std::function<void(ui_input&)> handler,
+                    bool capture = false) const;
+
         /** @brief The text of the text field @p name as UTF-8; empty for another widget or none. */
         std::string text(std::string_view name) const;
 

@@ -303,5 +303,6 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/scheduler.hpp
     runtime/scripting/lua_behavior.hpp
     runtime/scripting/script_host.hpp
+    runtime/ui_events.hpp
     runtime/ui_instance.hpp
 )

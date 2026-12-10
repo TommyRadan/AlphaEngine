@@ -3,11 +3,14 @@
 
 #include <runtime/ui_pointer.hpp>
 
+#include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <string>
 
 #include <core/event.hpp>
 #include <core/event_engine.hpp>
+#include <core/input.hpp>
 #include <platform/window.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <rendering_engine/ui/layout_rect.hpp>
@@ -18,6 +21,7 @@
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
 #include <runtime/scene_manager.hpp>
+#include <runtime/ui_events.hpp>
 
 namespace runtime
 {
@@ -41,6 +45,35 @@ namespace runtime
             return component != nullptr ? component->get_as<ui::panel>() : nullptr;
         }
 
+        // The document of the widget whose node @p handle names and its index there, while both live.
+        std::pair<ui_document_state*, std::size_t> locate(const node_handle& handle)
+        {
+            auto [document, entry] = resolve(handle);
+            if (entry == nullptr)
+            {
+                return {nullptr, 0};
+            }
+            return {document, static_cast<std::size_t>(entry - document->widgets.data())};
+        }
+
+        // Dispatches @p event to the widget whose node @p target names, if it lives.
+        void dispatch(const node_handle& target, ui_input& event)
+        {
+            if (auto [document, index] = locate(target); document != nullptr)
+            {
+                dispatch_ui_input(*document, index, event);
+            }
+        }
+
+        ui_input input_of(ui_input_type type, const math::vec2& point, std::uint64_t pointer)
+        {
+            ui_input event;
+            event.type = type;
+            event.position = point;
+            event.pointer = pointer;
+            return event;
+        }
+
         void set_state(const node_handle& handle, ui::state_flags state, bool on)
         {
             auto [document, entry] = resolve(handle);
@@ -59,11 +92,13 @@ namespace runtime
         {
             return;
         }
+        // A finger is a pointer of its own; the mouse events the OS makes from one are left out.
         m_subscriptions.push_back(services.events->subscribe<core::mouse_move>(
             [this](const core::mouse_move& event)
             {
                 math::vec2 drawable;
-                if (const std::optional<math::vec2> point = to_pixels(event.m_x, event.m_y, drawable))
+                const std::optional<math::vec2> point = to_pixels(event.m_x, event.m_y, drawable);
+                if (point && !event.m_from_touch)
                 {
                     move(*m_services->scenes, *point, drawable);
                 }
@@ -73,11 +108,50 @@ namespace runtime
             {
                 math::vec2 drawable;
                 const std::optional<math::vec2> point = to_pixels(event.m_x, event.m_y, drawable);
-                if (event.m_key_code == core::mouse_key_code::left && point)
+                if (point && !event.m_from_touch)
                 {
-                    press(*m_services->scenes, *point, drawable);
+                    press(*m_services->scenes, *point, drawable, event.m_key_code);
                 }
             }));
+        m_subscriptions.push_back(services.events->subscribe<core::finger_down>(
+            [this](const core::finger_down& event)
+            {
+                math::vec2 drawable;
+                if (const std::optional<math::vec2> point = to_pixels(event.m_x, event.m_y, drawable))
+                {
+                    press(*m_services->scenes, *point, drawable, core::mouse_key_code::left, event.m_finger + 1);
+                }
+            }));
+        m_subscriptions.push_back(services.events->subscribe<core::finger_motion>(
+            [this](const core::finger_motion& event)
+            {
+                math::vec2 drawable;
+                if (const std::optional<math::vec2> point = to_pixels(event.m_x, event.m_y, drawable))
+                {
+                    move(*m_services->scenes, *point, drawable, event.m_finger + 1);
+                }
+            }));
+        m_subscriptions.push_back(services.events->subscribe<core::finger_up>(
+            [this](const core::finger_up& event)
+            {
+                math::vec2 drawable;
+                if (const std::optional<math::vec2> point = to_pixels(event.m_x, event.m_y, drawable))
+                {
+                    release(*m_services->scenes, *point, drawable, core::mouse_key_code::left, event.m_finger + 1);
+                }
+            }));
+        // A press the UI takes, and the keys typed into a text field, reach none of the game's input actions.
+        if (services.input != nullptr)
+        {
+            services.input->set_pointer_claim(
+                [this](core::mouse_key_code, const math::vec2& position)
+                {
+                    math::vec2 drawable;
+                    const std::optional<math::vec2> point = to_pixels(position.x, position.y, drawable);
+                    return point && claims(*m_services->scenes, *point, drawable);
+                });
+            services.input->set_key_claim([this](core::key_code) { return m_focused.get() != nullptr; });
+        }
         m_subscriptions.push_back(services.events->subscribe<core::mouse_wheel>(
             [this](const core::mouse_wheel& event)
             {
@@ -105,9 +179,9 @@ namespace runtime
             {
                 math::vec2 drawable;
                 const std::optional<math::vec2> point = to_pixels(event.m_x, event.m_y, drawable);
-                if (event.m_key_code == core::mouse_key_code::left && point)
+                if (point && !event.m_from_touch)
                 {
-                    release(*m_services->scenes, *point, drawable);
+                    release(*m_services->scenes, *point, drawable, event.m_key_code);
                 }
             }));
     }
@@ -115,6 +189,11 @@ namespace runtime
     void ui_pointer::detach()
     {
         focus(node_handle{});
+        if (m_services != nullptr && m_services->input != nullptr)
+        {
+            m_services->input->set_pointer_claim({});
+            m_services->input->set_key_claim({});
+        }
         m_subscriptions.clear();
         m_services = nullptr;
     }
@@ -253,8 +332,31 @@ namespace runtime
         }
     }
 
-    void ui_pointer::move(scene_manager& scenes, const math::vec2& point, const math::vec2& drawable)
+    void
+    ui_pointer::move(scene_manager& scenes, const math::vec2& point, const math::vec2& drawable, std::uint64_t pointer)
     {
+        // The widget under the pointer hears it come and go, and move; a press's captured widget hears the drag.
+        const node_handle over = topmost_where(
+            scenes, point, drawable, [](const ui_document_state::widget_entry& entry) { return !entry.name.empty(); });
+        if (over != m_over)
+        {
+            ui_input leave = input_of(ui_input_type::pointer_leave, point, pointer);
+            dispatch(m_over, leave);
+            ui_input enter = input_of(ui_input_type::pointer_enter, point, pointer);
+            dispatch(over, enter);
+            m_over = over;
+        }
+        ui_input moved = input_of(ui_input_type::pointer_move, point, pointer);
+        moved.delta = point - m_last_point;
+        dispatch(m_captured.get() != nullptr ? m_captured : over, moved);
+        if (m_down && m_captured.get() != nullptr && point != m_last_point)
+        {
+            ui_input dragged = input_of(ui_input_type::drag, point, pointer);
+            dragged.delta = point - m_last_point;
+            dispatch(m_captured, dragged);
+        }
+        m_last_point = point;
+
         // The tooltip of the topmost widget under the pointer that has one shows once the pointer rests there.
         const node_handle owner = topmost_where(scenes,
                                                 point,
@@ -273,7 +375,7 @@ namespace runtime
             set_state(under, ui::widget_state::hover, true);
             m_hovered = under;
         }
-        if (m_pressed.get() != nullptr)
+        if (m_pressed.get() != nullptr && !m_press_prevented)
         {
             drag(m_pressed, point, drawable);
         }
@@ -294,6 +396,17 @@ namespace runtime
 
     void ui_pointer::wheel(scene_manager& scenes, const math::vec2& point, const math::vec2& drawable, float delta)
     {
+        ui_input turned = input_of(ui_input_type::wheel, point, 0);
+        turned.delta = math::vec2{0.0f, delta};
+        dispatch(topmost_where(scenes,
+                               point,
+                               drawable,
+                               [](const ui_document_state::widget_entry& entry) { return !entry.name.empty(); }),
+                 turned);
+        if (turned.default_prevented())
+        {
+            return;
+        }
         const node_handle view = topmost_scrollable(scenes, point, drawable);
         if (auto [document, entry] = resolve(view); entry != nullptr)
         {
@@ -302,9 +415,25 @@ namespace runtime
         }
     }
 
-    void ui_pointer::press(scene_manager& scenes, const math::vec2& point, const math::vec2& drawable)
+    void ui_pointer::press(scene_manager& scenes,
+                           const math::vec2& point,
+                           const math::vec2& drawable,
+                           core::mouse_key_code button,
+                           std::uint64_t pointer)
     {
-        move(scenes, point, drawable);
+        move(scenes, point, drawable, pointer);
+        // The widget under the pointer hears the press first; it, or a listener's choice, keeps the pointer until
+        // the press ends.
+        ui_input down = input_of(ui_input_type::pointer_down, point, pointer);
+        down.button = button;
+        dispatch(m_over, down);
+        m_captured = down.captured().get() != nullptr ? down.captured() : m_over;
+        m_down = true;
+        m_press_prevented = down.default_prevented();
+        if (button != core::mouse_key_code::left || m_press_prevented)
+        {
+            return;
+        }
         m_pressed = m_hovered;
         hide_tooltip();
         // A press anywhere but on an open dropdown or its options closes it.
@@ -351,9 +480,24 @@ namespace runtime
         drag(m_pressed, point, drawable);
     }
 
-    void ui_pointer::release(scene_manager& scenes, const math::vec2& point, const math::vec2& drawable)
+    void ui_pointer::release(scene_manager& scenes,
+                             const math::vec2& point,
+                             const math::vec2& drawable,
+                             core::mouse_key_code button,
+                             std::uint64_t pointer)
     {
-        move(scenes, point, drawable);
+        move(scenes, point, drawable, pointer);
+        ui_input up = input_of(ui_input_type::pointer_up, point, pointer);
+        up.button = button;
+        dispatch(m_captured.get() != nullptr ? m_captured : m_over, up);
+        m_captured = node_handle{};
+        m_down = false;
+        if (button != core::mouse_key_code::left)
+        {
+            return;
+        }
+        const bool prevented = m_press_prevented || up.default_prevented();
+        m_press_prevented = false;
         m_selecting = false;
         if (auto [document, entry] = resolve(m_dragged); entry != nullptr)
         {
@@ -368,7 +512,7 @@ namespace runtime
             return;
         }
         set_state(pressed, ui::widget_state::pressed, false);
-        if (pressed == m_hovered)
+        if (pressed == m_hovered && !prevented)
         {
             auto [document, entry] = resolve(pressed);
             if (entry != nullptr)
@@ -386,7 +530,8 @@ namespace runtime
         {
             return;
         }
-        if (auto [old_document, old_entry] = resolve(m_focused); old_entry != nullptr)
+        const node_handle previous = m_focused;
+        if (auto [old_document, old_entry] = resolve(previous); old_entry != nullptr)
         {
             old_document->set_focused(*old_entry, false);
         }
@@ -396,6 +541,10 @@ namespace runtime
         {
             document->set_focused(*entry, true);
         }
+        ui_input blur = input_of(ui_input_type::blur, m_last_point, 0);
+        dispatch(previous, blur);
+        ui_input focused = input_of(ui_input_type::focus, m_last_point, 0);
+        dispatch(m_focused, focused);
         if (m_services != nullptr && m_services->window != nullptr && m_services->window->is_open())
         {
             m_services->window->set_text_input(m_focused.get() != nullptr);
@@ -439,11 +588,33 @@ namespace runtime
         case core::key_code::right_gui:
             m_command = true;
             return;
-        case core::key_code::escape:
-            focus(node_handle{});
-            return;
         default:
             break;
+        }
+        if (m_focused.get() == nullptr)
+        {
+            return;
+        }
+        // The focused widget hears the key, and Enter as a submit and Escape as a cancel, before it reacts.
+        ui_input pressed = input_of(ui_input_type::key_down, m_last_point, 0);
+        pressed.key = key;
+        dispatch(m_focused, pressed);
+        bool prevented = pressed.default_prevented();
+        if (key == core::key_code::enter || key == core::key_code::keypad_enter || key == core::key_code::escape)
+        {
+            ui_input action = input_of(
+                key == core::key_code::escape ? ui_input_type::cancel : ui_input_type::submit, m_last_point, 0);
+            dispatch(m_focused, action);
+            prevented = prevented || action.default_prevented();
+        }
+        if (prevented)
+        {
+            return;
+        }
+        if (key == core::key_code::escape)
+        {
+            focus(node_handle{});
+            return;
         }
         if (auto [document, entry] = resolve(m_focused); entry != nullptr)
         {
@@ -469,11 +640,21 @@ namespace runtime
         default:
             break;
         }
+        ui_input released = input_of(ui_input_type::key_up, m_last_point, 0);
+        released.key = key;
+        dispatch(m_focused, released);
     }
 
     void ui_pointer::type(std::string_view text)
     {
-        if (auto [document, entry] = resolve(m_focused); entry != nullptr && !m_command)
+        if (m_focused.get() == nullptr || m_command)
+        {
+            return;
+        }
+        ui_input typed = input_of(ui_input_type::text, m_last_point, 0);
+        typed.text = std::string{text};
+        dispatch(m_focused, typed);
+        if (auto [document, entry] = resolve(m_focused); entry != nullptr && !typed.default_prevented())
         {
             document->type_text(*entry, text);
             place_text_input();
@@ -486,6 +667,27 @@ namespace runtime
         {
             document->compose_text(*entry, text, cursor);
         }
+    }
+
+    bool ui_pointer::claims(scene_manager& scenes, const math::vec2& point, const math::vec2& drawable) const
+    {
+        const node_handle over = topmost_where(
+            scenes, point, drawable, [](const ui_document_state::widget_entry& entry) { return !entry.name.empty(); });
+        auto [document, index] = locate(over);
+        // The widget or an ancestor takes the pointer: a control, a scrolling view, a dialog, or a listener of presses.
+        for (; document != nullptr && index < document->widgets.size(); index = document->widgets[index].parent)
+        {
+            const ui_document_state::widget_entry& entry = document->widgets[index];
+            if (ui::is_interactive(entry.kind) || ui::is_modal(entry.kind) || ui::is_scrollable(entry.kind) ||
+                std::any_of(entry.listeners.begin(),
+                            entry.listeners.end(),
+                            [](const ui_input_listener& listener)
+                            { return listener.type == ui_input_type::pointer_down; }))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     void ui_pointer::update(scene_manager& scenes, float seconds)

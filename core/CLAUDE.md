@@ -48,7 +48,8 @@ It holds:
   a gamepad is assigned by platform joystick id, automatically on connect or explicitly through `assign_gamepad`,
   and its player is remembered by the device key `gamepad_connected` carries (GUID plus serial), since a reconnected pad gets a new id;
   `rebind_action`/`rebind_axis` replace one player's bindings for an already-registered name, `listen_for_next_input` drives that from the next input one of the player's own devices reports,
-  and `load_user_bindings`/`save_user_bindings` read and write those per-player rebinds as JSON at a caller-given path);
+  and `load_user_bindings`/`save_user_bindings` read and write those per-player rebinds as JSON at a caller-given path;
+  a press another reader takes, the UI's, reaches no binding: `set_pointer_claim` and `set_key_claim` are asked on each mouse button and key press, and a press claimed, and its release, are left out);
 - `core::audio` (a software mixer, voices, listeners and a clip cache, with no dependency on the renderer,
   playing and decoding through the `core::audio_output` / `core::audio_decoder` interfaces in `core/audio/audio_backend.hpp` that the engine fills with the platform's;
   the device pulls the mix on its own thread through the render function `audio_output::open` is handed, the voices belong to that thread,

@@ -32,6 +32,7 @@
 #include <assets/engine_content.hpp>
 #include <core/event.hpp>
 #include <core/event_engine.hpp>
+#include <core/input.hpp>
 #include <core/math/math.hpp>
 #include <platform/window.hpp>
 #include <rendering_engine/render_world.hpp>
@@ -46,6 +47,7 @@
 #include <runtime/localization.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
+#include <runtime/ui_events.hpp>
 #include <runtime/ui_instance.hpp>
 #include <runtime/ui_pointer.hpp>
 
@@ -412,8 +414,45 @@ namespace
         }
     }
 
+    // A UI input event as a handler of widget:on gets it, lent for the call (runtime/ui_events.hpp).
+    void bind_ui_input(sol::table& types)
+    {
+        sol::usertype<runtime::ui_input> type = types.new_usertype<runtime::ui_input>("ui_input", sol::no_constructor);
+        type["type"] = sol::readonly_property([](const runtime::ui_input& self)
+                                              { return std::string{runtime::ui_input_name(self.type)}; });
+        type["phase"] = sol::readonly_property(
+            [](const runtime::ui_input& self) -> std::string
+            {
+                return self.phase == runtime::ui_phase::capture  ? "capture"
+                       : self.phase == runtime::ui_phase::target ? "target"
+                                                                 : "bubble";
+            });
+        type["target"] = sol::readonly_property([](const runtime::ui_input& self) { return self.target; });
+        type["current"] = sol::readonly_property([](const runtime::ui_input& self) { return self.current; });
+        type["x"] = sol::readonly_property([](const runtime::ui_input& self) { return self.position.x; });
+        type["y"] = sol::readonly_property([](const runtime::ui_input& self) { return self.position.y; });
+        type["dx"] = sol::readonly_property([](const runtime::ui_input& self) { return self.delta.x; });
+        type["dy"] = sol::readonly_property([](const runtime::ui_input& self) { return self.delta.y; });
+        type["pointer"] = sol::readonly_property([](const runtime::ui_input& self) { return self.pointer; });
+        type["button"] = sol::readonly_property([](const runtime::ui_input& self) -> std::string
+                                                { return core::mouse_button_name(self.button).value_or(""); });
+        type["key"] = sol::readonly_property([](const runtime::ui_input& self) -> std::string
+                                             { return core::key_name(self.key).value_or(""); });
+        type["text"] = sol::readonly_property([](const runtime::ui_input& self) { return self.text; });
+        type["stopped"] = sol::readonly_property([](const runtime::ui_input& self) { return self.stopped(); });
+        type["default_prevented"] =
+            sol::readonly_property([](const runtime::ui_input& self) { return self.default_prevented(); });
+        type["stop"] =
+            runtime::scripting::function_member(type.lua_state(), [](runtime::ui_input& self) { self.stop(); });
+        type["prevent_default"] = runtime::scripting::function_member(
+            type.lua_state(), [](runtime::ui_input& self) { self.prevent_default(); });
+        type["capture_pointer"] = runtime::scripting::function_member(
+            type.lua_state(), [](runtime::ui_input& self) { self.capture_pointer(); });
+    }
+
     void bind_widget(sol::table& types, runtime::script_host::state* host)
     {
+        bind_ui_input(types);
         sol::usertype<widget_ref> type = types.new_usertype<widget_ref>("widget", sol::no_constructor);
         type["valid"] = runtime::scripting::function_member(
             type.lua_state(),
@@ -632,13 +671,19 @@ namespace
         // A document widget's events, value and click, as the pointer drives them.
         type["on"] = runtime::scripting::function_member(
             type.lua_state(),
-            [host](const widget_ref& self, const std::string& event, const sol::object& function)
+            [host](const widget_ref& self,
+                   const std::string& event,
+                   const sol::object& function,
+                   sol::optional<bool> capture)
             {
                 runtime::node& target = self.owner.resolve();
-                document_of(self);
-                if (!runtime::ui_event_from_name(event))
+                auto [document, entry] = document_of(self);
+                const std::optional<runtime::ui_input_type> input = runtime::ui_input_from_name(event);
+                if (!runtime::ui_event_from_name(event) && !input)
                 {
-                    raise("'" + event + "' is not a widget event (click, value_changed, bind)");
+                    raise("'" + event +
+                          "' is not a widget event (click, value_changed, bind, text_changed, submit, "
+                          "or an input event such as pointer_down)");
                 }
                 if (host->running == nullptr)
                 {
@@ -648,6 +693,19 @@ namespace
                 if (function.get_type() != sol::type::function)
                 {
                     raise("widget:on takes an event's name and a function");
+                }
+                if (input)
+                {
+                    // An input event's listener, in the capture phase with capture set; the engine's listener list
+                    // keeps a mark of it, so a press it listens for is the UI's.
+                    entry->listeners.push_back(runtime::ui_input_listener{*input, capture.value_or(false), nullptr});
+                    callbacks_of(*host, target.handle())
+                        .handlers.push_back(runtime::script_host::state::widget_callbacks::handler{
+                            std::string{runtime::ui_input_name(*input)},
+                            function,
+                            host->running,
+                            capture.value_or(false)});
+                    return;
                 }
                 callbacks_of(*host, target.handle())
                     .handlers.push_back(runtime::script_host::state::widget_callbacks::handler{
@@ -1031,6 +1089,34 @@ void runtime::scripting::bind_ui(script_host::state& host)
                             const sol::object function = entry.on_click;
                             lua_behavior* behavior = entry.click_owner;
                             call_callback(*owner, *behavior, function, {}, "a widget's on_click");
+                        });
+        }));
+    host.bus_subscriptions.push_back(host.events->subscribe<runtime::ui_input_dispatch>(
+        [owner](const runtime::ui_input_dispatch& dispatched)
+        {
+            runtime::ui_input& event = *dispatched.event;
+            const std::string name{runtime::ui_input_name(event.type)};
+            each_widget(*owner,
+                        [&](runtime::node&, script_host::state::widget_callbacks& entry)
+                        {
+                            if (entry.node != event.current_node)
+                            {
+                                return;
+                            }
+                            const std::vector<script_host::state::widget_callbacks::handler> handlers = entry.handlers;
+                            for (const auto& handler : handlers)
+                            {
+                                if (handler.event != name || handler.owner == nullptr ||
+                                    (event.phase != runtime::ui_phase::target &&
+                                     handler.capture != (event.phase == runtime::ui_phase::capture)))
+                                {
+                                    continue;
+                                }
+                                // The event is lent for the call: a handler stops it or prevents its default.
+                                const sol::object args[] = {sol::make_object(owner->lua, &event)};
+                                call_callback(*owner, *handler.owner, handler.function, args, "a widget's handler");
+                                *dispatched.heard = true;
+                            }
                         });
         }));
     host.bus_subscriptions.push_back(host.events->subscribe<runtime::ui_widget_event>(

@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -11,6 +12,8 @@
 
 #include <core/clipboard.hpp>
 #include <core/event.hpp>
+#include <core/event_engine.hpp>
+#include <core/input.hpp>
 #include <core/math/vec2.hpp>
 #include <core/string_id.hpp>
 #include <rendering_engine/gpu/backend/null/null_device.hpp>
@@ -23,6 +26,7 @@
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
 #include <runtime/scene_manager.hpp>
+#include <runtime/ui_events.hpp>
 #include <runtime/ui_instance.hpp>
 #include <runtime/ui_pointer.hpp>
 
@@ -588,4 +592,189 @@ TEST_CASE("ui pointer: a text field shows a composition, blinks its caret and gi
     test.instance.set_state("player", ui::widget_state::disabled, true);
     test.click({50.0f, 26.0f});
     CHECK(test.pointer.focused().get() == nullptr);
+}
+
+namespace
+{
+    // Panels inside panels, a button at the bottom, and a clipped panel whose child reaches past its clip.
+    const char* const nested_document = R"({
+        "format": "alphaengine.ui", "version": 2,
+        "widgets": [
+            { "name": "outer", "type": "panel", "position": [0, 0], "size": [400, 300], "children": [
+                { "name": "inner", "type": "panel", "position": [10, 10], "size": [300, 200], "children": [
+                    { "name": "go", "type": "button", "position": [10, 10], "size": [100, 40] } ] } ] },
+            { "name": "frame", "type": "panel", "position": [500, 0], "size": [100, 100], "clip_children": true,
+              "children": [ { "name": "wide", "type": "panel", "position": [0, 0], "size": [300, 50] } ] }
+        ] })";
+
+    // Records every listener's call as "<widget> <phase> <event>".
+    void record(fixture& test, std::vector<std::string>& heard, const char* name, runtime::ui_input_type type)
+    {
+        for (const bool capture : {true, false})
+        {
+            test.instance.listen(
+                name,
+                type,
+                [&heard](runtime::ui_input& event)
+                {
+                    const char* phase = event.phase == runtime::ui_phase::capture  ? "capture"
+                                        : event.phase == runtime::ui_phase::target ? "target"
+                                                                                   : "bubble";
+                    heard.push_back(event.current + " " + phase + " " +
+                                    std::string{runtime::ui_input_name(event.type)});
+                },
+                capture);
+        }
+    }
+} // namespace
+
+TEST_CASE("ui events: a press goes down through the ancestors to the target and bubbles back up")
+{
+    fixture test{nested_document};
+    std::vector<std::string> heard;
+    for (const char* name : {"outer", "inner", "go"})
+    {
+        record(test, heard, name, runtime::ui_input_type::pointer_down);
+    }
+    test.pointer.press(test.scenes, {40.0f, 40.0f}, drawable);
+    CHECK(heard == std::vector<std::string>{"outer capture pointer_down",
+                                            "inner capture pointer_down",
+                                            "go target pointer_down",
+                                            "go target pointer_down",
+                                            "inner bubble pointer_down",
+                                            "outer bubble pointer_down"});
+    test.pointer.release(test.scenes, {40.0f, 40.0f}, drawable);
+    CHECK(test.events == std::vector<std::string>{"go click 0"});
+}
+
+TEST_CASE("ui events: a listener stops an event, or prevents the widget's own reaction")
+{
+    fixture test{nested_document};
+    std::vector<std::string> heard;
+    record(test, heard, "go", runtime::ui_input_type::pointer_down);
+    test.instance.listen(
+        "inner", runtime::ui_input_type::pointer_down, [](runtime::ui_input& event) { event.stop(); }, true);
+    test.click({40.0f, 40.0f});
+    // Stopped on the way down, it never reached the button; a stopped event still lets the button click.
+    CHECK(heard.empty());
+    CHECK(test.events == std::vector<std::string>{"go click 0"});
+
+    fixture other{nested_document};
+    other.instance.listen(
+        "go", runtime::ui_input_type::pointer_down, [](runtime::ui_input& event) { event.prevent_default(); });
+    other.click({40.0f, 40.0f});
+    CHECK(other.events.empty());
+    CHECK((other.states("go") & ui::widget_state::pressed) == 0);
+}
+
+TEST_CASE("ui events: the target is the topmost widget under the pointer, inside its clip")
+{
+    fixture test{nested_document};
+    test.pointer.move(test.scenes, {550.0f, 20.0f}, drawable);
+    CHECK(test.pointer.over() == test.instance.find("wide")->handle());
+    // Past the frame's clip the wide child takes nothing; nothing else is there.
+    test.pointer.move(test.scenes, {650.0f, 20.0f}, drawable);
+    CHECK(test.pointer.over().get() == nullptr);
+    test.pointer.move(test.scenes, {350.0f, 250.0f}, drawable);
+    CHECK(test.pointer.over() == test.instance.find("outer")->handle());
+}
+
+TEST_CASE("ui events: a press captures the pointer, which leaves and drags at the pressed widget")
+{
+    fixture test{nested_document};
+    std::vector<std::string> heard;
+    for (const runtime::ui_input_type type : {runtime::ui_input_type::pointer_enter,
+                                              runtime::ui_input_type::pointer_leave,
+                                              runtime::ui_input_type::drag,
+                                              runtime::ui_input_type::pointer_up})
+    {
+        test.instance.listen("go",
+                             type,
+                             [&heard](runtime::ui_input& event)
+                             { heard.push_back(std::string{runtime::ui_input_name(event.type)}); });
+    }
+    test.pointer.move(test.scenes, {40.0f, 40.0f}, drawable);
+    test.pointer.press(test.scenes, {40.0f, 40.0f}, drawable);
+    CHECK(test.pointer.captured() == test.instance.find("go")->handle());
+    test.pointer.move(test.scenes, {300.0f, 250.0f}, drawable);
+    test.pointer.release(test.scenes, {300.0f, 250.0f}, drawable);
+    CHECK(heard == std::vector<std::string>{"pointer_enter", "pointer_leave", "drag", "pointer_up"});
+    CHECK(test.pointer.captured().get() == nullptr);
+    // Let go away from it, the button does not click.
+    CHECK(test.events.empty());
+}
+
+TEST_CASE("ui events: a press the UI takes reaches no input action of the game's")
+{
+    fixture test{nested_document};
+    core::event_bus bus;
+    core::input input;
+    input.init(bus, core::input_settings{});
+    input.bind_action("fire", {core::action_binding::from_mouse_button(core::mouse_key_code::left)});
+    // The window's points are the drawable's pixels here.
+    input.set_pointer_claim([&test](core::mouse_key_code, const math::vec2& position)
+                            { return test.pointer.claims(test.scenes, position, drawable); });
+
+    bus.emit<core::mouse_key_down>(core::mouse_key_code::left, 40.0f, 40.0f);
+    input.begin_step();
+    CHECK_FALSE(input.was_action_pressed("fire"));
+    bus.emit<core::mouse_key_up>(core::mouse_key_code::left, 40.0f, 40.0f);
+    input.begin_step();
+    CHECK_FALSE(input.was_action_released("fire"));
+
+    // A plain panel takes no press; one with a listener of presses does.
+    bus.emit<core::mouse_key_down>(core::mouse_key_code::left, 350.0f, 250.0f);
+    input.begin_step();
+    CHECK(input.was_action_pressed("fire"));
+    bus.emit<core::mouse_key_up>(core::mouse_key_code::left, 350.0f, 250.0f);
+    test.instance.listen("outer", runtime::ui_input_type::pointer_down, [](runtime::ui_input&) {});
+    bus.emit<core::mouse_key_down>(core::mouse_key_code::left, 350.0f, 250.0f);
+    input.begin_step();
+    CHECK_FALSE(input.was_action_pressed("fire"));
+    input.quit();
+}
+
+TEST_CASE("ui events: a finger is a pointer of its own")
+{
+    fixture test{nested_document};
+    std::uint64_t finger = 0;
+    test.instance.listen(
+        "go", runtime::ui_input_type::pointer_down, [&finger](runtime::ui_input& event) { finger = event.pointer; });
+    test.pointer.press(test.scenes, {40.0f, 40.0f}, drawable, core::mouse_key_code::left, 4);
+    test.pointer.release(test.scenes, {40.0f, 40.0f}, drawable, core::mouse_key_code::left, 4);
+    CHECK(finger == 4);
+    CHECK(test.events == std::vector<std::string>{"go click 0"});
+}
+
+TEST_CASE("ui events: a focused text field hears keys, text and its focus before it edits")
+{
+    fixture test{text_field_document};
+    std::vector<std::string> heard;
+    for (const runtime::ui_input_type type : {runtime::ui_input_type::focus,
+                                              runtime::ui_input_type::blur,
+                                              runtime::ui_input_type::key_down,
+                                              runtime::ui_input_type::text,
+                                              runtime::ui_input_type::submit,
+                                              runtime::ui_input_type::cancel})
+    {
+        test.instance.listen("player",
+                             type,
+                             [&heard](runtime::ui_input& event)
+                             {
+                                 heard.push_back(std::string{runtime::ui_input_name(event.type)});
+                                 // Digits are refused.
+                                 if (event.type == runtime::ui_input_type::text && event.text == "7")
+                                 {
+                                     event.prevent_default();
+                                 }
+                             });
+    }
+    test.click({50.0f, 26.0f});
+    test.pointer.type("a");
+    test.pointer.type("7");
+    CHECK(test.instance.text("player") == "a");
+    test.pointer.key_down(core::key_code::enter);
+    test.pointer.key_down(core::key_code::escape);
+    CHECK(heard ==
+          std::vector<std::string>{"focus", "text", "text", "key_down", "submit", "key_down", "cancel", "blur"});
 }

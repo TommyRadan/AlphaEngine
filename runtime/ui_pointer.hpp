@@ -9,20 +9,17 @@
 
 #pragma once
 
+#include <cstdint>
 #include <optional>
 #include <string_view>
 #include <vector>
 
+#include <core/event.hpp>
 #include <core/export.hpp>
 #include <core/math/vec2.hpp>
 #include <core/subscription.hpp>
 #include <runtime/components/ui_document_component.hpp>
 #include <runtime/node_handle.hpp>
-
-namespace core
-{
-    enum class key_code;
-}
 
 namespace runtime
 {
@@ -32,6 +29,12 @@ namespace runtime
     /**
      * @brief Routes the pointer to the widgets of every UI document of every
      *        loaded scene (rendering_engine/ui/widgets.hpp).
+     *
+     * Every pointer, wheel and key event goes first through the widget tree
+     * as a @ref ui_input (runtime/ui_events.hpp): to the topmost widget
+     * under the pointer, any widget with a visible element, or the one a
+     * press captured, or for the keyboard the focused text field. Unless a
+     * listener prevents its default, the widgets then react as below.
      *
      * The widget a pointer event goes to is the topmost one under it that
      * takes the pointer: a button, toggle or slider that is not disabled,
@@ -58,20 +61,64 @@ namespace runtime
      */
     struct ALPHA_API ui_pointer
     {
-        /** @brief Subscribes to the mouse events of @p services' bus, against its window and scenes. */
+        /**
+         * @brief Subscribes to the mouse, finger and keyboard events of
+         *        @p services' bus, against its window and scenes, and claims
+         *        the presses the UI takes from @p services' input.
+         */
         void attach(const engine_services& services);
 
         /** @brief Drops the subscriptions. */
         void detach();
 
-        /** @brief The pointer moved to @p point, in pixels of a drawable @p drawable pixels large. */
-        void move(scene_manager& scenes, const core::math::vec2& point, const core::math::vec2& drawable);
+        /**
+         * @brief The pointer (@p pointer: 0 for the mouse, a finger's id plus
+         *        1) moved to @p point, in pixels of a drawable @p drawable
+         *        pixels large.
+         */
+        void move(scene_manager& scenes,
+                  const core::math::vec2& point,
+                  const core::math::vec2& drawable,
+                  std::uint64_t pointer = 0);
 
-        /** @brief The primary button went down at @p point. */
-        void press(scene_manager& scenes, const core::math::vec2& point, const core::math::vec2& drawable);
+        /**
+         * @brief A mouse button, or with @p pointer a finger (its id plus 1),
+         *        went down at @p point: the widget under it hears it
+         *        (runtime/ui_events.hpp), then the primary button presses it.
+         */
+        void press(scene_manager& scenes,
+                   const core::math::vec2& point,
+                   const core::math::vec2& drawable,
+                   core::mouse_key_code button = core::mouse_key_code::left,
+                   std::uint64_t pointer = 0);
 
-        /** @brief The primary button went up at @p point. */
-        void release(scene_manager& scenes, const core::math::vec2& point, const core::math::vec2& drawable);
+        /** @brief A mouse button or a finger went up at @p point; the widget its press captured hears it. */
+        void release(scene_manager& scenes,
+                     const core::math::vec2& point,
+                     const core::math::vec2& drawable,
+                     core::mouse_key_code button = core::mouse_key_code::left,
+                     std::uint64_t pointer = 0);
+
+        /**
+         * @brief Whether a press at @p point, in drawable pixels, is the UI's:
+         *        on a widget that takes the pointer (a control, a scroll or
+         *        list view, an open dialog) or one inside it, or on a widget
+         *        with a listener of @c pointer_down on it or an ancestor.
+         *        The game's input actions hear no press the UI takes.
+         */
+        bool claims(scene_manager& scenes, const core::math::vec2& point, const core::math::vec2& drawable) const;
+
+        /** @brief The topmost widget under the pointer, any widget; empty for none. */
+        const node_handle& over() const noexcept
+        {
+            return m_over;
+        }
+
+        /** @brief The widget a press captured, which hears the pointer until the press ends; empty for none. */
+        const node_handle& captured() const noexcept
+        {
+            return m_captured;
+        }
 
         /**
          * @brief The wheel turned by @p delta notches (positive away from the
@@ -188,6 +235,13 @@ namespace runtime
         bool m_tooltip_shown{false};
         // The text field that has the keyboard, whether the pointer is selecting in it, and the modifiers held.
         node_handle m_focused;
+        // The topmost widget under the pointer, the one a press captured, whether a press is held and its default
+        // prevented, and where the pointer was last.
+        node_handle m_over;
+        node_handle m_captured;
+        bool m_down{false};
+        bool m_press_prevented{false};
+        core::math::vec2 m_last_point{0.0f, 0.0f};
         bool m_selecting{false};
         bool m_shift{false};
         bool m_command{false};

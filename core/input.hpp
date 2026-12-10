@@ -317,6 +317,27 @@ namespace core
         /** @brief Pushes @p context onto the stack; it becomes the top and its rules apply from this call on. */
         void push_context(input_context context);
 
+        /**
+         * @brief Whether another reader of the input (the UI) takes a press of
+         *        @p button at @p position, in window coordinates.
+         */
+        using pointer_claim = std::function<bool(mouse_key_code button, const core::math::vec2& position)>;
+
+        /** @brief Whether another reader of the input (the UI, a text field with the keyboard) takes a press of @p key.
+         */
+        using key_claim = std::function<bool(key_code key)>;
+
+        /**
+         * @brief Asks @p claim on each mouse button press whether the UI takes
+         *        it; a press it takes, and its release, reach no binding.
+         *        An empty function claims nothing.
+         */
+        void set_pointer_claim(pointer_claim claim);
+
+        /** @brief Asks @p claim on each key press whether the UI takes it, as @ref set_pointer_claim does a button's.
+         */
+        void set_key_claim(key_claim claim);
+
         /** @brief Pops the top context. A no-op, warned about, when the stack is already empty. */
         void pop_context();
 
@@ -553,6 +574,8 @@ namespace core
 
         std::array<bool, k_key_count> m_keys{};
         std::array<bool, k_mouse_button_count> m_mouse_buttons{};
+        pointer_claim m_pointer_claim;
+        key_claim m_key_claim;
         core::math::vec2 m_mouse_position;
         core::math::vec2 m_mouse_delta_accum;
         core::math::vec2 m_mouse_delta;
