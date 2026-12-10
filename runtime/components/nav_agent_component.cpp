@@ -126,7 +126,7 @@ namespace runtime
         m_state->settings_dirty = true;
     }
 
-    void nav_agent_component::set_destination(const core::math::vec3& destination)
+    void nav_agent_component::set_destination(const core::math::dvec3& destination)
     {
         m_state->destination = destination;
         m_state->has_destination = true;
@@ -143,7 +143,7 @@ namespace runtime
         m_state->arrived = false;
     }
 
-    core::math::vec3 nav_agent_component::destination() const noexcept
+    core::math::dvec3 nav_agent_component::destination() const noexcept
     {
         return m_state->destination;
     }

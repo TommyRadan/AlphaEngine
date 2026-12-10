@@ -165,7 +165,10 @@ namespace runtime::navigation
         }
 
         // Adds @p owner's collider to @p geometry as triangles (see the file notes).
-        void add_collider(assets::navmesh::input_geometry& geometry, node& owner, const collider_component& collider)
+        void add_collider(assets::navmesh::input_geometry& geometry,
+                          node& owner,
+                          const collider_component& collider,
+                          const math::dvec3& origin)
         {
             const physics::collider_settings settings = collider.settings();
             math::vec3 center = settings.center;
@@ -203,7 +206,7 @@ namespace runtime::navigation
                 center = (low + high) * 0.5f;
                 half_extents = (high - low) * 0.5f;
             }
-            const math::mat4 matrix = owner.world_matrix();
+            const math::mat4 matrix = math::relative_to(owner.world_matrix(), origin);
             switch (shape)
             {
             case physics::collider_shape::box:
@@ -261,6 +264,9 @@ namespace runtime::navigation
     {
         scene* source{nullptr};
         assets::navmesh::build_settings settings;
+        // The world position the mesh is built around: Recast and Detour
+        // work in floats, in the frame of this point.
+        math::dvec3 origin{};
         bool build_requested{false};
         std::unique_ptr<dtNavMesh, navmesh_deleter> mesh;
         std::unique_ptr<dtNavMeshQuery, query_deleter> query;
@@ -308,7 +314,7 @@ namespace runtime::navigation
                         return;
                     }
                     const std::size_t first = geometry.vertices.size();
-                    add_collider(geometry, owner, collider);
+                    add_collider(geometry, owner, collider, origin);
                     source_record record;
                     record.bounds = math::aabb{geometry.vertices[first], geometry.vertices[first]};
                     for (std::size_t i = first; i < geometry.vertices.size(); ++i)
@@ -328,8 +334,8 @@ namespace runtime::navigation
                         return;
                     }
                     assets::navmesh::off_mesh_link made;
-                    made.start = owner.world_position();
-                    made.end = transform_point(owner.world_matrix(), link.end);
+                    made.start = math::relative_to(owner.world_position(), origin);
+                    made.end = transform_point(math::relative_to(owner.world_matrix(), origin), link.end);
                     made.radius = link.radius;
                     made.bidirectional = link.bidirectional;
                     geometry.links.push_back(made);
@@ -612,13 +618,13 @@ namespace runtime::navigation
             return built;
         }
 
-        bool snap(const math::vec3& point, dtPolyRef& ref, std::array<float, 3>& snapped) const
+        bool snap(const math::dvec3& point, dtPolyRef& ref, std::array<float, 3>& snapped) const
         {
             if (!query)
             {
                 return false;
             }
-            const std::array<float, 3> center = to_recast(point);
+            const std::array<float, 3> center = to_recast(math::relative_to(point, origin));
             const std::array<float, 3> half = extents();
             ref = 0;
             return dtStatusSucceed(query->findNearestPoly(center.data(), half.data(), &filter, &ref, snapped.data())) &&
@@ -734,7 +740,7 @@ namespace runtime::navigation
                 {
                     continue;
                 }
-                const math::vec3 position = from_recast(crowd_agent->npos);
+                const math::dvec3 position = origin + from_recast(crowd_agent->npos);
                 agent->velocity = from_recast(crowd_agent->vel);
                 owner->set_world_position(position);
                 if (agent->has_destination && !agent->arrived)
@@ -762,9 +768,25 @@ namespace runtime::navigation
         }
     }
 
+    core::math::dvec3 world::origin_near(const core::math::dvec3& point) noexcept
+    {
+        if (!std::isfinite(point.x) || !std::isfinite(point.y))
+        {
+            return core::math::dvec3{};
+        }
+        return core::math::dvec3{
+            std::round(point.x / origin_grid) * origin_grid, std::round(point.y / origin_grid) * origin_grid, 0.0};
+    }
+
+    const core::math::dvec3& world::origin() const noexcept
+    {
+        return m_impl->origin;
+    }
+
     void world::set_source(scene& source,
                            const assets::navmesh::build_settings& settings,
-                           std::shared_ptr<const assets::navmesh::baked_mesh> baked)
+                           std::shared_ptr<const assets::navmesh::baked_mesh> baked,
+                           const core::math::dvec3& origin)
     {
         if (m_impl->source != nullptr && m_impl->source != &source)
         {
@@ -772,6 +794,7 @@ namespace runtime::navigation
         }
         m_impl->source = &source;
         m_impl->settings = settings;
+        m_impl->origin = origin;
         m_impl->baked = std::move(baked);
         m_impl->build_requested = true;
     }
@@ -828,10 +851,10 @@ namespace runtime::navigation
         self.step_agents(delta_seconds, replan);
     }
 
-    std::vector<core::math::vec3> world::find_path(const core::math::vec3& from, const core::math::vec3& to) const
+    std::vector<core::math::dvec3> world::find_path(const core::math::dvec3& from, const core::math::dvec3& to) const
     {
         const impl& self = *m_impl;
-        std::vector<core::math::vec3> points;
+        std::vector<core::math::dvec3> points;
         dtPolyRef start_ref = 0;
         dtPolyRef end_ref = 0;
         std::array<float, 3> start{};
@@ -879,12 +902,12 @@ namespace runtime::navigation
         }
         for (int i = 0; i < straight_count; ++i)
         {
-            points.push_back(from_recast(&straight[static_cast<std::size_t>(i) * 3]));
+            points.push_back(self.origin + from_recast(&straight[static_cast<std::size_t>(i) * 3]));
         }
         return points;
     }
 
-    std::optional<core::math::vec3> world::nearest_point(const core::math::vec3& point) const
+    std::optional<core::math::dvec3> world::nearest_point(const core::math::dvec3& point) const
     {
         dtPolyRef ref = 0;
         std::array<float, 3> snapped{};
@@ -892,10 +915,10 @@ namespace runtime::navigation
         {
             return std::nullopt;
         }
-        return from_recast(snapped.data());
+        return m_impl->origin + from_recast(snapped.data());
     }
 
-    std::optional<core::math::vec3> world::raycast(const core::math::vec3& from, const core::math::vec3& to) const
+    std::optional<core::math::dvec3> world::raycast(const core::math::dvec3& from, const core::math::dvec3& to) const
     {
         const impl& self = *m_impl;
         dtPolyRef start_ref = 0;
@@ -904,7 +927,7 @@ namespace runtime::navigation
         {
             return std::nullopt;
         }
-        const std::array<float, 3> end = to_recast(to);
+        const std::array<float, 3> end = to_recast(math::relative_to(to, self.origin));
         float hit = 0.0f;
         std::array<float, 3> normal{};
         std::array<dtPolyRef, k_max_path_polys> path{};
@@ -924,7 +947,7 @@ namespace runtime::navigation
         }
         std::array<float, 3> point{};
         dtVlerp(point.data(), start.data(), end.data(), hit);
-        return from_recast(point.data());
+        return self.origin + from_recast(point.data());
     }
 
     namespace
@@ -945,11 +968,11 @@ namespace runtime::navigation
         }
     } // namespace
 
-    std::vector<core::math::vec3>
-    world::sample_points(const core::math::vec3& center, float radius, int count, std::uint32_t seed) const
+    std::vector<core::math::dvec3>
+    world::sample_points(const core::math::dvec3& center, float radius, int count, std::uint32_t seed) const
     {
         const impl& self = *m_impl;
-        std::vector<core::math::vec3> points;
+        std::vector<core::math::dvec3> points;
         dtPolyRef start_ref = 0;
         std::array<float, 3> start{};
         if (count <= 0 || !(radius > 0.0f) || !self.snap(center, start_ref, start))
@@ -976,8 +999,8 @@ namespace runtime::navigation
             {
                 break;
             }
-            const core::math::vec3 point = from_recast(drawn.data());
-            if (std::hypot(point.x - center.x, point.y - center.y) <= radius)
+            const core::math::dvec3 point = self.origin + from_recast(drawn.data());
+            if (std::hypot(point.x - center.x, point.y - center.y) <= static_cast<double>(radius))
             {
                 points.push_back(point);
             }
@@ -1104,8 +1127,9 @@ namespace runtime::navigation
         const math::vec3 edge_color{0.1f, 0.8f, 0.3f};
         const math::vec3 link_color{0.9f, 0.6f, 0.1f};
         const math::vec3 path_color{0.2f, 0.6f, 1.0f};
-        // Lifted off the ground a little so the edges are not hidden in it.
-        const math::vec3 lift{0.0f, 0.0f, 0.05f};
+        // Lifted off the ground a little so the edges are not hidden in it,
+        // and moved from the mesh's frame into the world.
+        const math::vec3 lift = math::vec3{0.0f, 0.0f, 0.05f} + math::vec3{self.origin};
         const dtNavMesh& mesh = *self.mesh;
         for (int i = 0; i < mesh.getMaxTiles(); ++i)
         {
@@ -1142,10 +1166,11 @@ namespace runtime::navigation
             {
                 continue;
             }
-            const std::vector<math::vec3> path = find_path(owner->world_position(), agent->destination);
+            const std::vector<math::dvec3> path = find_path(owner->world_position(), agent->destination);
+            const math::vec3 path_lift{0.0f, 0.0f, 0.05f};
             for (std::size_t i = 1; i < path.size(); ++i)
             {
-                rendering_engine::debug_draw::line(target, path[i - 1] + lift, path[i] + lift, path_color);
+                rendering_engine::debug_draw::line(target, path[i - 1] + path_lift, path[i] + path_lift, path_color);
             }
         }
     }

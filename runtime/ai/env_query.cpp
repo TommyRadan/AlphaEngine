@@ -77,7 +77,7 @@ namespace runtime::ai
 
         struct candidate
         {
-            math::vec3 position{};
+            math::dvec3 position{};
             node_handle node;
             bool alive{true};
             // One value per test, as it measured the candidate.
@@ -199,8 +199,9 @@ namespace runtime::ai
                     {
                         continue;
                     }
-                    const math::vec3 position = visit->world_position();
-                    if (generator.radius > 0.0f && math::length(position - around.position) > generator.radius)
+                    const math::dvec3 position = visit->world_position();
+                    if (generator.radius > 0.0f &&
+                        math::length(math::vec3{position - around.position}) > generator.radius)
                     {
                         continue;
                     }
@@ -237,9 +238,9 @@ namespace runtime::ai
                     for (int x = -steps; x <= steps; ++x)
                     {
                         query.candidates.push_back(
-                            candidate{around.position + math::vec3{static_cast<float>(x) * generator.spacing,
-                                                                   static_cast<float>(y) * generator.spacing,
-                                                                   0.0f}});
+                            candidate{around.position + math::dvec3{static_cast<double>(x) * generator.spacing,
+                                                                    static_cast<double>(y) * generator.spacing,
+                                                                    0.0}});
                     }
                 }
                 break;
@@ -254,7 +255,8 @@ namespace runtime::ai
                         const float angle = 2.0f * std::numbers::pi_v<float> * static_cast<float>(point) /
                                             static_cast<float>(generator.points_per_ring);
                         query.candidates.push_back(candidate{
-                            around.position + math::vec3{std::cos(angle) * radius, std::sin(angle) * radius, 0.0f}});
+                            around.position +
+                            math::dvec3{math::vec3{std::cos(angle) * radius, std::sin(angle) * radius, 0.0f}}});
                     }
                 }
                 break;
@@ -262,7 +264,7 @@ namespace runtime::ai
 #if ALPHA_WITH_PHYSICS
                 if (navmesh != nullptr)
                 {
-                    for (const math::vec3& point :
+                    for (const math::dvec3& point :
                          navmesh->sample_points(around.position, generator.radius, generator.count, generator.seed))
                     {
                         query.candidates.push_back(candidate{point});
@@ -285,7 +287,7 @@ namespace runtime::ai
                     std::erase_if(query.candidates,
                                   [navmesh](candidate& each)
                                   {
-                                      const std::optional<math::vec3> snapped = navmesh->nearest_point(each.position);
+                                      const std::optional<math::dvec3> snapped = navmesh->nearest_point(each.position);
                                       if (snapped.has_value())
                                       {
                                           each.position = *snapped;
@@ -317,15 +319,15 @@ namespace runtime::ai
             switch (test.type)
             {
             case assets::env_test_type::distance:
-                return math::length(subject.position - from.position);
+                return math::length(math::vec3{subject.position - from.position});
             case assets::env_test_type::direction:
             {
-                const math::vec3 offset = subject.position - from.position;
+                const math::vec3 offset{subject.position - from.position};
                 const float length = math::length(offset);
                 math::vec3 reference = from.forward;
                 if (!test.toward.empty())
                 {
-                    const math::vec3 way = query.contexts.at(test.toward).position - from.position;
+                    const math::vec3 way{query.contexts.at(test.toward).position - from.position};
                     const float way_length = math::length(way);
                     reference = way_length > 1e-6f ? way / way_length : from.forward;
                 }
@@ -335,16 +337,16 @@ namespace runtime::ai
 #if ALPHA_WITH_PHYSICS
                 if (subsystems != nullptr && subsystems->navigation != nullptr && subsystems->navigation->ready())
                 {
-                    const std::vector<math::vec3> path =
+                    const std::vector<math::dvec3> path =
                         subsystems->navigation->find_path(from.position, subject.position);
-                    if (path.empty() || math::length(path.back() - subject.position) > test.radius)
+                    if (path.empty() || math::length(math::vec3{path.back() - subject.position}) > test.radius)
                     {
                         return std::nullopt;
                     }
                     float length = 0.0f;
                     for (std::size_t i = 1; i < path.size(); ++i)
                     {
-                        length += math::length(path[i] - path[i - 1]);
+                        length += math::length(math::vec3{path[i] - path[i - 1]});
                     }
                     return length;
                 }
@@ -355,9 +357,9 @@ namespace runtime::ai
 #if ALPHA_WITH_PHYSICS
                 if (subsystems != nullptr && subsystems->physics != nullptr)
                 {
-                    const math::vec3 eye = from.position + math::world_up * test.height;
-                    const math::vec3 aim = subject.position + math::world_up * test.target_height;
-                    const math::vec3 offset = aim - eye;
+                    const math::dvec3 eye = from.position + math::dvec3{math::world_up * test.height};
+                    const math::dvec3 aim = subject.position + math::dvec3{math::world_up * test.target_height};
+                    const math::vec3 offset{aim - eye};
                     const float distance = math::length(offset);
                     if (distance < 1e-4f)
                     {
@@ -373,7 +375,7 @@ namespace runtime::ai
                         append_hierarchy(*seen, ignore);
                     }
                     const std::optional<physics::raycast_hit> hit = subsystems->physics->raycast(
-                        math::ray{eye, offset / distance}, distance, false, physics::world::all_layers, ignore);
+                        math::dray{eye, offset / distance}, distance, false, physics::world::all_layers, ignore);
                     return hit.has_value() && hit->distance < distance - 0.01f ? 0.0f : 1.0f;
                 }
 #endif
@@ -393,7 +395,7 @@ namespace runtime::ai
                         append_hierarchy(*subject_node, ignore);
                     }
                     for (const node* touched : subsystems->physics->overlap_sphere(
-                             subject.position + math::world_up * test.height, test.radius))
+                             subject.position + math::dvec3{math::world_up * test.height}, test.radius))
                     {
                         if (!in_hierarchy(touched, ignore))
                         {
@@ -551,7 +553,7 @@ namespace runtime::ai
                 const math::vec3 grey{0.45f, 0.45f, 0.45f};
                 for (const candidate& each : query.candidates)
                 {
-                    const math::vec3 at = each.position + math::world_up * 0.1f;
+                    const math::vec3 at{each.position + math::dvec3{math::world_up * 0.1f}};
                     if (!each.alive)
                     {
                         constexpr float size = 0.12f;
@@ -630,7 +632,7 @@ namespace runtime::ai
                 const blackboard_value* value = board != nullptr ? board->find(name) : nullptr;
                 if (const math::vec3* point = value != nullptr ? std::get_if<math::vec3>(value) : nullptr)
                 {
-                    out.emplace(std::string{name}, query_context{*point});
+                    out.emplace(std::string{name}, query_context{math::dvec3{*point}});
                     continue;
                 }
                 const node_handle* handle = value != nullptr ? std::get_if<node_handle>(value) : nullptr;
@@ -957,7 +959,7 @@ namespace runtime::ai
                 }
                 else
                 {
-                    context.board.set(key, items.front().position);
+                    context.board.set(key, math::vec3{items.front().position});
                 }
                 return status::success;
             }

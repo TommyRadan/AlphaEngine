@@ -25,6 +25,7 @@
 
 #include <assets/behavior_tree.hpp>
 #include <core/export.hpp>
+#include <core/math/dvec3.hpp>
 #include <core/math/vec3.hpp>
 #include <runtime/node_handle.hpp>
 
@@ -84,7 +85,7 @@ namespace runtime::ai
          * @brief The position @p key names: its vector, or the world position
          *        of its node; @c std::nullopt for anything else.
          */
-        std::optional<core::math::vec3> get_position(std::string_view key) const;
+        std::optional<core::math::dvec3> get_position(std::string_view key) const;
 
         /** @brief Every key and its value, in key order. */
         const std::map<std::string, blackboard_value, std::less<>>& entries() const noexcept

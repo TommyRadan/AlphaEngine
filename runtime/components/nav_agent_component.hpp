@@ -69,11 +69,11 @@ namespace runtime
         void set_avoid_others(bool avoid);
 
         /** @brief Walks to @p destination (world space), from the next navigation update. */
-        void set_destination(const core::math::vec3& destination);
+        void set_destination(const core::math::dvec3& destination);
         /** @brief Stops where it is and forgets its destination. */
         void stop();
         /** @brief The destination; meaningful with @ref has_destination. */
-        core::math::vec3 destination() const noexcept;
+        core::math::dvec3 destination() const noexcept;
         bool has_destination() const noexcept;
         /**
          * @brief Counts the calls to @ref set_destination and @ref stop: what

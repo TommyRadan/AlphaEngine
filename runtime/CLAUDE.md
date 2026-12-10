@@ -79,7 +79,7 @@ A node composes and caches its own world matrix (`node::world_matrix`, `node::wo
 positions are doubles (`core::transform`'s position, `node::world_matrix` as a `core::math::dmat4`, `world_position` and `set_world_position`), so a node far from the origin keeps its place,
 and code written against float positions narrows them implicitly;
 scene files, prefabs and save games write a position at the double's precision, Lua's `vec3` holds doubles (every float vector a binding takes or returns crosses through it, `runtime/scripting/lua_state.hpp`),
-and physics, navigation, audio and replication take positions as floats;
+physics and navigation take them as doubles, and audio and replication as floats;
 `scene::propagate_transforms` settles every matrix in one pass over the walk, parents first, and skips it when no pose or link has changed since the previous pass.
 Code that keeps a node across frames without owning it — an animator's bound nodes, a pending glTF spawn's parent, a tool's selection, a script's node
 — holds a `runtime::node_handle` (`node::handle()`, `runtime/node_handle.hpp`),
@@ -252,6 +252,7 @@ or sooner beyond its budget of pieces (`set_max_pieces`, 256 by default), disabl
 with the engine's physics) builds a tiled navigation mesh with Recast from the colliders of the scene a `navmesh_component` (`"navmesh"`) is in, and its `nav_link_component`s (`"nav_link"`,
 off-mesh links), builds again only the tiles a moved, added or removed collider or link touches (a door closing),
 answers path queries (`find_path`, `nearest_point`, `raycast`) with Detour and steers the `nav_agent_component`s (`"nav_agent"`) as a DetourCrowd crowd, placing their nodes;
+Recast and Detour work in floats, so the mesh is built and baked relative to an origin in doubles, the point of a 1024 m grid nearest the `navmesh_component`'s node (`world::origin_near`, zero near the world's origin), and the queries and the agents take and give world positions in doubles;
 in tools builds it draws the mesh, its links and the agents' paths (`set_debug_draw`);
 Lua reaches it through the `navigation` table and an agent's component methods.
 a full build takes a tile from the engine's derived data cache when it holds one of the same signature, settings and tiling (`world::set_derived_data_cache`, `tiles_cached`; tools builds over loose content);

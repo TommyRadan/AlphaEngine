@@ -63,6 +63,7 @@
 #include <assets/navmesh_build.hpp>
 #include <assets/navmesh_data.hpp>
 #include <core/export.hpp>
+#include <core/math/dvec3.hpp>
 #include <core/math/vec3.hpp>
 #include <runtime/node_handle.hpp>
 
@@ -103,8 +104,8 @@ namespace runtime::navigation
     struct agent_state
     {
         agent_settings settings;
-        /** @brief Where the agent is asked to go; valid with @ref has_destination. */
-        core::math::vec3 destination{};
+        /** @brief Where the agent is asked to go, in doubles; valid with @ref has_destination. */
+        core::math::dvec3 destination{};
         bool has_destination{false};
         /** @brief How many times a destination was set or the agent stopped. */
         std::uint64_t destination_changes{0};
@@ -142,16 +143,36 @@ namespace runtime::navigation
         world(world&&) = delete;
         world& operator=(world&&) = delete;
 
+        /** @brief The grid @ref origin_near snaps to, in metres. */
+        static constexpr double origin_grid = 1024.0;
+
+        /**
+         * @brief The point of the @ref origin_grid nearest @p point along X
+         *        and Y, at height 0: the origin a mesh around @p point is
+         *        built about, zero for a mesh near the world's origin.
+         */
+        static core::math::dvec3 origin_near(const core::math::dvec3& point) noexcept;
+
         /**
          * @brief Builds the navigation mesh of @p source with @p settings at
          *        the next update, in place of any other; what a
          *        @ref navmesh_component asks for as it attaches. The tiles of
          *        @p baked whose signatures match the geometry are taken in
          *        place of building them (see the file notes).
+         *
+         * Recast and Detour work in floats: the mesh is built, and its
+         * tiles baked, relative to @p origin, a world position in doubles,
+         * so a mesh far from the world's origin keeps the float's precision
+         * near @p origin. The queries and the agents take and give world
+         * positions in doubles.
          */
         void set_source(scene& source,
                         const assets::navmesh::build_settings& settings,
-                        std::shared_ptr<const assets::navmesh::baked_mesh> baked = nullptr);
+                        std::shared_ptr<const assets::navmesh::baked_mesh> baked = nullptr,
+                        const core::math::dvec3& origin = {});
+
+        /** @brief The world position the mesh is built relative to (see @ref set_source). */
+        const core::math::dvec3& origin() const noexcept;
 
         /** @brief Drops the navigation mesh when it is @p source's; the agents leave the crowd. */
         void clear_source(const scene& source);
@@ -182,10 +203,10 @@ namespace runtime::navigation
          *        joins them. A path that cannot reach @p to ends as close to
          *        it as the mesh gets.
          */
-        std::vector<core::math::vec3> find_path(const core::math::vec3& from, const core::math::vec3& to) const;
+        std::vector<core::math::dvec3> find_path(const core::math::dvec3& from, const core::math::dvec3& to) const;
 
         /** @brief The point of the mesh nearest @p point within @ref query_extents, or @c std::nullopt. */
-        std::optional<core::math::vec3> nearest_point(const core::math::vec3& point) const;
+        std::optional<core::math::dvec3> nearest_point(const core::math::dvec3& point) const;
 
         /**
          * @brief Walks the mesh's surface from @p from towards @p to: the
@@ -193,7 +214,7 @@ namespace runtime::navigation
          *        @c std::nullopt when it reaches @p to unblocked (or @p from
          *        is off the mesh).
          */
-        std::optional<core::math::vec3> raycast(const core::math::vec3& from, const core::math::vec3& to) const;
+        std::optional<core::math::dvec3> raycast(const core::math::dvec3& from, const core::math::dvec3& to) const;
 
         /**
          * @brief Up to @p count points of the mesh within @p radius metres of
@@ -203,8 +224,8 @@ namespace runtime::navigation
          *        draws the same points. Fewer, or none, when the mesh offers
          *        fewer (or @p center is off it).
          */
-        std::vector<core::math::vec3>
-        sample_points(const core::math::vec3& center, float radius, int count, std::uint32_t seed) const;
+        std::vector<core::math::dvec3>
+        sample_points(const core::math::dvec3& center, float radius, int count, std::uint32_t seed) const;
 
         /** @brief How far around a point, in world space, a query looks for the mesh. */
         core::math::vec3 query_extents() const noexcept;

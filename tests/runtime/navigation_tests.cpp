@@ -20,6 +20,7 @@
 #include <assets/derived_data_cache.hpp>
 #include <assets/navmesh_data.hpp>
 #include <core/log.hpp>
+#include <core/math/dvec3.hpp>
 #include <core/math/vec3.hpp>
 #include <core/os/os.hpp>
 #include <core/vfs/vfs.hpp>
@@ -70,7 +71,7 @@ namespace
         }
 
         // A static box collider of @p half_extents at @p position.
-        runtime::node& add_box(const math::vec3& position, const math::vec3& half_extents, const char* name = "box")
+        runtime::node& add_box(const math::dvec3& position, const math::vec3& half_extents, const char* name = "box")
         {
             runtime::node& made = scene().create_node(core::string_id{name});
             made.transform.set_position(position);
@@ -84,10 +85,13 @@ namespace
             add_box(math::vec3{0.0f, 0.0f, -0.5f}, math::vec3{10.0f, 10.0f, 0.5f}, "ground");
         }
 
+        // The navigation mesh of the scene, its node at @p at.
         void build(std::shared_ptr<const runtime::baked_navmesh> baked = nullptr,
-                   const assets::navmesh::build_settings& settings = {})
+                   const assets::navmesh::build_settings& settings = {},
+                   const math::dvec3& at = {})
         {
             runtime::node& owner = scene().create_node(core::string_id{"navmesh"});
+            owner.transform.set_position(at);
             runtime::navmesh_component mesh{settings};
             mesh.set_baked(std::move(baked));
             owner.add_component(std::move(mesh));
@@ -111,14 +115,14 @@ namespace
         runtime::scene_manager scenes{world, &services};
     };
 
-    float distance_2d(const math::vec3& a, const math::vec3& b)
+    double distance_2d(const math::dvec3& a, const math::dvec3& b)
     {
         return std::hypot(a.x - b.x, a.y - b.y);
     }
 
-    float path_length(const std::vector<math::vec3>& path)
+    double path_length(const std::vector<math::dvec3>& path)
     {
-        float length = 0.0f;
+        double length = 0.0;
         for (std::size_t i = 1; i < path.size(); ++i)
         {
             length += distance_2d(path[i - 1], path[i]);
@@ -148,7 +152,7 @@ TEST_CASE("navigation: a path goes around an obstacle between its ends")
 
     const math::vec3 from{-5.0f, 0.0f, 0.0f};
     const math::vec3 to{5.0f, 0.0f, 0.0f};
-    const std::vector<math::vec3> path = fixture.navigation.find_path(from, to);
+    const std::vector<math::dvec3> path = fixture.navigation.find_path(from, to);
     REQUIRE(path.size() >= 3);
     CHECK(distance_2d(path.front(), from) < 0.1f);
     CHECK(distance_2d(path.back(), to) < 0.1f);
@@ -180,7 +184,7 @@ TEST_CASE("navigation: closing a door builds only the tiles it touches, and the 
 
     const math::vec3 from{-5.0f, 0.0f, 0.0f};
     const math::vec3 to{5.0f, 0.0f, 0.0f};
-    std::vector<math::vec3> path = fixture.navigation.find_path(from, to);
+    std::vector<math::dvec3> path = fixture.navigation.find_path(from, to);
     REQUIRE_FALSE(path.empty());
     CHECK(distance_2d(path.back(), to) < 0.1f);
 
@@ -246,7 +250,7 @@ TEST_CASE("navigation: agents walking at each other steer apart and both arrive"
     left_agent->set_destination(math::vec3{4.0f, 0.0f, 0.0f});
     right_agent->set_destination(math::vec3{-4.0f, 0.0f, 0.0f});
 
-    float closest = 100.0f;
+    double closest = 100.0;
     for (int i = 0; i < 32 * 10; ++i)
     {
         fixture.step(1);
@@ -268,7 +272,7 @@ TEST_CASE("navigation: a link joins ground the walkable area does not")
 
     const math::vec3 from{-6.0f, 0.0f, 0.0f};
     const math::vec3 to{6.0f, 0.0f, 0.0f};
-    std::vector<math::vec3> path = fixture.navigation.find_path(from, to);
+    std::vector<math::dvec3> path = fixture.navigation.find_path(from, to);
     CHECK((path.empty() || distance_2d(path.back(), to) > 2.0f));
 
     runtime::node& jump = fixture.scene().create_node(core::string_id{"jump"});
@@ -330,7 +334,7 @@ TEST_CASE("navigation: a mesh baked from a scene loads in place of building it, 
 
     const math::vec3 from{-5.0f, 0.0f, 0.0f};
     const math::vec3 to{5.0f, 0.0f, 0.0f};
-    const std::vector<math::vec3> path = fixture.navigation.find_path(from, to);
+    const std::vector<math::dvec3> path = fixture.navigation.find_path(from, to);
     REQUIRE_FALSE(path.empty());
     CHECK(distance_2d(path.back(), to) < 0.1f);
 
@@ -340,7 +344,7 @@ TEST_CASE("navigation: a mesh baked from a scene loads in place of building it, 
     door->set_active(true);
     fixture.step(1);
     CHECK(fixture.navigation.tiles_built() > 0);
-    const std::vector<math::vec3> blocked = fixture.navigation.find_path(from, to);
+    const std::vector<math::dvec3> blocked = fixture.navigation.find_path(from, to);
     CHECK((blocked.empty() || distance_2d(blocked.back(), to) > 4.0f));
 }
 
@@ -355,7 +359,7 @@ TEST_CASE("navigation: a baked mesh out of date builds the tiles whose geometry 
     CHECK(fixture.navigation.tiles_built() > 0);
     CHECK(fixture.navigation.tiles_loaded() > 0);
     CHECK(fixture.navigation.tiles_built() + fixture.navigation.tiles_loaded() == tiles);
-    const std::vector<math::vec3> path =
+    const std::vector<math::dvec3> path =
         fixture.navigation.find_path(math::vec3{-5.0f, 0.0f, 0.0f}, math::vec3{5.0f, 0.0f, 0.0f});
     CHECK((path.empty() || distance_2d(path.back(), math::vec3{5.0f, 0.0f, 0.0f}) > 4.0f));
 }
@@ -561,7 +565,7 @@ TEST_CASE("navigation: a second full build takes every tile from the derived dat
     const std::optional<assets::navmesh::baked_mesh> second = fixture.navigation.bake();
     REQUIRE(second.has_value());
     CHECK(assets::navmesh::write_baked_mesh(*second) == assets::navmesh::write_baked_mesh(*first));
-    const std::vector<math::vec3> path =
+    const std::vector<math::dvec3> path =
         fixture.navigation.find_path(math::vec3{-5.0f, 0.0f, 0.0f}, math::vec3{5.0f, 0.0f, 0.0f});
     CHECK_FALSE(path.empty());
 
@@ -573,4 +577,105 @@ TEST_CASE("navigation: a second full build takes every tile from the derived dat
     changed.build();
     CHECK(changed.navigation.tiles_built() > 0);
     CHECK(changed.navigation.tiles_cached() > 0);
+}
+
+namespace
+{
+    // The pillar course at @p offset: a ground of 20 by 20 metres, a pillar
+    // in the middle and the navigation mesh's node at the offset, so the mesh
+    // is built about the grid point nearest it.
+    void build_pillar_course(navigation_fixture& fixture, const math::dvec3& offset)
+    {
+        fixture.add_box(offset + math::dvec3{0.0, 0.0, -0.5}, math::vec3{10.0f, 10.0f, 0.5f}, "ground");
+        fixture.add_box(offset + math::dvec3{0.0, 0.0, 1.0}, math::vec3{1.0f, 3.0f, 1.0f}, "pillar");
+        fixture.build(nullptr, {}, offset);
+    }
+
+    // The path from one side of the pillar to the other, relative to @p offset.
+    std::vector<math::dvec3> pillar_path(navigation_fixture& fixture, const math::dvec3& offset)
+    {
+        std::vector<math::dvec3> path =
+            fixture.navigation.find_path(offset + math::dvec3{-5.0, 0.25, 0.0}, offset + math::dvec3{5.0, 0.25, 0.0});
+        for (math::dvec3& point : path)
+        {
+            point = point - offset;
+        }
+        return path;
+    }
+} // namespace
+
+TEST_CASE("navigation: a mesh 100 km from the origin is built about the grid point nearest it")
+{
+    const math::dvec3 offset{100000.0, -100000.0, 0.0};
+    CHECK(runtime::navigation::world::origin_near(math::dvec3{}) == math::dvec3{});
+    CHECK(runtime::navigation::world::origin_near(math::dvec3{511.0, -511.0, 40.0}) == math::dvec3{});
+    CHECK(runtime::navigation::world::origin_near(offset + math::dvec3{3.0, 4.0, 5.0}) ==
+          math::dvec3{100352.0, -100352.0, 0.0});
+
+    navigation_fixture fixture;
+    build_pillar_course(fixture, offset);
+    CHECK(fixture.navigation.origin() == math::dvec3{100352.0, -100352.0, 0.0});
+}
+
+TEST_CASE("navigation: a path 100 km from the origin is the path at the origin")
+{
+    const math::dvec3 offset{100000.0, -100000.0, 0.0};
+    navigation_fixture near;
+    build_pillar_course(near, math::dvec3{});
+    navigation_fixture far;
+    build_pillar_course(far, offset);
+
+    const std::vector<math::dvec3> near_path = pillar_path(near, math::dvec3{});
+    const std::vector<math::dvec3> far_path = pillar_path(far, offset);
+    REQUIRE(near_path.size() >= 3);
+    REQUIRE(far_path.size() == near_path.size());
+    for (std::size_t i = 0; i < near_path.size(); ++i)
+    {
+        CHECK(distance_2d(far_path[i], near_path[i]) < 1e-3);
+    }
+    // Around the pillar, not through it.
+    CHECK(std::any_of(
+        far_path.begin(), far_path.end(), [](const math::dvec3& point) { return std::fabs(point.y) > 3.0; }));
+
+    const std::optional<math::dvec3> snapped = far.navigation.nearest_point(offset + math::dvec3{-5.0, 0.0, 0.3});
+    REQUIRE(snapped.has_value());
+    CHECK(distance_2d(*snapped, offset + math::dvec3{-5.0, 0.0, 0.0}) < 1e-3);
+    const std::optional<math::dvec3> hit =
+        far.navigation.raycast(offset + math::dvec3{-5.0, 0.0, 0.0}, offset + math::dvec3{5.0, 0.0, 0.0});
+    REQUIRE(hit.has_value());
+    CHECK(std::fabs(hit->x - (offset.x - 1.0)) < 0.5);
+    // Points drawn around a point of the far course lie on it, as those of the near course do.
+    const std::vector<math::dvec3> near_points =
+        near.navigation.sample_points(math::dvec3{-5.0, 0.0, 0.0}, 3.0f, 16, 7);
+    const std::vector<math::dvec3> far_points =
+        far.navigation.sample_points(offset + math::dvec3{-5.0, 0.0, 0.0}, 3.0f, 16, 7);
+    REQUIRE_FALSE(near_points.empty());
+    REQUIRE(far_points.size() == near_points.size());
+    for (std::size_t i = 0; i < near_points.size(); ++i)
+    {
+        CHECK(distance_2d(far_points[i] - offset, near_points[i]) < 1e-3);
+    }
+}
+
+TEST_CASE("navigation: an agent 100 km from the origin walks to its destination as one at the origin")
+{
+    const math::dvec3 offset{100000.0, -100000.0, 0.0};
+    std::vector<math::dvec3> ends;
+    for (const math::dvec3& at : {math::dvec3{}, offset})
+    {
+        navigation_fixture fixture;
+        build_pillar_course(fixture, at);
+        runtime::node& walker = fixture.scene().create_node(core::string_id{"walker"});
+        walker.transform.set_position(at + math::dvec3{-5.0, 0.25, 0.0});
+        auto* agent = walker.add_component(runtime::nav_agent_component{});
+        REQUIRE(agent != nullptr);
+        fixture.step(1);
+        CHECK(agent->on_mesh());
+        agent->set_destination(at + math::dvec3{5.0, 0.25, 0.0});
+        CHECK(agent->destination() == at + math::dvec3{5.0, 0.25, 0.0});
+        fixture.step(32 * 10);
+        ends.push_back(walker.world_position() - at);
+        CHECK(distance_2d(walker.world_position(), at + math::dvec3{5.0, 0.25, 0.0}) <= agent->radius() + 0.01);
+    }
+    CHECK(distance_2d(ends[0], ends[1]) < 0.01);
 }

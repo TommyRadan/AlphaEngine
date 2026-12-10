@@ -127,7 +127,7 @@ namespace runtime::ai
         // following a node that moves.
         struct move_to_task final : task
         {
-            core::math::vec3 heading{};
+            core::math::dvec3 heading{};
             // The agent's destination count right after this task last sent it.
             std::uint64_t sent{0};
             bool warned_key{false};
@@ -148,7 +148,7 @@ namespace runtime::ai
             status start(task_context& context) override
             {
                 runtime::nav_agent_component* agent = agent_of(context);
-                const std::optional<core::math::vec3> goal = context.board.get_position(key_of(context, warned_key));
+                const std::optional<core::math::dvec3> goal = context.board.get_position(key_of(context, warned_key));
                 if (agent == nullptr || !goal.has_value())
                 {
                     return status::failure;
@@ -162,7 +162,7 @@ namespace runtime::ai
             status update(task_context& context) override
             {
                 runtime::nav_agent_component* agent = context.owner.get_component<runtime::nav_agent_component>();
-                const std::optional<core::math::vec3> goal = context.board.get_position(context.arg_string("key"));
+                const std::optional<core::math::dvec3> goal = context.board.get_position(context.arg_string("key"));
                 if (agent == nullptr || !goal.has_value())
                 {
                     if (agent != nullptr && agent->destination_changes() == sent)
@@ -172,7 +172,7 @@ namespace runtime::ai
                     return status::failure;
                 }
                 // A goal that moved (a node followed) is walked to again.
-                if (core::math::length(*goal - heading) > 0.5f)
+                if (core::math::length(*goal - heading) > 0.5)
                 {
                     heading = *goal;
                     agent->set_destination(heading);

@@ -177,7 +177,7 @@ namespace runtime::ai
         return held != nullptr ? held->get() : nullptr;
     }
 
-    std::optional<core::math::vec3> blackboard::get_position(std::string_view key) const
+    std::optional<core::math::dvec3> blackboard::get_position(std::string_view key) const
     {
         const blackboard_value* value = find(key);
         if (value == nullptr)
@@ -186,7 +186,7 @@ namespace runtime::ai
         }
         if (const core::math::vec3* held = std::get_if<core::math::vec3>(value))
         {
-            return *held;
+            return core::math::dvec3{*held};
         }
         if (const node* target = get_node(key))
         {
