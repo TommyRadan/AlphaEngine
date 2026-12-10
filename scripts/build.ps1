@@ -3,16 +3,30 @@
 
 <#
 .SYNOPSIS
-    Configures and builds AlphaEngine on Windows.
+    Configures and builds AlphaEngine, or a game or tool built on it, on Windows.
 
 .DESCRIPTION
-    Detects an installed toolchain and builds the project.
+    Builds the CMake project in the current directory when that directory
+    holds a CMakeLists.txt, and the engine's own repository otherwise. Run it
+    from the root of a game's or a tool's repository, which has the engine as
+    the submodule alpha\ (AlphaSamples, AlphaEditor), as
+    .\alpha\scripts\build.ps1, and from the engine's root as
+    .\scripts\build.ps1.
+
+    Detects an installed toolchain:
     - If vcpkg is present at -VcpkgRoot, uses the Visual Studio 2022 generator
-      with the vcpkg toolchain file (the setup that scripts\setup-windows.ps1
-      produces).
+      with the vcpkg toolchain file (the setup that setup-windows.ps1, beside
+      this script, produces).
     - Otherwise, falls back to MSYS2 UCRT64 (Ninja + g++) if installed.
 
-    Can be run from any directory; resolves the repo root from the script path.
+    Lists the executables the build wrote to Binaries\ (Binaries\<Configuration>\
+    with the Visual Studio generator), where the engine, AlphaSamples and
+    AlphaEditor write them.
+
+.PARAMETER SourceDir
+    The CMake project to build. Defaults to the current directory when it
+    holds a CMakeLists.txt, otherwise the engine's repository (the parent of
+    this script's directory).
 
 .PARAMETER Toolchain
     auto (default), msvc, or msys2.
@@ -32,16 +46,21 @@
     MSYS2 install location. Defaults to C:\msys64.
 
 .PARAMETER BuildDir
-    Override the build directory (default: <repo>/build).
+    Override the build directory (default: <source dir>\build).
 
+.EXAMPLE
+    PS> .\alpha\scripts\build.ps1 -Configuration Debug
+    (from the root of AlphaSamples or AlphaEditor)
 .EXAMPLE
     PS> .\scripts\build.ps1
     PS> .\scripts\build.ps1 -Configuration Debug -Clean
     PS> .\scripts\build.ps1 -Configuration Development
     PS> .\scripts\build.ps1 -Toolchain msys2
+    (from the engine's root)
 #>
 [CmdletBinding()]
 param(
+    [string]$SourceDir,
     [ValidateSet('auto','msvc','msys2')]
     [string]$Toolchain = 'auto',
     [ValidateSet('Debug','Development','Release','RelWithDebInfo','MinSizeRel')]
@@ -56,26 +75,36 @@ $ErrorActionPreference = 'Stop'
 
 function Write-Step { param([string]$m) Write-Host "==> $m" -ForegroundColor Cyan }
 function Write-Ok   { param([string]$m) Write-Host "    $m" -ForegroundColor Green }
+function Write-Warn { param([string]$m) Write-Host "    $m" -ForegroundColor Yellow }
 function Fail       { param([string]$m) Write-Host "    $m" -ForegroundColor Red; throw $m }
 
-$repoRoot = Split-Path -Parent $PSScriptRoot
-if (-not (Test-Path (Join-Path $repoRoot 'CMakeLists.txt'))) {
-    Fail "CMakeLists.txt not found at $repoRoot. Is this script in the repo's scripts/ folder?"
+# --- Source and build directories ---
+$engineRoot = Split-Path -Parent $PSScriptRoot
+if (-not $SourceDir) {
+    $here = $PWD.ProviderPath
+    if (Test-Path -LiteralPath (Join-Path $here 'CMakeLists.txt')) { $SourceDir = $here }
+    else { $SourceDir = $engineRoot }
 }
-if (-not $BuildDir) { $BuildDir = Join-Path $repoRoot 'build' }
+if (-not (Test-Path -LiteralPath $SourceDir)) { Fail "Source directory not found: $SourceDir" }
+$SourceDir = (Resolve-Path -LiteralPath $SourceDir).ProviderPath
+if (-not (Test-Path -LiteralPath (Join-Path $SourceDir 'CMakeLists.txt'))) {
+    Fail "CMakeLists.txt not found in $SourceDir."
+}
+if (-not $BuildDir) { $BuildDir = Join-Path $SourceDir 'build' }
 
-Write-Step "Repo root: $repoRoot"
+Write-Step "Source: $SourceDir"
 Write-Ok   "Build dir: $BuildDir"
 Write-Ok   "Configuration: $Configuration"
 
 # --- Toolchain detection ---
+$setupScript = Join-Path $PSScriptRoot 'setup-windows.ps1'
 $vcpkgExe = Join-Path $VcpkgRoot 'vcpkg.exe'
 $msys2Gpp = Join-Path $Msys2Root 'ucrt64\bin\g++.exe'
 
 if ($Toolchain -eq 'auto') {
     if (Test-Path $vcpkgExe)      { $Toolchain = 'msvc' }
     elseif (Test-Path $msys2Gpp)  { $Toolchain = 'msys2' }
-    else { Fail "No toolchain detected. Run .\scripts\setup-windows.ps1 first (or install MSYS2 at $Msys2Root)." }
+    else { Fail "No toolchain detected. Run $setupScript first (or install MSYS2 at $Msys2Root)." }
 }
 Write-Step "Toolchain: $Toolchain"
 
@@ -98,12 +127,12 @@ $cmake = if ($cmakeCmd) { $cmakeCmd.Source } else { $null }
 if (-not $cmake) {
     $fallback = if ($Toolchain -eq 'msys2') { Join-Path $Msys2Root 'ucrt64\bin\cmake.exe' } else { $null }
     if ($fallback -and (Test-Path $fallback)) { $cmake = $fallback }
-    else { Fail "cmake not found on PATH. Install it (setup-windows.ps1 handles this) or point PATH at one." }
+    else { Fail "cmake not found on PATH. Install it ($setupScript handles this) or point PATH at one." }
 }
 Write-Ok "CMake: $cmake"
 
 # --- Configure + build ---
-$configArgs = @('-S', $repoRoot, '-B', $BuildDir)
+$configArgs = @('-S', $SourceDir, '-B', $BuildDir)
 $buildArgs  = @('--build', $BuildDir)
 
 if ($Toolchain -eq 'msvc') {
@@ -114,7 +143,7 @@ if ($Toolchain -eq 'msvc') {
         "-DCMAKE_TOOLCHAIN_FILE=$vcpkgFwd/scripts/buildsystems/vcpkg.cmake"
     )
     $buildArgs += @('--config', $Configuration)
-    $expectedExe = Join-Path $repoRoot "Binaries\$Configuration\alpha_cook.exe"
+    $binDir = Join-Path $SourceDir "Binaries\$Configuration"
 } else {
     $gppFwd = ($msys2Gpp -replace '\\','/')
     $env:Path = (Join-Path $Msys2Root 'ucrt64\bin') + ';' + $env:Path
@@ -123,7 +152,7 @@ if ($Toolchain -eq 'msvc') {
         "-DCMAKE_BUILD_TYPE=$Configuration",
         "-DCMAKE_CXX_COMPILER=$gppFwd"
     )
-    $expectedExe = Join-Path $repoRoot "Binaries\alpha_cook.exe"
+    $binDir = Join-Path $SourceDir 'Binaries'
 }
 
 Write-Step "Configuring"
@@ -136,11 +165,22 @@ Write-Step "Building"
 if ($LASTEXITCODE -ne 0) { Fail "cmake build failed (exit $LASTEXITCODE)." }
 Write-Ok "Build succeeded"
 
-# --- Verify output ---
-Write-Step "Verifying output"
-if (-not (Test-Path $expectedExe)) { Fail "Expected binary missing: $expectedExe" }
-$size = (Get-Item $expectedExe).Length
-Write-Ok ("Built: {0} ({1:N0} bytes)" -f $expectedExe, $size)
+# --- List the executables ---
+# A game defined on its own (a copy of AlphaSamples' hello_world) writes its
+# executable to the build directory instead of Binaries\.
+Write-Step "Executables"
+$exes = @()
+foreach ($dir in @($binDir, (Join-Path $BuildDir $Configuration), $BuildDir)) {
+    if (Test-Path -LiteralPath $dir) {
+        $exes = @(Get-ChildItem -LiteralPath $dir -Filter '*.exe' -File)
+        if ($exes.Count -gt 0) { break }
+    }
+}
+if ($exes.Count -eq 0) {
+    Write-Warn "No executable found in $binDir or $BuildDir."
+} else {
+    foreach ($exe in $exes) { Write-Ok ("{0} ({1:N0} bytes)" -f $exe.FullName, $exe.Length) }
+}
 
 Write-Host ""
 Write-Host "Build complete." -ForegroundColor Green

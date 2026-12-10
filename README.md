@@ -52,6 +52,11 @@ see `cmake/dxc.cmake`).
 .\scripts\build.ps1 -Configuration Debug
 ```
 
+`setup-windows.ps1` installs the build tools, CMake, the Vulkan SDK and vcpkg.
+`build.ps1` builds the CMake project in the current directory, so a game's or
+a tool's repository, which has the engine as the submodule `alpha\`
+(AlphaSamples, AlphaEditor), runs the same scripts from its root as
+`.\alpha\scripts\setup-windows.ps1` and `.\alpha\scripts\build.ps1`.
 `build.ps1` also takes `-Configuration Release` (the default), `-Configuration
 Development` and `-Clean`.
 

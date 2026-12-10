@@ -3,28 +3,38 @@
 
 <#
 .SYNOPSIS
-    Bootstraps a Windows 11 machine so AlphaEngine can be built and run with MSVC.
+    Bootstraps a Windows 11 machine so AlphaEngine, and the games and tools
+    built on it, can be built and run with MSVC.
 
 .DESCRIPTION
-    Installs Visual Studio 2022 Build Tools (C++ workload) and vcpkg. SDL3 and
-    GLM are fetched and built from source by the project's CMake via
-    FetchContent, so no vcpkg packages need to be installed. Safe to re-run:
-    every step skips work that has already been done.
+    Installs Git, Visual Studio 2022 Build Tools (C++ workload), CMake, the
+    Vulkan SDK and vcpkg. The Vulkan SDK supplies the Vulkan headers and
+    loader, the HLSL compiler (DXC) and SPIRV-Cross; every other library is
+    fetched and built from source by the engine's CMake via FetchContent, so
+    no vcpkg packages need to be installed. Safe to re-run: every step skips
+    work that has already been done.
 
-    After completion, build from the repo root with:
+    After completion, build with build.ps1, beside this script, from the root
+    of the repository to build: in a game's or a tool's repository, which has
+    the engine as the submodule alpha\ (AlphaSamples, AlphaEditor),
 
-        cmake -S . -B build -G "Visual Studio 17 2022" -A x64 `
-            -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake
-        cmake --build build --config Release
+        .\alpha\scripts\build.ps1 -Configuration Debug
 
-    The engine's libraries and tools (alpha_cook.exe, alpha_shaderc.exe) are
-    written to Binaries\Release\.
+    and in the engine's own repository
+
+        .\scripts\build.ps1 -Configuration Debug
+
+    The executables are written to Binaries\Debug\.
 
 .PARAMETER VcpkgRoot
     Location where vcpkg is (or will be) installed. Defaults to C:\vcpkg.
 
 .EXAMPLE
+    PS> .\alpha\scripts\setup-windows.ps1
+    (from the root of AlphaSamples or AlphaEditor)
+.EXAMPLE
     PS> .\scripts\setup-windows.ps1
+    (from the engine's root)
 #>
 [CmdletBinding()]
 param(
@@ -87,6 +97,21 @@ if (Get-Command cmake -ErrorAction SilentlyContinue) {
     Write-Ok "CMake installed"
 }
 
+Write-Step "Installing the Vulkan SDK (if missing)"
+# The LunarG installer sets VULKAN_SDK for the machine; a terminal opened
+# before the install does not see it yet.
+$vulkanSdk = $env:VULKAN_SDK
+if (-not $vulkanSdk) { $vulkanSdk = [Environment]::GetEnvironmentVariable('VULKAN_SDK','Machine') }
+if ($vulkanSdk -and (Test-Path $vulkanSdk)) {
+    Write-Ok "Vulkan SDK already installed at $vulkanSdk"
+} else {
+    winget install --exact --id KhronosGroup.VulkanSDK --silent --accept-package-agreements --accept-source-agreements | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "Failed to install the Vulkan SDK (exit $LASTEXITCODE)." }
+    $env:VULKAN_SDK = [Environment]::GetEnvironmentVariable('VULKAN_SDK','Machine')
+    $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+    Write-Ok "Vulkan SDK installed at $env:VULKAN_SDK"
+}
+
 Write-Step "Setting up vcpkg at $VcpkgRoot"
 if (-not (Test-Path $VcpkgRoot)) {
     git clone --depth 1 https://github.com/microsoft/vcpkg.git $VcpkgRoot
@@ -99,16 +124,20 @@ if (-not (Test-Path $vcpkgExe)) {
 }
 Write-Ok "vcpkg ready at $VcpkgRoot"
 
-$vcpkgFwd = $VcpkgRoot -replace '\\','/'
 $template = @'
 
-Environment is ready.
+Environment is ready. Open a new terminal so that it sees the Vulkan SDK and
+the tools installed above.
 
-To build AlphaEngine from the repository root, run:
+To build a game or a tool built on AlphaEngine (AlphaSamples, AlphaEditor),
+run from the root of its repository:
 
-    cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_TOOLCHAIN_FILE={0}/scripts/buildsystems/vcpkg.cmake
-    cmake --build build --config Release
+    .\alpha\scripts\build.ps1 -Configuration Debug
 
-The libraries and tools (alpha_cook.exe, alpha_shaderc.exe) will be produced in Binaries\Release\.
+To build the engine on its own, run from the engine's root:
+
+    .\scripts\build.ps1 -Configuration Debug
+
+The executables are written to Binaries\Debug\.
 '@
-Write-Host ($template -f $vcpkgFwd) -ForegroundColor Green
+Write-Host $template -ForegroundColor Green

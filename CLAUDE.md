@@ -20,7 +20,7 @@ There is no `docs/` tree: reference material lives in doxygen comments next to t
 
 ## Build, run and check
 
-- **Windows:** `./scripts/build.ps1` auto-detects the toolchain: MSVC via vcpkg at `C:\vcpkg` (the setup `scripts/setup-windows.ps1` produces), falling back to MSYS2 UCRT64 (Ninja + g++) at `C:\msys64`.
+- **Windows:** `./scripts/build.ps1` builds the CMake project in the current directory (the engine's own when that has no `CMakeLists.txt`; `-SourceDir` names another), so a game's or a tool's repository runs it from its root as `.\alpha\scripts\build.ps1`, and lists the executables it built. It auto-detects the toolchain: MSVC via vcpkg at `C:\vcpkg` (the setup `scripts/setup-windows.ps1` produces, with the build tools, CMake and the Vulkan SDK), falling back to MSYS2 UCRT64 (Ninja + g++) at `C:\msys64`.
   Flags: `-Toolchain msvc|msys2`, `-Configuration Debug|Development|Release|RelWithDebInfo|MinSizeRel` (default `Release`), `-Clean`.
 - **Direct CMake (MSVC + vcpkg):**
   ```
