@@ -29,6 +29,10 @@
 #                       where the engine reads its engine:/ files from, so
 #                       the game needs no engine content directory; with
 #                       ARCHIVE, content.apak, one archive
+#   content.<chunk>/    each chunk of the project's content (its "chunks",
+#                       assets/content_chunks.hpp) that the game ships,
+#                       cooked into a content root of its own beside
+#                       content/; content.<chunk>.apak with ARCHIVE
 #   projects/<name>/    with PROJECTS, every project under that directory,
 #                       as it is: run one with `<game> --project
 #                       projects/<name>` (a content root of
@@ -78,7 +82,15 @@
 # a build that packages several as one zip per game,
 # <project>-<version>-<system>-<game>.zip, each game's files under
 # <project>-<version>-<system>/ (<project> the top-level project's name,
-# <version> its version, or 0.0.1 when it names none). The CPack
+# <version> its version, or 0.0.1 when it names none).
+#
+# A chunk whose "ships" is false is downloadable content: the install
+# takes its content root out of the folder and zips it on its own, as
+# <build>/packages/dlc/<game>-<version>-<system>-<chunk>.zip, holding
+# content.<chunk>/ (or content.<chunk>.apak), which a player unpacks
+# beside the game's content/ and the engine mounts as an installed chunk
+# (runtime/content_chunks.hpp); every install, and so every package,
+# writes those zips again (package_dlc.cmake). The CPack
 # configuration is written at the end of the top-level CMakeLists.txt,
 # after every dependency's own CPack setup (several include CPack in their
 # own directories).
@@ -289,6 +301,26 @@ function(alpha_package_game game)
             RESULT_VARIABLE alpha_cook_result)
         if(NOT alpha_cook_result EQUAL 0)
             message(FATAL_ERROR \"alpha_cook failed to cook ${project} (exit \${alpha_cook_result})\")
+        endif()"
+        COMPONENT ${game})
+
+    # The project's downloadable chunks, out of the folder the cook wrote
+    # them into and into a zip each beside the game's package
+    # (package_dlc.cmake), named after the game's version and system as
+    # CPack names its own zip.
+    set(dlc_version "${${CMAKE_PROJECT_NAME}_VERSION}")
+    if(NOT dlc_version)
+        set(dlc_version "0.0.1")
+    endif()
+    install(CODE "
+        execute_process(
+            COMMAND \"${CMAKE_COMMAND}\" \"-DPROJECT=${project}\"
+                \"-DFOLDER=\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}\" \"-DPACKAGES=${CMAKE_BINARY_DIR}/packages\"
+                \"-DNAME=${game}-${dlc_version}-${CMAKE_SYSTEM_NAME}\"
+                -P \"${CMAKE_CURRENT_FUNCTION_LIST_DIR}/package_dlc.cmake\"
+            RESULT_VARIABLE alpha_dlc_result)
+        if(NOT alpha_dlc_result EQUAL 0)
+            message(FATAL_ERROR \"Packaging the downloadable chunks of ${project} failed (exit \${alpha_dlc_result})\")
         endif()"
         COMPONENT ${game})
 

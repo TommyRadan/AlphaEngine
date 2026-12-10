@@ -2,5 +2,14 @@
     "format": "alphaengine.project",
     "version": 1,
     "name": "Consumer Lua game",
-    "startup_scene": "scenes/main.scene.json"
+    "startup_scene": "scenes/main.scene.json",
+    "chunks": [
+        {
+            "name": "bonus",
+            "ships": false,
+            "directories": [
+                "bonus"
+            ]
+        }
+    ]
 }

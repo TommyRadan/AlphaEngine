@@ -317,7 +317,8 @@ jobs:
   # paths, loose and archived, and fails unless each pair of cooks is the
   # same bytes (scripts/compare_cook.py), checks the rules of a plugin's
   # manifest (tests/cmake/plugin_manifest_tests.cmake, in CMake's script
-  # mode) and the copies of the run-time files beside executables, each
+  # mode), the packaging of a game's downloadable chunks
+  # (tests/cmake/package_dlc_tests.cmake, likewise) and the copies of the run-time files beside executables, each
   # reaching a directory several executables share through one build
   # command (tests/cmake/runtime_files_tests.cmake, a project of stub
   # executables it builds with Ninja). The sanitizer entry's leak check
@@ -444,6 +445,10 @@ jobs:
       - name: Plugin manifest rules
         if: matrix.name == 'plain'
         run: cmake -DWORK_DIR="${RUNNER_TEMP}/plugin-manifests" -P tests/cmake/plugin_manifest_tests.cmake
+
+      - name: Downloadable chunk packaging
+        if: matrix.name == 'plain'
+        run: cmake -DWORK_DIR="${RUNNER_TEMP}/package-dlc" -P tests/cmake/package_dlc_tests.cmake
 
       - name: Run-time file copies
         if: matrix.name == 'plain'
@@ -1686,7 +1691,8 @@ jobs:
       # Each game's package (alpha_package_game(), cmake/packaging.cmake):
       # the zip is unpacked outside the checkout and the build, and the
       # game runs from it with no arguments, on its cooked content (the
-      # Lua game's packed into content.apak) and, the native game, on the
+      # Lua game's packed into content.apak, and run again with its
+      # downloadable chunk's zip unpacked beside it) and, the native game, on the
       # variants of its content shader the build precompiled. A Release
       # build compiles no shader at run time: a variant its table lacks
       # fails the run. Neither the package nor the run may carry or load
@@ -1757,7 +1763,24 @@ jobs:
           # package.
           if [ -f consumer-package-lua.log ]; then
             grep -q 'Loaded font "engine:/fonts/DejaVuSans-ascii.ttf"' consumer-package-lua.log
-            test -f "$(ls -d "${RUNNER_TEMP}"/package-lua/*/ | head -1)content.apak"
+            lua_package="$(ls -d "${RUNNER_TEMP}"/package-lua/*/ | head -1)"
+            test -f "${lua_package}content.apak"
+            # Its downloadable chunk, bonus: left out of the package, which
+            # runs without it, and zipped on its own; unpacked beside the
+            # game's content, the game mounts it and runs its script.
+            if ls "${lua_package}" | grep -q '^content\.bonus'; then
+              echo "The Lua game's package carries its downloadable chunk" >&2
+              exit 1
+            fi
+            grep -q 'the bonus chunk is not installed' consumer-package-lua.log
+            dlc="$(pwd)/$(ls build-consumer/packages/dlc/alpha_consumer_lua-*-bonus.zip)"
+            (cd "${lua_package}" && cmake -E tar xf "${dlc}")
+            test -f "${lua_package}content.bonus.apak"
+            (cd "${lua_package}" && ALPHAENGINE_ENGINE_CONTENT_ROOT="${empty_engine_content}" \
+              ${{ matrix.launcher }} "./alpha_consumer_lua${suffix}" ${{ matrix.run_args }} \
+              --width 640 --height 360 --frames 60 --fail-on-error) 2>&1 | tee consumer-package-lua-dlc.log
+            grep -q "content: mounted the chunk 'bonus'" consumer-package-lua-dlc.log
+            grep -q "the bonus chunk's script runs" consumer-package-lua-dlc.log
           fi
           test -d "$(ls -d "${RUNNER_TEMP}"/package-native/*/ | head -1)content/shaders/consumer"
           # The plugin's content, cooked into the native game's under the

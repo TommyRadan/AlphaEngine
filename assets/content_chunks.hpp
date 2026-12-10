@@ -33,7 +33,9 @@
  * base's; the engine's and the plugins' assets stay in the base. A chunk's
  * assets may reference only assets of the chunks it requires (the base
  * among them) or its own: @ref check_chunk_references names each other
- * reference.
+ * reference, but a script's, which may name any chunk's assets because it
+ * asks whether the chunk is mounted before it loads one
+ * (runtime/content_chunks.hpp).
  *
  * A cook writes each chunk beside the base content root: @c content.<chunk>
  * (@ref chunk_root), or @c content.<chunk>.apak when it packs its content
@@ -109,11 +111,17 @@ namespace assets
         std::string to_chunk;
     };
 
-    /** @brief Every reference of @p references that crosses into a chunk its asset's chunk does not require. */
+    /**
+     * @brief Every reference of @p references that crosses into a chunk its
+     *        asset's chunk does not require, but those of the assets in
+     *        @p checked_at_run_time (the scripts, which ask whether a chunk is
+     *        mounted before they load from it).
+     */
     ALPHA_API std::vector<chunk_reference_error>
     check_chunk_references(const std::map<std::string, std::set<std::string>>& references,
                            const std::map<std::string, std::string>& chunk_of,
-                           const std::vector<content_chunk>& chunks);
+                           const std::vector<content_chunk>& chunks,
+                           const std::set<std::string>& checked_at_run_time = {});
 
     /**
      * @brief Where @p chunk of the content root @p content is written: the

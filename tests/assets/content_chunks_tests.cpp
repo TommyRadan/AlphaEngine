@@ -124,6 +124,13 @@ TEST_CASE("content chunks: directories and labels claim assets first, then what 
     CHECK(errors[1].from_chunk == "base");
     CHECK(errors[1].to_chunk == "bonus");
 
+    // A script may name the bonus chunk's assets: it asks whether the chunk is mounted before it loads one.
+    crossing["scripts/door.lua"].insert("textures/gold.png");
+    std::map<std::string, std::string> with_script = chunk_of;
+    with_script["scripts/door.lua"] = "base";
+    CHECK(assets::check_chunk_references(crossing, with_script, chunks).size() == 3);
+    CHECK(assets::check_chunk_references(crossing, with_script, chunks, {"scripts/door.lua"}).size() == 2);
+
     CHECK(assets::chunk_root("out/content", "bonus") == std::filesystem::path{"out/content.bonus"});
     CHECK(assets::chunk_root("out/content.apak", "bonus") == std::filesystem::path{"out/content.bonus.apak"});
     CHECK(assets::chunk_root("out/content", "base") == std::filesystem::path{"out/content"});
@@ -176,12 +183,16 @@ TEST_CASE("cook: a reference into a chunk the referencing asset's chunk does not
     source.write_file("project.json", R"({"format": "alphaengine.project", "version": 1, "name": "Chunks",
         "chunks": [{"name": "bonus", "directories": ["bonus/"]}]})");
     source.write_file("content/bonus/secret.lua", "return {}\n");
-    source.write_file("content/scripts/main.lua", "return require_path('bonus/secret.lua')\n");
+    source.write_file("content/ui/main.ui.json",
+                      R"({"format": "alphaengine.ui", "version": 1, "script": "bonus/secret.lua", "widgets": []})");
+    // A script may name it: it asks whether the chunk is mounted first.
+    source.write_file("content/scripts/main.lua",
+                      "if content.is_mounted('bonus') then node:add_script('bonus/secret.lua') end\n");
     tests::temporary_directory output;
     assets::cook_report report;
     {
         const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
         CHECK_FALSE(assets::cook_project(source.path(), output.path(), &report));
     }
-    CHECK(report.failed == std::vector<std::string>{"scripts/main.lua"});
+    CHECK(report.failed == std::vector<std::string>{"ui/main.ui.json"});
 }
