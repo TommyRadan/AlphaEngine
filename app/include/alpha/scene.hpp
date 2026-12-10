@@ -48,6 +48,7 @@ namespace alpha
     using runtime::save_subtree;
     using runtime::scene;
     using runtime::scene_document;
+    using runtime::scene_load;
     using runtime::scene_manager;
     using runtime::scheduler;
     using runtime::stage;

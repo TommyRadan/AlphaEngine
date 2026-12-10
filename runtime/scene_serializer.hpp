@@ -154,6 +154,7 @@
 #include <vector>
 
 #include <core/export.hpp>
+#include <core/string_id.hpp>
 
 namespace core
 {
@@ -360,6 +361,23 @@ namespace runtime
      * runtime/save_game.hpp). Not callable while the scenes are updating.
      */
     ALPHA_API scene* load_scene(scene_manager& scenes, const std::filesystem::path& path, bool additive = false);
+
+    /**
+     * @brief The name a scene file loads as (@ref load_scene): its file name
+     *        up to the first dot, @c "forest" for @c "levels/forest.scene.json".
+     */
+    ALPHA_API core::string_id scene_name_of_file(const std::filesystem::path& path);
+
+    /**
+     * @brief Loads @p document, read from the scene file @p path, as
+     *        @ref load_scene of @p path does once it has read and parsed
+     *        it: the scene the asynchronous load (@c scene_manager::load_async)
+     *        instantiates on the main thread.
+     */
+    ALPHA_API scene* load_scene(scene_manager& scenes,
+                                const scene_document& document,
+                                const std::filesystem::path& path,
+                                bool additive = false);
 
     /**
      * @brief Loads the scene file whose GUID is @p id, looked up in the

@@ -1140,6 +1140,13 @@ namespace runtime
             order::world_streaming,
             always,
             [this](const frame_time&) { world->update(); });
+        // The asynchronous scene loads, after the drain as well, and paused
+        // or not, so a pause menu's load finishes.
+        add(stage::update,
+            "scene_loads",
+            order::scene_loads,
+            always,
+            [this](const frame_time&) { scenes->pump_loads(); });
 
         // The frame update: place the simulated nodes between the last two
         // physics steps, so they move smoothly at the render rate (not while

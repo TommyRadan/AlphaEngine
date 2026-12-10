@@ -43,6 +43,7 @@ target_sources(alpha_world PRIVATE
     scene.hpp
     scene_assets.cpp
     scene_assets.hpp
+    scene_loading.cpp
     scene_manager.cpp
     scene_manager.hpp
     scene_serializer.cpp
