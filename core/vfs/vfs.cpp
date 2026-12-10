@@ -62,13 +62,26 @@ namespace core
         return std::nullopt;
     }
 
-    std::pair<vfs_mount*, std::string> vfs::find_locked(const virtual_location& location) const
+    std::pair<vfs_mount*, std::string> vfs::find_locked(const virtual_location& location, bool* removed) const
     {
         for (auto it = m_mounts.rbegin(); it != m_mounts.rend(); ++it)
         {
-            if (std::optional<std::string> held = path_in(*it, location); held.has_value() && it->mount->exists(*held))
+            std::optional<std::string> held = path_in(*it, location);
+            if (!held.has_value())
+            {
+                continue;
+            }
+            if (it->mount->exists(*held))
             {
                 return {it->mount.get(), std::move(*held)};
+            }
+            if (it->mount->removes(*held))
+            {
+                if (removed != nullptr)
+                {
+                    *removed = true;
+                }
+                break;
             }
         }
         return {nullptr, std::string{}};
@@ -138,14 +151,15 @@ namespace core
         {
             return false;
         }
+        bool removed = false;
         {
             std::shared_lock lock{m_mutex};
-            if (find_locked(*location).first != nullptr)
+            if (find_locked(*location, &removed).first != nullptr)
             {
                 return true;
             }
         }
-        return location->prefix.empty() && os::file_exists(path);
+        return !removed && location->prefix.empty() && os::file_exists(path);
     }
 
     bool vfs::mounted(const std::filesystem::path& path) const
@@ -209,14 +223,15 @@ namespace core
         {
             return decltype(native(path)){};
         }
+        bool removed = false;
         {
             std::shared_lock lock{m_mutex};
-            if (const auto [mount, held] = find_locked(*location); mount != nullptr)
+            if (const auto [mount, held] = find_locked(*location, &removed); mount != nullptr)
             {
                 return mounted(*mount, held);
             }
         }
-        if (!location->prefix.empty())
+        if (removed || !location->prefix.empty())
         {
             return decltype(native(path)){};
         }
@@ -417,17 +432,27 @@ namespace core
                 std::shared_lock lock{m_mutex};
                 for (const mount_entry& entry : m_mounts)
                 {
+                    std::optional<std::string> held;
                     if (root)
                     {
                         if (entry.prefix.empty())
                         {
-                            entry.mount->list({}, names);
+                            held = std::string{};
                         }
                     }
-                    else if (std::optional<std::string> held = path_in(entry, *location); held.has_value())
+                    else
                     {
-                        entry.mount->list(*held, names);
+                        held = path_in(entry, *location);
                     }
+                    if (!held.has_value())
+                    {
+                        continue;
+                    }
+                    // What the mounts below list, less what this one removes, then what it holds.
+                    std::erase_if(names,
+                                  [&](const std::string& name)
+                                  { return entry.mount->removes(held->empty() ? name : *held + "/" + name); });
+                    entry.mount->list(*held, names);
                 }
             }
             if (names.empty() && location->prefix.empty())
@@ -505,11 +530,11 @@ namespace core
             }
             const std::string relative = target.substr(prefix.size() + 1);
             const virtual_location location{it->prefix, relative};
-            // Under that path a read looks in the higher mounts first.
+            // Under that path a read looks in the higher mounts first, and finds nothing past one that removes it.
             for (auto higher = m_mounts.rbegin(); higher != it; ++higher)
             {
                 if (std::optional<std::string> held = path_in(*higher, location);
-                    held.has_value() && higher->mount->exists(*held))
+                    held.has_value() && (higher->mount->exists(*held) || higher->mount->removes(*held)))
                 {
                     return std::nullopt;
                 }

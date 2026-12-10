@@ -45,6 +45,18 @@ namespace core
         virtual bool exists(const std::string& relative) const = 0;
 
         /**
+         * @brief Whether the mount hides the file at @p relative from the
+         *        mounts below it: a content patch's removed path
+         *        (core/vfs/archive.hpp). A lookup stops there, finding nothing.
+         *        The default hides nothing.
+         */
+        virtual bool removes(const std::string& relative) const
+        {
+            (void)relative;
+            return false;
+        }
+
+        /**
          * @brief Reads the whole file at @p relative into @p out.
          * @return false with @p error set when the mount holds no such file or it cannot be read.
          */
@@ -347,14 +359,16 @@ namespace core
         static std::optional<std::string> path_in(const mount_entry& entry, const virtual_location& location);
 
         // The highest-priority mount holding @p location and the path it
-        // holds it under; a null mount when none does. The caller holds the
-        // lock.
-        std::pair<vfs_mount*, std::string> find_locked(const virtual_location& location) const;
+        // holds it under; a null mount when none does, or when a mount above
+        // any that holds it removes it (vfs_mount::removes), which sets
+        // @p removed. The caller holds the lock.
+        std::pair<vfs_mount*, std::string> find_locked(const virtual_location& location, bool* removed = nullptr) const;
 
         // Calls @p mounted with the highest-priority mount holding the
         // relative @p path, or @p native with the path when it is absolute or
         // no mount holds an unprefixed path; a value-initialised result when
-        // the path escapes its mount or no mount holds a prefixed one.
+        // the path escapes its mount, a mount removes it, or no mount holds a
+        // prefixed one.
         template<typename Mounted, typename Native>
         auto
         dispatch(const std::filesystem::path& path, Mounted&& mounted, Native&& native) const -> decltype(native(path));

@@ -17,7 +17,7 @@ namespace core
     namespace
     {
         constexpr std::array<char, 4> k_magic{'A', 'P', 'A', 'K'};
-        constexpr std::uint32_t k_version = 1;
+        constexpr std::uint32_t k_version = 2;
         constexpr std::size_t k_header_size = 40;
         // A table record's fixed part: the path length, the offset and the size.
         constexpr std::size_t k_record_fixed_size = 4 + 8 + 8;
@@ -64,6 +64,15 @@ namespace core
             return text;
         }
 
+        void put_path(std::vector<std::byte>& out, const std::string& path)
+        {
+            put_u32(out, static_cast<std::uint32_t>(path.size()));
+            for (const char c : path)
+            {
+                out.push_back(static_cast<std::byte>(c));
+            }
+        }
+
         bool write_all(std::FILE* file, const void* data, std::size_t size)
         {
             return size == 0 || std::fwrite(data, 1, size, file) == size;
@@ -86,6 +95,7 @@ namespace core
             m_file = nullptr;
         }
         m_entries.clear();
+        m_removed.clear();
         if (path.has_parent_path())
         {
             std::error_code ec;
@@ -121,7 +131,7 @@ namespace core
             error = "'" + std::string{relative} + "' is not a relative path inside the archive";
             return false;
         }
-        if (m_entries.contains(path))
+        if (m_entries.contains(path) || m_removed.contains(path))
         {
             error = "'" + path + "' is already in the archive";
             return false;
@@ -139,6 +149,23 @@ namespace core
         return true;
     }
 
+    bool archive_writer::remove(std::string_view relative, std::string& error)
+    {
+        std::string path = normalise(relative);
+        if (path.empty())
+        {
+            error = "'" + std::string{relative} + "' is not a relative path inside the archive";
+            return false;
+        }
+        if (m_entries.contains(path) || m_removed.contains(path))
+        {
+            error = "'" + path + "' is already in the archive";
+            return false;
+        }
+        m_removed.insert(std::move(path));
+        return true;
+    }
+
     bool archive_writer::finish(std::string& error)
     {
         if (m_file == nullptr)
@@ -149,14 +176,16 @@ namespace core
         std::vector<std::byte> table;
         for (const auto& [path, entry] : m_entries)
         {
-            put_u32(table, static_cast<std::uint32_t>(path.size()));
-            for (const char c : path)
-            {
-                table.push_back(static_cast<std::byte>(c));
-            }
+            put_path(table, path);
             put_u64(table, entry.offset);
             put_u64(table, entry.size);
         }
+        const std::uint64_t removed_offset = m_end + table.size();
+        for (const std::string& path : m_removed)
+        {
+            put_path(table, path);
+        }
+        const std::uint64_t table_size = removed_offset - m_end;
         std::vector<std::byte> header;
         header.reserve(k_header_size);
         for (const char c : k_magic)
@@ -165,10 +194,10 @@ namespace core
         }
         put_u32(header, k_version);
         put_u32(header, static_cast<std::uint32_t>(m_entries.size()));
-        put_u32(header, 0);
+        put_u32(header, static_cast<std::uint32_t>(m_removed.size()));
         put_u64(header, m_end);
-        put_u64(header, table.size());
-        put_u64(header, 0);
+        put_u64(header, table_size);
+        put_u64(header, removed_offset);
 
         const bool ok = write_all(m_file, table.data(), table.size()) && std::fseek(m_file, 0, SEEK_SET) == 0 &&
                         write_all(m_file, header.data(), header.size());
@@ -249,6 +278,34 @@ namespace core
             }
             m_entries.emplace(std::move(path), entry);
         }
+        const auto removed_count = version >= 2 ? static_cast<std::uint32_t>(get_le(&header[12], 4)) : 0u;
+        if (removed_count > 0)
+        {
+            const std::uint64_t removed_offset = get_le(&header[32], 8);
+            std::vector<std::byte> removed;
+            if (!archive_size.has_value() || removed_offset > *archive_size ||
+                !os::read_file_range(m_archive, removed_offset, *archive_size - removed_offset, removed, &error))
+            {
+                LOG_ERR("archive %s: cannot read the removed paths", label.c_str());
+                m_entries.clear();
+                return;
+            }
+            cursor = 0;
+            for (std::uint32_t i = 0; i < removed_count; ++i)
+            {
+                const std::size_t length =
+                    removed.size() - cursor < 4 ? 0 : static_cast<std::size_t>(get_le(&removed[cursor], 4));
+                if (removed.size() - cursor < 4 || removed.size() - cursor - 4 < length)
+                {
+                    LOG_ERR("archive %s: the removed paths are truncated", label.c_str());
+                    m_entries.clear();
+                    m_removed.clear();
+                    return;
+                }
+                m_removed.emplace(reinterpret_cast<const char*>(&removed[cursor + 4]), length);
+                cursor += 4 + length;
+            }
+        }
         m_valid = true;
     }
 
@@ -260,7 +317,13 @@ namespace core
 
     std::string archive_mount::describe() const
     {
-        return "archive " + os::path_to_utf8(m_archive) + " (" + std::to_string(m_entries.size()) + " files)";
+        std::string text =
+            "archive " + os::path_to_utf8(m_archive) + " (" + std::to_string(m_entries.size()) + " files";
+        if (!m_removed.empty())
+        {
+            text += ", " + std::to_string(m_removed.size()) + " removed";
+        }
+        return text + ")";
     }
 
     void archive_mount::list(const std::string& relative, std::vector<std::string>& names) const
@@ -279,6 +342,11 @@ namespace core
     bool archive_mount::exists(const std::string& relative) const
     {
         return find(relative) != nullptr;
+    }
+
+    bool archive_mount::removes(const std::string& relative) const
+    {
+        return m_removed.contains(relative);
     }
 
     bool archive_mount::read(const std::string& relative, std::vector<std::byte>& out, std::string& error) const

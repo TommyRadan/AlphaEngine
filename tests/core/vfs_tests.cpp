@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -126,6 +127,89 @@ TEST_CASE("vfs: a file that is not an archive, or a truncated one, mounts as emp
     const core::archive_mount cut{archive};
     CHECK_FALSE(cut.valid());
     CHECK_FALSE(cut.exists("file.txt"));
+}
+
+TEST_CASE("vfs: an archive's removed path hides a lower mount's file from reads, lookups and listings")
+{
+    const tests::temporary_directory base;
+    base.write_file("scripts/old.lua", "old");
+    base.write_file("scripts/kept.lua", "kept");
+    base.write_file("textures/gone.txt", "gone");
+    const tests::temporary_directory output;
+    const std::filesystem::path patch = output.path() / "content.patch.apak";
+    {
+        core::archive_writer writer;
+        std::string error;
+        REQUIRE(writer.open(patch, error));
+        REQUIRE(writer.add("scripts/new.lua", "new", 3, error));
+        REQUIRE(writer.remove("scripts/old.lua", error));
+        REQUIRE(writer.remove("textures/gone.txt", error));
+        // A path is an entry or removed, never both.
+        CHECK_FALSE(writer.remove("scripts/new.lua", error));
+        CHECK_FALSE(writer.add("scripts/old.lua", "x", 1, error));
+        CHECK_FALSE(writer.remove("../outside.txt", error));
+        REQUIRE(writer.finish(error));
+    }
+    auto mount = std::make_unique<core::archive_mount>(patch);
+    REQUIRE(mount->valid());
+    CHECK(mount->entries().size() == 1);
+    CHECK(mount->removed() == std::set<std::string, std::less<>>{"scripts/old.lua", "textures/gone.txt"});
+    CHECK(mount->removes("scripts/old.lua"));
+    CHECK_FALSE(mount->exists("scripts/old.lua"));
+
+    core::vfs files;
+    files.mount(std::make_unique<core::directory_mount>(base.path()));
+    files.mount(std::move(mount));
+    std::vector<std::byte> bytes;
+    CHECK_FALSE(files.exists("scripts/old.lua"));
+    CHECK_FALSE(files.read_file("scripts/old.lua", bytes));
+    CHECK_FALSE(files.read_file_range("scripts/old.lua", 0, 1, bytes));
+    CHECK_FALSE(files.file_size("textures/gone.txt").has_value());
+    CHECK(files.read_file("scripts/kept.lua", bytes));
+    CHECK(text_of(bytes) == "kept");
+    CHECK(files.read_file("scripts/new.lua", bytes));
+    CHECK(text_of(bytes) == "new");
+    CHECK(files.list_directory("scripts") == std::vector<std::string>{"kept.lua", "new.lua"});
+    CHECK_FALSE(files.virtual_path(base.path() / "scripts/old.lua").has_value());
+    CHECK(files.virtual_path(base.path() / "scripts/kept.lua") == "scripts/kept.lua");
+
+    // A mount above the patch that holds the path again shows it.
+    const tests::temporary_directory later;
+    later.write_file("scripts/old.lua", "back");
+    files.mount(std::make_unique<core::directory_mount>(later.path()));
+    CHECK(files.read_file("scripts/old.lua", bytes));
+    CHECK(text_of(bytes) == "back");
+    CHECK(files.list_directory("scripts") == std::vector<std::string>{"kept.lua", "new.lua", "old.lua"});
+}
+
+TEST_CASE("vfs: an archive of the first version, without removed paths, still reads")
+{
+    const tests::temporary_directory output;
+    const std::filesystem::path archive = output.path() / "v1.apak";
+    {
+        core::archive_writer writer;
+        std::string error;
+        REQUIRE(writer.open(archive, error));
+        REQUIRE(writer.add("file.txt", "0123456789", 10, error));
+        REQUIRE(writer.finish(error));
+    }
+    // The first version's header: version 1, and the fields the second gives the removed paths zero.
+    std::vector<std::byte> bytes;
+    REQUIRE(core::os::read_file(archive, bytes));
+    REQUIRE(bytes.size() > 40);
+    bytes[4] = std::byte{1};
+    for (const std::size_t i : {12, 13, 14, 15, 32, 33, 34, 35, 36, 37, 38, 39})
+    {
+        bytes[i] = std::byte{0};
+    }
+    REQUIRE(core::os::write_file(archive, bytes.data(), bytes.size()));
+    const core::archive_mount mount{archive};
+    REQUIRE(mount.valid());
+    CHECK(mount.removed().empty());
+    std::vector<std::byte> read;
+    std::string error;
+    CHECK(mount.read("file.txt", read, error));
+    CHECK(text_of(read) == "0123456789");
 }
 
 TEST_CASE("vfs: a prefixed mount serves only its prefix, and an unprefixed mount overrides it by path")
