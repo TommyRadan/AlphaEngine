@@ -233,6 +233,9 @@ namespace assets
             const bool distance_field = settings.value("distance_field", true);
             distance_field_options field_options;
             field_options.voxels_per_unit = settings.value("distance_field_density", field_options.voxels_per_unit);
+            const bool surface_cards = settings.value("surface_cards", true);
+            surface_card_options card_options;
+            card_options.texels_per_unit = settings.value("surface_card_density", card_options.texels_per_unit);
             for (gltf_primitive& primitive : document.primitives)
             {
                 if (optimize)
@@ -258,6 +261,10 @@ namespace assets
                 if (distance_field)
                 {
                     primitive.geometry.distance_field = build_mesh_distance_field(primitive.geometry, field_options);
+                }
+                if (surface_cards)
+                {
+                    primitive.geometry.surface_cards = build_mesh_surface_cards(primitive.geometry, card_options);
                 }
             }
             // Each animation is compressed within the meta's error bound (or
@@ -1191,7 +1198,7 @@ namespace assets
             static constexpr versioned versions[] = {
                 {"texture", 1},
                 {"virtual_texture", 1},
-                {"model", 3},
+                {"model", 4},
                 {"strings", 1},
                 {"reflection_capture", 1},
                 {"lightmap", 1},

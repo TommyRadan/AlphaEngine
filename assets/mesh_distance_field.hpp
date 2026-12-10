@@ -159,6 +159,14 @@ namespace assets
     ALPHA_API std::size_t full_level_index_count(const mesh_data& mesh) noexcept;
 
     /**
+     * @brief The triangles of @p mesh's full level (@ref full_level_index_count),
+     *        in object space, in the order of its indices (of its vertices
+     *        when it has none); a triangle naming a vertex it lacks is left
+     *        out. Empty when its records hold no position.
+     */
+    ALPHA_API std::vector<bvh_triangle> full_level_triangles(const mesh_data& mesh);
+
+    /**
      * @brief The field of the surface @p triangles make, over @p bounds;
      *        @c std::nullopt for no triangle or empty bounds.
      */

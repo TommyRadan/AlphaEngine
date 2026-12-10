@@ -115,6 +115,8 @@ target_sources(alpha_assets PRIVATE
     state_tree.hpp
     string_table.cpp
     string_table.hpp
+    surface_cards.cpp
+    surface_cards.hpp
     world_layout.cpp
     world_layout.hpp
     world_partition.cpp

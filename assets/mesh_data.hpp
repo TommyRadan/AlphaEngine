@@ -21,6 +21,7 @@
 #include <vector>
 
 #include <assets/mesh_distance_field.hpp>
+#include <assets/surface_cards.hpp>
 #include <assets/vertex.hpp>
 #include <core/export.hpp>
 #include <core/math/aabb.hpp>
@@ -291,6 +292,9 @@ namespace assets
         // The signed distance field of the full level, when the geometry has
         // one (the cook step builds it, assets/mesh_distance_field.hpp).
         std::optional<mesh_distance_field> distance_field;
+        // The cards of the full level the surface cache captures it in
+        // (assets/surface_cards.hpp); empty when it has none.
+        std::vector<surface_card> surface_cards;
 
         /**
          * @brief Bounds of the positions in @ref vertex_bytes, reading a

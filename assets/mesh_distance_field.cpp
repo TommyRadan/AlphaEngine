@@ -297,15 +297,14 @@ namespace assets
         return field;
     }
 
-    std::optional<mesh_distance_field> build_mesh_distance_field(const mesh_data& mesh,
-                                                                 const distance_field_options& options)
+    std::vector<bvh_triangle> full_level_triangles(const mesh_data& mesh)
     {
+        std::vector<bvh_triangle> triangles;
         if (mesh.vertex_stride < sizeof(math::vec3) || mesh.vertex_bytes.size() < mesh.vertex_stride)
         {
-            return std::nullopt;
+            return triangles;
         }
         const auto vertex_count = static_cast<uint32_t>(mesh.vertex_bytes.size() / mesh.vertex_stride);
-        std::vector<bvh_triangle> triangles;
         const auto add = [&](uint32_t a, uint32_t b, uint32_t c)
         {
             if (a < vertex_count && b < vertex_count && c < vertex_count)
@@ -323,11 +322,19 @@ namespace assets
         else
         {
             const std::size_t full = full_level_index_count(mesh);
+            triangles.reserve(full / 3);
             for (std::size_t i = 0; i + 2 < full; i += 3)
             {
                 add(mesh.indices[i], mesh.indices[i + 1], mesh.indices[i + 2]);
             }
         }
+        return triangles;
+    }
+
+    std::optional<mesh_distance_field> build_mesh_distance_field(const mesh_data& mesh,
+                                                                 const distance_field_options& options)
+    {
+        const std::vector<bvh_triangle> triangles = full_level_triangles(mesh);
         if (triangles.empty())
         {
             return std::nullopt;
