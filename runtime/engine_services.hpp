@@ -54,6 +54,7 @@ namespace runtime
     struct scheduler;
     struct script_host;
     struct ui_pointer;
+    class ui_screens;
     class world_streamer;
     class network_hub;
     struct debris_pool;
@@ -157,6 +158,8 @@ namespace runtime
          *        the text field that has the keyboard (runtime/ui_pointer.hpp).
          */
         runtime::ui_pointer* ui_pointer{nullptr};
+        /** @brief The UI's screen stack: menus and overlays (runtime/ui_screens.hpp). */
+        runtime::ui_screens* ui_screens{nullptr};
         /** @brief The streamed world's cells around the streaming sources (runtime/world_streaming.hpp). */
         world_streamer* world{nullptr};
         /**

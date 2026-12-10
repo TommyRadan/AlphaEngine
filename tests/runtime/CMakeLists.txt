@@ -46,6 +46,7 @@ target_sources(alpha_tests PRIVATE
     ui_instance_tests.cpp
     ui_navigation_tests.cpp
     ui_pointer_tests.cpp
+    ui_screens_tests.cpp
     water_component_tests.cpp
     world_streaming_tests.cpp
 )

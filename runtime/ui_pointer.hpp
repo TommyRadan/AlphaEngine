@@ -12,6 +12,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string_view>
 #include <vector>
@@ -211,6 +212,13 @@ namespace runtime
          */
         bool cancel(scene_manager& scenes);
 
+        /**
+         * @brief Limits the pointer and the focus to the documents @p accepts
+         *        takes (the screen stack's: runtime/ui_screens.hpp); an empty
+         *        function takes them all.
+         */
+        void set_document_filter(std::function<bool(const ui_document_state&)> accepts);
+
         /** @brief Seconds a navigation direction is held before it repeats, and between repeats. */
         static constexpr float navigation_repeat_delay = 0.4f;
         static constexpr float navigation_repeat_interval = 0.1f;
@@ -235,16 +243,16 @@ namespace runtime
         // Hides the tooltip shown, if any, and restarts its wait.
         void hide_tooltip();
 
-        // Runs @p visit on every UI document of every scene of @p scenes.
+        // Runs @p visit on every UI document of every scene of @p scenes that takes input, or with @p all on every one.
         template<typename Visit>
-        static void each_document(scene_manager& scenes, Visit visit);
+        void each_document(scene_manager& scenes, Visit visit, bool all = false) const;
 
         // The topmost widget at @p point whose entry @p accepts takes, painted last.
         template<typename Accepts>
-        static node_handle topmost_where(scene_manager& scenes,
-                                         const core::math::vec2& point,
-                                         const core::math::vec2& drawable,
-                                         Accepts accepts);
+        node_handle topmost_where(scene_manager& scenes,
+                                  const core::math::vec2& point,
+                                  const core::math::vec2& drawable,
+                                  Accepts accepts) const;
 
         // The topmost scroll or list view at @p point.
         node_handle topmost_scrollable(scene_manager& scenes,
@@ -267,7 +275,7 @@ namespace runtime
         };
 
         // Every widget that takes the focus, in paint order.
-        static std::vector<focus_candidate> focusables(scene_manager& scenes);
+        std::vector<focus_candidate> focusables(scene_manager& scenes) const;
 
         // The focused widget's entry when it is a text field, else null.
         ui_document_state::widget_entry* focused_text_field() const;
@@ -310,5 +318,6 @@ namespace runtime
         // Whether each navigation action was down at the last update, and how long a direction has been held.
         std::array<bool, navigation_action_count> m_navigation_down{};
         std::array<float, navigation_action_count> m_navigation_held{};
+        std::function<bool(const ui_document_state&)> m_document_filter;
     };
 } // namespace runtime

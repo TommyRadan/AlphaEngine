@@ -51,6 +51,7 @@
 #include <runtime/ui_events.hpp>
 #include <runtime/ui_instance.hpp>
 #include <runtime/ui_pointer.hpp>
+#include <runtime/ui_screens.hpp>
 
 namespace
 {
@@ -1140,6 +1141,28 @@ void runtime::scripting::bind_ui(script_host::state& host)
                                                               static_cast<float>(pixels.height)};
                               pointer.press(*owner->services->scenes, core::math::vec2{x, y}, drawable);
                               pointer.release(*owner->services->scenes, core::math::vec2{x, y}, drawable);
+                          });
+    ui_table.set_function(
+        "push_screen",
+        [owner](const std::string& path, sol::optional<sol::table> options) -> ui_ref
+        {
+            if (owner->services == nullptr || owner->services->ui_screens == nullptr)
+            {
+                raise("ui.push_screen needs a running engine");
+            }
+            const bool modal = options ? options->get_or("modal", true) : true;
+            std::string error;
+            std::shared_ptr<runtime::ui_instance> instance = owner->services->ui_screens->push_file(path, modal, error);
+            if (instance == nullptr)
+            {
+                raise("ui.push_screen: " + (error.empty() ? std::string{"no scene to push into"} : error));
+            }
+            return ui_ref{std::move(instance)};
+        });
+    ui_table.set_function("pop_screen",
+                          [owner]() {
+                              return owner->services != nullptr && owner->services->ui_screens != nullptr &&
+                                     owner->services->ui_screens->pop();
                           });
     ui_table.set_function("focused",
                           [pointer_of]() -> sol::optional<widget_ref>

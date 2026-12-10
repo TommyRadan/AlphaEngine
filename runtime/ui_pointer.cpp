@@ -286,7 +286,7 @@ namespace runtime
     node_handle ui_pointer::topmost_where(scene_manager& scenes,
                                           const math::vec2& point,
                                           const math::vec2& drawable,
-                                          Accepts accepts)
+                                          Accepts accepts) const
     {
         const ui::rect area = ui::drawable_rect(drawable);
         node_handle found;
@@ -300,6 +300,11 @@ namespace runtime
                 {
                     for (const std::shared_ptr<ui_document_state>& document : component.documents)
                     {
+                        if (document->closed || (m_document_filter && !m_document_filter(*document)))
+                        {
+                            order += document->widgets.size();
+                            continue;
+                        }
                         for (const ui_document_state::widget_entry& entry : document->widgets)
                         {
                             ++order;
@@ -364,19 +369,27 @@ namespace runtime
     }
 
     template<typename Visit>
-    void ui_pointer::each_document(scene_manager& scenes, Visit visit)
+    void ui_pointer::each_document(scene_manager& scenes, Visit visit, bool all) const
     {
         for (std::size_t index = 0; index < scenes.scene_count(); ++index)
         {
             scenes.scene_at(index).each<ui_document_component>(
-                [&visit](node&, ui_document_component& component)
+                [this, &visit, all](node&, ui_document_component& component)
                 {
                     for (const std::shared_ptr<ui_document_state>& document : component.documents)
                     {
-                        visit(*document);
+                        if (all || (!document->closed && (!m_document_filter || m_document_filter(*document))))
+                        {
+                            visit(*document);
+                        }
                     }
                 });
         }
+    }
+
+    void ui_pointer::set_document_filter(std::function<bool(const ui_document_state&)> accepts)
+    {
+        m_document_filter = std::move(accepts);
     }
 
     void
@@ -772,7 +785,9 @@ namespace runtime
                 m_tooltip_shown = true;
             }
         }
-        each_document(scenes, [this, seconds](ui_document_state& document) { document.tick(seconds, m_dragged); });
+        // Every document keeps moving, a screen's or not.
+        each_document(
+            scenes, [this, seconds](ui_document_state& document) { document.tick(seconds, m_dragged); }, true);
         poll_navigation(scenes, seconds);
     }
 
@@ -849,7 +864,7 @@ namespace runtime
                element != nullptr && element->is_visible();
     }
 
-    std::vector<ui_pointer::focus_candidate> ui_pointer::focusables(scene_manager& scenes)
+    std::vector<ui_pointer::focus_candidate> ui_pointer::focusables(scene_manager& scenes) const
     {
         std::vector<focus_candidate> out;
         each_document(scenes,
