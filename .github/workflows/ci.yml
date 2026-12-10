@@ -1898,7 +1898,10 @@ jobs:
   # and runs each for 60 frames with --fail-on-error, as the consumer job
   # does; a tools build (Debug, Development) must also find the shader
   # compiler's library beside each game, which alpha_add_game() copies from
-  # the package. One more Linux Release entry packages the shared engine
+  # the package, and its Lua game, run again with an empty shader cache and
+  # local store, must compile none of the engine's shader variants: it
+  # takes each from the package's engine_shader_cache. One more Linux
+  # Release entry packages the shared engine
   # (ALPHAENGINE_SHARED) and checks that the games load it from the package.
   # ---------------------------------------------------------------------------
   package:
@@ -2117,6 +2120,23 @@ jobs:
           # The native game's plugin, found and added through the
           # package's alpha_add_game() as from the engine's sources.
           grep -q "Consumer greeter: hello from the native game's project" "${RUNNER_TEMP}/package-native.log"
+          # A tools build compiles none of the engine's own variants on its
+          # first run: the Lua game, whose content has no shader, run again
+          # with an empty shader cache and local store takes every binary
+          # from the package's engine_shader_cache.
+          if [ "${{ matrix.configuration }}" != Release ]; then
+            first_run="${RUNNER_TEMP}/first-run"
+            mkdir -p "${first_run}"
+            ALPHAENGINE_SHADER_CACHE="${first_run}/shader_cache" ALPHAENGINE_DDC="${first_run}/ddc" \
+              ${{ matrix.launcher }} "${RUNNER_TEMP}/build-consumer/bin/lua_game/alpha_consumer_lua${{ matrix.suffix }}" \
+              ${{ matrix.run_args }} --width 640 --height 360 --frames 10 --fail-on-error \
+              --stats-out "${first_run}/stats.jsonl" 2>&1 | tee "${RUNNER_TEMP}/package-first-run.log"
+            grep -q "Shader cache: seeded from" "${RUNNER_TEMP}/package-first-run.log"
+            last_frame="$(tail -n 1 "${first_run}/stats.jsonl")"
+            echo "${last_frame}" | grep -o '"shaders":{[^}]*}'
+            echo "${last_frame}" | grep -q '"shaders":{[^}]*"misses":0[,}]'
+            echo "${last_frame}" | grep -Eq '"shaders":\{[^}]*"store_hits":[1-9]'
+          fi
           # The shared package's games load the engine library from it.
           if [ "${{ matrix.form }}" = shared ]; then
             for game in lua native; do

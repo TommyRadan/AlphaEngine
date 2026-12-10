@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include <cstddef>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <vector>
@@ -41,4 +42,47 @@ TEST_CASE("shader binary cache: a binary one machine compiled serves another thr
     const std::optional<runtime::shader_binary_cache::found> again = second.get(key);
     REQUIRE(again.has_value());
     CHECK_FALSE(again->shared);
+}
+
+TEST_CASE("shader binary cache: a binary the seed holds is taken once and kept in the local store")
+{
+    const tests::temporary_directory seed;
+    const tests::temporary_directory local;
+    const std::string key(64, 'b');
+    const std::vector<std::byte> binary{std::byte{5}, std::byte{6}, std::byte{7}, std::byte{8}};
+    {
+        assets::derived_data_cache shipped{seed.path()};
+        REQUIRE(shipped.put(key, binary));
+    }
+
+    assets::derived_data_cache cache{local.path()};
+    runtime::shader_binary_cache store{cache, seed.path()};
+    CHECK_FALSE(store.get(std::string(64, 'c')).has_value());
+    const std::optional<runtime::shader_binary_cache::found> seeded = store.get(key);
+    REQUIRE(seeded.has_value());
+    CHECK(seeded->bytes == binary);
+    CHECK_FALSE(seeded->shared);
+    CHECK(store.seeded() == 1);
+
+    // The local store holds it now, so a store without the seed serves it too.
+    runtime::shader_binary_cache unseeded{cache};
+    const std::optional<runtime::shader_binary_cache::found> kept = unseeded.get(key);
+    REQUIRE(kept.has_value());
+    CHECK(kept->bytes == binary);
+    CHECK(store.get(key).has_value());
+    CHECK(store.seeded() == 1);
+}
+
+TEST_CASE("shader binary cache: the engine's shipped cache is the directory beside its built-in content")
+{
+    const tests::temporary_directory bin;
+    const std::filesystem::path content = bin.path() / "engine_content";
+    std::filesystem::create_directories(content);
+    CHECK(runtime::find_engine_shader_cache(content).empty());
+    CHECK(runtime::find_engine_shader_cache({}).empty());
+
+    const std::filesystem::path shipped = bin.path() / std::string{runtime::engine_shader_cache_directory};
+    std::filesystem::create_directories(shipped);
+    CHECK(runtime::find_engine_shader_cache(content) == shipped);
+    CHECK(runtime::find_engine_shader_cache(content / "") == shipped);
 }

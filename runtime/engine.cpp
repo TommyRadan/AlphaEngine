@@ -732,7 +732,14 @@ namespace runtime
             {
                 derived_data = std::make_unique<assets::derived_data_cache>(local, shared);
                 m_services.derived_data = derived_data.get();
-                shader_binaries = std::make_unique<runtime::shader_binary_cache>(*derived_data);
+                // An installed engine ships the binaries of its own variants beside its built-in content, which
+                // seed the local store.
+                const std::filesystem::path seed = runtime::find_engine_shader_cache(engine_content_root);
+                if (!seed.empty())
+                {
+                    LOG_INF("Shader cache: seeded from %s", core::os::path_to_utf8(seed).c_str());
+                }
+                shader_binaries = std::make_unique<runtime::shader_binary_cache>(*derived_data, seed);
             }
         }
 #endif
@@ -1010,6 +1017,10 @@ namespace runtime
         // was created on.
         gpu->quit();
         rendering_engine::gpu::set_shader_binary_store(nullptr);
+        if (shader_binaries != nullptr && shader_binaries->seeded() > 0)
+        {
+            LOG_INF("Shader cache: %zu binaries taken from the engine's shipped cache", shader_binaries->seeded());
+        }
         shader_binaries.reset();
         platform::remove_clipboard();
         window->set_suspend_handler(nullptr);

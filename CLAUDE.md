@@ -102,6 +102,7 @@ There is no `docs/` tree: reference material lives in doxygen comments next to t
   See `cmake/shared_engine.cmake`.
 - **As an installed package:** `cmake --install build --component sdk --prefix <dir>` installs the engine as a package a game finds with `find_package(AlphaEngine <min> REQUIRED)` (the `sdk` component, which a plain `cmake --install` leaves out; `ALPHAENGINE_INSTALL_PACKAGE`, on at the top level): the `<alpha/...>` headers and the engine headers they reach,
   the engine's static libraries and the third-party ones they link, the runner's objects, `alpha_cook`, `alpha_shaderc`, the DXC library and the engine's built-in content (`bin/engine_content/`) in `bin/`,
+  in a tools configuration the binaries of the engine's shader variants as a tools build compiles them (`bin/engine_shader_cache/`, written by `alpha_shaderc --cache-out`), which a tools build of a game seeds its local derived data store from, so it compiles none of them (`runtime/shader_binary_cache.hpp`),
   in the shared form the shared engine library,
   and `AlphaEngineConfig.cmake` with `alpha_add_game()`, `alpha_package_game()`, `alpha_target_settings()`, `alpha_windows_manifest()` and the scripts a game's checks run (`ALPHAENGINE_SCRIPTS_DIR`) (with the engine's `variants.json`, from which `alpha_shaderc` compiles a game's table of shader variants,
   and the engine's feature selection: `<alpha/config.hpp>`, `ALPHAENGINE_FEATURES` and the check of a game's `FEATURES` and of the feature headers it includes),
