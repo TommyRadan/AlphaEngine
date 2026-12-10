@@ -15,6 +15,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <assets/utility_json.hpp>
 #include <core/log.hpp>
 
 namespace assets
@@ -300,6 +301,46 @@ namespace assets
                 return true;
             }
 
+            // Reads a state's utility: how it selects among its children and what scores it as a child.
+            bool read_selection(const nlohmann::json& json, const std::string& here, state_tree_state& state)
+            {
+                if (const auto selection = json.find("selection"); selection != json.end())
+                {
+                    if (!selection->is_string() || (*selection != "order" && *selection != "utility"))
+                    {
+                        return fail(here + " 'selection' is " + selection->dump() + ", not \"order\" or \"utility\"");
+                    }
+                    state.utility_selection = *selection == "utility";
+                }
+                for (const char* key : {"hysteresis", "cooldown"})
+                {
+                    const auto it = json.find(key);
+                    if (it == json.end())
+                    {
+                        continue;
+                    }
+                    if (!in_float_range(*it) || it->get<double>() < 0.0)
+                    {
+                        return fail(here + " '" + key + "' is not a number 0 or more that a float holds");
+                    }
+                    if (!state.utility_selection)
+                    {
+                        LOG_WRN("%.*s: %s has '%s' but does not select by utility",
+                                static_cast<int>(label.size()),
+                                label.data(),
+                                here.c_str(),
+                                key);
+                    }
+                    (std::string_view{key} == "hysteresis" ? state.hysteresis : state.cooldown) =
+                        static_cast<float>(it->get<double>());
+                }
+                if (const auto utility = json.find("utility"); utility != json.end())
+                {
+                    return read_utility_option(*utility, here + " 'utility'", label, state.utility, error);
+                }
+                return true;
+            }
+
             // Reads @p json, a state at @p depth under @p parent, appending it
             // and then its children to the tree.
             bool read_state(const nlohmann::json& json, std::uint32_t parent, int depth, const std::string& where)
@@ -316,7 +357,17 @@ namespace assets
                 {
                     return fail(where + " is not an object");
                 }
-                warn_unknown(json, {"name", "conditions", "tasks", "transitions", "children"}, where);
+                warn_unknown(json,
+                             {"name",
+                              "conditions",
+                              "tasks",
+                              "transitions",
+                              "children",
+                              "selection",
+                              "hysteresis",
+                              "cooldown",
+                              "utility"},
+                             where);
                 const auto name = json.find("name");
                 if (name == json.end() || !name->is_string() || name->get<std::string>().empty())
                 {
@@ -341,6 +392,10 @@ namespace assets
                 }
                 tree.states[index].conditions = std::move(conditions);
                 tree.states[index].tasks = std::move(tasks);
+                if (!read_selection(json, here, tree.states[index]))
+                {
+                    return false;
+                }
                 if (const auto transitions = json.find("transitions"); transitions != json.end())
                 {
                     if (!transitions->is_array())

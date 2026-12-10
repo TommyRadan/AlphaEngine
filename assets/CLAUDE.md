@@ -37,6 +37,8 @@ It holds:
 - state tree assets (`state_tree.hpp`: `assets::state_tree`, a hierarchy of states, each with its enter conditions, its tasks and its transitions on success, failure, a condition, an event or a delay,
   the evaluators that fill the blackboard and its defaults, the leaves those of behaviour trees, read from a `.statetree.json` file by `parse_state_tree`,
   which the asset database claims for the `state_tree` importer and the cook checks and copies; the runtime is `runtime/ai/state_tree.hpp`);
+- utility scoring (`utility.hpp`: `assets::utility_option`, an option's weight and considerations, each an input normalised over a range and mapped through a response curve, an easing or a keyed curve,
+  read from the `utility` object of a behaviour tree's node or a state tree's state (`utility_json.hpp`), and `combine_utility_scores`, how their answers make the option's score; the runtime is `runtime/ai/utility.hpp`);
 - environment query assets (`env_query.hpp`: `assets::env_query`, a generator of candidate points or nodes around a context and the tests that filter and score them,
   read from a `.envquery.json` file by `parse_env_query`, which the asset database claims for the `env_query` importer and the cook checks and copies; the runtime is `runtime/ai/env_query.hpp`);
 - motion databases (`motion_database.hpp`: a `.motiondb.json` source, which the asset database claims for the `motion_database` importer, names a model, its clips with their tags and the features to match

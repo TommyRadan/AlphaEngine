@@ -5,8 +5,8 @@
  * @file ai.hpp
  * @brief Behaviour trees: the tree asset, the component that runs one on a
  *        node, the blackboard, the tasks and conditions its leaves run and
- *        the live state a tool reads; state trees; environment queries;
- *        smart objects.
+ *        the live state a tool reads; state trees; utility scoring;
+ *        environment queries; smart objects.
  *
  * A @c .btree.json asset (@c alpha::behavior_tree, read with
  * @c alpha::ai::load_behavior_tree) runs on a node through an
@@ -33,6 +33,14 @@
  * node over frames and hands the best candidate, or the sorted list, to a
  * callback, and a tree runs one with its built-in @c run_query task.
  *
+ * Utility scoring (assets/utility.hpp, runtime/ai/utility.hpp) scores
+ * options by considerations, each an input normalised over a range and
+ * mapped through a response curve: a behaviour tree's
+ * @c utility_selector runs its best child, and a state tree state with
+ * @c "selection": @c "utility" selects its best child state, both with
+ * hysteresis and a cooldown; a game module adds inputs of its own with
+ * @c alpha::ai::register_utility_input.
+ *
  * A smart object (@c alpha::smart_object_component, with a
  * @c alpha::smart_object_slot_component on each of its slots' nodes)
  * offers agents actions; the engine's @c alpha::ai::smart_objects
@@ -51,11 +59,13 @@
 #include <assets/behavior_tree.hpp>
 #include <assets/env_query.hpp>
 #include <assets/state_tree.hpp>
+#include <assets/utility.hpp>
 #include <runtime/ai/behavior_tree.hpp>
 #include <runtime/ai/blackboard.hpp>
 #include <runtime/ai/env_query.hpp>
 #include <runtime/ai/smart_objects.hpp>
 #include <runtime/ai/state_tree.hpp>
+#include <runtime/ai/utility.hpp>
 #include <runtime/components/behavior_tree_component.hpp>
 #include <runtime/components/smart_object_component.hpp>
 #include <runtime/components/state_tree_component.hpp>
@@ -74,6 +84,10 @@ namespace alpha
     using assets::state_transition_trigger;
     using assets::state_tree;
     using assets::state_tree_state;
+    using assets::utility_consideration;
+    using assets::utility_curve;
+    using assets::utility_input;
+    using assets::utility_option;
     using runtime::behavior_tree_component;
     using runtime::smart_object_component;
     using runtime::smart_object_slot_component;

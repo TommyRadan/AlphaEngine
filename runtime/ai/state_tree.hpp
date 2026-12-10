@@ -34,6 +34,16 @@
  * and its active descendants again. A state whose tasks have all finished
  * and that no transition takes stays active, its tasks idle.
  *
+ * **Utility.** A state that selects by utility (assets/state_tree.hpp)
+ * scores its children (runtime/ai/utility.hpp) as it is selected and
+ * selects the one its @ref utility_selection chooses, else the next best
+ * scoring above 0 that can be selected, choosing afresh when it was not
+ * active. On every tick no transition is taken in, each such state on the
+ * active path, the topmost first, scores its children again and moves to
+ * the one it now chooses (the hysteresis and cooldown held against the
+ * active child), as a transition to it; it keeps the active child when
+ * none scores above 0 or the chosen one cannot be selected.
+ *
  * **Leaves.** Tasks, conditions and evaluators are the behaviour trees'
  * (runtime/ai/behavior_tree.hpp): registered in C++ or written in Lua,
  * handed a @ref task_context whose @c state_tree is this instance and
@@ -45,7 +55,7 @@
  * runs waits for the tick after.
  *
  * **Live state.** @ref state_tree_instance::active_path,
- * @ref state_tree_instance::state_seconds and the blackboard are what a
+ * @ref state_tree_instance::state_seconds, @ref state_tree_instance::state_scores and the blackboard are what a
  * tool (AlphaEditor's state tree view) reads.
  *
  * What a leaf asks of its own tree while it ticks (a stop) waits for the
@@ -140,6 +150,13 @@ namespace runtime::ai
 
         /** @brief The active states from the root down, by index in the tree's states; empty when none is. */
         std::span<const std::uint32_t> active_path() const noexcept;
+
+        /**
+         * @brief Each state's score as the child of a state that selects by
+         *        utility, the last time it was scored, indexed as
+         *        @ref assets::state_tree::states; negative for never.
+         */
+        std::span<const float> state_scores() const noexcept;
 
         /** @brief The name of the active leaf state; empty when none is active. */
         std::string_view active_state() const noexcept;
