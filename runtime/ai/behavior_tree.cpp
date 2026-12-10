@@ -21,6 +21,7 @@
 #include <core/os/os.hpp>
 #include <core/vfs/vfs.hpp>
 #include <runtime/ai/env_query.hpp>
+#include <runtime/ai/smart_objects.hpp>
 #include <runtime/node.hpp>
 #if ALPHA_WITH_PHYSICS
 #include <runtime/components/nav_agent_component.hpp>
@@ -365,6 +366,7 @@ namespace runtime::ai
         tasks["clear"] = [](const assets::behavior_tree_node&) { return std::make_unique<clear_task>(); };
         tasks["log"] = [](const assets::behavior_tree_node&) { return std::make_unique<log_task>(); };
         tasks["run_query"] = [](const assets::behavior_tree_node&) { return make_run_query_task(); };
+        tasks["use_smart_object"] = [](const assets::behavior_tree_node&) { return make_use_smart_object_task(); };
 #if ALPHA_WITH_PHYSICS
         tasks["move_to"] = [](const assets::behavior_tree_node&) { return std::make_unique<move_to_task>(); };
 #endif

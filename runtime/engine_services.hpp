@@ -71,6 +71,7 @@ namespace runtime::ai
 {
     struct perception_world;
     struct query_system;
+    struct smart_objects;
 } // namespace runtime::ai
 namespace runtime::gameplay
 {
@@ -146,6 +147,8 @@ namespace runtime
         ai::perception_world* perception{nullptr};
         /** @brief The environment queries the AI runs (runtime/ai/env_query.hpp). */
         ai::query_system* queries{nullptr};
+        /** @brief The smart objects' slots and their claims (runtime/ai/smart_objects.hpp). */
+        ai::smart_objects* smart_objects{nullptr};
         /** @brief The pieces of the broken destructible nodes (runtime/debris_pool.hpp; with the engine's physics). */
         debris_pool* debris{nullptr};
         /** @brief The Lua state scripted behaviours run in. */

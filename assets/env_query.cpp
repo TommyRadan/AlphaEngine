@@ -27,11 +27,12 @@ namespace assets
             env_generator_type type;
         };
 
-        constexpr std::array<named_generator, 4> k_generators = {{
+        constexpr std::array<named_generator, 5> k_generators = {{
             {"grid", env_generator_type::grid},
             {"rings", env_generator_type::rings},
             {"navmesh", env_generator_type::navmesh},
             {"nodes", env_generator_type::nodes},
+            {"smart_objects", env_generator_type::smart_objects},
         }};
 
         struct named_test
@@ -242,6 +243,22 @@ namespace assets
                     if (!read_name(json, "component", where, out.component))
                     {
                         return false;
+                    }
+                    break;
+                case env_generator_type::smart_objects:
+                    warn_unknown(json, {"type", "around", "action", "tags", "radius"}, where);
+                    if (!read_float(json, "radius", where, out.radius, 0.0f) ||
+                        !read_name(json, "action", where, out.action))
+                    {
+                        return false;
+                    }
+                    if (const auto tags = json.find("tags"); tags != json.end())
+                    {
+                        if (!tags->is_string())
+                        {
+                            return fail(where + " 'tags' is not a string of comma-separated tags");
+                        }
+                        out.tags = tags->get<std::string>();
                     }
                     break;
                 }

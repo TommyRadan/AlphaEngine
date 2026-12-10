@@ -5,7 +5,8 @@
  * @file ai.hpp
  * @brief Behaviour trees: the tree asset, the component that runs one on a
  *        node, the blackboard, the tasks and conditions its leaves run and
- *        the live state a tool reads; state trees; environment queries.
+ *        the live state a tool reads; state trees; environment queries;
+ *        smart objects.
  *
  * A @c .btree.json asset (@c alpha::behavior_tree, read with
  * @c alpha::ai::load_behavior_tree) runs on a node through an
@@ -32,6 +33,13 @@
  * node over frames and hands the best candidate, or the sorted list, to a
  * callback, and a tree runs one with its built-in @c run_query task.
  *
+ * A smart object (@c alpha::smart_object_component, with a
+ * @c alpha::smart_object_slot_component on each of its slots' nodes)
+ * offers agents actions; the engine's @c alpha::ai::smart_objects
+ * (@c engine_services::smart_objects) finds, claims and releases its slots,
+ * emitting an @c alpha::ai::smart_object_event on the event bus for each,
+ * and a tree uses one with its built-in @c use_smart_object task.
+ *
  * @par Stability
  * Unstable: may change in a minor release (app/CLAUDE.md).
  *
@@ -46,8 +54,10 @@
 #include <runtime/ai/behavior_tree.hpp>
 #include <runtime/ai/blackboard.hpp>
 #include <runtime/ai/env_query.hpp>
+#include <runtime/ai/smart_objects.hpp>
 #include <runtime/ai/state_tree.hpp>
 #include <runtime/components/behavior_tree_component.hpp>
+#include <runtime/components/smart_object_component.hpp>
 #include <runtime/components/state_tree_component.hpp>
 
 namespace alpha
@@ -65,6 +75,8 @@ namespace alpha
     using assets::state_tree;
     using assets::state_tree_state;
     using runtime::behavior_tree_component;
+    using runtime::smart_object_component;
+    using runtime::smart_object_slot_component;
     using runtime::state_tree_component;
 
     /// The AI runtime: tasks, conditions, the blackboard, the tree instances' live state and the queries.

@@ -109,6 +109,7 @@ namespace runtime::ai
 {
     struct perception_world;
     struct query_system;
+    struct smart_objects;
 } // namespace runtime::ai
 namespace runtime::gameplay
 {
@@ -361,6 +362,9 @@ namespace runtime
         // The environment queries the AI runs. Outlives the scenes, so the
         // behaviour tree tasks waiting on one cancel it as they go.
         std::unique_ptr<runtime::ai::query_system> queries;
+        // The smart objects' claims. Outlives the scenes, so the tasks using a
+        // slot release it as they go.
+        std::unique_ptr<runtime::ai::smart_objects> smart_objects;
         // The Lua state scripted behaviours run in. Outlives the scenes, so
         // every scripted behaviour is gone before the state closes.
 #if ALPHA_WITH_SCRIPTING

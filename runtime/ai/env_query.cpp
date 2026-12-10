@@ -27,7 +27,9 @@
 #include <rendering_engine/debug_draw/debug_draw.hpp>
 #include <runtime/ai/behavior_tree.hpp>
 #include <runtime/ai/blackboard.hpp>
+#include <runtime/ai/smart_objects.hpp>
 #include <runtime/components/behavior_tree_component.hpp>
+#include <runtime/components/smart_object_component.hpp>
 #include <runtime/components/state_tree_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
@@ -276,6 +278,23 @@ namespace runtime::ai
                 break;
             case assets::env_generator_type::nodes:
                 collect_nodes(query, generator, around);
+                break;
+            case assets::env_generator_type::smart_objects:
+                if (subsystems != nullptr && subsystems->smart_objects != nullptr)
+                {
+                    smart_object_filter filter;
+                    filter.action = generator.action;
+                    filter.tags = split_names(generator.tags);
+                    filter.center = around.position;
+                    filter.radius = generator.radius;
+                    filter.max_results = assets::max_env_query_candidates;
+                    for (const smart_object_slot_ref& slot : subsystems->smart_objects->find(filter))
+                    {
+                        query.candidates.push_back(candidate{slot.position, slot.slot});
+                    }
+                    break;
+                }
+                warn_generator(query, "finds smart objects, which there is no subsystem for; it makes nothing");
                 break;
             }
             if (generator.project_to_navmesh && (generator.type == assets::env_generator_type::grid ||

@@ -41,7 +41,11 @@
  *   navigation holds the mesh);
  * - @c nodes: the active nodes of the enabled scenes that carry the
  *   registered component @c component, within @c radius of the context
- *   (every one for 0), each candidate at its node's position.
+ *   (every one for 0), each candidate at its node's position;
+ * - @c smart_objects: the slots of smart objects free to claim that offer
+ *   the @c action (any for none) and carry every one of the @c tags
+ *   (comma-separated), within @c radius of the context (every one for 0),
+ *   each candidate at its slot's node (runtime/ai/smart_objects.hpp).
  *
  * A @c grid's or @c rings' points are moved onto the navigation mesh, and
  * those it does not reach dropped, with @c "project_to_navmesh": true.
@@ -128,6 +132,7 @@ namespace assets
         rings,
         navmesh,
         nodes,
+        smart_objects,
     };
 
     /** @brief The candidates' generator. */
@@ -152,6 +157,10 @@ namespace assets
         std::uint32_t seed{1};
         /** @brief The registered component a @c nodes generator looks for. */
         std::string component;
+        /** @brief The action a @c smart_objects generator's slots offer; empty for any. */
+        std::string action;
+        /** @brief The tags a @c smart_objects generator's slots carry, comma-separated. */
+        std::string tags;
         /** @brief Whether a @c grid's or @c rings' points move onto the navigation mesh. */
         bool project_to_navmesh{false};
     };
