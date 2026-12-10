@@ -48,6 +48,8 @@ set(ALPHAENGINE_SHADER_SOURCES
     include/per_draw.hlsli
     include/per_frame.hlsli
     include/per_material.hlsli
+    include/ray_traced_reflection_common.hlsli
+    include/ray_traced_reflections.hlsli
     include/ray_traced_shadows.hlsli
     include/reflection_probes.hlsli
     include/reprojection.hlsli
@@ -129,6 +131,9 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/particle_scan.hlsl
     passes/particle_simulate.hlsl
     passes/particle_sort.hlsl
+    passes/ray_traced_reflection_spatial.hlsl
+    passes/ray_traced_reflection_temporal.hlsl
+    passes/ray_traced_reflections.hlsl
     passes/ray_traced_shadows.hlsl
     passes/ray_tracing_normals.hlsl
     passes/reactive_mask.hlsl

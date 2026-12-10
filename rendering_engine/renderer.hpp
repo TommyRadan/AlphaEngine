@@ -424,6 +424,12 @@ namespace rendering_engine
         bool ray_traced_shadows_active() const noexcept;
 
         /**
+         * @brief Whether the reflections are ray traced: @c graphics_settings::ray_traced_reflections was on at
+         *        init and the device has ray queries.
+         */
+        bool ray_traced_reflections_active() const noexcept;
+
+        /**
          * @brief Whether the dynamic irradiance volumes update their probes: @c graphics_settings::dynamic_gi was
          *        on at @ref init and the device has ray queries (see @ref dynamic_irradiance_pass).
          */
@@ -843,6 +849,7 @@ namespace rendering_engine
         // Whether the sun's shadow is ray traced and the dynamic irradiance
         // volumes are updated (see the accessors).
         bool m_ray_traced_shadows{false};
+        bool m_ray_traced_reflections{false};
 
         // Whether the depth pre-pass draws the surface target on every view
         // (graphics_settings::surface_target).

@@ -81,8 +81,9 @@ namespace rendering_engine
      * @brief What a ray learns of the instance it hit, as the std430 record
      *        @c shaders/include/ray_tracing_surfaces.hlsli reads: the rows of
      *        the normal matrix (object to world, for normals), the diffuse
-     *        albedo, the index of the geometry's first triangle normal and
-     *        the emitted radiance.
+     *        albedo, the index of the geometry's first triangle normal, the
+     *        emitted radiance and the specular reflectance
+     *        (@ref pack_ray_tracing_reflectance).
      */
     struct ray_tracing_surface
     {
@@ -90,7 +91,7 @@ namespace rendering_engine
         std::array<float, 3> albedo{};
         uint32_t first_triangle{0};
         std::array<float, 3> emission{};
-        uint32_t pad{0};
+        uint32_t reflectance{0};
     };
     static_assert(sizeof(ray_tracing_surface) == 80, "a surface mirrors the tracer's std430 record");
 
@@ -105,14 +106,33 @@ namespace rendering_engine
     ray_tracing_surface_colors(const material* mat, core::math::vec3& albedo, core::math::vec3& emission) noexcept;
 
     /**
+     * @brief A surface's specular reflectance in one word: @p f0, the
+     *        reflectance at normal incidence, in the low three bytes as
+     *        unorm8 red, green and blue, and its perceptual @p roughness in
+     *        the high byte, each clamped to [0, 1].
+     */
+    ALPHA_API uint32_t pack_ray_tracing_reflectance(const core::math::vec3& f0, float roughness) noexcept;
+
+    /**
+     * @brief The specular reflectance a ray sees on a surface of @p mat
+     *        (@ref pack_ray_tracing_reflectance): a standard material's
+     *        dielectric 0.04 blended toward its base colour by its
+     *        metalness, with its roughness; 0.04 at roughness 1 for any
+     *        other material.
+     */
+    ALPHA_API uint32_t ray_tracing_surface_reflectance(const material* mat) noexcept;
+
+    /**
      * @brief The record of an instance placed by @p normal_matrix (the
      *        inverse transpose of its world matrix) with the given colours,
-     *        its geometry's normals from @p first_triangle.
+     *        its geometry's normals from @p first_triangle, and its
+     *        @p reflectance.
      */
     ALPHA_API ray_tracing_surface pack_ray_tracing_surface(const core::math::mat4& normal_matrix,
                                                            const core::math::vec3& albedo,
                                                            const core::math::vec3& emission,
-                                                           uint32_t first_triangle) noexcept;
+                                                           uint32_t first_triangle,
+                                                           uint32_t reflectance = 0) noexcept;
 
     /**
      * @brief The acceleration structures of a render world, owned by the

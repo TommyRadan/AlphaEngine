@@ -118,6 +118,12 @@ namespace rendering_engine
             return m_metalness;
         }
 
+        /** @brief The perceptual roughness (@ref set_roughness). */
+        float roughness() const noexcept
+        {
+            return m_roughness;
+        }
+
         // The scalar surface values, as the setters of each set them.
         struct surface_values
         {

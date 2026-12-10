@@ -53,7 +53,7 @@ struct Surface
     float3 albedo;
     uint firstTriangle;
     float3 emission;
-    uint pad;
+    uint reflectance;
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<Params> u_params;

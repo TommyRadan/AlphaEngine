@@ -47,6 +47,7 @@
 #include "include/ambient_occlusion.hlsli"
 #include "include/baked_lighting.hlsli"
 #include "include/local_reflections.hlsli"
+#include "include/ray_traced_reflections.hlsli"
 #include "include/screen_space_reflections.hlsli"
 #include "include/subsurface.hlsli"
 #include "include/lit_vertex.hlsli"
@@ -207,8 +208,23 @@ float3 ibl_reflection(float3 worldPosition, float3 R, float roughness)
     // The local reflection probes around the surface take over from the
     // environment where their boxes reach.
     prefiltered = local_reflections(worldPosition, R, roughness, prefiltered);
-    // What the reflection meets on screen takes over from both where the
+    // Where the reflections are ray traced (include/ray_traced_reflections.hlsli),
+    // what the rays hit takes over from both below the roughness cutoff,
+    // the probes and the environment keeping what they missed; elsewhere
+    // what the reflection meets on screen takes over from both where the
     // trace through the previous frame finds it.
+    float3 traced;
+    float hit;
+    float weight;
+    if (ray_traced_reflection(worldPosition, roughness, traced, hit, weight))
+    {
+        float3 rayTraced = lerp(prefiltered, traced, hit);
+        if (weight >= 1.0)
+        {
+            return rayTraced;
+        }
+        return lerp(screen_space_reflections(worldPosition, R, roughness, prefiltered), rayTraced, weight);
+    }
     return screen_space_reflections(worldPosition, R, roughness, prefiltered);
 }
 
