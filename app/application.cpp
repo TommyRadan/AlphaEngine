@@ -287,8 +287,43 @@ namespace app
         m_default_project = std::move(value);
     }
 
+    struct application::running
+    {
+        explicit running(runtime::game_module_registry& modules) : libraries{modules} {}
+
+        // Unloaded after the engine below goes, whose scenes hold what their
+        // modules made.
+        module_libraries libraries;
+        std::unique_ptr<runtime::engine> engine;
+        // Decided once, before the engine comes up: a run nobody watches
+        // reports a failure through the log and its exit code alone, since a
+        // modal message box would block it until someone dismissed it.
+        bool show_message_box{false};
+        // Set when the frame loop failed and the engine was taken down.
+        bool failed{false};
+#if defined(ALPHAENGINE_TOOLS)
+        runtime::module_settings module_options;
+        std::vector<core::subscription> reload_triggers;
+#endif
+    };
+
+    application::~application() = default;
+
     int application::run()
     {
+        if (const std::optional<int> ended = start())
+        {
+            return *ended;
+        }
+        while (frame())
+        {
+        }
+        return stop();
+    }
+
+    std::optional<int> application::start()
+    {
+        m_running.reset();
         const project_command_line options = split_project_option(m_argc, m_argv);
         std::string project_error;
         const std::optional<selected_project> chosen = select_project(
@@ -356,14 +391,16 @@ namespace app
         // executable's own. They are unloaded when this object goes, after
         // the engine below, whose scenes hold what their modules made. In a
         // tools build they reload when rebuilt (modules.hot_reload).
-        module_libraries libraries{m_modules};
+        auto state = std::make_unique<running>(m_modules);
+        module_libraries& libraries = state->libraries;
 #if defined(ALPHAENGINE_TOOLS)
         // A tools build loads a project's libraries from copies, so a tool's
         // reload request (runtime::reload_module_libraries) reloads them, and
         // loads the ones skipped here once they exist; modules.hot_reload
         // adds reloading a library whose file was rebuilt.
         engine_settings.settings_file = startup.settings_file;
-        const runtime::module_settings module_options = engine_settings.modules;
+        state->module_options = engine_settings.modules;
+        const runtime::module_settings& module_options = state->module_options;
         if (!selected->module_libraries.empty())
         {
             std::error_code ignored;
@@ -402,14 +439,12 @@ namespace app
 
         LOG_INF("Engine starting: initializing subsystems");
 
-        // Construct the owning engine on the stack around the resolved
-        // settings; it lives for this scope, and the game reaches it only
-        // through the services it is handed (install_project).
-        runtime::engine engine{std::move(engine_settings)};
-        // Decided once, for both failure paths below: a run nobody watches
-        // reports a failure through the log and its exit code alone, since a
-        // modal message box would block it until someone dismissed it.
+        // The engine lives until stop(); the game reaches it only through the
+        // services it is handed (install_project).
+        state->engine = std::make_unique<runtime::engine>(std::move(engine_settings));
+        runtime::engine& engine = *state->engine;
         const bool show_message_box = may_show_message_box(engine.settings->diagnostics);
+        state->show_message_box = show_message_box;
         // The tools see the project picked above, from their init on.
         runtime::project_info project_info = make_project_info(*chosen);
         project_info.skipped_modules = resolved->skipped;
@@ -500,7 +535,7 @@ namespace app
 #if defined(ALPHAENGINE_TOOLS)
             // A tool's request, and with modules.hot_reload the reload key,
             // reload every library at the next frame boundary.
-            std::vector<core::subscription> reload_triggers;
+            std::vector<core::subscription>& reload_triggers = state->reload_triggers;
             if (libraries.hot_reload_enabled())
             {
                 reload_triggers.push_back(engine.events->subscribe<runtime::reload_module_libraries>(
@@ -524,34 +559,83 @@ namespace app
                         module_options.reload_key.c_str());
             }
 #endif
+        }
+        catch (const std::exception& e)
+        {
+            fail_running(*state, e.what());
+            return EXIT_FAILURE;
+        }
+        m_running = std::move(state);
+        return std::nullopt;
+    }
 
-            while (!engine.is_quit_requested())
-            {
-                engine.tick();
+    void application::fail_running(running& state, const char* what)
+    {
+        runtime::engine& engine = *state.engine;
+        LOG_ERR("Unrecoverable error in main loop: %s", what);
+        if (state.show_message_box && engine.window != nullptr)
+        {
+            engine.window->show_message("Error", what);
+        }
+        // engine_start went out (at least partly), so its listeners may hold
+        // live engine objects: tell them to let go, then take the subsystems
+        // down.
+        shut_down_after_failure(engine, true);
+        state.failed = true;
+    }
+
+    bool application::frame()
+    {
+        if (m_running == nullptr || m_running->failed)
+        {
+            return false;
+        }
+        runtime::engine& engine = *m_running->engine;
+        if (engine.is_quit_requested())
+        {
+            return false;
+        }
+        try
+        {
+            engine.tick();
 #if defined(ALPHAENGINE_TOOLS)
-                // Between two frames: no scene is being walked.
-                libraries.update(&engine.services());
-                install_late_modules(engine, libraries, m_modules);
+            // Between two frames: no scene is being walked.
+            m_running->libraries.update(&engine.services());
+            install_late_modules(engine, m_running->libraries, m_modules);
 #endif
-            }
+        }
+        catch (const std::exception& e)
+        {
+            fail_running(*m_running, e.what());
+            return false;
+        }
+        return !engine.is_quit_requested();
+    }
 
+    int application::stop()
+    {
+        if (m_running == nullptr)
+        {
+            return EXIT_SUCCESS;
+        }
+        // Taken out of the application first, so the run is over however
+        // this returns; the engine goes before the module libraries.
+        const std::unique_ptr<running> state = std::move(m_running);
+        if (state->failed)
+        {
+            return EXIT_FAILURE;
+        }
+        runtime::engine& engine = *state->engine;
+        try
+        {
             LOG_INF("Quit requested: broadcasting engine_stop");
             engine.broadcast_engine_stop();
         }
         catch (const std::exception& e)
         {
-            LOG_ERR("Unrecoverable error in main loop: %s", e.what());
-            if (show_message_box && engine.window != nullptr)
-            {
-                engine.window->show_message("Error", e.what());
-            }
-            // engine_start went out (at least partly), so its listeners may hold
-            // live engine objects: tell them to let go, then take the subsystems
-            // down.
-            shut_down_after_failure(engine, true);
+            fail_running(*state, e.what());
             return EXIT_FAILURE;
         }
-
         LOG_INF("Engine shutting down: tearing down subsystems");
         engine.quit();
         LOG_INF("Engine stopped cleanly");
