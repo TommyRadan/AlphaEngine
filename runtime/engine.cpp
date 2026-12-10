@@ -409,6 +409,25 @@ namespace runtime
                     asset_database->cooked_path_of(core::os::generic_path_to_utf8(path.lexically_normal()));
                 return cooked.has_value() ? core::os::utf8_path(*cooked) : std::filesystem::path{};
             });
+        // An audio asset's meta says whether it is an ambisonic sound field
+        // (`"ambisonic": true` in its import settings), which keeps its four channels.
+        audio->set_clip_settings_resolver(
+            [this](const std::filesystem::path& path)
+            {
+                core::audio_clip_settings settings;
+                if (asset_database == nullptr || path.is_absolute())
+                {
+                    return settings;
+                }
+                const assets::asset_record* record =
+                    asset_database->find(core::os::generic_path_to_utf8(path.lexically_normal()));
+                if (record != nullptr && record->settings.is_object())
+                {
+                    const auto found = record->settings.find("ambisonic");
+                    settings.ambisonic = found != record->settings.end() && found->is_boolean() && found->get<bool>();
+                }
+                return settings;
+            });
 #endif
         // The built-in materials inside @c renderer are deferred
         // until init() because they build shader modules and pipelines

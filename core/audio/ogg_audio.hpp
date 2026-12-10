@@ -34,7 +34,7 @@ namespace core
         ogg_codec codec{ogg_codec::vorbis};
         /** @brief The rate the decoder outputs: Vorbis's own, 48000 for Opus. */
         std::uint32_t sample_rate{0};
-        /** @brief 1 or 2: the decoder takes no other count. */
+        /** @brief 1 to 8: Vorbis of any of those, Opus of mapping 0 (1 or 2), 1 or 2 (ambisonics). */
         std::uint32_t channels{0};
         /** @brief The decoded frames at @ref sample_rate: the end granule position, less Opus's pre-skip. */
         std::uint64_t frames{0};
@@ -66,8 +66,9 @@ namespace core
      *        @p tail (a file's last 64 KiB hold its last page). The two may
      *        overlap or be the same bytes.
      * @param error Receives a one-line reason on failure, when not null.
-     * @return @c std::nullopt for anything but a mono or stereo Vorbis
-     *         stream or a mono or stereo Opus stream of channel mapping 0.
+     * @return @c std::nullopt for anything but a Vorbis stream of one to
+     *         eight channels, or an Opus stream of channel mapping 0 (mono or
+     *         stereo), 1 or 2 (up to eight channels).
      */
     ALPHA_API std::optional<ogg_audio_info> read_ogg_audio_info(const std::byte* head,
                                                                 std::size_t head_size,
@@ -76,14 +77,18 @@ namespace core
                                                                 std::string* error = nullptr);
 
     /**
-     * @brief Decodes one Ogg Vorbis or Ogg Opus stream to stereo float
-     *        frames, from bytes handed over in pieces of any size.
+     * @brief Decodes one Ogg Vorbis or Ogg Opus stream to float frames of
+     *        the channels asked for at construction (stereo by default), from
+     *        bytes handed over in pieces of any size.
      *
      * @ref feed appends the file's next bytes; @ref decode returns as many
      * frames as the bytes fed so far make, up to the count asked, and 0
      * when it needs more (or the stream is done). The codec comes from the
-     * stream's first packet. Output is interleaved stereo at the stream's
-     * rate (@ref sample_rate), a mono stream on both channels; Opus's
+     * stream's first packet. Output is interleaved at the stream's rate
+     * (@ref sample_rate): in stereo, a mono stream on both channels and a
+     * stream of more channels failing; or in the stream's own channels, in
+     * its order (an ambisonic stream's four), a stream of another count
+     * failing. Opus's
      * pre-skip is dropped and the last page's granule position trims the
      * end, so a whole stream decodes to exactly @ref ogg_audio_info::frames
      * frames. Only the first logical stream is decoded; a chained stream
@@ -93,7 +98,8 @@ namespace core
     class ALPHA_API ogg_audio_decoder
     {
     public:
-        ogg_audio_decoder();
+        /** @brief A decoder whose output frames hold @p output_channels channels (2, the default, up to 8). */
+        explicit ogg_audio_decoder(std::uint32_t output_channels = 2);
         ~ogg_audio_decoder();
 
         ogg_audio_decoder(const ogg_audio_decoder&) = delete;
@@ -103,8 +109,8 @@ namespace core
         void feed(const std::byte* bytes, std::size_t size);
 
         /**
-         * @brief Writes up to @p max_frames stereo frames (two floats each)
-         *        to @p out.
+         * @brief Writes up to @p max_frames frames (as many floats each as the
+         *        output's channels) to @p out.
          * @return The frames written: fewer than asked when the bytes fed so
          *         far make no more, at the end of the stream or at a packet
          *         that fails to decode (@ref failed).
@@ -168,8 +174,15 @@ namespace core
          */
         bool seek(std::uint64_t byte_offset, std::uint64_t frame);
 
+        /** @brief The channels each output frame holds. */
+        std::uint32_t output_channels() const noexcept
+        {
+            return m_output_channels;
+        }
+
     private:
         struct state;
+        std::uint32_t m_output_channels{2};
         std::unique_ptr<state> m_state;
     };
 } // namespace core

@@ -79,16 +79,47 @@ namespace core
         return std::nullopt;
     }
 
-    bool wav_streamable(const wav_layout& layout)
+    bool wav_streamable(const wav_layout& layout, std::uint32_t channels)
     {
         const bool pcm16 = layout.format == 1 && layout.bits_per_sample == 16;
         const bool float32 = layout.format == 3 && layout.bits_per_sample == 32;
-        return (pcm16 || float32) && (layout.channels == 1 || layout.channels == 2) && layout.sample_rate > 0;
+        const bool count = channels == 2 ? layout.channels == 1 || layout.channels == 2 : layout.channels == channels;
+        return (pcm16 || float32) && count && layout.sample_rate > 0;
     }
 
-    void convert_wav_frames(const std::byte* data, std::size_t frames, const wav_layout& layout, float* out) noexcept
+    void convert_wav_frames(const std::byte* data,
+                            std::size_t frames,
+                            const wav_layout& layout,
+                            float* out,
+                            std::uint32_t out_channels) noexcept
     {
         const std::size_t channels = layout.channels;
+        if (out_channels != 2)
+        {
+            // The file's own channels, as they are.
+            const std::size_t copied = std::min<std::size_t>(channels, out_channels);
+            for (std::size_t frame = 0; frame < frames; ++frame)
+            {
+                for (std::size_t channel = 0; channel < out_channels; ++channel)
+                {
+                    float sample = 0.0f;
+                    if (channel < copied)
+                    {
+                        const std::byte* at = data + (frame * channels + channel) * (layout.bits_per_sample / 8u);
+                        if (layout.format == 3)
+                        {
+                            std::memcpy(&sample, at, sizeof(float));
+                        }
+                        else
+                        {
+                            sample = static_cast<float>(static_cast<std::int16_t>(read_u16(at))) / 32768.0f;
+                        }
+                    }
+                    out[frame * out_channels + channel] = sample;
+                }
+            }
+            return;
+        }
         // wav_streamable admits one or two channels; bounding the loop by the
         // array as well lets the compiler see that the writes stay inside it.
         const std::size_t read = std::min<std::size_t>(channels, 2);

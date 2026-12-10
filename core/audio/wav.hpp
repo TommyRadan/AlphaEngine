@@ -53,17 +53,23 @@ namespace core
     ALPHA_API std::optional<wav_layout> read_wav_layout(const std::byte* bytes, std::size_t size);
 
     /**
-     * @brief Whether a stream can convert samples of @p layout: mono or
-     *        stereo 16-bit integer or 32-bit float PCM.
+     * @brief Whether a stream can convert samples of @p layout to frames of
+     *        @p channels channels: 16-bit integer or 32-bit float PCM, mono
+     *        or stereo for stereo frames (the default), else of exactly
+     *        @p channels channels (an ambisonic file's four).
      */
-    ALPHA_API bool wav_streamable(const wav_layout& layout);
+    ALPHA_API bool wav_streamable(const wav_layout& layout, std::uint32_t channels = 2);
 
     /**
      * @brief Converts @p frames frames of @p layout's samples at @p data to
-     *        stereo float frames at @p out (two floats each, in [-1, 1]), a
-     *        mono sample on both channels. @p layout must be
-     *        @ref wav_streamable.
+     *        float frames of @p channels channels at @p out (in [-1, 1]):
+     *        stereo, a mono sample on both channels, or the file's own
+     *        channels as they are. @p layout must be @ref wav_streamable for
+     *        @p channels.
      */
-    ALPHA_API void
-    convert_wav_frames(const std::byte* data, std::size_t frames, const wav_layout& layout, float* out) noexcept;
+    ALPHA_API void convert_wav_frames(const std::byte* data,
+                                      std::size_t frames,
+                                      const wav_layout& layout,
+                                      float* out,
+                                      std::uint32_t channels = 2) noexcept;
 } // namespace core

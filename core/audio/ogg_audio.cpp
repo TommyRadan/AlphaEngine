@@ -4,11 +4,13 @@
 #include <core/audio/ogg_audio.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <vector>
 
 #include <ogg/ogg.h>
 #include <opus.h>
+#include <opus_multistream.h>
 #include <vorbis/codec.h>
 
 namespace core
@@ -60,6 +62,12 @@ namespace core
             std::uint32_t pre_skip{0};
             std::int16_t gain{0};
             std::uint32_t mapping{0};
+            // The streams the packets hold, the coupled (stereo) ones among
+            // them, and each output channel's stream channel: mapping 0's
+            // one stream of the channels, or the header's table.
+            std::uint32_t streams{1};
+            std::uint32_t coupled{0};
+            std::array<unsigned char, 8> table{};
         };
 
         std::optional<opus_head> parse_opus_head(const std::byte* packet, std::size_t size, std::string& error)
@@ -80,9 +88,35 @@ namespace core
             head.pre_skip = read_u16(packet + 10);
             head.gain = static_cast<std::int16_t>(read_u16(packet + 16));
             head.mapping = static_cast<std::uint32_t>(packet[18]);
-            if (head.mapping != 0 || head.channels < 1 || head.channels > 2)
+            if (head.mapping == 0)
             {
-                error = "only mono and stereo Opus (channel mapping 0) is decoded";
+                if (head.channels < 1 || head.channels > 2)
+                {
+                    error = "Opus of channel mapping 0 is mono or stereo";
+                    return std::nullopt;
+                }
+                head.streams = 1;
+                head.coupled = head.channels - 1;
+                head.table = {0, 1};
+                return head;
+            }
+            // Mappings 1 (surround) and 2 (ambisonics) carry a table of the
+            // streams and each channel's place in them.
+            if ((head.mapping != 1 && head.mapping != 2) || head.channels < 1 || head.channels > 8 ||
+                size < 21 + static_cast<std::size_t>(head.channels))
+            {
+                error = "only Opus of channel mapping 0, 1 or 2, up to eight channels, is decoded";
+                return std::nullopt;
+            }
+            head.streams = static_cast<std::uint32_t>(packet[19]);
+            head.coupled = static_cast<std::uint32_t>(packet[20]);
+            for (std::size_t channel = 0; channel < head.channels; ++channel)
+            {
+                head.table[channel] = static_cast<unsigned char>(packet[21 + channel]);
+            }
+            if (head.streams == 0 || head.coupled > head.streams)
+            {
+                error = "an Opus channel mapping table is invalid";
                 return std::nullopt;
             }
             return head;
@@ -140,9 +174,9 @@ namespace core
             info.codec = ogg_codec::vorbis;
             info.channels = static_cast<std::uint32_t>(packet[11]);
             info.sample_rate = read_u32(packet + 12);
-            if (info.channels < 1 || info.channels > 2 || info.sample_rate == 0)
+            if (info.channels < 1 || info.channels > 8 || info.sample_rate == 0)
             {
-                return failed("only mono and stereo Vorbis is decoded");
+                return failed("only Vorbis of one to eight channels is decoded");
             }
         }
         else if (starts_with(packet, packet_size, "OpusHead", 8))
@@ -192,31 +226,19 @@ namespace core
     {
         ogg_sync_state sync{};
         ogg_stream_state stream{};
-        bool stream_open{false};
-        // The last page of the stream is in: once its packets are out, it is done.
-        bool eos_page{false};
         std::int64_t end_granule{-1};
-        bool done{false};
-        bool failed{false};
         std::string error;
-
-        std::optional<ogg_codec> codec;
-        std::uint32_t channels{0};
-        std::uint32_t sample_rate{0};
-        int headers{0};
 
         vorbis_info vorbis{};
         vorbis_comment comment{};
         vorbis_dsp_state dsp{};
         vorbis_block block{};
-        bool vorbis_ready{false};
 
-        OpusDecoder* opus{nullptr};
-        std::uint32_t pre_skip{0};
-        std::uint32_t skip_left{0};
+        OpusMSDecoder* opus{nullptr};
         std::vector<float> opus_output;
 
-        // Stereo frames decoded and not yet returned, from @c pending_at on.
+        // Frames of @c output_channels decoded and not yet returned, from
+        // @c pending_at on.
         std::vector<float> pending;
         std::size_t pending_at{0};
         // Frames output so far, after the pre-skip.
@@ -225,16 +247,34 @@ namespace core
         // stream's first byte, and where its first audio page starts.
         std::uint64_t consumed{0};
         std::optional<std::uint64_t> audio_offset;
-        // A seek (ogg_audio_decoder::seek): until the first page whose
-        // packets are all decoded tells where the output is, what is decoded
-        // is held back; then everything before the frame sought, in granule
-        // units, is dropped.
-        bool aligning{false};
+        // The frame a seek (ogg_audio_decoder::seek) looks for, in granule
+        // units; see @c aligning.
         std::uint64_t seek_granule{0};
         // The granule position of the last page paged in.
         std::int64_t page_granule{-1};
 
-        state()
+        std::optional<ogg_codec> codec;
+        // The channels the output frames hold: 2 (a mono stream on both), or
+        // the stream's own count, which must then be this.
+        std::uint32_t output_channels{2};
+        std::uint32_t channels{0};
+        std::uint32_t sample_rate{0};
+        int headers{0};
+        std::uint32_t pre_skip{0};
+        std::uint32_t skip_left{0};
+
+        bool stream_open{false};
+        // The last page of the stream is in: once its packets are out, it is done.
+        bool eos_page{false};
+        bool done{false};
+        bool failed{false};
+        bool vorbis_ready{false};
+        // A seek: until the first page whose packets are all decoded tells
+        // where the output is, what is decoded is held back; then everything
+        // before @c seek_granule is dropped.
+        bool aligning{false};
+
+        explicit state(std::uint32_t output) : output_channels{output}
         {
             ogg_sync_init(&sync);
             vorbis_info_init(&vorbis);
@@ -252,7 +292,7 @@ namespace core
             vorbis_info_clear(&vorbis);
             if (opus != nullptr)
             {
-                opus_decoder_destroy(opus);
+                opus_multistream_decoder_destroy(opus);
             }
             if (stream_open)
             {
@@ -281,7 +321,7 @@ namespace core
         {
             aligning = false;
             const auto end = static_cast<std::uint64_t>(page_granule);
-            const std::size_t held = (pending.size() - pending_at) / 2;
+            const std::size_t held = (pending.size() - pending_at) / output_channels;
             if (seek_granule >= end)
             {
                 pending_at = pending.size();
@@ -289,7 +329,7 @@ namespace core
             }
             else if (end - seek_granule < held)
             {
-                pending_at += static_cast<std::size_t>(held - (end - seek_granule)) * 2;
+                pending_at += static_cast<std::size_t>(held - (end - seek_granule)) * output_channels;
             }
             const std::uint64_t at = std::max(end, seek_granule);
             produced = at > pre_skip ? at - pre_skip : 0;
@@ -384,15 +424,36 @@ namespace core
                 pending_at = 0;
             }
             const std::size_t base = pending.size();
-            pending.resize(base + count * 2);
+            pending.resize(base + count * output_channels);
             for (std::size_t i = 0; i < count; ++i)
             {
                 const std::size_t frame = first + i;
-                const float left = sample_of(frame, 0);
-                pending[base + i * 2] = left;
-                pending[base + i * 2 + 1] = channels == 2 ? sample_of(frame, 1) : left;
+                float* out = pending.data() + base + i * output_channels;
+                if (output_channels == 2)
+                {
+                    const float left = sample_of(frame, 0);
+                    out[0] = left;
+                    out[1] = channels == 2 ? sample_of(frame, 1) : left;
+                    continue;
+                }
+                for (std::size_t channel = 0; channel < output_channels; ++channel)
+                {
+                    out[channel] = sample_of(frame, channel);
+                }
             }
             produced += count;
+        }
+
+        // Fails a stream whose channels the output cannot hold: two output
+        // channels take a mono or stereo stream, any other count a stream of
+        // as many.
+        void check_channels()
+        {
+            if (output_channels == 2 ? channels < 1 || channels > 2 : channels != output_channels)
+            {
+                fail(output_channels == 2 ? "only mono and stereo Ogg audio is decoded to stereo"
+                                          : "the Ogg stream has another channel count than the output asked for");
+            }
         }
 
         void identify(const ogg_packet& packet)
@@ -426,10 +487,7 @@ namespace core
                 {
                     channels = static_cast<std::uint32_t>(vorbis.channels);
                     sample_rate = static_cast<std::uint32_t>(vorbis.rate);
-                    if (channels < 1 || channels > 2)
-                    {
-                        fail("only mono and stereo Vorbis is decoded");
-                    }
+                    check_channels();
                 }
                 else if (headers == 3)
                 {
@@ -470,16 +528,25 @@ namespace core
                     failed = true;
                     return;
                 }
+                channels = head->channels;
+                check_channels();
+                if (failed)
+                {
+                    return;
+                }
                 int result = OPUS_OK;
-                opus = opus_decoder_create(
-                    static_cast<opus_int32>(k_opus_rate), static_cast<int>(head->channels), &result);
+                opus = opus_multistream_decoder_create(static_cast<opus_int32>(k_opus_rate),
+                                                       static_cast<int>(head->channels),
+                                                       static_cast<int>(head->streams),
+                                                       static_cast<int>(head->coupled),
+                                                       head->table.data(),
+                                                       &result);
                 if (result != OPUS_OK || opus == nullptr)
                 {
                     fail("the Opus decoder could not start");
                     return;
                 }
-                opus_decoder_ctl(opus, OPUS_SET_GAIN(head->gain));
-                channels = head->channels;
+                opus_multistream_decoder_ctl(opus, OPUS_SET_GAIN(head->gain));
                 sample_rate = k_opus_rate;
                 pre_skip = head->pre_skip;
                 skip_left = head->pre_skip;
@@ -495,7 +562,7 @@ namespace core
                 audio_offset = consumed;
                 return;
             }
-            const int frames = opus_decode_float(
+            const int frames = opus_multistream_decode_float(
                 opus, packet.packet, static_cast<opus_int32>(packet.bytes), opus_output.data(), k_max_opus_frames, 0);
             if (frames < 0)
             {
@@ -530,7 +597,11 @@ namespace core
         }
     };
 
-    ogg_audio_decoder::ogg_audio_decoder() : m_state{std::make_unique<state>()} {}
+    ogg_audio_decoder::ogg_audio_decoder(std::uint32_t output_channels)
+        : m_output_channels{std::clamp<std::uint32_t>(output_channels, 1, 8)},
+          m_state{std::make_unique<state>(m_output_channels)}
+    {
+    }
 
     ogg_audio_decoder::~ogg_audio_decoder() = default;
 
@@ -556,12 +627,13 @@ namespace core
         std::size_t written = 0;
         while (written < max_frames)
         {
-            const std::size_t pending = s.aligning ? 0 : (s.pending.size() - s.pending_at) / 2;
+            const std::size_t stride = s.output_channels;
+            const std::size_t pending = s.aligning ? 0 : (s.pending.size() - s.pending_at) / stride;
             if (pending > 0)
             {
                 const std::size_t count = std::min(pending, max_frames - written);
-                std::copy_n(s.pending.data() + s.pending_at, count * 2, out + written * 2);
-                s.pending_at += count * 2;
+                std::copy_n(s.pending.data() + s.pending_at, count * stride, out + written * stride);
+                s.pending_at += count * stride;
                 written += count;
                 continue;
             }
@@ -644,7 +716,7 @@ namespace core
         }
         if (s.opus != nullptr)
         {
-            opus_decoder_ctl(s.opus, OPUS_RESET_STATE);
+            opus_multistream_decoder_ctl(s.opus, OPUS_RESET_STATE);
             s.skip_left = s.pre_skip;
         }
         return true;
@@ -652,7 +724,7 @@ namespace core
 
     void ogg_audio_decoder::reset()
     {
-        m_state = std::make_unique<state>();
+        m_state = std::make_unique<state>(m_output_channels);
     }
 
     bool ogg_audio_decoder::read_headers()

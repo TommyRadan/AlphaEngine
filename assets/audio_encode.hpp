@@ -58,9 +58,10 @@ namespace assets
     pcm_audio resample_audio(const pcm_audio& audio, std::uint32_t sample_rate, bool loop = false);
 
     /**
-     * @brief Encodes @p audio as Ogg Vorbis at its own rate, with variable
-     *        bitrate @p quality (libvorbis's scale, -0.1 to 1: 0.4 is about
-     *        128 kbit/s for stereo at 44.1 kHz).
+     * @brief Encodes @p audio, of one to eight channels (an ambisonic
+     *        field's four kept in their order), as Ogg Vorbis at its own
+     *        rate, with variable bitrate @p quality (libvorbis's scale, -0.1
+     *        to 1: 0.4 is about 128 kbit/s for stereo at 44.1 kHz).
      * @param error Receives a one-line reason when nothing is written.
      * @return The file's bytes; empty on failure.
      */

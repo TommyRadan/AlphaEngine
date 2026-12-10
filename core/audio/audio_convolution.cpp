@@ -95,7 +95,7 @@ namespace core
 
     std::shared_ptr<audio_impulse_response> make_impulse_response(const audio_clip& clip, std::uint32_t sample_rate)
     {
-        if (clip.samples.empty() || clip.frame_count == 0 || clip.sample_rate == 0)
+        if (clip.samples.empty() || clip.frame_count == 0 || clip.sample_rate == 0 || clip.channels != 2)
         {
             return nullptr;
         }

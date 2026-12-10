@@ -62,7 +62,11 @@ namespace core
          *        it once or, with @p loop, over and over, through a ring of
          *        @p capacity frames (at least two chunks).
          */
-        audio_stream(std::filesystem::path path, const wav_layout& layout, bool loop, std::uint32_t capacity);
+        audio_stream(std::filesystem::path path,
+                     const wav_layout& layout,
+                     bool loop,
+                     std::uint32_t capacity,
+                     std::uint32_t channels = 2);
 
         /**
          * @brief A stream of the Ogg file @p path, of @p file_bytes bytes,
@@ -74,7 +78,14 @@ namespace core
                      const ogg_audio_info& info,
                      std::uint64_t file_bytes,
                      bool loop,
-                     std::uint32_t capacity);
+                     std::uint32_t capacity,
+                     std::uint32_t channels = 2);
+
+        /** @brief The channels of the ring's frames: 2, or an ambisonic clip's four, as it was made with. */
+        std::uint32_t channels() const noexcept
+        {
+            return m_channels;
+        }
 
         audio_stream(const audio_stream&) = delete;
         audio_stream& operator=(const audio_stream&) = delete;
@@ -114,6 +125,10 @@ namespace core
          *        not published yet.
          */
         bool read(std::uint64_t frame, float& left, float& right) const noexcept;
+
+        /** @brief Mix: frame @p frame, its @ref channels samples into @p out; false, leaving it alone, when not
+         * published. */
+        bool read(std::uint64_t frame, float* out) const noexcept;
 
         /** @brief Mix: every frame before @p frame is played; its ring space may be reused. */
         void release(std::uint64_t frame) noexcept;
@@ -185,6 +200,7 @@ namespace core
         std::filesystem::path m_path;
         wav_layout m_layout;
         std::uint32_t m_sample_rate{0};
+        std::uint32_t m_channels{2};
         std::uint64_t m_file_frames{0};
         bool m_loop{false};
         std::uint32_t m_capacity{0};

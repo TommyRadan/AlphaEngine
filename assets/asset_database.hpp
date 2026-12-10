@@ -175,7 +175,10 @@ namespace assets
      *        texture's @c color_space (@c "srgb"), @c mipmaps (true) and
      *        @c compression (@c "none"); a model's @c scale (1); an audio
      *        asset's @c format (@c "source", copied as it is; see
-     *        assets/cook.hpp); an empty object for the rest.
+     *        assets/cook.hpp), to which a meta may add @c "ambisonic": true
+     *        for a first-order ambisonic field of four channels, which the
+     *        mixer keeps whole (@c core::audio_clip_settings); an empty
+     *        object for the rest.
      */
     ALPHA_API nlohmann::json default_import_settings(std::string_view importer);
 

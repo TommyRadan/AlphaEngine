@@ -350,23 +350,36 @@ namespace core
         m_clips.clear();
     }
 
-    std::shared_ptr<audio_clip> audio::decode_wav(const std::vector<std::byte>& bytes, const std::string& label)
+    std::shared_ptr<audio_clip>
+    audio::decode_wav(const std::vector<std::byte>& bytes, const std::string& label, std::uint32_t channels)
     {
         if (m_decoder == nullptr)
         {
             LOG_ERR("core::audio: no decoder for '%s'", label.c_str());
             return nullptr;
         }
+        if (channels != k_mixer_channels)
+        {
+            // A sound field keeps the file's channels, which must be as many.
+            const std::optional<wav_layout> layout = read_wav_layout(bytes.data(), bytes.size());
+            if (!layout.has_value() || layout->channels != channels)
+            {
+                LOG_ERR("core::audio: '%s' is ambisonic but does not hold %u channels", label.c_str(), channels);
+                return nullptr;
+            }
+        }
 
         auto clip = std::make_shared<audio_clip>();
         std::string error;
-        if (!m_decoder->decode_wav(bytes, k_mixer_sample_rate, k_mixer_channels, clip->samples, error))
+        if (!m_decoder->decode_wav(bytes, k_mixer_sample_rate, channels, clip->samples, error))
         {
             LOG_ERR("core::audio: could not decode '%s': %s", label.c_str(), error.c_str());
             return nullptr;
         }
 
-        clip->frame_count = static_cast<std::uint32_t>(clip->samples.size() / k_mixer_channels);
+        clip->channels = channels;
+        clip->ambisonic = channels != k_mixer_channels;
+        clip->frame_count = static_cast<std::uint32_t>(clip->samples.size() / channels);
         if (clip->frame_count == 0)
         {
             LOG_ERR("core::audio: '%s' decoded to no audio data", label.c_str());
@@ -394,11 +407,17 @@ namespace core
         m_resolver = std::move(resolver);
     }
 
-    std::shared_ptr<audio_clip> audio::decode_ogg(const std::vector<std::byte>& bytes, const std::string& label)
+    void audio::set_clip_settings_resolver(std::function<audio_clip_settings(const std::filesystem::path&)> resolver)
+    {
+        m_clip_settings = std::move(resolver);
+    }
+
+    std::shared_ptr<audio_clip>
+    audio::decode_ogg(const std::vector<std::byte>& bytes, const std::string& label, std::uint32_t channels)
     {
         const std::optional<ogg_audio_info> info =
             read_ogg_audio_info(bytes.data(), bytes.size(), bytes.data(), bytes.size());
-        ogg_audio_decoder decoder;
+        ogg_audio_decoder decoder{channels};
         decoder.feed(bytes.data(), bytes.size());
         auto clip = std::make_shared<audio_clip>();
         // The length the last page states sizes the samples at once, as far
@@ -410,15 +429,15 @@ namespace core
         {
             const std::uint64_t frames = std::min<std::uint64_t>(
                 {info->frames, std::uint64_t{bytes.size()} * k_max_frames_per_byte, UINT32_MAX});
-            clip->samples.reserve(static_cast<std::size_t>(frames) * k_mixer_channels);
+            clip->samples.reserve(static_cast<std::size_t>(frames) * channels);
         }
         constexpr std::size_t k_block_frames = 4096;
         for (;;)
         {
             const std::size_t at = clip->samples.size();
-            clip->samples.resize(at + k_block_frames * k_mixer_channels);
+            clip->samples.resize(at + k_block_frames * channels);
             const std::size_t frames = decoder.decode(clip->samples.data() + at, k_block_frames);
-            clip->samples.resize(at + frames * k_mixer_channels);
+            clip->samples.resize(at + frames * channels);
             if (frames == 0)
             {
                 break;
@@ -429,12 +448,14 @@ namespace core
             LOG_ERR("core::audio: could not decode '%s': %s", label.c_str(), decoder.error().c_str());
             return nullptr;
         }
-        if (clip->samples.size() / k_mixer_channels > UINT32_MAX)
+        if (clip->samples.size() / channels > UINT32_MAX)
         {
             LOG_ERR("core::audio: '%s' is too long to decode whole", label.c_str());
             return nullptr;
         }
-        clip->frame_count = static_cast<std::uint32_t>(clip->samples.size() / k_mixer_channels);
+        clip->channels = channels;
+        clip->ambisonic = channels != k_mixer_channels;
+        clip->frame_count = static_cast<std::uint32_t>(clip->samples.size() / channels);
         if (clip->frame_count == 0)
         {
             LOG_ERR("core::audio: '%s' decoded to no audio data", label.c_str());
@@ -448,7 +469,8 @@ namespace core
         return clip;
     }
 
-    std::shared_ptr<audio_clip> audio::open_streamed(const std::filesystem::path& path, const std::string& label)
+    std::shared_ptr<audio_clip>
+    audio::open_streamed(const std::filesystem::path& path, const std::string& label, std::uint32_t channels)
     {
         if (m_stream_threshold <= 0.0)
         {
@@ -468,10 +490,10 @@ namespace core
         }
         if (is_ogg(header.data(), header.size()))
         {
-            return open_streamed_ogg(path, label, header, *size);
+            return open_streamed_ogg(path, label, header, *size, channels);
         }
         std::optional<wav_layout> layout = read_wav_layout(header.data(), header.size());
-        if (!layout.has_value() || !wav_streamable(*layout) || layout->data_offset >= *size)
+        if (!layout.has_value() || !wav_streamable(*layout, channels) || layout->data_offset >= *size)
         {
             return nullptr;
         }
@@ -487,6 +509,8 @@ namespace core
         clip->frame_count = static_cast<std::uint32_t>(frames);
         clip->sample_rate = layout->sample_rate;
         clip->source_channels = layout->channels == 1 ? 1 : 2;
+        clip->channels = channels;
+        clip->ambisonic = channels != k_mixer_channels;
         clip->stream = audio_clip::stream_source{path, *layout};
         LOG_DBG("core::audio: '%s' streams (%.1f s @ %u Hz, %u channels)",
                 label.c_str(),
@@ -499,7 +523,8 @@ namespace core
     std::shared_ptr<audio_clip> audio::open_streamed_ogg(const std::filesystem::path& path,
                                                          const std::string& label,
                                                          const std::vector<std::byte>& header,
-                                                         std::uint64_t size)
+                                                         std::uint64_t size,
+                                                         std::uint32_t channels)
     {
         // The last page, which states the length, lies in the last 64 KiB
         // (a page is at most 65307 bytes).
@@ -513,7 +538,8 @@ namespace core
         std::string error;
         const std::optional<ogg_audio_info> info =
             read_ogg_audio_info(header.data(), header.size(), tail.data(), tail.size(), &error);
-        if (!info.has_value())
+        if (!info.has_value() ||
+            (channels == k_mixer_channels ? info->channels > k_mixer_channels : info->channels != channels))
         {
             // Decoding it whole reports why it cannot play.
             return nullptr;
@@ -527,6 +553,8 @@ namespace core
         clip->frame_count = static_cast<std::uint32_t>(info->frames);
         clip->sample_rate = info->sample_rate;
         clip->source_channels = info->channels == 1 ? 1 : 2;
+        clip->channels = channels;
+        clip->ambisonic = channels != k_mixer_channels;
         clip->stream = audio_clip::stream_source{.path = path, .layout = {}, .ogg = info, .file_bytes = size};
         LOG_DBG("core::audio: '%s' streams (%s, %.1f s @ %u Hz, %u channels)",
                 label.c_str(),
@@ -551,14 +579,16 @@ namespace core
         // The clip is known by the path it is asked for; its bytes may come
         // from the file the resolver maps it to.
         const std::filesystem::path file = resolve_path(path);
-        if (std::shared_ptr<audio_clip> streamed = open_streamed(file, core::os::path_to_utf8(path)))
+        // A sound field keeps its four channels.
+        const std::uint32_t channels = m_clip_settings && m_clip_settings(path).ambisonic ? 4 : k_mixer_channels;
+        if (std::shared_ptr<audio_clip> streamed = open_streamed(file, core::os::path_to_utf8(path), channels))
         {
             streamed->key = key;
             m_clips[key] = streamed;
             return streamed;
         }
 
-        std::shared_ptr<audio_clip> clip = decode_whole(file, core::os::path_to_utf8(path));
+        std::shared_ptr<audio_clip> clip = decode_whole(file, core::os::path_to_utf8(path), channels);
         if (clip == nullptr)
         {
             return nullptr;
@@ -581,7 +611,8 @@ namespace core
         return path;
     }
 
-    std::shared_ptr<audio_clip> audio::decode_whole(const std::filesystem::path& file, const std::string& label)
+    std::shared_ptr<audio_clip>
+    audio::decode_whole(const std::filesystem::path& file, const std::string& label, std::uint32_t channels)
     {
         std::vector<std::byte> bytes;
         std::string error;
@@ -590,7 +621,8 @@ namespace core
             LOG_ERR("core::audio: could not read '%s': %s", core::os::path_to_utf8(file).c_str(), error.c_str());
             return nullptr;
         }
-        return is_ogg(bytes.data(), bytes.size()) ? decode_ogg(bytes, label) : decode_wav(bytes, label);
+        return is_ogg(bytes.data(), bytes.size()) ? decode_ogg(bytes, label, channels)
+                                                  : decode_wav(bytes, label, channels);
     }
 
     std::shared_ptr<const audio_impulse_response> audio::load_impulse_response(const std::filesystem::path& path)
@@ -823,12 +855,17 @@ namespace core
             // voice's place, its first chunk read now so the voice starts
             // with it.
             const audio_clip::stream_source& source = *record.clip->stream;
-            record.stream =
-                source.ogg.has_value()
-                    ? std::make_shared<audio_stream>(
-                          source.path, *source.ogg, source.file_bytes, record.loop, source.ogg->sample_rate * 2)
-                    : std::make_shared<audio_stream>(
-                          source.path, source.layout, record.loop, source.layout.sample_rate * 2);
+            record.stream = source.ogg.has_value() ? std::make_shared<audio_stream>(source.path,
+                                                                                    *source.ogg,
+                                                                                    source.file_bytes,
+                                                                                    record.loop,
+                                                                                    source.ogg->sample_rate * 2,
+                                                                                    record.clip->channels)
+                                                   : std::make_shared<audio_stream>(source.path,
+                                                                                    source.layout,
+                                                                                    record.loop,
+                                                                                    source.layout.sample_rate * 2,
+                                                                                    record.clip->channels);
             record.stream->start_at(static_cast<std::uint64_t>(record.cursor));
             record.stream->prime();
             record.stream->pump(m_io);
@@ -2650,6 +2687,16 @@ namespace core
             }
             end = static_cast<std::size_t>(v.stop_frame - block_start);
         }
+        if (v.clip != nullptr && v.clip->ambisonic)
+        {
+            mix_field(v, index, rate, out, begin, end, frame_count);
+            if (stopping && v.active)
+            {
+                finish(v, index);
+            }
+            end_block(v, index);
+            return;
+        }
         float left_gain = 0.0f;
         float right_gain = 0.0f;
         // The head model's cues and gain for the voice in this block, should
@@ -2813,6 +2860,181 @@ namespace core
             finish(v, index);
         }
         end_block(v, index);
+    }
+
+    void audio::mix_field(voice& v,
+                          std::size_t index,
+                          double rate,
+                          float* out,
+                          std::size_t begin,
+                          std::size_t end,
+                          std::size_t frame_count) noexcept
+    {
+        // Its envelope: the occlusion's gain (its filter does not apply to a
+        // field) and voice management's fade.
+        ease_occlusion(v, frame_count);
+        v.fade_from = v.fade;
+        v.fade = v.fading_out
+                     ? 0.0f
+                     : std::min(1.0f, v.fade + static_cast<float>(frame_count) / static_cast<float>(k_block_frames));
+        v.fade_to = v.fade;
+
+        // The field is in the mix's frame (X forward, Y left, Z up); a
+        // direction of the listener's head, at an azimuth to its left in its
+        // horizontal plane, is a direction of the field, and an in-phase
+        // decoder gives what of the field arrives from it:
+        // (W + X dx + Y dy + Z dz) / N over N outputs, never negative.
+        const listener_pose& listener = m_mixer.listener;
+        const core::math::vec3 forward = listener.present ? listener.head_forward : core::math::world_forward;
+        const core::math::vec3 left = listener.present ? -listener.head_right : -core::math::world_right;
+        const auto towards = [&](float azimuth_degrees, float outputs) -> std::array<float, 4>
+        {
+            const float radians = azimuth_degrees * core::math::pi / 180.0f;
+            const core::math::vec3 d = forward * std::cos(radians) + left * std::sin(radians);
+            return {1.0f / outputs, d.x / outputs, d.y / outputs, d.z / outputs};
+        };
+        const bool binaural = binaural_layout(m_mixer);
+        std::size_t outputs = 0;
+        if (binaural)
+        {
+            if (!v.field_ears_fed)
+            {
+                for (hrtf_renderer& ear : v.field_ears)
+                {
+                    ear.reset();
+                }
+                v.field_ears_fed = true;
+            }
+            outputs = k_field_speakers;
+            for (std::size_t speaker = 0; speaker < k_field_speakers; ++speaker)
+            {
+                const float azimuth = 60.0f * static_cast<float>(speaker);
+                v.field_decode[speaker] = towards(azimuth, static_cast<float>(k_field_speakers));
+                const float radians = azimuth * core::math::pi / 180.0f;
+                v.field_ears[speaker].begin_block(
+                    compute_hrtf_cues(hrtf_direction{-std::sin(radians), 0.0f, std::cos(radians)},
+                                      static_cast<float>(k_mixer_sample_rate)),
+                    1.0f,
+                    frame_count);
+            }
+        }
+        else
+        {
+            v.field_ears_fed = false;
+            outputs = m_mixer.channels;
+            if (m_mixer.channels == 2)
+            {
+                // Two speakers hear it as two cardioids, to either side.
+                v.field_decode[0] = towards(90.0f, 2.0f);
+                v.field_decode[1] = towards(-90.0f, 2.0f);
+            }
+            else
+            {
+                const auto ring = static_cast<float>(m_mixer.channels - (m_mixer.lfe != k_no_audio_channel ? 1 : 0));
+                for (std::uint32_t channel = 0; channel < m_mixer.channels; ++channel)
+                {
+                    v.field_decode[channel] = channel == m_mixer.lfe
+                                                  ? std::array<float, 4>{}
+                                                  : towards(speaker_azimuth(m_mixer.speakers, channel), ring);
+                }
+            }
+        }
+
+        const double step = rate * static_cast<double>(v.clip->sample_rate) / static_cast<double>(k_mixer_sample_rate);
+        const std::size_t clip_frames = v.clip->frame_count;
+        for (std::size_t i = begin; i < end; ++i)
+        {
+            // The frame at the cursor, W, Y, Z, X in the file's order.
+            std::array<float, 4> field{};
+            const auto base = static_cast<std::uint64_t>(v.cursor);
+            const float frac = static_cast<float>(v.cursor - static_cast<double>(base));
+            if (v.stream != nullptr)
+            {
+                if (!v.stream->loop() && base >= v.stream->file_frames())
+                {
+                    finish(v, index);
+                    return;
+                }
+                std::array<float, 4> first{};
+                std::array<float, 4> second{};
+                if (!v.stream->read(base, first.data()))
+                {
+                    if (v.stream->failed())
+                    {
+                        finish(v, index);
+                        return;
+                    }
+                    break;
+                }
+                second = first;
+                if (v.stream->loop() || base + 1 < v.stream->file_frames())
+                {
+                    v.stream->read(base + 1, second.data());
+                }
+                for (std::size_t channel = 0; channel < 4; ++channel)
+                {
+                    field[channel] = first[channel] + (second[channel] - first[channel]) * frac;
+                }
+            }
+            else
+            {
+                if (base >= clip_frames)
+                {
+                    break;
+                }
+                const std::size_t next = base + 1 < clip_frames ? base + 1 : (v.loop ? 0 : base);
+                const float* a = v.clip->samples.data() + base * 4;
+                const float* b = v.clip->samples.data() + next * 4;
+                for (std::size_t channel = 0; channel < 4; ++channel)
+                {
+                    field[channel] = a[channel] + (b[channel] - a[channel]) * frac;
+                }
+            }
+            const float gain = v.gain * v.envelope(i);
+            const float w = field[0] * gain;
+            const float y = field[1] * gain;
+            const float z = field[2] * gain;
+            const float x = field[3] * gain;
+            float* channels = out + i * m_mixer.channels;
+            if (binaural)
+            {
+                for (std::size_t speaker = 0; speaker < outputs; ++speaker)
+                {
+                    const std::array<float, 4>& c = v.field_decode[speaker];
+                    v.field_ears[speaker].render(c[0] * w + c[1] * x + c[2] * y + c[3] * z, i, channels);
+                }
+            }
+            else
+            {
+                for (std::size_t channel = 0; channel < outputs; ++channel)
+                {
+                    const std::array<float, 4>& c = v.field_decode[channel];
+                    channels[channel] += c[0] * w + c[1] * x + c[2] * y + c[3] * z;
+                }
+            }
+            if (m_mixer.lfe != k_no_audio_channel)
+            {
+                channels[m_mixer.lfe] += w * v.lfe_send;
+            }
+
+            v.cursor += step;
+            if (v.stream == nullptr && v.cursor >= static_cast<double>(clip_frames))
+            {
+                if (v.loop)
+                {
+                    v.cursor = std::fmod(v.cursor, static_cast<double>(clip_frames));
+                }
+                else
+                {
+                    finish(v, index);
+                    return;
+                }
+            }
+        }
+        if (v.stream != nullptr)
+        {
+            v.stream->release(static_cast<std::uint64_t>(v.cursor));
+        }
     }
 
     void audio::emit(voice& v,
