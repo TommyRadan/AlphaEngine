@@ -14,11 +14,17 @@ namespace
 
 TEST_CASE("d3d12 mesh dispatch: mesh shaders need shader model 6.5 and the first mesh shader tier")
 {
-    CHECK(d3d12::mesh_shaders_supported(0x65, 10));
-    CHECK(d3d12::mesh_shaders_supported(0x67, 10));
+    CHECK(d3d12::mesh_shaders_supported(0x65, 10, false));
+    CHECK(d3d12::mesh_shaders_supported(0x67, 10, false));
     // Shader model 6.4, or no mesh shader tier.
-    CHECK_FALSE(d3d12::mesh_shaders_supported(0x64, 10));
-    CHECK_FALSE(d3d12::mesh_shaders_supported(0x66, 0));
+    CHECK_FALSE(d3d12::mesh_shaders_supported(0x64, 10, false));
+    CHECK_FALSE(d3d12::mesh_shaders_supported(0x66, 0, false));
+}
+
+TEST_CASE("d3d12 mesh dispatch: the software adapter draws without mesh shaders whatever it reports")
+{
+    CHECK_FALSE(d3d12::mesh_shaders_supported(0x65, 10, true));
+    CHECK_FALSE(d3d12::mesh_shaders_supported(0x69, 10, true));
 }
 
 TEST_CASE("d3d12 mesh dispatch: a launch keeps to 65535 workgroups along an axis and 2^22 in all")

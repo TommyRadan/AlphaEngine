@@ -7,9 +7,10 @@
 
 namespace rendering_engine::gpu::backend::d3d12
 {
-    bool mesh_shaders_supported(uint32_t highest_shader_model, uint32_t mesh_shader_tier) noexcept
+    bool
+    mesh_shaders_supported(uint32_t highest_shader_model, uint32_t mesh_shader_tier, bool software_adapter) noexcept
     {
-        return highest_shader_model >= mesh_shader_model && mesh_shader_tier >= mesh_shader_tier_1;
+        return !software_adapter && highest_shader_model >= mesh_shader_model && mesh_shader_tier >= mesh_shader_tier_1;
     }
 
     bool mesh_dispatch_fits(uint32_t x, uint32_t y, uint32_t z) noexcept

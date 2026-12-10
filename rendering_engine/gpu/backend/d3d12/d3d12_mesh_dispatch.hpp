@@ -7,10 +7,11 @@
  *        them, and the launches @c DispatchMesh takes.
  *
  * A device runs mesh pipelines at shader model 6.5 with mesh shader tier 1
- * (@c D3D12_FEATURE_SHADER_MODEL, @c D3D12_FEATURE_D3D12_OPTIONS7); a
- * launch names at most 65535 workgroups along each axis and 2^22 in all,
- * and a launch past either removes the device, so the backend drops it
- * instead. An indirect launch is three uint32s, the shape of
+ * (@c D3D12_FEATURE_SHADER_MODEL, @c D3D12_FEATURE_D3D12_OPTIONS7), unless
+ * it is the software adapter (WARP), which reports both but cannot draw
+ * through a mesh pipeline (@ref mesh_shaders_supported); a launch names at
+ * most 65535 workgroups along each axis and 2^22 in all, and a launch past
+ * either removes the device, so the backend drops it instead. An indirect launch is three uint32s, the shape of
  * @c D3D12_DISPATCH_MESH_ARGUMENTS. The rules run without a device and are
  * unit-tested on every platform.
  */
@@ -40,9 +41,17 @@ namespace rendering_engine::gpu::backend::d3d12
      * @brief Whether a device whose highest shader model is
      *        @p highest_shader_model (as @c D3D_SHADER_MODEL) and whose mesh
      *        shader tier is @p mesh_shader_tier (as @c D3D12_MESH_SHADER_TIER)
-     *        runs mesh pipelines.
+     *        runs mesh pipelines; never the software adapter
+     *        (@p software_adapter).
+     *
+     * WARP reports mesh shader tier 1, but removes the device
+     * ("plug-and-play stop") as soon as it rasterises a triangle a mesh
+     * stage wrote, whatever the stage reads, the pixel shader behind it and
+     * the launch (@c DispatchMesh or @c ExecuteIndirect); a mesh stage whose
+     * triangles cover no pixel runs. Its draws take the vertex pipelines.
      */
-    bool mesh_shaders_supported(uint32_t highest_shader_model, uint32_t mesh_shader_tier) noexcept;
+    bool
+    mesh_shaders_supported(uint32_t highest_shader_model, uint32_t mesh_shader_tier, bool software_adapter) noexcept;
 
     /** @brief Whether a launch of @p x by @p y by @p z workgroups is one @c DispatchMesh takes. */
     bool mesh_dispatch_fits(uint32_t x, uint32_t y, uint32_t z) noexcept;

@@ -205,7 +205,8 @@ namespace rendering_engine::gpu::backend::d3d12
                 m_features.ray_query ? "on" : "off",
                 static_cast<int>(options5.RaytracingTier));
         // Mesh pipelines: shader model 6.5 and mesh shader tier 1, with the
-        // device and command list interfaces that create and launch them.
+        // device and command list interfaces that create and launch them,
+        // on a hardware adapter (d3d12_mesh_dispatch.hpp says why).
         D3D12_FEATURE_DATA_SHADER_MODEL mesh_model{};
         mesh_model.HighestShaderModel = D3D_SHADER_MODEL_6_5;
         D3D12_FEATURE_DATA_D3D12_OPTIONS7 options7{};
@@ -215,13 +216,15 @@ namespace rendering_engine::gpu::backend::d3d12
             SUCCEEDED(m_device.As(&device2)))
         {
             m_features.mesh_shader = mesh_shaders_supported(static_cast<uint32_t>(mesh_model.HighestShaderModel),
-                                                            static_cast<uint32_t>(options7.MeshShaderTier));
+                                                            static_cast<uint32_t>(options7.MeshShaderTier),
+                                                            m_software_adapter);
         }
-        LOG_INF("d3d12: mesh shaders %s (mesh shader tier %d, shader model %d.%d)",
+        LOG_INF("d3d12: mesh shaders %s (mesh shader tier %d, shader model %d.%d%s)",
                 m_features.mesh_shader ? "on" : "off",
                 static_cast<int>(options7.MeshShaderTier),
                 static_cast<int>(mesh_model.HighestShaderModel) >> 4,
-                static_cast<int>(mesh_model.HighestShaderModel) & 0xf);
+                static_cast<int>(mesh_model.HighestShaderModel) & 0xf,
+                m_software_adapter ? ", the software adapter" : "");
 
         m_limits = device_limits{};
         m_limits.max_texture_size_2d = D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION;
