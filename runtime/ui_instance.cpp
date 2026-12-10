@@ -262,6 +262,14 @@ namespace runtime
         return entry != nullptr ? document->text(*entry) : std::string{};
     }
 
+    void ui_instance::set_view_model(std::shared_ptr<ui_view_model> model) const
+    {
+        if (document != nullptr)
+        {
+            document->set_view_model(std::move(model));
+        }
+    }
+
     bool ui_instance::set_text(std::string_view name, std::string_view text) const
     {
         ui_document_state::widget_entry* entry = document != nullptr ? document->find(name) : nullptr;
@@ -301,6 +309,7 @@ namespace runtime
         // The widget kinds' parts are widgets of the live document.
         state->doc = ui::expand_widgets(doc);
         state->default_font = options.font;
+        state->source = options.source;
         state->events = services != nullptr ? services->events : nullptr;
         for (const std::string& path : doc.stylesheets)
         {
@@ -319,6 +328,7 @@ namespace runtime
             record.kind = entry->kind;
             record.classes = ui::widget_classes(*entry);
             record.has_tooltip = !entry->tooltip.empty();
+            record.bindings = entry->bindings;
             if (entry->kind == ui::widget_kind::text_field)
             {
                 record.edit = std::make_shared<ui::text_edit>();

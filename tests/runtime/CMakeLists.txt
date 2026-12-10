@@ -49,6 +49,7 @@ target_sources(alpha_tests PRIVATE
     terrain_component_tests.cpp
     tool_tests.cpp
     transform_hierarchy_tests.cpp
+    ui_binding_tests.cpp
     ui_instance_tests.cpp
     ui_navigation_tests.cpp
     ui_pointer_tests.cpp
@@ -117,6 +118,7 @@ if(ALPHAENGINE_WITH_SCRIPTING)
         script_debugger_tests.cpp
         script_memory_tests.cpp
         sequence_player_tests.cpp
+        ui_binding_lua_tests.cpp
     )
 endif()
 # The Lua API's tests and the reflection tests cover the physics, audio and

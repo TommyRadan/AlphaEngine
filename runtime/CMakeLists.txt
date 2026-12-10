@@ -57,6 +57,8 @@ target_sources(alpha_world PRIVATE
     staged_files.hpp
     tool.cpp
     tool.hpp
+    ui_binding.cpp
+    ui_binding.hpp
     ui_events.cpp
     ui_events.hpp
     ui_instance.cpp

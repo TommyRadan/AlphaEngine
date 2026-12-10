@@ -601,6 +601,13 @@ namespace runtime
         };
         std::vector<watch> watches;
         double since_poll{0.0};
+        /**
+         * @brief Alive while the state is open, and released before it closes
+         *        (declared after @ref lua): what holds a Lua reference
+         *        outside the state, a UI view model say, watches it and
+         *        abandons the reference once it is gone.
+         */
+        std::shared_ptr<int> alive{std::make_shared<int>(0)};
 
         /** @brief The script at @p path, loaded now if it is new (a failed load still returns it). */
         scripting::script_class& acquire(const std::string& path);

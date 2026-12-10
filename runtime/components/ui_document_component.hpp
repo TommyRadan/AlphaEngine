@@ -56,6 +56,7 @@ namespace runtime
 {
     struct engine_services;
     struct node;
+    class ui_view_model;
 
     /** @brief What happened to a widget of a UI document. */
     enum class ui_event_type
@@ -179,6 +180,10 @@ namespace runtime
             std::vector<ui_input_listener> listeners;
             /** @brief The C++ handlers of its events, called in the order they were added. */
             std::vector<std::pair<ui_event_type, std::function<void(const ui_event&)>>> handlers;
+            /** @brief What its document's view model drives (runtime/ui_binding.hpp), from its @c bind entries. */
+            std::vector<rendering_engine::ui::widget_binding> bindings;
+            /** @brief A bit per binding whose failure was logged, so each is logged once. */
+            std::uint64_t binding_reported{0};
         };
 
         rendering_engine::ui::document doc;
@@ -201,6 +206,14 @@ namespace runtime
         bool closed{false};
         /** @brief What it was last laid out against (its measure left empty). */
         rendering_engine::ui::layout_context context;
+        /** @brief What logs name the document by: the path it was read from, or empty. */
+        std::string source;
+        /** @brief The view model its widgets' bindings read and write (runtime/ui_binding.hpp); null for none. */
+        std::shared_ptr<ui_view_model> model;
+        /** @brief The model's revision the bindings were last applied at; 0 for never. */
+        std::uint64_t model_revision{0};
+        /** @brief Whether the bindings are being applied, so a widget's change is not written back. */
+        bool applying_bindings{false};
 
         /** @brief The widget named @p name, or @c nullptr. */
         widget_entry* find(std::string_view name);
@@ -331,6 +344,29 @@ namespace runtime
          *        null (and an empty path) for none.
          */
         void set_theme(std::shared_ptr<const rendering_engine::ui::stylesheet> sheet, std::string path);
+
+        /**
+         * @brief Binds the document to @p view_model (null: none), applying
+         *        its bindings before the next layout.
+         */
+        void set_view_model(std::shared_ptr<ui_view_model> view_model);
+
+        /**
+         * @brief Applies every binding again from the view model when it
+         *        notified since the last time (@p force: always): a widget's
+         *        text, value, visibility, disabled state and classes, a text
+         *        key through @p services' localization. A path the model
+         *        lacks, or a value of the wrong kind, is logged once per
+         *        binding. Run by @ref restyle, before the layout.
+         */
+        void update_bindings(const engine_services* services, bool force = false);
+
+        /**
+         * @brief Writes @p entry's change back through its two-way bindings:
+         *        its @p value on @c value_changed (a flag where the model
+         *        holds one), its @p text on @c text_changed.
+         */
+        void write_back(widget_entry& entry, ui_event_type type, float value, const std::string& text);
 
         /** @brief Each widget's computed style from the cascade as it is now, in paint order. */
         std::vector<rendering_engine::ui::computed_style> compute() const;

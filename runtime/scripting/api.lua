@@ -1242,6 +1242,11 @@ function ui.push_screen(path, options) end
 --- Pops the top screen; false when there is none.
 ---@return boolean
 function ui.pop_screen() end
+--- A view model for UI documents' bindings (ui_document:set_view_model): a table of the fields given, whose
+--- writes, and its nested tables' writes, update every widget bound to them before the next frame.
+---@param fields table?
+---@return table
+function ui.view_model(fields) end
 
 --- An input event of the UI as a handler of widget:on gets it, lent for the call.
 ---@class ui_input
@@ -1284,6 +1289,10 @@ function ui_document:names() end
 --- Swaps the document's theme for the stylesheet path (a .uistyle file), last in its cascade; nil or "" drops it.
 ---@param path string?
 function ui_document:set_theme(path) end
+--- Binds the document's widgets to a ui.view_model: their "bind" entries read it, and the two-way ones write the
+--- player's changes into it; nil unbinds them.
+---@param model table?
+function ui_document:set_view_model(model) end
 
 -------------------------------------------------------------------------------
 -- Scenes, prefabs and assets.
