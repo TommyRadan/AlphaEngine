@@ -419,6 +419,58 @@ namespace runtime::animation
     };
 
     /**
+     * @brief Animation warping: the pose bent to move the way gameplay moves
+     *        the character rather than the way its clips were recorded, so
+     *        its feet do not slide (runtime/animation/warping.hpp).
+     *
+     * Stride warping, with @ref speed_parameter: the speed the character
+     * moves at, in metres per second (model units), over the speed its root
+     * motion moves at, is the stride's scale (within @ref min_scale and
+     * @ref max_scale; 1 standing still); each foot's offset from the pelvis
+     * along the direction of motion is scaled by it, the pelvis lowered as
+     * far as the longest stride needs to reach the ground (at most
+     * @ref max_drop) and each leg placed by the two-bone solver, and root
+     * motion is scaled with it.
+     *
+     * Orientation warping, with @ref direction_parameter: the angle the
+     * character moves at from where it faces, in degrees about @ref up, to
+     * the left (within @ref max_angle either way); the pelvis, and the legs
+     * with it, turn by it towards the direction of motion and the
+     * @ref spine joints turn back by as much between them, so the upper body
+     * keeps facing where the character faces, and root motion turns with it.
+     *
+     * Both run on the graph's pose after its layers and inertialization and
+     * before its IK, so foot placement stands the warped feet on the ground;
+     * a motion matching state is warped as a clip's is. Stride warping
+     * measures the animated speed from root motion, so it needs a graph with
+     * root motion (@ref root_motion_settings); without one its scale stays 1.
+     */
+    struct warping_settings
+    {
+        // The parameters that drive it; no_graph_index: off.
+        std::size_t speed_parameter{no_graph_index};
+        std::size_t direction_parameter{no_graph_index};
+        // The joints it bends: the pelvis, the feet (each the tip of a
+        // two-bone leg), and the spine joints that turn back.
+        std::string pelvis{"hips"};
+        std::vector<std::string> feet{"left_foot", "right_foot"};
+        std::vector<std::string> spine{"spine"};
+        // The skeleton's up and forward axes in its model space: glTF's +Y and +Z by default.
+        core::math::vec3 up{0.0f, 1.0f, 0.0f};
+        core::math::vec3 forward{0.0f, 0.0f, 1.0f};
+        float min_scale{0.5f};
+        float max_scale{2.0f};
+        // In radians.
+        float max_angle{1.5707964f};
+        float max_drop{0.3f};
+
+        bool enabled() const noexcept
+        {
+            return speed_parameter != no_graph_index || direction_parameter != no_graph_index;
+        }
+    };
+
+    /**
      * @brief An animation graph: immutable once built, shared (as a
      *        @c shared_ptr<const animation_graph>) by every character that
      *        plays it, each through a @ref graph_instance of its own.
@@ -485,7 +537,11 @@ namespace runtime::animation
      * and the @c "up" axis; an optional @c "full_body" object (see
      * @ref full_body_ik_settings) gives the @c "root" joint,
      * @c "iterations", @c "stiffness" as an object of joint names to values
-     * and a @c "ragdoll" asset's path.
+     * and a @c "ragdoll" asset's path; an optional @c "warping" object (see
+     * @ref warping_settings) names the @c "speed" and @c "direction"
+     * parameters that drive it and may give the @c "pelvis", the @c "feet"
+     * and @c "spine" joints, @c "up", @c "forward", @c "min_scale",
+     * @c "max_scale", @c "max_angle" in degrees and @c "max_drop".
      */
     struct ALPHA_API animation_graph
     {
@@ -496,6 +552,7 @@ namespace runtime::animation
         std::vector<ik_setting> ik;
         foot_placement_settings foot_placement;
         full_body_ik_settings full_body;
+        warping_settings warping;
 
         /** @brief The IK solver named @p name, or @ref no_graph_index. */
         std::size_t find_ik(std::string_view name) const noexcept;

@@ -170,6 +170,29 @@ namespace runtime::animation
         }
         resolve_full_body(joint_named);
 
+        const warping_settings& warping = m_graph->warping;
+        if (warping.enabled() && m_skeleton)
+        {
+            m_warping = true;
+            m_warp.pelvis = joint_named(warping.pelvis, "warping pelvis");
+            for (const std::string& foot : warping.feet)
+            {
+                m_warp.feet.push_back(joint_named(foot, "warping foot"));
+            }
+            for (const std::string& joint : warping.spine)
+            {
+                m_warp.spine.push_back(joint_named(joint, "warping spine"));
+            }
+            m_warp.up = math::normalize(warping.up);
+            m_warp.forward = math::normalize(warping.forward - m_warp.up * math::dot(warping.forward, m_warp.up));
+            m_warp.max_drop = warping.max_drop;
+            if (warping.speed_parameter != no_graph_index && m_root_joint == no_joint)
+            {
+                LOG_WRN("animation graph: its stride warping measures the animated speed from root motion, which it "
+                        "has none of; its strides keep their length");
+            }
+        }
+
         m_layers.resize(m_graph->layers.size());
         for (std::size_t l = 0; l < m_layers.size(); ++l)
         {
@@ -1053,6 +1076,10 @@ namespace runtime::animation
         // Measured over the step the states just played, before a
         // transition replaces any of them.
         measure_root_motion();
+        if (m_warping)
+        {
+            warp_root_motion(dt);
+        }
         collect_events();
 
         for (std::size_t l = 0; l < m_layers.size(); ++l)
@@ -1335,6 +1362,45 @@ namespace runtime::animation
     const math::trs& graph_instance::root_motion() const noexcept
     {
         return m_root_motion;
+    }
+
+    float graph_instance::stride_scale() const noexcept
+    {
+        return m_stride_scale;
+    }
+
+    float graph_instance::orientation_angle() const noexcept
+    {
+        return m_warp_angle;
+    }
+
+    void graph_instance::warp_root_motion(float dt)
+    {
+        const warping_settings& warping = m_graph->warping;
+        m_warp_angle = 0.0f;
+        if (warping.direction_parameter != no_graph_index)
+        {
+            const float angle = parameter(warping.direction_parameter) * 0.017453292f;
+            m_warp_angle = std::clamp(angle, -warping.max_angle, warping.max_angle);
+        }
+        m_stride_scale = 1.0f;
+        if (warping.speed_parameter != no_graph_index && m_root_joint != no_joint && dt > 0.0f)
+        {
+            math::vec3 moved = m_root_motion.translation;
+            moved -= m_warp.up * math::dot(moved, m_warp.up);
+            m_stride_scale = stride_scale_for(parameter(warping.speed_parameter), math::length(moved) / dt);
+        }
+        // Root motion moves the character as the warped pose walks: as far
+        // as the stride's scale takes it, towards the direction of motion.
+        const float half = m_warp_angle * 0.5f;
+        const float s = std::sin(half);
+        const math::quat turn{std::cos(half), m_warp.up.x * s, m_warp.up.y * s, m_warp.up.z * s};
+        m_root_motion.translation = turn * (m_root_motion.translation * m_stride_scale);
+    }
+
+    float graph_instance::stride_scale_for(float speed, float animated_speed) const noexcept
+    {
+        return animation::stride_scale(speed, animated_speed, m_graph->warping.min_scale, m_graph->warping.max_scale);
     }
 
     std::size_t graph_instance::root_motion_joint() const noexcept
@@ -1695,6 +1761,11 @@ namespace runtime::animation
         }
 
         m_pose_inertia.apply(pose, m_clock, m_inertia);
+        if (m_warping)
+        {
+            warp_orientation(*m_skeleton, pose, m_warp, m_warp_angle);
+            warp_stride(*m_skeleton, pose, m_warp, m_stride_scale, m_warp_angle);
+        }
         apply_ik(pose);
     }
 

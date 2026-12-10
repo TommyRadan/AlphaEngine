@@ -12,6 +12,7 @@ target_sources(alpha_tests PRIVATE
     animation_motion_matching_tests.cpp
     animation_retarget_tests.cpp
     animation_update_lod_tests.cpp
+    animation_warping_tests.cpp
     animator_graph_tests.cpp
     animator_pose_tests.cpp
     behavior_tree_tests.cpp

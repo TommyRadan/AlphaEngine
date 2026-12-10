@@ -246,6 +246,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/animation/retarget.hpp
     runtime/animation/skeleton.hpp
     runtime/animation/update_lod.hpp
+    runtime/animation/warping.hpp
     runtime/audio_middleware.hpp
     runtime/behavior.hpp
     runtime/component.hpp

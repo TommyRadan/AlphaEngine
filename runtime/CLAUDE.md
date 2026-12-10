@@ -448,6 +448,11 @@ or the one a `trajectory_spring` predicts (critically damped springs on the velo
 else from the velocity a character controller on its node walks at while its root motion does not walk it;
 Lua's animator `set_desired_velocity` and `set_trajectory` reach them.
 
+**Animation warping** (`warping.hpp`, a graph's `warping`: the parameters that drive it, the pelvis, feet and spine joints, the axes and limits): the graph's pose bent after its layers and inertialization, before its IK, so a character moves at a speed or an angle its clips were not recorded at without its feet sliding;
+stride warping scales each foot's offset from the pelvis along the direction of motion by the speed parameter over the speed the root motion moves at, lowers the pelvis for the longer stride and places each leg by the two-bone solver,
+and orientation warping turns the pelvis and the legs by the direction parameter's angle and the spine back by as much, so the upper body keeps facing where the character faces;
+root motion is scaled and turned with them, so a root-motion character moves as the warped legs walk, and a motion matching state is warped as a clip's is.
+
 **Retargeting** (`retarget.hpp`): a `retargeter` plays one skeleton's poses and clips on another of other proportions, joint names and joint axes through the humanoid rig both map,
 each shared bone turned in the target's model space by the turn its source bone makes from its bind pose, seen through the turn from the source's bind frame onto the target's,
 the hips moved as the source's scaled by the ratio of the hips' heights, and with `plant_feet` each leg turned by two-bone IK so its foot goes where the source's foot goes, scaled the same way,
