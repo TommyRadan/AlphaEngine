@@ -32,7 +32,7 @@ void cs_main(uint3 dispatch_id : SV_DispatchThreadID)
     }
 
     CullMember member = members[index];
-    CullView view = u_cull.views[asuint(member.boundsMin.w)];
+    CullView view = load_cull_view(asuint(member.boundsMin.w));
     bool visible = cull_in_frustum(view, member.boundsMin.xyz, member.boundsMax.xyz);
     bool keep = visible;
     bool drawnBefore = false;

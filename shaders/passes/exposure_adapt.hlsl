@@ -57,7 +57,10 @@ float4 ps_main(fullscreen_varyings input) : SV_Target0
                            luminance.SampleLevel(luminance_sampler, float2(0.75, 0.75), 0.0).rg);
 
     float previous = history.Load(int3(int2(0, 0), 0)).r;
-    bool reset = u_adapt.range.w > 0.5 || isnan(previous) || isinf(previous);
+    // NaN or infinity, from the bit pattern (an exponent of all ones):
+    // WGSL, which the WebGPU backend translates this to, has neither
+    // isnan() nor isinf().
+    bool reset = u_adapt.range.w > 0.5 || (asuint(previous) & 0x7fffffffu) >= 0x7f800000u;
 
     float target;
     if (metered.g > 1.0e-6)

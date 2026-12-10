@@ -179,10 +179,10 @@ void cs_main(uint3 group_id : SV_GroupID, uint3 local_id : SV_GroupThreadID)
         return;
     }
 
-    CullView view = u_cull.views[asuint(member.boundsMin.w)];
+    CullView view = load_cull_view(asuint(member.boundsMin.w));
     uint phase = view.flags.x;
     bool testPyramid = view.flags.y != 0u;
-    float4x4 pyramidViewProjection = phase == 1u ? u_cull.previousViewProjection : view.viewProjection;
+    float4x4 pyramidViewProjection = phase == 1u ? cull_previous_view_projection() : view.viewProjection;
     // A first phase tests the members drawn the frame before, a second the
     // members visible now, single phases the members kept.
     bool live = phase == 2u ? (verdict & CULL_VISIBLE) != 0u : (verdict & CULL_KEEP) != 0u;

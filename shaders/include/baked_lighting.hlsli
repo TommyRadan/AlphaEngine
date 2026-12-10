@@ -208,11 +208,20 @@ float3 scene_diffuse_irradiance(float3 worldPosition, float3 N, float4 bakedCoor
     float packed = round(bakedCoord.z);
     float page = floor(packed / BAKED_LEVELS);
     float lastLevel = packed - page * BAKED_LEVELS;
-    float level = min(bakedLightmaps.CalculateLevelOfDetail(bakedLightmaps_sampler, bakedCoord.xy), lastLevel);
     uint width;
     uint height;
     uint layers;
-    bakedLightmaps.GetDimensions(width, height, layers);
+    uint levels;
+    bakedLightmaps.GetDimensions(0, width, height, layers, levels);
+    // The level the sampler would pick, from how far the coordinate moves in
+    // texels between neighbouring pixels, as CalculateLevelOfDetail gives
+    // it: WGSL, which the WebGPU backend translates this to, has no query of
+    // its own.
+    float2 texelCoord = bakedCoord.xy * float2(width, height);
+    float2 alongX = ddx(texelCoord);
+    float2 alongY = ddy(texelCoord);
+    float footprint = max(max(dot(alongX, alongX), dot(alongY, alongY)), 1e-20);
+    float level = min(clamp(0.5 * log2(footprint), 0.0, float(max(levels, 1u) - 1u)), lastLevel);
     float texel = exp2(ceil(max(level, 0.0))) / float(max(width, 1u));
     float low = 0.5 * texel;
     float high = max(bakedCoord.w - 0.5 * texel, low);

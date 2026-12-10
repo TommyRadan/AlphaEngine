@@ -43,7 +43,9 @@ float4 ps_main(fullscreen_varyings input) : SV_Target0
             float2 offset = (float2(float(x), float(y)) - 1.5) * 0.25 * footprint;
             float3 color = hdrColor.SampleLevel(hdrColor_sampler, input.texCoord + offset, 0.0).rgb;
             float luminance = dot(color, float3(0.2126, 0.7152, 0.0722));
-            if (isnan(luminance) || isinf(luminance) || luminance < MIN_LUMINANCE)
+            // NaN or infinity, from the bit pattern: WGSL has neither
+            // isnan() nor isinf().
+            if ((asuint(luminance) & 0x7fffffffu) >= 0x7f800000u || luminance < MIN_LUMINANCE)
             {
                 continue;
             }
