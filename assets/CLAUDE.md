@@ -83,8 +83,9 @@ It holds:
 - string tables (`string_table.hpp`: one locale's text by key, read from a `.strings.json` source, whose nested keys flatten with dots, or from the cooked binary form the cook writes,
   and `normalize_locale` / `parent_locale`, how the engine compares locales and falls back from one to another);
 - streamed worlds (`world_layout.hpp`: a `.world.json` file, which the asset database claims for the `world` importer and the cook checks and copies, holding a world's persistent level,
-  the size of the grid its cells were cut on, how it streams — the unload margin, the most cells loaded at once and the main-thread budget — and its cells, each a name,
-  a scene file by GUID or path and the box it covers, read by `parse_world_layout` and written by `to_json`, which `runtime::world_streamer` streams,
+  how it streams — the unload margin and the default cell limit and main-thread budget — its grids, each a name, the size of the cells it was cut into, the range its cells load at around a source and its own cell limit and budget
+  (`world_grid`, `resolved_grids`; a world of version 1 has one, `main`), and its cells, each a name, its grid,
+  a scene file by GUID or path and the box it covers in doubles, read by `parse_world_layout` and written, as version 2, by `to_json`, which `runtime::world_streamer` streams,
   a cell's `hlod` and the world's `hlod_distance` naming the simplified stand-in it draws for the cell from afar) and world cell HLODs (`hlod_build.hpp`: `build_cell_hlod` merges the static meshes of a cell's scene file in world space into one mesh,
   rebuilt from their references — a procedural shape's key, a glTF primitive — and simplified through meshoptimizer, with one colour,
   the materials' base colours times their albedo maps' means by triangles;

@@ -460,13 +460,14 @@ a new default locale or a table added does the same, without the event.
 Lua reaches it as the `localization` table.
 
 **World streaming** (`runtime/world_streaming.hpp`): `runtime::world_streamer`, owned as `engine::world` (`engine_services::world`), streams a world (`assets/world_layout.hpp`, a `.world.json` asset:
-a persistent level and cells, each a scene file named by GUID or path with its box) around the nodes with a `streaming_source_component` (`"streaming_source"`, its `radius`) in every loaded scene:
-`load_world` loads the persistent level as an additive scene, and each update reads a cell's scene file on the I/O thread once its box comes within a source's radius,
-nearest first and no more than the world's `max_loaded_cells` loaded or loading at once, parses it on the job pool (`scene_document::parse`),
+a persistent level, grids and cells, each a scene file named by GUID or path with its box, in doubles, on one grid) around the nodes with a `streaming_source_component` (`"streaming_source"`, its `radius`) in every loaded scene, each grid on its own:
+`load_world` loads the persistent level as an additive scene, and each update reads a cell's scene file on the I/O thread once its box comes within a source's reach on its grid
+(the grid's `loading_range`, or the source's radius on a grid without one: a coarse grid of buildings seen from afar beside a fine one of props),
+nearest first and no more than its grid's `max_loaded_cells` loaded or loading at once, parses it on the job pool (`scene_document::parse`),
 instantiates it on the main thread as an additive scene named `world:<cell>`, and unloads a loaded cell, or drops one on its way in,
-once every source is further than its radius and the world's `unload_margin` from it;
-at the cell limit a cell within a radius takes the place of the one kept farthest outside every radius by the margin alone;
-unloads and instantiations each run their first every update and more while the update has spent less than the world's `budget_ms`;
+once every source is further than its reach and the world's `unload_margin` from it;
+at a grid's cell limit a cell within reach takes the place of the grid's cell kept farthest outside every reach by the margin alone;
+unloads and instantiations each run their first every update and more while the grid's work this update has taken less than its `budget_ms`;
 a cell whose file cannot be read or parsed fails, logged, until the world loads again;
 a cell whose scene a single-mode load elsewhere took streams in again, and the world ends when such a load takes its persistent level;
 while no streaming source exists the cells stay as they are;
@@ -480,7 +481,7 @@ a save game holds the loaded world (its file, or its layout, with the difference
 `world_streamer::capture_state`) in place of its persistent level and cells as levels, and a restore reads that world before it changes anything (`prepare_restore`),
 then streams it again with those differences (`restore`).
 That main-thread work runs in the `"world_streaming"` profiler zone,
-whose time and cell counts `world_streamer::stats` holds and a `--stats-out` line carries as its `world` object while a world is loaded;
+whose time and cell counts, in all and grid by grid, `world_streamer::stats` holds and a `--stats-out` line carries as its `world` object while a world is loaded;
 it streams from loose content or a cooked archive alike.
 Tools read the layout and every cell's state (`world_streamer::layout`, `cells`), and Lua does through the `world` table.
 

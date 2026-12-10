@@ -5,8 +5,10 @@
 
 #include <optional>
 #include <string>
+#include <vector>
 
 #include <assets/world_layout.hpp>
+#include <core/math/dvec3.hpp>
 
 namespace
 {
@@ -93,7 +95,7 @@ TEST_CASE(
 {
     CHECK_FALSE(refusal("not json").empty());
     CHECK_FALSE(refusal(R"({"format": "alphaengine.scene", "version": 1, "cells": []})").empty());
-    CHECK_FALSE(refusal(R"({"format": "alphaengine.world", "version": 2, "cells": []})").empty());
+    CHECK_FALSE(refusal(R"({"format": "alphaengine.world", "version": 3, "cells": []})").empty());
     CHECK_FALSE(refusal(R"({"format": "alphaengine.world", "version": 1})").empty());
     CHECK_FALSE(
         refusal(R"({"format": "alphaengine.world", "version": 1, "streaming": {"max_loaded_cells": 0}, "cells": []})")
@@ -133,4 +135,112 @@ TEST_CASE(
     CHECK_FALSE(refusal(R"({"format": "alphaengine.world", "version": 1, "cells": [
         {"name": "a", "scene": "a.scene.json", "bounds": {"min": [0, 0], "max": [1, 1, 1]}}]})")
                     .empty());
+}
+
+TEST_CASE("world layout: a world of version 2 gives its grids, and each cell the grid it names")
+{
+    std::string error;
+    const std::optional<assets::world_layout> layout = assets::parse_world_layout(R"({
+    "format": "alphaengine.world",
+    "version": 2,
+    "streaming": { "max_loaded_cells": 12, "budget_ms": 3 },
+    "grids": [
+        { "name": "buildings", "cell_size": 128, "loading_range": 384, "max_loaded_cells": 4, "budget_ms": 1 },
+        { "name": "props", "cell_size": 32, "loading_range": 64 }
+    ],
+    "cells": [
+        { "name": "b", "grid": "buildings", "scene": "b.scene.json", "bounds": { "min": [0, 0, 0], "max": [128, 128, 32] } },
+        { "name": "p", "grid": "props", "scene": "p.scene.json", "bounds": { "min": [0, 0, 0], "max": [32, 32, 8] } },
+        { "name": "d", "scene": "d.scene.json", "bounds": { "min": [0, 0, 0], "max": [32, 32, 8] } }
+    ]
+})",
+                                                                                  &error);
+    REQUIRE_MESSAGE(layout.has_value(), error);
+    REQUIRE(layout->grids.size() == 2);
+    CHECK(layout->grids[0].name == "buildings");
+    CHECK(layout->grids[0].loading_range == doctest::Approx(384.0f));
+    CHECK(layout->grids[1].max_loaded_cells == 0);
+    CHECK(layout->cell_size == doctest::Approx(128.0f));
+
+    // The grids with the world's limit and budget filled in, and each cell's grid.
+    const std::vector<assets::world_grid> grids = assets::resolved_grids(*layout);
+    REQUIRE(grids.size() == 2);
+    CHECK(grids[0].max_loaded_cells == 4);
+    CHECK(grids[0].budget_ms == doctest::Approx(1.0f));
+    CHECK(grids[1].max_loaded_cells == 12);
+    CHECK(grids[1].budget_ms == doctest::Approx(3.0f));
+    CHECK(assets::grid_index(grids, layout->cells[0]) == 0);
+    CHECK(assets::grid_index(grids, layout->cells[1]) == 1);
+    // A cell naming no grid streams on the first.
+    CHECK(assets::grid_index(grids, layout->cells[2]) == 0);
+
+    // It writes back the same.
+    const std::optional<assets::world_layout> again = assets::parse_world_layout(assets::to_json(*layout), &error);
+    REQUIRE_MESSAGE(again.has_value(), error);
+    CHECK(assets::to_json(*again) == assets::to_json(*layout));
+    REQUIRE(again->grids.size() == 2);
+    CHECK(again->grids[1].name == "props");
+    CHECK(again->cells[1].grid == "props");
+}
+
+TEST_CASE("world layout: a world of version 1 streams on one grid, main, of its own settings")
+{
+    const std::optional<assets::world_layout> layout = assets::parse_world_layout(k_world);
+    REQUIRE(layout.has_value());
+    CHECK(layout->grids.empty());
+    const std::vector<assets::world_grid> grids = assets::resolved_grids(*layout);
+    REQUIRE(grids.size() == 1);
+    CHECK(grids[0].name == assets::k_main_grid);
+    CHECK(grids[0].cell_size == doctest::Approx(32.0f));
+    CHECK(grids[0].loading_range == 0.0f);
+    CHECK(grids[0].max_loaded_cells == 6);
+    CHECK(grids[0].budget_ms == doctest::Approx(1.5f));
+    CHECK(assets::grid_index(grids, layout->cells[1]) == 0);
+
+    // Written again, it is a world of version 2 with that grid, which reads back the same.
+    const std::string text = assets::to_json(*layout);
+    CHECK(text.find("\"version\": 2") != std::string::npos);
+    const std::optional<assets::world_layout> again = assets::parse_world_layout(text);
+    REQUIRE(again.has_value());
+    const std::vector<assets::world_grid> same = assets::resolved_grids(*again);
+    REQUIRE(same.size() == 1);
+    CHECK(same[0].name == assets::k_main_grid);
+    CHECK(same[0].cell_size == doctest::Approx(32.0f));
+    CHECK(same[0].max_loaded_cells == 6);
+}
+
+TEST_CASE("world layout: grids that are wrong, or a cell naming a grid there is not, are refused")
+{
+    const auto world = [](const std::string& version, const std::string& grids, const std::string& cell_grid)
+    {
+        return R"({"format": "alphaengine.world", "version": )" + version +
+               (grids.empty() ? "" : ", \"grids\": " + grids) + R"(, "cells": [{"name": "a", )" + cell_grid +
+               R"("scene": "a.scene.json", "bounds": {"min": [0, 0, 0], "max": [1, 1, 1]}}]})";
+    };
+    CHECK(refusal(world("2", R"([{"name": "g"}])", R"("grid": "g", )")).empty());
+    CHECK_FALSE(refusal(world("2", R"([{"name": "g"}])", R"("grid": "h", )")).empty());
+    CHECK_FALSE(refusal(world("2", R"([{"name": "g"}, {"name": "g"}])", "")).empty());
+    CHECK_FALSE(refusal(world("2", R"([{"cell_size": 4}])", "")).empty());
+    CHECK_FALSE(refusal(world("2", R"([{"name": "g", "loading_range": -1}])", "")).empty());
+    CHECK_FALSE(refusal(world("2", R"([{"name": "g", "budget_ms": -1}])", "")).empty());
+    CHECK_FALSE(refusal(world("2", "[]", "")).empty());
+    // Version 1 has no grids, and its cells stream on main.
+    CHECK_FALSE(refusal(world("1", R"([{"name": "g"}])", "")).empty());
+    CHECK(refusal(world("1", "", R"("grid": "main", )")).empty());
+    CHECK_FALSE(refusal(world("1", "", R"("grid": "props", )")).empty());
+}
+
+TEST_CASE("world layout: a cell's bounds keep a double's precision 100 km from the origin")
+{
+    assets::world_layout layout;
+    layout.cells.push_back({.name = "far",
+                            .scene = "far.scene.json",
+                            .min = core::math::dvec3{100000.37, -100000.81, 0.0},
+                            .max = core::math::dvec3{100032.37, -99968.81, 8.0}});
+    const std::optional<assets::world_layout> again = assets::parse_world_layout(assets::to_json(layout));
+    REQUIRE(again.has_value());
+    REQUIRE(again->cells.size() == 1);
+    CHECK(again->cells[0].min.x == 100000.37);
+    CHECK(again->cells[0].min.y == -100000.81);
+    CHECK(again->cells[0].max.x == 100032.37);
 }

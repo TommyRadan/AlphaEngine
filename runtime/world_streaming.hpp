@@ -16,6 +16,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include <assets/world_layout.hpp>
 #include <core/export.hpp>
@@ -52,8 +53,9 @@ namespace runtime
     ALPHA_API std::string_view to_string(cell_state state) noexcept;
 
     /**
-     * @brief One cell's state, its HLOD's, and how far it lies outside the
-     *        nearest source's radius (0 or less: within it).
+     * @brief One cell's state, its HLOD's, its grid and how far it lies
+     *        outside the nearest source's reach on its grid (0 or less:
+     *        within it).
      */
     struct cell_status
     {
@@ -61,6 +63,21 @@ namespace runtime
         float gap{0.0f};
         /** @brief Its HLOD scene's state; @c unloaded for a cell of a world that names none (an uncooked one). */
         cell_state hlod{cell_state::unloaded};
+        /** @brief The index of its grid in the world's grids (@c assets::resolved_grids). */
+        std::uint32_t grid{0};
+    };
+
+    /** @brief What the streamer did on one grid. */
+    struct grid_streaming_stats
+    {
+        std::string name;
+        /** @brief The main-thread milliseconds the grid's work took in the last update. */
+        double last_ms{0.0};
+        /** @brief The most the grid's work took in any update since the world loaded. */
+        double peak_ms{0.0};
+        std::uint32_t loaded{0};  ///< its cells loaded now
+        std::uint32_t pending{0}; ///< its cells reading, parsing or ready now
+        std::uint32_t peak_loaded{0};
     };
 
     /** @brief What the streamer did, for the statistics and the sample's checks. */
@@ -77,6 +94,8 @@ namespace runtime
         std::uint32_t peak_hlods{0};     ///< the most HLODs drawn at once since the world loaded
         std::uint64_t cells_loaded{0};   ///< cells instantiated since the world loaded
         std::uint64_t cells_unloaded{0}; ///< cells unloaded since the world loaded
+        /** @brief Each grid's part, in the world's order of grids. */
+        std::vector<grid_streaming_stats> grids;
     };
 
     /**
@@ -105,7 +124,8 @@ namespace runtime
 
     /**
      * @brief Streams a world (@c assets::world_layout) around the
-     *        @c streaming_source_component nodes of every loaded scene.
+     *        @c streaming_source_component nodes of every loaded scene, each
+     *        of its grids on its own.
      *
      * Owned by @ref runtime::engine as @c engine::world, run once a frame in
      * the update stage (@ref update). @ref load_world reads a world file,
@@ -117,12 +137,14 @@ namespace runtime
      *   when that load took the persistent level, the world ends there, as
      *   though @ref unload_world had been called;
      * - starts reading, on the I/O thread, the scene file of each unloaded
-     *   cell whose box comes within a source's radius, nearest first, while
-     *   fewer than the world's @c max_loaded_cells are loaded or pending;
-     *   at that limit it makes room by evicting the cell kept farthest
-     *   outside every radius by the margin alone, never one within a radius;
+     *   cell whose box comes within a source's reach, nearest first, while
+     *   fewer than its grid's @c max_loaded_cells are loaded or pending;
+     *   at that limit it makes room by evicting the grid's cell kept
+     *   farthest outside every reach by the margin alone, never one within
+     *   reach. A source's reach on a grid is the grid's @c loading_range,
+     *   or the source's radius on a grid without one;
      * - hands each read file to the job pool to parse;
-     * - unloads each loaded cell every source is now more than its radius
+     * - unloads each loaded cell every source is now more than its reach
      *   and the world's @c unload_margin away from, the farthest first, and
      *   drops a pending one (its read cancelled, its parse discarded);
      * - instantiates parsed cells, nearest first, each as an additive scene
@@ -143,11 +165,12 @@ namespace runtime
      *   evicted at it. An HLOD scene remembers no file, so a save game
      *   leaves it out; an uncooked world names none and draws none.
      *
-     * Both unloads and instantiations are budgeted: the first of each runs
-     * every update, and more only while the update has spent less than the
-     * world's @c budget_ms (the HLODs instantiate after the cells, and
-     * unload at once, being a node each); a cell waiting to unload counts
-     * toward the limit until it goes. While no streaming source exists at
+     * Both unloads and instantiations are budgeted grid by grid: the first
+     * of each runs every update, and more only while the grid's work this
+     * update has taken less than its @c budget_ms (the HLODs instantiate
+     * after the cells, within the first grid's budget, and unload at once,
+     * being a node each); a cell waiting to unload counts toward its grid's
+     * limit until it goes. While no streaming source exists at
      * all (a player destroyed and respawned, say), the cells and their HLODs
      * stay as they are rather than all unloading.
      *

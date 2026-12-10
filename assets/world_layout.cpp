@@ -3,6 +3,7 @@
 
 #include <assets/world_layout.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <set>
@@ -16,27 +17,27 @@ namespace assets
         using json = nlohmann::json;
 
         constexpr std::string_view k_format = "alphaengine.world";
-        constexpr std::int64_t k_version = 1;
+        constexpr std::int64_t k_version = 2;
 
-        std::optional<core::math::vec3> read_vec3(const json& value)
+        std::optional<core::math::dvec3> read_dvec3(const json& value)
         {
             if (!value.is_array() || value.size() != 3)
             {
                 return std::nullopt;
             }
-            float components[3]{};
+            double components[3]{};
             for (std::size_t index = 0; index < 3; ++index)
             {
                 if (!value[index].is_number() || !std::isfinite(value[index].get<double>()))
                 {
                     return std::nullopt;
                 }
-                components[index] = value[index].get<float>();
+                components[index] = value[index].get<double>();
             }
-            return core::math::vec3{components[0], components[1], components[2]};
+            return core::math::dvec3{components[0], components[1], components[2]};
         }
 
-        json write_vec3(const core::math::vec3& value)
+        json write_dvec3(const core::math::dvec3& value)
         {
             return json::array({value.x, value.y, value.z});
         }
@@ -82,8 +83,10 @@ namespace assets
         if (version == document.end() || !version->is_number_integer() || version->get<std::int64_t>() < 1 ||
             version->get<std::int64_t>() > k_version)
         {
-            return fail("\"version\" is missing or not one this build reads (1)");
+            return fail("\"version\" is missing or not one this build reads (1 or 2)");
         }
+        const std::int64_t read_version = version->get<std::int64_t>();
+        constexpr double most = std::numeric_limits<std::uint32_t>::max();
 
         world_layout layout;
         if (const auto level = document.find("persistent_level"); level != document.end())
@@ -114,7 +117,6 @@ namespace assets
             const std::optional<double> hlod_distance = number_or(*streaming, "hlod_distance", defaults.hlod_distance);
             const std::optional<double> hlod_limit =
                 number_or(*streaming, "max_loaded_hlods", defaults.max_loaded_hlods);
-            constexpr double most = std::numeric_limits<std::uint32_t>::max();
             if (!margin || *margin < 0.0 || !budget || *budget < 0.0 || !limit || *limit < 1.0 || *limit > most ||
                 !hlod_distance || *hlod_distance < 0.0 || !hlod_limit || *hlod_limit < 1.0 || *hlod_limit > most)
             {
@@ -126,6 +128,48 @@ namespace assets
             layout.streaming.unload_margin = static_cast<float>(*margin);
             layout.streaming.budget_ms = static_cast<float>(*budget);
             layout.streaming.max_loaded_cells = static_cast<std::uint32_t>(*limit);
+        }
+
+        if (const auto grids = document.find("grids"); grids != document.end())
+        {
+            if (read_version < 2 || !grids->is_array() || grids->empty())
+            {
+                return fail("\"grids\" is not a non-empty array of a world of version 2");
+            }
+            std::set<std::string> grid_names;
+            for (const json& entry : *grids)
+            {
+                world_grid grid;
+                const auto name = entry.is_object() ? entry.find("name") : entry.end();
+                if (!entry.is_object() || name == entry.end() || !name->is_string() || name->get<std::string>().empty())
+                {
+                    return fail("a grid has no name");
+                }
+                grid.name = name->get<std::string>();
+                if (!grid_names.insert(grid.name).second)
+                {
+                    return fail("the grid name '" + grid.name + "' is used twice");
+                }
+                const std::optional<double> size = number_or(entry, "cell_size", 0.0);
+                const std::optional<double> range = number_or(entry, "loading_range", 0.0);
+                const std::optional<double> limit = number_or(entry, "max_loaded_cells", 0.0);
+                const std::optional<double> budget = number_or(entry, "budget_ms", -1.0);
+                if (!size || *size < 0.0 || !range || *range < 0.0 || !limit || *limit < 0.0 || *limit > most ||
+                    !budget || (entry.contains("budget_ms") && *budget < 0.0))
+                {
+                    return fail("the grid '" + grid.name +
+                                "' holds a cell size, range or budget below 0, or a cell limit out of range");
+                }
+                grid.cell_size = static_cast<float>(*size);
+                grid.loading_range = static_cast<float>(*range);
+                grid.max_loaded_cells = static_cast<std::uint32_t>(*limit);
+                grid.budget_ms = static_cast<float>(*budget);
+                layout.grids.push_back(std::move(grid));
+            }
+            if (layout.cell_size == 0.0f)
+            {
+                layout.cell_size = layout.grids.front().cell_size;
+            }
         }
 
         const auto cells = document.find("cells");
@@ -159,14 +203,30 @@ namespace assets
             {
                 return fail("the cell '" + cell.name + "' has no bounds");
             }
-            const std::optional<core::math::vec3> min = read_vec3((*bounds)["min"]);
-            const std::optional<core::math::vec3> max = read_vec3((*bounds)["max"]);
+            const std::optional<core::math::dvec3> min = read_dvec3((*bounds)["min"]);
+            const std::optional<core::math::dvec3> max = read_dvec3((*bounds)["max"]);
             if (!min || !max || min->x > max->x || min->y > max->y || min->z > max->z)
             {
                 return fail("the cell '" + cell.name + "' has bounds that are not two points, minimum before maximum");
             }
             cell.min = *min;
             cell.max = *max;
+            if (const auto grid = entry.find("grid"); grid != entry.end())
+            {
+                if (!grid->is_string())
+                {
+                    return fail("the cell '" + cell.name + "' has a \"grid\" that is not a string");
+                }
+                cell.grid = grid->get<std::string>();
+                const bool known = std::any_of(layout.grids.begin(),
+                                               layout.grids.end(),
+                                               [&cell](const world_grid& each) { return each.name == cell.grid; }) ||
+                                   (layout.grids.empty() && cell.grid == k_main_grid);
+                if (!known)
+                {
+                    return fail("the cell '" + cell.name + "' names the grid '" + cell.grid + "', which there is not");
+                }
+            }
             if (const auto hlod = entry.find("hlod"); hlod != entry.end())
             {
                 if (!hlod->is_string())
@@ -189,10 +249,6 @@ namespace assets
         {
             document["persistent_level"] = layout.persistent_level;
         }
-        if (layout.cell_size > 0.0f)
-        {
-            document["cell_size"] = layout.cell_size;
-        }
         document["streaming"] = {{"unload_margin", layout.streaming.unload_margin},
                                  {"max_loaded_cells", layout.streaming.max_loaded_cells},
                                  {"budget_ms", layout.streaming.budget_ms}};
@@ -201,12 +257,42 @@ namespace assets
             document["streaming"]["hlod_distance"] = layout.streaming.hlod_distance;
             document["streaming"]["max_loaded_hlods"] = layout.streaming.max_loaded_hlods;
         }
+        json grids = json::array();
+        for (const world_grid& grid :
+             layout.grids.empty()
+                 ? std::vector<world_grid>{world_grid{.name = std::string{k_main_grid}, .cell_size = layout.cell_size}}
+                 : layout.grids)
+        {
+            json entry = {{"name", grid.name}};
+            if (grid.cell_size > 0.0f)
+            {
+                entry["cell_size"] = grid.cell_size;
+            }
+            if (grid.loading_range > 0.0f)
+            {
+                entry["loading_range"] = grid.loading_range;
+            }
+            if (grid.max_loaded_cells > 0)
+            {
+                entry["max_loaded_cells"] = grid.max_loaded_cells;
+            }
+            if (grid.budget_ms >= 0.0f)
+            {
+                entry["budget_ms"] = grid.budget_ms;
+            }
+            grids.push_back(std::move(entry));
+        }
+        document["grids"] = std::move(grids);
         json cells = json::array();
         for (const world_cell& cell : layout.cells)
         {
-            json entry = {{"name", cell.name},
-                          {"scene", cell.scene},
-                          {"bounds", {{"min", write_vec3(cell.min)}, {"max", write_vec3(cell.max)}}}};
+            json entry = {{"name", cell.name}};
+            if (!cell.grid.empty())
+            {
+                entry["grid"] = cell.grid;
+            }
+            entry["scene"] = cell.scene;
+            entry["bounds"] = {{"min", write_dvec3(cell.min)}, {"max", write_dvec3(cell.max)}};
             if (!cell.hlod.empty())
             {
                 entry["hlod"] = cell.hlod;
@@ -215,5 +301,42 @@ namespace assets
         }
         document["cells"] = std::move(cells);
         return document.dump(4) + "\n";
+    }
+
+    std::vector<world_grid> resolved_grids(const world_layout& layout)
+    {
+        std::vector<world_grid> grids = layout.grids;
+        if (grids.empty())
+        {
+            grids.push_back(world_grid{.name = std::string{k_main_grid}, .cell_size = layout.cell_size});
+        }
+        for (world_grid& grid : grids)
+        {
+            if (grid.max_loaded_cells == 0)
+            {
+                grid.max_loaded_cells = layout.streaming.max_loaded_cells;
+            }
+            if (grid.budget_ms < 0.0f)
+            {
+                grid.budget_ms = layout.streaming.budget_ms;
+            }
+        }
+        return grids;
+    }
+
+    std::optional<std::size_t> grid_index(const std::vector<world_grid>& grids, const world_cell& cell)
+    {
+        if (cell.grid.empty())
+        {
+            return grids.empty() ? std::nullopt : std::optional<std::size_t>{0};
+        }
+        for (std::size_t index = 0; index < grids.size(); ++index)
+        {
+            if (grids[index].name == cell.grid)
+            {
+                return index;
+            }
+        }
+        return std::nullopt;
     }
 } // namespace assets
