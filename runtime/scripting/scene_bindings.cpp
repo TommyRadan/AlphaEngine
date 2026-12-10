@@ -10,7 +10,11 @@
  * A scene load replaces or adds whole scenes, which may be in the middle of
  * a walk when a hook asks for it, so it is queued and run by a system after
  * the frame's update (@ref runtime::script_host::state::apply_scene_loads),
- * which then emits @c "scene_loaded". A prefab instance is made at once:
+ * which then emits @c "scene_loaded". An asynchronous load
+ * (@c scenes.load_async) is the scene manager's
+ * (@c runtime::scene_manager::load_async), which reads and parses it over
+ * frames and instantiates it in its own system; the script polls the
+ * @c scene_loading it is handed. A prefab instance is made at once:
  * @c runtime::instantiate_prefab may run inside a walk, linking the new
  * nodes at the scene's next drain.
  */
@@ -81,6 +85,52 @@ namespace
         {
             raise(std::string{"there is no "} + what + " file '" + reference + "'");
         }
+    }
+
+    // What scenes.load_async hands a script: the load, and the host whose scene manager loads it.
+    struct scene_loading_ref
+    {
+        runtime::scene_load load;
+        runtime::script_host::state* owner{nullptr};
+    };
+
+    void bind_scene_loading(sol::table& types)
+    {
+        sol::usertype<scene_loading_ref> type =
+            types.new_usertype<scene_loading_ref>("scene_loading", sol::no_constructor);
+        type["done"] = sol::readonly_property([](const scene_loading_ref& self) { return self.load.done(); });
+        type["failed"] = sol::readonly_property([](const scene_loading_ref& self) { return self.load.failed(); });
+        type["error"] = sol::readonly_property(
+            [](const scene_loading_ref& self) -> sol::optional<std::string>
+            {
+                if (!self.load.failed())
+                {
+                    return sol::nullopt;
+                }
+                return self.load.error();
+            });
+        type["progress"] = sol::readonly_property([](const scene_loading_ref& self) { return self.load.progress(); });
+        type["files_read"] =
+            sol::readonly_property([](const scene_loading_ref& self) { return self.load.files_read(); });
+        type["files_total"] =
+            sol::readonly_property([](const scene_loading_ref& self) { return self.load.files_total(); });
+        type["name"] = sol::readonly_property([](const scene_loading_ref& self)
+                                              { return std::string{self.load.scene_name().view()}; });
+        type["scene"] = sol::readonly_property(
+            [](const scene_loading_ref& self) -> sol::optional<scene_ref>
+            {
+                if (!self.load.done() || self.load.failed() || self.owner->services == nullptr ||
+                    self.owner->services->scenes == nullptr)
+                {
+                    return sol::nullopt;
+                }
+                runtime::scene* scene = self.owner->services->scenes->find(self.load.scene_name());
+                if (scene == nullptr)
+                {
+                    return sol::nullopt;
+                }
+                return ref_of(*scene);
+            });
     }
 
     // The scene a script's call is about: @p which, a scene or the name of a loaded one.
@@ -261,6 +311,15 @@ void runtime::scripting::bind_scenes(script_host::state& host)
         require_readable(*owner, reference, "scene");
         const bool additive = options ? options->get_or("additive", false) : false;
         owner->scene_loads.push_back(script_host::state::scene_load{reference, additive});
+    };
+    bind_scene_loading(types);
+    scenes["load_async"] = [owner](const std::string& reference, sol::optional<sol::table> options)
+    {
+        runtime::scene_manager& manager = scenes_of(*owner);
+        require_readable(*owner, reference, "scene");
+        const bool additive = options ? options->get_or("additive", false) : false;
+        return scene_loading_ref{manager.load_async(reference, additive ? load_mode::additive : load_mode::single),
+                                 owner};
     };
     scenes["unload"] = [owner](const sol::object& which)
     {

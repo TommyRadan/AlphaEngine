@@ -1289,11 +1289,27 @@ function ui_document:set_theme(path) end
 -- Scenes, prefabs and assets.
 -------------------------------------------------------------------------------
 
+---@class scene_loading
+---@field done boolean read only: loaded or failed
+---@field failed boolean read only
+---@field error string? read only: why it failed, naming the file
+---@field progress number read only: files read of files to read, 0 to 1
+---@field files_read integer read only
+---@field files_total integer read only
+---@field name string read only: the name the scene loads under
+---@field scene scene? read only: the scene, once loaded
+
 scenes = {}
 --- Loads a scene file, by VFS path or GUID, once the frame's update is done; emits "scene_loaded".
 ---@param path_or_guid string
 ---@param options? { additive: boolean? }
 function scenes.load(path_or_guid, options) end
+--- Loads a scene file, by VFS path or GUID, without blocking a frame: it and the asset files it names are read on the
+--- I/O thread, then it is instantiated; poll the scene_loading for a loading screen.
+---@param path_or_guid string
+---@param options? { additive: boolean? }
+---@return scene_loading
+function scenes.load_async(path_or_guid, options) end
 ---@param scene_or_name scene|string
 ---@return boolean
 function scenes.unload(scene_or_name) end

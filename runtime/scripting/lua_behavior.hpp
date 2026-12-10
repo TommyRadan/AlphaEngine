@@ -168,7 +168,14 @@
  *   for): a single load (the default) unloads every scene but the
  *   persistent one, an additive one keeps them; the file must exist when
  *   it is asked for, and once loaded the engine emits @c "scene_loaded"
- *   (@c name, @c reference, @c additive, @c scene). @c unload(scene_or_name)
+ *   (@c name, @c reference, @c additive, @c scene).
+ *   @c load_async(path_or_guid[, { additive = true }]) loads one without
+ *   blocking a frame (@c runtime::scene_manager::load_async: the file and
+ *   the asset files it names read on the I/O thread, parsed on the job
+ *   pool, instantiated once all are read) and returns a @c scene_loading
+ *   to poll for a loading screen: @c progress (0 to 1), @c files_read,
+ *   @c files_total, @c done, @c failed, @c error (the file at fault),
+ *   @c name and @c scene (@c nil until loaded). @c unload(scene_or_name)
  *   (false when it is not loaded, or is the persistent scene; deferred from
  *   a hook), @c active(), @c set_active(scene), @c persistent(),
  *   @c find(name) (@c nil when none is loaded) and @c loaded() (every
