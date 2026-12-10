@@ -7,11 +7,14 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 
+#include <SDL3/SDL_clipboard.h>
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_log.h>
 #include <SDL3/SDL_stdinc.h>
 
+#include <core/clipboard.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
 
@@ -161,5 +164,29 @@ namespace platform
         SDL_SetLogOutputFunction(&sdl_log_output, nullptr);
         core::logging::set_level_observer(&apply_sdl_log_priorities);
         apply_sdl_log_priorities();
+    }
+    void install_clipboard()
+    {
+        core::clipboard_backend backend;
+        backend.get = []
+        {
+            char* text = SDL_GetClipboardText();
+            std::string out = text != nullptr ? text : "";
+            SDL_free(text);
+            return out;
+        };
+        backend.set = [](const std::string& text)
+        {
+            if (!SDL_SetClipboardText(text.c_str()))
+            {
+                LOG_DBG("Could not set the clipboard's text: %s", SDL_GetError());
+            }
+        };
+        core::set_clipboard_backend(std::move(backend));
+    }
+
+    void remove_clipboard()
+    {
+        core::set_clipboard_backend({});
     }
 } // namespace platform

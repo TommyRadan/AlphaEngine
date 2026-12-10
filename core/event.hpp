@@ -342,6 +342,20 @@ namespace core
     };
 
     /**
+     * @brief The text an input method is composing, not yet committed:
+     *        UTF-8, with the composition's own cursor at @ref m_start
+     *        codepoints and @ref m_length of them selected. An empty
+     *        @ref m_text ends the composition. Only delivered while text
+     *        input is enabled; what it commits comes as a @ref text_input.
+     */
+    struct text_editing
+    {
+        std::string m_text;
+        std::int32_t m_start{0};
+        std::int32_t m_length{0};
+    };
+
+    /**
      * @brief The window's drawable changed size.
      *
      * Emitted for a user resize, a DPI-scale change, or a move onto a

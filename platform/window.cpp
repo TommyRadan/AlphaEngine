@@ -348,6 +348,20 @@ namespace platform
         return m_window != nullptr && SDL_GetWindowRelativeMouseMode(m_window.get());
     }
 
+    void window::set_text_input_area(float x, float y, float width, float height, float cursor)
+    {
+        if (m_window == nullptr)
+        {
+            return;
+        }
+        const SDL_Rect area{
+            static_cast<int>(x), static_cast<int>(y), static_cast<int>(width), static_cast<int>(height)};
+        if (!SDL_SetTextInputArea(m_window.get(), &area, static_cast<int>(cursor)))
+        {
+            LOG_DBG("Could not place the text input area: %s", SDL_GetError());
+        }
+    }
+
     void window::set_text_input(bool enabled)
     {
         if (m_window == nullptr)
@@ -581,6 +595,20 @@ namespace platform
                 core::text_input text_input{};
                 text_input.m_text = event.text.text;
                 bus.emit<core::text_input>(std::move(text_input));
+                break;
+            }
+
+            case SDL_EVENT_TEXT_EDITING:
+            {
+                if (capture.keyboard)
+                {
+                    break;
+                }
+                core::text_editing editing{};
+                editing.m_text = event.edit.text != nullptr ? event.edit.text : "";
+                editing.m_start = event.edit.start;
+                editing.m_length = event.edit.length;
+                bus.emit<core::text_editing>(std::move(editing));
                 break;
             }
 

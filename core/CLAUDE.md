@@ -26,6 +26,7 @@ It holds:
   with the game time the steps drained add up to, `fixed_time`, which stands still while paused and falls behind real time when a long frame drops steps;
   a fixed frame time, `set_fixed_frame_time` from the `time.frame_time` setting, replaces the wall clock for reproducible runs and is not clamped);
 - the slot-allocated `core::pool<T>` container;
+- the clipboard's text (`core/clipboard.hpp`: `clipboard_text`, `set_clipboard_text`), through a backend the platform installs, the process's own text without one;
 - `core::event_bus`, a process-wide synchronous typed publish/subscribe hub (`subscribe<E>`, `emit<E>`, `enqueue<E>`, `flush`; reentrant, main-thread-only;
   each event type has its own channel of listeners and its own typed queue, so neither emitting nor enqueuing type-erases or allocates per event, and a listener id names a slot-map entry,
   so unsubscribing is constant-time, its tombstone compacted after the dispatch);
