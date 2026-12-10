@@ -17,6 +17,7 @@
 #include <functional>
 #include <iterator>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <span>
@@ -917,6 +918,7 @@ namespace assets
                 // and the HLOD files' packing; the cooked model format and the tool are keyed besides.
                 {"hlod", 3},
                 {"hlod_inputs", 1},
+                {"hlod_node", 1},
             };
             for (const versioned& entry : versions)
             {
@@ -1067,6 +1069,88 @@ namespace assets
                 return std::nullopt;
             }
             return files;
+        }
+
+        // The files @p hlod is written as (hlod_files): its mesh as a cooked model of one node named @p node_name
+        // under the document identity of @p model, its baked textures as KTX2 files and its colour.
+        hlod_files encode_hlod(cell_hlod hlod,
+                               const std::string& model,
+                               const std::string& node_name,
+                               const std::filesystem::path& source_root)
+        {
+            hlod_files files;
+            gltf_document document;
+            document.identity = "gltf:" + model;
+            gltf_primitive primitive;
+            primitive.key = document.identity + "#mesh0/prim0";
+            primitive.geometry = std::move(hlod.mesh);
+            document.primitives.push_back(std::move(primitive));
+            gltf_node node;
+            node.name = node_name;
+            node.primitives.push_back(0);
+            document.nodes.push_back(std::move(node));
+            document.root_nodes.push_back(0);
+            files.model = write_cooked_model(document, source_root);
+            if (hlod.textures)
+            {
+                files.textures.push_back(encode_ktx2_rgba8(hlod.textures->base_color, color_space::srgb, true));
+                files.textures.push_back(encode_ktx2_rgba8(hlod.textures->normal, color_space::linear, true));
+                files.textures.push_back(encode_ktx2_rgba8(hlod.textures->orm, color_space::linear, true));
+            }
+            files.color = hlod.base_color;
+            return files;
+        }
+
+        // The HLOD @p files hold, read back as a coarser level builds from it (encode_hlod's inverse: the mesh of
+        // its model, @p model, and its textures' base levels); nullopt for files that do not read back.
+        std::optional<cell_hlod> decode_hlod(const hlod_files& files, const std::string& model)
+        {
+            try
+            {
+                const std::string_view bytes{reinterpret_cast<const char*>(files.model.data()), files.model.size()};
+                gltf_document document = read_cooked_model(
+                    bytes, core::os::utf8_path(model), [](const std::string&) { return std::optional<image>{}; });
+                if (document.primitives.empty())
+                {
+                    return std::nullopt;
+                }
+                cell_hlod hlod;
+                hlod.mesh = std::move(document.primitives.front().geometry);
+                hlod.base_color = files.color;
+                if (files.textures.size() == 3)
+                {
+                    const color_space spaces[3] = {color_space::srgb, color_space::linear, color_space::linear};
+                    image maps[3];
+                    for (std::size_t map = 0; map < 3; ++map)
+                    {
+                        decoded_texture decoded = decode_ktx2(files.textures[map].data(),
+                                                              files.textures[map].size(),
+                                                              spaces[map],
+                                                              compressed_format_support{},
+                                                              model);
+                        if (!decoded.has_levels())
+                        {
+                            maps[map] = std::move(decoded.image);
+                            continue;
+                        }
+                        const std::vector<std::byte>& level = decoded.levels.front();
+                        if (level.size() != static_cast<std::size_t>(decoded.width) * decoded.height * 4u)
+                        {
+                            return std::nullopt;
+                        }
+                        auto* texels = new color[static_cast<std::size_t>(decoded.width) * decoded.height];
+                        std::memcpy(texels, level.data(), level.size());
+                        maps[map] = image{decoded.width, decoded.height, texels};
+                    }
+                    hlod.textures = hlod_textures{
+                        .base_color = std::move(maps[0]), .normal = std::move(maps[1]), .orm = std::move(maps[2])};
+                }
+                return hlod;
+            }
+            catch (const std::exception&)
+            {
+                return std::nullopt;
+            }
         }
 
         // Cooks the world @p world, read from @p file: a world edited as one (its "objects",
@@ -1510,6 +1594,128 @@ namespace assets
                 return cooked;
             }
 
+            // Writes the HLOD @p files under the name made from the world's and @p key, the cell's or the node's name,
+            // what the manifest needs to load them and the scene that draws them; its scene's path, or nullopt, logged
+            // (as @p what), when it cannot be written.
+            const auto write_hlod = [&](const std::string& key,
+                                        const std::string& what,
+                                        const hlod_files& files) -> std::optional<std::string>
+            {
+                // The HLOD's model has no source file: it is named for a source path no file holds,
+                // <world>.hlod/<guid>.glb, which only the manifest knows, mapping it to the cooked model written
+                // below. It ends in .glb because the engine loads a model by its source path and claims .glb for
+                // glTF models: the asset cache reads the cooked file the manifest maps a model's path to, so the
+                // HLOD scene's "gltf:<path>#mesh0/prim0" loads like any cooked model's mesh, keyed by that path.
+                const core::guid id = stable_guid(world.guid.to_string() + "/" + key);
+                const std::string name = stem + ".hlod/" + id.to_string();
+                const std::string model = name + ".glb";
+                std::string scene_file = name + ".scene.json";
+                if (database.find(model) != nullptr || database.find(scene_file) != nullptr)
+                {
+                    LOG_ERR("cook: %s: the HLOD of %s would be written over the content's own %s",
+                            label.c_str(),
+                            what.c_str(),
+                            name.c_str());
+                    return std::nullopt;
+                }
+                asset_record record;
+                record.guid = id;
+                record.path = model;
+                record.importer = "model";
+                record.cooked = std::string{k_cooked_directory} + "/" + record.guid.to_string() + ".amodel";
+                written.push_back(output_root / core::os::utf8_path(record.cooked));
+                if (!write_bytes(written.back(), files.model.data(), files.model.size()))
+                {
+                    LOG_ERR("cook: %s: the HLOD of %s could not be written", label.c_str(), what.c_str());
+                    return std::nullopt;
+                }
+
+                // Its baked textures, named like its model for source paths no file holds, <name>.<kind>.png,
+                // which the manifest maps to the KTX2 files written here; the material draws with them in place of
+                // the mean colour.
+                nlohmann::ordered_json material_fields;
+                if (!files.textures.empty())
+                {
+                    const struct
+                    {
+                        const char* kind;
+                        const char* field;
+                        color_space space;
+                    } maps[] = {{"base_color", "albedo_map", color_space::srgb},
+                                {"normal", "normal_map", color_space::linear},
+                                {"orm", "orm_map", color_space::linear}};
+                    material_fields["base_color"] = {1.0, 1.0, 1.0, 1.0};
+                    material_fields["roughness"] = 1.0;
+                    material_fields["metalness"] = 1.0;
+                    for (std::size_t map_index = 0; map_index < std::size(maps); ++map_index)
+                    {
+                        const auto& map = maps[map_index];
+                        const std::vector<std::byte>& encoded = files.textures[map_index];
+                        asset_record texture;
+                        texture.guid = stable_guid(id.to_string() + "/" + map.kind);
+                        texture.path = name + "." + map.kind + ".png";
+                        texture.importer = "texture";
+                        texture.settings = {{"color_space", map.space == color_space::srgb ? "srgb" : "linear"}};
+                        texture.cooked = std::string{k_cooked_directory} + "/" + texture.guid.to_string() + ".ktx2";
+                        if (database.find(texture.path) != nullptr)
+                        {
+                            LOG_ERR("cook: %s: the HLOD of %s would be written over the content's own %s",
+                                    label.c_str(),
+                                    what.c_str(),
+                                    texture.path.c_str());
+                            return std::nullopt;
+                        }
+                        written.push_back(output_root / core::os::utf8_path(texture.cooked));
+                        if (encoded.empty() || !write_bytes(written.back(), encoded.data(), encoded.size()))
+                        {
+                            LOG_ERR("cook: %s: the HLOD texture %s of %s could not be written",
+                                    label.c_str(),
+                                    map.kind,
+                                    what.c_str());
+                            return std::nullopt;
+                        }
+                        material_fields[map.field] = texture.path;
+                        cooked.records.push_back(std::move(texture));
+                    }
+                }
+                else
+                {
+                    const core::math::vec4& color = files.color;
+                    material_fields["base_color"] = {color.x, color.y, color.z, color.w};
+                    material_fields["roughness"] = 1.0;
+                }
+                const nlohmann::ordered_json hlod_scene = {
+                    {"format", "alphaengine.scene"},
+                    {"version", 3},
+                    {"nodes",
+                     nlohmann::ordered_json::array(
+                         {{{"id", 1},
+                           {"name", "hlod:" + key},
+                           {"parent", nullptr},
+                           {"active", true},
+                           {"transform", {{"position", {0, 0, 0}}, {"rotation", {1, 0, 0, 0}}, {"scale", {1, 1, 1}}}},
+                           {"components",
+                            nlohmann::ordered_json::array(
+                                {{{"type", "mesh"},
+                                  {"fields",
+                                   {{"mesh", "gltf:" + model + "#mesh0/prim0"},
+                                    {"material", {{"type", "standard"}, {"fields", material_fields}}}}}}})}}})}};
+                const std::string scene_bytes = hlod_scene.dump(4) + "\n";
+                written.push_back(output_root / core::os::utf8_path(scene_file));
+                if (!write_bytes(written.back(), scene_bytes.data(), scene_bytes.size()))
+                {
+                    LOG_ERR("cook: %s: the HLOD scene of %s could not be written", label.c_str(), what.c_str());
+                    return std::nullopt;
+                }
+                cooked.records.push_back(std::move(record));
+                ++cooked.hlods;
+                return scene_file;
+            };
+
+            // Each cell's HLOD files, by its index, kept for the coarser levels built from them when the world has
+            // any.
+            std::map<std::size_t, hlod_files> built;
+
             for (world_cell& cell : layout->cells)
             {
                 // A cell of layered parts alone has nothing of its own to draw from afar.
@@ -1542,7 +1748,6 @@ namespace assets
                 const core::guid id = stable_guid(world.guid.to_string() + "/" + cell.name);
                 const std::string name = stem + ".hlod/" + id.to_string();
                 const std::string model = name + ".glb";
-                const std::string scene_file = name + ".scene.json";
 
                 // What the cell's HLOD is built from besides the files it reads: its scene and its names.
                 const auto key_cell = [&](derived_data_key& key)
@@ -1626,32 +1831,7 @@ namespace assets
                         error.clear();
                         continue;
                     }
-                    files.emplace();
-                    if (hlod)
-                    {
-                        gltf_document document;
-                        document.identity = "gltf:" + model;
-                        gltf_primitive primitive;
-                        primitive.key = document.identity + "#mesh0/prim0";
-                        primitive.geometry = std::move(hlod->mesh);
-                        document.primitives.push_back(std::move(primitive));
-                        gltf_node node;
-                        node.name = cell.name;
-                        node.primitives.push_back(0);
-                        document.nodes.push_back(std::move(node));
-                        document.root_nodes.push_back(0);
-                        files->model = write_cooked_model(document, source_root);
-                        if (hlod->textures)
-                        {
-                            files->textures.push_back(
-                                encode_ktx2_rgba8(hlod->textures->base_color, color_space::srgb, true));
-                            files->textures.push_back(
-                                encode_ktx2_rgba8(hlod->textures->normal, color_space::linear, true));
-                            files->textures.push_back(
-                                encode_ktx2_rgba8(hlod->textures->orm, color_space::linear, true));
-                        }
-                        files->color = hlod->base_color;
-                    }
+                    files = hlod ? encode_hlod(std::move(*hlod), model, cell.name, source_root) : hlod_files{};
                     for (const hlod_input& input : inputs)
                     {
                         if (input.kind == "model" && unsettled_models.contains(current_path(input.path, input.guid)))
@@ -1687,107 +1867,199 @@ namespace assets
                     ++cooked.hlods_reused;
                 }
 
-                if (database.find(model) != nullptr || database.find(scene_file) != nullptr)
+                const std::optional<std::string> written_scene =
+                    write_hlod(cell.name, "cell '" + cell.name + "'", *files);
+                if (!written_scene)
                 {
-                    LOG_ERR("cook: %s: the HLOD of cell '%s' would be written over the content's own %s",
-                            label.c_str(),
-                            cell.name.c_str(),
-                            name.c_str());
                     return give_up();
                 }
-                asset_record record;
-                record.guid = id;
-                record.path = model;
-                record.importer = "model";
-                record.cooked = std::string{k_cooked_directory} + "/" + record.guid.to_string() + ".amodel";
-                written.push_back(output_root / core::os::utf8_path(record.cooked));
-                if (!write_bytes(written.back(), files->model.data(), files->model.size()))
+                cell.hlod = *written_scene;
+                if (!layout->streaming.hlod_levels.empty())
                 {
-                    LOG_ERR("cook: %s: the HLOD of cell '%s' could not be written", label.c_str(), cell.name.c_str());
-                    return give_up();
+                    built.emplace(static_cast<std::size_t>(&cell - layout->cells.data()), std::move(*files));
                 }
+            }
 
-                // Its baked textures, named like its model for source paths no file holds, <name>.<kind>.png,
-                // which the manifest maps to the KTX2 files written here; the material draws with them in place of
-                // the mean colour.
-                nlohmann::ordered_json material_fields;
-                if (!files->textures.empty())
+            // The coarser levels, each built from the level below: on each grid, the squares of 2^level x 2^level
+            // cells, by where each cell's box centre lies, every square holding an HLOD below it getting one. A
+            // node is built from the files of those it covers, read back, so a node over cells the cache gave is
+            // built as one over cells built afresh; the cache keeps its files under the key of theirs.
+            layout->hlod_nodes.clear();
+            if (!layout->streaming.hlod_levels.empty())
+            {
+                const std::vector<world_grid> grids = resolved_grids(*layout);
+                // The HLODs of the level below in one square: the cells they cover, their box and their files
+                // (cells whose boxes do not follow the grid can share a square).
+                struct level_entry
                 {
-                    const struct
+                    std::vector<std::string> cells;
+                    core::math::dvec3 min{};
+                    core::math::dvec3 max{};
+                    std::vector<const hlod_files*> files;
+                };
+                for (std::size_t which_grid = 0; which_grid < grids.size(); ++which_grid)
+                {
+                    const world_grid& grid = grids[which_grid];
+                    if (!(grid.cell_size > 0.0f))
                     {
-                        const char* kind;
-                        const char* field;
-                        color_space space;
-                    } maps[] = {{"base_color", "albedo_map", color_space::srgb},
-                                {"normal", "normal_map", color_space::linear},
-                                {"orm", "orm_map", color_space::linear}};
-                    material_fields["base_color"] = {1.0, 1.0, 1.0, 1.0};
-                    material_fields["roughness"] = 1.0;
-                    material_fields["metalness"] = 1.0;
-                    for (std::size_t map_index = 0; map_index < std::size(maps); ++map_index)
+                        LOG_WRN("cook: %s: the grid '%s' has no cell size to cut into the squares of the coarser "
+                                "HLOD levels; its cells get none",
+                                label.c_str(),
+                                grid.name.c_str());
+                        continue;
+                    }
+                    // Level 0, the cells' own HLODs, by the square each cell's box centre lies in.
+                    std::map<std::pair<std::int64_t, std::int64_t>, level_entry> below;
+                    for (const auto& [index, made] : built)
                     {
-                        const auto& map = maps[map_index];
-                        const std::vector<std::byte>& encoded = files->textures[map_index];
-                        asset_record texture;
-                        texture.guid = stable_guid(id.to_string() + "/" + map.kind);
-                        texture.path = name + "." + map.kind + ".png";
-                        texture.importer = "texture";
-                        texture.settings = {{"color_space", map.space == color_space::srgb ? "srgb" : "linear"}};
-                        texture.cooked = std::string{k_cooked_directory} + "/" + texture.guid.to_string() + ".ktx2";
-                        if (database.find(texture.path) != nullptr)
+                        const world_cell& cell = layout->cells[index];
+                        if (grid_index(grids, cell).value_or(0) != which_grid)
                         {
-                            LOG_ERR("cook: %s: the HLOD of cell '%s' would be written over the content's own %s",
-                                    label.c_str(),
-                                    cell.name.c_str(),
-                                    texture.path.c_str());
-                            return give_up();
+                            continue;
                         }
-                        written.push_back(output_root / core::os::utf8_path(texture.cooked));
-                        if (encoded.empty() || !write_bytes(written.back(), encoded.data(), encoded.size()))
+                        const double size = grid.cell_size;
+                        const auto x = static_cast<std::int64_t>(std::floor((cell.min.x + cell.max.x) * 0.5 / size));
+                        const auto y = static_cast<std::int64_t>(std::floor((cell.min.y + cell.max.y) * 0.5 / size));
+                        auto [entry, fresh] =
+                            below.try_emplace(std::pair{x, y}, level_entry{{}, cell.min, cell.max, {}});
+                        level_entry& square = entry->second;
+                        square.cells.push_back(cell.name);
+                        square.files.push_back(&made);
+                        square.min = core::math::dvec3{std::min(square.min.x, cell.min.x),
+                                                       std::min(square.min.y, cell.min.y),
+                                                       std::min(square.min.z, cell.min.z)};
+                        square.max = core::math::dvec3{std::max(square.max.x, cell.max.x),
+                                                       std::max(square.max.y, cell.max.y),
+                                                       std::max(square.max.z, cell.max.z)};
+                    }
+                    // The files of the level just built, which the next is built from; the level before them goes.
+                    std::vector<std::unique_ptr<hlod_files>> kept;
+                    for (std::size_t level = 1; level <= layout->streaming.hlod_levels.size() && !below.empty();
+                         ++level)
+                    {
+                        const auto floor_half = [](std::int64_t value)
+                        { return value >= 0 ? value / 2 : -((-value + 1) / 2); };
+                        std::map<std::pair<std::int64_t, std::int64_t>, std::vector<const level_entry*>> squares;
+                        for (const auto& [key, entry] : below)
                         {
-                            LOG_ERR("cook: %s: the HLOD texture %s of cell '%s' could not be written",
-                                    label.c_str(),
-                                    map.kind,
-                                    cell.name.c_str());
-                            return give_up();
+                            squares[{floor_half(key.first), floor_half(key.second)}].push_back(&entry);
                         }
-                        material_fields[map.field] = texture.path;
-                        cooked.records.push_back(std::move(texture));
+                        std::map<std::pair<std::int64_t, std::int64_t>, level_entry> above;
+                        std::vector<std::unique_ptr<hlod_files>> made_here;
+                        for (const auto& [key, entries] : squares)
+                        {
+                            level_entry made;
+                            made.min = entries.front()->min;
+                            made.max = entries.front()->max;
+                            std::vector<const hlod_files*> children;
+                            for (const level_entry* entry : entries)
+                            {
+                                children.insert(children.end(), entry->files.begin(), entry->files.end());
+                                made.cells.insert(made.cells.end(), entry->cells.begin(), entry->cells.end());
+                                made.min = core::math::dvec3{std::min(made.min.x, entry->min.x),
+                                                             std::min(made.min.y, entry->min.y),
+                                                             std::min(made.min.z, entry->min.z)};
+                                made.max = core::math::dvec3{std::max(made.max.x, entry->max.x),
+                                                             std::max(made.max.y, entry->max.y),
+                                                             std::max(made.max.z, entry->max.z)};
+                            }
+                            const std::string node_key = grid.name + ":" + std::to_string(level) + ":" +
+                                                         std::to_string(key.first) + "_" + std::to_string(key.second);
+                            const std::string what = "the level " + std::to_string(level) + " node " + node_key;
+                            const std::string model = stem + ".hlod/" +
+                                                      stable_guid(world.guid.to_string() + "/" + node_key).to_string() +
+                                                      ".glb";
+                            // What the node is built from: its name and its children's files, by the tool that
+                            // builds it.
+                            std::string node_cache_key;
+                            std::optional<hlod_files> files;
+                            if (cache != nullptr)
+                            {
+                                derived_data_key cache_key{"hlod_node", processor_version("hlod_node")};
+                                cache_key.add("world", world.guid.to_string());
+                                cache_key.add("node", node_key);
+                                cache_key.add("tool", cook_identity());
+                                cache_key.add("cooked_model_version", std::to_string(cooked_model_version));
+                                for (const hlod_files* child : children)
+                                {
+                                    const std::vector<std::byte> packed = pack_hlod_files(*child);
+                                    cache_key.add("child", std::span<const std::byte>{packed});
+                                }
+                                node_cache_key = cache_key.finish();
+                                if (const std::optional<std::vector<std::byte>> held = cache->get(node_cache_key))
+                                {
+                                    files = unpack_hlod_files(*held);
+                                    if (files.has_value())
+                                    {
+                                        ++cooked.hlods_reused;
+                                    }
+                                }
+                            }
+                            if (!files.has_value())
+                            {
+                                std::vector<cell_hlod> read;
+                                read.reserve(children.size());
+                                for (const hlod_files* child : children)
+                                {
+                                    // The children's files hold the same model name a cell's or node's are written
+                                    // under; any name reads them back.
+                                    if (std::optional<cell_hlod> back = decode_hlod(*child, model))
+                                    {
+                                        read.push_back(std::move(*back));
+                                    }
+                                    else
+                                    {
+                                        LOG_WRN("cook: %s: an HLOD under %s does not read back; it is left out of it",
+                                                label.c_str(),
+                                                what.c_str());
+                                    }
+                                }
+                                std::vector<const cell_hlod*> pointers;
+                                pointers.reserve(read.size());
+                                for (const cell_hlod& child : read)
+                                {
+                                    pointers.push_back(&child);
+                                }
+                                std::optional<cell_hlod> parent = build_parent_hlod(pointers);
+                                files = parent ? encode_hlod(std::move(*parent), model, node_key, source_root)
+                                               : hlod_files{};
+                                if (cache != nullptr)
+                                {
+                                    cache->put(node_cache_key, pack_hlod_files(*files));
+                                }
+                            }
+                            if (files->model.empty())
+                            {
+                                continue;
+                            }
+                            const std::optional<std::string> scene_file = write_hlod(node_key, what, *files);
+                            if (!scene_file)
+                            {
+                                return give_up();
+                            }
+                            made_here.push_back(std::make_unique<hlod_files>(std::move(*files)));
+                            made.files = {made_here.back().get()};
+                            layout->hlod_nodes.push_back(world_hlod_node{.level = static_cast<std::uint32_t>(level),
+                                                                         .grid = grid.name,
+                                                                         .min = made.min,
+                                                                         .max = made.max,
+                                                                         .hlod = *scene_file,
+                                                                         .cells = made.cells});
+                            above.emplace(key, std::move(made));
+                        }
+                        below = std::move(above);
+                        kept = std::move(made_here);
+                        if (level == 1)
+                        {
+                            // The grid's cell HLODs are built from no more.
+                            std::erase_if(
+                                built,
+                                [&](const auto& entry)
+                                { return grid_index(grids, layout->cells[entry.first]).value_or(0) == which_grid; });
+                        }
                     }
                 }
-                else
-                {
-                    const core::math::vec4& color = files->color;
-                    material_fields["base_color"] = {color.x, color.y, color.z, color.w};
-                    material_fields["roughness"] = 1.0;
-                }
-                const nlohmann::ordered_json hlod_scene = {
-                    {"format", "alphaengine.scene"},
-                    {"version", 3},
-                    {"nodes",
-                     nlohmann::ordered_json::array(
-                         {{{"id", 1},
-                           {"name", "hlod:" + cell.name},
-                           {"parent", nullptr},
-                           {"active", true},
-                           {"transform", {{"position", {0, 0, 0}}, {"rotation", {1, 0, 0, 0}}, {"scale", {1, 1, 1}}}},
-                           {"components",
-                            nlohmann::ordered_json::array(
-                                {{{"type", "mesh"},
-                                  {"fields",
-                                   {{"mesh", "gltf:" + model + "#mesh0/prim0"},
-                                    {"material", {{"type", "standard"}, {"fields", material_fields}}}}}}})}}})}};
-                const std::string scene_bytes = hlod_scene.dump(4) + "\n";
-                written.push_back(output_root / core::os::utf8_path(scene_file));
-                if (!write_bytes(written.back(), scene_bytes.data(), scene_bytes.size()))
-                {
-                    LOG_ERR(
-                        "cook: %s: the HLOD scene of cell '%s' could not be written", label.c_str(), cell.name.c_str());
-                    return give_up();
-                }
-                cell.hlod = scene_file;
-                cooked.records.push_back(std::move(record));
-                ++cooked.hlods;
+                LOG_INF("cook: %s: %zu HLODs of coarser levels", label.c_str(), layout->hlod_nodes.size());
             }
             cooked.text = to_json(*layout);
             return cooked;

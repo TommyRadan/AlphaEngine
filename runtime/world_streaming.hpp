@@ -107,10 +107,11 @@ namespace runtime
         double last_ms{0.0};
         /** @brief The most any update took since the world loaded. */
         double peak_ms{0.0};
-        std::uint32_t loaded{0};    ///< cells loaded or activated now
-        std::uint32_t activated{0}; ///< cells activated now
-        std::uint32_t pending{0};   ///< cells reading, parsing or ready now
-        std::uint32_t hlods{0};     ///< HLODs drawn now
+        std::uint32_t loaded{0};     ///< cells loaded or activated now
+        std::uint32_t activated{0};  ///< cells activated now
+        std::uint32_t pending{0};    ///< cells and coarser levels' HLOD nodes reading, parsing or ready now
+        std::uint32_t hlods{0};      ///< cells' HLODs drawn now
+        std::uint32_t hlod_nodes{0}; ///< HLODs of the coarser levels drawn now
         std::uint32_t peak_loaded{0};
         std::uint32_t peak_hlods{0};     ///< the most HLODs drawn at once since the world loaded
         std::uint64_t cells_loaded{0};   ///< cells instantiated since the world loaded
@@ -205,16 +206,50 @@ namespace runtime
      *   the same way, as @c "world:hlod:<cell>", while the cell is not
      *   loaded and a source is within the HLOD distance of its box, and
      *   unloads it once every source is past that distance and the margin.
-     *   While a cell is loaded but beyond every radius, its HLOD is read and
-     *   parsed ahead and left ready; the update that unloads the cell
-     *   instantiates it (a cell whose HLOD is still on its way waits to
-     *   unload), and the update a cell comes in unloads its HLOD, so the
-     *   distance never shows a hole and the two never draw together past
-     *   that update. HLODs count toward their own limit, the world's
-     *   @c max_loaded_hlods, rather than the cells': kept the same way,
-     *   nearest first, with the one kept farthest by the margin alone
-     *   evicted at it. An HLOD scene remembers no file, so a save game
-     *   leaves it out; an uncooked world names none and draws none.
+     *   A cell loaded but disabled draws its HLOD whatever its distance, so
+     *   a loading reach past the HLOD distance leaves no hole. While a cell
+     *   is loaded but beyond every radius, or activated but beyond every
+     *   activation reach, its HLOD is read and parsed ahead and left ready;
+     *   the update that unloads or disables the cell instantiates it (a cell
+     *   whose HLOD is still on its way waits), and the update a cell is
+     *   activated unloads its HLOD, so the distance never shows a hole and
+     *   the two never draw together past that update. HLODs count toward
+     *   their own limit, the world's @c max_loaded_hlods, rather than the
+     *   cells': those a cell or a region needs first, then the nearest, with
+     *   the one kept farthest by the margin alone evicted at it. An HLOD
+     *   scene remembers no file, so a save game leaves it out; an uncooked
+     *   world names none and draws none.
+     *
+     * **Coarser levels.** A world the cook gave @c hlod_levels and
+     * @c hlod_nodes (assets/world_layout.hpp) draws each node, the HLOD of
+     * 2^level x 2^level cells of a grid, as @c "world:hlod<level>:<index>",
+     * instantiated disabled. Every update plans, from the coarsest nodes
+     * within their level's distance and the margin down, what stands for
+     * each region: a node stands for its own while the nearest source is
+     * beyond the level below's distance from its box (by the margin less
+     * once drawn or on its way in) and no cell under it is activated or
+     * within a source's activation reach and the margin, so the level below
+     * is read before the cell runs, and otherwise opens into the level
+     * below, as a node that failed to load does (it is not read again until
+     * the world loads again); under a level 1 node that opened, every cell
+     * not activated needs its own HLOD, read whatever its distance. A node
+     * that stands for its region is read, then an opened one whose region
+     * what lies under it cannot yet stand for (a stand-in until it can),
+     * the nearest first, counted against @c max_loaded_hlods with the
+     * cells' HLODs and evicting those the margin alone keeps, and what lies
+     * under it stays until it is loaded; one that opened stays, drawn,
+     * until what lies under it can stand for its region. A root is read
+     * within its level's distance and the margin, and drawn within the
+     * distance (and the margin once drawn). A node never draws over a cell
+     * activated under it: should a cell activate before its node has opened
+     * (a teleport, an activation reach past the level's distance), the node
+     * gives way in that update and the cell's siblings draw what of theirs
+     * is loaded, a sibling with nothing loaded left undrawn until its HLOD
+     * is in. So, once loaded, every region within the coarsest level's
+     * distance is drawn by exactly one thing (a cell, its HLOD or a node),
+     * and nothing is ever drawn twice: a drawn node disables the HLODs
+     * under it, so no two HLODs and no cell and an HLOD over it draw over
+     * the same place.
      *
      * **Priorities.** Each cell takes the highest priority among the
      * sources within reach of it. At a grid's cell limit, the wanted cells

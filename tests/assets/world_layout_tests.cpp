@@ -364,3 +364,55 @@ TEST_CASE("world layout: data layers and parts that are wrong are refused")
     CHECK(assets::parse_data_layer_state("loaded") == assets::data_layer_state::loaded);
     CHECK_FALSE(assets::parse_data_layer_state("enabled").has_value());
 }
+
+TEST_CASE("world layout: the coarser HLOD levels and their nodes are read, written and checked")
+{
+    assets::world_layout layout;
+    layout.streaming.hlod_distance = 100.0f;
+    layout.streaming.hlod_levels = {400.0f, 1600.0f};
+    layout.cells = {
+        {.name = "a", .scene = "a.scene.json", .min = core::math::dvec3{0, 0, 0}, .max = core::math::dvec3{10, 10, 10}},
+        {.name = "b",
+         .scene = "b.scene.json",
+         .min = core::math::dvec3{10, 0, 0},
+         .max = core::math::dvec3{20, 10, 10}}};
+    layout.hlod_nodes = {{.level = 1,
+                          .grid = "main",
+                          .min = core::math::dvec3{0, 0, 0},
+                          .max = core::math::dvec3{20, 10, 10},
+                          .hlod = "w.hlod/n.scene.json",
+                          .cells = {"a", "b"}}};
+    std::string error;
+    const std::optional<assets::world_layout> again = assets::parse_world_layout(assets::to_json(layout), &error);
+    REQUIRE_MESSAGE(again.has_value(), error);
+    REQUIRE(again->streaming.hlod_levels.size() == 2);
+    CHECK(again->streaming.hlod_levels[1] == doctest::Approx(1600.0f));
+    REQUIRE(again->hlod_nodes.size() == 1);
+    CHECK(again->hlod_nodes[0].cells == std::vector<std::string>{"a", "b"});
+    CHECK(again->hlod_nodes[0].max.x == doctest::Approx(20.0));
+
+    const auto world = [](const std::string& streaming, const std::string& nodes)
+    {
+        return R"({"format":"alphaengine.world","version":2,"streaming":)" + streaming +
+               R"(,"cells":[{"name":"a","scene":"a.scene.json","bounds":{"min":[0,0,0],"max":[1,1,1]}}])" + nodes + "}";
+    };
+    // Each level beyond the one before, the first beyond the cells' HLOD distance.
+    CHECK_FALSE(refusal(world(R"({"hlod_distance":100,"hlod_levels":[50]})", "")).empty());
+    CHECK_FALSE(refusal(world(R"({"hlod_distance":100,"hlod_levels":[400,300]})", "")).empty());
+    CHECK_FALSE(refusal(world(R"({"hlod_levels":[400]})", "")).empty());
+    // A node of a level the world has not, or naming a cell it has not.
+    const std::string levels = R"({"hlod_distance":100,"hlod_levels":[400]})";
+    CHECK_FALSE(
+        refusal(world(levels, R"(,"hlod_nodes":[{"level":2,"min":[0,0,0],"max":[1,1,1],"hlod":"n","cells":["a"]}])"))
+            .empty());
+    CHECK_FALSE(
+        refusal(world(levels, R"(,"hlod_nodes":[{"level":1,"min":[0,0,0],"max":[1,1,1],"hlod":"n","cells":["z"]}])"))
+            .empty());
+    CHECK(refusal(world(levels, R"(,"hlod_nodes":[{"level":1,"min":[0,0,0],"max":[1,1,1],"hlod":"n","cells":["a"]}])"))
+              .empty());
+    // Nodes, as grids and data layers, are of a world of version 2.
+    std::string first_version =
+        world(levels, R"(,"hlod_nodes":[{"level":1,"min":[0,0,0],"max":[1,1,1],"hlod":"n","cells":["a"]}])");
+    first_version.replace(first_version.find("\"version\":2"), 11, "\"version\":1");
+    CHECK_FALSE(refusal(first_version).empty());
+}

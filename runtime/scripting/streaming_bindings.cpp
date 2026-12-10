@@ -148,13 +148,13 @@ void runtime::scripting::bind_world_streaming(script_host::state& host)
         return out;
     };
     // world.stats(): what the streamer did, as { ms, peak_ms, loaded, activated, pending, hlods, peak_hlods,
-    // peak_loaded, cells_loaded, cells_unloaded, sources, parts, parts_activated, grids }, grids holding each grid's {
-    // name, ms, peak_ms, loaded, activated, pending, peak_loaded } in the world's order.
+    // peak_loaded, cells_loaded, cells_unloaded, sources, parts, parts_activated, hlod_nodes, grids }, grids holding
+    // each grid's { name, ms, peak_ms, loaded, activated, pending, peak_loaded } in the world's order.
     table["stats"] = [owner](sol::this_state state)
     {
         const runtime::world_streaming_stats& stats = streamer_of(*owner).stats();
         sol::state_view lua{state};
-        sol::table out = lua.create_table(0, 14);
+        sol::table out = lua.create_table(0, 15);
         out["ms"] = stats.last_ms;
         out["peak_ms"] = stats.peak_ms;
         out["loaded"] = stats.loaded;
@@ -168,6 +168,7 @@ void runtime::scripting::bind_world_streaming(script_host::state& host)
         out["sources"] = stats.sources;
         out["parts"] = stats.parts;
         out["parts_activated"] = stats.parts_activated;
+        out["hlod_nodes"] = stats.hlod_nodes;
         sol::table grids = lua.create_table(static_cast<int>(stats.grids.size()), 0);
         for (std::size_t index = 0; index < stats.grids.size(); ++index)
         {

@@ -2363,8 +2363,8 @@ function crowd.agent_of(node) end
 ---@field peak_ms number the most an update took since the world loaded
 ---@field loaded integer cells loaded now, activated or not
 ---@field activated integer cells activated now
----@field pending integer cells reading, parsing or waiting to be instantiated now
----@field hlods integer HLODs drawn now
+---@field pending integer cells and coarser HLOD nodes reading, parsing or waiting to be instantiated now
+---@field hlods integer cells' HLODs drawn now
 ---@field peak_hlods integer the most HLODs drawn at once since the world loaded
 ---@field peak_loaded integer the most cells loaded at once since the world loaded
 ---@field cells_loaded integer cells instantiated since the world loaded
@@ -2372,6 +2372,7 @@ function crowd.agent_of(node) end
 ---@field sources integer the sources the last update streamed around: nodes, node-less ones and the camera
 ---@field parts integer cells' parts of data layers loaded now, activated or not
 ---@field parts_activated integer cells' parts of data layers activated now
+---@field hlod_nodes integer HLODs of the coarser levels drawn now
 ---@field grids world_grid_stats[] each grid's part, in the world's order of grids
 
 ---@class world_grid_stats

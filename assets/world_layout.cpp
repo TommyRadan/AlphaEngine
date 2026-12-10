@@ -147,6 +147,24 @@ namespace assets
                 return fail("\"streaming\" holds a margin, budget or HLOD distance below 0, or a cell or HLOD limit "
                             "out of range");
             }
+            if (const auto levels = streaming->find("hlod_levels"); levels != streaming->end())
+            {
+                if (!levels->is_array())
+                {
+                    return fail("\"hlod_levels\" is not an array of distances");
+                }
+                double floor = *hlod_distance;
+                for (const json& level : *levels)
+                {
+                    if (!level.is_number() || !(*hlod_distance > 0.0) || !(level.get<double>() > floor))
+                    {
+                        return fail("\"hlod_levels\" holds a distance that is not farther than the level before (the "
+                                    "first beyond \"hlod_distance\", which must be given)");
+                    }
+                    floor = level.get<double>();
+                    layout.streaming.hlod_levels.push_back(static_cast<float>(floor));
+                }
+            }
             layout.streaming.max_loaded_hlods = static_cast<std::uint32_t>(*hlod_limit);
             layout.streaming.hlod_distance = static_cast<float>(*hlod_distance);
             layout.streaming.unload_margin = static_cast<float>(*margin);
@@ -353,6 +371,57 @@ namespace assets
             }
             layout.cells.push_back(std::move(cell));
         }
+
+        if (const auto nodes = document.find("hlod_nodes"); nodes != document.end())
+        {
+            if (read_version < 2 || !nodes->is_array())
+            {
+                return fail("\"hlod_nodes\" is not an array of a world of version 2");
+            }
+            std::set<std::string> cell_names;
+            for (const world_cell& cell : layout.cells)
+            {
+                cell_names.insert(cell.name);
+            }
+            for (const json& entry : *nodes)
+            {
+                world_hlod_node node;
+                const auto level = entry.is_object() ? entry.find("level") : entry.end();
+                if (level == entry.end() || !level->is_number_integer() || level->get<std::int64_t>() < 1 ||
+                    level->get<std::int64_t>() > static_cast<std::int64_t>(layout.streaming.hlod_levels.size()))
+                {
+                    return fail("an HLOD node has no level from 1 to the world's number of \"hlod_levels\"");
+                }
+                node.level = static_cast<std::uint32_t>(level->get<std::int64_t>());
+                if (const auto grid = entry.find("grid"); grid != entry.end() && grid->is_string())
+                {
+                    node.grid = grid->get<std::string>();
+                }
+                const auto hlod = entry.find("hlod");
+                const auto min = entry.find("min");
+                const auto max = entry.find("max");
+                const auto cells = entry.find("cells");
+                const std::optional<core::math::dvec3> low = min != entry.end() ? read_dvec3(*min) : std::nullopt;
+                const std::optional<core::math::dvec3> high = max != entry.end() ? read_dvec3(*max) : std::nullopt;
+                if (hlod == entry.end() || !hlod->is_string() || hlod->get<std::string>().empty() || !low || !high ||
+                    cells == entry.end() || !cells->is_array() || cells->empty())
+                {
+                    return fail("an HLOD node has no scene, no box or no cells");
+                }
+                node.hlod = hlod->get<std::string>();
+                node.min = *low;
+                node.max = *high;
+                for (const json& cell : *cells)
+                {
+                    if (!cell.is_string() || !cell_names.contains(cell.get<std::string>()))
+                    {
+                        return fail("an HLOD node names a cell the world has not");
+                    }
+                    node.cells.push_back(cell.get<std::string>());
+                }
+                layout.hlod_nodes.push_back(std::move(node));
+            }
+        }
         return layout;
     }
 
@@ -376,6 +445,10 @@ namespace assets
         {
             document["streaming"]["hlod_distance"] = layout.streaming.hlod_distance;
             document["streaming"]["max_loaded_hlods"] = layout.streaming.max_loaded_hlods;
+            if (!layout.streaming.hlod_levels.empty())
+            {
+                document["streaming"]["hlod_levels"] = layout.streaming.hlod_levels;
+            }
         }
         if (layout.streaming.camera_radius > 0.0f)
         {
@@ -456,6 +529,21 @@ namespace assets
             cells.push_back(std::move(entry));
         }
         document["cells"] = std::move(cells);
+        if (!layout.hlod_nodes.empty())
+        {
+            json nodes = json::array();
+            for (const world_hlod_node& node : layout.hlod_nodes)
+            {
+                json entry = {{"level", node.level},
+                              {"grid", node.grid},
+                              {"min", write_dvec3(node.min)},
+                              {"max", write_dvec3(node.max)},
+                              {"hlod", node.hlod},
+                              {"cells", node.cells}};
+                nodes.push_back(std::move(entry));
+            }
+            document["hlod_nodes"] = std::move(nodes);
+        }
         return document.dump(4) + "\n";
     }
 

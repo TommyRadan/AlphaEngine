@@ -39,6 +39,16 @@
  * (assets/hlod_build.hpp), is what the cook writes into the world it cooks;
  * a source world names none.
  *
+ * Coarser levels of HLOD: a world whose @c streaming gives
+ * @c "hlod_levels": [ 1024, 4096 ] (the far distance of each level, level
+ * 1 first, each beyond the one before and level 1 beyond @c hlod_distance)
+ * is cooked with @c "hlod_nodes", each a square of 2^level x 2^level cells
+ * of one grid built from the level below:
+ * @code{.json}
+ * "hlod_nodes": [ { "level": 1, "grid": "buildings", "min": [0, 0, 0], "max": [256, 256, 32],
+ *                   "hlod": "worlds/main.hlod/7a1c....scene.json", "cells": [ "b_0_0", "b_1_0", "b_0_1", "b_1_1" ] } ]
+ * @endcode
+ *
  * A world to edit as one names its objects' scene file, @c "objects": a
  * scene, split one file per object, whose objects @c assets::partition_world
  * (assets/world_partition.hpp) sorts into the cells of their grids and the
@@ -147,8 +157,20 @@ namespace assets
         float budget_ms{2.0f};
         /** @brief How far from a source a cell out of reach draws its HLOD, in metres; 0 for none. */
         float hlod_distance{0.0f};
-        /** @brief The most HLODs drawn or loading at once; the nearest win. */
+        /**
+         * @brief The most HLODs drawn or loading at once, the cells' and the
+         *        coarser levels' nodes together; the nearest win.
+         */
         std::uint32_t max_loaded_hlods{64};
+        /**
+         * @brief The coarser levels of HLOD, level 1 first: how far from a
+         *        source each is drawn, in metres. Level @c k covers 2 x 2 of
+         *        level @c k-1 (level 0 being the cells' own HLODs) and is
+         *        drawn beyond level @c k-1's distance (@ref hlod_distance for
+         *        level 1) out to its own; each farther than the one before.
+         *        Empty for the cells' HLODs alone.
+         */
+        std::vector<float> hlod_levels;
         /**
          * @brief How far around the active camera cells load, in metres,
          *        the camera standing as a source beside the nodes; 0 for no
@@ -159,6 +181,25 @@ namespace assets
         float camera_activation_radius{-1.0f};
         /** @brief The camera source's priority (see @c runtime::world_streamer). */
         std::int32_t camera_priority{0};
+    };
+
+    /**
+     * @brief An HLOD of a level above the cells' own: one simplified stand-in
+     *        for a square of 2^level x 2^level cells of one grid, which the
+     *        cook builds from the level below.
+     */
+    struct world_hlod_node
+    {
+        /** @brief Its level, 1 or more (@ref world_streaming_settings::hlod_levels). */
+        std::uint32_t level{1};
+        /** @brief The grid whose cells it covers; empty for the world's first. */
+        std::string grid;
+        core::math::dvec3 min{};
+        core::math::dvec3 max{};
+        /** @brief The scene drawing it, by path. */
+        std::string hlod;
+        /** @brief The cells it covers, by name, each of its grid. */
+        std::vector<std::string> cells;
     };
 
     /** @brief One grid of a world: the cells on it stream by its range, limit and budget. */
@@ -203,6 +244,8 @@ namespace assets
         /** @brief The data layers, in order. */
         std::vector<world_data_layer> data_layers;
         std::vector<world_cell> cells;
+        /** @brief The HLODs above the cells' own, which a cook with @c hlod_levels makes. */
+        std::vector<world_hlod_node> hlod_nodes;
     };
 
     /**
