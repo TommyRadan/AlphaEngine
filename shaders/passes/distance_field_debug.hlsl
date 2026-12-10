@@ -37,6 +37,10 @@ float4 ps_main(fullscreen_varyings input) : SV_Target0
     float3 origin = u_debug.eye.xyz;
     float3 direction = normalize(farPoint.xyz / farPoint.w - origin);
     float t = 0.0;
+    // The hit leaves the march through a break, not a return from inside the loop, which Tint's SPIR-V reader
+    // cannot translate to WGSL (the WebGPU backend's table of variants).
+    float4 colour = float4(0.0, 0.0, 0.0, 0.0);
+    bool hit = false;
     for (uint step = 0; step < DEBUG_STEPS && t < DEBUG_FAR; ++step)
     {
         float3 p = origin + direction * t;
@@ -55,10 +59,15 @@ float4 ps_main(fullscreen_varyings input) : SV_Target0
                                               float3(0.6, 1.0, 0.6),
                                               float3(0.6, 0.8, 1.0),
                                               float3(1.0, 0.6, 1.0)};
-            return float4(tints[level] * lit, 1.0);
+            colour = float4(tints[level] * lit, 1.0);
+            hit = true;
+            break;
         }
         t += max(d, 0.25 * voxel);
     }
-    discard;
-    return float4(0.0, 0.0, 0.0, 0.0);
+    if (!hit)
+    {
+        discard;
+    }
+    return colour;
 }
