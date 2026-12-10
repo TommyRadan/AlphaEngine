@@ -244,3 +244,27 @@ TEST_CASE("world layout: a cell's bounds keep a double's precision 100 km from t
     CHECK(again->cells[0].min.y == -100000.81);
     CHECK(again->cells[0].max.x == 100032.37);
 }
+
+TEST_CASE("world layout: a grid's activation range is read and written, and never reaches past its loading range")
+{
+    const std::string text = R"({"format": "alphaengine.world", "version": 2,
+        "grids": [{"name": "g", "loading_range": 64, "activation_range": 16}], "cells": []})";
+    const std::optional<assets::world_layout> layout = assets::parse_world_layout(text);
+    REQUIRE(layout.has_value());
+    REQUIRE(layout->grids.size() == 1);
+    CHECK(layout->grids[0].activation_range == doctest::Approx(16.0f));
+    const std::optional<assets::world_layout> again = assets::parse_world_layout(assets::to_json(*layout));
+    REQUIRE(again.has_value());
+    CHECK(again->grids[0].activation_range == doctest::Approx(16.0f));
+
+    CHECK_FALSE(refusal(R"({"format": "alphaengine.world", "version": 2,
+        "grids": [{"name": "g", "loading_range": 8, "activation_range": 16}], "cells": []})")
+                    .empty());
+    CHECK_FALSE(refusal(R"({"format": "alphaengine.world", "version": 2,
+        "grids": [{"name": "g", "activation_range": -1}], "cells": []})")
+                    .empty());
+    // A grid that loads by the sources' radii may still activate within a range of its own.
+    CHECK(refusal(R"({"format": "alphaengine.world", "version": 2,
+        "grids": [{"name": "g", "activation_range": 16}], "cells": []})")
+              .empty());
+}

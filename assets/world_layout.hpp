@@ -31,7 +31,9 @@
  * source (or, for a grid without one, within the source's own radius), no
  * more than its @c max_loaded_cells at once, within its @c budget_ms of
  * main-thread time an update; a grid that gives no limit or budget takes the
- * world's @c streaming ones. A cell names its grid, the first grid when it
+ * world's @c streaming ones. Within its @c activation_range of a source
+ * (or the source's own activation radius) a loaded cell is activated: it
+ * runs and draws; beyond it, it waits disabled. A cell names its grid, the first grid when it
  * names none. A cell's @c hlod, the scene that draws its simplified stand-in
  * (assets/hlod_build.hpp), is what the cook writes into the world it cooks;
  * a source world names none.
@@ -95,6 +97,12 @@ namespace assets
         float cell_size{0.0f};
         /** @brief How far from a source its cells load, in metres; 0 for each source's own radius. */
         float loading_range{0.0f};
+        /**
+         * @brief How far from a source its loaded cells are activated, in
+         *        metres, at most @ref loading_range where that is set; 0 for
+         *        each source's own activation radius.
+         */
+        float activation_range{0.0f};
         /** @brief The most of its cells loaded or loading at once; 0 for the world's @c max_loaded_cells. */
         std::uint32_t max_loaded_cells{0};
         /** @brief Its main-thread budget an update, in milliseconds; negative for the world's @c budget_ms. */

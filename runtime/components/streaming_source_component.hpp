@@ -13,13 +13,21 @@ namespace runtime
 {
     /**
      * @brief A place the world streamer loads cells around: every cell whose
-     *        box comes within @ref radius of the node's world position is
-     *        loaded, and stays loaded until the node is the world's unload
-     *        margin further away.
+     *        box comes within @ref radius of the node's world position (or
+     *        its grid's loading range) is loaded, and stays loaded until the
+     *        node is the world's unload margin further away; within
+     *        @ref activation_radius it is activated as well.
      */
     struct streaming_source_component
     {
         /** @brief How far around the node cells load, in metres. */
         float radius{64.0f};
+        /**
+         * @brief How far around the node the cells it loads are activated,
+         *        in metres, at most @ref radius; the cells loaded beyond it
+         *        wait disabled. Negative: every cell it loads is activated.
+         *        A grid's own activation range goes before it.
+         */
+        float activation_radius{-1.0f};
     };
 } // namespace runtime

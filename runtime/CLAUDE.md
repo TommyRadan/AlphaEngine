@@ -477,6 +477,9 @@ a persistent level, grids and cells, each a scene file named by GUID or path wit
 nearest first and no more than its grid's `max_loaded_cells` loaded or loading at once, parses it on the job pool (`scene_document::parse`),
 instantiates it on the main thread as an additive scene named `world:<cell>`, and unloads a loaded cell, or drops one on its way in,
 once every source is further than its reach and the world's `unload_margin` from it;
+a cell is `activated` (enabled: it runs and draws) within a source's activation reach (its grid's `activation_range`, else the source's `activation_radius`, else its loading reach)
+and otherwise `loaded` and disabled (`scene_manager::set_enabled`), drawing its HLOD meanwhile, enabled as a source comes within that reach and disabled again past it and the margin,
+so a ring of cells around the player waits ready without running;
 at a grid's cell limit a cell within reach takes the place of the grid's cell kept farthest outside every reach by the margin alone;
 unloads and instantiations each run their first every update and more while the grid's work this update has taken less than its `budget_ms`;
 a cell whose file cannot be read or parsed fails, logged, until the world loads again;
