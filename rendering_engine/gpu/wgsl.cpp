@@ -6,12 +6,15 @@
 #include <algorithm>
 #include <cctype>
 #include <cstddef>
+#include <cstring>
 #include <optional>
 #include <set>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include <alpha/config.hpp>
 
 namespace rendering_engine::gpu
 {
@@ -396,6 +399,56 @@ namespace rendering_engine::gpu
         }
     } // namespace
 
+    std::string wgsl_unsupported_feature(std::span<const uint32_t> spirv)
+    {
+        constexpr uint32_t magic = 0x07230203u;
+        constexpr size_t header_words = 5;
+        constexpr uint32_t op_capability = 17;
+        constexpr uint32_t op_image_texel_pointer = 60;
+        constexpr uint32_t capability_geometry = 2;
+        constexpr uint32_t capability_tessellation = 3;
+        constexpr uint32_t capability_ray_query = 4472;
+        constexpr uint32_t capability_mesh_shading = 5283;
+        constexpr uint32_t capability_runtime_descriptor_array = 5302;
+        if (spirv.size() < header_words || spirv[0] != magic)
+        {
+            return {};
+        }
+        for (size_t at = header_words; at < spirv.size();)
+        {
+            const uint32_t count = spirv[at] >> 16;
+            if (count == 0 || at + count > spirv.size())
+            {
+                return {};
+            }
+            const uint32_t opcode = spirv[at] & 0xFFFFu;
+            if (opcode == op_capability && count >= 2)
+            {
+                switch (spirv[at + 1])
+                {
+                case capability_geometry:
+                    return "geometry shaders";
+                case capability_tessellation:
+                    return "tessellation";
+                case capability_ray_query:
+                    return "ray queries";
+                case capability_mesh_shading:
+                    return "mesh shaders";
+                case capability_runtime_descriptor_array:
+                    return "bindless descriptor arrays";
+                default:
+                    break;
+                }
+            }
+            if (opcode == op_image_texel_pointer)
+            {
+                return "image atomics";
+            }
+            at += count;
+        }
+        return {};
+    }
+
     std::vector<uint32_t> spirv_for_wgsl_translation(std::span<const uint32_t> spirv)
     {
         constexpr uint32_t magic = 0x07230203u;
@@ -746,4 +799,32 @@ namespace rendering_engine::gpu
         out.append(wgsl.substr(copied));
         return true;
     }
+
+    std::vector<uint32_t> wgsl_words(std::string_view wgsl)
+    {
+        std::vector<uint32_t> words(wgsl.size() / sizeof(uint32_t) + 1, 0);
+        std::memcpy(words.data(), wgsl.data(), wgsl.size());
+        return words;
+    }
+
+    std::string_view wgsl_text(std::span<const uint32_t> words)
+    {
+        constexpr uint32_t spirv_magic = 0x07230203;
+        if (words.empty() || words[0] == spirv_magic)
+        {
+            return {};
+        }
+        const char* text = reinterpret_cast<const char*>(words.data());
+        const std::size_t size = words.size_bytes();
+        const void* end = std::memchr(text, 0, size);
+        return {text, end != nullptr ? static_cast<std::size_t>(static_cast<const char*>(end) - text) : size};
+    }
+
+#if !ALPHA_WITH_WEBGPU
+    std::optional<std::string> wgsl_from_spirv(std::span<const uint32_t> /*spirv*/, std::string& error)
+    {
+        error = "the build has no WebGPU backend, whose Tint translates SPIR-V to WGSL";
+        return std::nullopt;
+    }
+#endif
 } // namespace rendering_engine::gpu

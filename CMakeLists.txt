@@ -347,12 +347,15 @@ target_link_libraries(alpha_ddc_server PRIVATE alpha_assets)
 target_link_libraries(alpha_shaderc PRIVATE alpha_rhi alpha_assets)
 # The table holds each variant in the code the build's backends read
 # (cmake/features.cmake): SPIR-V for Vulkan and for Metal, which
-# translates it, and DXIL for Direct3D 12.
+# translates it, DXIL for Direct3D 12 and WGSL for WebGPU.
 if(ALPHAENGINE_WITH_VULKAN OR ALPHAENGINE_WITH_METAL)
     target_compile_definitions(alpha_shaderc PRIVATE ALPHAENGINE_SHADERC_SPIRV)
 endif()
 if(ALPHAENGINE_WITH_D3D12)
     target_compile_definitions(alpha_shaderc PRIVATE ALPHAENGINE_SHADERC_DXIL)
+endif()
+if(ALPHAENGINE_WITH_WEBGPU)
+    target_compile_definitions(alpha_shaderc PRIVATE ALPHAENGINE_SHADERC_WGSL)
 endif()
 
 # alpha_add_game() and the engine's compiler settings for a first-party

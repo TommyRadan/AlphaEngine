@@ -22,6 +22,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -93,6 +94,15 @@ namespace rendering_engine::gpu
     std::vector<uint32_t> spirv_for_wgsl_translation(std::span<const uint32_t> spirv);
 
     /**
+     * @brief What the SPIR-V module @p spirv uses that WebGPU has no form of, as words a message can name ("mesh
+     *        shaders", "ray queries", "bindless descriptor arrays", "image atomics", "geometry shaders",
+     *        "tessellation"), or empty when it uses none of them. The WebGPU device grants none of these features
+     *        (device_features), so the renderer never asks it for such a variant, and the shader table holds no WGSL
+     *        for one.
+     */
+    std::string wgsl_unsupported_feature(std::span<const uint32_t> spirv);
+
+    /**
      * @brief The module-scope resource declarations of @p wgsl (`@group(g) @binding(b) var ...`), in the order
      *        they appear; empty when it declares none. A declaration this does not recognise is left out.
      */
@@ -107,4 +117,25 @@ namespace rendering_engine::gpu
      */
     bool
     bind_push_constants(std::string_view wgsl, uint32_t group, uint32_t binding, std::string& out, std::string& error);
+
+    /**
+     * @brief The WGSL the WebGPU backend runs for the SPIR-V module @p spirv: the module made translatable
+     *        (@ref spirv_for_wgsl_translation), translated by Tint, with its push constants bound at
+     *        @ref wgsl_push_constant_group and @ref wgsl_push_constant_binding (@ref bind_push_constants).
+     * @return The WGSL; empty, with @p error set, when Tint rejects the module, its push constants cannot be
+     *         bound, or the build has no WebGPU backend (and so no Tint).
+     */
+    std::optional<std::string> wgsl_from_spirv(std::span<const uint32_t> spirv, std::string& error);
+
+    /**
+     * @brief @p wgsl in whole words, as the shader table and a shader module's code hold it (@c shader_target::wgsl):
+     *        its bytes in order, then NULs to the end of the last word, at least one.
+     */
+    std::vector<uint32_t> wgsl_words(std::string_view wgsl);
+
+    /**
+     * @brief The WGSL text of @p words (@ref wgsl_words): its bytes up to the first NUL. Empty for code that begins
+     *        with the SPIR-V magic number.
+     */
+    std::string_view wgsl_text(std::span<const uint32_t> words);
 } // namespace rendering_engine::gpu

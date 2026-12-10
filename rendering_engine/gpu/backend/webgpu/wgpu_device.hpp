@@ -7,10 +7,10 @@
  *
  * On the desktop it runs on native Dawn (cmake/webgpu.cmake), which renders through Vulkan, Direct3D 12 or Metal.
  * What it does differently from the other backends:
- *   - Every shader is WGSL. A SPIR-V module (the table's, or one a tools build compiles) is translated by Tint
- *     (@ref spirv_to_wgsl), and its push constants become a uniform buffer at a reserved binding
- *     (rendering_engine/gpu/wgsl.hpp) that the device fills from a ring of per-draw data and binds with a dynamic
- *     offset.
+ *   - Every shader is WGSL (shader_target::wgsl): the shader table's, or Tint's translation of a variant's SPIR-V in
+ *     a tools build, made by @ref wgsl_from_spirv, which also takes a SPIR-V module handed to the device. Its push
+ *     constants become a uniform buffer at a reserved binding (rendering_engine/gpu/wgsl.hpp) that the device fills
+ *     from a ring of per-draw data and binds with a dynamic offset.
  *   - A WebGPU bind group layout says more than the RHI's: a texture's sample type, a sampler's filtering, a
  *     storage buffer's access. The device makes the WebGPU layouts of a pipeline when a draw or dispatch first
  *     uses it with a given set of bind groups, from the pipeline's WGSL declarations and the formats and samplers
@@ -45,11 +45,6 @@
 
 namespace rendering_engine::gpu::backend::webgpu
 {
-    /**
-     * @brief Translates @p spirv to WGSL with Tint, into @p out; false with @p error set when Tint rejects it.
-     */
-    bool spirv_to_wgsl(const std::vector<uint32_t>& spirv, std::string& out, std::string& error);
-
     /** @brief The size of each slot of the push constant ring, the dynamic offset alignment WebGPU requires. */
     constexpr uint32_t push_constant_slot = 256;
 

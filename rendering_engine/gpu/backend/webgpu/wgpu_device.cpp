@@ -327,8 +327,9 @@ namespace rendering_engine::gpu::backend::webgpu
 
     shader_target wgpu_device::shader_code_target() const noexcept
     {
-        // SPIR-V, which the device translates to WGSL with Tint.
-        return shader_target::spirv;
+        // WGSL, which the shader table holds and, in a tools build, Tint
+        // translates from the variant's SPIR-V (rendering_engine/gpu/wgsl.hpp).
+        return shader_target::wgsl;
     }
 
     buffer wgpu_device::create_buffer(const buffer_descriptor& descriptor)
