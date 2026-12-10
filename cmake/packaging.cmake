@@ -80,7 +80,11 @@
 # is always archived), with the chunks and patches handled as on the
 # desktop, and a _headers file naming the headers the host sends
 # (package_web.cmake), which also fails the install on a folder lacking one
-# of those files or carrying a shader compiler or a native library.
+# of those files or carrying a shader compiler or a native library. A
+# threaded build's folder also carries the single-threaded build of the
+# same game, under single-threaded/, when ALPHAENGINE_WEB_SINGLE_THREADED_BUILD
+# names its build tree (cmake/web.cmake), and index.html then loads the
+# build the host lets run, threaded where it sends the isolation headers.
 #
 # Each game's files are installed under a component of its name, so a
 # build with several games stages one with `cmake --install <build>
@@ -380,17 +384,30 @@ function(alpha_package_game game)
     endif()
 
     # The web package's index.html and _headers, and the check of what the
-    # folder holds (package_web.cmake).
+    # folder holds (package_web.cmake). A threaded build takes the
+    # single-threaded build of the same game from the build tree
+    # ALPHAENGINE_WEB_SINGLE_THREADED_BUILD names, at the same path in it as
+    # the game's in this one, and the package's page loads whichever the
+    # host lets it run.
     if(EMSCRIPTEN)
+        set(web_single_threaded "")
         if(ALPHAENGINE_WEB_THREADS)
             set(web_threads ON)
+            if(ALPHAENGINE_WEB_SINGLE_THREADED_BUILD)
+                set(web_single_threaded "
+                    file(RELATIVE_PATH alpha_web_relative \"${CMAKE_BINARY_DIR}\" \"$<TARGET_FILE_DIR:${game}>\")
+                    set(alpha_web_single_threaded
+                        \"-DSINGLE_THREADED=${ALPHAENGINE_WEB_SINGLE_THREADED_BUILD}/\${alpha_web_relative}\")")
+            endif()
         else()
             set(web_threads OFF)
         endif()
         install(CODE "
+            set(alpha_web_single_threaded \"\")
+            ${web_single_threaded}
             execute_process(
                 COMMAND \"${CMAKE_COMMAND}\" \"-DFOLDER=\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}\"
-                    \"-DPAGE=$<TARGET_FILE_NAME:${game}>\" -DTHREADS=${web_threads}
+                    \"-DPAGE=$<TARGET_FILE_NAME:${game}>\" -DTHREADS=${web_threads} \${alpha_web_single_threaded}
                     -P \"${CMAKE_CURRENT_FUNCTION_LIST_DIR}/package_web.cmake\"
                 RESULT_VARIABLE alpha_web_result)
             if(NOT alpha_web_result EQUAL 0)
