@@ -123,6 +123,17 @@ There is no `docs/` tree: reference material lives in doxygen comments next to t
   so it shares the directory of its game (`tests/consumer/lua_game` builds one).
   A build with every GPU backend off has the null backend alone, and links no GPU or windowing library.
   `scripts/server.Dockerfile` builds a Linux container image of a server, packaged with `alpha_package_game(<server>)`.
+- **The web build:** with Emscripten's toolchain (the `web` and `web-release` presets, which find it through the `EMSDK` environment variable;
+  CI pins the emsdk release in its `web` job) the engine and its games build to WebAssembly (`cmake/web.cmake`):
+  static (`ALPHAENGINE_SHARED` fails the configure), single-threaded (the job pool starts no worker and the I/O requests are served between frames, `ALPHA_WITH_THREADS` 0),
+  with WebAssembly exceptions, and without networking, the native GPU backends or the tools, so every configuration runs on the precompiled shader table and no Vulkan SDK or DXC is needed;
+  the crash handler, run-time library loading and the shader compiler are compiled out.
+  The host tools run on the build machine: `ALPHAENGINE_HOST_TOOLS` names a directory holding a native `alpha_cook` and `alpha_shaderc`,
+  else a native build of them runs as an external project (`ALPHAENGINE_HOST_C_COMPILER`, `ALPHAENGINE_HOST_CXX_COMPILER`).
+  `alpha_add_game()` writes `<game>.html`, `.js`, `.wasm` and `.data`, the last the project's content cooked into Emscripten's preloaded file package, mounted at `/` where the page's executable finds its `project.json`;
+  the page's URL query is the command line (`<game>.html?--frames=60&--backend=null`), and `SERVER` is refused.
+  `node scripts/run_web_game.mjs <game>.html [--isolated] -- <options>` runs a game in headless Chromium and exits with its exit code;
+  the unit tests run under Node (`node Binaries/alpha_tests.js`).
 - **Running a game:** a game's executable (`alpha_add_game()`) runs the project whose `project.json` the build wrote beside it,
   or `--project <path>` (a project file, or the directory holding its `project.json`; `ALPHAENGINE_PROJECT` does the same).
   The engine's own example games are `tests/consumer/` (one of a scene and Lua alone, one with a native game module and a material whose shader is in its content);
@@ -545,6 +556,9 @@ its include check (`cmake/module_includes.cmake`) resolves every first-party hea
   — builds the engine alone without LTO, installs its `sdk` component, uploads it as `AlphaEngine-sdk-<os>-<configuration>.tar.gz`, unpacks it elsewhere, moves the engine's checkout and build directory away,
   then builds `tests/consumer/` against the package with `find_package(AlphaEngine)` in the same configuration and runs both games 60 frames with `--fail-on-error`,
   checking that a tools build carries the DXC library beside each.
+- **`web`** (Linux, the pinned emsdk) — builds the host tools natively, the engine and its unit tests with Emscripten (the `web` preset, warnings as errors) and runs the tests under Node,
+  then builds `tests/consumer/` for the web, its host tools built by the external project, and runs each game 60 frames in headless Chromium on the null backend with `--fail-on-error`,
+  on a page without cross-origin isolation (`scripts/run_web_game.mjs`).
 - **`samples`**
   — AlphaSamples' own workflow (`TommyRadan/AlphaSamples/.github/workflows/ci.yml@main`, called with `workflow_call`), run on its `main` with this engine commit in place of the engine its submodule pins: its runner built with GCC, Clang + libc++, MSVC and Apple Clang in each configuration,
   and every sample project smoke-run on lavapipe with validation and synchronization validation (plain and under ASan + UBSan),

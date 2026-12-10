@@ -98,6 +98,7 @@ It holds:
   `list_directory` lists the files every mount holds in a directory and `remove_file` deletes a file where a read finds it) and `core::async_io` (`core/vfs/async_io.hpp`: the engine's I/O thread, `engine::io`, a thread of its own rather than a job-pool worker since a read blocks on the disk: whole-file and range reads,
   and whole-file writes (`async_io::write`, the bytes the request owns, written where `vfs::write_file` writes), through a VFS, served by priority and then in the order they came,
   re-prioritised or cancelled until they start, each returning an `io_ticket` to wait on or poll and an optional completion run on the I/O thread;
+  in a build without threads (`ALPHA_WITH_THREADS` 0, the single-threaded web build) it has no thread: the engine serves the queue at the start of each frame (`serve_pending`), and a ticket's wait serves it on the waiting thread;
   the bytes of a finished read are charged to the `io` memory tag until taken, and a write's until it is written);
 - `core::os` (the OS services core itself needs, on the C++ standard library alone: file I/O, UTF-8 paths, reading the environment, local time, directory-watch polling;
   plus a TCP listener and connection, `core/os/tcp_socket.hpp`, on POSIX sockets or Winsock, which the script debugger serves its client through on the loopback interface and the derived data cache's server on every interface).
