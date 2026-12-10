@@ -338,9 +338,16 @@ namespace rendering_engine::ui
                     where_bound += ".bind.";
                     where_bound += property;
                     if (property != "text" && property != "value" && property != "visible" && property != "disabled" &&
-                        property != "class")
+                        property != "class" && property != "items")
                     {
-                        fail(where_bound, "expected \"text\", \"value\", \"visible\", \"disabled\" or \"class\"");
+                        fail(where_bound,
+                             "expected \"text\", \"value\", \"visible\", \"disabled\", \"class\" or \"items\"");
+                    }
+                    if (property == "items" && result.kind != widget_kind::list_view &&
+                        result.kind != widget_kind::group && result.kind != widget_kind::panel &&
+                        result.kind != widget_kind::scroll_view)
+                    {
+                        fail(where_bound, "a list view, group, panel or scroll view binds its items");
                     }
                     widget_binding binding;
                     binding.property = property;
@@ -350,7 +357,7 @@ namespace rendering_engine::ui
                     }
                     else if (spec.is_object())
                     {
-                        check_keys(spec, {"path", "mode", "format", "text_key", "class", "invert"}, where_bound);
+                        check_keys(spec, {"path", "mode", "format", "text_key", "class", "invert", "key"}, where_bound);
                         if (!spec.contains("path") || !spec["path"].is_string())
                         {
                             fail(where_bound, "a binding names its path");
@@ -385,6 +392,10 @@ namespace rendering_engine::ui
                         if (spec.contains("class"))
                         {
                             binding.class_name = read_string(spec["class"], where_bound + ".class");
+                        }
+                        if (spec.contains("key"))
+                        {
+                            binding.key = read_string(spec["key"], where_bound + ".key");
                         }
                     }
                     else
@@ -624,7 +635,7 @@ namespace rendering_engine::ui
                 for (const widget_binding& binding : entry.bindings)
                 {
                     if (!binding.two_way && binding.format.empty() && !binding.text_key && binding.class_name.empty() &&
-                        !binding.invert)
+                        !binding.invert && binding.key.empty())
                     {
                         binds[binding.property] = binding.path;
                         continue;
@@ -650,6 +661,10 @@ namespace rendering_engine::ui
                     if (binding.invert)
                     {
                         spec["invert"] = true;
+                    }
+                    if (!binding.key.empty())
+                    {
+                        spec["key"] = binding.key;
                     }
                     binds[binding.property] = std::move(spec);
                 }

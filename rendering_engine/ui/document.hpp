@@ -194,7 +194,13 @@ namespace rendering_engine::ui
      * The property is @c text (a label's, or a button's, toggle's or text
      * field's), @c value (a toggle's, slider's, progress bar's, tab view's or
      * dropdown's), @c visible, @c disabled or @c class (a class added while
-     * the path is true, named by @ref class_name).
+     * the path is true, named by @ref class_name), or @c items: a list
+     * view's items, or a group's, panel's or scroll view's rows, one per
+     * element of the collection at the path, built from the widget's first
+     * child (its template) and kept by the element's field @ref key, so an
+     * insert, a removal or a move keeps the other rows and their state.
+     * Inside a row, a binding's path is relative to the row's element; one
+     * starting with @c / is the root model's.
      */
     struct widget_binding
     {
@@ -214,6 +220,8 @@ namespace rendering_engine::ui
         std::string class_name;
         /** @brief Whether the value turned false shows (a @c visible binding of a flag that hides). */
         bool invert{false};
+        /** @brief An @c items binding's field of each element that names its row; empty to key rows by position. */
+        std::string key;
 
         bool operator==(const widget_binding&) const = default;
     };

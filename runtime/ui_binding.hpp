@@ -17,7 +17,10 @@
  * A widget's @c bind entries (@c rendering_engine::ui::widget_binding)
  * name the properties the model drives: its @c text, its @c value, whether
  * it is @c visible or @c disabled, and a @c class added while a flag is
- * true. Once a frame, before the document is laid out, a document whose
+ * true; a list view's @c items, or a container's rows, one per element of
+ * a collection (@ref ui_view_model::count), built from a template and kept
+ * by a key field, each row's bindings reading its own element. Once a
+ * frame, before the document is laid out, a document whose
  * model notified since the last update reads every bound path again and
  * applies what it holds (@c ui_document_state::update_bindings), through
  * the binding's converter: a format string, a text key shown in the
@@ -29,6 +32,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -69,6 +73,14 @@ namespace runtime
 
         /** @brief Writes @p value at @p path, notifying; false for a path the model lacks or a value it refuses. */
         virtual bool set(std::string_view path, const ui_value& value) = 0;
+
+        /**
+         * @brief How many elements the collection at @p path holds, each
+         *        reached as @c "<path>.<n>" counted from 1; nothing where
+         *        the path holds no collection (the default: a model of no
+         *        collections).
+         */
+        virtual std::optional<std::size_t> count(std::string_view path) const;
 
         /** @brief Tells the bound documents a field changed: they read their paths again before the next frame. */
         void notify(std::string_view field = {});
