@@ -30,6 +30,10 @@
 //   AE_VERTEX_DISPLACEMENT the material moves each vertex in the world once
 //                         it is placed: its source defines displace_vertex,
 //                         declared below, after including this file
+//   AE_OBJECT_FRAME       the draw's frame is handed to the fragment stage:
+//                         the origin of its model matrix and each of its
+//                         axes, in the world, so the fragment stage can
+//                         work in the mesh's own space (the eye material)
 #ifndef AE_LIT_VERTEX_HLSLI
 #define AE_LIT_VERTEX_HLSLI
 
@@ -85,6 +89,14 @@ struct vertex_output
     // volume's thickness, given in the mesh's units, into world units
     // (include/transmission.hlsli).
     [[vk::location(6)]] nointerpolation float3 modelScale : MODEL_SCALE;
+#endif
+#ifdef AE_OBJECT_FRAME
+    // The model matrix's origin and its axes, the world's images of the
+    // mesh's X, Y and Z, scale included.
+    [[vk::location(7)]] nointerpolation float3 objectOrigin : OBJECT_ORIGIN;
+    [[vk::location(8)]] nointerpolation float3 objectAxisX : OBJECT_AXIS_X;
+    [[vk::location(9)]] nointerpolation float3 objectAxisY : OBJECT_AXIS_Y;
+    [[vk::location(10)]] nointerpolation float3 objectAxisZ : OBJECT_AXIS_Z;
 #endif
 #ifdef AE_MATERIAL_BY_INDEX
     // The draw's material slot, which the fragment stage has no instance
@@ -166,6 +178,16 @@ vertex_output lit_vertex(vertex_input input)
     output.modelScale = float3(length(axes[0]), length(axes[1]), length(axes[2]));
 #endif
     output.worldNormal = worldNormal;
+#ifdef AE_OBJECT_FRAME
+    {
+        // A row of the transpose is a column of the matrix, an axis.
+        float3x3 frameAxes = transpose((float3x3)modelMatrix);
+        output.objectOrigin = mul(modelMatrix, float4(0.0, 0.0, 0.0, 1.0)).xyz;
+        output.objectAxisX = frameAxes[0];
+        output.objectAxisY = frameAxes[1];
+        output.objectAxisZ = frameAxes[2];
+    }
+#endif
 #ifdef HAS_TANGENTS
     // The tangent is a direction along the surface, so it rides
     // the model matrix directly; the handedness sign passes

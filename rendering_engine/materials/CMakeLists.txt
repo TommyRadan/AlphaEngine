@@ -4,6 +4,8 @@
 target_sources(alpha_render PRIVATE
     basic_material.cpp
     basic_material.hpp
+    eye_material.cpp
+    eye_material.hpp
     grid_material.cpp
     grid_material.hpp
     instanced_material.cpp
