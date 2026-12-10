@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <limits>
 #include <vector>
@@ -243,7 +244,12 @@ namespace assets
                 simplified.resize(count);
 
                 const sphere group_sphere = enclosing(spheres);
-                const float group_error = std::max(error, child_error);
+                // Above every child's error, never equal to it: a group made
+                // only of clusters cut from one group can get that group's
+                // sphere exactly, and the error is then what tells the two
+                // apart (assets/cluster_pages.cpp keys groups by both).
+                const float group_error =
+                    std::max(error, std::nextafter(child_error, std::numeric_limits<float>::infinity()));
                 for (const std::size_t c : group)
                 {
                     all[c].parent = group_sphere;

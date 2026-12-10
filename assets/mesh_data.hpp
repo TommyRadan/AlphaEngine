@@ -76,10 +76,10 @@ namespace assets
      * @ref lod_center of @ref lod_radius) and the same of the coarser group
      * it was simplified into (@ref parent_error, @ref parent_center,
      * @ref parent_radius; a root's parent error is the largest float). Up
-     * the hierarchy errors never shrink and spheres enclose their children's,
-     * so a renderer that draws a cluster exactly when its own error, seen
-     * from the camera, is small enough and its parent's is not, draws one
-     * closed surface.
+     * the hierarchy errors grow, a group's above each of its clusters', and
+     * spheres enclose their children's, so a renderer that draws a cluster
+     * exactly when its own error, seen from the camera, is small enough and
+     * its parent's is not, draws one closed surface.
      */
     struct mesh_cluster
     {

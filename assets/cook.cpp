@@ -906,7 +906,7 @@ namespace assets
             static constexpr versioned versions[] = {
                 {"texture", 1},
                 {"virtual_texture", 1},
-                {"model", 1},
+                {"model", 2},
                 {"strings", 1},
                 {"reflection_capture", 1},
                 {"lightmap", 1},
