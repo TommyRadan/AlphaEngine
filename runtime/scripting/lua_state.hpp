@@ -103,6 +103,11 @@ namespace runtime::physics
     struct world;
 } // namespace runtime::physics
 
+namespace runtime::navigation
+{
+    struct query_filter;
+} // namespace runtime::navigation
+
 namespace runtime
 {
     struct engine_services;
@@ -353,6 +358,16 @@ namespace runtime
 
         /** @brief Registers the @c navigation table over @p host's navigation (with the engine's physics). */
         void bind_navigation(script_host::state& host);
+
+        /**
+         * @brief A navigation filter as Lua writes it (with the engine's physics):
+         *        @c {agent_type = "dog", include = {"walk"}, exclude = {"door"}, costs = {swamp = 5}},
+         *        every key optional; an error on a key of the wrong kind.
+         */
+        navigation::query_filter read_query_filter(const sol::table& table);
+
+        /** @brief @p filter as a Lua table of the form @ref read_query_filter reads. */
+        sol::table write_query_filter(sol::state_view lua, const navigation::query_filter& filter);
 
         /**
          * @brief Registers the @c audio table: the mixer's buses (volume,
