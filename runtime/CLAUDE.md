@@ -457,6 +457,10 @@ stride warping scales each foot's offset from the pelvis along the direction of 
 and orientation warping turns the pelvis and the legs by the direction parameter's angle and the spine back by as much, so the upper body keeps facing where the character faces;
 root motion is scaled and turned with them, so a root-motion character moves as the warped legs walk, and a motion matching state is warped as a clip's is.
 
+**Distance matching** (`distance_matching.hpp`, a state's `distance_matching`: the parameter and its mode): a clip state played by distance instead of time, through the clip's distance curve, how far its root (the graph's root motion joint) has travelled over the ground by each moment, built as the graph is set;
+a `stop` state stands where the clip has as far left to travel as the parameter says, the distance to a mark, playing on by time with the distance pulling it ahead, so a root-motion stop lands on its mark;
+a `start` state stands where the clip has travelled as far as the parameter says, the distance gameplay has moved the character since it set off.
+
 **Retargeting** (`retarget.hpp`): a `retargeter` plays one skeleton's poses and clips on another of other proportions, joint names and joint axes through the humanoid rig both map,
 each shared bone turned in the target's model space by the turn its source bone makes from its bind pose, seen through the turn from the source's bind frame onto the target's,
 the hips moved as the source's scaled by the ratio of the hips' heights, and with `plant_feet` each leg turned by two-bone IK so its foot goes where the source's foot goes, scaled the same way,
