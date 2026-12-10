@@ -1247,6 +1247,12 @@ function ui.pop_screen() end
 ---@param fields table?
 ---@return table
 function ui.view_model(fields) end
+--- Turns reduced motion on or off: every UI transition and animation goes to its end at once.
+---@param reduced boolean
+function ui.set_reduced_motion(reduced) end
+--- Whether reduced motion is on.
+---@return boolean
+function ui.reduced_motion() end
 
 --- An input event of the UI as a handler of widget:on gets it, lent for the call.
 ---@class ui_input
@@ -1293,6 +1299,24 @@ function ui_document:set_theme(path) end
 --- player's changes into it; nil unbinds them.
 ---@param model table?
 function ui_document:set_view_model(model) end
+--- Plays the document's animation name on real time, in place of a play of it already running: options.speed
+--- (negative plays backwards), options.reverse, options.loop (else the animation's own), options.on_event(name) for
+--- each event its time passes and options.on_finished() once it ends. False for an animation the document lacks.
+---@param name string
+---@param options { speed: number?, reverse: boolean?, loop: boolean?, on_event: fun(name: string)?, on_finished: fun()? }?
+---@return boolean
+function ui_document:play(name, options) end
+--- Stops the animation name, its widgets taking their own styles back; false when it was not playing.
+---@param name string
+---@return boolean
+function ui_document:stop(name) end
+--- Whether the animation name is playing.
+---@param name string
+---@return boolean
+function ui_document:is_playing(name) end
+--- Adds the animations of a .uianim.json file to the document's, each in place of one of the same name.
+---@param path string
+function ui_document:load_animations(path) end
 
 -------------------------------------------------------------------------------
 -- Scenes, prefabs and assets.

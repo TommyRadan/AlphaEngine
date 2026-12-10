@@ -123,6 +123,7 @@ if(ALPHAENGINE_WITH_SCRIPTING)
         script_debugger_tests.cpp
         script_memory_tests.cpp
         sequence_player_tests.cpp
+        ui_animation_lua_tests.cpp
         ui_binding_lua_tests.cpp
     )
 endif()

@@ -36,6 +36,7 @@
 #include <core/event.hpp>
 #include <core/event_engine.hpp>
 #include <core/input.hpp>
+#include <core/log.hpp>
 #include <core/math/math.hpp>
 #include <platform/window.hpp>
 #include <rendering_engine/render_world.hpp>
@@ -349,6 +350,57 @@ namespace
         }
 
         sol::table m_data;
+        std::weak_ptr<int> m_alive;
+    };
+
+    /**
+     * @brief A Lua function a document calls back (an animation's event or
+     *        end), held while the Lua state is open and let go of without
+     *        touching it once it has closed; called under the host's budget,
+     *        an error logged.
+     */
+    class lua_handler
+    {
+    public:
+        lua_handler(runtime::script_host::state& host, sol::protected_function function)
+            : m_host{&host}, m_function{std::move(function)}, m_alive{host.alive}
+        {
+        }
+
+        ~lua_handler()
+        {
+            if (m_alive.expired())
+            {
+                m_function.abandon();
+            }
+        }
+
+        lua_handler(const lua_handler&) = delete;
+        lua_handler& operator=(const lua_handler&) = delete;
+        lua_handler(lua_handler&&) = delete;
+        lua_handler& operator=(lua_handler&&) = delete;
+
+        void call(const char* what, const std::string* argument) const
+        {
+            if (m_alive.expired())
+            {
+                return;
+            }
+            std::vector<sol::object> args;
+            if (argument != nullptr)
+            {
+                args.push_back(sol::make_object(m_host->lua, *argument));
+            }
+            std::string error;
+            if (!m_host->call_function(m_function, args, error))
+            {
+                LOG_ERR("%s failed: %s", what, error.c_str());
+            }
+        }
+
+    private:
+        runtime::script_host::state* m_host;
+        sol::protected_function m_function;
         std::weak_ptr<int> m_alive;
     };
 
@@ -1139,6 +1191,50 @@ void runtime::scripting::bind_ui(script_host::state& host)
                                                                return names;
                                                            });
 
+    // ui:play(name [, {speed, reverse, loop, on_event, on_finished}]): plays the document's animation on real time.
+    ui_type["play"] = runtime::scripting::function_member(
+        ui_type.lua_state(),
+        [owner](const ui_ref& self, const std::string& name, sol::optional<sol::table> options)
+        {
+            ui::ui_play_options play;
+            std::function<void(const std::string&)> on_event;
+            std::function<void()> on_finished;
+            if (options)
+            {
+                play.speed = options->get_or("speed", 1.0f);
+                play.reverse = options->get_or("reverse", false);
+                if (const sol::optional<bool> loop = (*options)["loop"])
+                {
+                    play.loop = *loop;
+                }
+                if (const sol::optional<sol::protected_function> handler = (*options)["on_event"])
+                {
+                    auto held = std::make_shared<lua_handler>(*owner, *handler);
+                    on_event = [held](const std::string& event) { held->call("an animation's on_event", &event); };
+                }
+                if (const sol::optional<sol::protected_function> handler = (*options)["on_finished"])
+                {
+                    auto held = std::make_shared<lua_handler>(*owner, *handler);
+                    on_finished = [held]() { held->call("an animation's on_finished", nullptr); };
+                }
+            }
+            return self.instance->play(name, play, std::move(on_event), std::move(on_finished));
+        });
+    ui_type["stop"] = runtime::scripting::function_member(
+        ui_type.lua_state(), [](const ui_ref& self, const std::string& name) { return self.instance->stop(name); });
+    ui_type["is_playing"] = runtime::scripting::function_member(ui_type.lua_state(),
+                                                                [](const ui_ref& self, const std::string& name)
+                                                                { return self.instance->is_playing(name); });
+    ui_type["load_animations"] =
+        runtime::scripting::function_member(ui_type.lua_state(),
+                                            [](const ui_ref& self, const std::string& path)
+                                            {
+                                                std::string error;
+                                                if (!self.instance->load_animations(path, error))
+                                                {
+                                                    raise(error);
+                                                }
+                                            });
     // ui:set_view_model(model): binds the document's widgets to a ui.view_model (nil unbinds them).
     ui_type["set_view_model"] = runtime::scripting::function_member(
         ui_type.lua_state(),
@@ -1438,6 +1534,8 @@ void runtime::scripting::bind_ui(script_host::state& host)
         }
         ui_table["view_model"] = made.get<sol::function>();
     }
+    ui_table.set_function("set_reduced_motion", [](bool reduced) { runtime::set_ui_reduced_motion(reduced); });
+    ui_table.set_function("reduced_motion", []() { return runtime::ui_reduced_motion(); });
     ui_table.set_function("pop_screen",
                           [owner]() {
                               return owner->services != nullptr && owner->services->ui_screens != nullptr &&
