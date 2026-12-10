@@ -444,6 +444,22 @@ namespace runtime
             m_source_path = std::move(path);
         }
 
+        /**
+         * @brief Whether the scene's file is in the split form, one file per
+         *        top-level object (runtime/scene_serializer.hpp), which is the
+         *        form saving it writes; false for a scene built in code.
+         */
+        bool source_split() const noexcept
+        {
+            return m_source_split;
+        }
+
+        /** @brief Sets @ref source_split; @c runtime::load_scene and a save that converts the scene call it. */
+        void set_source_split(bool split) noexcept
+        {
+            m_source_split = split;
+        }
+
         /** @brief A node the level file gave this scene, as save games know it (runtime/save_game.hpp). */
         struct level_node
         {
@@ -556,6 +572,8 @@ namespace runtime
         const engine_services* m_services{nullptr};
         // The scene file the scene was loaded from (see source_path).
         std::filesystem::path m_source_path;
+        // Whether that file is in the split form (see source_split).
+        bool m_source_split{false};
         // The nodes the level gave the scene (see level_nodes).
         std::vector<level_node> m_level_nodes;
 

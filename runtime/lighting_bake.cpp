@@ -30,6 +30,7 @@
 #include <assets/irradiance_volume.hpp>
 #include <assets/lightmap_bake.hpp>
 #include <assets/lightmap_uv.hpp>
+#include <assets/scene_objects.hpp>
 #include <assets/vertex.hpp>
 #include <core/guid.hpp>
 #include <core/log.hpp>
@@ -1377,11 +1378,28 @@ namespace runtime
             error = "could not read " + core::os::path_to_utf8(file) + ": " + error;
             return false;
         }
-        nlohmann::ordered_json original =
-            nlohmann::ordered_json::parse(reinterpret_cast<const char*>(bytes.data()),
-                                          reinterpret_cast<const char*>(bytes.data() + bytes.size()),
-                                          nullptr,
-                                          false);
+        // A split scene's object files, joined, are what the bake patches;
+        // they are written back split, each only where its text changes.
+        const bool split =
+            assets::is_split_scene(std::string_view{reinterpret_cast<const char*>(bytes.data()), bytes.size()});
+        nlohmann::ordered_json original;
+        if (split)
+        {
+            std::optional<scene_document> joined = scene_document::read(file, &error);
+            if (!joined.has_value())
+            {
+                error = "could not read " + core::os::path_to_utf8(file) + ": " + error;
+                return false;
+            }
+            original = nlohmann::ordered_json::parse(joined->to_string(), nullptr, false);
+        }
+        else
+        {
+            original = nlohmann::ordered_json::parse(reinterpret_cast<const char*>(bytes.data()),
+                                                     reinterpret_cast<const char*>(bytes.data() + bytes.size()),
+                                                     nullptr,
+                                                     false);
+        }
         nlohmann::ordered_json live = nlohmann::ordered_json::parse(save_scene(scene).to_string(), nullptr, false);
         if (original.is_discarded() || live.is_discarded())
         {
@@ -1481,6 +1499,10 @@ namespace runtime
         if (!document.has_value())
         {
             return false;
+        }
+        if (split)
+        {
+            return write_scene_file(*document, file, scene_layout::split, &error);
         }
         const std::string text = document->to_string();
         std::filesystem::path fresh = file;

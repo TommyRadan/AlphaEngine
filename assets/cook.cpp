@@ -48,6 +48,7 @@
 #include <assets/particle_effect.hpp>
 #include <assets/reflection_capture.hpp>
 #include <assets/scatter.hpp>
+#include <assets/scene_objects.hpp>
 #include <assets/sequence.hpp>
 #include <assets/string_table.hpp>
 #include <assets/terrain.hpp>
@@ -751,16 +752,19 @@ namespace assets
             for (world_cell& cell : layout->cells)
             {
                 const std::string scene = current_path(cell.scene, cell.scene);
-                std::string scene_text;
-                if (scene.empty() || core::guid::parse(scene) ||
-                    !core::os::read_text_file(source_of(scene), scene_text))
+                std::optional<std::string> scene_text;
+                if (!scene.empty() && !core::guid::parse(scene))
+                {
+                    scene_text = read_scene_source(source_of(scene));
+                }
+                if (!scene_text.has_value())
                 {
                     LOG_WRN("cook: %s: the scene of cell '%s' cannot be read; it gets no HLOD",
                             label.c_str(),
                             cell.name.c_str());
                     continue;
                 }
-                std::optional<cell_hlod> hlod = build_cell_hlod(scene_text, load_mesh, load_color, {}, &error);
+                std::optional<cell_hlod> hlod = build_cell_hlod(*scene_text, load_mesh, load_color, {}, &error);
                 if (!hlod)
                 {
                     if (!error.empty())
@@ -942,7 +946,18 @@ namespace assets
                 }
                 const std::optional<std::filesystem::path> file = database.source_path(record.path);
                 std::string text;
-                if (!file.has_value() || !core::os::read_text_file(*file, text))
+                if (!file.has_value())
+                {
+                    return;
+                }
+                // A split scene's references are in its object files.
+                if (std::optional<std::string> read =
+                        record.importer == "scene" ? read_scene_source(*file) : std::nullopt;
+                    read.has_value())
+                {
+                    text = std::move(*read);
+                }
+                else if (record.importer == "scene" || !core::os::read_text_file(*file, text))
                 {
                     return;
                 }
@@ -1254,7 +1269,24 @@ namespace assets
                     // from the game's content root.
                     const std::string copied =
                         from != nullptr ? from->prefix + "/" + record.path.substr(from->lead.size()) : record.path;
-                    if (!copy_asset(file, output_root / core::os::utf8_path(copied)))
+                    // A split scene ships joined into one file, as it
+                    // would be whole; its object files are no assets.
+                    std::string scene_text;
+                    const bool split = record.importer == "scene" && core::os::read_text_file(file, scene_text) &&
+                                       is_split_scene(scene_text);
+                    if (split)
+                    {
+                        std::string error;
+                        const std::optional<std::string> joined = read_scene_source(file, &error);
+                        if (!joined.has_value() ||
+                            !write_bytes(output_root / core::os::utf8_path(copied), joined->data(), joined->size()))
+                        {
+                            LOG_ERR("cook: the split scene %s could not be joined: %s", label.c_str(), error.c_str());
+                            report.failed.push_back(record.path);
+                            continue;
+                        }
+                    }
+                    else if (!copy_asset(file, output_root / core::os::utf8_path(copied)))
                     {
                         report.failed.push_back(record.path);
                         continue;

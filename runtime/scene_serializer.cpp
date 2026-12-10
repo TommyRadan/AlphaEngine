@@ -8,7 +8,9 @@
 #include <charconv>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <locale>
+#include <set>
 #include <sstream>
 #include <system_error>
 #include <type_traits>
@@ -22,6 +24,7 @@
 #include <nlohmann/json.hpp>
 
 #include <assets/asset_database.hpp>
+#include <assets/scene_objects.hpp>
 #include <core/guid.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
@@ -48,6 +51,8 @@ namespace runtime
         json document;
         // The version the document was written in, before any migration.
         int64_t source_version{0};
+        // Whether it was read from a scene file of the split form.
+        bool split{false};
     };
 
     // The serializer's access to a document's parsed contents.
@@ -58,11 +63,12 @@ namespace runtime
             return document.m_data->document;
         }
 
-        static scene_document make(json document, int64_t source_version)
+        static scene_document make(json document, int64_t source_version, bool split = false)
         {
             auto data = std::make_shared<scene_document::contents>();
             data->document = std::move(document);
             data->source_version = source_version;
+            data->split = split;
             return scene_document{std::move(data)};
         }
     };
@@ -70,7 +76,7 @@ namespace runtime
     namespace
     {
         constexpr const char* k_format = "alphaengine.scene";
-        constexpr int64_t k_version = 3;
+        constexpr int64_t k_version = 4;
 
         // A quaternion further than this from unit length was not written by
         // a save (which stores the transform's normalised rotation); it is
@@ -1128,6 +1134,289 @@ namespace runtime
             return scene_io::make(std::move(document), k_version);
         }
 
+        // A top-level node's identity in a split scene: its object file's GUID and its order among its siblings.
+        struct object_key
+        {
+            core::guid id;
+            double order{std::numeric_limits<double>::quiet_NaN()};
+        };
+
+        // The order objects are joined in: by order, ties broken by GUID.
+        bool joined_before(const object_key& a, const object_key& b)
+        {
+            return a.order != b.order ? a.order < b.order : a.id < b.id;
+        }
+
+        // Gives @p keys, the top-level nodes in sibling order, the GUIDs and
+        // orders a split save writes: a nil or repeated GUID gets a new one,
+        // and the orders are made to ascend in sibling order while changing
+        // as few as possible — the longest run of objects whose orders
+        // already ascend keeps them, and each one between is placed between
+        // its neighbours (after the last, before the first) — so moving,
+        // adding or removing one object rewrites no other object's file.
+        void assign_object_orders(std::vector<object_key>& keys)
+        {
+            std::set<core::guid> seen;
+            for (object_key& key : keys)
+            {
+                if (key.id.is_nil() || !seen.insert(key.id).second)
+                {
+                    key.id = core::guid::generate();
+                    seen.insert(key.id);
+                }
+            }
+            const std::size_t count = keys.size();
+            // The longest ascending run among the objects with an order:
+            // tails[n] ends the best run of n + 1, previous links each back.
+            std::vector<std::size_t> tails;
+            std::vector<std::size_t> previous(count, count);
+            for (std::size_t i = 0; i < count; ++i)
+            {
+                if (!std::isfinite(keys[i].order))
+                {
+                    continue;
+                }
+                const auto position = std::lower_bound(tails.begin(),
+                                                       tails.end(),
+                                                       i,
+                                                       [&](std::size_t tail, std::size_t item)
+                                                       { return joined_before(keys[tail], keys[item]); });
+                previous[i] = position == tails.begin() ? count : *(position - 1);
+                if (position == tails.end())
+                {
+                    tails.push_back(i);
+                }
+                else
+                {
+                    *position = i;
+                }
+            }
+            std::vector<bool> kept(count, false);
+            for (std::size_t i = tails.empty() ? count : tails.back(); i < count; i = previous[i])
+            {
+                kept[i] = true;
+            }
+            for (std::size_t first = 0; first < count;)
+            {
+                if (kept[first])
+                {
+                    ++first;
+                    continue;
+                }
+                std::size_t end = first;
+                while (end < count && !kept[end])
+                {
+                    ++end;
+                }
+                const std::size_t gap = end - first;
+                for (std::size_t m = 0; m < gap; ++m)
+                {
+                    const double step = static_cast<double>(m + 1);
+                    if (first > 0 && end < count)
+                    {
+                        const double low = keys[first - 1].order;
+                        const double high = keys[end].order;
+                        keys[first + m].order = low + (high - low) * step / static_cast<double>(gap + 1);
+                    }
+                    else if (first > 0)
+                    {
+                        keys[first + m].order = keys[first - 1].order + step;
+                    }
+                    else if (end < count)
+                    {
+                        keys[first + m].order = keys[end].order - static_cast<double>(gap - m);
+                    }
+                    else
+                    {
+                        keys[first + m].order = step;
+                    }
+                }
+                first = end;
+            }
+            // Orders bisected past what a double holds, or tied where a new
+            // GUID sorts the wrong way: number them all afresh.
+            for (std::size_t i = 1; i < count; ++i)
+            {
+                if (!joined_before(keys[i - 1], keys[i]))
+                {
+                    for (std::size_t j = 0; j < count; ++j)
+                    {
+                        keys[j].order = static_cast<double>(j + 1);
+                    }
+                    break;
+                }
+            }
+        }
+
+        // @p entry with its object's "guid" (and, when set, "order") right after its "id".
+        json with_object_keys(json entry, const core::guid& id, std::optional<double> order)
+        {
+            json out = json::object();
+            const auto entry_id = entry.find("id");
+            if (entry_id != entry.end())
+            {
+                out["id"] = std::move(*entry_id);
+            }
+            out["guid"] = id.to_string();
+            if (order.has_value())
+            {
+                out["order"] = *order;
+            }
+            for (auto it = entry.begin(); it != entry.end(); ++it)
+            {
+                if (it.key() != "id" && it.key() != "guid" && it.key() != "order")
+                {
+                    out[it.key()] = std::move(it.value());
+                }
+            }
+            return out;
+        }
+
+        // Saves every node under @p scene's root. Each top-level node that has
+        // an object GUID carries it; with @p split every one gets a GUID and an
+        // order (assign_object_orders), kept on the node and written with it.
+        scene_document save_scene_nodes(runtime::scene& scene, bool split)
+        {
+            save_state state{.registry = default_type_registry(), .database = database_of(scene.services())};
+            std::vector<std::pair<std::size_t, node*>> tops;
+            for (node* child : scene.root.children())
+            {
+                if (child == nullptr)
+                {
+                    continue;
+                }
+                const std::size_t first = state.nodes.size();
+                save_node(state, *child, json(nullptr));
+                if (state.nodes.size() > first)
+                {
+                    tops.emplace_back(first, child);
+                }
+            }
+            if (split)
+            {
+                std::vector<object_key> keys;
+                keys.reserve(tops.size());
+                for (const auto& [index, top] : tops)
+                {
+                    keys.push_back(object_key{top->object_id(), top->object_order()});
+                }
+                assign_object_orders(keys);
+                for (std::size_t i = 0; i < tops.size(); ++i)
+                {
+                    tops[i].second->set_object_id(keys[i].id);
+                    tops[i].second->set_object_order(keys[i].order);
+                }
+            }
+            for (const auto& [index, top] : tops)
+            {
+                if (!top->object_id().is_nil())
+                {
+                    state.nodes[index] =
+                        with_object_keys(std::move(state.nodes[index]),
+                                         top->object_id(),
+                                         split ? std::optional<double>{top->object_order()} : std::nullopt);
+                }
+            }
+            return finish(state);
+        }
+
+        // The object files of the split form of @p whole, a document's
+        // contents, by file name: each top-level node entry with the entries
+        // below it, ids renumbered from 1 in the file, under the entry's
+        // "guid" and "order" (given where it has none, assign_object_orders).
+        std::vector<std::pair<std::string, std::string>> split_objects(const json& whole)
+        {
+            struct pending_object
+            {
+                json nodes = json::array();
+                std::unordered_map<int64_t, int64_t> local;
+            };
+            std::vector<pending_object> objects;
+            std::vector<object_key> keys;
+            std::unordered_map<int64_t, std::size_t> object_of;
+            const auto nodes = whole.find("nodes");
+            if (nodes == whole.end() || !nodes->is_array())
+            {
+                return {};
+            }
+            for (const json& entry : *nodes)
+            {
+                if (!entry.is_object())
+                {
+                    continue;
+                }
+                const auto parent = entry.find("parent");
+                const auto owner = parent != entry.end() && parent->is_number_integer()
+                                       ? object_of.find(parent->get<int64_t>())
+                                       : object_of.end();
+                const bool top = owner == object_of.end();
+                std::size_t index = 0;
+                if (top)
+                {
+                    object_key key;
+                    const auto guid = entry.find("guid");
+                    if (guid != entry.end() && guid->is_string())
+                    {
+                        key.id = core::guid::parse(guid->get<std::string>()).value_or(core::guid{});
+                    }
+                    const auto order = entry.find("order");
+                    if (order != entry.end() && order->is_number())
+                    {
+                        key.order = order->get<double>();
+                    }
+                    index = objects.size();
+                    objects.emplace_back();
+                    keys.push_back(key);
+                }
+                else
+                {
+                    index = owner->second;
+                }
+                pending_object& object = objects[index];
+                const int64_t local_id = static_cast<int64_t>(object.nodes.size()) + 1;
+                const auto id = entry.find("id");
+                if (id != entry.end() && id->is_number_integer())
+                {
+                    object_of[id->get<int64_t>()] = index;
+                    object.local[id->get<int64_t>()] = local_id;
+                }
+                json local = json::object();
+                local["id"] = local_id;
+                for (auto it = entry.begin(); it != entry.end(); ++it)
+                {
+                    if (it.key() == "id" || it.key() == "guid" || it.key() == "order")
+                    {
+                        continue;
+                    }
+                    if (it.key() == "parent")
+                    {
+                        local["parent"] = top ? json(nullptr) : json(object.local.at(it.value().get<int64_t>()));
+                        continue;
+                    }
+                    local[it.key()] = it.value();
+                }
+                object.nodes.push_back(std::move(local));
+            }
+            assign_object_orders(keys);
+            std::vector<std::pair<std::string, std::string>> files;
+            files.reserve(objects.size());
+            for (std::size_t i = 0; i < objects.size(); ++i)
+            {
+                json document = json::object();
+                document["format"] = std::string{assets::scene_object_format};
+                document["version"] = k_version;
+                document["guid"] = keys[i].id.to_string();
+                document["order"] = keys[i].order;
+                document["nodes"] = std::move(objects[i].nodes);
+                std::string text;
+                print(document, text, 0);
+                text += '\n';
+                files.emplace_back(keys[i].id.to_string() + std::string{assets::scene_object_extension},
+                                   std::move(text));
+            }
+            return files;
+        }
+
         struct load_state
         {
             const type_registry& registry;
@@ -1384,9 +1673,10 @@ namespace runtime
         // place. Version 2 changed only how an asset reference may be
         // written — also as {"guid", "path"} — so a version 1 reference, a
         // path string, is a valid reference as it is; version 3 added prefab
-        // entries, which an older document has none of. The migration
-        // therefore only restamps the version; the next save writes each
-        // reference whose file the asset database knows with its GUID.
+        // entries and version 4 the split form and a top-level node's object
+        // keys, which an older document has none of. The migration therefore
+        // only restamps the version; the next save writes each reference
+        // whose file the asset database knows with its GUID.
         void migrate(json& document)
         {
             document["version"] = k_version;
@@ -1401,6 +1691,25 @@ namespace runtime
         }
         node* instantiate_prefab_entry(
             load_state& state, runtime::scene& scene, const json& entry, node& parent, bool in_prefab);
+
+        // Gives @p target the identity a top-level entry carries in a split
+        // scene: its object file's "guid" and "order".
+        void apply_object_keys(node& target, const json& entry)
+        {
+            const auto guid = entry.find("guid");
+            if (guid != entry.end() && guid->is_string())
+            {
+                if (const std::optional<core::guid> id = core::guid::parse(guid->get<std::string>()))
+                {
+                    target.set_object_id(*id);
+                }
+            }
+            const auto order = entry.find("order");
+            if (order != entry.end() && order->is_number())
+            {
+                target.set_object_order(order->get<double>());
+            }
+        }
 
         // Builds the node entries @p nodes under @p parent, in file order,
         // recording each created node by its id in @p by_id and each top-level
@@ -1452,6 +1761,7 @@ namespace runtime
                     }
                     if (instance != nullptr && target_parent == &parent)
                     {
+                        apply_object_keys(*instance, entry);
                         roots.push_back(instance);
                     }
                     continue;
@@ -1502,6 +1812,7 @@ namespace runtime
 
                 if (target_parent == &parent)
                 {
+                    apply_object_keys(created, entry);
                     roots.push_back(&created);
                 }
             }
@@ -1770,6 +2081,14 @@ namespace runtime
             return fail("version " + std::to_string(version->get<int64_t>()) + " is not one this build reads (1 to " +
                         std::to_string(k_version) + ")");
         }
+        if (const auto layout = document.find("layout"); layout != document.end())
+        {
+            if (!layout->is_string() || layout->get<std::string>() != "split")
+            {
+                return fail("\"layout\" is not \"split\"");
+            }
+            return fail("a scene file of the split form, whose nodes are in its object files; read it from its file");
+        }
         const auto nodes = document.find("nodes");
         if (nodes == document.end() || !nodes->is_array())
         {
@@ -1795,7 +2114,51 @@ namespace runtime
             }
             return std::nullopt;
         }
-        return parse(text, error);
+        if (!assets::is_split_scene(text))
+        {
+            return parse(text, error);
+        }
+        const std::filesystem::path directory = assets::scene_objects_directory(path);
+        std::vector<assets::scene_object_source> objects;
+        for (std::string& name : core::default_vfs().list_directory(directory))
+        {
+            if (!name.ends_with(assets::scene_object_extension))
+            {
+                continue;
+            }
+            assets::scene_object_source object{std::move(name), {}};
+            if (!core::default_vfs().read_text_file(directory / core::os::utf8_path(object.name), object.text, &reason))
+            {
+                if (error != nullptr)
+                {
+                    *error = "could not read " + object.name + ": " + reason;
+                }
+                return std::nullopt;
+            }
+            objects.push_back(std::move(object));
+        }
+        std::vector<std::string> problems;
+        const std::optional<std::string> joined = assets::join_scene_objects(text, objects, true, problems, error);
+        for (const std::string& problem : problems)
+        {
+            LOG_WRN("scene load: %s: %s", core::os::path_to_utf8(path).c_str(), problem.c_str());
+        }
+        if (!joined.has_value())
+        {
+            return std::nullopt;
+        }
+        std::optional<scene_document> document = parse(*joined, error);
+        if (!document.has_value())
+        {
+            return std::nullopt;
+        }
+        // Every object file is written in the current version.
+        return scene_io::make(scene_io::contents_of(*document), document->source_version(), true);
+    }
+
+    bool scene_document::is_split() const noexcept
+    {
+        return m_data->split;
     }
 
     std::string scene_document::to_string() const
@@ -1831,27 +2194,91 @@ namespace runtime
 
     scene_document save_scene(runtime::scene& scene)
     {
-        save_state state{.registry = default_type_registry(), .database = database_of(scene.services())};
-        for (node* child : scene.root.children())
-        {
-            if (child != nullptr)
-            {
-                save_node(state, *child, json(nullptr));
-            }
-        }
-        return finish(state);
+        return save_scene_nodes(scene, false);
     }
 
     bool save_scene(runtime::scene& scene, const std::filesystem::path& path)
     {
-        const scene_document document = save_scene(scene);
+        return save_scene(scene, path, scene.source_split() ? scene_layout::split : scene_layout::whole);
+    }
+
+    bool save_scene(runtime::scene& scene, const std::filesystem::path& path, scene_layout layout)
+    {
+        const scene_document document = save_scene_nodes(scene, layout == scene_layout::split);
         std::string error;
-        if (!document.write(path, &error))
+        if (!write_scene_file(document, path, layout, &error))
         {
             LOG_ERR("scene save: could not write %s: %s", core::os::path_to_utf8(path).c_str(), error.c_str());
             return false;
         }
-        LOG_INF("Saved scene %s (%zu nodes)", core::os::path_to_utf8(path).c_str(), document.node_count());
+        scene.set_source_split(layout == scene_layout::split);
+        LOG_INF("Saved scene %s (%zu nodes%s)",
+                core::os::path_to_utf8(path).c_str(),
+                document.node_count(),
+                layout == scene_layout::split ? ", one file per object" : "");
+        return true;
+    }
+
+    bool write_scene_file(const scene_document& document,
+                          const std::filesystem::path& path,
+                          scene_layout layout,
+                          std::string* error)
+    {
+        core::vfs& files = core::default_vfs();
+        const std::filesystem::path directory = assets::scene_objects_directory(path);
+        auto write_if_changed = [&](const std::filesystem::path& file, const std::string& text)
+        {
+            std::string existing;
+            if (files.read_text_file(file, existing) && existing == text)
+            {
+                return true;
+            }
+            return files.write_text_file(file, text, error);
+        };
+        // The object files a split write keeps; every other one is deleted.
+        std::set<std::string> kept;
+        if (layout == scene_layout::whole)
+        {
+            if (!write_if_changed(path, document.to_string()))
+            {
+                return false;
+            }
+        }
+        else
+        {
+            for (const auto& [name, text] : split_objects(scene_io::contents_of(document)))
+            {
+                if (!write_if_changed(directory / core::os::utf8_path(name), text))
+                {
+                    return false;
+                }
+                kept.insert(name);
+            }
+            json header = json::object();
+            header["format"] = k_format;
+            header["version"] = k_version;
+            header["layout"] = "split";
+            std::string text;
+            print(header, text, 0);
+            text += '\n';
+            if (!write_if_changed(path, text))
+            {
+                return false;
+            }
+        }
+        for (const std::string& name : files.list_directory(directory))
+        {
+            if (name.ends_with(assets::scene_object_extension) && !kept.contains(name))
+            {
+                std::string reason;
+                if (!files.remove_file(directory / core::os::utf8_path(name), &reason))
+                {
+                    LOG_WRN("scene save: could not delete the object file %s of a removed object: %s",
+                            name.c_str(),
+                            reason.c_str());
+                }
+            }
+        }
         return true;
     }
 
@@ -1937,6 +2364,7 @@ namespace runtime
 
         runtime::scene& scene = scenes.load(name, additive ? load_mode::additive : load_mode::single);
         scene.set_source_path(path);
+        scene.set_source_split(document->is_split());
         instantiate(*document, scene.root);
         // What the level gave the nodes marked for save games, which a save
         // is a difference against.

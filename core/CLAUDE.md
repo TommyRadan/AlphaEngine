@@ -83,7 +83,8 @@ It holds:
   a mount, made with or without a mount prefix (`engine:/fonts/a.ttf` reads `fonts/a.ttf` from a mount made under `engine`, unless an unprefixed mount above it holds `engine/fonts/a.ttf`, which overrides it; an unprefixed path never reaches a prefixed mount),
   is a loose directory (`directory_mount`, writable unless made read-only) or a packed archive (`core/vfs/archive.hpp`: the `.apak` format, `archive_writer`, which `alpha_cook --archive` writes through,
   and the read-only `archive_mount`,
-  which reads its table once and opens the archive per read, so any thread reads with no lock)) and `core::async_io` (`core/vfs/async_io.hpp`: the engine's I/O thread, `engine::io`, a thread of its own rather than a job-pool worker since a read blocks on the disk: whole-file and range reads,
+  which reads its table once and opens the archive per read, so any thread reads with no lock);
+  `list_directory` lists the files every mount holds in a directory and `remove_file` deletes a file where a read finds it) and `core::async_io` (`core/vfs/async_io.hpp`: the engine's I/O thread, `engine::io`, a thread of its own rather than a job-pool worker since a read blocks on the disk: whole-file and range reads,
   and whole-file writes (`async_io::write`, the bytes the request owns, written where `vfs::write_file` writes), through a VFS, served by priority and then in the order they came,
   re-prioritised or cancelled until they start, each returning an `io_ticket` to wait on or poll and an optional completion run on the I/O thread;
   the bytes of a finished read are charged to the `io` memory tag until taken, and a write's until it is written);

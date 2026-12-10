@@ -130,7 +130,7 @@ TEST_CASE("hlod build: a cell with nothing to merge has no HLOD, and a file that
                     .has_value());
     CHECK(error.empty());
     CHECK_FALSE(assets::build_cell_hlod(
-                    R"({"format": "alphaengine.scene", "version": 4, "nodes": []})", generate, {}, {}, &error)
+                    R"({"format": "alphaengine.scene", "version": 5, "nodes": []})", generate, {}, {}, &error)
                     .has_value());
     CHECK_FALSE(error.empty());
 }

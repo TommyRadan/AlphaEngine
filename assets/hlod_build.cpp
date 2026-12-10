@@ -30,7 +30,7 @@ namespace assets
 
         // The scene format versions this reads (runtime/scene_serializer.hpp).
         constexpr std::int64_t k_oldest_scene_version = 1;
-        constexpr std::int64_t k_scene_version = 3;
+        constexpr std::int64_t k_scene_version = 4;
 
         // Where a record of @p format keeps its normal; nullopt for a format without one.
         std::optional<std::size_t> normal_offset(vertex_format format)
@@ -246,7 +246,8 @@ namespace assets
         if (version == document.end() || !version->is_number_integer() ||
             version->get<std::int64_t>() < k_oldest_scene_version || version->get<std::int64_t>() > k_scene_version)
         {
-            return fail("not a scene file of a version this build reads (1 to 3)");
+            return fail("not a scene file of a version this build reads (1 to " + std::to_string(k_scene_version) +
+                        ")");
         }
         const auto nodes = document.find("nodes");
         if (nodes == document.end() || !nodes->is_array())
