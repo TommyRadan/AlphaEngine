@@ -14,6 +14,49 @@
 #include <core/log.hpp>
 #include <rendering_engine/resources/font_asset.hpp>
 
+namespace
+{
+    // The faces a label shapes with: its font's, then its fallbacks'.
+    std::vector<const assets::sdf_font*>
+    faces_of(const rendering_engine::font_asset& font,
+             const std::vector<std::shared_ptr<rendering_engine::font_asset>>& fallbacks)
+    {
+        std::vector<const assets::sdf_font*> faces{&font.face()};
+        for (const std::shared_ptr<rendering_engine::font_asset>& fallback : fallbacks)
+        {
+            faces.push_back(&fallback->face());
+        }
+        return faces;
+    }
+
+    // @p text with a '\n' at each place it wraps to @p wrap_width pixels (none for 0).
+    std::string wrapped(const std::string& text,
+                        float wrap_width,
+                        const std::vector<const assets::sdf_font*>& faces,
+                        float font_size)
+    {
+        if (!(wrap_width > 0.0f))
+        {
+            return text;
+        }
+        const std::vector<std::string> lines = rendering_engine::ui::wrap_lines(
+            text,
+            wrap_width,
+            [&faces, font_size](std::string_view line)
+            {
+                const assets::shaped_text shaped = assets::shape_text(line, faces);
+                return shaped.lines.empty() ? 0.0f : shaped.lines.front().width * font_size;
+            });
+        std::string out;
+        for (std::size_t line = 0; line < lines.size(); ++line)
+        {
+            out += line == 0 ? "" : "\n";
+            out += lines[line];
+        }
+        return out;
+    }
+} // namespace
+
 rendering_engine::ui::label::label(std::shared_ptr<font_asset> font,
                                    ui_material* mat,
                                    float font_size,
@@ -64,6 +107,44 @@ void rendering_engine::ui::label::set_font(std::shared_ptr<font_asset> font)
     m_font = std::move(font);
     m_warned_missing_glyph = false;
     layout();
+}
+
+void rendering_engine::ui::label::set_wrap_width(float width)
+{
+    const float wrap = width > 0.0f ? width : 0.0f;
+    if (wrap == m_wrap_width)
+    {
+        return;
+    }
+    m_wrap_width = wrap;
+    layout();
+}
+
+float rendering_engine::ui::label::get_wrap_width() const
+{
+    return m_wrap_width;
+}
+
+core::math::vec2 rendering_engine::ui::label::measure(float wrap_width) const
+{
+    if (m_font == nullptr)
+    {
+        return core::math::vec2{0.0f, 0.0f};
+    }
+    const std::vector<const assets::sdf_font*> faces = faces_of(*m_font, m_font->fallbacks());
+    const assets::shaped_text shaped = assets::shape_text(wrapped(m_text, wrap_width, faces, m_font_size), faces);
+    const assets::sdf_font& face = m_font->face();
+    const float scale = m_font_size / face.base_size();
+    float widest = 0.0f;
+    for (const assets::shaped_line& line : shaped.lines)
+    {
+        widest = std::max(widest, line.width * m_font_size);
+    }
+    const float height = shaped.lines.empty()
+                             ? 0.0f
+                             : static_cast<float>(shaped.lines.size() - 1) * face.line_height() * scale +
+                                   (face.ascent() - face.descent()) * scale;
+    return core::math::vec2{std::ceil(widest), std::ceil(height)};
 }
 
 const std::shared_ptr<rendering_engine::font_asset>& rendering_engine::ui::label::get_font() const
@@ -152,10 +233,62 @@ bool rendering_engine::ui::label::contains(const rect& drawable, const core::mat
     return m_rect.contains(drawable, point) && clip_contains(drawable, point);
 }
 
+std::vector<std::string> rendering_engine::ui::wrap_lines(std::string_view text,
+                                                          float max_width,
+                                                          const std::function<float(std::string_view)>& width_of)
+{
+    std::vector<std::string> lines;
+    std::size_t start = 0;
+    while (start <= text.size())
+    {
+        std::size_t end = text.find('\n', start);
+        if (end == std::string_view::npos)
+        {
+            end = text.size();
+        }
+        std::string_view paragraph = text.substr(start, end - start);
+        if (!paragraph.empty() && paragraph.back() == '\r')
+        {
+            paragraph.remove_suffix(1);
+        }
+        std::string line;
+        std::size_t word_start = 0;
+        while (word_start <= paragraph.size())
+        {
+            std::size_t word_end = paragraph.find(' ', word_start);
+            if (word_end == std::string_view::npos)
+            {
+                word_end = paragraph.size();
+            }
+            const std::string_view word = paragraph.substr(word_start, word_end - word_start);
+            std::string candidate = line;
+            if (!candidate.empty())
+            {
+                candidate += ' ';
+            }
+            candidate += word;
+            if (line.empty() || width_of(candidate) <= max_width)
+            {
+                line = std::move(candidate);
+            }
+            else
+            {
+                lines.push_back(std::move(line));
+                line = std::string{word};
+            }
+            word_start = word_end + 1;
+        }
+        lines.push_back(std::move(line));
+        start = end + 1;
+    }
+    return lines;
+}
+
 void rendering_engine::ui::label::layout()
 {
     m_glyphs.clear();
     m_dirty = true;
+    ++m_content_revision;
     changed();
     if (m_font == nullptr)
     {
@@ -172,13 +305,8 @@ void rendering_engine::ui::label::layout()
     {
         chain.push_back(fallback.get());
     }
-    std::vector<const assets::sdf_font*> faces;
-    faces.reserve(chain.size());
-    for (const font_asset* font : chain)
-    {
-        faces.push_back(&font->face());
-    }
-    const assets::shaped_text shaped = assets::shape_text(m_text, faces);
+    const std::vector<const assets::sdf_font*> faces = faces_of(*m_font, m_fallbacks);
+    const assets::shaped_text shaped = assets::shape_text(wrapped(m_text, m_wrap_width, faces, m_font_size), faces);
     if (shaped.first_missing && !m_warned_missing_glyph)
     {
         LOG_WRN("label: no font of its chain has a glyph for U+%04X in \"%s\"; skipping it",

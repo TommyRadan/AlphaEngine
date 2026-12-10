@@ -47,7 +47,20 @@
  * - @c opacity, 0 to 1, multiplied down the subtree;
  * - @c color, the text colour; @c font (or @c font-family), a font file's
  *   path; @c font-size, the text's pixel height;
- * - @c visibility, @c visible or @c hidden.
+ * - @c visibility, @c visible or @c hidden;
+ * - layout (rendering_engine/ui/flex_layout.hpp): @c display (@c block, a
+ *   widget placed by its own rect, @c flex or @c grid, a container laying
+ *   out its children), @c flex-direction, @c flex-wrap, @c justify-content,
+ *   @c align-items, @c align-self, @c align-content, @c flex-grow,
+ *   @c flex-shrink, @c flex-basis, @c gap (one or two lengths: rows, then
+ *   columns), @c row-gap, @c column-gap, @c margin, @c width, @c height,
+ *   @c min-width, @c min-height, @c max-width, @c max-height,
+ *   @c position (@c relative or @c absolute), @c left, @c top, @c right,
+ *   @c bottom, @c aspect-ratio (a number, or @c w / @c h), the grid's
+ *   @c grid-columns (a count) and @c grid-min-column-width (as many
+ *   columns as fit cells that wide), @c safe-area (@c true insets the
+ *   widget by the display's safe area) and @c white-space (@c normal wraps
+ *   a label's text to its width, @c nowrap does not).
  *
  * @c color, @c font, @c font-size and @c visibility inherit from the
  * parent widget; the others start at their initial values. A colour is
@@ -55,7 +68,9 @@
  * @c rgba(r, g, b, a) (channels 0 to 255, alpha 0 to 1) or one of the
  * names @c transparent, @c black, @c white, @c red, @c green, @c blue,
  * @c yellow, @c gray / @c grey; a length is a number with an optional
- * @c px unit.
+ * @c px unit, and a layout size may also be a percentage of the parent's
+ * (@c 50%) or @c auto. Every length is in UI points, which the UI's scale
+ * turns into pixels.
  */
 
 #pragma once
@@ -184,6 +199,82 @@ namespace rendering_engine::ui
         bool operator==(const box_sides&) const = default;
     };
 
+    /** @brief A layout length: unset, @c auto, points or a percentage of the parent's. */
+    struct style_length
+    {
+        enum class unit : std::uint8_t
+        {
+            unset,
+            automatic,
+            points,
+            percent,
+        };
+
+        unit kind{unit::unset};
+        float value{0.0f};
+
+        bool operator==(const style_length&) const = default;
+
+        static style_length points(float value)
+        {
+            return style_length{unit::points, value};
+        }
+        static style_length percent(float value)
+        {
+            return style_length{unit::percent, value};
+        }
+        static style_length automatic()
+        {
+            return style_length{unit::automatic, 0.0f};
+        }
+    };
+
+    /** @brief How a widget places its children. */
+    enum class display_mode : std::uint8_t
+    {
+        /** @brief Each child by its own rect. */
+        block,
+        /** @brief A flexbox container. */
+        flex,
+        /** @brief A grid of equal columns. */
+        grid,
+    };
+
+    enum class flex_direction : std::uint8_t
+    {
+        row,
+        row_reverse,
+        column,
+        column_reverse,
+    };
+
+    enum class flex_wrap : std::uint8_t
+    {
+        no_wrap,
+        wrap,
+        wrap_reverse,
+    };
+
+    /** @brief A flexbox alignment: @c justify-content's and @c align-*'s values. */
+    enum class flex_align : std::uint8_t
+    {
+        automatic,
+        flex_start,
+        center,
+        flex_end,
+        stretch,
+        baseline,
+        space_between,
+        space_around,
+        space_evenly,
+    };
+
+    enum class position_mode : std::uint8_t
+    {
+        relative,
+        absolute,
+    };
+
     /** @brief A widget's style, every property resolved. */
     struct computed_style
     {
@@ -208,6 +299,40 @@ namespace rendering_engine::ui
         std::string font;
         float font_size{16.0f};
         bool visible{true};
+
+        display_mode display{display_mode::block};
+        flex_direction direction{flex_direction::row};
+        flex_wrap wrap{flex_wrap::no_wrap};
+        flex_align justify_content{flex_align::flex_start};
+        flex_align align_items{flex_align::stretch};
+        flex_align align_self{flex_align::automatic};
+        flex_align align_content{flex_align::stretch};
+        float grow{0.0f};
+        float shrink{1.0f};
+        style_length basis{style_length::automatic()};
+        float row_gap{0.0f};
+        float column_gap{0.0f};
+        box_sides margin;
+        style_length width;
+        style_length height;
+        style_length min_width;
+        style_length min_height;
+        style_length max_width;
+        style_length max_height;
+        position_mode position{position_mode::relative};
+        style_length left;
+        style_length top;
+        style_length right;
+        style_length bottom;
+        /** @brief Width over height; 0 for none. */
+        float aspect_ratio{0.0f};
+        /** @brief A grid's column count; 0 fits as many as @ref grid_min_column_width allows. */
+        int grid_columns{0};
+        float grid_min_column_width{0.0f};
+        /** @brief Whether the widget is inset by the display's safe area. */
+        bool safe_area{false};
+        /** @brief Whether a label's text wraps to the width it is laid out at. */
+        bool text_wrap{true};
     };
 
     /** @brief Whether @p a and @p b set every property alike. */
