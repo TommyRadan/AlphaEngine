@@ -162,8 +162,9 @@ There is no `docs/` tree: reference material lives in doxygen comments next to t
   On Windows the Direct3D 12 backend at `rendering_engine/gpu/backend/d3d12/` (built on Windows only, linking `d3d12`, `dxgi` and `dxguid`) is another,
   and a build for macOS has the Metal backend, its default, at `rendering_engine/gpu/backend/metal/` (built for Apple platforms only, on Apple's metal-cpp, with SPIRV-Cross translating the engine's SPIR-V to the Metal Shading Language: the Vulkan SDK's, or a pinned fetch;
   both set up by `cmake/metal.cmake`; see `rendering_engine/gpu/CLAUDE.md`);
+  and a build with `ALPHAENGINE_WITH_WEBGPU` has the WebGPU backend at `rendering_engine/gpu/backend/webgpu/`, on native Dawn (`cmake/webgpu.cmake`; see `rendering_engine/gpu/CLAUDE.md`);
   `rendering_engine::graphics_settings::backend` — the engine's `settings->graphics.backend` — the `ALPHAENGINE_GRAPHICS_BACKEND` env var,
-  or `--backend` pick one (`vulkan`, `d3d12`, `metal`), and a backend the build does not have falls back to the build's default backend (`rendering_engine::default_graphics_backend`: Metal, else Vulkan, else Direct3D 12, of those it has) with a warning.
+  or `--backend` pick one (`vulkan`, `d3d12`, `metal`, `webgpu`), and a backend the build does not have falls back to the build's default backend (`rendering_engine::default_graphics_backend`: Metal, else Vulkan, else Direct3D 12, of those it has) with a warning.
   `graphics.d3d12_adapter` (`--d3d12-adapter hardware|warp`, `ALPHAENGINE_D3D12_ADAPTER`) puts the Direct3D 12 device on WARP, Windows' software rasterizer, and `graphics.d3d12_debug_layer` (`--d3d12-debug-layer auto|off|on|gpu`, `ALPHAENGINE_D3D12_DEBUG_LAYER`) turns its debug layer on (`auto`: in Debug builds; `gpu` adds GPU-based validation),
   whose messages reach the log as `[ERR]` / `[WRN]` lines.
 - SDL3,
@@ -276,6 +277,7 @@ There is no `docs/` tree: reference material lives in doxygen comments next to t
   - `ALPHAENGINE_WITH_SCRIPTING` (Lua and sol2, `runtime/scripting`)
   - `ALPHAENGINE_WITH_TOOLS` (off, Debug and Development build without the tools, as Release does, and `AlphaEngine::imgui` links nothing, so a tool such as the editor has none of its tools)
   - `ALPHAENGINE_WITH_VULKAN`
+  - `ALPHAENGINE_WITH_WEBGPU` (off by default: the WebGPU backend on native Dawn, fetched with its dependencies, `cmake/webgpu.cmake`; a build with it makes no `sdk` package)
 
   A feature that is off leaves its sources, its third-party library and the components, systems, bindings and tests built on it out of the build;
   the engine's members of it (`engine::physics`, ...) are compiled out and its `engine_services` pointer stays null;
@@ -537,6 +539,7 @@ its include check (`cmake/module_includes.cmake`) resolves every first-party hea
   failing unless the shadow darkens the floor under the blocker by a stated ratio and leaves the open floor as it was (`check_shadow.py`),
   and runs the room with a dynamic irradiance volume (`tests/fixtures/dynamic_gi`), whose sun turns to its window half a second in,
   failing unless the far wall and the sphere, lit by the probes alone, are brighter 30 frames after the turn than before it by a margin and near their settled light (`check_dynamic_gi.py`, which prints the pass's GPU time).
+- **`webgpu`** (Linux GCC, Debug and Release) — builds `tests/consumer/` with the WebGPU backend on native Dawn and runs each game 300 frames on it with `--backend webgpu --fail-on-error`, Dawn rendering through Vulkan on lavapipe.
 - **`package`** (Linux GCC, Windows MSVC with Ninja, macOS; Debug, Development and Release each)
   — builds the engine alone without LTO, installs its `sdk` component, uploads it as `AlphaEngine-sdk-<os>-<configuration>.tar.gz`, unpacks it elsewhere, moves the engine's checkout and build directory away,
   then builds `tests/consumer/` against the package with `find_package(AlphaEngine)` in the same configuration and runs both games 60 frames with `--fail-on-error`,

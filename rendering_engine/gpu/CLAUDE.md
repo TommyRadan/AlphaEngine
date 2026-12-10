@@ -214,3 +214,18 @@ The bindless tier is off on Metal, so a material binds its own group.
 Its overlay renderer (`mtl_overlay_renderer.cpp`) owns every `ImGui_ImplMetal_*` call of ImGui's Metal backend, compiled as Objective-C++ in its metal-cpp form
 (`IMGUI_IMPL_METAL_CPP`), handing it the swapchain pass's descriptor and encoder when it records the draw data;
 an image widget draws a texture by its `MTL::Texture`.
+
+The WebGPU backend (`gpu/backend/webgpu/`, `--backend webgpu`, built with `ALPHAENGINE_WITH_WEBGPU`, off by default on the desktop) runs on webgpu.h through Dawn's C++ wrapper, on native Dawn (`cmake/webgpu.cmake`: Dawn and the libraries its backends and Tint need, fetched from GitHub at the revisions Dawn's DEPS pins, one static library `webgpu_dawn`), so it runs in Linux CI over lavapipe.
+It takes every shader as WGSL: a SPIR-V module is translated by Tint (`wgpu_tint.cpp`, `tint::SpirvToWgsl`, with non-uniform derivatives allowed as HLSL expects),
+and its push constants, which Tint writes as one `var<immediate>`, become a uniform buffer at `wgsl_push_constant_group` / `wgsl_push_constant_binding` (`rendering_engine/gpu/wgsl.hpp`, `bind_push_constants`),
+which the device fills from a ring of 256-byte slots and binds with a dynamic offset.
+A WebGPU bind group layout says more than the RHI's (a depth or integer texture, a filtering or comparison sampler, a read-only storage buffer):
+the device makes the WebGPU layouts of a pipeline when a draw or dispatch first uses it with a set of bind groups, from the pipeline's WGSL declarations (`reflect_wgsl`) and the formats and samplers the groups hold,
+and keeps a WebGPU pipeline per set of layouts and attachment formats and a WebGPU bind group per layout (`wgpu_device::resolve`).
+WebGPU tracks hazards itself, so `enter_states` records nothing.
+The upload ring and the push constants live in memory of the device's own, written with `Queue::WriteBuffer` before each submit, which the queue orders before the submitted work;
+a read-back maps a staging buffer and waits on it (`Instance::WaitAny`).
+Every WebGPU call is made on the main thread: a parallel pass's secondary encoders record a command list, replayed when the pass executes them, and pipelines compile when a draw first needs them.
+Mip chains are rendered a level at a time with a WGSL pass of the device's own, as Direct3D 12 builds them.
+What WebGPU lacks falls back: `rgb8_unorm` is RGBA8 (its uploads widened), `clamp_border` clamps to the edge, a 24-bit depth format copies to no buffer, and there are no geometry, tessellation or mesh shaders, no indirect count, no ray queries and no timestamp queries.
+Dawn's validation errors and a lost device reach the log as `[ERR]`.
