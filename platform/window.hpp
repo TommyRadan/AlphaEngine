@@ -17,6 +17,7 @@
 
 #include <core/export.hpp>
 #include <platform/app_suspension.hpp>
+#include <platform/pointer_lock.hpp>
 
 // SDL's event record, which the window's event watch is handed.
 union SDL_Event; // NOLINT(readability-identifier-naming): SDL names its own type
@@ -242,14 +243,34 @@ namespace platform
          */
         void set_relative_mouse_mode(bool enabled);
 
-        /** @brief Whether relative mouse mode is currently enabled. */
+        /**
+         * @brief Whether relative mouse mode is currently enabled. In a
+         *        browser, which locks the pointer only within a user gesture,
+         *        it reads on from the request until the lock comes, and off
+         *        once the user leaves the lock (@ref core::pointer_lock_lost).
+         */
         bool relative_mouse_mode() const noexcept;
+
+        /**
+         * @brief Puts the window in fullscreen (the desktop's mode, no mode
+         *        change) or back in a window. A browser enters fullscreen
+         *        only within a user gesture: asked for outside one, it enters
+         *        at the next click or key. Each change, asked for or the
+         *        user's, is reported as @ref core::window_fullscreen.
+         */
+        void set_fullscreen(bool fullscreen);
+
+        /** @brief Whether the window is fullscreen now. */
+        bool is_fullscreen() const noexcept;
 
         /**
          * @brief Starts or stops OS text input. While enabled the window
          *        emits @ref core::text_input for committed text (and the
          *        platform may show an on-screen keyboard / IME); key events
-         *        keep flowing either way. Off by default.
+         *        keep flowing either way. Off by default. In a browser on a
+         *        touch device it brings up the on-screen keyboard, whose text
+         *        arrives as @ref core::text_input and whose Backspace and
+         *        Enter as key presses.
          */
         void set_text_input(bool enabled);
 
@@ -390,6 +411,7 @@ namespace platform
         suspend_handler m_suspend_handler;
         suspension_tracker m_suspension;
         bool m_watching_suspension{false};
+        pointer_lock_tracker m_pointer_lock;
         bool m_gamepad_subsystem{false};
         bool m_minimized{false};
         bool m_headless{false};

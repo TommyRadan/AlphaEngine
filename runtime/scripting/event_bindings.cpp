@@ -35,6 +35,7 @@
 #include <core/input.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
+#include <platform/window.hpp>
 #include <runtime/ai/smart_objects.hpp>
 #include <runtime/animation/animation_graph.hpp>
 #include <runtime/components/animator_component.hpp>
@@ -53,10 +54,12 @@ namespace
     using runtime::scripting::raise;
 
     // The events the engine emits; a script listens to them but cannot emit them.
-    constexpr std::array<std::string_view, 18> k_engine_events = {
+    constexpr std::array<std::string_view, 20> k_engine_events = {
         "quit",
         "app_suspended",
         "app_resumed",
+        "fullscreen_changed",
+        "pointer_lock_lost",
         "key_down",
         "key_up",
         "mouse_down",
@@ -165,6 +168,26 @@ void runtime::scripting::bind_events(script_host::state& host)
         if (owner->events != nullptr)
         {
             owner->events->emit<core::quit_requested>();
+        }
+    };
+
+    // window: fullscreen and relative mouse mode (the pointer lock, in a browser). Without a window (a headless
+    // engine, a unit test's) each reads off and asks for nothing.
+    sol::table window = lua.create_named_table("window");
+    window["fullscreen"] = [owner] { return owner->window != nullptr && owner->window->is_fullscreen(); };
+    window["set_fullscreen"] = [owner](bool fullscreen)
+    {
+        if (owner->window != nullptr)
+        {
+            owner->window->set_fullscreen(fullscreen);
+        }
+    };
+    window["relative_mouse"] = [owner] { return owner->window != nullptr && owner->window->relative_mouse_mode(); };
+    window["set_relative_mouse"] = [owner](bool relative)
+    {
+        if (owner->window != nullptr)
+        {
+            owner->window->set_relative_mouse_mode(relative);
         }
     };
 
@@ -322,6 +345,18 @@ void runtime::scripting::bind_events(script_host::state& host)
                                "app_resumed",
                                [](sol::state_view& view, const core::app_resumed&)
                                { return sol::make_object(view, sol::lua_nil); });
+    forward<core::window_fullscreen>(host,
+                                     "fullscreen_changed",
+                                     [](sol::state_view& view, const core::window_fullscreen& event)
+                                     {
+                                         sol::table payload = view.create_table(0, 1);
+                                         payload["fullscreen"] = event.m_fullscreen;
+                                         return sol::object{payload};
+                                     });
+    forward<core::pointer_lock_lost>(host,
+                                     "pointer_lock_lost",
+                                     [](sol::state_view& view, const core::pointer_lock_lost&)
+                                     { return sol::make_object(view, sol::lua_nil); });
     forward<runtime::locale_changed>(host,
                                      "locale_changed",
                                      [](sol::state_view& view, const runtime::locale_changed& event)

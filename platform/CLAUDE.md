@@ -19,6 +19,10 @@ Where the engine talks to the OS through SDL3, in namespace `platform`; it depen
   A finger becomes `core::finger_down`, `finger_motion` and `finger_up` in window points, and a mouse event the OS made from a finger says so (`m_from_touch`), so the UI reads each finger once.
   While text input is on (`set_text_input`) it emits the committed text as `core::text_input` and an input method's composition as `core::text_editing`, and `set_text_input_area` tells the input method where the caret is, so its candidates open beside it.
   It watches the events that hide or minimise the window, or send the application to the background (`platform/app_suspension.hpp`'s `suspension_tracker`), as SDL raises them, and tells the engine's `suspend_handler` at once, since a browser runs no frame while its tab is hidden.
+  It puts the window in fullscreen and back at run time (`set_fullscreen`, the desktop's mode), reporting each change, the user's too, as `core::window_fullscreen`;
+  in a browser, which locks the pointer and enters fullscreen only within a user gesture, SDL defers both requests to the next click or key, a pointer lock the user leaves turns relative mouse mode off and is reported as `core::pointer_lock_lost` (`platform/pointer_lock.hpp`),
+  and text input on a touch device raises the on-screen keyboard, a hidden text field whose text and Backspace and Enter reach the engine as `core::text_input` and key presses (`platform/screen_keyboard.hpp`);
+  gamepads come through the browser's Gamepad API, which SDL maps, and keep their players by device key as on the desktop.
   It reports the display's scale (`display_scale`, pixels per point of UI) and the drawable's safe area (`safe_area`, the insets no notch or overscan hides), which the runtime lays UI documents out by.
   The window also supplies what the GPU device needs to present — its native handle, a Vulkan surface factory and the instance extensions,
   and a Metal view factory whose view holds the window's `CAMetalLayer` — which the engine hands to the device as a `gpu::surface_desc`.

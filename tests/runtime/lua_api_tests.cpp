@@ -1535,6 +1535,33 @@ return reader
     fixture.engine.input->quit();
 }
 
+TEST_CASE("lua: the window table reads off without a window, and scripts hear fullscreen and the pointer lock")
+{
+    engine_fixture fixture;
+    runtime::lua_behavior* listener = fixture.attach("listener", "window_events.lua", R"(
+local listener = { properties = { heard = "", fullscreen = true, relative = true } }
+function listener:on_start()
+    window.set_fullscreen(true)
+    window.set_relative_mouse(true)
+    self.fullscreen = window.fullscreen()
+    self.relative = window.relative_mouse()
+    events.on("fullscreen_changed", function(event) self.heard = self.heard .. tostring(event.fullscreen) .. "," end)
+    events.on("pointer_lock_lost", function() self.heard = self.heard .. "lost," end)
+end
+return listener
+)");
+    REQUIRE(listener != nullptr);
+    fixture.frame();
+    CHECK_FALSE(listener->has_failed());
+    CHECK_FALSE(flag(*listener, "fullscreen"));
+    CHECK_FALSE(flag(*listener, "relative"));
+
+    fixture.engine.events->emit<core::window_fullscreen>(core::window_fullscreen{true});
+    fixture.engine.events->emit<core::pointer_lock_lost>();
+    fixture.engine.events->emit<core::window_fullscreen>(core::window_fullscreen{false});
+    CHECK(text(*listener, "heard") == "true,lost,false,");
+}
+
 TEST_CASE("lua: engine.quit asks the engine to quit")
 {
     engine_fixture fixture;
@@ -1915,7 +1942,7 @@ local checker = { properties = { problems = "" } }
 local plain_tables = { "input", "physics", "audio", "events", "engine", "render", "scenes", "saves", "navigation", "prefab",
                        "assets", "materials", "log", "localization", "content", "world", "perception", "gameplay", "net",
                        "ai", "smart_objects", "ui", "music",
-                       "dialogue" }
+                       "dialogue", "window" }
 
 function checker:on_start()
     local problems = {}
@@ -1926,7 +1953,7 @@ function checker:on_start()
                       localization = localization, content = content, world = world, perception = perception,
                       gameplay = gameplay,
                       net = net, ai = ai, smart_objects = smart_objects, ui = ui, music = music,
-                      dialogue = dialogue }
+                      dialogue = dialogue, window = window }
     local known = {}
     -- The net table exists with the engine's networking alone.
     local optional = { net = true }

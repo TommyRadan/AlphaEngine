@@ -8,16 +8,132 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_metal.h>
 #include <SDL3/SDL_vulkan.h>
 
+#if defined(__EMSCRIPTEN__)
+#include <emscripten/em_js.h>
+#include <emscripten/html5.h>
+#endif
+
 #include <core/event_engine.hpp>
 #include <core/log.hpp>
+#include <platform/screen_keyboard.hpp>
 #include <platform/sdl_input.hpp>
 #include <platform/window_settings.hpp>
+
+#if defined(__EMSCRIPTEN__)
+// The on-screen keyboard of a touch device, raised by focusing a hidden text
+// field: its text, and its Backspace and Enter as \b and \r, gather in
+// Module.alphaKeyboardText until the window takes them. The field keeps one
+// character so that a Backspace on it still raises an input event, and its
+// key events stop at it, so SDL does not read them a second time.
+// clang-format off
+EM_JS(void, alpha_screen_keyboard, (int show), {
+    if (!(navigator.maxTouchPoints > 0) || !matchMedia('(pointer: coarse)').matches)
+    {
+        return;
+    }
+    let field = Module['alphaKeyboardField'];
+    if (!field)
+    {
+        field = document.createElement('input');
+        field.type = 'text';
+        field.autocapitalize = 'off';
+        field.autocomplete = 'off';
+        field.spellcheck = false;
+        field.setAttribute('aria-hidden', 'true');
+        field.style.cssText =
+            'position:fixed;left:0;bottom:0;width:1px;height:1px;opacity:0;border:0;padding:0;font-size:16px';
+        Module['alphaKeyboardText'] = '';
+        let key_pushed = false;
+        function reset()
+        {
+            field.value = ' ';
+            field.setSelectionRange(1, 1);
+        }
+        function stop(event)
+        {
+            event.stopPropagation();
+        }
+        field.addEventListener('keydown', function(event)
+        {
+            event.stopPropagation();
+            if (event.key === 'Backspace' || event.key === 'Enter')
+            {
+                Module['alphaKeyboardText'] += event.key === 'Backspace' ? '\b' : '\r';
+                key_pushed = true;
+                event.preventDefault();
+                reset();
+            }
+        });
+        field.addEventListener('keyup', stop);
+        field.addEventListener('keypress', stop);
+        field.addEventListener('input', function(event)
+        {
+            if (event.inputType === 'deleteContentBackward')
+            {
+                if (!key_pushed)
+                {
+                    Module['alphaKeyboardText'] += '\b';
+                }
+            }
+            else if (event.inputType === 'insertLineBreak')
+            {
+                Module['alphaKeyboardText'] += '\r';
+            }
+            else if (event.data)
+            {
+                Module['alphaKeyboardText'] += event.data;
+            }
+            key_pushed = false;
+            reset();
+        });
+        document.body.appendChild(field);
+        Module['alphaKeyboardField'] = field;
+        reset();
+    }
+    if (show)
+    {
+        field.focus({preventScroll: true});
+    }
+    else
+    {
+        field.blur();
+    }
+});
+// clang-format on
+
+// Copies what the on-screen keyboard gathered into @p out, as UTF-8 of fewer than @p capacity bytes, keeping
+// what does not fit for the next call; returns the bytes written.
+EM_JS(int, alpha_take_screen_keyboard_text, (char* out, int capacity), {
+    const text = Module['alphaKeyboardText'] || '';
+    if (!text)
+    {
+        return 0;
+    }
+    const encoder = new TextEncoder();
+    let taken = '';
+    let size = 0;
+    for (const character of text)
+    {
+        const length = encoder.encode(character).length;
+        if (size + length >= capacity)
+        {
+            break;
+        }
+        taken += character;
+        size += length;
+    }
+    Module['alphaKeyboardText'] = text.slice(taken.length);
+    HEAPU8.set(encoder.encode(taken), out);
+    return size;
+});
+#endif
 
 namespace platform
 {
@@ -409,6 +525,25 @@ namespace platform
         return m_window != nullptr && SDL_GetWindowRelativeMouseMode(m_window.get());
     }
 
+    void window::set_fullscreen(bool fullscreen)
+    {
+        if (m_window == nullptr)
+        {
+            return;
+        }
+        // The desktop's mode: no display mode is set, so leaving restores the window as it was.
+        if (!SDL_SetWindowFullscreenMode(m_window.get(), nullptr) ||
+            !SDL_SetWindowFullscreen(m_window.get(), fullscreen))
+        {
+            LOG_WRN("Could not %s fullscreen: %s", fullscreen ? "enter" : "leave", SDL_GetError());
+        }
+    }
+
+    bool window::is_fullscreen() const noexcept
+    {
+        return m_window != nullptr && (SDL_GetWindowFlags(m_window.get()) & SDL_WINDOW_FULLSCREEN) != 0;
+    }
+
     void window::set_text_input_area(float x, float y, float width, float height, float cursor)
     {
         if (m_window == nullptr)
@@ -429,6 +564,9 @@ namespace platform
         {
             return;
         }
+#if defined(__EMSCRIPTEN__)
+        alpha_screen_keyboard(enabled ? 1 : 0);
+#endif
         const bool ok = enabled ? SDL_StartTextInput(m_window.get()) : SDL_StopTextInput(m_window.get());
         if (!ok)
         {
@@ -725,6 +863,28 @@ namespace platform
             }
         }
         emit_motion();
+
+#if defined(__EMSCRIPTEN__)
+        if (m_window != nullptr)
+        {
+            // A browser reports no event when the user leaves the pointer lock; SDL would take it again at the
+            // next click, so relative mouse mode is turned off and the game told instead.
+            EmscriptenPointerlockChangeEvent lock{};
+            const bool locked =
+                emscripten_get_pointerlock_status(&lock) == EMSCRIPTEN_RESULT_SUCCESS && lock.isActive != 0;
+            if (m_pointer_lock.update(relative_mouse_mode(), locked))
+            {
+                LOG_INF("The pointer lock was left; relative mouse mode is off");
+                set_relative_mouse_mode(false);
+                bus.emit<core::pointer_lock_lost>();
+            }
+
+            std::array<char, 1024> typed{};
+            const int length = alpha_take_screen_keyboard_text(typed.data(), static_cast<int>(typed.size()));
+            emit_screen_keyboard_text(std::string_view{typed.data(), static_cast<std::size_t>(std::max(length, 0))},
+                                      bus);
+        }
+#endif
     }
 
     namespace
@@ -779,6 +939,12 @@ namespace platform
                 bus.emit<core::window_focus>(focus);
                 break;
             }
+
+            case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
+            case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
+                bus.emit<core::window_fullscreen>(
+                    core::window_fullscreen{event.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN});
+                break;
 
             case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
                 bus.emit<core::window_close_requested>();

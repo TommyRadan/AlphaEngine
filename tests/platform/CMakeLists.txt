@@ -5,6 +5,8 @@
 # directory.
 target_sources(alpha_tests PRIVATE
     app_suspension_tests.cpp
+    pointer_lock_tests.cpp
+    screen_keyboard_tests.cpp
     sdl_input_tests.cpp
 )
 
