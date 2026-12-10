@@ -39,6 +39,8 @@
 #define ALPHA_WITH_D3D12 @ALPHA_WITH_D3D12@
 /** @brief 1 when the build has the Metal backend, else 0. */
 #define ALPHA_WITH_METAL @ALPHA_WITH_METAL@
+/** @brief 1 when the build has the WebGPU backend, else 0. */
+#define ALPHA_WITH_WEBGPU @ALPHA_WITH_WEBGPU@
 /** @brief 1 when the build's Debug and Development configurations have the tools, else 0. */
 #define ALPHA_WITH_TOOLS @ALPHA_WITH_TOOLS@
 
@@ -58,6 +60,8 @@ namespace alpha::config
     inline constexpr bool d3d12 = ALPHA_WITH_D3D12 != 0;
     /** @brief Whether the build has the Metal backend. */
     inline constexpr bool metal = ALPHA_WITH_METAL != 0;
+    /** @brief Whether the build has the WebGPU backend. */
+    inline constexpr bool webgpu = ALPHA_WITH_WEBGPU != 0;
     /** @brief Whether the build's tools configurations have the tools. */
     inline constexpr bool tools = ALPHA_WITH_TOOLS != 0;
 } // namespace alpha::config

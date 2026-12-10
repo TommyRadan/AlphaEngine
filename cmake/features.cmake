@@ -65,9 +65,9 @@
 # and game code see the same values: ALPHA_WITH_<FEATURE> is 1 or 0 for
 # each, and alpha::config holds them as constants. ALPHAENGINE_FEATURES
 # lists the features this build has, by name (physics, audio, scripting,
-# networking, vulkan, d3d12, metal, tools); CMakePresets.json names the common sets.
+# networking, vulkan, d3d12, metal, webgpu, tools); CMakePresets.json names the common sets.
 
-set(ALPHAENGINE_FEATURE_NAMES physics audio scripting networking vulkan d3d12 metal tools)
+set(ALPHAENGINE_FEATURE_NAMES physics audio scripting networking vulkan d3d12 metal webgpu tools)
 set_property(GLOBAL PROPERTY ALPHAENGINE_FEATURE_NAMES "${ALPHAENGINE_FEATURE_NAMES}")
 
 option(ALPHAENGINE_WITH_PHYSICS "Build rigid-body physics (Jolt Physics)" ON)
@@ -87,6 +87,10 @@ else()
 endif()
 option(ALPHAENGINE_WITH_D3D12 "Build the Direct3D 12 backend (Windows)" ${alpha_feature_d3d12_default})
 option(ALPHAENGINE_WITH_METAL "Build the Metal backend (Apple platforms)" ${alpha_feature_metal_default})
+# The WebGPU backend, on native Dawn (cmake/webgpu.cmake): off by default on
+# the desktop, where it is a second path to the same GPU and Dawn adds to
+# the build.
+option(ALPHAENGINE_WITH_WEBGPU "Build the WebGPU backend (native Dawn)" OFF)
 option(ALPHAENGINE_WITH_TOOLS "Build the tools in the Debug and Development configurations" ON)
 
 if(ALPHAENGINE_WITH_D3D12 AND NOT WIN32)
@@ -95,7 +99,8 @@ endif()
 if(ALPHAENGINE_WITH_METAL AND NOT APPLE)
     message(FATAL_ERROR "ALPHAENGINE_WITH_METAL: the Metal backend builds for Apple platforms only")
 endif()
-if(NOT ALPHAENGINE_WITH_VULKAN AND NOT ALPHAENGINE_WITH_D3D12 AND NOT ALPHAENGINE_WITH_METAL)
+if(NOT ALPHAENGINE_WITH_VULKAN AND NOT ALPHAENGINE_WITH_D3D12 AND NOT ALPHAENGINE_WITH_METAL
+   AND NOT ALPHAENGINE_WITH_WEBGPU)
     message(STATUS "Every GPU backend is off: the engine runs headless only, on the null backend")
 endif()
 
