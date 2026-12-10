@@ -10,7 +10,7 @@
  * @code
  * alpha_cook [--archive] [--frozen] [--engine-content <dir>] [--engine-asset engine:/<path>]...
  *            [--ddc <dir>] [--ddc-shared <dir or http://host:port>] [--ddc-token <token>]
- *            [--ddc-limit <MiB>] [--no-ddc] [--patch-against <release_manifest.json>]
+ *            [--ddc-limit <MiB>] [--no-ddc] [--patch-against <release_manifest.json>] [--jobs <n>]
  *            <project.json or its directory> <output directory>
  * alpha_cook --ddc-trim [--ddc <dir>] [--ddc-limit <MiB>]
  * <game> --project <output directory>
@@ -26,6 +26,8 @@
  * @c --patch-against cooks a content patch besides: an archive per chunk
  * holding what changed since the release whose manifest it names
  * (assets/release_manifest.hpp, @c cook_options::patch_against).
+ * @c --jobs cooks that many assets at once (@c cook_options::jobs: the
+ * hardware's threads by default), the output the same whatever the number.
  *
  * The processors' output goes through the derived data cache
  * (assets/derived_data_cache.hpp): its local store is @c --ddc, else
@@ -69,7 +71,7 @@ namespace
     constexpr const char* k_usage =
         "usage: alpha_cook [--archive] [--frozen] [--engine-content <dir>] [--engine-asset engine:/<path>]...\n"
         "                  [--ddc <dir>] [--ddc-shared <dir or http://host:port>] [--ddc-token <token>]\n"
-        "                  [--ddc-limit <MiB>] [--no-ddc] [--patch-against <release_manifest.json>]\n"
+        "                  [--ddc-limit <MiB>] [--no-ddc] [--patch-against <release_manifest.json>] [--jobs <n>]\n"
         "                  <project.json or its directory> <output directory>\n"
         "Cooks the project's content, with the engine assets it uses, into <output directory>/content\n"
         "and writes <output directory>/project.json, which a game's executable runs with\n"
@@ -78,7 +80,8 @@ namespace
         "--engine-content names the engine's content directory (by default the engine_content\n"
         "directory beside alpha_cook, else the engine's source tree's); --engine-asset keeps an\n"
         "engine asset the project's content does not name. --frozen writes no meta file: a source\n"
-        "without one, or a meta that would be rewritten, fails the cook and is named.\n"
+        "without one, or a meta that would be rewritten, fails the cook and is named. --jobs cooks <n>\n"
+        "assets at once (by default the hardware's threads); the output is the same whatever <n>.\n"
         "The derived data cache keeps what the processors made by their inputs: --ddc <dir> is its\n"
         "local store (else ALPHAENGINE_DDC, else the user's cache directory), --ddc-shared <dir> a\n"
         "store shared with other machines (else ALPHAENGINE_DDC_SHARED), trimmed to --ddc-limit MiB\n"
@@ -160,6 +163,15 @@ int main(int argc, char** argv)
             else
             {
                 shared_text = argv[++i];
+            }
+        }
+        else if (argument == "--jobs" && i + 1 < argc)
+        {
+            const std::string_view value{argv[++i]};
+            if (std::from_chars(value.data(), value.data() + value.size(), options.jobs).ec != std::errc{})
+            {
+                std::fputs(k_usage, stderr);
+                return 2;
             }
         }
         else if (argument == "--ddc-limit" && i + 1 < argc)

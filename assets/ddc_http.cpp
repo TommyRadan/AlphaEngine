@@ -201,13 +201,12 @@ namespace assets
         message reply;
         if (!connection.is_open() || !connection.send(text) || !read_message(connection, m_timeout_ms, true, reply))
         {
-            if (!m_warned)
+            if (!m_warned.exchange(true))
             {
                 LOG_WRN("derived data cache: the server %s could not be reached%s%s",
                         describe().c_str(),
                         error.empty() ? "" : ": ",
                         error.c_str());
-                m_warned = true;
             }
             return std::nullopt;
         }
@@ -218,10 +217,9 @@ namespace assets
         {
             std::from_chars(reply.head.data() + space + 1, reply.head.data() + reply.head.size(), status);
         }
-        if (status == 401 && !m_warned)
+        if (status == 401 && !m_warned.exchange(true))
         {
             LOG_WRN("derived data cache: the server %s refused the token", describe().c_str());
-            m_warned = true;
         }
         return std::make_pair(status, std::move(reply.body));
     }

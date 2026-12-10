@@ -159,7 +159,8 @@ There is no `docs/` tree: reference material lives in doxygen comments next to t
   so the game's executable runs the cooked build with `--project <output dir>` with no source model or image present;
   `alpha_cook --archive` packs the cooked content into one archive, `<output dir>/content.apak`, which the engine mounts as its content root;
   a project's `chunks` (`assets/content_chunks.hpp`) cook each into a content root of its own beside it, `content.<chunk>` or `content.<chunk>.apak`, and a reference into a chunk the referencing asset's chunk does not require fails the cook, naming both, unless a script makes it (a script asks whether the chunk is mounted before it loads from it).
-  The cook is deterministic: the same sources and metas cooked by the same tool build on the same OS give the same bytes, wherever they lie;
+  Each asset is a unit of its own, and `alpha_cook --jobs <n>` cooks that many at once (`cook_options::jobs`, the hardware's threads by default), a world after the rest, the report summed in record order;
+  The cook is deterministic: the same sources and metas cooked by the same tool build on the same OS give the same bytes, wherever they lie and however many cook at once;
   `alpha_cook --frozen`, what a build machine runs, writes no meta file and fails, naming the file, where a source has no meta or a meta would be rewritten;
   `scripts/compare_cook.py <a> <b>` lists the files two cooks differ in (inside an archive too).
   The processors' output goes through the derived data cache (`assets/derived_data_cache.hpp`), keyed by the SHA-256 of everything it is made from:

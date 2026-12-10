@@ -24,6 +24,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -70,8 +71,8 @@ namespace assets
         http_url m_url;
         std::string m_token;
         int m_timeout_ms;
-        // A failure is logged once, not once per asset.
-        bool m_warned{false};
+        // A failure is logged once, not once per asset, whichever of the cook's threads meets it first.
+        std::atomic<bool> m_warned{false};
     };
 
     /** @brief A derived data cache server over a directory (see the file comment). */
