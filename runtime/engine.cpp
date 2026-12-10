@@ -731,11 +731,14 @@ namespace runtime
         // per-user directory its shader and pipeline caches live in, and the
         // loader's layer path when a validation layer ships beside the
         // executable.
+#if !defined(__EMSCRIPTEN__)
+        // The web build compiles no shader, and keeps its preferences small.
         if (const std::filesystem::path pref_path = platform::pref_path("AlphaEngine", "AlphaEngine");
             !pref_path.empty())
         {
             rendering_engine::gpu::set_default_shader_cache_directory(pref_path / "shader_cache");
         }
+#endif
         // Past that per-machine cache, the derived data cache's stores, shared with other machines.
         rendering_engine::gpu::set_shader_binary_store(shader_binaries.get());
         publish_bundled_layer_path();
@@ -860,6 +863,7 @@ namespace runtime
     {
         // The teardown logs line by line again.
         core::logging::set_buffered(false);
+
         // Nothing runs a frame from here on; the systems go before the
         // subsystems they call into.
         m_engine_systems.clear();
@@ -955,6 +959,8 @@ namespace runtime
         m_quit_subscription.reset();
         m_window_hdr_subscription.reset();
         events->quit();
+        // What the quit wrote to the preferences (the settings written back) persists.
+        platform::sync_preferences();
     }
 
     bool engine::bake_lighting(scene& scene)

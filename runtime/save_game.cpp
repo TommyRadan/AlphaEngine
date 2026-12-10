@@ -27,6 +27,7 @@
 #include <core/log.hpp>
 #include <core/os/os.hpp>
 #include <core/vfs/vfs.hpp>
+#include <platform/platform.hpp>
 #include <runtime/behavior.hpp>
 #include <runtime/components/behavior_component.hpp>
 #include <runtime/components/save_component.hpp>
@@ -1907,6 +1908,8 @@ namespace runtime
             if (ok)
             {
                 LOG_INF("Saved slot '%s' to %s", pending.slot.c_str(), core::os::path_to_utf8(path).c_str());
+                // Kept where the preferences persist (the web build's IndexedDB) at once.
+                platform::sync_preferences();
             }
             else
             {

@@ -18,6 +18,18 @@
 #include <core/log.hpp>
 #include <core/os/os.hpp>
 
+#if defined(__EMSCRIPTEN__)
+#include <emscripten/emscripten.h>
+
+// The page's sync of the preference directory to IndexedDB (cmake/web/preferences.js), when it has one.
+EM_JS(void, alpha_sync_preferences, (), {
+    if (typeof Module['alphaSyncPreferences'] == = 'function')
+    {
+        Module['alphaSyncPreferences']();
+    }
+});
+#endif
+
 namespace platform
 {
     namespace
@@ -144,6 +156,13 @@ namespace platform
         std::filesystem::path result = path_from_sdl(path);
         SDL_free(path);
         return result;
+    }
+
+    void sync_preferences()
+    {
+#if defined(__EMSCRIPTEN__)
+        alpha_sync_preferences();
+#endif
     }
 
     bool set_environment_variable(const char* name, const char* value)

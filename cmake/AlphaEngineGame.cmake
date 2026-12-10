@@ -748,15 +748,22 @@ endfunction()
 function(_alpha_add_web_game name cook_project)
     set(shell "${ALPHAENGINE_WEB_SHELL}")
     set(pre_js "${ALPHAENGINE_WEB_PRE_JS}")
+    set(preferences_js "${ALPHAENGINE_WEB_PREFERENCES_JS}")
     set_target_properties(${name} PROPERTIES SUFFIX ".html")
+    # The preference directory on IndexedDB (cmake/web/preferences.js): IDBFS,
+    # with the file system and the run dependencies the script uses.
     target_link_options(${name} PRIVATE
         "SHELL:--shell-file \"${shell}\""
         "SHELL:--pre-js \"${pre_js}\""
+        "SHELL:--pre-js \"${preferences_js}\""
+        -lidbfs.js
+        -sFORCE_FILESYSTEM=1
+        -sEXPORTED_RUNTIME_METHODS=addRunDependency,removeRunDependency
         -sENVIRONMENT=web
         -sALLOW_MEMORY_GROWTH=1
         -sSTACK_SIZE=8388608
         -sEXIT_RUNTIME=1)
-    set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS "${shell}" "${pre_js}")
+    set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS "${shell}" "${pre_js}" "${preferences_js}")
     if(NOT cook_project)
         return()
     endif()
