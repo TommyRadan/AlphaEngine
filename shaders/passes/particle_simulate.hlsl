@@ -8,7 +8,9 @@
 // head) take new particles, spread over the frame, and every other live
 // particle ages, is pushed by gravity, the noise flow and the attractors,
 // loses velocity to drag and, where it falls behind the depth the last
-// frame's particle pass kept, bounces off the surface there. A slot whose
+// frame's particle pass kept, bounces off the surface there (an emitter
+// that collides with the global distance field leaves that to
+// passes/particle_field_collision.hlsl while it runs). A slot whose
 // particle outlives its lifetime dies. Each workgroup writes its live
 // count, which the CPU reads back for the frame's statistics.
 //
@@ -272,7 +274,11 @@ void cs_main(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
             position += velocity * step;
             p.rotation += p.spin * step;
 
-            if ((e.info.z & PARTICLE_FLAG_COLLISION) != 0u && u_params.counts.z != 0u)
+            // An emitter that collides with the distance field leaves it to
+            // the field collision while that runs, and takes the depth
+            // otherwise.
+            bool field = (e.info.z & PARTICLE_FLAG_DISTANCE_FIELD_COLLISION) != 0u && u_params.originShift.w > 0.5;
+            if ((e.info.z & PARTICLE_FLAG_COLLISION) != 0u && !field && u_params.counts.z != 0u)
             {
                 float size = p.size * particle_curve(u_curves, e.layout.y + 1u, particle_life(p)).x;
                 float radius = 0.5 * size * e.collision.z;

@@ -55,6 +55,9 @@ namespace rendering_engine
         flags |= placement.reset ? particle_flag_reset : 0u;
         flags |= emitter.space == assets::particle_space::local ? particle_flag_local : 0u;
         flags |= emitter.collision.enabled ? particle_flag_collision : 0u;
+        flags |= emitter.collision.enabled && emitter.collision.mode == assets::particle_collision_mode::distance_field
+                     ? particle_flag_distance_field_collision
+                     : 0u;
         flags |= emitter.shape.radial ? particle_flag_radial : 0u;
         flags |= emitter.shape.surface ? particle_flag_surface : 0u;
         flags |= emitter.render.lit ? particle_flag_lit : 0u;

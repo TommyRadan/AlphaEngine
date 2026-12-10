@@ -70,6 +70,8 @@ namespace rendering_engine
         particle_flag_flipbook_over_life = 1u << 7,
         particle_flag_flipbook_random = 1u << 8,
         particle_flag_textured = 1u << 9,
+        /** @brief It collides with the global distance field (assets::particle_collision_mode::distance_field). */
+        particle_flag_distance_field_collision = 1u << 10,
     };
 
     /** @brief Where the shape (3 bits), the render mode (2) and the blend (2) sit in the flags. */
@@ -151,7 +153,9 @@ namespace rendering_engine
         std::array<uint32_t, 4> mode{};
         // In xyz, how far render space moved since the last simulation
         // (render_world::take_origin_shift), which the simulation takes
-        // off every live particle in world space; w unused.
+        // off every live particle in world space; w 1 while the field
+        // collision runs after the simulation, which then leaves the
+        // emitters that collide with the distance field to it.
         core::math::vec4 origin_shift{};
     };
     static_assert(sizeof(gpu_particle_params) == 336);

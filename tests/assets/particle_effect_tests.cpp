@@ -97,6 +97,7 @@ TEST_CASE("particle effect: a file's parameters and every key of an emitter are 
     CHECK(emitter.attractors[0].radius == doctest::Approx(4.0f));
     // A collision block turns collision on unless it says otherwise.
     CHECK(emitter.collision == assets::particle_collision{true, 0.4f, 0.2f, 0.5f});
+    CHECK(emitter.collision.mode == assets::particle_collision_mode::depth);
     CHECK(emitter.space == assets::particle_space::local);
     CHECK(emitter.render.mode == assets::particle_render_mode::stretched);
     CHECK(emitter.render.texture == "textures/flame.png");
@@ -154,6 +155,7 @@ TEST_CASE("particle effect: text that is no effect is refused with the reason")
         R"({"emitters": [{"size_over_life": [{"time": 2, "value": 1}]}]})",
         R"({"emitters": [{"forces": {"attractors": [{}, {}, {}, {}, {}]}}]})",
         R"({"emitters": [{"collision": {"bounce": 2}}]})",
+        R"({"emitters": [{"collision": {"mode": "mesh"}}]})",
         R"({"emitters": [{"space": "screen"}]})",
         R"({"emitters": [{"render": {"mode": "mesh"}}]})",
         R"({"emitters": [{"render": {"mode": "ribbon", "sort": true}}]})",
@@ -249,4 +251,17 @@ TEST_CASE("particle effect: the cook copies an effect that reads as one and repo
     CHECK(report.copied == 1);
     CHECK(std::filesystem::exists(output.path() / "effects/fire.particles.json"));
     CHECK_FALSE(std::filesystem::exists(output.path() / "effects/broken.particles.json"));
+}
+
+TEST_CASE("particle effect: a collision names what it collides with")
+{
+    const auto effect = assets::parse_particle_effect(
+        R"({"emitters": [{"collision": {"mode": "distance_field", "bounce": 0.5}}, {"collision": {"mode": "depth"}}]})",
+        "modes");
+    REQUIRE(effect.has_value());
+    REQUIRE(effect->emitters.size() == 2);
+    CHECK(effect->emitters[0].collision.enabled);
+    CHECK(effect->emitters[0].collision.mode == assets::particle_collision_mode::distance_field);
+    CHECK(effect->emitters[0].collision.bounce == doctest::Approx(0.5f));
+    CHECK(effect->emitters[1].collision.mode == assets::particle_collision_mode::depth);
 }

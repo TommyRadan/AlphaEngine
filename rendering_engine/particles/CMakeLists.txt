@@ -4,6 +4,7 @@
 target_sources(alpha_render PRIVATE
     packed_particles.cpp
     packed_particles.hpp
+    particle_field_collision.hpp
     particle_passes.cpp
     particle_passes.hpp
     particle_pool.cpp

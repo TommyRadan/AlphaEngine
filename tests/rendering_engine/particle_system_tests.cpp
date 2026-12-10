@@ -110,3 +110,67 @@ TEST_CASE("particles: a device without compute or indirect draws keeps no partic
     CHECK(system.frame().emitters.empty());
     CHECK_FALSE(system.begin_simulation(1));
 }
+
+TEST_CASE("particles: the field collision runs once a frame, after the simulation, with a ready field and an emitter "
+          "that collides with it")
+{
+    rendering_engine::gpu::backend::null::null_device device;
+    device.set_runs_compute(true);
+    device.set_draws_indirect(true);
+    const tests::material_layouts layouts{device};
+    rendering_engine::particle_system system{device, layouts.scene_frame_layout(), 65536};
+    REQUIRE(system.supported());
+
+    auto effect = std::make_shared<assets::particle_effect>();
+    assets::particle_emitter rain{};
+    rain.max_particles = 512;
+    rain.collision.enabled = true;
+    rain.collision.mode = assets::particle_collision_mode::distance_field;
+    effect->emitters = {rain};
+    rendering_engine::particle_proxy proxy{};
+    proxy.effect = effect;
+    proxy.emitters.resize(1);
+    proxy.emitters[0].spawn_count = 10;
+    proxy.delta_seconds = 1.0f / 60.0f;
+    rendering_engine::render_world world;
+    const auto handle = world.create_particle_effect(proxy);
+
+    rendering_engine::global_distance_field_data field{};
+    for (size_t level = 0; level < field.levels.size(); ++level)
+    {
+        field.levels[level].id = 100 + level;
+    }
+    const std::unique_ptr<rendering_engine::gpu::command_encoder> encoder = device.create_command_encoder();
+    REQUIRE(encoder != nullptr);
+
+    // No field, or one with no ready level: the depth collides alone.
+    system.update(world);
+    REQUIRE(system.begin_simulation(1));
+    CHECK_FALSE(system.begin_field_collision(1));
+    system.update(world);
+    REQUIRE(system.begin_simulation(2, &field));
+    CHECK_FALSE(system.begin_field_collision(2));
+
+    // A ready level: once, in the view that simulated.
+    field.ready = 1;
+    system.update(world);
+    CHECK_FALSE(system.begin_field_collision(3));
+    REQUIRE(system.begin_simulation(3, &field));
+    REQUIRE(system.begin_field_collision(3));
+    CHECK_FALSE(system.begin_field_collision(3));
+    const std::size_t before = device.dispatch_count();
+    system.record_field_collision(*encoder);
+    CHECK(device.dispatch_count() == before + 1);
+
+    // An emitter colliding with the depth does not run it.
+    rain.collision.mode = assets::particle_collision_mode::depth;
+    auto depth_effect = std::make_shared<assets::particle_effect>();
+    depth_effect->emitters = {rain};
+    world.destroy_particle_effect(handle);
+    proxy.effect = depth_effect;
+    world.create_particle_effect(proxy);
+    system.update(world);
+    REQUIRE(system.begin_simulation(4, &field));
+    CHECK_FALSE(system.begin_field_collision(4));
+    CHECK(device.pipeline_errors().empty());
+}

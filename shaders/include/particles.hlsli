@@ -52,7 +52,8 @@ struct ParticleParams
     float4 planes[6];                        // that view's frustum, inside where dot(xyz, p) + w >= 0
     uint4 counts;                            // x blocks, y emitters, z collision width, w collision height
     uint4 mode;                              // a sort step's x mode, y k, z j
-    float4 originShift;                      // xyz how far render space moved since the last simulation
+    float4 originShift;                      // xyz how far render space moved since the last simulation,
+                                             // w 1 while the field collision runs after it
 };
 
 #define PARTICLE_FLAG_RESET 1u
@@ -65,6 +66,7 @@ struct ParticleParams
 #define PARTICLE_FLAG_FLIPBOOK_OVER_LIFE 128u
 #define PARTICLE_FLAG_FLIPBOOK_RANDOM 256u
 #define PARTICLE_FLAG_TEXTURED 512u
+#define PARTICLE_FLAG_DISTANCE_FIELD_COLLISION 1024u
 
 #define PARTICLE_SHAPE_POINT 0u
 #define PARTICLE_SHAPE_SPHERE 1u
