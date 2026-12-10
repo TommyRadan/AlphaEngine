@@ -818,15 +818,18 @@
  *   order as a table of @c name, @c grid (the name of the grid it streams
  *   on), @c scene (the name of the scene it loads
  *   as, @c "world:<name>"), @c state (@c "unloaded", @c "reading",
- *   @c "parsing", @c "ready", @c "loaded" or @c "failed"), @c hlod (its
+ *   @c "parsing", @c "ready", @c "loaded" or @c "failed"; @c "loaded"
+ *   for an instantiated cell, activated or not), @c activated (whether it
+ *   is loaded and activated, so it runs and draws), @c hlod (its
  *   HLOD's state, the same names; @c "loaded" while it is drawn), @c gap
  *   (how far it lies outside the nearest streaming source's reach on its
  *   grid) and
  *   its box's @c min and @c max; and @c stats(), the streamer's @c ms (its last
- *   update's main-thread time), @c peak_ms, @c loaded, @c pending,
+ *   update's main-thread time), @c peak_ms, @c loaded, @c activated, @c pending,
  *   @c hlods, @c peak_hlods, @c peak_loaded, @c cells_loaded,
  *   @c cells_unloaded and @c grids, each grid's @c name, @c ms, @c peak_ms,
- *   @c loaded, @c pending and @c peak_loaded in the world's order.
+ *   @c loaded, @c activated, @c pending and @c peak_loaded in the world's
+ *   order.
  * - @c render — the renderer's scene-wide settings: @c set_fog(settings)
  *   sets the distance fog from a table (@c mode, @c "linear" by default,
  *   @c "exponential" or @c "none"; @c color, a linear @c vec3; @c near and

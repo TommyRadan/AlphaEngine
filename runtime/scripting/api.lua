@@ -1590,7 +1590,8 @@ function localization.set_locale(locale) end
 ---@field name string the cell's name in the world file
 ---@field grid string the name of the grid it streams on
 ---@field scene string the name of the scene it loads as ("world:<name>")
----@field state "unloaded"|"reading"|"parsing"|"ready"|"loaded"|"failed"
+---@field state "unloaded"|"reading"|"parsing"|"ready"|"loaded"|"failed" ("loaded": instantiated, activated or not)
+---@field activated boolean whether it is loaded and activated: it runs and draws (a loaded one waits disabled)
 ---@field hlod "unloaded"|"reading"|"parsing"|"ready"|"loaded"|"failed" its HLOD's state ("loaded": drawn)
 ---@field gap number how far it lies outside the nearest streaming source's reach on its grid (0 or less: within it)
 ---@field min vec3 its box's lowest corner
@@ -1599,7 +1600,8 @@ function localization.set_locale(locale) end
 ---@class world_stats
 ---@field ms number the main-thread milliseconds the streamer's last update took
 ---@field peak_ms number the most an update took since the world loaded
----@field loaded integer cells loaded now
+---@field loaded integer cells loaded now, activated or not
+---@field activated integer cells activated now
 ---@field pending integer cells reading, parsing or waiting to be instantiated now
 ---@field hlods integer HLODs drawn now
 ---@field peak_hlods integer the most HLODs drawn at once since the world loaded
@@ -1612,7 +1614,8 @@ function localization.set_locale(locale) end
 ---@field name string the grid's name
 ---@field ms number the main-thread milliseconds the grid's work took in the last update
 ---@field peak_ms number the most the grid's work took in an update since the world loaded
----@field loaded integer its cells loaded now
+---@field loaded integer its cells loaded now, activated or not
+---@field activated integer its cells activated now
 ---@field pending integer its cells reading, parsing or waiting to be instantiated now
 ---@field peak_loaded integer the most of its cells loaded at once since the world loaded
 

@@ -41,12 +41,13 @@ namespace runtime
     /** @brief Where one cell of a streamed world stands. */
     enum class cell_state : std::uint8_t
     {
-        unloaded, ///< not in memory
-        reading,  ///< its scene file is being read on the I/O thread
-        parsing,  ///< its scene file is being parsed on the job pool
-        ready,    ///< parsed, waiting for the main thread to instantiate it
-        loaded,   ///< an additive scene of the scene manager
-        failed,   ///< its scene file could not be read or parsed (logged); not tried again until the world reloads
+        unloaded,  ///< not in memory
+        reading,   ///< its scene file is being read on the I/O thread
+        parsing,   ///< its scene file is being parsed on the job pool
+        ready,     ///< parsed, waiting for the main thread to instantiate it
+        loaded,    ///< an additive scene of the scene manager, disabled: it neither updates nor draws
+        failed,    ///< its scene file could not be read or parsed (logged); not tried again until the world reloads
+        activated, ///< an additive scene of the scene manager, enabled: it runs and draws
     };
 
     /** @brief The name of @p state as a tool or a script reads it ("unloaded", ...). */
@@ -54,13 +55,14 @@ namespace runtime
 
     /**
      * @brief One cell's state, its HLOD's, its grid and how far it lies
-     *        outside the nearest source's reach on its grid (0 or less:
-     *        within it).
+     *        outside the nearest source's reach on its grid and outside
+     *        its activation reach (0 or less: within it).
      */
     struct cell_status
     {
         cell_state state{cell_state::unloaded};
         float gap{0.0f};
+        float activation_gap{0.0f};
         /** @brief Its HLOD scene's state; @c unloaded for a cell of a world that names none (an uncooked one). */
         cell_state hlod{cell_state::unloaded};
         /** @brief The index of its grid in the world's grids (@c assets::resolved_grids). */
@@ -75,8 +77,9 @@ namespace runtime
         double last_ms{0.0};
         /** @brief The most the grid's work took in any update since the world loaded. */
         double peak_ms{0.0};
-        std::uint32_t loaded{0};  ///< its cells loaded now
-        std::uint32_t pending{0}; ///< its cells reading, parsing or ready now
+        std::uint32_t loaded{0};    ///< its cells loaded or activated now
+        std::uint32_t activated{0}; ///< its cells activated now
+        std::uint32_t pending{0};   ///< its cells reading, parsing or ready now
         std::uint32_t peak_loaded{0};
     };
 
@@ -87,9 +90,10 @@ namespace runtime
         double last_ms{0.0};
         /** @brief The most any update took since the world loaded. */
         double peak_ms{0.0};
-        std::uint32_t loaded{0};  ///< cells loaded now
-        std::uint32_t pending{0}; ///< cells reading, parsing or ready now
-        std::uint32_t hlods{0};   ///< HLODs drawn now
+        std::uint32_t loaded{0};    ///< cells loaded or activated now
+        std::uint32_t activated{0}; ///< cells activated now
+        std::uint32_t pending{0};   ///< cells reading, parsing or ready now
+        std::uint32_t hlods{0};     ///< HLODs drawn now
         std::uint32_t peak_loaded{0};
         std::uint32_t peak_hlods{0};     ///< the most HLODs drawn at once since the world loaded
         std::uint64_t cells_loaded{0};   ///< cells instantiated since the world loaded
@@ -148,7 +152,17 @@ namespace runtime
      *   and the world's @c unload_margin away from, the farthest first, and
      *   drops a pending one (its read cancelled, its parse discarded);
      * - instantiates parsed cells, nearest first, each as an additive scene
-     *   named @c "world:<cell>";
+     *   named @c "world:<cell>": activated (enabled) when a source is within
+     *   its activation reach, else loaded and disabled
+     *   (@c scene_manager::set_enabled), so it neither updates nor draws;
+     * - enables a loaded cell once a source comes within its activation
+     *   reach, and disables an activated one once every source is past that
+     *   reach and the margin. A source's activation reach on a grid is the
+     *   grid's @c activation_range, else the source's
+     *   @c activation_radius, else its loading reach; a cell whose grid and
+     *   sources give none is activated whenever it is loaded. A cell
+     *   disabled draws its HLOD, swapped in as it is disabled as it is when
+     *   a cell unloads;
      * - for a world the cook gave HLODs (a cell's @c hlod and the world's
      *   @c hlod_distance, assets/hlod_build.hpp), loads a cell's HLOD scene
      *   the same way, as @c "world:hlod:<cell>", while the cell is not

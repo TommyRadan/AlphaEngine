@@ -152,16 +152,20 @@ namespace assets
                 }
                 const std::optional<double> size = number_or(entry, "cell_size", 0.0);
                 const std::optional<double> range = number_or(entry, "loading_range", 0.0);
+                const std::optional<double> activation = number_or(entry, "activation_range", 0.0);
                 const std::optional<double> limit = number_or(entry, "max_loaded_cells", 0.0);
                 const std::optional<double> budget = number_or(entry, "budget_ms", -1.0);
-                if (!size || *size < 0.0 || !range || *range < 0.0 || !limit || *limit < 0.0 || *limit > most ||
-                    !budget || (entry.contains("budget_ms") && *budget < 0.0))
+                if (!size || *size < 0.0 || !range || *range < 0.0 || !activation || *activation < 0.0 ||
+                    (*range > 0.0 && *activation > *range) || !limit || *limit < 0.0 || *limit > most || !budget ||
+                    (entry.contains("budget_ms") && *budget < 0.0))
                 {
                     return fail("the grid '" + grid.name +
-                                "' holds a cell size, range or budget below 0, or a cell limit out of range");
+                                "' holds a cell size, range or budget below 0, an activation range beyond its loading "
+                                "range, or a cell limit out of range");
                 }
                 grid.cell_size = static_cast<float>(*size);
                 grid.loading_range = static_cast<float>(*range);
+                grid.activation_range = static_cast<float>(*activation);
                 grid.max_loaded_cells = static_cast<std::uint32_t>(*limit);
                 grid.budget_ms = static_cast<float>(*budget);
                 layout.grids.push_back(std::move(grid));
@@ -271,6 +275,10 @@ namespace assets
             if (grid.loading_range > 0.0f)
             {
                 entry["loading_range"] = grid.loading_range;
+            }
+            if (grid.activation_range > 0.0f)
+            {
+                entry["activation_range"] = grid.activation_range;
             }
             if (grid.max_loaded_cells > 0)
             {

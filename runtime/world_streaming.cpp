@@ -50,11 +50,13 @@ namespace
         std::string error;
     };
 
-    // One source: where it is and how far around it cells load on a grid without a range of its own.
+    // One source: where it is, how far around it cells load on a grid without a range of its own, and how far
+    // they activate on a grid without an activation range (negative: as far as they load).
     struct source
     {
         math::dvec3 position{};
         float radius{0.0f};
+        float activation{-1.0f};
     };
 
     // How far @p point lies from the box [@p min, @p max]; 0 inside it. Measured in doubles and given as a float,
@@ -86,6 +88,8 @@ std::string_view runtime::to_string(cell_state state) noexcept
         return "ready";
     case cell_state::loaded:
         return "loaded";
+    case cell_state::activated:
+        return "activated";
     case cell_state::failed:
         return "failed";
     }
@@ -173,6 +177,11 @@ struct runtime::world_streamer::state
     // layout's order.
     std::vector<assets::world_grid> grids;
     std::vector<std::vector<std::size_t>> grid_cells;
+    // Whether the last update found any source: without one, the cells stay as they are.
+    bool has_sources{false};
+    // Per cell, whether neither its grid nor any source gives an activation range, so that it runs whenever it is
+    // loaded, as every cell of a world without activation ranges does.
+    std::vector<bool> activates_on_load;
     core::string_id persistent_scene;
     std::vector<cell_status> statuses;
     std::vector<cell_work> work;
@@ -195,6 +204,12 @@ struct runtime::world_streamer::state
             return core::os::utf8_path(*path);
         }
         return core::os::utf8_path(reference);
+    }
+
+    // A cell's scene instantiated, enabled or not.
+    static bool instantiated(cell_state state) noexcept
+    {
+        return state == cell_state::loaded || state == cell_state::activated;
     }
 
     // A scene file on its way in: its read or parse under way, or parsed and waiting.
@@ -321,7 +336,7 @@ struct runtime::world_streamer::state
             for (auto [slot, state] : {std::pair{&work[index].cell, &statuses[index].state},
                                        std::pair{&work[index].hlod, &statuses[index].hlod}})
             {
-                if (*state == cell_state::loaded)
+                if (instantiated(*state))
                 {
                     unload(*slot, *state);
                 }
@@ -336,6 +351,7 @@ struct runtime::world_streamer::state
         layout.reset();
         grids.clear();
         grid_cells.clear();
+        activates_on_load.clear();
         statuses.clear();
         work.clear();
         stats = {};
@@ -395,7 +411,7 @@ struct runtime::world_streamer::state
     {
         for (std::size_t index = 0; index < statuses.size(); ++index)
         {
-            if (statuses[index].state == cell_state::loaded)
+            if (instantiated(statuses[index].state))
             {
                 keep_cell_state(index);
             }
@@ -487,8 +503,10 @@ struct runtime::world_streamer::state
         for (std::size_t index = 0; index < scenes.scene_count(); ++index)
         {
             scenes.scene_at(index).each_visited<streaming_source_component>(
-                [&sources](node& owner, streaming_source_component& component)
-                { sources.push_back({owner.world_position(), std::max(component.radius, 0.0f)}); });
+                [&sources](node& owner, streaming_source_component& component) {
+                    sources.push_back(
+                        {owner.world_position(), std::max(component.radius, 0.0f), component.activation_radius});
+                });
         }
         return sources;
     }
@@ -509,7 +527,7 @@ struct runtime::world_streamer::state
         }
         for (std::size_t index = 0; index < statuses.size(); ++index)
         {
-            if (statuses[index].state == cell_state::loaded && scenes.find(work[index].cell.scene) == nullptr)
+            if (instantiated(statuses[index].state) && scenes.find(work[index].cell.scene) == nullptr)
             {
                 statuses[index].state = cell_state::unloaded;
                 ++stats.cells_unloaded;
@@ -572,31 +590,46 @@ struct runtime::world_streamer::state
         // With no source anywhere (one destroyed and respawned, or disabled
         // for a frame), the cells and their HLODs stay as they are rather
         // than all unload.
+        has_sources = !sources.empty();
         if (sources.empty())
         {
             for (cell_status& status : statuses)
             {
                 status.gap = std::numeric_limits<float>::infinity();
+                status.activation_gap = std::numeric_limits<float>::infinity();
             }
+            // What arrives meanwhile runs, as it would have before the source went.
+            activates_on_load.assign(count, true);
             return;
         }
 
         // How far each cell lies outside the nearest source's reach on its grid (its grid's loading range, or the
-        // source's radius on a grid without one), and from the nearest source at all.
+        // source's radius on a grid without one) and outside its activation reach (its grid's activation range,
+        // else the source's, else its loading reach), and from the nearest source at all.
         std::vector<float> nearest(count, std::numeric_limits<float>::infinity());
+        const bool sources_activate =
+            std::any_of(sources.begin(), sources.end(), [](const source& from) { return from.activation >= 0.0f; });
+        activates_on_load.assign(count, false);
         for (std::size_t index = 0; index < count; ++index)
         {
             const assets::world_grid& grid = grids[statuses[index].grid];
+            activates_on_load[index] = grid.activation_range <= 0.0f && !sources_activate;
             float gap = std::numeric_limits<float>::infinity();
+            float activation_gap = std::numeric_limits<float>::infinity();
             for (const source& from : sources)
             {
                 const float distance =
                     distance_to_box(from.position, layout->cells[index].min, layout->cells[index].max);
                 const float range = grid.loading_range > 0.0f ? grid.loading_range : from.radius;
+                const float activation = grid.activation_range > 0.0f ? grid.activation_range
+                                         : from.activation >= 0.0f    ? std::min(from.activation, range)
+                                                                      : range;
                 gap = std::min(gap, distance - range);
+                activation_gap = std::min(activation_gap, distance - activation);
                 nearest[index] = std::min(nearest[index], distance);
             }
             statuses[index].gap = gap;
+            statuses[index].activation_gap = activation_gap;
         }
 
         for (std::size_t grid = 0; grid < grids.size(); ++grid)
@@ -632,7 +665,7 @@ struct runtime::world_streamer::state
             {
                 drop(work[index].cell, status.state);
             }
-            else if (status.state == cell_state::loaded && !keep)
+            else if (instantiated(status.state) && !keep)
             {
                 unloads.push_back(index);
             }
@@ -671,7 +704,7 @@ struct runtime::world_streamer::state
             {
                 const cell_status& status = statuses[index];
                 if (status.gap > 0.0f && status.gap <= settings.unload_margin &&
-                    (in_flight(status.state) || status.state == cell_state::loaded))
+                    (in_flight(status.state) || instantiated(status.state)))
                 {
                     kept.push_back(index);
                 }
@@ -755,12 +788,13 @@ struct runtime::world_streamer::state
                 continue;
             }
             cell_state& hlod = statuses[index].hlod;
-            const bool cell_loaded = statuses[index].state == cell_state::loaded;
+            // A cell draws itself only while activated; a loaded one, disabled, leaves its HLOD drawn.
+            const bool cell_drawn = statuses[index].state == cell_state::activated;
             const bool within = nearest[index] <= settings.hlod_distance;
-            // A loaded cell within a source's radius stays; its HLOD is neither drawn nor read ahead.
+            // An activated cell within activation reach stays so; its HLOD is neither drawn nor read ahead.
             const bool keep = nearest[index] <= settings.hlod_distance + settings.unload_margin &&
-                              (!cell_loaded || statuses[index].gap > 0.0f);
-            if (hlod == cell_state::loaded && (!keep || cell_loaded))
+                              (!cell_drawn || statuses[index].activation_gap > 0.0f);
+            if (hlod == cell_state::loaded && (!keep || cell_drawn))
             {
                 unload(work[index].hlod, hlod);
             }
@@ -840,6 +874,15 @@ struct runtime::world_streamer::state
                     break;
                 }
                 scene& target = instantiate_slot(work[index].cell, statuses[index].state, true);
+                // Within activation reach it runs at once; else it waits disabled, neither updating nor drawing.
+                if (activates_on_load[index] || statuses[index].activation_gap <= 0.0f)
+                {
+                    statuses[index].state = cell_state::activated;
+                }
+                else
+                {
+                    scenes.set_enabled(target, false);
+                }
                 // What the cell gave the nodes marked for save games, as a level loaded from its file records;
                 // then what the cell held as it unloaded last, or as a save restored it.
                 mark_save_baseline(target);
@@ -866,8 +909,8 @@ struct runtime::world_streamer::state
         bool first = true;
         for (const std::size_t index : hlods)
         {
-            // A cell loaded, this update or before, draws itself: its HLOD stays ready for when it unloads.
-            if (statuses[index].state == cell_state::loaded)
+            // A cell activated, this update or before, draws itself: its HLOD stays ready for when it goes.
+            if (statuses[index].state == cell_state::activated)
             {
                 continue;
             }
@@ -880,13 +923,55 @@ struct runtime::world_streamer::state
         }
     }
 
-    // A loaded cell draws itself: its HLOD goes in the update the cell came in, so the two never draw together
+    // Enables each loaded cell a source has come within activation reach of, and disables each activated cell every
+    // source is past that reach and the margin from. A cell that will draw its HLOD swaps to it as it is disabled,
+    // the HLOD read ahead while the cell was beyond activation reach (stream_hlods); while that HLOD is still on its
+    // way, the cell waits. With no source anywhere, the cells stay as they are.
+    void activate()
+    {
+        if (!has_sources)
+        {
+            return;
+        }
+        const assets::world_streaming_settings& settings = layout->streaming;
+        for (std::size_t index = 0; index < statuses.size(); ++index)
+        {
+            cell_status& status = statuses[index];
+            scene* target = instantiated(status.state) ? scenes.find(work[index].cell.scene) : nullptr;
+            if (target == nullptr)
+            {
+                continue;
+            }
+            if (status.state == cell_state::loaded && (activates_on_load[index] || status.activation_gap <= 0.0f))
+            {
+                scenes.set_enabled(*target, true);
+                status.state = cell_state::activated;
+            }
+            else if (status.state == cell_state::activated && !activates_on_load[index] &&
+                     status.activation_gap > settings.unload_margin)
+            {
+                const bool draws_hlod = has_hlod(index) && status.hlod != cell_state::unloaded;
+                if (draws_hlod && (status.hlod == cell_state::reading || status.hlod == cell_state::parsing))
+                {
+                    continue;
+                }
+                scenes.set_enabled(*target, false);
+                status.state = cell_state::loaded;
+                if (draws_hlod && status.hlod == cell_state::ready)
+                {
+                    instantiate_slot(work[index].hlod, status.hlod, false);
+                }
+            }
+        }
+    }
+
+    // An activated cell draws itself: its HLOD goes in the update the cell came in, so the two never draw together
     // past it and nothing is left uncovered meanwhile. An HLOD read ahead for the cell stays (stream_hlods).
     void hide_covered_hlods()
     {
         for (std::size_t index = 0; index < statuses.size(); ++index)
         {
-            if (statuses[index].state == cell_state::loaded && statuses[index].hlod == cell_state::loaded)
+            if (statuses[index].state == cell_state::activated && statuses[index].hlod == cell_state::loaded)
             {
                 unload(work[index].hlod, statuses[index].hlod);
             }
@@ -896,20 +981,27 @@ struct runtime::world_streamer::state
     void count()
     {
         stats.loaded = 0;
+        stats.activated = 0;
         stats.pending = 0;
         stats.hlods = 0;
         for (grid_streaming_stats& grid : stats.grids)
         {
             grid.loaded = 0;
+            grid.activated = 0;
             grid.pending = 0;
         }
         for (const cell_status& status : statuses)
         {
             grid_streaming_stats& grid = stats.grids[status.grid];
-            if (status.state == cell_state::loaded)
+            if (instantiated(status.state))
             {
                 ++stats.loaded;
                 ++grid.loaded;
+                if (status.state == cell_state::activated)
+                {
+                    ++stats.activated;
+                    ++grid.activated;
+                }
             }
             else if (in_flight(status.state))
             {
@@ -1062,6 +1154,7 @@ void runtime::world_streamer::update()
     }
     self.stream();
     self.instantiate_ready();
+    self.activate();
     self.hide_covered_hlods();
     self.count();
     self.stats.last_ms = milliseconds_since(start);
@@ -1151,7 +1244,7 @@ std::optional<std::string> runtime::world_streamer::capture_state()
         // A loaded cell's difference is what it holds now.
         for (std::size_t index = 0; index < self.work.size(); ++index)
         {
-            scene* loaded = self.statuses[index].state == cell_state::loaded
+            scene* loaded = state::instantiated(self.statuses[index].state)
                                 ? self.scenes.find(self.work[index].cell.scene)
                                 : nullptr;
             if (loaded == nullptr)

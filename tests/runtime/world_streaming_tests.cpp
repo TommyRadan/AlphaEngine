@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -199,7 +200,7 @@ TEST_CASE("world streaming: the cells within a source's radius load as additive 
 
     REQUIRE(fixture.world().layout() != nullptr);
     CHECK(fixture.engine.scenes->find(core::string_id{"level"}) != nullptr);
-    CHECK(fixture.state(0) == cell_state::loaded);
+    CHECK(fixture.state(0) == cell_state::activated);
     CHECK(fixture.state(1) == cell_state::unloaded);
     CHECK(fixture.scene_loaded(0));
     CHECK_FALSE(fixture.scene_loaded(1));
@@ -210,7 +211,7 @@ TEST_CASE("world streaming: the cells within a source's radius load as additive 
     // A wider radius reaches the next cell: 5 m to its box, 1 m inside the 6 m radius.
     fixture.move_to(core::math::vec3{5.0f, 5.0f, 5.0f}, 6.0f);
     fixture.settle();
-    CHECK(fixture.state(1) == cell_state::loaded);
+    CHECK(fixture.state(1) == cell_state::activated);
     CHECK(fixture.world().cells()[1].gap == doctest::Approx(-1.0f));
     CHECK(fixture.state(2) == cell_state::unloaded);
     CHECK(fixture.world().stats().loaded == 2);
@@ -227,13 +228,13 @@ TEST_CASE("world streaming: a loaded cell stays until every source is past its r
     fixture.world().load_world(row_layout(cell_path));
     fixture.move_to(core::math::vec3{15.0f, 5.0f, 5.0f}, 1.0f);
     fixture.settle();
-    CHECK(fixture.state(1) == cell_state::loaded);
+    CHECK(fixture.state(1) == cell_state::activated);
 
     // Into cell 2: cell 1's box is 5 m away, 4 m past the radius, within the 8 m margin, so it stays.
     fixture.move_to(core::math::vec3{25.0f, 5.0f, 5.0f});
     fixture.settle();
-    CHECK(fixture.state(2) == cell_state::loaded);
-    CHECK(fixture.state(1) == cell_state::loaded);
+    CHECK(fixture.state(2) == cell_state::activated);
+    CHECK(fixture.state(1) == cell_state::activated);
     CHECK(fixture.world().cells()[1].gap == doctest::Approx(4.0f));
 
     // Into cell 3: cell 1 is 15 m away, past the margin, and unloads; cell 2 is within it.
@@ -241,8 +242,8 @@ TEST_CASE("world streaming: a loaded cell stays until every source is past its r
     fixture.settle();
     CHECK(fixture.state(1) == cell_state::unloaded);
     CHECK_FALSE(fixture.scene_loaded(1));
-    CHECK(fixture.state(2) == cell_state::loaded);
-    CHECK(fixture.state(3) == cell_state::loaded);
+    CHECK(fixture.state(2) == cell_state::activated);
+    CHECK(fixture.state(3) == cell_state::activated);
     CHECK(fixture.world().stats().cells_unloaded == 1);
     CHECK(fixture.world().stats().peak_loaded == 2);
 }
@@ -264,8 +265,8 @@ TEST_CASE("world streaming: no more cells than the world's limit are loaded or l
         std::this_thread::sleep_for(std::chrono::milliseconds{1});
     }
     fixture.settle();
-    CHECK(fixture.state(0) == cell_state::loaded);
-    CHECK(fixture.state(1) == cell_state::loaded);
+    CHECK(fixture.state(0) == cell_state::activated);
+    CHECK(fixture.state(1) == cell_state::activated);
     CHECK(fixture.state(2) == cell_state::unloaded);
     CHECK(fixture.state(3) == cell_state::unloaded);
 }
@@ -315,10 +316,10 @@ TEST_CASE("world streaming: a cell whose scene cannot be read fails, logged, and
         tests::scoped_log_level quiet{core::logging::verbosity::fatal};
         fixture.settle();
     }
-    CHECK(fixture.state(0) == cell_state::loaded);
+    CHECK(fixture.state(0) == cell_state::activated);
     CHECK(fixture.state(1) == cell_state::failed);
     CHECK(fixture.state(2) == cell_state::failed);
-    CHECK(fixture.state(3) == cell_state::loaded);
+    CHECK(fixture.state(3) == cell_state::activated);
     CHECK(runtime::to_string(cell_state::failed) == "failed");
 }
 
@@ -359,9 +360,9 @@ TEST_CASE("world streaming: a world packed into an archive streams as it does fr
     REQUIRE(fixture.world().load_world("world/row.world.json"));
     fixture.move_to(core::math::vec3{15.0f, 5.0f, 5.0f}, 6.0f);
     fixture.settle();
-    CHECK(fixture.state(0) == cell_state::loaded);
-    CHECK(fixture.state(1) == cell_state::loaded);
-    CHECK(fixture.state(2) == cell_state::loaded);
+    CHECK(fixture.state(0) == cell_state::activated);
+    CHECK(fixture.state(1) == cell_state::activated);
+    CHECK(fixture.state(2) == cell_state::activated);
     CHECK(fixture.state(3) == cell_state::unloaded);
     CHECK(fixture.engine.scenes->find(core::string_id{"level"}) != nullptr);
 }
@@ -381,7 +382,7 @@ TEST_CASE("world streaming: a cell names its scene by the GUID the asset databas
     fixture.world().load_world(
         row_layout([&id](int index) { return index == 0 ? id->to_string() : cell_path(index); }));
     fixture.settle();
-    CHECK(fixture.state(0) == cell_state::loaded);
+    CHECK(fixture.state(0) == cell_state::activated);
 
     // Without the database the GUID names nothing: the cell fails, logged.
     fixture.world().set_asset_database(nullptr);
@@ -413,17 +414,17 @@ TEST_CASE("world streaming: at the cell limit a cell within the radius takes the
     {
         CAPTURE(index);
         fixture.move_to(core::math::vec3{10.0f * static_cast<float>(index) + 5.0f, 5.0f, 5.0f}, 1.0f);
-        for (int frame = 0; frame < 2000 && fixture.state(static_cast<std::size_t>(index)) != cell_state::loaded;
+        for (int frame = 0; frame < 2000 && fixture.state(static_cast<std::size_t>(index)) != cell_state::activated;
              ++frame)
         {
             fixture.frame();
             CHECK(fixture.world().stats().loaded + fixture.world().stats().pending <= 2);
             std::this_thread::sleep_for(std::chrono::milliseconds{1});
         }
-        CHECK(fixture.state(static_cast<std::size_t>(index)) == cell_state::loaded);
+        CHECK(fixture.state(static_cast<std::size_t>(index)) == cell_state::activated);
     }
     // The cell kept is the one next to the source, not the one farthest behind it.
-    CHECK(fixture.state(2) == cell_state::loaded);
+    CHECK(fixture.state(2) == cell_state::activated);
     CHECK(fixture.state(0) == cell_state::unloaded);
     CHECK(fixture.state(1) == cell_state::unloaded);
 }
@@ -473,7 +474,7 @@ TEST_CASE("world streaming: a cell whose scene was unloaded elsewhere streams in
     fixture.engine.scenes->apply_deferred();
     REQUIRE_FALSE(fixture.scene_loaded(0));
     fixture.settle();
-    CHECK(fixture.state(0) == cell_state::loaded);
+    CHECK(fixture.state(0) == cell_state::activated);
     CHECK(fixture.scene_loaded(0));
     CHECK(fixture.world().stats().cells_loaded == 2);
     CHECK(fixture.world().stats().cells_unloaded == 1);
@@ -517,8 +518,8 @@ TEST_CASE("world streaming: while no streaming source exists the cells stay as t
         fixture.frame();
     }
     CHECK(fixture.source.get() == nullptr);
-    CHECK(fixture.state(0) == cell_state::loaded);
-    CHECK(fixture.state(1) == cell_state::loaded);
+    CHECK(fixture.state(0) == cell_state::activated);
+    CHECK(fixture.state(1) == cell_state::activated);
     CHECK(fixture.world().stats().cells_unloaded == 0);
 }
 
@@ -567,7 +568,7 @@ TEST_CASE("world streaming: a cell's HLOD shows exactly while the cell is out of
     }
 
     // Cell 0 is loaded and draws itself; cell 1 is 5 m away, within 12 m; cells 2 and 3 are 15 and 25 m away.
-    CHECK(fixture.state(0) == cell_state::loaded);
+    CHECK(fixture.state(0) == cell_state::activated);
     CHECK_FALSE(hlod_shown(fixture, 0));
     CHECK(hlod_shown(fixture, 1));
     CHECK(fixture.world().cells()[1].hlod == cell_state::loaded);
@@ -577,13 +578,13 @@ TEST_CASE("world streaming: a cell's HLOD shows exactly while the cell is out of
 
     // Into cell 1: its HLOD stays while the cell is on its way in and goes in the update the cell comes in.
     fixture.move_to(core::math::vec3{15.0f, 5.0f, 5.0f});
-    for (int frame = 0; frame < 2000 && fixture.state(1) != cell_state::loaded; ++frame)
+    for (int frame = 0; frame < 2000 && fixture.state(1) != cell_state::activated; ++frame)
     {
         fixture.frame();
-        CHECK(hlod_shown(fixture, 1) == (fixture.state(1) != cell_state::loaded));
+        CHECK(hlod_shown(fixture, 1) == (fixture.state(1) != cell_state::activated));
         std::this_thread::sleep_for(std::chrono::milliseconds{1});
     }
-    REQUIRE(fixture.state(1) == cell_state::loaded);
+    REQUIRE(fixture.state(1) == cell_state::activated);
     CHECK_FALSE(hlod_shown(fixture, 1));
     fixture.settle();
     for (int frame = 0; frame < 2000 && !hlod_shown(fixture, 2); ++frame)
@@ -592,7 +593,7 @@ TEST_CASE("world streaming: a cell's HLOD shows exactly while the cell is out of
         std::this_thread::sleep_for(std::chrono::milliseconds{1});
     }
     // Cell 0 is kept by the margin and still draws itself; cell 2 is now 5 m away; cell 3 is 15 m away.
-    CHECK(fixture.state(0) == cell_state::loaded);
+    CHECK(fixture.state(0) == cell_state::activated);
     CHECK_FALSE(hlod_shown(fixture, 0));
     CHECK(hlod_shown(fixture, 2));
     CHECK_FALSE(hlod_shown(fixture, 3));
@@ -692,8 +693,8 @@ namespace
             fixture.frame();
             for (int index = 0; index < 4; ++index)
             {
-                const bool drawn =
-                    fixture.state(static_cast<std::size_t>(index)) == cell_state::loaded || hlod_shown(fixture, index);
+                const bool drawn = fixture.state(static_cast<std::size_t>(index)) == cell_state::activated ||
+                                   hlod_shown(fixture, index);
                 if (distance_to_cell(x, index) <= hlod_distance && covered[index])
                 {
                     CAPTURE(x);
@@ -809,7 +810,7 @@ TEST_CASE("world streaming: a node destroyed in a cell stays destroyed after the
     streaming_fixture fixture;
     core::default_vfs().mount_directory(directory.path(), {}, false);
     REQUIRE(fixture.world().load_world("world/row.world.json"));
-    wait_for(fixture, 0, cell_state::loaded);
+    wait_for(fixture, 0, cell_state::activated);
     runtime::scene* cell = cell_scene_of(fixture, 0);
     REQUIRE(cell != nullptr);
     runtime::node* crate = cell->find(core::string_id{"crate"});
@@ -820,7 +821,7 @@ TEST_CASE("world streaming: a node destroyed in a cell stays destroyed after the
     fixture.move_to(core::math::vec3{100.0f, 5.0f, 5.0f});
     wait_for(fixture, 0, cell_state::unloaded);
     fixture.move_to(core::math::vec3{5.0f, 5.0f, 5.0f});
-    wait_for(fixture, 0, cell_state::loaded);
+    wait_for(fixture, 0, cell_state::activated);
     cell = cell_scene_of(fixture, 0);
     REQUIRE(cell != nullptr);
     CHECK(cell->find(core::string_id{"cell_0"}) != nullptr);
@@ -835,7 +836,7 @@ TEST_CASE("world streaming: a save holds the world, which a restore streams agai
     core::default_vfs().mount_directory(directory.path(), {}, false);
     fixture.engine.saves->init(fixture.engine.services(), directory.path() / "saves");
     REQUIRE(fixture.world().load_world("world/row.world.json"));
-    wait_for(fixture, 0, cell_state::loaded);
+    wait_for(fixture, 0, cell_state::activated);
 
     // The crate destroyed in cell 0, the persistent level's sky moved.
     runtime::scene* cell = cell_scene_of(fixture, 0);
@@ -859,7 +860,7 @@ TEST_CASE("world streaming: a save holds the world, which a restore streams agai
     REQUIRE_FALSE(fixture.world().has_world());
     REQUIRE(fixture.engine.saves->restore(*save));
     CHECK(fixture.world().has_world());
-    wait_for(fixture, 0, cell_state::loaded);
+    wait_for(fixture, 0, cell_state::activated);
     REQUIRE(fixture.world().layout() != nullptr);
     CHECK(fixture.world().layout()->cells.size() == 4);
     cell = cell_scene_of(fixture, 0);
@@ -892,7 +893,7 @@ TEST_CASE("world streaming: a world loaded from a layout in memory is saved whol
     core::default_vfs().mount_directory(directory.path(), {}, false);
     fixture.engine.saves->init(fixture.engine.services(), directory.path() / "saves");
     fixture.world().load_world(row_layout(cell_path));
-    wait_for(fixture, 0, cell_state::loaded);
+    wait_for(fixture, 0, cell_state::activated);
     runtime::scene* cell = cell_scene_of(fixture, 0);
     REQUIRE(cell != nullptr);
     cell->destroy_node(*cell->find(core::string_id{"crate"}));
@@ -911,7 +912,7 @@ TEST_CASE("world streaming: a world loaded from a layout in memory is saved whol
     fixture.frame();
     fixture.move_to(core::math::vec3{5.0f, 5.0f, 5.0f});
     REQUIRE(fixture.engine.saves->restore(*save));
-    wait_for(fixture, 0, cell_state::loaded);
+    wait_for(fixture, 0, cell_state::activated);
     cell = cell_scene_of(fixture, 0);
     REQUIRE(cell != nullptr);
     CHECK(cell->find(core::string_id{"crate"}) == nullptr);
@@ -926,7 +927,7 @@ TEST_CASE("world streaming: a restore while the world streams brings back the sa
     core::default_vfs().mount_directory(directory.path(), {}, false);
     fixture.engine.saves->init(fixture.engine.services(), directory.path() / "saves");
     REQUIRE(fixture.world().load_world("world/row.world.json"));
-    wait_for(fixture, 0, cell_state::loaded);
+    wait_for(fixture, 0, cell_state::activated);
     runtime::scene* level = fixture.engine.scenes->find(core::string_id{"level"});
     REQUIRE(level != nullptr);
     fixture.engine.scenes->set_active_scene(*level);
@@ -942,7 +943,7 @@ TEST_CASE("world streaming: a restore while the world streams brings back the sa
     fixture.frame();
 
     REQUIRE(fixture.engine.saves->restore(*save));
-    wait_for(fixture, 0, cell_state::loaded);
+    wait_for(fixture, 0, cell_state::activated);
     cell = cell_scene_of(fixture, 0);
     REQUIRE(cell != nullptr);
     CHECK(cell->find(core::string_id{"crate"}) != nullptr);
@@ -967,7 +968,7 @@ TEST_CASE("world streaming: a node spawned in a cell comes back when the cell lo
     streaming_fixture fixture;
     core::default_vfs().mount_directory(directory.path(), {}, false);
     REQUIRE(fixture.world().load_world("world/row.world.json"));
-    wait_for(fixture, 0, cell_state::loaded);
+    wait_for(fixture, 0, cell_state::activated);
     runtime::scene* cell = cell_scene_of(fixture, 0);
     REQUIRE(cell != nullptr);
     runtime::node& barrel = cell->create_node(core::string_id{"barrel"});
@@ -982,7 +983,7 @@ TEST_CASE("world streaming: a node spawned in a cell comes back when the cell lo
         fixture.move_to(core::math::vec3{100.0f, 5.0f, 5.0f});
         wait_for(fixture, 0, cell_state::unloaded);
         fixture.move_to(core::math::vec3{5.0f, 5.0f, 5.0f});
-        wait_for(fixture, 0, cell_state::loaded);
+        wait_for(fixture, 0, cell_state::activated);
         cell = cell_scene_of(fixture, 0);
         REQUIRE(cell != nullptr);
         runtime::node* again = cell->find(core::string_id{"barrel"});
@@ -1000,7 +1001,7 @@ TEST_CASE("world streaming: a save whose world file is gone fails and leaves the
     core::default_vfs().mount_directory(directory.path(), {}, false);
     fixture.engine.saves->init(fixture.engine.services(), directory.path() / "saves");
     REQUIRE(fixture.world().load_world("world/row.world.json"));
-    wait_for(fixture, 0, cell_state::loaded);
+    wait_for(fixture, 0, cell_state::activated);
     const std::optional<runtime::save_document> save = fixture.engine.saves->capture();
     REQUIRE(save.has_value());
 
@@ -1010,7 +1011,7 @@ TEST_CASE("world streaming: a save whose world file is gone fails and leaves the
     CHECK(error.find("world") != std::string::npos);
     fixture.frame();
     CHECK(fixture.world().has_world());
-    CHECK(fixture.state(0) == cell_state::loaded);
+    CHECK(fixture.state(0) == cell_state::activated);
     CHECK(fixture.engine.scenes->find(core::string_id{"level"}) != nullptr);
     fixture.engine.saves->quit();
 }
@@ -1029,7 +1030,7 @@ TEST_CASE("world streaming: restoring a save taken with no world loaded unloads 
     REQUIRE_FALSE(save->world().has_value());
 
     REQUIRE(fixture.world().load_world("world/row.world.json"));
-    wait_for(fixture, 0, cell_state::loaded);
+    wait_for(fixture, 0, cell_state::activated);
     REQUIRE(fixture.engine.saves->restore(*save));
     CHECK_FALSE(fixture.world().has_world());
     fixture.frame();
@@ -1046,7 +1047,7 @@ TEST_CASE("world streaming: loading the loaded world again keeps what it and its
     streaming_fixture fixture;
     core::default_vfs().mount_directory(directory.path(), {}, false);
     REQUIRE(fixture.world().load_world("world/row.world.json"));
-    wait_for(fixture, 0, cell_state::loaded);
+    wait_for(fixture, 0, cell_state::activated);
     runtime::scene* cell = cell_scene_of(fixture, 0);
     REQUIRE(cell != nullptr);
     cell->destroy_node(*cell->find(core::string_id{"crate"}));
@@ -1056,7 +1057,7 @@ TEST_CASE("world streaming: loading the loaded world again keeps what it and its
     fixture.frame();
 
     REQUIRE(fixture.world().load_world("world/row.world.json"));
-    wait_for(fixture, 0, cell_state::loaded);
+    wait_for(fixture, 0, cell_state::activated);
     cell = cell_scene_of(fixture, 0);
     REQUIRE(cell != nullptr);
     CHECK(cell->find(core::string_id{"crate"}) == nullptr);
@@ -1066,7 +1067,7 @@ TEST_CASE("world streaming: loading the loaded world again keeps what it and its
 
     // A layout in memory is another world: it starts from its files.
     fixture.world().load_world(row_layout(cell_path));
-    wait_for(fixture, 0, cell_state::loaded);
+    wait_for(fixture, 0, cell_state::activated);
     cell = cell_scene_of(fixture, 0);
     REQUIRE(cell != nullptr);
     CHECK(cell->find(core::string_id{"crate"}) != nullptr);
@@ -1081,7 +1082,7 @@ TEST_CASE("world streaming: a cell's kept state keeps the game data version it w
     fixture.engine.saves->init(fixture.engine.services(), directory.path() / "saves");
     fixture.engine.saves->set_game_version(1);
     REQUIRE(fixture.world().load_world("world/row.world.json"));
-    wait_for(fixture, 0, cell_state::loaded);
+    wait_for(fixture, 0, cell_state::activated);
     runtime::scene* cell = cell_scene_of(fixture, 0);
     REQUIRE(cell != nullptr);
     cell->destroy_node(*cell->find(core::string_id{"crate"}));
@@ -1140,7 +1141,7 @@ TEST_CASE("world streaming: a saved world's form is checked as the save is parse
         save_with({{"reference", "world/row.world.json"}, {"cells", {{"c9", empty_state}, {"c1", empty_state}}}});
     REQUIRE(save.has_value());
     REQUIRE(fixture.engine.saves->restore(*save));
-    wait_for(fixture, 0, cell_state::loaded);
+    wait_for(fixture, 0, cell_state::activated);
     const std::optional<runtime::save_document> again = fixture.engine.saves->capture();
     REQUIRE(again.has_value());
     const nlohmann::json world = nlohmann::json::parse(*again->world());
@@ -1155,7 +1156,7 @@ TEST_CASE("world streaming: the loaded world asked for again after another keeps
     streaming_fixture fixture;
     core::default_vfs().mount_directory(directory.path(), {}, false);
     REQUIRE(fixture.world().load_world("world/row.world.json"));
-    wait_for(fixture, 0, cell_state::loaded);
+    wait_for(fixture, 0, cell_state::activated);
     runtime::scene* cell = cell_scene_of(fixture, 0);
     REQUIRE(cell != nullptr);
     cell->destroy_node(*cell->find(core::string_id{"crate"}));
@@ -1164,7 +1165,7 @@ TEST_CASE("world streaming: the loaded world asked for again after another keeps
     // Another world asked for, then the loaded one again, before an update: the other was never loaded.
     fixture.world().load_world(row_layout(cell_path));
     REQUIRE(fixture.world().load_world("./world/row.world.json"));
-    wait_for(fixture, 0, cell_state::loaded);
+    wait_for(fixture, 0, cell_state::activated);
     cell = cell_scene_of(fixture, 0);
     REQUIRE(cell != nullptr);
     CHECK(cell->find(core::string_id{"crate"}) == nullptr);
@@ -1247,7 +1248,7 @@ TEST_CASE("world streaming: a cell's scripts keep their state over unloads, star
     streaming_fixture fixture;
     core::default_vfs().mount_directory(directory.path(), {}, false);
     REQUIRE(fixture.world().load_world("world/row.world.json"));
-    wait_for(fixture, 0, cell_state::loaded);
+    wait_for(fixture, 0, cell_state::activated);
     fixture.frame();
     REQUIRE(keeper_of(fixture, "awake").set_property("value", 5.0f));
     REQUIRE(keeper_of(fixture, "sleeper").set_property("value", 7.0f));
@@ -1261,7 +1262,7 @@ TEST_CASE("world streaming: a cell's scripts keep their state over unloads, star
         fixture.move_to(core::math::vec3{100.0f, 5.0f, 5.0f});
         wait_for(fixture, 0, cell_state::unloaded);
         fixture.move_to(core::math::vec3{5.0f, 5.0f, 5.0f});
-        wait_for(fixture, 0, cell_state::loaded);
+        wait_for(fixture, 0, cell_state::activated);
         fixture.frame();
         CHECK(number_of(keeper_of(fixture, "awake"), "value") == 5.0f);
         CHECK_FALSE(cell_scene_of(fixture, 0)->find(core::string_id{"sleeper"})->is_active());
@@ -1280,7 +1281,7 @@ TEST_CASE("world streaming: a save taken before a cell's scripts start holds the
     fixture.engine.saves->init(fixture.engine.services(), directory.path() / "saves");
     fixture.engine.saves->set_game_version(1);
     REQUIRE(fixture.world().load_world("world/row.world.json"));
-    wait_for(fixture, 0, cell_state::loaded);
+    wait_for(fixture, 0, cell_state::activated);
     fixture.frame();
     REQUIRE(keeper_of(fixture, "awake").set_property("value", 5.0f));
     const std::optional<runtime::save_document> save = fixture.engine.saves->capture();
@@ -1291,12 +1292,12 @@ TEST_CASE("world streaming: a save taken before a cell's scripts start holds the
     fixture.engine.saves->set_game_version(2);
     REQUIRE(fixture.engine.saves->restore(*save));
     fixture.engine.world->update();
-    for (int frame = 0; frame < 2000 && fixture.state(0) != cell_state::loaded; ++frame)
+    for (int frame = 0; frame < 2000 && fixture.state(0) != cell_state::activated; ++frame)
     {
         fixture.engine.world->update();
         std::this_thread::sleep_for(std::chrono::milliseconds{1});
     }
-    REQUIRE(fixture.state(0) == cell_state::loaded);
+    REQUIRE(fixture.state(0) == cell_state::activated);
     const std::optional<runtime::save_document> paused = fixture.engine.saves->capture();
     REQUIRE(paused.has_value());
     const nlohmann::json world = nlohmann::json::parse(*paused->world());
@@ -1336,7 +1337,7 @@ return boot
     core::default_vfs().mount_directory(directory.path(), {}, false);
     fixture.engine.saves->init(fixture.engine.services(), directory.path() / "saves");
     REQUIRE(runtime::load_scene(*fixture.engine.scenes, std::filesystem::path{"boot.scene.json"}) != nullptr);
-    wait_for(fixture, 0, cell_state::loaded);
+    wait_for(fixture, 0, cell_state::activated);
     runtime::scene* cell = cell_scene_of(fixture, 0);
     REQUIRE(cell != nullptr);
     cell->destroy_node(*cell->find(core::string_id{"crate"}));
@@ -1347,7 +1348,7 @@ return boot
 
     // The boot level loads again, and its start asks for the world the restore asked for.
     REQUIRE(fixture.engine.saves->restore(*save));
-    wait_for(fixture, 0, cell_state::loaded);
+    wait_for(fixture, 0, cell_state::activated);
     cell = cell_scene_of(fixture, 0);
     REQUIRE(cell != nullptr);
     CHECK(cell->find(core::string_id{"crate"}) == nullptr);
@@ -1380,7 +1381,7 @@ return props
     streaming_fixture fixture;
     core::default_vfs().mount_directory(directory.path(), {}, false);
     REQUIRE(fixture.world().load_world("world/row.world.json"));
-    wait_for(fixture, 0, cell_state::loaded);
+    wait_for(fixture, 0, cell_state::activated);
     fixture.frame();
     const auto props = [&fixture]() -> runtime::lua_behavior&
     {
@@ -1400,7 +1401,7 @@ return props
         fixture.move_to(core::math::vec3{100.0f, 5.0f, 5.0f});
         wait_for(fixture, 0, cell_state::unloaded);
         fixture.move_to(core::math::vec3{5.0f, 5.0f, 5.0f});
-        wait_for(fixture, 0, cell_state::loaded);
+        wait_for(fixture, 0, cell_state::activated);
     }
     cell_scene_of(fixture, 0)->find(core::string_id{"props"})->set_active(true);
     fixture.frame();
@@ -1437,7 +1438,7 @@ TEST_CASE("world streaming: a restart through a level that loads the world again
     streaming_fixture fixture;
     core::default_vfs().mount_directory(directory.path(), {}, false);
     REQUIRE(runtime::load_scene(*fixture.engine.scenes, std::filesystem::path{"boot.scene.json"}) != nullptr);
-    wait_for(fixture, 0, cell_state::loaded);
+    wait_for(fixture, 0, cell_state::activated);
     runtime::scene* cell = cell_scene_of(fixture, 0);
     REQUIRE(cell != nullptr);
     cell->destroy_node(*cell->find(core::string_id{"crate"}));
@@ -1449,7 +1450,7 @@ TEST_CASE("world streaming: a restart through a level that loads the world again
     // its start loads the world before the streamer has noticed it ended.
     REQUIRE(runtime::load_scene(*fixture.engine.scenes, std::filesystem::path{"boot.scene.json"}) != nullptr);
     fixture.move_to(core::math::vec3{5.0f, 5.0f, 5.0f});
-    wait_for(fixture, 0, cell_state::loaded);
+    wait_for(fixture, 0, cell_state::activated);
     cell = cell_scene_of(fixture, 0);
     REQUIRE(cell != nullptr);
     CHECK(cell->find(core::string_id{"crate"}) != nullptr);
@@ -1474,7 +1475,7 @@ TEST_CASE("world streaming: a restore keeps its state when a level loads the sam
         const std::optional<core::guid> id = database.guid_of("world/row.world.json");
         REQUIRE(id.has_value());
         REQUIRE(fixture.world().load_world(by_guid ? id->to_string() : std::string{"./world/row.world.json"}));
-        wait_for(fixture, 0, cell_state::loaded);
+        wait_for(fixture, 0, cell_state::activated);
         runtime::scene* cell = cell_scene_of(fixture, 0);
         REQUIRE(cell != nullptr);
         cell->destroy_node(*cell->find(core::string_id{"crate"}));
@@ -1485,7 +1486,7 @@ TEST_CASE("world streaming: a restore keeps its state when a level loads the sam
         // The boot level, loaded again by the restore, now loads the world by its path as it starts.
         directory.write_file("boot.scene.json", k_boot_scene);
         REQUIRE(fixture.engine.saves->restore(*save));
-        wait_for(fixture, 0, cell_state::loaded);
+        wait_for(fixture, 0, cell_state::activated);
         cell = cell_scene_of(fixture, 0);
         REQUIRE(cell != nullptr);
         CHECK(cell->find(core::string_id{"crate"}) == nullptr);
@@ -1550,8 +1551,8 @@ TEST_CASE("world streaming: each grid loads its cells by its own range and holds
         std::this_thread::sleep_for(std::chrono::milliseconds{1});
     }
     fixture.settle();
-    CHECK(fixture.state(0) == cell_state::loaded);
-    CHECK(fixture.state(1) == cell_state::loaded);
+    CHECK(fixture.state(0) == cell_state::activated);
+    CHECK(fixture.state(1) == cell_state::activated);
     CHECK(fixture.state(2) == cell_state::unloaded);
     CHECK(fixture.state(4) == cell_state::unloaded);
     CHECK(fixture.world().cells()[2].gap == doctest::Approx(-10.0f));
@@ -1566,10 +1567,10 @@ TEST_CASE("world streaming: each grid loads its cells by its own range and holds
     // Into f0: the fine grid loads it alone; the coarse grid keeps its two.
     fixture.move_to(core::math::vec3{5.0f, 15.0f, 5.0f});
     fixture.settle();
-    CHECK(fixture.state(4) == cell_state::loaded);
+    CHECK(fixture.state(4) == cell_state::activated);
     CHECK(fixture.state(5) == cell_state::unloaded);
-    CHECK(fixture.state(0) == cell_state::loaded);
-    CHECK(fixture.state(1) == cell_state::loaded);
+    CHECK(fixture.state(0) == cell_state::activated);
+    CHECK(fixture.state(1) == cell_state::activated);
     CHECK(fixture.world().stats().grids[1].loaded == 1);
     CHECK(fixture.world().stats().grids[0].loaded == 2);
     CHECK(fixture.world().stats().loaded == 3);
@@ -1604,8 +1605,8 @@ TEST_CASE("world streaming: a world file of version 1 streams on one grid, main,
     REQUIRE(fixture.world().load_world("world/old.world.json"));
     fixture.move_to(core::math::vec3{5.0f, 5.0f, 5.0f}, 6.0f);
     fixture.settle();
-    CHECK(fixture.state(0) == cell_state::loaded);
-    CHECK(fixture.state(1) == cell_state::loaded);
+    CHECK(fixture.state(0) == cell_state::activated);
+    CHECK(fixture.state(1) == cell_state::activated);
     CHECK(fixture.state(2) == cell_state::unloaded);
     REQUIRE(fixture.world().stats().grids.size() == 1);
     CHECK(fixture.world().stats().grids[0].name == assets::k_main_grid);
@@ -1638,5 +1639,122 @@ TEST_CASE("world streaming: a cell 100 km from the origin loads by its exact dis
     CHECK(fixture.world().cells()[0].gap == doctest::Approx(0.001f).epsilon(0.05));
     source->get_component<runtime::streaming_source_component>()->radius = 0.005f;
     fixture.settle();
-    CHECK(fixture.state(0) == cell_state::loaded);
+    CHECK(fixture.state(0) == cell_state::activated);
+}
+
+namespace
+{
+    // Whether cell @p index's scene is loaded and enabled.
+    bool cell_enabled(streaming_fixture& fixture, int index)
+    {
+        runtime::scene* cell = fixture.engine.scenes->find(core::string_id{"world:c" + std::to_string(index)});
+        return cell != nullptr && fixture.engine.scenes->is_enabled(*cell);
+    }
+
+    // Checks that cells 0 to 3 are activated or loaded and disabled as @p activated says.
+    void check_activation(streaming_fixture& fixture, const std::array<bool, 4>& activated)
+    {
+        for (int index = 0; index < 4; ++index)
+        {
+            CAPTURE(index);
+            const cell_state expected =
+                activated[static_cast<std::size_t>(index)] ? cell_state::activated : cell_state::loaded;
+            CHECK(fixture.state(static_cast<std::size_t>(index)) == expected);
+            CHECK(fixture.scene_loaded(index));
+            CHECK(cell_enabled(fixture, index) == activated[static_cast<std::size_t>(index)]);
+        }
+    }
+} // namespace
+
+TEST_CASE("world streaming: a cell within loading range only is loaded and disabled, and enabled as the source nears")
+{
+    tests::temporary_directory directory;
+    write_row(directory);
+    streaming_fixture fixture;
+    core::default_vfs().mount_directory(directory.path(), {}, false);
+    assets::world_layout layout = row_layout(cell_path);
+    layout.grids = {{.name = "main", .loading_range = 25.0f, .activation_range = 6.0f}};
+    fixture.world().load_world(std::move(layout));
+
+    // From inside c0: every cell is within 25 m and loads; c0 and c1, within 6 m, run, c2 and c3 wait disabled.
+    fixture.move_to(core::math::vec3{5.0f, 5.0f, 5.0f});
+    fixture.settle();
+    check_activation(fixture, {true, true, false, false});
+    CHECK(fixture.world().cells()[2].activation_gap == doctest::Approx(9.0f));
+    CHECK(fixture.world().stats().loaded == 4);
+    CHECK(fixture.world().stats().activated == 2);
+    CHECK(fixture.world().stats().grids[0].activated == 2);
+
+    // Into c1: c2, 5 m away, is enabled.
+    fixture.move_to(core::math::vec3{15.0f, 5.0f, 5.0f});
+    fixture.settle();
+    check_activation(fixture, {true, true, true, false});
+
+    // Into c3: c0 is 25 m away and c1 15 m, past 6 m and the 8 m margin: both are disabled again, and stay loaded.
+    fixture.move_to(core::math::vec3{35.0f, 5.0f, 5.0f});
+    fixture.settle();
+    check_activation(fixture, {false, false, true, true});
+    CHECK(fixture.world().stats().cells_unloaded == 0);
+}
+
+TEST_CASE("world streaming: a source's activation radius activates the cells within it alone")
+{
+    tests::temporary_directory directory;
+    write_row(directory);
+    streaming_fixture fixture;
+    core::default_vfs().mount_directory(directory.path(), {}, false);
+    fixture.world().load_world(row_layout(cell_path));
+    runtime::node* source = fixture.source.get();
+    REQUIRE(source != nullptr);
+    source->get_component<runtime::streaming_source_component>()->activation_radius = 6.0f;
+    fixture.move_to(core::math::vec3{5.0f, 5.0f, 5.0f}, 25.0f);
+    fixture.settle();
+    check_activation(fixture, {true, true, false, false});
+
+    // Without it, every cell the source loads runs.
+    source->get_component<runtime::streaming_source_component>()->activation_radius = -1.0f;
+    fixture.settle();
+    check_activation(fixture, {true, true, true, true});
+}
+
+TEST_CASE("world streaming: a loaded cell, disabled, draws its HLOD until it is activated")
+{
+    tests::temporary_directory directory;
+    write_row(directory);
+    streaming_fixture fixture;
+    core::default_vfs().mount_directory(directory.path(), {}, false);
+    assets::world_layout layout = cooked_row_layout(directory);
+    layout.grids = {{.name = "main", .loading_range = 25.0f, .activation_range = 2.0f}};
+    fixture.world().load_world(std::move(layout));
+
+    // c1, 5 m away, is loaded but disabled, past the 2 m activation range: its HLOD draws in its place.
+    fixture.move_to(core::math::vec3{5.0f, 5.0f, 5.0f});
+    fixture.settle();
+    for (int frame = 0; frame < 2000 && !hlod_shown(fixture, 1); ++frame)
+    {
+        fixture.frame();
+        std::this_thread::sleep_for(std::chrono::milliseconds{1});
+    }
+    CHECK(fixture.state(0) == cell_state::activated);
+    CHECK_FALSE(hlod_shown(fixture, 0));
+    CHECK(fixture.state(1) == cell_state::loaded);
+    CHECK(hlod_shown(fixture, 1));
+
+    // Into c1: it is enabled and its HLOD goes in the same update.
+    fixture.move_to(core::math::vec3{11.0f, 5.0f, 5.0f});
+    fixture.frame();
+    CHECK(fixture.state(1) == cell_state::activated);
+    CHECK_FALSE(hlod_shown(fixture, 1));
+
+    // Back to 11 m from it, past 2 m and the 8 m margin, within the 12 m HLOD distance: it is disabled once its
+    // HLOD is read, which draws in the same update.
+    fixture.move_to(core::math::vec3{-1.0f, 5.0f, 5.0f});
+    for (int frame = 0; frame < 2000 && fixture.state(1) == cell_state::activated; ++frame)
+    {
+        fixture.frame();
+        CHECK(hlod_shown(fixture, 1) == (fixture.state(1) != cell_state::activated));
+        std::this_thread::sleep_for(std::chrono::milliseconds{1});
+    }
+    CHECK(fixture.state(1) == cell_state::loaded);
+    CHECK(hlod_shown(fixture, 1));
 }

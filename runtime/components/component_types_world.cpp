@@ -9,7 +9,8 @@
  *   whether the pose and the active flag are saved
  *   (runtime/components/save_component.hpp).
  * - @c "streaming_source": the radius, in metres, a streamed world loads
- *   its cells within (runtime/components/streaming_source_component.hpp).
+ *   its cells within, and the radius it activates them within (negative:
+ *   every cell it loads) (runtime/components/streaming_source_component.hpp).
  */
 
 #include <runtime/components/component_types_areas.hpp>
@@ -26,5 +27,6 @@ void runtime::register_world_component_types(type_registry& registry)
         .field("active", &runtime::save_component::active);
 
     registry.register_component<runtime::streaming_source_component>("streaming_source")
-        .field("radius", &runtime::streaming_source_component::radius);
+        .field("radius", &runtime::streaming_source_component::radius)
+        .field("activation_radius", &runtime::streaming_source_component::activation_radius);
 }

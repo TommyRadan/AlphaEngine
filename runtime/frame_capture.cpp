@@ -263,6 +263,7 @@ void runtime::frame_capture::after_frame(unsigned int frame_number,
             const world_streaming_stats& cells = world->stats();
             line["world"] = {{"ms", cells.last_ms},
                              {"loaded", cells.loaded},
+                             {"activated", cells.activated},
                              {"pending", cells.pending},
                              {"hlods", cells.hlods},
                              {"peak_hlods", cells.peak_hlods},
@@ -271,8 +272,11 @@ void runtime::frame_capture::after_frame(unsigned int frame_number,
             nlohmann::json grids = nlohmann::json::array();
             for (const grid_streaming_stats& grid : cells.grids)
             {
-                grids.push_back(
-                    {{"name", grid.name}, {"ms", grid.last_ms}, {"loaded", grid.loaded}, {"pending", grid.pending}});
+                grids.push_back({{"name", grid.name},
+                                 {"ms", grid.last_ms},
+                                 {"loaded", grid.loaded},
+                                 {"activated", grid.activated},
+                                 {"pending", grid.pending}});
             }
             line["world"]["grids"] = std::move(grids);
         }
