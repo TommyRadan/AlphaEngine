@@ -76,9 +76,11 @@ namespace core::os
         /**
          * @brief Listens on @p port (0 picks a free one, see @ref port) of
          *        the loopback interface only, so nothing off the machine can
-         *        connect; false, with @p error set, when it cannot.
+         *        connect, or with @p every_interface of every interface, for
+         *        a server other machines reach (the derived data cache's);
+         *        false, with @p error set, when it cannot.
          */
-        bool listen(std::uint16_t port, std::string* error = nullptr);
+        bool listen(std::uint16_t port, std::string* error = nullptr, bool every_interface = false);
 
         /** @brief Whether it is listening. */
         bool is_listening() const noexcept
@@ -109,8 +111,8 @@ namespace core::os
 
     /**
      * @brief Connects to @p host (a numeric IPv4 address, such as
-     *        @c "127.0.0.1") on @p port; a closed connection, with @p error
-     *        set, when it cannot.
+     *        @c "127.0.0.1", or a name that resolves to one) on @p port; a
+     *        closed connection, with @p error set, when it cannot.
      */
     tcp_connection tcp_connect(std::string_view host, std::uint16_t port, std::string* error = nullptr);
 } // namespace core::os

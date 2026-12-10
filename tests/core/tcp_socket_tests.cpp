@@ -46,7 +46,7 @@ TEST_CASE("tcp socket: a client connects to a listener on a free port and both e
     CHECK_FALSE(server->is_open());
 }
 
-TEST_CASE("tcp socket: connecting to a port nothing listens on, or to a host name, fails with a reason")
+TEST_CASE("tcp socket: connecting to a port nothing listens on fails with a reason, and a host name resolves")
 {
     core::os::tcp_listener probe;
     REQUIRE(probe.listen(0));
@@ -56,6 +56,11 @@ TEST_CASE("tcp socket: connecting to a port nothing listens on, or to a host nam
     std::string error;
     CHECK_FALSE(core::os::tcp_connect("127.0.0.1", port, &error).is_open());
     CHECK_FALSE(error.empty());
+    error.clear();
     CHECK_FALSE(core::os::tcp_connect("localhost", port, &error).is_open());
-    CHECK(error.find("not a numeric IPv4 address") != std::string::npos);
+    CHECK_FALSE(error.empty());
+
+    core::os::tcp_listener listener;
+    REQUIRE(listener.listen(0));
+    CHECK(core::os::tcp_connect("localhost", listener.port(), &error).is_open());
 }

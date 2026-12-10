@@ -73,14 +73,9 @@ namespace assets
             return store / core::os::utf8_path(key.substr(0, 2)) / core::os::utf8_path(key);
         }
 
-        // The payload of the entry file @p path, or nullopt when there is none or it is not whole (removed then).
-        std::optional<std::vector<std::byte>> read_entry(const std::filesystem::path& path)
+        // The payload of the entry file @p file, or nullopt when it is not a whole one.
+        std::optional<std::vector<std::byte>> parse_entry(std::span<const std::byte> file)
         {
-            std::vector<std::byte> file;
-            if (!core::os::file_exists(path) || !core::os::read_file(path, file))
-            {
-                return std::nullopt;
-            }
             const bool sized = file.size() >= k_header_size &&
                                std::memcmp(file.data(), k_magic.data(), k_magic.size()) == 0 &&
                                read_le(file.data() + 4, 4) == k_format_version &&
@@ -94,6 +89,21 @@ namespace assets
                 {
                     return payload;
                 }
+            }
+            return std::nullopt;
+        }
+
+        // The payload of the entry file @p path, or nullopt when there is none or it is not whole (removed then).
+        std::optional<std::vector<std::byte>> read_entry(const std::filesystem::path& path)
+        {
+            std::vector<std::byte> file;
+            if (!core::os::file_exists(path) || !core::os::read_file(path, file))
+            {
+                return std::nullopt;
+            }
+            if (std::optional<std::vector<std::byte>> payload = parse_entry(file))
+            {
+                return payload;
             }
             LOG_WRN("derived data cache: %s is not a whole entry; removed", core::os::path_to_utf8(path).c_str());
             std::error_code ignored;
@@ -359,6 +369,27 @@ namespace assets
                 return payload;
             }
         }
+        if (m_remote != nullptr)
+        {
+            if (std::optional<std::vector<std::byte>> file = m_remote->get(key))
+            {
+                if (std::optional<std::vector<std::byte>> payload = parse_entry(*file))
+                {
+                    if (!m_local.empty())
+                    {
+                        std::string error;
+                        write_entry(entry_path(m_local, key), *file, error);
+                    }
+                    m_hits.fetch_add(1, std::memory_order_relaxed);
+                    m_shared_hits.fetch_add(1, std::memory_order_relaxed);
+                    return payload;
+                }
+                LOG_WRN("derived data cache: %s handed back an entry that is not whole for %.*s",
+                        m_remote->describe().c_str(),
+                        static_cast<int>(key.size()),
+                        key.data());
+            }
+        }
         if (!m_shared.empty())
         {
             if (std::optional<std::vector<std::byte>> payload = read_entry(entry_path(m_shared, key)))
@@ -402,7 +433,42 @@ namespace assets
                 ok = false;
             }
         }
+        if (m_remote != nullptr && !m_remote->put(key, file))
+        {
+            ok = false;
+        }
         return ok;
+    }
+
+    std::optional<std::vector<std::byte>> derived_data_cache::get_entry(std::string_view key)
+    {
+        if (!valid_key(key) || m_local.empty())
+        {
+            return std::nullopt;
+        }
+        const std::filesystem::path path = entry_path(m_local, key);
+        if (!read_entry(path).has_value())
+        {
+            return std::nullopt;
+        }
+        std::error_code ignored;
+        std::filesystem::last_write_time(path, std::filesystem::file_time_type::clock::now(), ignored);
+        std::vector<std::byte> file;
+        if (!core::os::read_file(path, file))
+        {
+            return std::nullopt;
+        }
+        return file;
+    }
+
+    bool derived_data_cache::put_entry(std::string_view key, std::span<const std::byte> entry)
+    {
+        if (!valid_key(key) || m_local.empty() || !parse_entry(entry).has_value())
+        {
+            return false;
+        }
+        std::string error;
+        return write_entry(entry_path(m_local, key), std::vector<std::byte>(entry.begin(), entry.end()), error);
     }
 
     std::uint64_t derived_data_cache::local_size() const

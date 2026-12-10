@@ -576,7 +576,9 @@ namespace runtime
         {
             const std::filesystem::path local = assets::derived_data_cache::default_local_directory();
             std::filesystem::path shared;
-            if (const std::optional<std::string> set = core::os::environment_variable("ALPHAENGINE_DDC_SHARED"))
+            // A folder: a server's http:// URL is the build tools' to reach (assets/ddc_http.hpp).
+            if (const std::optional<std::string> set = core::os::environment_variable("ALPHAENGINE_DDC_SHARED");
+                set.has_value() && !set->starts_with("http://"))
             {
                 shared = core::os::utf8_path(*set);
             }
