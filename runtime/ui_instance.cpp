@@ -217,6 +217,28 @@ namespace runtime
         return entry != nullptr && document->set_value(*entry, value);
     }
 
+    bool ui_instance::scroll_to(std::string_view name, float offset) const
+    {
+        ui_document_state::widget_entry* entry = document != nullptr ? document->find(name) : nullptr;
+        if (entry == nullptr || !ui::is_scrollable(entry->kind))
+        {
+            return false;
+        }
+        document->scroll_to(*entry, offset);
+        return true;
+    }
+
+    bool ui_instance::set_items(std::string_view name, int items) const
+    {
+        ui_document_state::widget_entry* entry = document != nullptr ? document->find(name) : nullptr;
+        if (entry == nullptr || entry->kind != ui::widget_kind::list_view)
+        {
+            return false;
+        }
+        document->set_items(*entry, items);
+        return true;
+    }
+
     float ui_instance::value(std::string_view name) const
     {
         const ui_document_state::widget_entry* entry = document != nullptr ? document->find(name) : nullptr;
@@ -260,6 +282,16 @@ namespace runtime
             {
                 record.states |= ui::widget_state::selected;
             }
+            // A tab view's tab button of the page it shows is selected.
+            if (const std::size_t tab = record.name.rfind("/tab_"); tab != std::string::npos)
+            {
+                const ui::widget* view = ui::find_widget(state->doc, std::string_view{record.name}.substr(0, tab));
+                if (view != nullptr && view->kind == ui::widget_kind::tab_view &&
+                    record.name.substr(tab + 5) == std::to_string(static_cast<int>(ui::widget_value(*view))))
+                {
+                    record.states |= ui::widget_state::selected;
+                }
+            }
             state->widgets.push_back(std::move(record));
         }
         const std::vector<ui::computed_style> styles = state->compute();
@@ -281,6 +313,7 @@ namespace runtime
             instance.widgets.emplace_back(entry.source->name, created.handle());
             record.node = created.handle();
             record.rect = entry.rect;
+            record.parent = entry.parent;
 
             std::unique_ptr<ui::element> element;
             // Every kind but a group and a label draws as a panel.

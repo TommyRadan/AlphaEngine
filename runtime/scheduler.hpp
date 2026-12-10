@@ -121,6 +121,7 @@ namespace runtime
         inline constexpr int window_events = -400;     ///< The window pumps OS events onto the event bus.
         inline constexpr int input_frame = -300;       ///< @c core::input latches the frame's cursor motion.
         inline constexpr int event_queue = -200;       ///< The events buffered since the last frame are delivered.
+        inline constexpr int ui_widgets = -150;        ///< The UI's scroll views move and bind their rows.
         inline constexpr int asset_uploads = -100;     ///< Finished asynchronous asset loads are uploaded.
         inline constexpr int game_mode =
             100; ///< The game mode is chosen and started (runtime/gameplay/game_framework.hpp).

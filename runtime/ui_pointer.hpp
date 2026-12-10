@@ -35,7 +35,10 @@ namespace runtime
      * widget under the pointer is in the @c :hover state; a press puts it in
      * @c :pressed until the release, which clicks it (a toggle flips) when
      * the pointer is still over it; a slider takes the value under the
-     * pointer along its track at the press and as it is dragged.
+     * pointer along its track at the press and as it is dragged. A press on a
+     * scroll or list view where no such widget takes it drags its content,
+     * which keeps the speed it was let go at and slows to a stop; the wheel
+     * scrolls the topmost scroll or list view under the pointer.
      *
      * Attached to an engine (@ref attach), it hears the mouse on the event
      * bus and converts its window points to the drawable's pixels; the
@@ -58,6 +61,24 @@ namespace runtime
         /** @brief The primary button went up at @p point. */
         void release(scene_manager& scenes, const core::math::vec2& point, const core::math::vec2& drawable);
 
+        /**
+         * @brief The wheel turned by @p delta notches (positive away from the
+         *        user) at @p point: the topmost scroll or list view under it
+         *        scrolls by @ref wheel_step points a notch.
+         */
+        void wheel(scene_manager& scenes, const core::math::vec2& point, const core::math::vec2& drawable, float delta);
+
+        /**
+         * @brief Advances the frame by @p seconds of real time: the scroll and
+         *        list views move by their inertia, the one dragged follows the
+         *        pointer and takes its speed for when it is let go, and every
+         *        view places its content and binds its rows.
+         */
+        void update(scene_manager& scenes, float seconds);
+
+        /** @brief Points a scroll view moves a notch of the wheel. */
+        static constexpr float wheel_step = 48.0f;
+
         /** @brief The node of the widget under the pointer that takes it; empty for none. */
         const node_handle& hovered() const noexcept
         {
@@ -75,6 +96,18 @@ namespace runtime
         node_handle
         topmost(scene_manager& scenes, const core::math::vec2& point, const core::math::vec2& drawable) const;
 
+        // The topmost widget at @p point of a kind @p accepts takes, painted last.
+        template<typename Accepts>
+        static node_handle topmost_where(scene_manager& scenes,
+                                         const core::math::vec2& point,
+                                         const core::math::vec2& drawable,
+                                         Accepts accepts);
+
+        // The topmost scroll or list view at @p point.
+        node_handle topmost_scrollable(scene_manager& scenes,
+                                       const core::math::vec2& point,
+                                       const core::math::vec2& drawable) const;
+
         // Sets the slider whose node is @p slider to the value under @p point along its track.
         static void drag(const node_handle& slider, const core::math::vec2& point, const core::math::vec2& drawable);
 
@@ -85,5 +118,11 @@ namespace runtime
         std::vector<core::subscription> m_subscriptions;
         node_handle m_hovered;
         node_handle m_pressed;
+        // The scroll or list view the pointer drags, where the pointer was, the points dragged since the last
+        // update and the speed they made, in points a second.
+        node_handle m_dragged;
+        float m_drag_y{0.0f};
+        float m_drag_motion{0.0f};
+        float m_drag_speed{0.0f};
     };
 } // namespace runtime

@@ -1062,7 +1062,9 @@ function audio_event:parameter(name) end
 ---@field font_size number a label's
 ---@field width number a label's, read only
 ---@field disabled boolean whether it is in the :disabled state of its document's stylesheets
----@field value number a document toggle's (0 or 1), slider's or progress bar's value; setting it fires value_changed
+---@field value number a document toggle's (0 or 1), slider's, progress bar's or tab view's (its page) value; setting it fires value_changed
+---@field scroll number a scroll or list view's scroll offset, in points from its content's top
+---@field items integer a list view's number of items; setting it binds its rows again
 local widget = {}
 ---@return boolean
 function widget:valid() end
@@ -1089,10 +1091,10 @@ function widget:set_state(state, on) end
 ---@param state "hover"|"pressed"|"focus"|"disabled"|"selected"
 ---@return boolean
 function widget:has_state(state) end
---- Calls callback(value) on each of a document widget's events: "click" (a button or toggle) or "value_changed".
---- Belongs to the behaviour whose hook set it.
----@param event "click"|"value_changed"
----@param callback fun(value: number)
+--- Calls callback(value, widget) on each of a document widget's events: "click" (a button or toggle), "value_changed",
+--- or "bind" (a list view's row, widget, now shows item value, 0 first). Belongs to the behaviour whose hook set it.
+---@param event "click"|"value_changed"|"bind"
+---@param callback fun(value: number, widget: string)
 function widget:on(event, callback) end
 --- Clicks a document widget as the pointer does: a toggle flips, and "click" fires.
 function widget:click() end

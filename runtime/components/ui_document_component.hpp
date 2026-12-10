@@ -22,6 +22,7 @@
 #include <core/export.hpp>
 #include <rendering_engine/ui/document.hpp>
 #include <rendering_engine/ui/stylesheet.hpp>
+#include <rendering_engine/ui/widgets.hpp>
 #include <runtime/node_handle.hpp>
 
 namespace core
@@ -45,11 +46,17 @@ namespace runtime
     {
         /** @brief A button or toggle was clicked, by the pointer or from code. */
         click,
-        /** @brief A toggle's, slider's or progress bar's value changed. */
+        /** @brief A toggle's, slider's, progress bar's or tab view's value changed. */
         value_changed,
+        /**
+         * @brief A list view's row (the event's @c widget, @c "<list>/row_<n>")
+         *        shows another item (its @c value): its widgets are the
+         *        handler's to fill for it.
+         */
+        bind,
     };
 
-    /** @brief The name scripts give @p type: @c "click" or @c "value_changed". */
+    /** @brief The name scripts give @p type: @c "click", @c "value_changed" or @c "bind". */
     ALPHA_API std::string_view ui_event_name(ui_event_type type);
 
     /** @brief The type @ref ui_event_name names @p name (also @c "change"), or nothing. */
@@ -119,6 +126,12 @@ namespace runtime
             float scale{1.0f};
             /** @brief A label's content revision at the last layout. */
             std::uint64_t content_revision{0};
+            /** @brief Index of its parent in @ref ui_document_state::widgets, or @c npos for a top-level one. */
+            std::size_t parent{static_cast<std::size_t>(-1)};
+            /** @brief A scroll or list view's scroll offset and inertia, in points. */
+            rendering_engine::ui::scroll_motion scroll;
+            /** @brief A list view's item each row shows, by row; -1 for none. */
+            std::vector<int> rows;
             /** @brief The C++ handlers of its events, called in the order they were added. */
             std::vector<std::pair<ui_event_type, std::function<void(const ui_event&)>>> handlers;
         };
@@ -177,6 +190,30 @@ namespace runtime
 
         /** @brief Calls @p entry's handlers of @p type, then emits the event on @ref events. */
         void emit(widget_entry& entry, ui_event_type type);
+
+        /** @brief Emits @p type as @p widget's, with @p value, to @p entry's handlers and on @ref events. */
+        void emit(widget_entry& entry, ui_event_type type, const std::string& widget, float value);
+
+        /** @brief Scrolls the scroll or list view @p entry to @p offset points, held to its range, stopping it. */
+        void scroll_to(widget_entry& entry, float offset);
+
+        /** @brief Scrolls the scroll or list view @p entry by @p delta points, held to its range. */
+        void scroll_by(widget_entry& entry, float delta);
+
+        /** @brief Gives the list view @p entry @p items items, binding its rows again. */
+        void set_items(widget_entry& entry, int items);
+
+        /** @brief How far the scroll or list view @p entry can scroll: its content's height and its viewport's, in
+         * points. */
+        std::pair<float, float> scroll_extent(const widget_entry& entry);
+
+        /**
+         * @brief Moves the scroll and list views by their inertia over
+         *        @p seconds (but @p held, which the pointer drags), places
+         *        their content and scroll bars, and binds each list row
+         *        that shows another item.
+         */
+        void tick(float seconds, const node_handle& held = {});
 
         /**
          * @brief Swaps the theme sheet for @p sheet, read from @p path;

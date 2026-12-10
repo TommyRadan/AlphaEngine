@@ -124,6 +124,12 @@ namespace runtime
          */
         bool set_value(std::string_view name, float value) const;
 
+        /** @brief Scrolls the scroll or list view @p name to @p offset points; false for another widget. */
+        bool scroll_to(std::string_view name, float offset) const;
+
+        /** @brief Gives the list view @p name @p items items, binding its rows again; false for another widget. */
+        bool set_items(std::string_view name, int items) const;
+
         /** @brief The value of the widget @p name; 0 for an unknown widget or one of no value. */
         float value(std::string_view name) const;
 
