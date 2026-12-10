@@ -28,6 +28,7 @@ The engine logs at `error` while the tests run, since several of them feed it ma
     loaded with the shared engine and linked in with the static engine from the same sources,
     with the shared engine a second build of the library (`next/`) that `scripts/check_module_reload.sh` swaps in while the runner of a tools build runs, which CI's `consumer` job builds,
     runs for a few frames and packages on every platform;
+  - in the web build alone, `web_input/`, a scene whose script logs each browser event it hears, which `scripts/run_web_game.mjs --input web_input/input.json` drives in headless Chromium (a click, a key, a touch, the pointer lock left, the tab hidden and shown) and checks the log of;
   - in a tools configuration against the static or the shared engine, `tool/`, a minimal tool on the engine's tools contract (`AlphaEngine::tools`, `AlphaEngine::imgui`; see `cmake/AlphaEngineGame.cmake`): a `runtime::tool` in a library that draws an ImGui window over every frame through `AlphaEngine::imgui`'s SDL3 platform backend and the GPU device's overlay renderer, handed the tool's context, its executable (`alpha_add_game(... NO_MAIN)`),
     written beside the Lua game's as an editor is beside its game,
     so the two share the run-time files `alpha_add_game()` copies there, on the Lua game's project, which opts in to projects whose game modules it lacks (`application::allow_missing_modules`), as an editor does, and so runs the native game's project too, and its unit tests, which link the tools API without `AlphaEngine::Engine`;

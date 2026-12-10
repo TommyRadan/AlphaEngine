@@ -1,0 +1,6 @@
+{
+    "format": "alphaengine.project",
+    "version": 1,
+    "name": "Consumer web input",
+    "startup_scene": "scenes/main.scene.json"
+}
