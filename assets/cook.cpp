@@ -2883,8 +2883,8 @@ namespace assets
 
     std::string cook_identity()
     {
-        // The compiler and whether the build is optimised, since floating point maths may round differently with
-        // either: the cook is the same bytes from the same tool build alone.
+        // The compiler and the build configuration, since floating point maths may round differently with either:
+        // the cook is the same bytes from the same tool build alone.
 #if defined(__clang__)
         const std::string compiler = "clang " + std::to_string(__clang_major__) + "." + std::to_string(__clang_minor__);
 #elif defined(__GNUC__)
@@ -2894,11 +2894,17 @@ namespace assets
 #else
         const std::string compiler = "unknown compiler";
 #endif
+        // The build configuration tells Development (optimised, asserts kept) from Debug and Release, which NDEBUG
+        // alone does not; a build with no configuration falls back to whether asserts are compiled out.
+        std::string_view configuration = ALPHAENGINE_CONFIGURATION;
+        if (configuration.empty())
+        {
 #if defined(NDEBUG)
-        constexpr std::string_view optimisation = "optimised";
+            configuration = "unnamed optimised";
 #else
-        constexpr std::string_view optimisation = "unoptimised";
+            configuration = "unnamed unoptimised";
 #endif
+        }
         std::string identity = core::version::get_version();
         identity += " ";
         identity += k_platform;
@@ -2909,7 +2915,7 @@ namespace assets
         identity += " ";
         identity += compiler;
         identity += " ";
-        identity += optimisation;
+        identity += configuration;
         return identity;
     }
 } // namespace assets

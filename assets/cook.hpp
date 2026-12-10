@@ -462,7 +462,7 @@ namespace assets
      * @brief What a machine that cooks another's remote units has to share
      *        with it to make the same bytes: the engine's version, the
      *        operating system, the engine's features, the compiler and
-     *        whether the tool is optimised.
+     *        the build configuration the tool was built in.
      */
     std::string cook_identity();
 } // namespace assets
