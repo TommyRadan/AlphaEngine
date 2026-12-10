@@ -386,6 +386,12 @@ namespace rendering_engine::gpu::shader_library
         }
     }
 
+    std::string asset_source_file(std::string_view path)
+    {
+        const std::lock_guard lock{state_mutex()};
+        return asset_file(path);
+    }
+
     std::vector<std::string_view> embedded_paths()
     {
         std::vector<std::string_view> paths;

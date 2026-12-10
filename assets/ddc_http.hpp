@@ -7,9 +7,9 @@
  *        team's server through (@ref http_ddc_remote) and the server itself
  *        (@ref ddc_http_server), which @c alpha_ddc_server runs.
  *
- * Built into the build tools alone (@c alpha_cook, @c alpha_ddc_server),
- * never into the engine. The protocol is plain HTTP/1.1, one request per
- * connection:
+ * Built into the build tools alone (@c alpha_cook, @c alpha_shaderc,
+ * @c alpha_ddc_server), never into the engine. The protocol is plain
+ * HTTP/1.1 (assets/build_http.hpp), one request per connection:
  * - @c GET @c <base>/<key> answers @c 200 with the entry file
  *   (assets/derived_data_cache.hpp) or @c 404;
  * - @c PUT @c <base>/<key> with an entry file as its body answers @c 201,
@@ -33,22 +33,12 @@
 #include <string_view>
 #include <vector>
 
+#include <assets/build_http.hpp>
 #include <assets/derived_data_cache.hpp>
 #include <core/os/tcp_socket.hpp>
 
 namespace assets
 {
-    /** @brief The parts of an @c http:// URL: host, port (80 by default) and base path (no trailing slash). */
-    struct http_url
-    {
-        std::string host;
-        std::uint16_t port{80};
-        std::string base;
-    };
-
-    /** @brief @p url split into its parts, or @c std::nullopt when it is no @c http:// URL. */
-    std::optional<http_url> parse_http_url(std::string_view url);
-
     /** @brief A shared store on a derived data cache server (see the file comment). */
     class http_ddc_remote final : public derived_data_remote
     {

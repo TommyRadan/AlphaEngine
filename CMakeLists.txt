@@ -301,13 +301,22 @@ endif()
 # (cmake/web.cmake).
 if(NOT EMSCRIPTEN)
     add_executable(alpha_cook)
-    target_sources(alpha_cook PRIVATE assets/cook_main.cpp assets/ddc_http.cpp assets/ddc_http.hpp)
+    target_sources(alpha_cook PRIVATE assets/cook_main.cpp assets/build_http.cpp assets/build_http.hpp
+        assets/ddc_http.cpp assets/ddc_http.hpp)
     # alpha_ddc_server is a minimal derived data cache server (assets/
     # ddc_server_main.cpp) for a team without a shared folder: the cook's
-    # derived data over HTTP. Its HTTP layer (assets/ddc_http.hpp) is built
-    # into the build tools alone, never into the engine.
+    # derived data over HTTP. Its HTTP layer (assets/ddc_http.hpp,
+    # assets/build_http.hpp) is built into the build tools alone, never into
+    # the engine.
     add_executable(alpha_ddc_server)
-    target_sources(alpha_ddc_server PRIVATE assets/ddc_server_main.cpp assets/ddc_http.cpp assets/ddc_http.hpp)
+    target_sources(alpha_ddc_server PRIVATE assets/ddc_server_main.cpp assets/build_http.cpp assets/build_http.hpp
+        assets/ddc_http.cpp assets/ddc_http.hpp)
+    # alpha_build_coordinator hands the units of the build tools' jobs to
+    # the workers that register with it (assets/build_coordinator.hpp), built
+    # into the build tools alone as well.
+    add_executable(alpha_build_coordinator)
+    target_sources(alpha_build_coordinator PRIVATE assets/build_coordinator_main.cpp assets/build_coordinator.cpp
+        assets/build_coordinator.hpp assets/build_http.cpp assets/build_http.hpp)
     # alpha_shaderc is the build's shader compiler (rendering_engine/gpu/
     # shaderc_main.cpp): it compiles the shader variants the engine's
     # shaders/variants.json and a game's variants.json list into the table a
@@ -316,7 +325,9 @@ if(NOT EMSCRIPTEN)
     # module beside the RHI to generate the shaders of a game's material
     # graphs (assets/material_graph.hpp) as the engine serves them.
     add_executable(alpha_shaderc)
-    target_sources(alpha_shaderc PRIVATE rendering_engine/gpu/shaderc_main.cpp)
+    target_sources(alpha_shaderc PRIVATE rendering_engine/gpu/shaderc_main.cpp assets/build_coordinator.cpp
+        assets/build_coordinator.hpp assets/build_http.cpp assets/build_http.hpp assets/ddc_http.cpp
+        assets/ddc_http.hpp)
 endif()
 
 # The module dependencies. A module's public headers use the types of the
@@ -358,6 +369,7 @@ endif()
 if(NOT EMSCRIPTEN)
     target_link_libraries(alpha_cook PRIVATE alpha_assets)
     target_link_libraries(alpha_ddc_server PRIVATE alpha_assets)
+    target_link_libraries(alpha_build_coordinator PRIVATE alpha_assets)
     target_link_libraries(alpha_shaderc PRIVATE alpha_rhi alpha_assets)
     # The table holds each variant in the code the build's backends read
     # (cmake/features.cmake): SPIR-V for Vulkan and for Metal, which
@@ -414,7 +426,7 @@ set(ALPHAENGINE_TARGETS
     alpha_core alpha_platform alpha_rhi alpha_assets alpha_render alpha_world alpha_app
     alpha_runner)
 if(NOT EMSCRIPTEN)
-    list(APPEND ALPHAENGINE_TARGETS alpha_cook alpha_shaderc alpha_ddc_server)
+    list(APPEND ALPHAENGINE_TARGETS alpha_cook alpha_shaderc alpha_ddc_server alpha_build_coordinator)
 endif()
 if(ALPHAENGINE_SHARED)
     list(APPEND ALPHAENGINE_TARGETS alpha_engine_shared)
@@ -567,6 +579,7 @@ set_target_properties(alpha_engine PROPERTIES
 add_executable(AlphaEngine::cook ALIAS alpha_cook)
 add_executable(AlphaEngine::shaderc ALIAS alpha_shaderc)
 add_executable(AlphaEngine::ddc_server ALIAS alpha_ddc_server)
+add_executable(AlphaEngine::build_coordinator ALIAS alpha_build_coordinator)
 
 # Threads — the core worker pool (core/job_pool) uses std::thread. MSVC links its
 # threading support implicitly; on Linux this pulls in pthread.

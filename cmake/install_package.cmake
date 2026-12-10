@@ -129,6 +129,7 @@ set_target_properties(alpha_engine PROPERTIES EXPORT_NAME Engine)
 set_target_properties(alpha_cook PROPERTIES EXPORT_NAME cook)
 set_target_properties(alpha_shaderc PROPERTIES EXPORT_NAME shaderc)
 set_target_properties(alpha_ddc_server PROPERTIES EXPORT_NAME ddc_server)
+set_target_properties(alpha_build_coordinator PROPERTIES EXPORT_NAME build_coordinator)
 set_target_properties(alpha_runner PROPERTIES EXPORT_NAME runner)
 if(ALPHAENGINE_SHARED)
     set_target_properties(alpha_engine_shared PROPERTIES EXPORT_NAME engine_shared)
@@ -191,7 +192,7 @@ if(ALPHAENGINE_SHARED)
         LIBRARY DESTINATION "${alpha_package_library_dir}" COMPONENT ${alpha_package_component} EXCLUDE_FROM_ALL
         RUNTIME DESTINATION "${alpha_package_library_dir}" COMPONENT ${alpha_package_component} EXCLUDE_FROM_ALL)
 endif()
-install(TARGETS alpha_cook alpha_shaderc alpha_ddc_server
+install(TARGETS alpha_cook alpha_shaderc alpha_ddc_server alpha_build_coordinator
     EXPORT AlphaEngineTargets
     RUNTIME DESTINATION "${alpha_package_bin_dir}" COMPONENT ${alpha_package_component} EXCLUDE_FROM_ALL)
 install(EXPORT AlphaEngineTargets

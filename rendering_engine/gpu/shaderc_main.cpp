@@ -11,7 +11,23 @@
  * @code
  * alpha_shaderc [--empty] [--content <dir>]... [--depfile <file>] [--jobs <n>] <variants.json>... <output.cpp>
  * alpha_shaderc --cache-out <dir> [--content <dir>]... [--jobs <n>] <variants.json>...
+ * alpha_shaderc --worker <url> --ddc-shared <dir or url> [--token <token>] [--ddc-token <token>]
  * @endcode
+ *
+ * Either of the first two forms takes @c --coordinator @c <url> with
+ * @c --ddc-shared (and @c --ddc, @c --token, @c --ddc-token), to hand its
+ * units to the workers of a build coordinator
+ * (assets/build_coordinator.hpp, @c alpha_build_coordinator): each unit a
+ * worker can compile (all but WGSL) goes to the coordinator with the text
+ * of the content files it reads, a worker run as the third form, by the
+ * same engine version, build type and compiler, compiles it into the
+ * shared derived data cache, and this run takes the units no worker has
+ * taken to compile itself. It then compiles every unit as without a
+ * coordinator, through that cache, which serves what the workers made, so
+ * the output is the same whatever the workers did, and a unit a worker
+ * failed or never finished compiles here. A worker compiles one unit at a
+ * time until it is stopped; @c --exit-after @c <n> makes it exit on leasing
+ * its @c n th unit without completing it, as a worker that dies does.
  *
  * A manifest is a JSON object whose @c variants array holds one object
  * per variant: the library @c path, the @c stage (@ref shader_stage_name)
@@ -66,6 +82,7 @@
 #include <algorithm>
 #include <atomic>
 #include <charconv>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -74,6 +91,7 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <set>
 #include <span>
@@ -88,15 +106,21 @@
 
 #include <nlohmann/json.hpp>
 
+#include <assets/build_coordinator.hpp>
+#include <assets/ddc_http.hpp>
 #include <assets/derived_data_cache.hpp>
 #include <assets/material_graph.hpp>
+#include <core/guid.hpp>
 #include <core/log.hpp>
+#include <core/os/os.hpp>
+#include <core/version.hpp>
 #include <core/vfs/vfs.hpp>
 #include <rendering_engine/gpu/shader_compiler.hpp>
+#include <rendering_engine/gpu/shader_compiler_dxc.hpp>
+#include <rendering_engine/gpu/shader_library.hpp>
 #include <rendering_engine/gpu/shader_library_generators.hpp>
 #include <rendering_engine/gpu/wgsl.hpp>
 #if defined(ALPHAENGINE_SHADERC_DXIL)
-#include <rendering_engine/gpu/shader_compiler_dxc.hpp>
 #include <rendering_engine/gpu/shader_dxil_reflection.hpp>
 #endif
 
@@ -115,13 +139,32 @@ namespace
         "table. --cache-out writes the variants, compiled as a tools build compiles them, into the\n"
         "derived data store <dir> under the keys a tools build's binary store keeps them by.\n"
         "--jobs compiles <n> variants at once (by default the hardware's threads); the output is the\n"
-        "same whatever <n>.\n";
+        "same whatever <n>.\n"
+        "       alpha_shaderc --worker <url> --ddc-shared <dir or url> [--token <token>] [--ddc-token <token>]\n"
+        "Either form above takes --coordinator <url> with --ddc-shared <dir or url> to hand its units to\n"
+        "the workers of alpha_build_coordinator at <url>, which compile them into that shared derived data\n"
+        "cache; the output is the same as without one. --worker runs as such a worker until stopped.\n"
+        "--token (else ALPHAENGINE_BUILD_COORDINATOR_TOKEN) is the coordinator's, --ddc-token (else\n"
+        "ALPHAENGINE_DDC_TOKEN) the cache server's, --ddc <dir> the local store.\n";
 
-    /** @brief A shader binary store over a derived data store, as a tools build's is over its local store. */
-    class cache_out_store final : public gpu::shader_binary_store
+    /**
+     * @brief A shader binary store over a derived data cache, as a tools build's is: a local store and, where one is
+     *        named, a shared folder or a server (assets/ddc_http.hpp).
+     */
+    class binary_store final : public gpu::shader_binary_store
     {
     public:
-        explicit cache_out_store(const std::filesystem::path& directory) : m_cache{directory} {}
+        binary_store(const std::filesystem::path& local, const std::string& shared, const std::string& token)
+            : m_cache{local,
+                      shared.empty() || shared.starts_with("http://") ? std::filesystem::path{}
+                                                                      : core::os::utf8_path(shared)}
+        {
+            if (const std::optional<assets::http_url> url = assets::parse_http_url(shared); url.has_value())
+            {
+                m_remote = std::make_unique<assets::http_ddc_remote>(*url, token);
+                m_cache.set_remote(m_remote.get());
+            }
+        }
 
         std::optional<found> get(std::string_view key) override
         {
@@ -149,7 +192,16 @@ namespace
 
     private:
         assets::derived_data_cache m_cache;
+        std::unique_ptr<assets::http_ddc_remote> m_remote;
         std::atomic<bool> m_failed{false};
+    };
+
+    /** @brief Where the derived data cache is, for a run that reaches one: --ddc, --ddc-shared and --ddc-token. */
+    struct store_options
+    {
+        std::filesystem::path local;
+        std::string shared;
+        std::string token;
     };
 
     struct compiled_variant
@@ -445,13 +497,349 @@ namespace
         gpu::set_runtime_shader_compilation(true);
     }
 
+    // -- the build coordinator ---------------------------------------------
+
+    /** @brief The tool a worker registers as and a job names (assets/build_coordinator.hpp). */
+    constexpr std::string_view k_tool = "alpha_shaderc";
+
+    // What a worker has to share with a sender to compile its units as it would: the engine's version, whether the
+    // tool compiles as a tools build does (with debug information) and the compiler's version.
+    std::string tool_version()
+    {
+#if defined(ALPHAENGINE_TOOLS)
+        constexpr std::string_view build = "tools";
+#else
+        constexpr std::string_view build = "release";
+#endif
+        return core::version::get_version() + " " + std::string{build} + " " + gpu::detail::dxc_version();
+    }
+
+    std::optional<gpu::shader_target> target_from_name(std::string_view name)
+    {
+        for (const gpu::shader_target target :
+             {gpu::shader_target::spirv, gpu::shader_target::dxil, gpu::shader_target::wgsl})
+        {
+            if (gpu::shader_target_name(target) == name)
+            {
+                return target;
+            }
+        }
+        return std::nullopt;
+    }
+
+    // A unit as a worker reads it: the variant, its target, and the text of every content or override file it reads
+    // (the shader and its includes; a generated shader's source), each by the library path it serves and the file
+    // under shaders/ it comes from, which the worker lays out as asset shaders of its own. A file the worker's build
+    // holds as this one does (an embedded shader) is not sent.
+    std::string unit_payload(const variant_unit& unit)
+    {
+        namespace shader_library = gpu::shader_library;
+        const auto& [path, stage, defines] = *unit.variant;
+        nlohmann::json files = nlohmann::json::array();
+        for (const std::string& file : gpu::shader_dependencies(path))
+        {
+            const shader_library::shader_origin origin = shader_library::origin(file);
+            std::string source;
+            std::string text;
+            if (origin == shader_library::shader_origin::asset)
+            {
+                source = shader_library::asset_source_file(file);
+                if (!core::default_vfs().read_text_file(std::string{shader_library::asset_directory} + source, text))
+                {
+                    continue;
+                }
+            }
+            else if (origin == shader_library::shader_origin::override_file)
+            {
+                source = file;
+                text = std::string{shader_library::source(file)};
+            }
+            else
+            {
+                continue;
+            }
+            files.push_back(nlohmann::json::array({file, source, text}));
+        }
+        nlohmann::json pairs = nlohmann::json::array();
+        for (const auto& [name, value] : defines)
+        {
+            pairs.push_back(nlohmann::json::array({name, value}));
+        }
+        return nlohmann::json{{"path", path},
+                              {"stage", gpu::shader_stage_name(stage)},
+                              {"defines", std::move(pairs)},
+                              {"target", gpu::shader_target_name(unit.target)},
+                              {"files", std::move(files)}}
+            .dump();
+    }
+
+    // Whether @p file is a relative path that stays below the directory it is joined to.
+    bool stays_below(const std::filesystem::path& file)
+    {
+        if (file.empty() || file.is_absolute() || file.has_root_name())
+        {
+            return false;
+        }
+        return std::none_of(file.begin(), file.end(), [](const std::filesystem::path& part) { return part == ".."; });
+    }
+
+    // Compiles the unit @p payload describes, its files laid out under @p scratch's shaders/ in place of the files the
+    // unit before laid out (@p laid_out: each library path and file), so the compile puts its binary into the store.
+    // False, with @p error set, when it does not compile.
+    bool run_unit(const std::string& payload,
+                  const std::filesystem::path& scratch,
+                  std::vector<std::pair<std::string, std::filesystem::path>>& laid_out,
+                  std::string& error)
+    {
+        std::error_code ignored;
+        for (const auto& [library_path, file] : laid_out)
+        {
+            std::filesystem::remove(file, ignored);
+            gpu::shader_library::refresh(library_path);
+        }
+        laid_out.clear();
+        try
+        {
+            const nlohmann::json unit = nlohmann::json::parse(payload);
+            const std::optional<gpu::shader_stage> stage =
+                gpu::shader_stage_from_name(unit.at("stage").get<std::string>());
+            const std::optional<gpu::shader_target> target = target_from_name(unit.at("target").get<std::string>());
+            if (!stage.has_value() || !target.has_value())
+            {
+                error = "the unit names no stage or target this tool knows";
+                return false;
+            }
+            for (const nlohmann::json& entry : unit.at("files"))
+            {
+                const std::string library_path = entry.at(0).get<std::string>();
+                const std::filesystem::path source = core::os::utf8_path(entry.at(1).get<std::string>());
+                if (!stays_below(source))
+                {
+                    error = "the unit names a file outside its shaders: " + entry.at(1).get<std::string>();
+                    return false;
+                }
+                const std::filesystem::path file = scratch / "shaders" / source;
+                const std::string text = entry.at(2).get<std::string>();
+                std::filesystem::create_directories(file.parent_path(), ignored);
+                std::string write_error;
+                if (!core::os::write_file(file, text.data(), text.size(), &write_error))
+                {
+                    error = "cannot lay out " + core::os::path_to_utf8(file) + ": " + write_error;
+                    return false;
+                }
+                laid_out.emplace_back(library_path, file);
+                gpu::shader_library::refresh(library_path);
+            }
+            gpu::shader_defines defines;
+            for (const nlohmann::json& pair : unit.at("defines"))
+            {
+                defines.emplace_back(pair.at(0).get<std::string>(), pair.at(1).get<std::string>());
+            }
+            gpu::compile_library_shader(unit.at("path").get<std::string>(), *stage, defines, *target);
+            return true;
+        }
+        catch (const std::exception& e)
+        {
+            error = e.what();
+            return false;
+        }
+    }
+
+    // --worker: compiles the units the coordinator at @p url leases this worker, one at a time, until it is stopped;
+    // each binary goes into the shared store @p stores names, which the senders read. With @p exit_after, exits on
+    // leasing that many units without completing the last, as a worker that dies part way through a unit would.
+    [[noreturn]] void run_worker(const assets::http_url& url,
+                                 const std::string& token,
+                                 const store_options& stores,
+                                 std::size_t exit_after)
+    {
+        prepare_compiler({});
+        const std::filesystem::path scratch =
+            std::filesystem::temp_directory_path() / ("alpha_shaderc_worker_" + core::guid::generate().to_string());
+        std::error_code ignored;
+        std::filesystem::create_directories(scratch / "shaders", ignored);
+        core::default_vfs().mount_directory(scratch);
+        // Every unit compiles into the shared store: the disk cache, which answers ahead of the store, is off, and the
+        // local store is the worker's own, so a hit there is one this worker also put into the shared store.
+        gpu::set_shader_cache_directory({});
+        binary_store store{scratch / "ddc", stores.shared, stores.token};
+        gpu::set_shader_binary_store(&store);
+
+        assets::build_coordinator_client client{url, token};
+        const std::string version = tool_version();
+        std::optional<std::uint64_t> id;
+        std::vector<std::pair<std::string, std::filesystem::path>> laid_out;
+        std::size_t leased = 0;
+        bool waiting = false;
+        for (;;)
+        {
+            core::logging::flush();
+            if (!id.has_value())
+            {
+                id = client.register_worker(k_tool, version);
+                if (!id.has_value())
+                {
+                    if (!waiting)
+                    {
+                        LOG_WRN("worker: the coordinator %s cannot be reached; trying again",
+                                client.describe().c_str());
+                        waiting = true;
+                    }
+                    std::this_thread::sleep_for(std::chrono::seconds{1});
+                    continue;
+                }
+                waiting = false;
+                LOG_INF("worker: worker %llu of %s at %s (%s)",
+                        static_cast<unsigned long long>(*id),
+                        std::string{k_tool}.c_str(),
+                        client.describe().c_str(),
+                        version.c_str());
+            }
+            assets::build_lease lease;
+            switch (client.lease(*id, lease))
+            {
+            case assets::build_coordinator_client::lease_answer::leased:
+                break;
+            case assets::build_coordinator_client::lease_answer::none:
+                std::this_thread::sleep_for(std::chrono::milliseconds{200});
+                continue;
+            case assets::build_coordinator_client::lease_answer::unknown_worker:
+                id.reset();
+                continue;
+            case assets::build_coordinator_client::lease_answer::unreachable:
+                std::this_thread::sleep_for(std::chrono::seconds{1});
+                continue;
+            }
+            if (exit_after != 0 && ++leased >= exit_after)
+            {
+                LOG_WRN("worker: leaving unit %zu of job %llu without completing it, as --exit-after asks",
+                        lease.unit,
+                        static_cast<unsigned long long>(lease.job));
+                core::logging::flush();
+                std::_Exit(3);
+            }
+            std::string error;
+            const bool ok = run_unit(lease.payload, scratch, laid_out, error);
+            if (!ok)
+            {
+                LOG_ERR("worker: unit %zu of job %llu: %s",
+                        lease.unit,
+                        static_cast<unsigned long long>(lease.job),
+                        error.c_str());
+            }
+            client.complete(*id, lease.job, lease.unit, ok, error);
+        }
+    }
+
+    // --coordinator: hands the units a worker can compile (all but WGSL, which no store keeps) to the coordinator's
+    // workers, and takes the ones still pending to compile here on @p jobs threads, until every one is made or the
+    // coordinator is out of reach. Each binary lands in the store the caller installed, so the caller's own pass over
+    // the units reads the workers' from there and compiles only what none made.
+    void distribute(const std::vector<variant_unit>& units, unsigned int jobs, assets::build_coordinator_client& client)
+    {
+        std::vector<std::size_t> remote;
+        std::vector<std::string> payloads;
+        for (std::size_t index = 0; index < units.size(); ++index)
+        {
+            if (units[index].target != gpu::shader_target::wgsl)
+            {
+                remote.push_back(index);
+                payloads.push_back(unit_payload(units[index]));
+            }
+        }
+        if (remote.empty())
+        {
+            return;
+        }
+        const std::optional<std::uint64_t> job = client.submit(k_tool, tool_version(), payloads);
+        if (!job.has_value())
+        {
+            LOG_WRN("the coordinator %s cannot be reached; compiling every unit here", client.describe().c_str());
+            return;
+        }
+        LOG_INF("job %llu: %zu units handed to the coordinator %s",
+                static_cast<unsigned long long>(*job),
+                remote.size(),
+                client.describe().c_str());
+        std::atomic<bool> finished{false};
+        std::atomic<std::size_t> here{0};
+        const unsigned int threads = jobs != 0 ? jobs : std::max(1u, std::thread::hardware_concurrency());
+        run_units(
+            threads,
+            threads,
+            [&](std::size_t)
+            {
+                while (!finished.load())
+                {
+                    std::size_t unit = 0;
+                    bool reached = false;
+                    if (client.take(*job, unit, reached) && unit < remote.size())
+                    {
+                        const variant_unit& taken = units[remote[unit]];
+                        // A failure is reported by the caller's pass, which compiles it again; here it
+                        // is only noted.
+                        try
+                        {
+                            gpu::compile_library_shader(
+                                taken.variant->path, taken.variant->stage, taken.variant->defines, taken.target);
+                        }
+                        catch (const std::exception& e)
+                        {
+                            LOG_DBG("%s: %s",
+                                    describe(taken.variant->path, taken.variant->stage, taken.variant->defines).c_str(),
+                                    e.what());
+                        }
+                        ++here;
+                        continue;
+                    }
+                    const std::optional<std::vector<assets::build_unit_status>> states =
+                        reached ? client.status(*job) : std::nullopt;
+                    if (!states.has_value() || std::none_of(states->begin(),
+                                                            states->end(),
+                                                            [](const assets::build_unit_status& state) {
+                                                                return state.state ==
+                                                                           assets::build_unit_state::pending ||
+                                                                       state.state == assets::build_unit_state::leased;
+                                                            }))
+                    {
+                        finished = true;
+                        break;
+                    }
+                    std::this_thread::sleep_for(std::chrono::milliseconds{100});
+                }
+            });
+        const std::optional<std::vector<assets::build_unit_status>> states = client.status(*job);
+        std::size_t made = 0;
+        std::size_t failed = 0;
+        if (states.has_value())
+        {
+            for (const assets::build_unit_status& state : *states)
+            {
+                made += state.state == assets::build_unit_state::done ? 1 : 0;
+                failed += state.state == assets::build_unit_state::failed ? 1 : 0;
+            }
+        }
+        else
+        {
+            LOG_WRN("the coordinator %s went out of reach; compiling the rest here", client.describe().c_str());
+        }
+        LOG_INF("job %llu: %zu units made by workers, %zu here, %zu failed on a worker",
+                static_cast<unsigned long long>(*job),
+                made,
+                here.load(),
+                failed);
+        client.finish(*job);
+    }
+
 #if defined(ALPHAENGINE_TOOLS)
     // --cache-out: every variant the manifests list compiled into the store at directory, for each target a tools
     // build compiles at run time. 0 when every one was written, 1 when one failed, 2 when a manifest does not read.
     int write_cache(const std::filesystem::path& directory,
                     const std::vector<std::filesystem::path>& manifest_files,
                     const std::vector<std::filesystem::path>& content_roots,
-                    unsigned int jobs)
+                    unsigned int jobs,
+                    const store_options& stores,
+                    assets::build_coordinator_client* coordinator)
     {
         std::vector<manifest_variant> variants;
         for (const std::filesystem::path& manifest_file : manifest_files)
@@ -464,7 +852,8 @@ namespace
         prepare_compiler(content_roots);
         // The disk cache answers ahead of the store, which would then be left without the variants it held.
         gpu::set_shader_cache_directory({});
-        cache_out_store store{directory};
+        // The workers' binaries come through the shared store, which the store at directory takes them from.
+        binary_store store{directory, coordinator != nullptr ? stores.shared : std::string{}, stores.token};
         gpu::set_shader_binary_store(&store);
 
         // WGSL is Tint's translation of the SPIR-V at run time, which the store does not keep.
@@ -478,6 +867,10 @@ namespace
         std::atomic<bool> failed{false};
         std::atomic<std::size_t> written{0};
         const std::vector<variant_unit> units = units_of(variants, targets);
+        if (coordinator != nullptr)
+        {
+            distribute(units, jobs, *coordinator);
+        }
         run_units(units.size(),
                   jobs,
                   [&](std::size_t index)
@@ -521,6 +914,12 @@ int main(int argc, char** argv)
     std::optional<std::filesystem::path> depfile;
     std::optional<std::filesystem::path> cache_out;
     unsigned int jobs = 0;
+    std::optional<std::string> worker_url;
+    std::optional<std::string> coordinator_url;
+    std::optional<std::string> coordinator_token;
+    std::optional<std::string> ddc_token;
+    std::size_t exit_after = 0;
+    store_options stores;
     std::vector<std::string_view> positional;
     for (int i = 1; i < argc; ++i)
     {
@@ -546,31 +945,101 @@ int main(int argc, char** argv)
         {
             cache_out.emplace(argv[++i]);
         }
-        else if (argument == "--jobs" && i + 1 < argc)
+        else if ((argument == "--jobs" || argument == "--exit-after") && i + 1 < argc)
         {
             const std::string_view value{argv[++i]};
-            if (std::from_chars(value.data(), value.data() + value.size(), jobs).ec != std::errc{})
+            const bool parsed =
+                argument == "--jobs"
+                    ? std::from_chars(value.data(), value.data() + value.size(), jobs).ec == std::errc{}
+                    : std::from_chars(value.data(), value.data() + value.size(), exit_after).ec == std::errc{};
+            if (!parsed)
             {
                 std::fputs(k_usage, stderr);
                 return 2;
             }
+        }
+        else if (argument == "--worker" && i + 1 < argc)
+        {
+            worker_url = argv[++i];
+        }
+        else if (argument == "--coordinator" && i + 1 < argc)
+        {
+            coordinator_url = argv[++i];
+        }
+        else if (argument == "--token" && i + 1 < argc)
+        {
+            coordinator_token = argv[++i];
+        }
+        else if (argument == "--ddc" && i + 1 < argc)
+        {
+            stores.local = core::os::utf8_path(argv[++i]);
+        }
+        else if (argument == "--ddc-shared" && i + 1 < argc)
+        {
+            stores.shared = argv[++i];
+        }
+        else if (argument == "--ddc-token" && i + 1 < argc)
+        {
+            ddc_token = argv[++i];
         }
         else
         {
             positional.push_back(argument);
         }
     }
-    if (positional.size() < (cache_out.has_value() ? 1u : 2u) ||
-        (cache_out.has_value() && (empty || depfile.has_value())))
+    // A worker reads no manifest; a sender and a worker reach the shared store the units' binaries travel through.
+    const bool bad_worker = worker_url.has_value() && (!positional.empty() || coordinator_url.has_value());
+    const bool needs_store = (worker_url.has_value() || coordinator_url.has_value()) && stores.shared.empty();
+    if ((!worker_url.has_value() && positional.size() < (cache_out.has_value() ? 1u : 2u)) ||
+        (cache_out.has_value() && (empty || depfile.has_value())) || bad_worker || needs_store)
     {
         std::fputs(k_usage, stderr);
         return 2;
     }
     core::logging::init(argc, argv);
+    if (!coordinator_token.has_value())
+    {
+        coordinator_token =
+            core::os::environment_variable("ALPHAENGINE_BUILD_COORDINATOR_TOKEN").value_or(std::string{});
+    }
+    stores.token = ddc_token.value_or(core::os::environment_variable("ALPHAENGINE_DDC_TOKEN").value_or(std::string{}));
+    if (stores.shared.starts_with("http://") && !assets::parse_http_url(stores.shared).has_value())
+    {
+        LOG_ERR("--ddc-shared %s is no http://<host>:<port> URL", stores.shared.c_str());
+        return 2;
+    }
+    if (stores.local.empty())
+    {
+        stores.local = assets::derived_data_cache::default_local_directory();
+    }
+    std::optional<assets::build_coordinator_client> coordinator;
+    for (const std::optional<std::string>* url : {&worker_url, &coordinator_url})
+    {
+        if (!url->has_value())
+        {
+            continue;
+        }
+        const std::optional<assets::http_url> parsed = assets::parse_http_url(**url);
+        if (!parsed.has_value())
+        {
+            LOG_ERR("%s is no http://<host>:<port> URL of a coordinator", (*url)->c_str());
+            return 2;
+        }
+        if (url == &worker_url)
+        {
+            run_worker(*parsed, *coordinator_token, stores, exit_after);
+        }
+        coordinator.emplace(*parsed, *coordinator_token);
+    }
     if (cache_out.has_value())
     {
 #if defined(ALPHAENGINE_TOOLS)
-        return write_cache(*cache_out, {positional.begin(), positional.end()}, content_roots, jobs);
+        return write_cache(*cache_out,
+                           {positional.begin(), positional.end()},
+                           content_roots,
+                           jobs,
+                           stores,
+                           coordinator.has_value() ? &*coordinator : nullptr);
 #else
         LOG_ERR("--cache-out: this alpha_shaderc is not a tools build (Debug, Development), so it does not compile "
                 "as a tools build does");
@@ -618,6 +1087,14 @@ int main(int argc, char** argv)
     // Each variant and target is a unit, compiled on jobs threads into a slot of its own; the table is sorted by key
     // after, so it is the same whatever the number of jobs.
     const std::vector<variant_unit> units = units_of(variants, targets);
+    // Through a coordinator, the workers' binaries come through the shared store, which the pass below reads.
+    std::optional<binary_store> store;
+    if (coordinator.has_value())
+    {
+        store.emplace(stores.local, stores.shared, stores.token);
+        gpu::set_shader_binary_store(&*store);
+        distribute(units, jobs, *coordinator);
+    }
     std::vector<std::optional<compiled_variant>> results(units.size());
     std::atomic<bool> failed{false};
     run_units(
@@ -663,6 +1140,7 @@ int main(int argc, char** argv)
             }
             results[index] = std::move(variant);
         });
+    gpu::set_shader_binary_store(nullptr);
     std::vector<compiled_variant> compiled;
     compiled.reserve(results.size());
     for (std::optional<compiled_variant>& result : results)

@@ -620,6 +620,107 @@ jobs:
           PY
 
   # ---------------------------------------------------------------------------
+  # distributed-build: the build coordinator (assets/build_coordinator.hpp)
+  # and two workers on one runner. alpha_build_coordinator serves on the
+  # loopback interface with short leases; one worker, alpha_shaderc
+  # --worker, compiles until it is stopped, the other exits on leasing its
+  # third unit without completing it, as a worker that dies does; and
+  # alpha_shaderc --coordinator builds the engine's table of shader
+  # variants through them and a shared derived data cache folder. The job
+  # fails unless the table is the same bytes as one built locally, the
+  # workers made some of its units and the dead worker's unit was offered
+  # again.
+  # ---------------------------------------------------------------------------
+  distributed-build:
+    name: distributed build (linux)
+    runs-on: ubuntu-24.04
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 1G
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install toolchain and dev headers
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ${LINUX_DEV_PACKAGES} ccache g++
+          g++ --version
+
+      - name: Cache FetchContent sources
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/_deps/*-src
+            build/_deps/*-subbuild
+          key: fetchcontent-${{ runner.os }}-${{ hashFiles('CMakeLists.txt') }}
+          restore-keys: fetchcontent-${{ runner.os }}-
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-linux-distributed-release-${{ github.sha }}
+          restore-keys: ccache-linux-distributed-release-
+
+      - name: Configure
+        run: |
+          cmake -S . -B build \
+            -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=gcc \
+            -DCMAKE_CXX_COMPILER=g++ \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DALPHAENGINE_WARNINGS_AS_ERRORS=ON \
+            -DALPHAENGINE_LTO=OFF
+
+      - name: Build the tools
+        run: cmake --build build --target alpha_shaderc alpha_build_coordinator
+
+      - name: Shader table through a coordinator and two workers
+        timeout-minutes: 20
+        env:
+          ALPHAENGINE_SHADER_CACHE: "off"
+        run: |
+          set -euo pipefail
+          work="${RUNNER_TEMP}/distributed"
+          mkdir -p "${work}"
+          url=http://127.0.0.1:18559
+          ./Binaries/alpha_build_coordinator --port 18559 --loopback --lease 5 > "${work}/coordinator.log" 2>&1 &
+          coordinator=$!
+          sleep 1
+          ./Binaries/alpha_shaderc --worker "${url}" --ddc-shared "${work}/shared" > "${work}/worker-1.log" 2>&1 &
+          worker=$!
+          ./Binaries/alpha_shaderc --worker "${url}" --ddc-shared "${work}/shared" --exit-after 3 \
+            > "${work}/worker-2.log" 2>&1 &
+          dying=$!
+          sleep 1
+          status=0
+          ./Binaries/alpha_shaderc --coordinator "${url}" --ddc-shared "${work}/shared" --ddc "${work}/sender-ddc" \
+            --jobs 1 shaders/variants.json "${work}/table-distributed.cpp" 2>&1 | tee "${work}/sender.log" || status=1
+          kill "${worker}" "${coordinator}" || true
+          wait "${dying}" || true
+          ./Binaries/alpha_shaderc --jobs 4 shaders/variants.json "${work}/table-local.cpp" > "${work}/local.log" 2>&1
+          cat "${work}/coordinator.log" "${work}/worker-2.log"
+          test "${status}" -eq 0
+          cmp "${work}/table-distributed.cpp" "${work}/table-local.cpp"
+          grep -q "as --exit-after asks" "${work}/worker-2.log"
+          grep -q "was not completed in time; offered again" "${work}/coordinator.log"
+          made=$(sed -n 's/.* \([0-9][0-9]*\) units made by workers.*/\1/p' "${work}/sender.log")
+          echo "units made by workers: ${made}"
+          test "${made:-0}" -gt 0
+
+      - name: Upload the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: distributed-build-logs
+          path: ${{ runner.temp }}/distributed/*.log
+          if-no-files-found: ignore
+
+  # ---------------------------------------------------------------------------
   # build: Windows MSVC build matrix (Debug, Development, Release), building
   # the default target (every module library, alpha_cook and
   # alpha_shaderc), then the unit tests (alpha_tests), which the default
