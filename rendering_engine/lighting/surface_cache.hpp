@@ -41,6 +41,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <unordered_map>
 #include <vector>
 
 #include <core/export.hpp>
@@ -48,6 +49,7 @@
 #include <core/math/vec3.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu/render_target.hpp>
+#include <rendering_engine/lighting/surface_cache_lighting.hpp>
 #include <rendering_engine/lighting/surface_cache_plan.hpp>
 #include <rendering_engine/renderables/draw_item.hpp>
 
@@ -63,15 +65,35 @@ namespace rendering_engine
     struct material;
     struct frame_context;
 
+    /**
+     * @brief The block one card is lit with (the CardLight block of
+     *        @c shaders/passes/surface_cache_lighting.hlsl, std140): the
+     *        inverse of its projection, its proxy's world matrix and its
+     *        tile's first texel and size.
+     */
+    struct gpu_surface_card_light
+    {
+        core::math::mat4 card_to_object{};
+        core::math::mat4 world{};
+        std::array<float, 4> tile{};
+    };
+    static_assert(sizeof(gpu_surface_card_light) == 144);
+
     /** @brief See the file comment. */
     struct ALPHA_API surface_cache
     {
         /**
          * @brief A cache on @p device of an atlas @p resolution texels a side
          *        (rounded down to a power of two), capturing at most
-         *        @p capture_budget cards a frame.
+         *        @p capture_budget and lighting at most @p lighting_budget
+         *        cards a frame, lit with the scene pass's per-frame layout
+         *        @p frame_layout at slot 0.
          */
-        surface_cache(gpu::device& device, uint32_t resolution, uint32_t capture_budget);
+        surface_cache(gpu::device& device,
+                      gpu::bind_group_layout frame_layout,
+                      uint32_t resolution,
+                      uint32_t capture_budget,
+                      uint32_t lighting_budget);
         ~surface_cache();
 
         surface_cache(const surface_cache&) = delete;
@@ -101,8 +123,41 @@ namespace rendering_engine
         /** @brief Records the captures @ref prepare_capture prepared into the atlas. */
         void record_capture(gpu::command_encoder& encoder);
 
+        /**
+         * @brief Whether the view @p ctx describes lights this frame's cards
+         *        (lighting/surface_cache_lighting.hpp's schedule): the view
+         *        that captured them, or the first primary view of a frame
+         *        with nothing to capture, which then records
+         *        @ref record_lighting. Uploads each card's block.
+         */
+        bool prepare_lighting(const frame_context& ctx);
+
+        /** @brief Records the lighting @ref prepare_lighting prepared into the radiance atlas. */
+        void record_lighting(gpu::command_encoder& encoder);
+
         /** @brief The atlas's targets: 0 the albedo, 1 the normal and depth, 2 the emission. */
         gpu::texture atlas_texture(uint32_t index) const noexcept;
+
+        /**
+         * @brief The radiance atlas (@c rgba16_float, the atlas's layout):
+         *        the light leaving each captured texel, as last lit; black
+         *        where no surface is.
+         */
+        gpu::texture radiance_texture() const noexcept
+        {
+            return m_radiance;
+        }
+
+        const surface_cache_lighting_schedule& lighting() const noexcept
+        {
+            return m_lighting;
+        }
+
+        /** @brief The cards lit this frame, by @ref record_lighting. */
+        uint32_t lit() const noexcept
+        {
+            return m_lit;
+        }
 
         const surface_cache_plan& plan() const noexcept
         {
@@ -115,7 +170,7 @@ namespace rendering_engine
             return m_captured;
         }
 
-        /** @brief The bytes of the atlas's targets. */
+        /** @brief The bytes of the atlas's targets and the radiance atlas. */
         std::size_t memory_bytes() const noexcept;
 
     private:
@@ -129,6 +184,23 @@ namespace rendering_engine
             material* mat{nullptr};
             uint32_t first_index{0};
             uint32_t index_count{0};
+        };
+
+        // What a card lit this frame is lit with, gathered by update.
+        struct pending_light
+        {
+            gpu_surface_card_light block{};
+            shadow_atlas_tile tile{};
+            uint32_t width{0};
+            uint32_t height{0};
+        };
+
+        // What each instance was last seen with: whether its revision or
+        // its placement moved tells the schedule it changed.
+        struct last_seen
+        {
+            uint64_t revision{0};
+            core::math::mat4 world{};
         };
 
         // What prepare_capture prepared for one capture.
@@ -158,5 +230,25 @@ namespace rendering_engine
         // The draw of each prepared capture, from the view's scene draws.
         std::vector<draw_item> m_items;
         uint32_t m_captured{0};
+
+        // The lighting: the radiance atlas and its target, the schedule, the
+        // pipeline over the scene's per-frame layout and the cache's group,
+        // and the frame's cards.
+        gpu::bind_group_layout m_frame_layout{};
+        surface_cache_lighting_schedule m_lighting;
+        gpu::texture m_radiance{};
+        gpu::render_target m_radiance_target{};
+        bool m_radiance_cleared{false};
+        gpu::shader_module m_lighting_vertex{};
+        gpu::shader_module m_lighting_fragment{};
+        gpu::bind_group_layout m_card_layout{};
+        gpu::bind_group m_card_group{};
+        gpu::pipeline m_lighting_pipeline{};
+        std::unordered_map<uint64_t, last_seen> m_last_seen;
+        std::vector<pending_light> m_pending_lights;
+        std::vector<uint32_t> m_light_offsets;
+        std::array<uint32_t, 3> m_scene_offsets{};
+        uint64_t m_lit_frame{~uint64_t{0}};
+        uint32_t m_lit{0};
     };
 } // namespace rendering_engine

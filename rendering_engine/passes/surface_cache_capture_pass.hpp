@@ -5,7 +5,8 @@
  * @file surface_cache_capture_pass.hpp
  * @brief Captures the frame's surface cards into the surface cache
  *        (lighting/surface_cache.hpp), in the primary view after the scene
- *        pass, whose per-frame group and draws it draws them with.
+ *        pass, whose per-frame group and draws it draws them with, and
+ *        lights a budget of them into its radiance atlas.
  */
 
 #pragma once
@@ -33,6 +34,35 @@ namespace rendering_engine
             io.read(frame_resources::scene_view);
             // It draws into the cache's own atlas, which no pass of the
             // frame reads yet.
+            io.side_effects();
+        }
+
+    private:
+        surface_cache* m_cache{nullptr};
+        bool m_runs{false};
+    };
+
+    /**
+     * @brief Lights the frame's budget of the surface cache's cards into its
+     *        radiance atlas (lighting/surface_cache_lighting.hpp), right
+     *        after the capture pass, with the scene pass's lights and
+     *        shadows; records nothing on a frame with no card to light.
+     */
+    struct ALPHA_API surface_cache_lighting_pass : pass
+    {
+        void prepare(const frame_context& ctx) override;
+        void record(gpu::command_encoder& encoder, const frame_context& ctx) override;
+
+        const char* name() const override
+        {
+            return builtin_passes::surface_cache_lighting;
+        }
+
+        void declare_io(pass_io_builder& io) const override
+        {
+            io.read_optional(frame_resources::surface_cache);
+            io.read(frame_resources::scene_view);
+            // It draws into the cache's own radiance atlas.
             io.side_effects();
         }
 

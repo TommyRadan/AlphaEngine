@@ -59,6 +59,7 @@
 #include <rendering_engine/passes/post/light_cluster_heatmap_pass.hpp>
 #include <rendering_engine/passes/post/motion_blur_pass.hpp>
 #include <rendering_engine/passes/post/reactive_mask_pass.hpp>
+#include <rendering_engine/passes/post/surface_cache_debug_pass.hpp>
 #include <rendering_engine/passes/post/taa_pass.hpp>
 #include <rendering_engine/passes/post/temporal_upscaler.hpp>
 #include <rendering_engine/passes/post/tonemap_pass.hpp>
@@ -549,6 +550,22 @@ void rendering_engine::renderer::init(const render_services& services)
             LOG_WRN("renderer: distance fields asked for, but the device cannot compose them; they stay off");
         }
     }
+    m_split_submit = graphics.split_submit;
+    // The passes that can run on the async compute queue run there when
+    // the device has one of its own (auto) or always (on), as work on the
+    // graphics queue with the same synchronisation when it has none.
+    const bool async_compute =
+        graphics.async_compute == async_compute_mode::on ||
+        (graphics.async_compute == async_compute_mode::automatic && device.features().async_compute);
+    m_passes.set_async_compute(async_compute);
+    LOG_INF("Rendering Engine: async compute %s (%s, %s)",
+            async_compute ? "on" : "off",
+            async_compute_mode_name(graphics.async_compute),
+            device.features().async_compute ? "the device has an async compute queue" : "no async compute queue");
+    // The material library below is built against the same per-frame
+    // layout the scene pass binds at slot 0, and so is the volumetric
+    // fog's march.
+    const gpu::bind_group_layout scene_frame_layout = scene->frame_bind_group_layout();
     // The surface cache of dynamic global illumination, on a device with
     // compute; the asset cache then places the cards of the rigid meshes
     // that arrive without them.
@@ -556,8 +573,11 @@ void rendering_engine::renderer::init(const render_services& services)
     {
         if (device.features().compute)
         {
-            m_surface_cache = std::make_unique<rendering_engine::surface_cache>(
-                device, graphics.surface_cache_resolution, graphics.surface_cache_capture_budget);
+            m_surface_cache = std::make_unique<rendering_engine::surface_cache>(device,
+                                                                                scene_frame_layout,
+                                                                                graphics.surface_cache_resolution,
+                                                                                graphics.surface_cache_capture_budget,
+                                                                                graphics.surface_cache_lighting_budget);
             if (!m_surface_cache->supported())
             {
                 m_surface_cache.reset();
@@ -578,22 +598,6 @@ void rendering_engine::renderer::init(const render_services& services)
                     "the lighting stays baked");
         }
     }
-    m_split_submit = graphics.split_submit;
-    // The passes that can run on the async compute queue run there when
-    // the device has one of its own (auto) or always (on), as work on the
-    // graphics queue with the same synchronisation when it has none.
-    const bool async_compute =
-        graphics.async_compute == async_compute_mode::on ||
-        (graphics.async_compute == async_compute_mode::automatic && device.features().async_compute);
-    m_passes.set_async_compute(async_compute);
-    LOG_INF("Rendering Engine: async compute %s (%s, %s)",
-            async_compute ? "on" : "off",
-            async_compute_mode_name(graphics.async_compute),
-            device.features().async_compute ? "the device has an async compute queue" : "no async compute queue");
-    // The material library below is built against the same per-frame
-    // layout the scene pass binds at slot 0, and so is the volumetric
-    // fog's march.
-    const gpu::bind_group_layout scene_frame_layout = scene->frame_bind_group_layout();
     // The skybox composites the environment cube map into the HDR target
     // where no geometry was drawn; dormant while the world has none.
     auto skybox = std::make_unique<skybox_pass>(device);
@@ -766,6 +770,7 @@ void rendering_engine::renderer::init(const render_services& services)
     // scene pass's per-frame group; it records nothing without a cache or
     // a card to capture.
     add_pass(std::make_unique<surface_cache_capture_pass>(), pass_placement::in(render_stage::scene));
+    add_pass(std::make_unique<surface_cache_lighting_pass>(), pass_placement::in(render_stage::scene));
     // The screen-space subsurface diffusion blurs, in place, the diffuse
     // light the scattering materials hand it apart, before the sky and
     // the particles draw over the scene; it records nothing on a frame
@@ -836,6 +841,8 @@ void rendering_engine::renderer::init(const render_services& services)
     add_pass(std::make_unique<distance_field_debug_pass>(device), pass_placement::in(render_stage::post));
     set_pass_enabled(builtin_passes::distance_field_debug,
                      graphics.distance_field_debug && m_global_distance_field != nullptr);
+    add_pass(std::make_unique<surface_cache_debug_pass>(device), pass_placement::in(render_stage::post));
+    set_pass_enabled(builtin_passes::surface_cache_debug, graphics.surface_cache_debug && m_surface_cache != nullptr);
 #endif
     add_pass(std::move(fxaa), pass_placement::in(render_stage::post));
     add_pass(std::move(ui), pass_placement::in(render_stage::ui));

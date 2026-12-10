@@ -342,6 +342,12 @@ namespace rendering_engine
         bool distance_field_debug{false};
 
         /**
+         * @brief Whether the surface cache's radiance atlas draws over a corner of the image from the first frame
+         *        (tools builds, with @ref global_illumination @c dynamic).
+         */
+        bool surface_cache_debug{false};
+
+        /**
          * @brief Whether the ambient occlusion traces cones through the global distance field past the screen-space
          *        occlusion's reach (@c rendering_engine::distance_field_lighting_pass), with @ref distance_fields on;
          *        the depth pre-pass then runs on every view. Off by default. Read once during rendering-engine init.
@@ -434,6 +440,16 @@ namespace rendering_engine
          *        default. Read once during rendering-engine init.
          */
         uint32_t surface_cache_capture_budget{64};
+
+        /** @brief The most cards @ref surface_cache_lighting_budget takes. */
+        static constexpr uint32_t max_surface_cache_lighting_budget = 4096;
+
+        /**
+         * @brief The most surface cards lit again a frame (@c rendering_engine::surface_cache_lighting_schedule):
+         *        those never lit first, then those whose proxy moved, then those lit longest ago; 64 by default. Read
+         *        once during rendering-engine init.
+         */
+        uint32_t surface_cache_lighting_budget{64};
 
         /** @brief Upper bound of @ref local_light_budget. */
         static constexpr unsigned int max_local_light_budget = 65536;

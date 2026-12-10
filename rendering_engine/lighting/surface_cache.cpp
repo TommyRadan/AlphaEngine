@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <iterator>
 #include <unordered_map>
 
 #include <core/log.hpp>
@@ -63,10 +64,16 @@ namespace rendering_engine
         }
     } // namespace
 
-    surface_cache::surface_cache(gpu::device& device, uint32_t resolution, uint32_t capture_budget) : m_device(&device)
+    surface_cache::surface_cache(gpu::device& device,
+                                 gpu::bind_group_layout frame_layout,
+                                 uint32_t resolution,
+                                 uint32_t capture_budget,
+                                 uint32_t lighting_budget)
+        : m_device(&device), m_frame_layout(frame_layout)
     {
         m_resolution = std::bit_floor(std::max(resolution, 256u));
         m_plan.configure(m_resolution, min_tile, capture_budget);
+        m_lighting.configure(lighting_budget);
 
         // The atlas's targets are textures of the cache's own, which the
         // passes that light and read it bind, attached to one target with
@@ -106,8 +113,74 @@ namespace rendering_engine
         clear.attachments = {formats};
         m_clear_pipeline = device.create_pipeline(clear);
 
+        // The radiance atlas, lit a card at a time with the scene's lights
+        // through its per-frame group and the cache's own group: the card's
+        // block and the capture's three targets.
+        gpu::texture_descriptor radiance{};
+        radiance.format = gpu::texture_format::rgba16_float;
+        radiance.width = m_resolution;
+        radiance.height = m_resolution;
+        radiance.usage = gpu::texture_usage_sampled | gpu::texture_usage_render_attachment;
+        m_radiance = device.create_texture(radiance);
+        device.set_debug_name(m_radiance, "surface cache radiance");
+        gpu::render_target_descriptor radiance_target{};
+        gpu::attachment_desc radiance_attachment{gpu::texture_format::rgba16_float};
+        radiance_attachment.texture = m_radiance;
+        radiance_target.color.push_back(radiance_attachment);
+        radiance_target.width = m_resolution;
+        radiance_target.height = m_resolution;
+        radiance_target.with_depth = false;
+        m_radiance_target = device.create_render_target(radiance_target);
+
+        gpu::bind_group_layout_descriptor card_layout{};
+        gpu::bind_group_layout_entry block{0, gpu::binding_kind::uniform_buffer};
+        block.stages = gpu::shader_stages_fragment;
+        block.has_dynamic_offset = true;
+        card_layout.entries.push_back(block);
+        for (uint32_t binding = 1; binding <= 3; ++binding)
+        {
+            gpu::bind_group_layout_entry texture{binding, gpu::binding_kind::texture};
+            texture.stages = gpu::shader_stages_fragment;
+            card_layout.entries.push_back(texture);
+        }
+        m_card_layout = device.create_bind_group_layout(card_layout);
+        gpu::bind_group_descriptor card_group{};
+        card_group.layout = m_card_layout;
+        gpu::binding_value block_value{};
+        block_value.binding = 0;
+        block_value.kind = gpu::binding_kind::uniform_buffer;
+        block_value.buffer_value = device.upload_buffer();
+        block_value.size = sizeof(gpu_surface_card_light);
+        card_group.entries.push_back(block_value);
+        for (uint32_t i = 0; i < m_textures.size(); ++i)
+        {
+            gpu::binding_value texture{};
+            texture.binding = i + 1;
+            texture.kind = gpu::binding_kind::texture;
+            texture.texture_value = m_textures[i];
+            card_group.entries.push_back(texture);
+        }
+        m_card_group = device.create_bind_group(card_group);
+
+        m_lighting_vertex =
+            gpu::create_library_shader_module(device, "passes/surface_cache_lighting.hlsl", gpu::shader_stage::vertex);
+        m_lighting_fragment = gpu::create_library_shader_module(
+            device, "passes/surface_cache_lighting.hlsl", gpu::shader_stage::fragment);
+        gpu::pipeline_descriptor lighting{};
+        lighting.vertex_shader = m_lighting_vertex;
+        lighting.fragment_shader = m_lighting_fragment;
+        lighting.depth.test_enabled = false;
+        lighting.depth.write_enabled = false;
+        lighting.depth.compare = gpu::compare_function::always;
+        lighting.rasterizer.cull = gpu::cull_mode::none;
+        lighting.attachments = {gpu::attachment_formats::single_color(gpu::texture_format::rgba16_float)};
+        lighting.bind_group_layouts = {m_frame_layout, m_card_layout};
+        m_lighting_pipeline = device.create_pipeline(lighting);
+
         m_supported = m_target.valid() && m_clear_pipeline.valid() &&
-                      std::all_of(m_textures.begin(), m_textures.end(), [](gpu::texture t) { return t.valid(); });
+                      std::all_of(m_textures.begin(), m_textures.end(), [](gpu::texture t) { return t.valid(); }) &&
+                      m_radiance.valid() && m_radiance_target.valid() && m_card_group.valid() &&
+                      m_lighting_pipeline.valid();
         if (!m_supported)
         {
             LOG_ERR("surface cache: the atlas or its clear pipeline could not be made; no surface is cached");
@@ -116,11 +189,31 @@ namespace rendering_engine
 
     surface_cache::~surface_cache()
     {
-        if (m_clear_pipeline.valid())
+        for (gpu::pipeline* pipeline : {&m_clear_pipeline, &m_lighting_pipeline})
         {
-            m_device->destroy(m_clear_pipeline);
+            if (pipeline->valid())
+            {
+                m_device->destroy(*pipeline);
+            }
         }
-        for (gpu::shader_module* shader : {&m_clear_vertex, &m_clear_fragment})
+        if (m_card_group.valid())
+        {
+            m_device->destroy(m_card_group);
+        }
+        if (m_card_layout.valid())
+        {
+            m_device->destroy(m_card_layout);
+        }
+        if (m_radiance_target.valid())
+        {
+            m_device->destroy(m_radiance_target);
+        }
+        if (m_radiance.valid())
+        {
+            m_device->destroy(m_radiance);
+        }
+        for (gpu::shader_module* shader :
+             {&m_clear_vertex, &m_clear_fragment, &m_lighting_vertex, &m_lighting_fragment})
         {
             if (shader->valid())
             {
@@ -147,16 +240,19 @@ namespace rendering_engine
 
     std::size_t surface_cache::memory_bytes() const noexcept
     {
-        // rgba8, two rgba16f and a 32-bit depth a texel.
-        constexpr std::size_t texel_bytes = 4 + 8 + 8 + 4;
+        // rgba8, three rgba16f (the normal and depth, the emission and the
+        // radiance) and a 32-bit depth a texel.
+        constexpr std::size_t texel_bytes = 4 + 8 + 8 + 8 + 4;
         return m_supported ? static_cast<std::size_t>(m_resolution) * m_resolution * texel_bytes : 0;
     }
 
     void surface_cache::update(const render_world& world, const math::vec3& camera)
     {
         m_pending.clear();
+        m_pending_lights.clear();
         m_instances.clear();
         m_captured = 0;
+        m_lit = 0;
         if (!m_supported)
         {
             return;
@@ -186,6 +282,46 @@ namespace rendering_engine
             m_instances.push_back(instance);
         }
         m_plan.update(m_instances);
+
+        // The cards to light: an instance changed when it is new, or its
+        // revision or its placement moved since the last frame.
+        std::vector<surface_cache_lighting_instance> lighting;
+        lighting.reserve(m_instances.size());
+        std::unordered_map<uint64_t, last_seen> seen;
+        seen.reserve(m_instances.size());
+        for (const surface_cache_instance& instance : m_instances)
+        {
+            const mesh_proxy& proxy = proxies[by_key.at(instance.key)];
+            const auto last = m_last_seen.find(instance.key);
+            const bool changed =
+                last == m_last_seen.end() || last->second.revision != instance.revision ||
+                !std::equal(std::begin(proxy.world.m), std::end(proxy.world.m), std::begin(last->second.world.m));
+            lighting.push_back({instance.key, m_plan.captured(instance.key), instance.distance, changed});
+            seen.emplace(instance.key, last_seen{instance.revision, proxy.world});
+        }
+        m_last_seen = std::move(seen);
+        m_lighting.update(lighting);
+        for (const surface_cache_lit_card& lit : m_lighting.lit())
+        {
+            const mesh_proxy& proxy = proxies[by_key.at(lit.key)];
+            const std::span<const shadow_atlas_tile> tiles = m_plan.tiles(lit.key);
+            if (lit.card >= tiles.size())
+            {
+                continue;
+            }
+            const assets::surface_card& card = (*proxy.source.mesh->surface_cards)[lit.card];
+            pending_light pending{};
+            pending.block.card_to_object = math::inverse(surface_card_projection(card));
+            pending.block.world = proxy.world;
+            pending.block.tile = {static_cast<float>(tiles[lit.card].x),
+                                  static_cast<float>(tiles[lit.card].y),
+                                  static_cast<float>(card.width),
+                                  static_cast<float>(card.height)};
+            pending.tile = tiles[lit.card];
+            pending.width = card.width;
+            pending.height = card.height;
+            m_pending_lights.push_back(pending);
+        }
 
         for (const surface_cache_capture& capture : m_plan.captures())
         {
@@ -324,5 +460,61 @@ namespace rendering_engine
             ++m_captured;
         }
         pass->end();
+    }
+
+    bool surface_cache::prepare_lighting(const frame_context& ctx)
+    {
+        if (!m_supported || m_pending_lights.empty() || !ctx.primary_view || m_lit_frame == ctx.frame_index ||
+            ctx.resources == nullptr)
+        {
+            return false;
+        }
+        const scene_view_data* scene = ctx.resources->find(frame_resources::scene_view);
+        if (scene == nullptr || !scene->frame_group.valid())
+        {
+            return false;
+        }
+        m_light_offsets.clear();
+        for (const pending_light& pending : m_pending_lights)
+        {
+            const gpu::upload_allocation uploaded = gpu::upload(*m_device, &pending.block, sizeof(pending.block));
+            if (!uploaded.valid())
+            {
+                break;
+            }
+            m_light_offsets.push_back(uploaded.dynamic_offset());
+        }
+        m_frame_group = scene->frame_group;
+        m_scene_offsets = scene->frame_offsets;
+        m_lit_frame = ctx.frame_index;
+        return !m_light_offsets.empty();
+    }
+
+    void surface_cache::record_lighting(gpu::command_encoder& encoder)
+    {
+        gpu::render_pass_descriptor descriptor{};
+        descriptor.target = m_radiance_target;
+        // Cleared whole the first time, each card's tile drawn over after.
+        descriptor.color[0].load = m_radiance_cleared ? gpu::load_op::load : gpu::load_op::clear;
+        descriptor.color[0].clear_color = {0.0f, 0.0f, 0.0f, 0.0f};
+        descriptor.use_depth = false;
+        auto pass = encoder.begin_render_pass(descriptor);
+        m_radiance_cleared = true;
+        pass->set_pipeline(m_lighting_pipeline);
+        pass->set_bind_group(0, m_frame_group, m_scene_offsets);
+        for (std::size_t i = 0; i < m_light_offsets.size(); ++i)
+        {
+            const pending_light& pending = m_pending_lights[i];
+            const auto x = static_cast<int>(pending.tile.x);
+            const auto y = static_cast<int>(pending.tile.y);
+            const auto width = static_cast<int>(pending.width);
+            const auto height = static_cast<int>(pending.height);
+            pass->set_viewport(x, y, width, height);
+            pass->set_scissor(x, y, width, height);
+            pass->set_bind_group(1, m_card_group, {&m_light_offsets[i], 1});
+            pass->draw(3, 1, 0);
+        }
+        pass->end();
+        m_lit = static_cast<uint32_t>(m_light_offsets.size());
     }
 } // namespace rendering_engine

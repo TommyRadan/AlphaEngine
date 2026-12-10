@@ -418,6 +418,11 @@ namespace rendering_engine
             .with_env("ALPHAENGINE_DISTANCE_FIELD_DEBUG")
             .with_cli("--distance-field-debug", core::settings_cli_style::presence)
             .with_help("  --distance-field-debug   draw the global distance field over the image (tools builds)\n");
+        graphics_section.add_flag("surface_cache_debug", &graphics_settings::surface_cache_debug)
+            .with_env("ALPHAENGINE_SURFACE_CACHE_DEBUG")
+            .with_cli("--surface-cache-debug", core::settings_cli_style::presence)
+            .with_help("  --surface-cache-debug    draw the surface cache's radiance over a corner of the image\n"
+                       "                           (tools builds)\n");
         graphics_section.add_flag("distance_field_ao", &graphics_settings::distance_field_ao)
             .with_env("ALPHAENGINE_DISTANCE_FIELD_AO")
             .with_cli("--distance-field-ao", core::settings_cli_style::presence)
@@ -486,6 +491,15 @@ namespace rendering_engine
             .with_cli("--surface-cache-capture-budget")
             .with_help("  --surface-cache-capture-budget <n>\n"
                        "                           most surface cards captured a frame\n");
+        graphics_section
+            .add_count("surface_cache_lighting_budget",
+                       &graphics_settings::surface_cache_lighting_budget,
+                       1,
+                       graphics_settings::max_surface_cache_lighting_budget)
+            .with_env("ALPHAENGINE_SURFACE_CACHE_LIGHTING_BUDGET")
+            .with_cli("--surface-cache-lighting-budget")
+            .with_help("  --surface-cache-lighting-budget <n>\n"
+                       "                           most surface cards lit again a frame\n");
         graphics_section.add_count("anisotropy", &graphics_settings::anisotropy, 1, graphics_settings::max_anisotropy)
             .with_env("ALPHAENGINE_ANISOTROPY")
             .with_cli("--anisotropy")
