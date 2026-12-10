@@ -10,6 +10,10 @@ target_sources(alpha_render PRIVATE
     depth_prepass.hpp
     depth_pyramid.cpp
     depth_pyramid.hpp
+    distance_field_lighting.cpp
+    distance_field_lighting.hpp
+    distance_field_lighting_pass.cpp
+    distance_field_lighting_pass.hpp
     cluster_lod.cpp
     cluster_lod.hpp
     dynamic_irradiance_pass.cpp

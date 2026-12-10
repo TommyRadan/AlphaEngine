@@ -404,6 +404,15 @@ namespace rendering_engine
             .with_env("ALPHAENGINE_DISTANCE_FIELD_DEBUG")
             .with_cli("--distance-field-debug", core::settings_cli_style::presence)
             .with_help("  --distance-field-debug   draw the global distance field over the image (tools builds)\n");
+        graphics_section.add_flag("distance_field_ao", &graphics_settings::distance_field_ao)
+            .with_env("ALPHAENGINE_DISTANCE_FIELD_AO")
+            .with_cli("--distance-field-ao", core::settings_cli_style::presence)
+            .with_help("  --distance-field-ao      trace ambient occlusion through the global distance field\n");
+        graphics_section.add_flag("distance_field_shadows", &graphics_settings::distance_field_shadows)
+            .with_env("ALPHAENGINE_DISTANCE_FIELD_SHADOWS")
+            .with_cli("--distance-field-shadows", core::settings_cli_style::presence)
+            .with_help("  --distance-field-shadows soft sun shadows from the global distance field past the\n"
+                       "                           shadow maps\n");
         graphics_section.add_flag("surface_target", &graphics_settings::surface_target)
             .with_env("ALPHAENGINE_SURFACE_TARGET")
             .with_cli("--surface-target", core::settings_cli_style::presence)

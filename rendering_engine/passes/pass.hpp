@@ -60,6 +60,8 @@ namespace rendering_engine
         inline constexpr const char* depth_prepass = "depth_prepass";
         inline constexpr const char* ambient_occlusion = "ambient_occlusion";
         inline constexpr const char* ray_traced_shadows = "ray_traced_shadows";
+        // Ambient occlusion and the sun's soft shadow from the global distance field.
+        inline constexpr const char* distance_field_lighting = "distance_field_lighting";
         inline constexpr const char* ray_traced_reflections = "ray_traced_reflections";
         inline constexpr const char* dynamic_irradiance = "dynamic_irradiance";
         inline constexpr const char* screen_space_reflections = "screen_space_reflections";

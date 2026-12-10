@@ -30,6 +30,7 @@ target_sources(alpha_tests PRIVATE
     dynamic_irradiance_tests.cpp
     display_output_tests.cpp
     display_tests.cpp
+    distance_field_lighting_tests.cpp
     draw_data_tests.cpp
     draw_records_tests.cpp
     draw_sort_tests.cpp

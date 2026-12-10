@@ -136,6 +136,7 @@
     {"path": "passes/ray_traced_reflection_temporal.hlsl", "stage": "compute", "defines": []},
     {"path": "passes/ray_traced_reflections.hlsl", "stage": "compute", "defines": []},
     {"path": "passes/global_distance_field.hlsl", "stage": "compute", "defines": []},
+    {"path": "passes/distance_field_lighting.hlsl", "stage": "compute", "defines": []},
     {"path": "passes/ray_traced_shadows.hlsl", "stage": "compute", "defines": []},
     {"path": "passes/ray_tracing_normals.hlsl", "stage": "compute", "defines": []},
     {"path": "passes/dynamic_irradiance.hlsl", "stage": "compute", "defines": []},

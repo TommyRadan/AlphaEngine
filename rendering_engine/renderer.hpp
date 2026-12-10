@@ -859,6 +859,9 @@ namespace rendering_engine
         // volumes are updated (see the accessors).
         bool m_ray_traced_shadows{false};
         bool m_ray_traced_reflections{false};
+        // Whether the distance field lighting pass runs
+        // (graphics_settings::distance_field_ao, distance_field_shadows).
+        bool m_distance_field_lighting{false};
 
         // Whether the depth pre-pass draws the surface target on every view
         // (graphics_settings::surface_target).
