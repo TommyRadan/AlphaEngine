@@ -76,6 +76,11 @@
  *   material as a @c "standard" description (drawn instanced), the mask and
  *   the baked placements as asset references. The copies are placed by the
  *   terrain's node.
+ * - @c "crowd_display": the archetype it draws (empty: all), its bands'
+ *   distances and margin, the meshes' offset from the feet, the impostor
+ *   card's size, the most agents a band
+ *   draws, the near and mid meshes as asset references and the near, mid
+ *   and impostor materials as @c "standard" descriptions (drawn instanced).
  * - @c "foliage": the layer's description (a @c .foliage.json) and its
  *   plants (a @c .foliage; empty for plants its rules scatter) as asset
  *   references, and the wind's direction, strength and frequency. The
@@ -125,6 +130,7 @@
 #include <rendering_engine/resources/asset_cache.hpp>
 #include <rendering_engine/resources/mesh_asset.hpp>
 #include <runtime/components/camera_component.hpp>
+#include <runtime/components/crowd_display_component.hpp>
 #include <runtime/components/decal_component.hpp>
 #include <runtime/components/fluid_component.hpp>
 #include <runtime/components/foliage_component.hpp>
@@ -2247,10 +2253,11 @@ namespace
                 { return c.has_private_mesh() ? "its mesh is a private upload, which cannot be shared" : ""; });
     }
 
-    // The material a scatter's copies draw with: the standard material the
-    // description @p value describes, drawn instanced.
-    std::optional<std::shared_ptr<rendering_engine::material>>
-    resolve_scatter_material(const runtime::object_value& value, const runtime::engine_services* services)
+    // The material an instanced draw of @p owner (the component type, which
+    // its warnings name) draws with: the standard material the description
+    // @p value describes, drawn instanced.
+    std::optional<std::shared_ptr<rendering_engine::material>> resolve_instanced_material(
+        const runtime::object_value& value, const runtime::engine_services* services, const char* owner)
     {
         if (value.empty())
         {
@@ -2258,13 +2265,12 @@ namespace
         }
         if (value.type != "standard")
         {
-            LOG_WRN("runtime::scatter_component: the copies draw with a 'standard' material, not a '%s' one",
-                    value.type.c_str());
+            LOG_WRN("%s: its instances draw with a 'standard' material, not a '%s' one", owner, value.type.c_str());
             return std::nullopt;
         }
         if (services == nullptr || services->renderer == nullptr)
         {
-            LOG_WRN("runtime::scatter_component: no renderer to build its material with");
+            LOG_WRN("%s: no renderer to build its material with", owner);
             return std::nullopt;
         }
         standard_material_description description;
@@ -2280,6 +2286,20 @@ namespace
             return std::nullopt;
         }
         return material;
+    }
+
+    // The material a scatter's copies draw with.
+    std::optional<std::shared_ptr<rendering_engine::material>>
+    resolve_scatter_material(const runtime::object_value& value, const runtime::engine_services* services)
+    {
+        return resolve_instanced_material(value, services, "runtime::scatter_component");
+    }
+
+    // The material a crowd display's band draws with.
+    std::optional<std::shared_ptr<rendering_engine::material>>
+    resolve_crowd_display_material(const runtime::object_value& value, const runtime::engine_services* services)
+    {
+        return resolve_instanced_material(value, services, "runtime::crowd_display_component");
     }
 
     void register_scatter(runtime::type_registry& registry)
@@ -2351,6 +2371,72 @@ namespace
             .asset("scatter");
     }
 
+    void register_crowd_display(runtime::type_registry& registry)
+    {
+        using component = runtime::crowd_display_component;
+        using bands = runtime::crowd::display_bands;
+        auto display = registry.register_component<component>("crowd_display");
+        display.field("archetype", &component::archetype);
+        const auto add_band = [&display](const char* name, float bands::*member)
+        {
+            display.field(
+                name,
+                [member](const component& c) { return c.bands.*member; },
+                [member](component& c, float value) { c.bands.*member = value; });
+        };
+        add_band("mid_distance", &bands::mid_distance);
+        add_band("impostor_distance", &bands::impostor_distance);
+        add_band("max_distance", &bands::max_distance);
+        // A negative margin counts as 0 (runtime/crowd/display_bands.hpp), and loads as one.
+        display.field(
+            "margin",
+            [](const component& c) { return c.bands.margin; },
+            [](component& c, float value) { c.bands.margin = std::max(value, 0.0f); });
+        const auto describe = [](const std::shared_ptr<rendering_engine::material>& material)
+        { return describe_material(material.get()); };
+        display.field("mesh_offset", &component::mesh_offset)
+            .field("impostor_width", &component::impostor_width)
+            .field("impostor_height", &component::impostor_height)
+            .field("max_instances", &component::max_instances)
+            .field(
+                "near_mesh",
+                [](const component& c) { return c.near_mesh(); },
+                [](component& c, std::shared_ptr<rendering_engine::mesh_asset> mesh)
+                { c.set_near_mesh(std::move(mesh)); },
+                mesh_reference_of,
+                resolve_mesh)
+            .asset("mesh")
+            .field(
+                "mid_mesh",
+                [](const component& c) { return c.mid_mesh(); },
+                [](component& c, std::shared_ptr<rendering_engine::mesh_asset> mesh)
+                { c.set_mid_mesh(std::move(mesh)); },
+                mesh_reference_of,
+                resolve_mesh)
+            .asset("mesh")
+            .field(
+                "near_material",
+                [](const component& c) { return c.near_material(); },
+                [](component& c, std::shared_ptr<rendering_engine::material> material)
+                { c.set_near_material(std::move(material)); },
+                describe,
+                resolve_crowd_display_material)
+            .field(
+                "mid_material",
+                [](const component& c) { return c.mid_material(); },
+                [](component& c, std::shared_ptr<rendering_engine::material> material)
+                { c.set_mid_material(std::move(material)); },
+                describe,
+                resolve_crowd_display_material)
+            .field(
+                "impostor_material",
+                [](const component& c) { return c.impostor_material(); },
+                [](component& c, std::shared_ptr<rendering_engine::material> material)
+                { c.set_impostor_material(std::move(material)); },
+                describe,
+                resolve_crowd_display_material);
+    }
+
     void register_foliage(runtime::type_registry& registry)
     {
         using component = runtime::foliage_component;
@@ -2396,6 +2482,7 @@ void runtime::register_rendering_component_types(type_registry& registry)
     register_water(registry);
     register_particles(registry);
     register_scatter(registry);
+    register_crowd_display(registry);
     register_foliage(registry);
     register_mesh(registry);
 }

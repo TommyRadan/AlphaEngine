@@ -286,6 +286,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/components/character_controller_component.hpp
     runtime/components/collider_component.hpp
     runtime/components/crowd_agent_component.hpp
+    runtime/components/crowd_display_component.hpp
     runtime/components/crowd_lane_component.hpp
     runtime/components/decal_component.hpp
     runtime/components/game_mode_component.hpp
@@ -317,6 +318,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/content_chunks.hpp
     runtime/crowd/crowd_navigation.hpp
     runtime/crowd/crowd_world.hpp
+    runtime/crowd/display_bands.hpp
     runtime/crowd/flow_field.hpp
     runtime/crowd/lane_network.hpp
     runtime/dialogue.hpp

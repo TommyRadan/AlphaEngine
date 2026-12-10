@@ -111,6 +111,7 @@ The renderer sees a scene's meshes, lights and cameras only through **render ext
 - `terrain_component`
 - `scatter_component` (procedural placement, `"scatter"`: copies of a mesh scattered over the terrain on its node or the nearest above by a rule, `assets/scatter.hpp`, one instanced draw,
   the cells a brush stroke reached placed again in the frame of the stroke, or baked placements read from a `.scatter` file that `bake` writes)
+- `crowd_display_component` (`"crowd_display"`: the engine's crowd agents, of an archetype or of all, drawn by their distance from the active camera, `runtime/crowd/display_bands.hpp`: an instanced mesh near, a lighter one farther and a card turned to the camera farther still, each band one instanced draw, every frame)
 - `foliage_component`
 - `water_component`
 - `ui_element_component` pools and has each write its proxy in the scene's `render_world`
@@ -403,7 +404,8 @@ its `crowd` system, after the navigation, takes the scenes' lanes and moves each
 each agent is simulated at a level of detail the crowd sets from its distance to the nearest viewer (the players' pawns, else the active camera; `lod_settings`), with a margin against flicker: a full one moves every update and avoids, a reduced one every few updates by the time they let pass, without avoiding, and a minimal one rarer still, only along a lane;
 an agent near a viewer is promoted (`promote`, or by the distances of `promotion_settings`) to a full node of the active scene, its archetype's prefab or a plain node with a `crowd_agent_component` naming it, with the engine's physics a `nav_agent` sent where it was going, and its archetype's behaviour tree, which finds that place under `crowd_goal`; the agent follows its node, and demoted (`demote`) takes up the node's place and goes on its way;
 `agents_within` answers the agents within a radius in handle order;
-in tools builds its `crowd_debug` system draws the lanes, their junctions and the flow fields (`set_debug_draw`).
+a `crowd_display_component` draws the agents (see the render extraction above);
+in tools builds its `crowd_debug` system draws the lanes, their junctions, the flow fields and the levels of detail's bands around each viewer, each agent marked in its level's colour, and a display draws its bands around the camera (`set_debug_draw`).
 
 **The gameplay framework** (`runtime/gameplay/`, namespace `runtime::gameplay`, owned as `engine::gameplay`, `engine_services::gameplay`, Lua's `gameplay` table, `<alpha/gameplay.hpp>`):
 `game_framework` runs one **game mode**, chosen each frame in the `input` stage as the active node with a `game_mode_component` (`"game_mode"`:

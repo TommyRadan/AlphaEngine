@@ -7,6 +7,7 @@
 target_sources(alpha_world PRIVATE
     crowd_world.cpp
     crowd_world.hpp
+    display_bands.hpp
     flow_field.cpp
     flow_field.hpp
     lane_network.cpp

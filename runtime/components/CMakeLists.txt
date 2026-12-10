@@ -20,6 +20,8 @@ target_sources(alpha_world PRIVATE
     component_types_ui.cpp
     component_types_world.cpp
     crowd_agent_component.hpp
+    crowd_display_component.cpp
+    crowd_display_component.hpp
     crowd_lane_component.hpp
     decal_component.cpp
     decal_component.hpp
