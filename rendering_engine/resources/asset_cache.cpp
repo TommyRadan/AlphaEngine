@@ -308,7 +308,7 @@ namespace rendering_engine
             }
             const std::string relative = core::os::generic_path_to_utf8(path.lexically_normal());
             const assets::asset_record* record = database->find(relative);
-            assets::derived_data_key key{"loose_model", 1};
+            assets::derived_data_key key{"loose_model", 2};
             key.add("cooked_model_version", std::to_string(assets::cooked_model_version));
             key.add("path", relative);
             key.add("settings", record != nullptr ? record->settings.dump() : std::string{});

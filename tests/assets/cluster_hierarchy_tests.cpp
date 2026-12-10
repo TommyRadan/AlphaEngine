@@ -158,7 +158,7 @@ TEST_CASE("cluster hierarchy: errors grow and spheres nest from the full level u
         std::set<uint32_t> vertices(mesh.indices.begin() + cluster.first_index,
                                     mesh.indices.begin() + cluster.first_index + cluster.index_count);
         CHECK(vertices.size() <= 64);
-        CHECK(cluster.lod_error <= cluster.parent_error);
+        CHECK(cluster.lod_error < cluster.parent_error);
         if (i < full_level)
         {
             // The full level keeps its own runs, with the parents the
