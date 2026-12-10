@@ -188,6 +188,11 @@ if(ALPHAENGINE_WITH_PHYSICS)
     )
 endif()
 
+# The configuration the build tools are built in, which assets::cook_identity
+# names, so a Development tool is never taken for a Debug one.
+target_compile_definitions(alpha_assets PRIVATE
+    ALPHAENGINE_CONFIGURATION="$<CONFIG>")
+
 # Where the source tree keeps the engine's built-in content, the directory
 # assets::find_engine_content falls back to when none is beside the
 # executable (see assets/engine_content.hpp).
