@@ -390,6 +390,9 @@ namespace runtime
         void bind_localization(script_host::state& host);
         void bind_content(script_host::state& host);
 
+        /** @brief Registers the @c crowd table over @p host's crowds. */
+        void bind_crowd(script_host::state& host);
+
         /** @brief Lua's @c net table: servers and clients on the network transport (with the engine's networking). */
         void bind_networking(script_host::state& host);
 

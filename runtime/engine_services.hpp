@@ -78,6 +78,10 @@ namespace runtime::ai
     struct query_system;
     struct smart_objects;
 } // namespace runtime::ai
+namespace runtime::crowd
+{
+    struct crowd_world;
+}
 namespace runtime::gameplay
 {
     class game_framework;
@@ -162,6 +166,8 @@ namespace runtime
         ai::query_system* queries{nullptr};
         /** @brief The smart objects' slots and their claims (runtime/ai/smart_objects.hpp). */
         ai::smart_objects* smart_objects{nullptr};
+        /** @brief The mass crowds' agents (runtime/crowd/crowd_world.hpp). */
+        crowd::crowd_world* crowds{nullptr};
         /** @brief What the AI agents did, frame by frame (runtime/ai/ai_recorder.hpp); tools builds only, else null. */
         ai::ai_recorder* ai_recorder{nullptr};
         /** @brief The pieces of the broken destructible nodes (runtime/debris_pool.hpp; with the engine's physics). */

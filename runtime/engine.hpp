@@ -117,6 +117,10 @@ namespace runtime::ai
     struct query_system;
     struct smart_objects;
 } // namespace runtime::ai
+namespace runtime::crowd
+{
+    struct crowd_world;
+}
 namespace runtime::gameplay
 {
     class game_framework;
@@ -378,6 +382,8 @@ namespace runtime
         // The smart objects' claims. Outlives the scenes, so the tasks using a
         // slot release it as they go.
         std::unique_ptr<runtime::ai::smart_objects> smart_objects;
+        // The mass crowds' agents, kept outside the scenes.
+        std::unique_ptr<runtime::crowd::crowd_world> crowds;
 #if ALPHAENGINE_TOOLS
         // What the AI agents did over the last seconds of game time, which a
         // tool scrubs through and --ai-record writes as the run ends.

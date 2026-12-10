@@ -943,6 +943,20 @@
  *   @c "chunk_mounted", returning true, or false and the reason; and
  *   @c version(), the version the base content is at with its content
  *   patches mounted, or nil when it names none.
+ * - @c crowd — the mass crowds (runtime/crowd/crowd_world.hpp), agents
+ *   kept outside the scene graph and moved every frame of game time:
+ *   @c add_archetype{name, radius, max_speed, max_acceleration,
+ *   arrival_radius}, returning its id, and @c archetype(name); an agent,
+ *   an integer handle that reads as gone once it is despawned, from
+ *   @c spawn(archetype, position) or @c spawn_many(archetype, positions)
+ *   (an archetype by its name or id); @c despawn(agent), @c clear(),
+ *   @c alive(agent) and @c count([archetype]); @c set_goal(agent, goal),
+ *   @c clear_goal(agent) and @c place(agent, position); @c set_lane(agent,
+ *   lane) and @c set_level(agent, "full" | "reduced" | "minimal");
+ *   @c get(agent), @c {archetype, position, velocity, goal, arrived, lane,
+ *   level} or nil, @c position(agent), @c velocity(agent) and
+ *   @c arrived(agent); and @c query(position, radius[, archetype]), the
+ *   agents within the radius in handle order.
  * - @c world — the streamed world (runtime/world_streaming.hpp):
  *   @c load(reference), which loads the world file a GUID or path names in
  *   place of any world, at the next update, and returns false (logged)

@@ -302,6 +302,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/components/ui_element_component.hpp
     runtime/components/vehicle_component.hpp
     runtime/content_chunks.hpp
+    runtime/crowd/crowd_world.hpp
     runtime/dialogue.hpp
     runtime/engine_services.hpp
     runtime/engine_settings.hpp

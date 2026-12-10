@@ -58,6 +58,7 @@
 #include <runtime/components/state_tree_component.hpp>
 #include <runtime/components/ui_element_component.hpp>
 #include <runtime/content_chunks.hpp>
+#include <runtime/crowd/crowd_world.hpp>
 #include <runtime/dialogue.hpp>
 #include <runtime/engine.hpp>
 #include <runtime/engine_settings.hpp>
@@ -1982,7 +1983,7 @@ local checker = { properties = { problems = "" } }
 -- The global tables whose every entry the stub must declare.
 local plain_tables = { "input", "physics", "audio", "events", "engine", "render", "scenes", "saves", "navigation", "prefab",
                        "assets", "materials", "log", "localization", "content", "world", "perception", "gameplay", "net",
-                       "ai", "smart_objects", "ui", "music",
+                       "ai", "smart_objects", "ui", "music", "crowd",
                        "dialogue", "window" }
 
 function checker:on_start()
@@ -1993,7 +1994,7 @@ function checker:on_start()
                       render = render, log = log,
                       localization = localization, content = content, world = world, perception = perception,
                       gameplay = gameplay,
-                      net = net, ai = ai, smart_objects = smart_objects, ui = ui, music = music,
+                      net = net, ai = ai, smart_objects = smart_objects, ui = ui, music = music, crowd = crowd,
                       dialogue = dialogue, window = window }
     local known = {}
     -- The net table exists with the engine's networking alone.
@@ -3968,6 +3969,64 @@ return driver
     // The event the script sent takes the tree back to counting.
     runtime::tick_state_trees(*fixture.engine.scenes, 0.25f);
     CHECK(component->instance()->active_state() == "counting");
+}
+
+TEST_CASE("lua: the crowd table spawns agents, sends them to goals and finds them")
+{
+    engine_fixture fixture;
+    runtime::lua_behavior* herder = fixture.attach("herder", "herder.lua", R"(
+local herder = { properties = { kind = -1, spawned = 0, near = 0, walkers = 0, unknown = false, despawned = false,
+                                gone = false, arrived = false, level = "", lane = -1, at = 0 } }
+
+function herder:on_start()
+    self.kind = crowd.add_archetype{ name = "walker", max_speed = 2, max_acceleration = 4, arrival_radius = 0.25 }
+    crowd.add_archetype{ name = "runner", max_speed = 5 }
+    self.lead = crowd.spawn("walker", vec3.new(0, 0, 0))
+    local flock = crowd.spawn_many(self.kind, { vec3.new(1, 0, 0), vec3.new(2, 0, 0), vec3.new(30, 0, 0) })
+    crowd.spawn("runner", vec3.new(0.5, 0, 0))
+    self.spawned = crowd.count()
+    self.walkers = crowd.count("walker")
+    self.near = #crowd.query(vec3.new(0, 0, 0), 2.5)
+    self.unknown = not pcall(crowd.spawn, "swimmer", vec3.new(0, 0, 0))
+    self.despawned = crowd.despawn(flock[3])
+    self.gone = not crowd.alive(flock[3]) and crowd.get(flock[3]) == nil and not crowd.set_goal(flock[3], vec3.new(0, 0, 0))
+    crowd.set_goal(self.lead, vec3.new(4, 0, 0))
+    crowd.set_lane(self.lead, 3)
+    crowd.set_level(self.lead, "reduced")
+end
+
+function herder:on_update(dt)
+    local state = crowd.get(self.lead)
+    self.arrived = crowd.arrived(self.lead)
+    self.level = state.level
+    self.lane = state.lane
+    self.at = crowd.position(self.lead).x
+end
+return herder
+)");
+    REQUIRE(herder != nullptr);
+    fixture.frame();
+    CHECK_FALSE(herder->has_failed());
+    CHECK(number(*herder, "kind") == doctest::Approx(0.0f));
+    CHECK(number(*herder, "spawned") == doctest::Approx(5.0f));
+    CHECK(number(*herder, "walkers") == doctest::Approx(4.0f));
+    CHECK(number(*herder, "near") == doctest::Approx(4.0f));
+    CHECK(flag(*herder, "unknown"));
+    CHECK(flag(*herder, "despawned"));
+    CHECK(flag(*herder, "gone"));
+    CHECK(fixture.engine.crowds->count() == 4);
+
+    for (int step = 0; step < 60; ++step)
+    {
+        fixture.engine.crowds->update(0.1, fixture.engine.jobs.get());
+    }
+    fixture.frame();
+    CHECK_FALSE(herder->has_failed());
+    CHECK(flag(*herder, "arrived"));
+    CHECK(number(*herder, "at") == doctest::Approx(4.0f).epsilon(0.07));
+    CHECK(text(*herder, "level") == "reduced");
+    CHECK(number(*herder, "lane") == doctest::Approx(3.0f));
+    fixture.engine.crowds->clear();
 }
 
 TEST_CASE("lua: a smart object's script hears its slot claimed, used and released, and a script claims one")

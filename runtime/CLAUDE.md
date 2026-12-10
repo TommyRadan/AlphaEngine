@@ -392,6 +392,11 @@ where it heard one and what made the noise into its node's behaviour tree blackb
 so a tree may clear one;
 in tools builds it draws the cones of view and hearing (`set_debug_draw`).
 
+**Mass crowds** (`runtime/crowd/crowd_world.hpp`, namespace `runtime::crowd`): `crowd::crowd_world`, owned as `engine::crowds` (`engine_services::crowds`, `<alpha/crowd.hpp>`, Lua's `crowd` table), keeps thousands of agents outside the scene graph, as packed arrays of their positions (in doubles), velocities, goals, lanes, levels of detail and archetypes;
+an archetype (`crowd::archetype`) is what its agents share, a radius, a top speed, an acceleration and an arrival radius, and an agent is a `crowd::agent_handle`, a slot and a generation that reads as gone once the agent is despawned, which moves the last agent into its place;
+its `crowd` system, after the navigation, moves each agent with a goal towards it on game time, at up to its archetype's speed and acceleration, and stops it within its arrival radius, in batches on the job pool, each agent from its own state alone, so the same agents, goals and steps give the same state whatever the number of workers;
+`agents_within` answers the agents within a radius in handle order.
+
 **The gameplay framework** (`runtime/gameplay/`, namespace `runtime::gameplay`, owned as `engine::gameplay`, `engine_services::gameplay`, Lua's `gameplay` table, `<alpha/gameplay.hpp>`):
 `game_framework` runs one **game mode**, chosen each frame in the `input` stage as the active node with a `game_mode_component` (`"game_mode"`:
 its pawn prefab and its number of players) in the latest loaded scene that has one (tool scenes aside),
@@ -656,6 +661,7 @@ The engine's systems (each named, with its order, in `runtime::engine_order`), s
    update what the AI agents see and hear (`perception`, game time, with the engine's physics), tick every behaviour tree (`behavior_trees`, game time) and every state tree (`state_trees`, game time)
    and release the smart objects' claims whose nodes went (`smart_objects`, game time) and run the environment queries' tests under their budget (`env_queries`, game time);
    build again the navigation mesh's tiles the geometry's changes touched and step the crowd of agents (`navigation`, game time),
+   move the mass crowds' agents towards their goals on the job pool (`crowd`, game time),
    in tools builds record what the AI agents did on the frame (`ai_recorder`, game time),
    and in tools builds draw the mesh (`navigation_debug`, also while paused);
    apply the deferred commands again;
