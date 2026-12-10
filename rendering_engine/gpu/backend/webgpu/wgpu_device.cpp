@@ -15,6 +15,24 @@
 #include <rendering_engine/gpu/backend/webgpu/wgpu_command_encoder.hpp>
 #include <rendering_engine/gpu/backend/webgpu/wgpu_translate.hpp>
 
+#if defined(__EMSCRIPTEN__)
+#include <emscripten/emscripten.h>
+
+extern "C"
+{
+    // The device the page requested before main() ran (cmake/web/webgpu.js),
+    // imported into webgpu.h, or null when the browser gave it none.
+    WGPUDevice alpha_webgpu_import_device();
+    // What cmake/web/webgpu.js calls with the device's errors and its loss.
+    EMSCRIPTEN_KEEPALIVE void alpha_webgpu_report_error(const char* message);
+}
+
+void alpha_webgpu_report_error(const char* message)
+{
+    LOG_ERR("webgpu: %s", message != nullptr ? message : "an error without a message");
+}
+#endif
+
 namespace rendering_engine::gpu::backend::webgpu
 {
     namespace
@@ -32,6 +50,9 @@ namespace rendering_engine::gpu::backend::webgpu
             return std::string{view.data, view.length};
         }
 
+#if !defined(__EMSCRIPTEN__)
+        // The browser's device reports its errors through the page
+        // (cmake/web/webgpu.js).
         const char* error_type_name(wgpu::ErrorType type)
         {
             switch (type)
@@ -46,6 +67,7 @@ namespace rendering_engine::gpu::backend::webgpu
                 return "unknown";
             }
         }
+#endif
 
         // The push constant ring holds this many draws' worth per submit.
         constexpr size_t push_ring_slots = 16384;
@@ -80,13 +102,36 @@ namespace rendering_engine::gpu::backend::webgpu
         return true;
     }
 
+    void wgpu_device::import_browser_device()
+    {
+#if defined(__EMSCRIPTEN__)
+        m_device = wgpu::Device::Acquire(alpha_webgpu_import_device());
+        if (!m_device)
+        {
+            throw std::runtime_error{"webgpu: the browser gave the page no WebGPU device"};
+        }
+        wgpu::AdapterInfo adapter_info{};
+        m_device.GetAdapterInfo(&adapter_info);
+        m_info.software = adapter_info.adapterType == wgpu::AdapterType::CPU;
+        LOG_INF("webgpu: the browser's device, adapter '%s' (%s)",
+                to_string(adapter_info.device).c_str(),
+                to_string(adapter_info.description).c_str());
+        m_float32_filterable = m_device.HasFeature(wgpu::FeatureName::Float32Filterable);
+#endif
+    }
+
     void wgpu_device::create_device(const surface_desc& surface)
     {
+#if defined(__EMSCRIPTEN__)
+        // The browser waits for nothing: the device comes from the page.
+        m_instance = wgpu::CreateInstance(nullptr);
+#else
         static constexpr wgpu::InstanceFeatureName instance_features[] = {wgpu::InstanceFeatureName::TimedWaitAny};
         wgpu::InstanceDescriptor instance_descriptor{};
         instance_descriptor.requiredFeatureCount = 1;
         instance_descriptor.requiredFeatures = instance_features;
         m_instance = wgpu::CreateInstance(&instance_descriptor);
+#endif
         if (!m_instance)
         {
             throw std::runtime_error{"webgpu: no instance"};
@@ -96,7 +141,12 @@ namespace rendering_engine::gpu::backend::webgpu
         if (surface.native_window != nullptr)
         {
             wgpu::SurfaceDescriptor surface_descriptor{};
-#if defined(_WIN32)
+#if defined(__EMSCRIPTEN__)
+            // The page's canvas (cmake/web/shell.html), which SDL's window is.
+            wgpu::EmscriptenSurfaceSourceCanvasHTMLSelector source{};
+            source.selector = "#canvas";
+            surface_descriptor.nextInChain = &source;
+#elif defined(_WIN32)
             wgpu::SurfaceSourceWindowsHWND source{};
             source.hwnd = surface.native_handle;
             source.hinstance = surface.native_instance;
@@ -120,6 +170,9 @@ namespace rendering_engine::gpu::backend::webgpu
             }
         }
 
+#if defined(__EMSCRIPTEN__)
+        import_browser_device();
+#else
         // The adapter: a hardware one first, else the fallback (a software
         // rasterizer, such as lavapipe) when that is all there is or what
         // the settings ask for.
@@ -219,6 +272,7 @@ namespace rendering_engine::gpu::backend::webgpu
         {
             throw std::runtime_error{"webgpu: no device"};
         }
+#endif
         m_queue = m_device.GetQueue();
 
         wgpu::Limits limits{};
@@ -292,10 +346,14 @@ namespace rendering_engine::gpu::backend::webgpu
         {
             return;
         }
-        // Everything the GPU still runs finishes before the objects go.
+#if !defined(__EMSCRIPTEN__)
+        // Everything the GPU still runs finishes before the objects go. The
+        // browser, where nothing waits, keeps what it still runs alive.
         const wgpu::Future future = m_queue.OnSubmittedWorkDone(wgpu::CallbackMode::WaitAnyOnly,
                                                                 [](wgpu::QueueWorkDoneStatus, wgpu::StringView) {});
         wait(future);
+#endif
+        m_readbacks.clear();
         m_mipmap_pipelines.clear();
         m_mipmap_module = nullptr;
         m_mipmap_layout = nullptr;
@@ -369,6 +427,7 @@ namespace rendering_engine::gpu::backend::webgpu
 
     void wgpu_device::destroy(buffer handle)
     {
+        m_readbacks.erase(handle.id);
         m_buffers.remove(handle.id);
     }
 
@@ -410,6 +469,9 @@ namespace rendering_engine::gpu::backend::webgpu
         }
         const size_t begin = offset & ~size_t{3};
         const size_t length = ((offset + size + 3) & ~size_t{3}) - begin;
+#if defined(__EMSCRIPTEN__)
+        return read_buffer_later(buffer_handle, *record, begin, length, out, size, offset);
+#endif
         // A buffer the CPU reads cannot be used otherwise: the bytes go
         // through one that can.
         wgpu::BufferDescriptor staging_descriptor{};
@@ -436,6 +498,60 @@ namespace rendering_engine::gpu::backend::webgpu
         const auto* bytes = static_cast<const std::byte*>(staging.GetConstMappedRange(0, length));
         std::memcpy(out, bytes + (offset - begin), size);
         staging.Unmap();
+        return true;
+    }
+
+    bool wgpu_device::read_buffer_later(buffer buffer_handle,
+                                        const buffer_record& record,
+                                        size_t begin,
+                                        size_t length,
+                                        void* out,
+                                        size_t size,
+                                        size_t offset)
+    {
+        std::shared_ptr<browser_readback>& readback = m_readbacks[buffer_handle.id];
+        if (!readback)
+        {
+            readback = std::make_shared<browser_readback>();
+        }
+        // A new copy, once the last one has mapped; its bytes arrive when the
+        // page next yields.
+        if (!readback->in_flight)
+        {
+            wgpu::BufferDescriptor staging_descriptor{};
+            staging_descriptor.size = length;
+            staging_descriptor.usage = wgpu::BufferUsage::MapRead | wgpu::BufferUsage::CopyDst;
+            wgpu::Buffer staging = m_device.CreateBuffer(&staging_descriptor);
+            const wgpu::CommandEncoder encoder = m_device.CreateCommandEncoder();
+            encoder.CopyBufferToBuffer(record.buffer, begin, staging, 0, length);
+            const wgpu::CommandBuffer commands = encoder.Finish();
+            flush_rings();
+            m_queue.Submit(1, &commands);
+            readback->in_flight = true;
+            staging.MapAsync(wgpu::MapMode::Read,
+                             0,
+                             length,
+                             wgpu::CallbackMode::AllowSpontaneous,
+                             [readback, staging, begin, length](wgpu::MapAsyncStatus status, wgpu::StringView)
+                             {
+                                 readback->in_flight = false;
+                                 if (status != wgpu::MapAsyncStatus::Success)
+                                 {
+                                     return;
+                                 }
+                                 const auto* bytes =
+                                     static_cast<const std::byte*>(staging.GetConstMappedRange(0, length));
+                                 readback->bytes.assign(bytes, bytes + length);
+                                 readback->begin = begin;
+                                 staging.Unmap();
+                             });
+        }
+        if (readback->bytes.empty() || offset < readback->begin ||
+            offset + size > readback->begin + readback->bytes.size())
+        {
+            return false;
+        }
+        std::memcpy(out, readback->bytes.data() + (offset - readback->begin), size);
         return true;
     }
 
@@ -757,10 +873,13 @@ namespace rendering_engine::gpu::backend::webgpu
     void wgpu_device::end_frame()
     {
         flush_rings();
+#if !defined(__EMSCRIPTEN__)
+        // The browser presents the canvas at the end of the animation frame.
         if (m_surface && m_swapchain_texture)
         {
             m_surface.Present();
         }
+#endif
         m_swapchain_texture = nullptr;
         m_swapchain_acquired = false;
         m_frame_slot = (m_frame_slot + 1) % m_frames_in_flight;

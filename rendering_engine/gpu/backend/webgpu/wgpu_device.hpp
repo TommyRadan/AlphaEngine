@@ -5,7 +5,15 @@
  * @file wgpu_device.hpp
  * @brief The WebGPU backend's device (@c --backend webgpu): the RHI on webgpu.h, through Dawn's C++ wrapper.
  *
- * On the desktop it runs on native Dawn (cmake/webgpu.cmake), which renders through Vulkan, Direct3D 12 or Metal.
+ * On the desktop it runs on native Dawn (cmake/webgpu.cmake), which renders through Vulkan, Direct3D 12 or Metal;
+ * in the browser on emdawnwebgpu, Dawn's webgpu.h over the browser's WebGPU, where it differs as follows:
+ *   - The page requests the adapter and the device before main() runs (cmake/web/webgpu.js), since the browser
+ *     answers only once the page yields, and the device takes that one (@c alpha_webgpu_import_device). Its
+ *     errors and its loss reach the log through @c alpha_webgpu_report_error.
+ *   - The surface is the page's canvas, which the browser presents at the end of each animation frame.
+ *   - Nothing waits inside a frame: @c read_buffer maps a copy of the buffer asynchronously and returns the bytes
+ *     of the last copy that has mapped, a frame or more old (false until one has); @c read_texture reads nothing.
+ *   - Every shader comes from the shader table, as WGSL: there is no Tint in the browser.
  * What it does differently from the other backends:
  *   - Every shader is WGSL (shader_target::wgsl): the shader table's, or Tint's translation of a variant's SPIR-V in
  *     a tools build, made by @ref wgsl_from_spirv, which also takes a SPIR-V module handed to the device. Its push
@@ -294,6 +302,17 @@ namespace rendering_engine::gpu::backend::webgpu
                            const void* data,
                            size_t size);
         bool wait(const wgpu::Future& future);
+        // The device the page requested (cmake/web/webgpu.js), in the
+        // browser, in place of create_device's adapter and device.
+        void import_browser_device();
+        // read_buffer in the browser, which cannot wait for a map.
+        bool read_buffer_later(buffer buffer_handle,
+                               const buffer_record& record,
+                               size_t begin,
+                               size_t length,
+                               void* out,
+                               size_t size,
+                               size_t offset);
         // The WebGPU layout of group `group` of `record`, given the bind group
         // bound there (null for one the backend supplies: the push constants
         // alone, or an empty group).
@@ -324,6 +343,16 @@ namespace rendering_engine::gpu::backend::webgpu
         bool m_float32_filterable{false};
         bool m_software_adapter{false};
         bool m_lost{false};
+        // A read-back of a buffer in the browser (read_buffer): the bytes of
+        // the last copy that mapped, from `begin` in the buffer, and whether
+        // a copy is mapping.
+        struct browser_readback
+        {
+            std::vector<std::byte> bytes;
+            size_t begin{0};
+            bool in_flight{false};
+        };
+        std::unordered_map<uint64_t, std::shared_ptr<browser_readback>> m_readbacks;
         uint32_t m_width{0};
         uint32_t m_height{0};
         bool m_vsync{false};

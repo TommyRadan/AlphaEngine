@@ -17,6 +17,21 @@
 # A game that brings its own Dawn declares the FetchContent name `dawn`
 # (and the names below) before adding the engine, as with the other
 # third-party libraries.
+#
+# The web build (Emscripten) runs on the browser's WebGPU through
+# emdawnwebgpu, Dawn's webgpu.h for Emscripten: the port Emscripten carries,
+# which downloads the release it pins from GitHub and checks its hash. Its
+# programs link the page's request of the device (web/webgpu.js), and its
+# shaders are the table's WGSL, which the host alpha_shaderc, built with the
+# WebGPU backend, writes (cmake/web.cmake).
+
+if(EMSCRIPTEN)
+    target_compile_options(alpha_rhi PRIVATE --use-port=emdawnwebgpu)
+    target_link_options(alpha_rhi INTERFACE
+        --use-port=emdawnwebgpu
+        "SHELL:--js-library \"${CMAKE_CURRENT_LIST_DIR}/web/webgpu.js\"")
+    return()
+endif()
 
 include(FetchContent)
 

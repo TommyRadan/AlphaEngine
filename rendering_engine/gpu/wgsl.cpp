@@ -820,10 +820,10 @@ namespace rendering_engine::gpu
         return {text, end != nullptr ? static_cast<std::size_t>(static_cast<const char*>(end) - text) : size};
     }
 
-#if !ALPHA_WITH_WEBGPU
+#if !ALPHA_WITH_WEBGPU || defined(__EMSCRIPTEN__)
     std::optional<std::string> wgsl_from_spirv(std::span<const uint32_t> /*spirv*/, std::string& error)
     {
-        error = "the build has no WebGPU backend, whose Tint translates SPIR-V to WGSL";
+        error = "the build has no Tint to translate SPIR-V to WGSL with (no WebGPU backend, or the browser's)";
         return std::nullopt;
     }
 #endif

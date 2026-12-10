@@ -95,10 +95,17 @@ else()
 endif()
 option(ALPHAENGINE_WITH_D3D12 "Build the Direct3D 12 backend (Windows)" ${alpha_feature_d3d12_default})
 option(ALPHAENGINE_WITH_METAL "Build the Metal backend (Apple platforms)" ${alpha_feature_metal_default})
-# The WebGPU backend, on native Dawn (cmake/webgpu.cmake): off by default on
-# the desktop, where it is a second path to the same GPU and Dawn adds to
-# the build.
-option(ALPHAENGINE_WITH_WEBGPU "Build the WebGPU backend (native Dawn)" OFF)
+# The WebGPU backend (cmake/webgpu.cmake): off by default on the desktop,
+# where it runs on native Dawn, a second path to the same GPU that Dawn adds
+# to the build, and on by default in the web build, where it is the
+# browser's GPU.
+if(EMSCRIPTEN)
+    set(alpha_webgpu_default ON)
+else()
+    set(alpha_webgpu_default OFF)
+endif()
+option(ALPHAENGINE_WITH_WEBGPU "Build the WebGPU backend (native Dawn; the browser's WebGPU on the web)"
+    ${alpha_webgpu_default})
 option(ALPHAENGINE_WITH_TOOLS "Build the tools in the Debug and Development configurations"
     ${alpha_feature_native_default})
 
