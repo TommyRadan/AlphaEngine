@@ -120,6 +120,8 @@ namespace rendering_engine
      * Draws into @ref frame_resources::scene_color and its depth; skipped
      * when no camera is attached.
      */
+    struct variable_rate_shading_pass;
+
     struct scene_pass : pass, depth_prepass_source, order_independent_source
     {
         // The shadow passes that run ahead of this one publish their maps
@@ -262,6 +264,17 @@ namespace rendering_engine
         // reserve slot 0 for this layout.
         gpu::bind_group_layout frame_bind_group_layout() const;
 
+        // The variable-rate shading pass whose classification of the view's
+        // previous frame the opaque, not alpha-tested draws take their rate
+        // from (its rate_image, as this pass's
+        // render_pass_descriptor::shading_rate_image); null, the default,
+        // shades everything at full rate. Non-owning: the renderer keeps
+        // both in its pass list.
+        void set_variable_rate_shading(const variable_rate_shading_pass* rates) noexcept
+        {
+            m_rates = rates;
+        }
+
         // No resize override: the pass renders into the scene target the
         // renderer publishes each frame, and the jitter it applies arrives
         // through frame_context already scaled to the live target size.
@@ -383,6 +396,14 @@ namespace rendering_engine
         // and draw call. Reads only what @ref prepare left, so several
         // chunks run on several threads at once.
         void dispatch(gpu::render_pass_encoder& pass_encoder, draw_phase phase, size_t first, size_t last) const;
+        // Sets the rate @p item shades at where the pass has a shading rate
+        // image: the image's for the opaque queue's draws that are not
+        // alpha-tested, full rate for the rest; @p coarse_bound is what the
+        // encoder was last set to.
+        void apply_shading_rate(gpu::render_pass_encoder& pass_encoder,
+                                const draw_item& item,
+                                draw_phase phase,
+                                bool& coarse_bound) const;
 
         // Which steps of the GPU-culled walk a @ref dispatch_walk issues.
         enum class walk_part
@@ -604,6 +625,10 @@ namespace rendering_engine
         // @ref prepare. Without the copy's kernels the readers read the
         // stand-in, which is warned about once.
         gpu::texture m_scene_color{};
+        // The classification pass and this frame's shading rate image from
+        // it (set_variable_rate_shading), or none.
+        const variable_rate_shading_pass* m_rates{nullptr};
+        gpu::texture m_rate_image{};
         gpu::texture m_copy_depth{};
         scene_color_copy* m_color_copy{nullptr};
         bool m_copy_scene_color{false};

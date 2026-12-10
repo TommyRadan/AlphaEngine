@@ -347,6 +347,26 @@ namespace rendering_engine
         bool distance_field_shadows{false};
 
         /**
+         * @brief Whether the scene's opaque surfaces shade at a coarser rate where the picture is flat, dark or moving,
+         *        on a device that reads a shading rate image.
+         *
+         * When on and the device has it (@c gpu::device_features::shading_rate_image: Vulkan's attachment fragment
+         * shading rate, Direct3D 12's variable shading rate tier 2), the variable-rate shading pass classifies each
+         * tile of the previous frame's image (@c rendering_engine::variable_rate_shading_pass,
+         * rendering_engine/variable_rate_shading.hpp) and the scene pass's opaque, not alpha-tested draws take their
+         * rate from it; the rest shade at full rate. Without the feature (WebGPU, Metal, lavapipe) everything shades
+         * at full rate and the renderer says so once. Off by default. Read once during rendering-engine init.
+         */
+        bool variable_rate_shading{false};
+
+        /**
+         * @brief Whether a tools build tints the picture by the variable shading rate of each tile (yellow, orange and
+         *        red as it coarsens), while @ref variable_rate_shading runs. Off by default; read once during
+         *        rendering-engine init.
+         */
+        bool variable_rate_shading_overlay{false};
+
+        /**
          * @brief Whether the depth pre-pass draws the surface target on every view, whether or not a pass reads it.
          *
          * The surface target (@c rendering_engine/passes/surface_target.hpp: each pixel's normal and roughness) is

@@ -166,6 +166,8 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/subsurface_composite.hlsl
     passes/taa_resolve.hlsl
     passes/tonemap.hlsl
+    passes/variable_rate_shading.hlsl
+    passes/variable_rate_shading_overlay.hlsl
     passes/velocity.hlsl
     passes/virtual_texture_feedback.hlsl
     passes/volumetric_clouds.hlsl

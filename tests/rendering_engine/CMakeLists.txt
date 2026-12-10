@@ -114,6 +114,7 @@ target_sources(alpha_tests PRIVATE
     ui_widgets_tests.cpp
     upload_ring_tests.cpp
     upscaler_selection_tests.cpp
+    variable_rate_shading_tests.cpp
     vertex_input_tests.cpp
     view_history_tests.cpp
     view_list_tests.cpp

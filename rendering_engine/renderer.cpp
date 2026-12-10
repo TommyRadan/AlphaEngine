@@ -61,6 +61,7 @@
 #include <rendering_engine/passes/post/taa_pass.hpp>
 #include <rendering_engine/passes/post/temporal_upscaler.hpp>
 #include <rendering_engine/passes/post/tonemap_pass.hpp>
+#include <rendering_engine/passes/post/variable_rate_shading_pass.hpp>
 #include <rendering_engine/passes/post/velocity_pass.hpp>
 #include <rendering_engine/passes/post/volumetric_fog_pass.hpp>
 #include <rendering_engine/passes/projection_jitter.hpp>
@@ -577,6 +578,35 @@ void rendering_engine::renderer::init(const render_services& services)
     // built, since motion blur can be switched on at runtime, and draws
     // only while one of the two consumes it.
     auto velocity = std::make_unique<velocity_pass>(device, width, height);
+    // Variable-rate shading: each tile of the frame's picture classified
+    // into the rate the scene pass's opaque draws shade it at the next
+    // frame, where the device reads a shading rate image.
+    std::unique_ptr<variable_rate_shading_pass> variable_rate_shading;
+    if (graphics.variable_rate_shading)
+    {
+        const gpu::device_features& features = device.features();
+        variable_rate_shading = std::make_unique<variable_rate_shading_pass>(device,
+                                                                             vrs_classification{
+                                                                                 .allow_4x4 = true,
+                                                                             });
+        if (variable_rate_shading->supported())
+        {
+            scene->set_variable_rate_shading(variable_rate_shading.get());
+            LOG_INF("renderer: variable-rate shading on: the opaque draws read a shading rate image of %ux%u-pixel "
+                    "tiles, at rates up to %s",
+                    features.shading_rate_tile_size,
+                    features.shading_rate_tile_size,
+                    features.shading_rate_4x4 ? "4x4" : "2x2");
+        }
+        else
+        {
+            LOG_INF("renderer: variable-rate shading asked for, but the device %s; everything shades at full rate",
+                    features.variable_rate_shading ? "sets a rate per draw alone, without a shading rate image"
+                                                   : "has no variable-rate shading");
+            variable_rate_shading.reset();
+        }
+    }
+    [[maybe_unused]] const variable_rate_shading_pass* rates = variable_rate_shading.get();
     // The temporal upscaler, FSR 2 when it was built above and temporal
     // AA otherwise, resolves the projection-jittered frames the scene pass
     // produces (Halton sub-pixel offsets from frame_context::jitter,
@@ -726,6 +756,12 @@ void rendering_engine::renderer::init(const render_services& services)
     // Motion vectors are computed from the finalised scene depth, before
     // the post chain consumes the colour.
     add_pass(std::move(velocity), pass_placement::in(render_stage::post));
+    // The classification measures the scene as drawn, before the temporal
+    // upscaler resolves it.
+    if (variable_rate_shading)
+    {
+        add_pass(std::move(variable_rate_shading), pass_placement::in(render_stage::post));
+    }
     // The reactive mask FSR 2 reads; culled while nothing reads it.
     add_pass(std::make_unique<reactive_mask_pass>(device, width, height), pass_placement::in(render_stage::post));
     add_pass(std::move(volumetric_fog), pass_placement::in(render_stage::post));
@@ -738,6 +774,14 @@ void rendering_engine::renderer::init(const render_services& services)
     add_pass(std::move(bloom), pass_placement::in(render_stage::post));
     add_pass(std::move(auto_exposure), pass_placement::in(render_stage::post));
     add_pass(std::move(tonemap), pass_placement::in(render_stage::post));
+#if defined(ALPHAENGINE_TOOLS)
+    // The rates the classification chose, over the tonemapped image.
+    if (rates != nullptr && graphics.variable_rate_shading_overlay)
+    {
+        add_pass(std::make_unique<variable_rate_shading_overlay_pass>(device, *rates),
+                 pass_placement::in(render_stage::post));
+    }
+#endif
     // The light cluster heat map, a debug view over the tonemapped image,
     // stays in the list disabled until a tool turns it on.
     add_pass(std::make_unique<light_cluster_heatmap_pass>(device, scene_frame_layout),
