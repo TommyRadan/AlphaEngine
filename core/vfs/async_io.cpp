@@ -31,6 +31,18 @@ namespace core
         {
             return;
         }
+        async_io* server = nullptr;
+        {
+            std::lock_guard lock{m_state->mutex};
+            server = m_state->server;
+        }
+        if (server != nullptr)
+        {
+            // No I/O thread to wait for: serve the queue here until this
+            // request is ready.
+            server->serve_until(*m_state);
+            return;
+        }
         std::unique_lock lock{m_state->mutex};
         m_state->finished.wait(lock, [this] { return ready(); });
     }
@@ -92,13 +104,17 @@ namespace core
         }
         std::lock_guard lock{m_state->mutex};
         m_state->completion = nullptr;
+        m_state->server = nullptr;
         m_state->finished.notify_all();
         return true;
     }
 
-    async_io::async_io(vfs& files) : m_files{files}
+    async_io::async_io(vfs& files, bool threaded) : m_files{files}
     {
-        m_thread = std::thread{[this] { run(); }};
+        if (threaded)
+        {
+            m_thread = std::thread{[this] { run(); }};
+        }
     }
 
     async_io::~async_io()
@@ -108,7 +124,10 @@ namespace core
             m_stopping = true;
         }
         m_wake.notify_all();
-        m_thread.join();
+        if (m_thread.joinable())
+        {
+            m_thread.join();
+        }
         for (const std::shared_ptr<detail::io_state>& state : m_queue)
         {
             io_ticket{state}.cancel();
@@ -141,6 +160,10 @@ namespace core
         {
             std::lock_guard lock{m_mutex};
             state->sequence = m_sequence++;
+            if (!threaded())
+            {
+                state->server = this;
+            }
             m_queue.push_back(state);
         }
         m_wake.notify_one();
@@ -159,31 +182,28 @@ namespace core
 
     void async_io::wait_idle()
     {
+        if (!threaded())
+        {
+            serve_pending();
+            return;
+        }
         std::unique_lock lock{m_mutex};
         m_idle.wait(lock, [this] { return m_queue.empty() && !m_busy; });
     }
 
-    std::shared_ptr<detail::io_state> async_io::next(std::unique_lock<std::mutex>& lock)
+    std::shared_ptr<detail::io_state> async_io::take_next()
     {
         for (;;)
         {
-            // Cancelled requests leave the queue as the thread comes to them.
+            // Cancelled requests leave the queue without being served.
             std::erase_if(m_queue,
                           [](const std::shared_ptr<detail::io_state>& state)
                           { return state->status.load(std::memory_order_acquire) == io_status::cancelled; });
-            if (m_stopping)
+            if (m_queue.empty())
             {
                 return nullptr;
             }
-            if (m_queue.empty())
-            {
-                m_idle.notify_all();
-                m_wake.wait(lock);
-                continue;
-            }
-            // Highest priority first, the oldest first among equals. The
-            // priorities can change at any time, so the queue is scanned
-            // rather than kept sorted.
+            // The highest priority first, the oldest among equals.
             auto best = m_queue.begin();
             for (auto it = std::next(best); it != m_queue.end(); ++it)
             {
@@ -242,54 +262,102 @@ namespace core
         return ok;
     }
 
+    void async_io::finish(const std::shared_ptr<detail::io_state>& state)
+    {
+        std::vector<std::byte> bytes;
+        std::string error;
+        const bool ok = serve(*state, bytes, error);
+        std::function<void(io_ticket&)> completion;
+        {
+            std::lock_guard state_lock{state->mutex};
+            if (state->write)
+            {
+                // The bytes were the write's; they go once written.
+                state->accounted.release();
+                state->bytes = {};
+            }
+            else if (ok)
+            {
+                state->accounted = memory::tracked_block{memory::tag::io, bytes.size()};
+                state->bytes = std::move(bytes);
+            }
+            if (!ok)
+            {
+                state->error = error.empty() ? (state->write ? "write failed" : "read failed") : error;
+            }
+            completion = std::move(state->completion);
+            state->server = nullptr;
+            state->status.store(ok ? io_status::done : io_status::failed, std::memory_order_release);
+            state->finished.notify_all();
+        }
+        if (completion)
+        {
+            io_ticket ticket{state};
+            completion(ticket);
+        }
+    }
+
     void async_io::run()
     {
         PROFILE_THREAD("io");
         std::unique_lock lock{m_mutex};
         for (;;)
         {
-            std::shared_ptr<detail::io_state> state = next(lock);
-            if (state == nullptr)
+            if (m_stopping)
             {
                 break;
             }
+            std::shared_ptr<detail::io_state> state = take_next();
+            if (state == nullptr)
+            {
+                m_idle.notify_all();
+                m_wake.wait(lock);
+                continue;
+            }
             m_busy = true;
             lock.unlock();
-            {
-                std::vector<std::byte> bytes;
-                std::string error;
-                const bool ok = serve(*state, bytes, error);
-                std::function<void(io_ticket&)> completion;
-                {
-                    std::lock_guard state_lock{state->mutex};
-                    if (state->write)
-                    {
-                        // The bytes were the write's; they go once written.
-                        state->accounted.release();
-                        state->bytes = {};
-                    }
-                    else if (ok)
-                    {
-                        state->accounted = memory::tracked_block{memory::tag::io, bytes.size()};
-                        state->bytes = std::move(bytes);
-                    }
-                    if (!ok)
-                    {
-                        state->error = error.empty() ? (state->write ? "write failed" : "read failed") : error;
-                    }
-                    completion = std::move(state->completion);
-                    state->status.store(ok ? io_status::done : io_status::failed, std::memory_order_release);
-                    state->finished.notify_all();
-                }
-                if (completion)
-                {
-                    io_ticket ticket{state};
-                    completion(ticket);
-                }
-            }
+            finish(state);
             lock.lock();
             m_busy = false;
         }
         m_idle.notify_all();
+    }
+
+    void async_io::serve_pending()
+    {
+        if (threaded())
+        {
+            return;
+        }
+        for (;;)
+        {
+            std::shared_ptr<detail::io_state> state;
+            {
+                std::lock_guard lock{m_mutex};
+                state = take_next();
+            }
+            if (state == nullptr)
+            {
+                return;
+            }
+            finish(state);
+        }
+    }
+
+    void async_io::serve_until(const detail::io_state& target)
+    {
+        while (target.status.load(std::memory_order_acquire) == io_status::pending)
+        {
+            std::shared_ptr<detail::io_state> state;
+            {
+                std::lock_guard lock{m_mutex};
+                state = take_next();
+            }
+            if (state == nullptr)
+            {
+                return;
+            }
+            finish(state);
+        }
     }
 } // namespace core

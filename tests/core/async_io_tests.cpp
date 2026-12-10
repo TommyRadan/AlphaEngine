@@ -138,6 +138,46 @@ TEST_CASE("async io: a read finishes on the I/O thread with the file's bytes, wh
     CHECK(io.bytes_read() == 14);
 }
 
+TEST_CASE("async io: without an I/O thread, requests wait for serve_pending, by priority, or are served by a wait")
+{
+    const tests::temporary_directory directory;
+    directory.write_file("a.txt", "abc");
+    directory.write_file("b.txt", "defg");
+    core::vfs files;
+    files.mount(std::make_unique<core::directory_mount>(directory.path()));
+    core::async_io io{files, false};
+    CHECK_FALSE(io.threaded());
+
+    std::vector<std::string> order;
+    core::io_ticket low =
+        io.read({.path = "a.txt", .priority = 0}, [&order](core::io_ticket&) { order.push_back("low"); });
+    core::io_ticket high =
+        io.read({.path = "b.txt", .priority = 3}, [&order](core::io_ticket&) { order.push_back("high"); });
+    core::io_ticket dropped = io.read({.path = "a.txt", .priority = 9});
+    CHECK(dropped.cancel());
+    CHECK(io.pending() == 2);
+    CHECK_FALSE(low.ready());
+    CHECK_FALSE(high.ready());
+
+    io.serve_pending();
+    CHECK(io.pending() == 0);
+    CHECK(order == std::vector<std::string>{"high", "low"});
+    CHECK(text_of(high.take_bytes()) == "defg");
+    CHECK(text_of(low.take_bytes()) == "abc");
+    CHECK(io.bytes_read() == 7);
+
+    // A wait serves the queue on the waiting thread up to its own request.
+    core::io_ticket first = io.read({.path = "a.txt", .priority = 1});
+    core::io_ticket waited = io.read({.path = "b.txt", .priority = 0});
+    core::io_ticket later = io.read({.path = "missing.txt", .priority = 0});
+    waited.wait();
+    CHECK(first.ready());
+    CHECK(waited.status() == core::io_status::done);
+    CHECK_FALSE(later.ready());
+    io.wait_idle();
+    CHECK(later.status() == core::io_status::failed);
+}
+
 TEST_CASE("async io: queued reads are served by priority, then in the order they came, and a cancelled one never")
 {
     core::vfs files;
