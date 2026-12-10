@@ -42,7 +42,8 @@
  *   material's settings that a load turns into an instance, shared with
  *   every live mesh whose material was built from an identical
  *   description. Both are held as the shared mesh and material, which a
- *   clone shares.
+ *   clone shares. Its @c hlod (@c "auto", @c "include" or @c "exclude",
+ *   assets/hlod_inclusion.hpp) says whether its world cell's HLOD takes it.
  * - @c "terrain": the heightmap and the splat map as asset references
  *   (each a GUID or a path), the side and height scale in metres, each
  *   layer's albedo as an asset reference and its tint, the layers' scales
@@ -2020,6 +2021,13 @@ namespace
             .field("lightmap_scale_offset",
                    &mesh_component::lightmap_scale_offset,
                    &mesh_component::set_lightmap_scale_offset)
+            .field(
+                "hlod",
+                [](const mesh_component& c) { return c.hlod; },
+                [](mesh_component& c, assets::hlod_inclusion value) { c.hlod = value; })
+            .enumerators({{"auto", static_cast<int64_t>(assets::hlod_inclusion::automatic)},
+                          {"include", static_cast<int64_t>(assets::hlod_inclusion::include)},
+                          {"exclude", static_cast<int64_t>(assets::hlod_inclusion::exclude)}})
             .placeholder_reason(mesh_placeholder_reason)
             .lossy_reason(mesh_lossy_reason)
             .uncopyable_reason(

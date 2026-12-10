@@ -55,6 +55,7 @@ target_sources(alpha_assets PRIVATE
     half_float_texture.hpp
     hlod_build.cpp
     hlod_build.hpp
+    hlod_inclusion.hpp
     humanoid_rig.cpp
     humanoid_rig.hpp
     icon_atlas.cpp

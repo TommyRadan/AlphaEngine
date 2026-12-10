@@ -13,6 +13,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -21,6 +22,7 @@
 #include <string_view>
 #include <vector>
 
+#include <assets/hlod_inclusion.hpp>
 #include <assets/image.hpp>
 #include <assets/mesh_data.hpp>
 #include <core/export.hpp>
@@ -38,6 +40,10 @@ namespace assets
         float max_error{0.05f};
         /** @brief The most triangles the HLOD aims for, whatever @ref reduction allows. */
         std::size_t max_triangles{65536};
+        /** @brief The quads along each side of the mesh a terrain is built into before simplification. */
+        std::uint32_t terrain_quads{64};
+        /** @brief The shortest foliage plant, in metres, that goes into the HLOD as cards: trees, not grass. */
+        float min_foliage_height{2.0f};
     };
 
     /** @brief How @ref build_textured_cell_hlod lays out and bakes an HLOD's textures. */
@@ -107,26 +113,97 @@ namespace assets
         std::string orm_guid;
     };
 
+    /** @brief A terrain a cell's HLOD takes: its node's @c "terrain" component and where the node places it. */
+    struct hlod_terrain
+    {
+        /** @brief The node's world matrix; the terrain is centred on the node, its heights along its +Z. */
+        core::math::mat4 world{};
+        std::string heightmap; ///< by path
+        std::string heightmap_guid;
+        std::string splat_map; ///< by path; empty for a terrain of its first layer alone
+        std::string splat_guid;
+        float size{1024.0f};
+        float height_scale{128.0f};
+        /** @brief Each layer's albedo map, by path; empty for none. */
+        std::array<std::string, 4> layer_albedo;
+        std::array<std::string, 4> layer_albedo_guid;
+        /** @brief Each layer's linear tint. */
+        std::array<core::math::vec4, 4> layer_color{core::math::vec4{1.0f, 1.0f, 1.0f, 1.0f},
+                                                    core::math::vec4{1.0f, 1.0f, 1.0f, 1.0f},
+                                                    core::math::vec4{1.0f, 1.0f, 1.0f, 1.0f},
+                                                    core::math::vec4{1.0f, 1.0f, 1.0f, 1.0f}};
+        /** @brief The metres each layer's albedo map spans before it repeats. */
+        core::math::vec4 layer_scale{8.0f, 8.0f, 8.0f, 8.0f};
+        core::math::vec4 layer_roughness{0.9f, 0.9f, 0.9f, 0.9f};
+    };
+
+    /** @brief A foliage layer a cell's HLOD takes: its node's @c "foliage" component and where the node places it. */
+    struct hlod_foliage
+    {
+        /** @brief The node's world matrix; the plants are in the node's space. */
+        core::math::mat4 world{};
+        std::string layer; ///< the layer's description, by path
+        std::string layer_guid;
+        std::string instances; ///< its plants, by path
+        std::string instances_guid;
+    };
+
+    /** @brief What a cell's HLOD is built from, in the scene file's node order. */
+    struct hlod_inputs
+    {
+        std::vector<hlod_mesh> meshes;
+        std::vector<hlod_terrain> terrains;
+        std::vector<hlod_foliage> foliage;
+    };
+
     /**
-     * @brief The meshes of the cell whose scene file holds @p scene_text that
-     *        its HLOD takes, in the file's node order.
+     * @brief The bytes of the file a scene file names, by path and GUID (a
+     *        prefab, a heightmap, a foliage layer's description or plants),
+     *        or null when it cannot be had. The bytes stay the loader's.
+     */
+    using hlod_file_loader =
+        std::function<const std::vector<std::byte>*(const std::string& path, const std::string& guid)>;
+
+    /**
+     * @brief What a cell's HLOD takes from the cell whose scene file holds
+     *        @p scene_text, in the file's node order, with the prefab
+     *        instances' nodes, read through @p load_file, among them.
      *
-     * The @c "mesh" component of every node that is active, as are its
-     * parents, and that holds still: neither it nor a parent has a rigid
-     * body other than a static one, a character controller, a navigation
-     * agent or an animator. A prefab entry, a mesh component naming no mesh
-     * and one whose material is transparent are left out (an HLOD is drawn
-     * opaque and single-sided).
+     * Of every node that is active, as are its parents, and that holds
+     * still (neither it nor a parent has a rigid body other than a static
+     * one, a character controller, a navigation agent or an animator):
+     * - its @c "mesh" component, unless its material is transparent; a mesh
+     *   component naming no mesh is left out, and its @c hlod field
+     *   (@ref hlod_inclusion) can take a mesh in whatever moves it or its
+     *   material, or leave it out;
+     * - its @c "terrain" component with a heightmap;
+     * - its @c "foliage" component with plants stored in a file (the plants
+     *   a layer's rules scatter as the game runs are left out).
      *
-     * This reads the scene format the runtime writes
-     * (runtime/scene_serializer.hpp) without it, as the cook links no
-     * runtime: versions 1 to 3, which differ only in what this reader
-     * accepts either way (a reference as a path or as a @c {guid, path}
-     * object, and prefab entries). A unit test holds it to the nodes,
+     * A prefab entry is read from the prefab file it names as the runtime
+     * instantiates it (runtime/scene_serializer.hpp): its root and the root's
+     * subtree, the entry's name, active flag and transform in place of the
+     * root's, its overrides applied (a node's @c active, its transform's
+     * parts and its components' fields, a mesh's material and @c hlod
+     * among them); a prefab entry inside a prefab, which the runtime does
+     * not instantiate, is left out, as is the entry of a prefab that
+     * @p load_file cannot give or that is not a scene file. Without
+     * @p load_file, prefab entries are left out.
+     *
+     * This reads the scene format the runtime writes without it, as the cook
+     * links no runtime: versions 1 to 4. A unit test holds it to the nodes,
      * hierarchy and transforms @c runtime::save_scene writes.
      *
      * @return @c std::nullopt, with @p error set when it is not null, when
      *         @p scene_text is not a scene file of a version this reads.
+     */
+    ALPHA_API std::optional<hlod_inputs> collect_hlod_inputs(std::string_view scene_text,
+                                                             const hlod_file_loader& load_file = {},
+                                                             std::string* error = nullptr);
+
+    /**
+     * @brief The meshes @ref collect_hlod_inputs finds in the cell whose
+     *        scene file holds @p scene_text, without its prefab instances'.
      */
     ALPHA_API std::optional<std::vector<hlod_mesh>> collect_hlod_meshes(std::string_view scene_text,
                                                                         std::string* error = nullptr);
@@ -170,10 +247,30 @@ namespace assets
      */
     using hlod_texture_loader = std::function<const image*(const std::string& path, const std::string& guid)>;
 
+    /** @brief Where @ref build_textured_cell_hlod reads what a cell's scene file names. */
+    struct hlod_loaders
+    {
+        hlod_mesh_loader mesh;
+        hlod_texture_loader texture;
+        /** @brief Prefabs, heightmaps and foliage files; none leaves prefab instances, terrain and foliage out. */
+        hlod_file_loader file;
+    };
+
     /**
      * @brief Builds the HLOD of the cell whose scene file holds @p scene_text
-     *        as @ref build_cell_hlod does, then bakes its materials into
-     *        textures (@ref hlod_textures).
+     *        as @ref build_cell_hlod does, from what @ref collect_hlod_inputs
+     *        finds in it, then bakes its materials into textures
+     *        (@ref hlod_textures).
+     *
+     * A terrain goes in as its heightfield built into a grid of
+     * @c terrain_quads quads a side (assets/terrain.hpp), placed by its
+     * node, its surface baked as its splat map blends its layers: each
+     * layer's albedo map, repeating every @c layer_scale metres, times its
+     * tint, and its roughness. A foliage layer's plants of a type at least
+     * @c min_foliage_height tall (its first level's mesh's height times the
+     * plant's scale, or the type's @c height without a mesh) go in as two
+     * crossed upright cards each, as wide as the mesh, facing both ways, in
+     * the type's colour times its albedo map's mean over its opaque texels.
      *
      * The simplified mesh is cut into charts and packed into the unit square
      * (assets/lightmap_uv.hpp, at @p bake's size and padding), which become
@@ -191,8 +288,7 @@ namespace assets
      * gives it.
      */
     ALPHA_API std::optional<cell_hlod> build_textured_cell_hlod(std::string_view scene_text,
-                                                                const hlod_mesh_loader& load_mesh,
-                                                                const hlod_texture_loader& load_texture,
+                                                                const hlod_loaders& loaders,
                                                                 const hlod_options& options = {},
                                                                 const hlod_bake_options& bake = {},
                                                                 std::string* error = nullptr);

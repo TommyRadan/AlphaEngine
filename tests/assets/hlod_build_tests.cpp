@@ -11,10 +11,12 @@
 #include <string>
 #include <vector>
 
+#include <assets/foliage.hpp>
 #include <assets/hlod_build.hpp>
 #include <assets/image.hpp>
 #include <assets/mesh_data.hpp>
 #include <assets/mesh_generators.hpp>
+#include <assets/terrain.hpp>
 #include <assets/vertex.hpp>
 #include <core/math/vec2.hpp>
 #include <core/math/vec3.hpp>
@@ -272,8 +274,7 @@ TEST_CASE("hlod build: a red-textured box and a blue-textured one bake texels th
     std::string error;
     const std::optional<assets::cell_hlod> hlod =
         assets::build_textured_cell_hlod(text,
-                                         generate,
-                                         textures,
+                                         assets::hlod_loaders{.mesh = generate, .texture = textures},
                                          assets::hlod_options{.reduction = 1.0f, .max_error = 0.0f},
                                          {.size = 64, .padding = 2},
                                          &error);
@@ -330,7 +331,10 @@ TEST_CASE("hlod build: the same inputs bake the same textures")
     const assets::image red{4, 4, assets::color{255, 0, 0, 255}};
     const assets::hlod_texture_loader textures = [&](const std::string&, const std::string&) { return &red; };
     const auto bake = [&]
-    { return assets::build_textured_cell_hlod(text, generate, textures, {}, {.size = 32, .padding = 2}); };
+    {
+        return assets::build_textured_cell_hlod(
+            text, assets::hlod_loaders{.mesh = generate, .texture = textures}, {}, {.size = 32, .padding = 2});
+    };
     const std::optional<assets::cell_hlod> first = bake();
     const std::optional<assets::cell_hlod> second = bake();
     REQUIRE(first.has_value());
@@ -344,4 +348,188 @@ TEST_CASE("hlod build: the same inputs bake the same textures")
     CHECK(std::memcmp(first->textures->normal.get_pixels(),
                       second->textures->normal.get_pixels(),
                       32 * 32 * sizeof(assets::color)) == 0);
+}
+
+namespace
+{
+    // The files a cell's scene names, by path, as a cook's loader gives them.
+    struct file_set
+    {
+        std::map<std::string, std::vector<std::byte>> files;
+
+        void add(const std::string& path, std::string_view text)
+        {
+            const auto* begin = reinterpret_cast<const std::byte*>(text.data());
+            files[path] = std::vector<std::byte>(begin, begin + text.size());
+        }
+
+        assets::hlod_file_loader loader() const
+        {
+            return [this](const std::string& path, const std::string&) -> const std::vector<std::byte>*
+            {
+                const auto found = files.find(path);
+                return found != files.end() ? &found->second : nullptr;
+            };
+        }
+    };
+
+    std::string box_key()
+    {
+        return assets::mesh_generators::cache_key(assets::mesh_generators::box{});
+    }
+
+    // A prefab of a root with a child drawing a unit box, red, 1 m above the root.
+    constexpr const char* k_prefab = R"({"format": "alphaengine.scene", "version": 4, "nodes": [
+        {"id": 1, "name": "crate", "parent": null, "active": true,
+         "transform": {"position": [100, 100, 100], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]}},
+        {"id": 2, "name": "body", "parent": 1, "active": true,
+         "transform": {"position": [0, 0, 1], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]},
+         "components": [{"type": "mesh", "fields": {"mesh": "BOX",
+            "material": {"type": "standard", "fields": {"base_color": [1, 0, 0, 1]}}}}]}]})";
+
+    std::string prefab_text()
+    {
+        std::string text = k_prefab;
+        text.replace(text.find("BOX"), 3, box_key());
+        return text;
+    }
+
+    std::optional<assets::cell_hlod> build_with(const std::string& text, const file_set& files)
+    {
+        const assets::image white{2, 2, assets::color{255, 255, 255, 255}};
+        return assets::build_textured_cell_hlod(
+            text,
+            assets::hlod_loaders{.mesh = generate,
+                                 .texture = [&white](const std::string&, const std::string&) { return &white; },
+                                 .file = files.loader()},
+            assets::hlod_options{.reduction = 1.0f, .max_error = 0.0f},
+            {.size = 32, .padding = 2});
+    }
+} // namespace
+
+TEST_CASE("hlod build: a prefab instance goes into the HLOD where its entry places it, with its overrides")
+{
+    file_set files;
+    files.add("prefabs/crate.prefab.json", prefab_text());
+    // The entry's transform stands for the prefab root's: the box at (10, 0, 1), its colour overridden to blue.
+    const std::string text = scene(R"({"id": 1, "name": "crate 2", "parent": null, "active": true,
+        "transform": {"position": [10, 0, 0], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]},
+        "prefab": {"guid": "abcdef00000000000000000000000001", "path": "prefabs/crate.prefab.json"},
+        "overrides": [{"node": [2], "property": "mesh.material",
+                       "value": {"type": "standard", "fields": {"base_color": [0, 0, 1, 1]}}}]
+})");
+
+    std::string error;
+    const std::optional<assets::hlod_inputs> inputs = assets::collect_hlod_inputs(text, files.loader(), &error);
+    REQUIRE_MESSAGE(inputs.has_value(), error);
+    REQUIRE(inputs->meshes.size() == 1);
+    CHECK(inputs->meshes[0].base_color.z == doctest::Approx(1.0f));
+    CHECK(inputs->meshes[0].base_color.x == doctest::Approx(0.0f));
+    // Without a file loader, and in collect_hlod_meshes, a prefab entry is left out.
+    CHECK(assets::collect_hlod_inputs(text)->meshes.empty());
+    CHECK(assets::collect_hlod_meshes(text)->empty());
+
+    const std::optional<assets::cell_hlod> hlod = build_with(text, files);
+    REQUIRE(hlod.has_value());
+    REQUIRE(hlod->mesh.bounds.has_value());
+    CHECK(hlod->mesh.bounds->min.x == doctest::Approx(9.5f));
+    CHECK(hlod->mesh.bounds->max.x == doctest::Approx(10.5f));
+    CHECK(hlod->mesh.bounds->min.z == doctest::Approx(0.5f));
+    CHECK(hlod->base_color.z == doctest::Approx(1.0f));
+
+    // An inactive entry, and a prefab the loader cannot give, add nothing.
+    std::string inactive = text;
+    inactive.replace(inactive.find(R"("active": true)"), 14, R"("active": false)");
+    CHECK(assets::collect_hlod_inputs(inactive, files.loader())->meshes.empty());
+    CHECK(assets::collect_hlod_inputs(text, file_set{}.loader())->meshes.empty());
+}
+
+TEST_CASE("hlod build: a mesh's hlod setting takes it in whatever moves it, or leaves it out")
+{
+    const std::string moving = mesh_node(1, 0.0f, k_red, R"(, {"type": "rigidbody", "fields": {}})");
+    CHECK(assets::collect_hlod_meshes(scene(moving))->empty());
+    std::string included = moving;
+    included.replace(included.find(R"("material")"), 10, R"("hlod": "include", "material")");
+    CHECK(assets::collect_hlod_meshes(scene(included))->size() == 1);
+    std::string excluded = mesh_node(1, 0.0f, k_red);
+    excluded.replace(excluded.find(R"("material")"), 10, R"("hlod": "exclude", "material")");
+    CHECK(assets::collect_hlod_meshes(scene(excluded))->empty());
+    CHECK(assets::parse_hlod_inclusion("include") == assets::hlod_inclusion::include);
+    CHECK_FALSE(assets::parse_hlod_inclusion("always").has_value());
+}
+
+TEST_CASE("hlod build: a terrain goes into the HLOD as its heightfield, its splat layers baked into its texels")
+{
+    // A flat 3 x 3 heightmap, 20 m across at (50, 0, 0); a splat map of its second layer alone, tinted green.
+    assets::heightmap heights;
+    heights.resolution = 3;
+    heights.samples.assign(9, 0);
+    const std::vector<std::byte> raw = assets::encode_heightmap(heights, "t.r16");
+    file_set files;
+    files.files["terrain/t.r16"] = raw;
+    const assets::image splat{2, 2, assets::color{0, 255, 0, 0}};
+    const assets::image white{2, 2, assets::color{255, 255, 255, 255}};
+    const std::string text = scene(R"({"id": 1, "name": "ground", "parent": null, "active": true,
+        "transform": {"position": [50, 0, 0], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]},
+        "components": [{"type": "terrain", "fields": {"heightmap": "terrain/t.r16", "splat_map": "terrain/s.png",
+            "size": 20, "height_scale": 10, "layer0_color": [1, 0, 0, 1], "layer1_color": [0, 1, 0, 1],
+            "layer1_albedo": "terrain/grass.png", "layer_roughness": [0.2, 0.6, 0.9, 0.9]}}]})");
+    std::string error;
+    const std::optional<assets::hlod_inputs> inputs = assets::collect_hlod_inputs(text, files.loader(), &error);
+    REQUIRE_MESSAGE(inputs.has_value(), error);
+    REQUIRE(inputs->terrains.size() == 1);
+    CHECK(inputs->terrains[0].size == doctest::Approx(20.0f));
+    CHECK(inputs->terrains[0].layer_albedo[1] == "terrain/grass.png");
+
+    const std::optional<assets::cell_hlod> hlod = assets::build_textured_cell_hlod(
+        text,
+        assets::hlod_loaders{.mesh = generate,
+                             .texture = [&](const std::string& path, const std::string&) -> const assets::image*
+                             { return path == "terrain/s.png" ? &splat : &white; },
+                             .file = files.loader()},
+        assets::hlod_options{.reduction = 1.0f, .max_error = 0.0f, .terrain_quads = 4},
+        {.size = 32, .padding = 2});
+    REQUIRE(hlod.has_value());
+    REQUIRE(hlod->mesh.bounds.has_value());
+    CHECK(hlod->mesh.bounds->min.x == doctest::Approx(40.0f));
+    CHECK(hlod->mesh.bounds->max.x == doctest::Approx(60.0f));
+    CHECK(hlod->base_color.y == doctest::Approx(1.0f));
+    CHECK(hlod->base_color.x == doctest::Approx(0.0f));
+    REQUIRE(hlod->textures.has_value());
+    // Every baked texel is the green layer, at its roughness.
+    const assets::color centre = hlod->textures->base_color.get_pixel(16, 16);
+    CHECK(centre.g == 255);
+    CHECK(centre.r == 0);
+    CHECK(hlod->textures->orm.get_pixel(16, 16).g == 153);
+}
+
+TEST_CASE("hlod build: a foliage layer's trees go into the HLOD as crossed cards, its grass left out")
+{
+    file_set files;
+    files.add("foliage/forest.foliage.json", R"({"format": "alphaengine.foliage_layer", "version": 1, "types": [
+        {"name": "pine", "levels": [{"mesh": "gltf:models/pine.glb#mesh0/prim0"}], "height": 8,
+         "color": [0, 0.5, 0, 1]},
+        {"name": "grass", "levels": [{"mesh": "gltf:models/grass.glb#mesh0/prim0"}], "height": 0.5}]})");
+    const std::vector<assets::foliage_instance> plants = {
+        {.position = core::math::vec3{0.0f, 0.0f, 0.0f}, .yaw = 0.0f, .scale = 1.0f, .type = 0},
+        {.position = core::math::vec3{20.0f, 0.0f, 0.0f}, .yaw = 0.5f, .scale = 0.5f, .type = 0},
+        {.position = core::math::vec3{-30.0f, 0.0f, 0.0f}, .yaw = 0.0f, .scale = 1.0f, .type = 1}};
+    files.files["foliage/forest.foliage"] = assets::encode_foliage(plants);
+    const std::string text = scene(R"({"id": 1, "name": "forest", "parent": null, "active": true,
+        "transform": {"position": [0, 0, 0], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]},
+        "components": [{"type": "foliage", "fields": {"layer": "foliage/forest.foliage.json",
+                                                      "instances": "foliage/forest.foliage"}}]})");
+    std::string error;
+    const std::optional<assets::hlod_inputs> inputs = assets::collect_hlod_inputs(text, files.loader(), &error);
+    REQUIRE_MESSAGE(inputs.has_value(), error);
+    REQUIRE(inputs->foliage.size() == 1);
+
+    const std::optional<assets::cell_hlod> hlod = build_with(text, files);
+    REQUIRE(hlod.has_value());
+    // Two pines of four cards of two triangles each; the grass at x = -30 is too short to go in.
+    CHECK(hlod->source_triangles == 16);
+    REQUIRE(hlod->mesh.bounds.has_value());
+    CHECK(hlod->mesh.bounds->min.x > -10.0f);
+    CHECK(hlod->mesh.bounds->max.z == doctest::Approx(8.0f));
+    CHECK(hlod->base_color.y == doctest::Approx(0.5f));
 }

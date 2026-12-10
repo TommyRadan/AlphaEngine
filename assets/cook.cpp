@@ -931,6 +931,23 @@ namespace assets
             // The textures the cells' materials name, decoded once for the whole world: an image of its texels as
             // stored, or none for one that cannot be decoded into one.
             std::map<std::string, std::optional<image>> textures;
+            // The other files the cells' scenes name, prefabs, heightmaps and foliage, read once for the whole world.
+            std::map<std::string, std::optional<std::vector<std::byte>>> files;
+            const hlod_file_loader load_file = [&](const std::string& path,
+                                                   const std::string& guid) -> const std::vector<std::byte>*
+            {
+                const std::string file = current_path(path, guid);
+                auto [entry, made] = files.try_emplace(file);
+                if (made)
+                {
+                    std::vector<std::byte> bytes;
+                    if (core::os::read_file(source_of(file), bytes))
+                    {
+                        entry->second = std::move(bytes);
+                    }
+                }
+                return entry->second ? &*entry->second : nullptr;
+            };
             const hlod_texture_loader load_texture = [&](const std::string& path,
                                                          const std::string& guid) -> const image*
             {
@@ -1100,8 +1117,12 @@ namespace assets
                             cell.name.c_str());
                     continue;
                 }
-                std::optional<cell_hlod> hlod =
-                    build_textured_cell_hlod(*scene_text, load_mesh, load_texture, {}, {}, &error);
+                std::optional<cell_hlod> hlod = build_textured_cell_hlod(
+                    *scene_text,
+                    hlod_loaders{.mesh = load_mesh, .texture = load_texture, .file = load_file},
+                    {},
+                    {},
+                    &error);
                 if (!hlod)
                 {
                     if (!error.empty())
