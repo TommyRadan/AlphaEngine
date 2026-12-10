@@ -116,7 +116,8 @@ The Direct3D 12 backend, `gpu/backend/d3d12/` (Windows only), is built the same 
 the DXGI factory and adapter (the highest-performance hardware adapter at feature level 11.0, or WARP for `device_options::software_adapter`),
 the device and its direct queue,
 the debug layer and its message pump (`d3d12_debug`: turned on before the device for `device_options::debug_layer`,
-its queue and DXGI's drained into the log after every submission and frame),
+its messages logged as the layer raises them through the runtime's message callback, so one the layer follows with an exception is in the log first,
+or drained from its queue after every submission and frame where the runtime has no callback, and DXGI's drained),
 `d3d12_frame` (one fence over the direct queue, the frame slots' command allocators,
 pooled command lists, and the release of objects the GPU may still use, gated on fence values),
 the CPU descriptor heaps for render-target and depth-stencil views (`d3d12_descriptor_heap`)

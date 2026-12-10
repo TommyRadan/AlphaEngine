@@ -9,15 +9,21 @@
  * Internal to the backend. The debug layer is part of the Direct3D 12
  * runtime's optional Graphics Tools; when they are not installed the
  * layer cannot be turned on and the device comes up without it, with a
- * warning. Its messages are queued by the runtime and drained into the
- * log by @ref d3d12_message_pump::drain, which the device calls after
- * every submission and at the end of every frame: corruption and errors
- * as @c LOG_ERR (so a smoke run with @c --fail-on-error fails on them),
- * warnings as @c LOG_WRN and the rest at debug level.
+ * warning. Its messages go to the log as the layer raises them, through a
+ * message callback where the runtime offers one (@c ID3D12InfoQueue1), so
+ * a message the layer follows with an exception (it raises one for
+ * corruption) is in the log before the crash handler reports the
+ * exception; where it offers none they are queued by the runtime and
+ * drained into the log by @ref d3d12_message_pump::drain, which the device
+ * calls after every submission and at the end of every frame. Corruption
+ * and errors go as @c LOG_ERR (so a smoke run with @c --fail-on-error fails
+ * on them), warnings as @c LOG_WRN and the rest at debug level. DXGI's
+ * messages are always drained.
  */
 
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 
 #include <rendering_engine/gpu/backend/d3d12/d3d12_common.hpp>
@@ -55,31 +61,55 @@ namespace rendering_engine::gpu::backend::d3d12
      */
     void report_device_removal(ID3D12Device* device, bool recorded);
 
-    /** @brief Drains the debug layer's and DXGI's message queues into the log. */
+    /**
+     * @brief Routes the debug layer's messages, and DXGI's, to the log: the
+     *        layer's through a message callback where the runtime offers
+     *        one, from whichever thread made the call that raised them, and
+     *        otherwise drained from its queue.
+     */
     class d3d12_message_pump
     {
     public:
+        d3d12_message_pump() = default;
+        d3d12_message_pump(const d3d12_message_pump&) = delete;
+        d3d12_message_pump& operator=(const d3d12_message_pump&) = delete;
+
         /**
-         * @brief Starts draining @p device's queue, and DXGI's, when the
+         * @brief Starts logging @p device's messages, and DXGI's, when the
          *        debug layer is on; does nothing otherwise.
          */
         void attach(ID3D12Device* device);
 
-        /** @brief Stops draining, after a last @ref drain. */
+        /** @brief Stops logging, after a last @ref drain. */
         void detach();
 
-        /** @brief Logs and clears every queued message. */
+        /** @brief Logs and clears every queued message the callback has not logged as it was raised. */
         void drain();
 
-        /** @brief Errors and corruption messages drained since @ref attach. */
+        /** @brief Errors and corruption messages logged since @ref attach. */
         uint64_t error_count() const noexcept
         {
-            return m_errors;
+            return m_errors.load(std::memory_order_relaxed);
         }
 
     private:
+        void log_message(D3D12_MESSAGE_CATEGORY category,
+                         D3D12_MESSAGE_SEVERITY severity,
+                         D3D12_MESSAGE_ID id,
+                         const char* description);
+
+        static void __stdcall on_message(D3D12_MESSAGE_CATEGORY category,
+                                         D3D12_MESSAGE_SEVERITY severity,
+                                         D3D12_MESSAGE_ID id,
+                                         LPCSTR description,
+                                         void* context);
+
         com_ptr<ID3D12InfoQueue> m_queue;
         com_ptr<IDXGIInfoQueue> m_dxgi_queue;
-        uint64_t m_errors{0};
+        // The interface the callback was registered with and its cookie;
+        // null while the messages are drained instead.
+        com_ptr<IUnknown> m_callback_queue;
+        DWORD m_callback_cookie{0};
+        std::atomic<uint64_t> m_errors{0};
     };
 } // namespace rendering_engine::gpu::backend::d3d12
