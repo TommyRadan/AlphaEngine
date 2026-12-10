@@ -76,6 +76,7 @@ if(ALPHAENGINE_WITH_AUDIO)
 endif()
 if(ALPHAENGINE_WITH_PHYSICS)
     target_sources(alpha_tests PRIVATE
+        nav_volume_tests.cpp
         navmesh_build_tests.cpp
         navmesh_data_tests.cpp
         physics_material_tests.cpp

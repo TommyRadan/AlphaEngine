@@ -212,6 +212,7 @@ namespace assets
             {".lightmap.ktx2", "lightmap"},
             {".irradiance.ktx2", "irradiance_volume"},
             {".navmesh", "navmesh"},
+            {".navvolume", "navvolume"},
             {".heightmap.png", "heightmap"},
             {".r16", "heightmap"},
             {".splatmap.png", "splatmap"},
