@@ -280,6 +280,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/components/camera_component.hpp
     runtime/components/character_controller_component.hpp
     runtime/components/collider_component.hpp
+    runtime/components/crowd_lane_component.hpp
     runtime/components/decal_component.hpp
     runtime/components/game_mode_component.hpp
     runtime/components/irradiance_volume_component.hpp
@@ -308,7 +309,10 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/components/ui_element_component.hpp
     runtime/components/vehicle_component.hpp
     runtime/content_chunks.hpp
+    runtime/crowd/crowd_navigation.hpp
     runtime/crowd/crowd_world.hpp
+    runtime/crowd/flow_field.hpp
+    runtime/crowd/lane_network.hpp
     runtime/dialogue.hpp
     runtime/engine_services.hpp
     runtime/engine_settings.hpp

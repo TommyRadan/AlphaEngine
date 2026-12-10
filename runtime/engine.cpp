@@ -1386,12 +1386,22 @@ namespace runtime
             [this](const frame_time&) { navigation->draw_debug(); });
 #endif
         // The mass crowds' agents, after the navigation, on game time, their
-        // batches on the job pool.
+        // batches on the job pool, along the lanes the scenes' nodes make.
         add(stage::update,
             "crowd",
             order::crowd,
             game,
-            [this](const frame_time& frame) { crowds->update(frame.delta, jobs.get()); });
+            [this](const frame_time& frame)
+            {
+                crowds->sync_lanes(*scenes);
+                crowds->update(frame.delta, jobs.get());
+            });
+        // The crowds' lanes and flow fields, every frame, paused or not.
+        add(stage::update,
+            "crowd_debug",
+            order::crowd_debug,
+            always,
+            [this](const frame_time&) { crowds->draw_debug(renderer->world()); });
 #if ALPHAENGINE_TOOLS
         // What the AI agents did on the frame, once the trees, the queries
         // and the navigation have run, on game time.

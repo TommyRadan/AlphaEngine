@@ -19,6 +19,7 @@ target_sources(alpha_world PRIVATE
     component_types_rendering.cpp
     component_types_ui.cpp
     component_types_world.cpp
+    crowd_lane_component.hpp
     decal_component.cpp
     decal_component.hpp
     drawn_bounds.cpp

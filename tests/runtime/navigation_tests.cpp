@@ -33,6 +33,8 @@
 #include <runtime/components/nav_link_component.hpp>
 #include <runtime/components/nav_volume_component.hpp>
 #include <runtime/components/navmesh_component.hpp>
+#include <runtime/crowd/crowd_navigation.hpp>
+#include <runtime/crowd/crowd_world.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/navigation/navigation_settings.hpp>
 #include <runtime/navigation/navigation_world.hpp>
@@ -175,6 +177,42 @@ TEST_CASE("navigation: a path goes around an obstacle between its ends")
     const std::optional<math::vec3> snapped = fixture.navigation.nearest_point(math::vec3{-5.0f, 0.0f, 0.3f});
     REQUIRE(snapped.has_value());
     CHECK(std::fabs(snapped->z) < 0.3f);
+}
+
+TEST_CASE("navigation: a crowd's flow field over the mesh leads around the wall the mesh goes around")
+{
+    navigation_fixture fixture;
+    fixture.add_ground();
+    fixture.add_box(math::vec3{0.0f, 0.0f, 1.0f}, math::vec3{0.5f, 6.0f, 1.0f}, "wall");
+    fixture.build();
+
+    const runtime::crowd::flow_grid grid = runtime::crowd::grid_from_navigation(
+        fixture.navigation, math::dvec3{-9.0, -9.0, -1.0}, math::dvec3{9.0, 9.0, 1.0}, 0.5f);
+    CHECK(grid.width == 36);
+    CHECK(grid.height == 36);
+    // The wall's cells are blocked, the open ground's walkable.
+    CHECK(grid.costs[*grid.cell_at(math::dvec3{0.0, 0.0, 0.0})] == runtime::crowd::blocked_cell);
+    CHECK(grid.costs[*grid.cell_at(math::dvec3{-5.0, 0.0, 0.0})] != runtime::crowd::blocked_cell);
+    CHECK(grid.costs[*grid.cell_at(math::dvec3{0.0, 8.0, 0.0})] != runtime::crowd::blocked_cell);
+
+    const runtime::crowd::flow_field field = runtime::crowd::build_flow_field(grid, math::dvec3{5.0, 0.0, 0.0});
+    CHECK(field.reachable(*grid.cell_at(math::dvec3{-5.0, 0.0, 0.0})));
+    // From behind the wall the way leads to one of its ends, not into it.
+    CHECK(std::fabs(field.direction_at(math::dvec3{-1.5, 0.2, 0.0}).y) > 0.5f);
+
+    runtime::crowd::crowd_world crowds;
+    const auto kind = crowds.add_archetype(runtime::crowd::archetype{.name = "walker", .max_speed = 2.0f});
+    const auto flow = crowds.add_flow_field(field);
+    const runtime::crowd::agent_handle agent = crowds.spawn(kind, math::dvec3{-5.0, 0.0, 0.0});
+    REQUIRE(crowds.set_flow(agent, flow));
+    for (int i = 0; i < 600 && !crowds.get(agent)->arrived; ++i)
+    {
+        crowds.update(0.05);
+        // Never on a blocked cell.
+        CHECK(grid.costs[*grid.cell_at(crowds.get(agent)->position)] != runtime::crowd::blocked_cell);
+    }
+    CHECK(crowds.get(agent)->arrived);
+    CHECK(distance_2d(crowds.get(agent)->position, math::dvec3{5.0, 0.0, 0.0}) < 0.6);
 }
 
 TEST_CASE("navigation: closing a door builds only the tiles it touches, and the path no longer goes through it")

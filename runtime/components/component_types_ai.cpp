@@ -3,7 +3,7 @@
 
 /**
  * @file component_types_ai.cpp
- * @brief Registers the behaviour tree, state tree and smart object components.
+ * @brief Registers the behaviour tree, state tree, smart object and crowd lane components.
  *
  * - @c "behavior_tree": the tree as an asset reference (a @c .btree.json)
  *   and whether it runs; its blackboard and running nodes are not saved.
@@ -13,6 +13,9 @@
  *   @c "smart_object_slot": its actions, tags and enter, loop and exit
  *   animations (runtime/components/smart_object_component.hpp); the claims
  *   on its slots are not saved.
+ * - @c "crowd_lane": its spline's points, width and speed limit
+ *   (runtime/components/crowd_lane_component.hpp); the agents on it are not
+ *   saved.
  */
 
 #include <runtime/components/component_types_areas.hpp>
@@ -23,6 +26,7 @@
 
 #include <core/log.hpp>
 #include <runtime/components/behavior_tree_component.hpp>
+#include <runtime/components/crowd_lane_component.hpp>
 #include <runtime/components/smart_object_component.hpp>
 #include <runtime/components/state_tree_component.hpp>
 #include <runtime/engine_services.hpp>
@@ -120,6 +124,12 @@ namespace
             .field("enter", &slot::enter)
             .field("loop", &slot::loop)
             .field("exit", &slot::exit);
+
+        using lane = runtime::crowd_lane_component;
+        registry.register_component<lane>("crowd_lane")
+            .field("points", &lane::points)
+            .field("width", &lane::width)
+            .field("speed_limit", &lane::speed_limit);
     }
 } // namespace
 

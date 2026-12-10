@@ -158,6 +158,7 @@ namespace runtime
         inline constexpr int crowd = 502;          ///< The mass crowd's agents move towards their goals.
         inline constexpr int ai_recorder = 505;    ///< Tools builds: what the AI agents did on the frame is recorded.
         inline constexpr int navigation_debug = 510;    ///< The navigation mesh's debug drawing (tools builds).
+        inline constexpr int crowd_debug = 512;         ///< The crowds' lanes and flow fields drawn (tools builds).
         inline constexpr int particles = 600;           ///< Every particle effect's emitters spawn on game time.
         inline constexpr int world_streaming = 1050;    ///< The streamed world's cells (runtime/world_streaming.hpp).
         inline constexpr int scene_loads = 1075;        ///< The asynchronous scene loads (scene_manager::load_async).

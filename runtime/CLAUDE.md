@@ -395,8 +395,12 @@ in tools builds it draws the cones of view and hearing (`set_debug_draw`).
 
 **Mass crowds** (`runtime/crowd/crowd_world.hpp`, namespace `runtime::crowd`): `crowd::crowd_world`, owned as `engine::crowds` (`engine_services::crowds`, `<alpha/crowd.hpp>`, Lua's `crowd` table), keeps thousands of agents outside the scene graph, as packed arrays of their positions (in doubles), velocities, goals, lanes, levels of detail and archetypes;
 an archetype (`crowd::archetype`) is what its agents share, a radius, a top speed, an acceleration and an arrival radius, and an agent is a `crowd::agent_handle`, a slot and a generation that reads as gone once the agent is despawned, which moves the last agent into its place;
-its `crowd` system, after the navigation, moves each agent with a goal towards it on game time, at up to its archetype's speed and acceleration, and stops it within its arrival radius, in batches on the job pool, each agent from its own state alone, so the same agents, goals and steps give the same state whatever the number of workers;
-`agents_within` answers the agents within a radius in handle order.
+an agent goes straight to a goal, along a lane or down a flow field:
+the lanes (`crowd/lane_network.hpp`) are Catmull-Rom splines with a width its agents spread across and a speed limit, each leading into every lane that starts near its end, a junction, through which an agent goes on into one chosen by its slot, made in code or by the `crowd_lane_component`s (`"crowd_lane"`: points about its node, a width and a speed limit) of the enabled scenes, which the crowd follows as they move, change and go (`sync_lanes`);
+a flow field (`crowd/flow_field.hpp`) points every cell of a grid of walkable and blocked cells at its neighbour nearest one goal, a grid of the game's own or, with the engine's physics, the navigation mesh's (`grid_from_navigation`, `crowd/crowd_navigation.hpp`), so a thousand agents going to one place each read a direction instead of each finding a path;
+its `crowd` system, after the navigation, takes the scenes' lanes and moves each agent on game time, at up to its archetype's speed and acceleration, slowing to stop where it is going, pushed away from its neighbours through a spatial hash over the ground and then moved apart from those it overlaps over a few passes, so agents keep their radii apart (`avoidance_settings`), in batches on the job pool, each agent's new state from the state every agent had before alone, so the same agents, goals and steps give the same state whatever the number of workers;
+`agents_within` answers the agents within a radius in handle order;
+in tools builds its `crowd_debug` system draws the lanes, their junctions and the flow fields (`set_debug_draw`).
 
 **The gameplay framework** (`runtime/gameplay/`, namespace `runtime::gameplay`, owned as `engine::gameplay`, `engine_services::gameplay`, Lua's `gameplay` table, `<alpha/gameplay.hpp>`):
 `game_framework` runs one **game mode**, chosen each frame in the `input` stage as the active node with a `game_mode_component` (`"game_mode"`:
@@ -668,7 +672,8 @@ The engine's systems (each named, with its order, in `runtime::engine_order`), s
    update what the AI agents see and hear (`perception`, game time, with the engine's physics), tick every behaviour tree (`behavior_trees`, game time) and every state tree (`state_trees`, game time)
    and release the smart objects' claims whose nodes went (`smart_objects`, game time) and run the environment queries' tests under their budget (`env_queries`, game time);
    build again the navigation mesh's tiles the geometry's changes touched and step the crowd of agents (`navigation`, game time),
-   move the mass crowds' agents towards their goals on the job pool (`crowd`, game time),
+   move the mass crowds' agents along their lanes, down their flow fields and towards their goals on the job pool, out of one another's way (`crowd`, game time),
+   and in tools builds draw the crowds' lanes and flow fields (`crowd_debug`, also while paused);
    in tools builds record what the AI agents did on the frame (`ai_recorder`, game time),
    and in tools builds draw the mesh (`navigation_debug`, also while paused);
    apply the deferred commands again;

@@ -37,6 +37,7 @@
 #include <runtime/components/rigidbody_component.hpp>
 #include <runtime/components/soft_body_component.hpp>
 #include <runtime/components/vehicle_component.hpp>
+#include <runtime/crowd/crowd_navigation.hpp>
 #include <runtime/navigation/navigation_world.hpp>
 #include <runtime/physics/physics_events.hpp>
 #include <runtime/physics/physics_world.hpp>
