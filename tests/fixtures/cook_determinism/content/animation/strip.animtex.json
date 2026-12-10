@@ -1,0 +1,7 @@
+{
+    "format": "alphaengine.animation_texture",
+    "version": 1,
+    "model": "models/strip.gltf",
+    "clips": ["bend", "sway"],
+    "frame_rate": 30
+}

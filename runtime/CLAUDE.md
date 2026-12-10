@@ -453,6 +453,8 @@ in a fixed number of passes, and a full-body foot that stands on the ground take
 a `face_state` easing each one to the weight `set_expression` asks over the seconds it asks, at the fixed step (Lua's `set_expression(name, weight, seconds)`);
 `apply` blends the shapes' weights between the last two steps, adds them over the weights the clips or the graph give each bound mesh's morph targets, through the targets the mesh's names resolve the face rig to, and turns the jaw and eyes over the pose by them (`face_joint_turn`).
 
+**Animation textures** (`animation_textures.hpp`): `load_animation_texture` loads a `.animtex.json` source's baked texture (`assets/animation_texture.hpp`: a model's clips as its joint palette, or its skinned vertices, a row a frame, for the vertex stage of a GPU-animated crowd), the cooked file in cooked content, else baked from the model it names as it loads, shared while held.
+
 **Motion matching** (`motion_matching.hpp`): a graph state whose motion is a `motion_matching` one plays the frames of a motion database (`assets/motion_database.hpp`) in place of a clip,
 one clip of it at a time, and every `search_interval` seconds, or when its clip runs out of frames, measures the frame playing, puts the trajectory it is asked to follow in place of the frame's own,
 searches the database (its clips held to the state's `tags` and `exclude`, carrying on cheaper by `switch_cost`) and jumps to the best frame, inertialized over `blend_time`,

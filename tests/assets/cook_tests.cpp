@@ -1201,9 +1201,10 @@ TEST_CASE("cook: two copies of a project at different paths, one asset at a time
             REQUIRE(report.ok());
             // Every kind of output the cook writes is among them.
             CHECK(report.textures == 2);
-            CHECK(report.models == 3);
+            CHECK(report.models == 4);
             CHECK(report.string_tables == 1);
             CHECK(report.motion_databases == 1);
+            CHECK(report.animation_textures == 2);
             CHECK(report.fractures == 1);
             CHECK(report.hlods == 1);
             CHECK(report.copied > 0);

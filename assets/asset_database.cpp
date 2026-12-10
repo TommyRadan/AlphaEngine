@@ -204,6 +204,7 @@ namespace assets
             {".utility.json", "behavior_tree"},
             {".envquery.json", "env_query"},
             {".motiondb.json", "motion_database"},
+            {".animtex.json", "animation_texture"},
             {".sound.json", "sound"},
             {".music.json", "music"},
             {".dialogue.json", "dialogue"},

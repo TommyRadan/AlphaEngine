@@ -228,6 +228,8 @@ namespace assets
         std::size_t ies_profiles{0};
         /** @brief Motion databases built from their models (@c cooked/<guid>.amdb, assets/motion_database.hpp). */
         std::size_t motion_databases{0};
+        /** @brief Animation textures baked (assets/animation_texture.hpp). */
+        std::size_t animation_textures{0};
         /** @brief Baked reflection probe captures checked and shipped. */
         std::size_t reflection_captures{0};
         /** @brief The worlds' cells given an HLOD (assets/hlod_build.hpp), each a cooked model and a scene. */

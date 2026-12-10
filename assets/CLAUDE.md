@@ -50,6 +50,10 @@ It holds:
   and `build_motion_database` samples them at its rate into a table of every frame's features, normalised per feature and weighted, mirrored when asked through the humanoid rig's counterpart bones,
   with each run of frames' bounding box, so `search_motion_database` skips whole runs a query cannot improve on and finds the frame `scan_motion_database` does;
   the cook builds the table through the derived data cache as `cooked/<guid>.amdb`, which `read_motion_database` reads);
+- animation textures (`animation_texture.hpp`: a `.animtex.json` source, which the asset database claims for the `animation_texture` importer, names a skinned model, the node drawing its mesh, its clips and a frame rate,
+  and `bake_animation_texture` samples each clip at that rate into a texture a vertex stage reads, a row a frame: the mesh's joint palette as the CPU animator gives it (a palette texture) or, for a small mesh, every vertex skinned by it (a vertex texture),
+  with each clip's bounds; `sample_animation_palette` and `sample_animation_vertex` are the CPU twins of the vertex stage's lookup;
+  the cook bakes it through the derived data cache as `cooked/<guid>.aanimtex`, which `read_animation_texture` reads, `runtime::animation::load_animation_texture` loads either form and `rendering_engine::asset_cache::load_animation_texture` uploads it as an RGBA32F texture);
 - sequences (`sequence.hpp`: `assets::sequence`, a cutscene's timeline of a length and tracks of keys bound to nodes by name — transforms interpolated linearly or eased, camera cuts,
   shown and hidden nodes, animation clips, sounds, dialogue lines (`dialogue.hpp`) and events — read from a `.sequence.json` file by `parse_sequence`,
   which the asset database claims for the `sequence` importer and the cook checks and copies, with `sample_sequence_transform`, `sequence_key_at` and `sequence_keys_between` to pose and fire it;
