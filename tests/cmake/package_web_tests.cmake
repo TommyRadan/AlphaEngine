@@ -102,6 +102,84 @@ foreach(native IN ITEMS libdxcompiler.so dxil.dll libAlphaEngine.so)
     endif()
 endforeach()
 
+# A threaded build with a single-threaded one beside it: the second build's
+# files under single-threaded/, and index.html the page with its script
+# tag replaced by the loader that picks one by crossOriginIsolated.
+function(run_loader_case case threads page_text single_files)
+    set(folder "${WORK_DIR}/${case}")
+    set(single "${WORK_DIR}/${case}-single")
+    file(REMOVE_RECURSE "${folder}" "${single}")
+    foreach(file IN ITEMS game.js game.wasm game.data project.json content.apak)
+        file(WRITE "${folder}/${file}" "${file} of ${case}")
+    endforeach()
+    file(WRITE "${folder}/game.html" "${page_text}")
+    file(MAKE_DIRECTORY "${single}")
+    foreach(file IN LISTS single_files)
+        file(WRITE "${single}/${file}" "single-threaded ${file}")
+    endforeach()
+    execute_process(
+        COMMAND "${CMAKE_COMMAND}" "-DFOLDER=${folder}" -DPAGE=game.html -DTHREADS=${threads}
+            "-DSINGLE_THREADED=${single}" -P "${script}"
+        RESULT_VARIABLE code
+        OUTPUT_VARIABLE out
+        ERROR_VARIABLE out)
+    set(result "${code}" PARENT_SCOPE)
+    set(output "${out}" PARENT_SCOPE)
+    set(folder "${folder}" PARENT_SCOPE)
+endfunction()
+
+set(emscripten_page "<html><body><script>var Module = {};</script>
+<script async type=\"text/javascript\" src=\"game.js\"></script>
+</body></html>")
+run_loader_case(loader ON "${emscripten_page}" "game.js;game.wasm;game.data")
+if(NOT result EQUAL 0)
+    fail(loader "failed: ${output}")
+else()
+    foreach(file IN ITEMS game.js game.wasm game.data)
+        if(NOT EXISTS "${folder}/single-threaded/${file}")
+            fail(loader "no single-threaded/${file}")
+        endif()
+    endforeach()
+    file(READ "${folder}/single-threaded/game.wasm" copied)
+    if(NOT copied STREQUAL "single-threaded game.wasm")
+        fail(loader "single-threaded/game.wasm is not the single-threaded build's: ${copied}")
+    endif()
+    file(READ "${folder}/index.html" index)
+    foreach(expected IN ITEMS "var Module = {};" "window.crossOriginIsolated" "'single-threaded/'" "'game.js'")
+        string(FIND "${index}" "${expected}" at)
+        if(at EQUAL -1)
+            fail(loader "index.html lacks ${expected}:\n${index}")
+        endif()
+    endforeach()
+    string(FIND "${index}" "src=\"game.js\"" at)
+    if(NOT at EQUAL -1)
+        fail(loader "index.html still loads game.js directly:\n${index}")
+    endif()
+    # The page itself stays the threaded build's own.
+    file(READ "${folder}/game.html" page)
+    if(NOT page STREQUAL emscripten_page)
+        fail(loader "game.html changed")
+    endif()
+endif()
+
+# A single-threaded build is no fallback of another single-threaded one,
+# one without its module is refused, and a page without the script tag the
+# loader replaces is refused.
+run_loader_case(loader_unthreaded OFF "${emscripten_page}" "game.js;game.wasm")
+if(result EQUAL 0)
+    fail(loader_unthreaded "a single-threaded build took a single-threaded fallback")
+endif()
+run_loader_case(loader_no_module ON "${emscripten_page}" "game.js")
+string(FIND "${output}" "game.wasm" at)
+if(result EQUAL 0 OR at EQUAL -1)
+    fail(loader_no_module "not refused for the fallback's missing game.wasm (exit ${result}): ${output}")
+endif()
+run_loader_case(loader_no_tag ON "<html><body>no script</body></html>" "game.js;game.wasm")
+string(FIND "${output}" "no <script src=\"game.js\">" at)
+if(result EQUAL 0 OR at EQUAL -1)
+    fail(loader_no_tag "not refused for a page without the script tag (exit ${result}): ${output}")
+endif()
+
 if(failures GREATER 0)
     message(FATAL_ERROR "package_web_tests: ${failures} failure(s)")
 endif()

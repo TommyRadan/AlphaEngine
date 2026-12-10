@@ -52,6 +52,15 @@ else()
     message(STATUS "Web build: single-threaded")
 endif()
 
+# A threaded build's web package (alpha_package_game(), cmake/package_web.cmake)
+# carries the single-threaded build of the same game too when this names the
+# build tree of one (the same project, configured with
+# ALPHAENGINE_WEB_THREADS=OFF and built first): its page then loads the
+# threaded build where the host sends the cross-origin-isolation headers and
+# the single-threaded one where it does not.
+set(ALPHAENGINE_WEB_SINGLE_THREADED_BUILD "" CACHE PATH
+    "The build tree of the single-threaded build a threaded web package carries beside its own; empty for none")
+
 set(ALPHAENGINE_HOST_TOOLS "" CACHE PATH
     "A directory holding alpha_cook and alpha_shaderc built for the build machine; empty builds them")
 set(ALPHAENGINE_HOST_C_COMPILER "cc" CACHE STRING "The C compiler of the host tools' build")

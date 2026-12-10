@@ -2520,6 +2520,22 @@ jobs:
             --input tests/consumer/web_input/input.json -- --backend webgpu --fail-on-error
           echo "::endgroup::"
 
+      # The threaded leg's packages carry the single-threaded build of each
+      # game too (ALPHAENGINE_WEB_SINGLE_THREADED_BUILD), which their page
+      # loads where the host sends no isolation headers.
+      - name: Build the consumer games single-threaded beside the threaded ones
+        if: matrix.threads == 'ON'
+        run: |
+          set -euxo pipefail
+          emcmake cmake -S tests/consumer -B "${RUNNER_TEMP}/consumer-single" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DALPHAENGINE_WARNINGS_AS_ERRORS=ON \
+            -DALPHAENGINE_WEB_THREADS=OFF \
+            -DALPHAENGINE_HOST_TOOLS="${PWD}/build-host/bin"
+          cmake --build "${RUNNER_TEMP}/consumer-single"
+          cmake -DALPHAENGINE_WEB_SINGLE_THREADED_BUILD="${RUNNER_TEMP}/consumer-single" "${RUNNER_TEMP}/consumer"
+
       - name: Package the consumer games and run them from their packages
         run: |
           set -euo pipefail
@@ -2537,7 +2553,15 @@ jobs:
           if [ "${#folders[@]}" -eq 0 ]; then echo "no web package was unpacked"; exit 1; fi
           for folder in "${folders[@]}"; do
             echo "::group::${folder#"${unpacked}"/}"
-            node scripts/run_web_game.mjs "${folder}" -- --backend webgpu --frames 60 --fail-on-error
+            if [ "${{ matrix.threads }}" = "ON" ]; then
+              # Its page loads the threaded build where the host isolates it, the single-threaded one where not.
+              node scripts/run_web_game.mjs "${folder}" --expect-log "AlphaEngine: the threaded build" \
+                -- --backend webgpu --frames 60 --fail-on-error
+              node scripts/run_web_game.mjs "${folder}" --no-isolation --expect-log "AlphaEngine: the single-threaded build" \
+                -- --backend webgpu --frames 60 --fail-on-error
+            else
+              node scripts/run_web_game.mjs "${folder}" -- --backend webgpu --frames 60 --fail-on-error
+            fi
             echo "::endgroup::"
           done
 

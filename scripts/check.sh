@@ -505,8 +505,8 @@ fi
 # ---- web ----------------------------------------------------------------
 # CI's web job, both legs: the host tools, then per leg the engine and its unit tests under Node, the consumer games
 # in headless Chromium, the web input game driven, and the games run from their packages.
-web_leg() { # threads(ON|OFF) leg-name host-tools-dir
-    local threads=$1 leg=$2 host=$3
+web_leg() { # threads(ON|OFF) leg-name host-tools-dir [single-threaded consumer build, which a threaded package carries]
+    local threads=$1 leg=$2 host=$3 single=${4:-}
     local dir="$repo_root/build-web-$leg" log="$log_dir/web-$leg.log"
     local isolated=()
     [ "$threads" = ON ] && isolated=(--isolated)
@@ -523,7 +523,8 @@ web_leg() { # threads(ON|OFF) leg-name host-tools-dir
         record "web $leg: unit tests" FAIL "see ${log#"$repo_root"/}"
     fi
     if ! { emcmake cmake -S tests/consumer -B "$dir/consumer" -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DALPHAENGINE_WARNINGS_AS_ERRORS=ON -DALPHAENGINE_WEB_THREADS="$threads" -DALPHAENGINE_HOST_TOOLS="$host" &&
+            -DALPHAENGINE_WARNINGS_AS_ERRORS=ON -DALPHAENGINE_WEB_THREADS="$threads" -DALPHAENGINE_HOST_TOOLS="$host" \
+            -DALPHAENGINE_WEB_SINGLE_THREADED_BUILD="$single" &&
             cmake --build "$dir/consumer"; } >> "$log" 2>&1; then
         record "web $leg: consumer games" FAIL "see ${log#"$repo_root"/}"
         return
@@ -549,9 +550,18 @@ web_leg() { # threads(ON|OFF) leg-name host-tools-dir
             unzip -q "$zip" -d "$unpacked/$(basename "$zip" .zip)"
         done
         while read -r folder; do
-            runs=$((runs + 1))
-            node scripts/run_web_game.mjs "$folder" -- --backend webgpu --frames 60 --fail-on-error >> "$log" 2>&1 ||
-                failures=$((failures + 1))
+            if [ -n "$single" ]; then
+                # The page loads the threaded build where the host isolates it, the single-threaded one where not.
+                runs=$((runs + 2))
+                node scripts/run_web_game.mjs "$folder" --expect-log "AlphaEngine: the threaded build" -- \
+                    --backend webgpu --frames 60 --fail-on-error >> "$log" 2>&1 || failures=$((failures + 1))
+                node scripts/run_web_game.mjs "$folder" --no-isolation --expect-log "AlphaEngine: the single-threaded build" \
+                    -- --backend webgpu --frames 60 --fail-on-error >> "$log" 2>&1 || failures=$((failures + 1))
+            else
+                runs=$((runs + 1))
+                node scripts/run_web_game.mjs "$folder" -- --backend webgpu --frames 60 --fail-on-error >> "$log" 2>&1 ||
+                    failures=$((failures + 1))
+            fi
         done < <(find "$unpacked" -name index.html -printf '%h\n' 2>/dev/null | sort)
     else
         failures=$((failures + 1))
@@ -575,8 +585,9 @@ if [ "$web" = 1 ]; then
                 -DALPHAENGINE_WITH_NETWORKING=OFF -DALPHAENGINE_WITH_WEBGPU=ON > "$log_dir/web-host.log" 2>&1 &&
             cmake --build "$web_host" --target alpha_cook alpha_shaderc >> "$log_dir/web-host.log" 2>&1; then
             record "web: host tools" pass
-            web_leg ON threaded "$web_host/bin"
+            # The single-threaded leg first: the threaded leg's packages carry its build of each game.
             web_leg OFF single-threaded "$web_host/bin"
+            web_leg ON threaded "$web_host/bin" "$repo_root/build-web-single-threaded/consumer"
         else
             record "web: host tools" FAIL "see ${log_dir#"$repo_root"/}/web-host.log"
         fi

@@ -6,7 +6,7 @@
 # the cook and the downloadable chunks are out of the folder:
 #
 #   cmake -DFOLDER=<install folder> -DPAGE=<game>.html -DTHREADS=ON|OFF
-#         -P package_web.cmake
+#         [-DSINGLE_THREADED=<directory>] -P package_web.cmake
 #
 # It checks that FOLDER holds what a web host serves: the page, its script
 # (<game>.js) and module (<game>.wasm), project.json and the cooked content
@@ -26,12 +26,25 @@
 #
 # and fails, naming what is wrong, on a folder that lacks a file or carries
 # one it must not.
+#
+# SINGLE_THREADED, with a threaded build, names the directory where a
+# single-threaded build of the same game wrote its <game>.js, .wasm and
+# .data (ALPHAENGINE_WEB_SINGLE_THREADED_BUILD, packaging.cmake). They are
+# copied into single-threaded/, and index.html loads the threaded build's
+# script where the page is cross-origin isolated (crossOriginIsolated) and
+# the single-threaded one's otherwise, so the package runs on a host that
+# sends the isolation headers and on one that does not. Either build loads
+# its module and data from its script's directory, and the project and the
+# content archive from the page's, which both share.
 
 foreach(variable IN ITEMS FOLDER PAGE THREADS)
     if(NOT DEFINED ${variable})
         message(FATAL_ERROR "package_web.cmake: -D${variable}=... is required")
     endif()
 endforeach()
+if(SINGLE_THREADED AND NOT THREADS)
+    message(FATAL_ERROR "package_web.cmake: SINGLE_THREADED is the fallback of a threaded build; this one is not")
+endif()
 
 string(REGEX REPLACE "\\.html$" "" name "${PAGE}")
 set(problems "")
@@ -53,7 +66,49 @@ if(problems)
     message(FATAL_ERROR "package_web.cmake: ${FOLDER} is no web package: ${problem_text}")
 endif()
 
-file(COPY_FILE "${FOLDER}/${PAGE}" "${FOLDER}/index.html")
+if(SINGLE_THREADED)
+    set(missing "")
+    foreach(required IN ITEMS "${name}.js" "${name}.wasm")
+        if(NOT EXISTS "${SINGLE_THREADED}/${required}")
+            list(APPEND missing "${required}")
+        endif()
+    endforeach()
+    if(missing)
+        list(JOIN missing ", " missing_text)
+        message(FATAL_ERROR "package_web.cmake: the single-threaded build in ${SINGLE_THREADED} has no ${missing_text}")
+    endif()
+    file(MAKE_DIRECTORY "${FOLDER}/single-threaded")
+    foreach(file IN ITEMS "${name}.js" "${name}.wasm" "${name}.data")
+        if(EXISTS "${SINGLE_THREADED}/${file}")
+            file(COPY_FILE "${SINGLE_THREADED}/${file}" "${FOLDER}/single-threaded/${file}")
+        endif()
+    endforeach()
+    # The page's own script tag, which Emscripten writes into the shell's {{{ SCRIPT }}}, becomes the loader.
+    file(READ "${FOLDER}/${PAGE}" page_text)
+    string(REGEX REPLACE "([][+.*?^$()|\\])" "\\\\\\1" name_pattern "${name}")
+    set(tag_pattern "<script[^>]*src=\"${name_pattern}\\.js\"[^>]*></script>")
+    string(REGEX MATCH "${tag_pattern}" tag "${page_text}")
+    if(NOT tag)
+        message(FATAL_ERROR "package_web.cmake: ${PAGE} has no <script src=\"${name}.js\"> to load the builds from")
+    endif()
+    set(loader "<script>
+        // The threaded build where the page is cross-origin isolated, which
+        // WebAssembly threads need, and the single-threaded one otherwise
+        // (cmake/package_web.cmake).
+        (function ()
+        {
+            const isolated = window.crossOriginIsolated === true;
+            console.log('AlphaEngine: the ' + (isolated ? 'threaded' : 'single-threaded') + ' build');
+            const script = document.createElement('script');
+            script.src = (isolated ? '' : 'single-threaded/') + '${name}.js';
+            document.body.appendChild(script);
+        })();
+    </script>")
+    string(REPLACE "${tag}" "${loader}" index_text "${page_text}")
+    file(WRITE "${FOLDER}/index.html" "${index_text}")
+else()
+    file(COPY_FILE "${FOLDER}/${PAGE}" "${FOLDER}/index.html")
+endif()
 
 set(headers "# The headers a host sends with this web package (cmake/package_web.cmake).\n/*\n  Accept-Ranges: bytes\n")
 if(THREADS)

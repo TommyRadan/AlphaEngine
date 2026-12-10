@@ -34,7 +34,8 @@
 //   { "reload": true }           the page loaded again, in the same browser profile (its IndexedDB kept), and its
 //                                "ready" line waited for; only lines logged after the last reload count for "expect"
 //
-// Either way an [ERR] or [FTL] line in the page's console fails the run.
+// Either way an [ERR] or [FTL] line in the page's console fails the run, and so does a --expect-log <text> (which
+// may be given several times) that no line contains.
 //
 // It needs Playwright (require('playwright') or `npm install playwright`) and
 // a Chromium it can launch: PLAYWRIGHT_CHROMIUM_EXECUTABLE names one, else
@@ -57,7 +58,7 @@ function usage(message)
     console.error(`run_web_game: ${message}`);
     console.error(
         'usage: node run_web_game.mjs <game.html | package folder> [--isolated | --no-isolation] [--timeout <seconds>] ' +
-        '[--input <steps.json>] [-- <game options>...]');
+        '[--input <steps.json>] [--expect-log <text>]... [-- <game options>...]');
     process.exit(2);
 }
 
@@ -68,6 +69,7 @@ let timeout_seconds = 120;
 let game_options = [];
 let input_file = null;
 let no_isolation = false;
+const expected_logs = [];
 for (let i = 0; i < argv.length; ++i)
 {
     const argument = argv[i];
@@ -83,6 +85,10 @@ for (let i = 0; i < argv.length; ++i)
     else if (argument === '--no-isolation')
     {
         no_isolation = true;
+    }
+    else if (argument === '--expect-log')
+    {
+        expected_logs.push(argv[++i]);
     }
     else if (argument === '--timeout')
     {
@@ -357,6 +363,12 @@ try
     else
     {
         code = await drive(page, logged, (wake) => { on_logged = wake; });
+    }
+    const unlogged = expected_logs.filter((line) => !logged.some((text) => text.includes(line)));
+    if (code === 0 && unlogged.length > 0)
+    {
+        console.log(`run_web_game: never logged: ${unlogged.join(', ')}`);
+        code = 1;
     }
     if (code === 0 && log_errors.length > 0)
     {
