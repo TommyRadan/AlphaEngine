@@ -406,6 +406,246 @@ namespace rendering_engine::ui
             return path;
         }
 
+        // Where a colour stop's colour ends and its position starts: the last space outside parentheses.
+        std::pair<std::string_view, std::string_view> split_stop(std::string_view text)
+        {
+            text = trim(text);
+            int depth = 0;
+            std::size_t cut = std::string_view::npos;
+            for (std::size_t index = 0; index < text.size(); ++index)
+            {
+                const char c = text[index];
+                depth += c == '(' ? 1 : (c == ')' ? -1 : 0);
+                if (depth == 0 && is_space(c))
+                {
+                    cut = index;
+                }
+            }
+            if (cut == std::string_view::npos)
+            {
+                return {text, std::string_view{}};
+            }
+            return {trim(text.substr(0, cut)), trim(text.substr(cut + 1))};
+        }
+
+        // A stop's position: a percentage, or a fraction.
+        std::optional<float> parse_fraction(std::string_view text)
+        {
+            text = trim(text);
+            if (!text.empty() && text.back() == '%')
+            {
+                const std::optional<float> percent = parse_number(text.substr(0, text.size() - 1));
+                return percent ? std::optional<float>{*percent / 100.0f} : std::nullopt;
+            }
+            return parse_number(text);
+        }
+
+        // A position along an axis: a percentage, or a keyword (left, center, right; top, bottom).
+        std::optional<float> parse_position(std::string_view text)
+        {
+            const std::string name = lower(trim(text));
+            if (name == "left" || name == "top")
+            {
+                return 0.0f;
+            }
+            if (name == "center")
+            {
+                return 0.5f;
+            }
+            if (name == "right" || name == "bottom")
+            {
+                return 1.0f;
+            }
+            return parse_fraction(text);
+        }
+
+        // The stops' positions as CSS places them: the first at 0 and the last at 1 when unset, the unset ones
+        // between spread evenly, and none before the one ahead of it.
+        void place_stops(std::vector<std::optional<float>>& positions)
+        {
+            if (positions.empty())
+            {
+                return;
+            }
+            if (!positions.front())
+            {
+                positions.front() = 0.0f;
+            }
+            if (!positions.back())
+            {
+                positions.back() = std::max(1.0f, *positions.front());
+            }
+            float highest = *positions.front();
+            for (std::optional<float>& position : positions)
+            {
+                if (position)
+                {
+                    highest = std::max(highest, *position);
+                    position = highest;
+                }
+            }
+            std::size_t index = 0;
+            while (index < positions.size())
+            {
+                if (positions[index])
+                {
+                    ++index;
+                    continue;
+                }
+                const std::size_t start = index - 1;
+                std::size_t end = index;
+                while (!positions[end])
+                {
+                    ++end;
+                }
+                const float from = *positions[start];
+                const float to = *positions[end];
+                for (std::size_t between = start + 1; between < end; ++between)
+                {
+                    positions[between] =
+                        from + (to - from) * static_cast<float>(between - start) / static_cast<float>(end - start);
+                }
+                index = end;
+            }
+        }
+
+        std::optional<style_gradient> parse_gradient(std::string_view text)
+        {
+            text = trim(text);
+            const std::string name = lower(text);
+            style_gradient gradient;
+            std::size_t open = 0;
+            if (name.starts_with("linear-gradient("))
+            {
+                gradient.kind = style_gradient::shape::linear;
+                open = std::string_view{"linear-gradient("}.size();
+            }
+            else if (name.starts_with("radial-gradient("))
+            {
+                gradient.kind = style_gradient::shape::radial;
+                open = std::string_view{"radial-gradient("}.size();
+            }
+            else
+            {
+                return std::nullopt;
+            }
+            if (name.back() != ')')
+            {
+                return std::nullopt;
+            }
+            std::vector<std::string_view> parts = split_top_level(text.substr(open, text.size() - open - 1), ',');
+            if (parts.empty())
+            {
+                return std::nullopt;
+            }
+            constexpr float pi = 3.14159265358979f;
+            // A first part that is no colour stop sets the gradient's direction or its shape and centre.
+            const std::string first = lower(trim(parts.front()));
+            bool has_setup = false;
+            if (gradient.kind == style_gradient::shape::linear)
+            {
+                if (first.starts_with("to "))
+                {
+                    const std::vector<std::string_view> sides = split_spaces(std::string_view{first}.substr(3));
+                    float x = 0.0f;
+                    float y = 0.0f;
+                    for (const std::string_view side : sides)
+                    {
+                        x += side == "right" ? 1.0f : (side == "left" ? -1.0f : 0.0f);
+                        y += side == "bottom" ? 1.0f : (side == "top" ? -1.0f : 0.0f);
+                        if (side != "right" && side != "left" && side != "top" && side != "bottom")
+                        {
+                            return std::nullopt;
+                        }
+                    }
+                    if (sides.empty() || sides.size() > 2 || (x == 0.0f && y == 0.0f))
+                    {
+                        return std::nullopt;
+                    }
+                    // A corner is taken as the diagonal at 45 degrees, whatever the box's proportions.
+                    gradient.angle = std::atan2(x, -y);
+                    has_setup = true;
+                }
+                else if (const std::optional<float> angle = parse_angle(first))
+                {
+                    gradient.angle = *angle;
+                    has_setup = true;
+                }
+                if (gradient.angle < 0.0f)
+                {
+                    gradient.angle += 2.0f * pi;
+                }
+            }
+            else
+            {
+                std::vector<std::string_view> words = split_spaces(first);
+                std::size_t index = 0;
+                if (index < words.size() && (words[index] == "circle" || words[index] == "ellipse"))
+                {
+                    gradient.circle = words[index] == "circle";
+                    ++index;
+                    has_setup = true;
+                }
+                if (index < words.size() && words[index] == "at")
+                {
+                    if (index + 1 >= words.size() || index + 3 < words.size())
+                    {
+                        return std::nullopt;
+                    }
+                    const std::optional<float> x = parse_position(words[index + 1]);
+                    const std::optional<float> y =
+                        index + 2 < words.size() ? parse_position(words[index + 2]) : std::optional<float>{0.5f};
+                    if (!x || !y)
+                    {
+                        return std::nullopt;
+                    }
+                    gradient.center_x = *x;
+                    gradient.center_y = *y;
+                    index = words.size();
+                    has_setup = true;
+                }
+                if (has_setup && index != words.size())
+                {
+                    return std::nullopt;
+                }
+            }
+            if (has_setup)
+            {
+                parts.erase(parts.begin());
+            }
+            if (parts.size() < 2)
+            {
+                return std::nullopt;
+            }
+            std::vector<std::optional<float>> positions;
+            for (const std::string_view part : parts)
+            {
+                const auto [color_text, position_text] = split_stop(part);
+                const std::optional<assets::color> color = parse_color(color_text);
+                if (!color)
+                {
+                    return std::nullopt;
+                }
+                std::optional<float> position;
+                if (!position_text.empty())
+                {
+                    position = parse_fraction(position_text);
+                    if (!position)
+                    {
+                        return std::nullopt;
+                    }
+                }
+                gradient.stops.push_back(gradient_stop{*color, 0.0f});
+                positions.push_back(position);
+            }
+            place_stops(positions);
+            for (std::size_t index = 0; index < positions.size(); ++index)
+            {
+                gradient.stops[index].position = *positions[index];
+            }
+            return gradient;
+        }
+
         std::optional<style_length> parse_style_length(std::string_view text, bool allow_auto)
         {
             text = trim(text);
@@ -489,9 +729,46 @@ namespace rendering_engine::ui
                 {"background-image",
                  [](computed_style& style, std::string_view value)
                  {
+                     // An image or a gradient, each in place of the other.
+                     if (std::optional<style_gradient> gradient = parse_gradient(value))
+                     {
+                         style.background_gradient = std::move(gradient);
+                         style.background_image.clear();
+                         return true;
+                     }
                      const std::optional<std::string> path = parse_url(value);
-                     style.background_image = path ? *path : style.background_image;
+                     if (path)
+                     {
+                         style.background_image = *path;
+                         style.background_gradient.reset();
+                     }
                      return path.has_value();
+                 }},
+                {"border-image",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     if (lower(trim(value)) == "none")
+                     {
+                         style.border_gradient.reset();
+                         return true;
+                     }
+                     std::optional<style_gradient> gradient = parse_gradient(value);
+                     const bool read = gradient.has_value();
+                     style.border_gradient = read ? std::move(gradient) : style.border_gradient;
+                     return read;
+                 }},
+                {"text-gradient",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     if (lower(trim(value)) == "none")
+                     {
+                         style.text_gradient.reset();
+                         return true;
+                     }
+                     std::optional<style_gradient> gradient = parse_gradient(value);
+                     const bool read = gradient.has_value();
+                     style.text_gradient = read ? std::move(gradient) : style.text_gradient;
+                     return read;
                  }},
                 {"background-slice",
                  [](computed_style& style, std::string_view value)
@@ -1319,7 +1596,9 @@ namespace rendering_engine::ui
                a.font_bold_italic == b.font_bold_italic && a.icon_atlas == b.icon_atlas && a.nav_up == b.nav_up &&
                a.nav_down == b.nav_down && a.nav_left == b.nav_left && a.nav_right == b.nav_right &&
                a.translate_x == b.translate_x && a.translate_y == b.translate_y && a.scale_x == b.scale_x &&
-               a.scale_y == b.scale_y && a.rotate == b.rotate && a.transitions == b.transitions;
+               a.scale_y == b.scale_y && a.rotate == b.rotate && a.transitions == b.transitions &&
+               a.background_gradient == b.background_gradient && a.border_gradient == b.border_gradient &&
+               a.text_gradient == b.text_gradient;
     }
 
     std::span<const std::string_view> transitioned_properties()

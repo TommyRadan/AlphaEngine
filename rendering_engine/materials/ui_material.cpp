@@ -81,6 +81,8 @@ namespace rendering_engine
             12, 4, gpu::scalar_type::uint8, static_cast<uint32_t>(offsetof(ui_vertex, border_color))};
         border_color_attribute.normalized = true;
         vertex_layout.attributes.push_back(border_color_attribute);
+        vertex_layout.attributes.push_back(
+            {13, 4, gpu::scalar_type::float32, static_cast<uint32_t>(offsetof(ui_vertex, gradient))});
         descriptor.vertex_layouts.push_back(vertex_layout);
         // The record has no named vertex_format; the stride check covers it.
         descriptor.required_vertex_format = assets::vertex_format::custom;

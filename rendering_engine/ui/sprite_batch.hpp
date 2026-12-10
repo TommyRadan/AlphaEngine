@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -11,6 +12,7 @@
 #include <assets/color.hpp>
 #include <core/export.hpp>
 #include <core/math/vec2.hpp>
+#include <core/math/vec4.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/materials/ui_material.hpp>
 #include <rendering_engine/ui/element.hpp>
@@ -42,6 +44,9 @@ namespace rendering_engine::ui
      * much of the field's range (synthetic bold), and a @c border_color
      * with alpha draws the quad's texture as an image instead, tinted by
      * @c color (an icon among text).
+     *
+     * A @c gradient (rendering_engine/ui/gradient.hpp) draws its fill or its
+     * border along the gradient whose ramp is the quad's texture.
      */
     struct sprite_quad
     {
@@ -63,6 +68,15 @@ namespace rendering_engine::ui
         float border_width{0.0f};
         assets::color border_color{0, 0, 0, 0};
         float skew{0.0f};
+        /** @brief The gradient its fill or border is drawn in, its ramp the quad's texture (see @ref ui_vertex). */
+        core::math::vec4 gradient{0.0f, 0.0f, 0.0f, 0.0f};
+        /**
+         * @brief Each corner's own colour in place of @ref color, top-left,
+         *        top-right, bottom-right and bottom-left, when
+         *        @ref corner_colors is set: a gradient across text.
+         */
+        std::array<assets::color, 4> corner_color{};
+        bool corner_colors{false};
     };
 
     /**

@@ -30,6 +30,14 @@
 // screen pixel, and blends the border colour over the band within the
 // border width of it. With a radius and a border of 0 the quad draws as
 // it is.
+//
+// A quad with a gradient (its gradient's x, the mode, above 0) samples its
+// texture as the gradient's ramp, at each fragment's place along the
+// gradient, found from its offset from the shape's centre as
+// gradient_coordinate in rendering_engine/ui/gradient.hpp finds it: the
+// ramp times the vertex colour is its fill (modes 1 and 2, linear and
+// radial), or the ramp times the border colour its border over a flat fill
+// of the vertex colour (modes 3 and 4).
 
 #include "include/bindings.hlsli"
 
@@ -48,6 +56,7 @@ struct vertex_input
     [[vk::location(10)]] float2 shapeMaxOffset : SHAPE_MAX_OFFSET;
     [[vk::location(11)]] float2 shape : SHAPE; // (corner radius, border width) in pixels
     [[vk::location(12)]] float4 borderColor : COLOR1;
+    [[vk::location(13)]] float4 gradient : GRADIENT; // (mode, direction or centre, circle)
 };
 
 struct vertex_output
@@ -60,6 +69,7 @@ struct vertex_output
     [[vk::location(3)]] nointerpolation float2 shapeHalf : TEXCOORD2;
     [[vk::location(4)]] nointerpolation float2 shape : TEXCOORD3;
     [[vk::location(5)]] nointerpolation float4 borderColor : COLOR1;
+    [[vk::location(6)]] nointerpolation float4 gradient : TEXCOORD4;
 };
 
 // The ui pass's per-frame block: the pixel-space orthographic projection
@@ -96,8 +106,35 @@ vertex_output vs_main(vertex_input input)
     output.shapeHalf = abs(shapeMax - shapeMin) * 0.5;
     output.shape = input.shape;
     output.borderColor = input.borderColor;
+    output.gradient = input.gradient;
     output.position = mul(u_frame.projection, float4(pivot + turned, 0.0, 1.0));
     return output;
+}
+
+// The texels of a gradient's ramp (gradient_ramp_width in rendering_engine/ui/gradient.hpp).
+static const float ramp_width = 256.0;
+
+// Where a fragment local pixels from the centre of a box half pixels to
+// each side falls along the quad's gradient: 0 at its start, 1 at its end.
+float gradient_coordinate(float4 gradient, float2 local, float2 half_size)
+{
+    float mode = gradient.x;
+    if (mode < 1.5 || (mode > 2.5 && mode < 3.5))
+    {
+        // Linear: along its direction, over the length the box measures across it.
+        float2 direction = gradient.yz;
+        float span = abs(2.0 * half_size.x * direction.x) + abs(2.0 * half_size.y * direction.y);
+        return dot(local, direction) / max(span, 1e-4) + 0.5;
+    }
+    // Radial: from its centre to the box's corner farthest from it, a circle or an ellipse through it.
+    float2 center = (gradient.yz - 0.5) * 2.0 * half_size;
+    float2 offset = local - center;
+    float2 far_corner = half_size + abs(center);
+    if (gradient.w > 0.5)
+    {
+        return length(offset) / max(length(far_corner), 1e-4);
+    }
+    return length(offset / max(far_corner * 1.41421356, 1e-4));
 }
 
 float4 ps_main(vertex_output input) : SV_Target0
@@ -116,6 +153,23 @@ float4 ps_main(vertex_output input) : SV_Target0
     return input.borderColor.a > 0.0 ? texel * input.tint : float4(input.tint.rgb, input.tint.a * coverage);
 #else
     float4 color = tex.Sample(tex_sampler, input.texCoord) * input.tint;
+    float4 borderColor = input.borderColor;
+    if (input.gradient.x > 0.5)
+    {
+        // The ramp at the fragment's place along the gradient, its texels' centres from the first to the last.
+        float t = saturate(gradient_coordinate(input.gradient, input.shapeLocal, input.shapeHalf));
+        float u = (t * (ramp_width - 1.0) + 0.5) / ramp_width;
+        float4 ramp = tex.SampleLevel(tex_sampler, float2(u, 0.5), 0.0);
+        if (input.gradient.x < 2.5)
+        {
+            color = ramp * input.tint;
+        }
+        else
+        {
+            color = input.tint;
+            borderColor = ramp * input.borderColor;
+        }
+    }
 
     // The signed distance from the rounded rect's outline, negative inside;
     // computed for every fragment so its derivative is taken in uniform
@@ -127,7 +181,7 @@ float4 ps_main(vertex_output input) : SV_Target0
     float coverage = saturate(0.5 - distance / width);
     float border = input.shape.y > 0.0 ? saturate(0.5 + (distance + input.shape.y) / width) : 0.0;
 
-    float4 shaped = lerp(color, input.borderColor, border);
+    float4 shaped = lerp(color, borderColor, border);
     shaped.a *= coverage;
     return input.shape.x > 0.0 || input.shape.y > 0.0 ? shaped : color;
 #endif

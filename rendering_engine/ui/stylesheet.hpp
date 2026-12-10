@@ -242,6 +242,51 @@ namespace rendering_engine::ui
      */
     ALPHA_API std::span<const std::string_view> transitioned_properties();
 
+    /** @brief One colour stop of a gradient, at its place along the gradient from 0 to 1. */
+    struct gradient_stop
+    {
+        assets::color color{0, 0, 0, 255};
+        float position{0.0f};
+
+        bool operator==(const gradient_stop& other) const
+        {
+            return color.r == other.color.r && color.g == other.color.g && color.b == other.color.b &&
+                   color.a == other.color.a && position == other.position;
+        }
+    };
+
+    /**
+     * @brief A linear or radial gradient, as a stylesheet writes one
+     *        (@c linear-gradient(...), @c radial-gradient(...);
+     *        rendering_engine/ui/gradient.hpp samples it).
+     *
+     * A linear gradient runs across the widget's box at @ref angle (CSS's:
+     * 0 towards the top, a quarter turn towards the right), over the length
+     * that takes its first and last stop to the box's far corners; a radial
+     * one runs out from @ref center (fractions of the box) to its farthest
+     * corner, as a circle or an ellipse of the box's proportions. The stops
+     * are in order, their positions from 0 to 1 and never decreasing.
+     */
+    struct style_gradient
+    {
+        enum class shape : std::uint8_t
+        {
+            linear,
+            radial,
+        };
+
+        shape kind{shape::linear};
+        /** @brief A linear gradient's direction, in radians clockwise from up. */
+        float angle{3.14159265358979f};
+        /** @brief Whether a radial gradient is a circle rather than an ellipse. */
+        bool circle{false};
+        float center_x{0.5f};
+        float center_y{0.5f};
+        std::vector<gradient_stop> stops;
+
+        bool operator==(const style_gradient&) const = default;
+    };
+
     /** @brief A layout length: unset, @c auto, points or a percentage of the parent's. */
     struct style_length
     {
@@ -411,6 +456,12 @@ namespace rendering_engine::ui
         float scale_y{1.0f};
         /** @brief Radians, clockwise on the screen. */
         float rotate{0.0f};
+        /** @brief The gradient a panel fills with (@c background-image: linear-gradient(...)) in place of an image. */
+        std::optional<style_gradient> background_gradient;
+        /** @brief The gradient its border is drawn in (@c border-image), in place of its border colour. */
+        std::optional<style_gradient> border_gradient;
+        /** @brief The gradient a label's text is drawn in (@c text-gradient), in place of its colour. */
+        std::optional<style_gradient> text_gradient;
         /** @brief The transitions of its properties (@c transition), each property's last one winning. */
         std::vector<style_transition> transitions;
     };

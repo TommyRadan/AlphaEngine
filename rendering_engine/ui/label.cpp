@@ -4,6 +4,7 @@
 #include <rendering_engine/ui/label.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <memory>
@@ -15,6 +16,7 @@
 #include <core/log.hpp>
 #include <rendering_engine/resources/font_asset.hpp>
 #include <rendering_engine/resources/texture_asset.hpp>
+#include <rendering_engine/ui/gradient.hpp>
 #include <rendering_engine/ui/rich_text.hpp>
 
 namespace
@@ -197,6 +199,17 @@ const std::string& rendering_engine::ui::label::get_text() const
 void rendering_engine::ui::label::set_color(const assets::color& color)
 {
     m_color = color;
+    m_dirty = true;
+    changed();
+}
+
+void rendering_engine::ui::label::set_text_gradient(const std::optional<style_gradient>& gradient)
+{
+    if (m_text_gradient == gradient)
+    {
+        return;
+    }
+    m_text_gradient = gradient;
     m_dirty = true;
     changed();
 }
@@ -929,6 +942,21 @@ rendering_engine::ui_element_data rendering_engine::ui::label::capture_quads()
         // its whole-pixel offset from the (shader-snapped) pivot.
         const core::math::vec2 origin{std::round(m_rect.pivot.x * m_rect.size.x),
                                       std::round(m_rect.pivot.y * m_rect.size.y)};
+        // A text gradient runs across the box the glyphs cover.
+        core::math::vec2 text_min{0.0f, 0.0f};
+        core::math::vec2 text_max{0.0f, 0.0f};
+        if (m_text_gradient && !m_glyphs.empty())
+        {
+            text_min = m_glyphs.front().min;
+            text_max = m_glyphs.front().max;
+            for (const glyph_quad& glyph : m_glyphs)
+            {
+                text_min = core::math::vec2{std::min(text_min.x, glyph.min.x), std::min(text_min.y, glyph.min.y)};
+                text_max = core::math::vec2{std::max(text_max.x, glyph.max.x), std::max(text_max.y, glyph.max.y)};
+            }
+        }
+        const core::math::vec2 text_center = (text_min + text_max) * 0.5f;
+        const core::math::vec2 text_half = (text_max - text_min) * 0.5f;
         for (const glyph_quad& glyph : m_glyphs)
         {
             sprite_quad quad{};
@@ -950,6 +978,22 @@ rendering_engine::ui_element_data rendering_engine::ui::label::capture_quads()
                         static_cast<std::uint8_t>((static_cast<unsigned>(glyph.color->a) * m_color.a + 127) / 255);
                 }
                 quad.border_width = glyph.weight;
+                if (m_text_gradient && !glyph.color)
+                {
+                    const std::array<core::math::vec2, 4> corners{glyph.min,
+                                                                  core::math::vec2{glyph.max.x, glyph.min.y},
+                                                                  glyph.max,
+                                                                  core::math::vec2{glyph.min.x, glyph.max.y}};
+                    for (std::size_t index = 0; index < corners.size(); ++index)
+                    {
+                        assets::color color = sample_gradient(
+                            *m_text_gradient,
+                            gradient_coordinate(*m_text_gradient, corners[index] - text_center, text_half));
+                        color.a = static_cast<std::uint8_t>((static_cast<unsigned>(color.a) * m_color.a + 127) / 255);
+                        quad.corner_color[index] = color;
+                    }
+                    quad.corner_colors = true;
+                }
                 m_batch.add(glyph.glyph->texture, quad);
                 continue;
             }

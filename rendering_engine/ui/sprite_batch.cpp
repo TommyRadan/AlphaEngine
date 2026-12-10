@@ -44,7 +44,7 @@ namespace rendering_engine::ui
         ui_quad_group& group = group_for(texture, own_group);
 
         const core::math::vec2 rotation{std::cos(quad.rotation), std::sin(quad.rotation)};
-        const auto corner = [&](bool max_x, bool max_y)
+        const auto corner = [&](bool max_x, bool max_y, std::size_t index)
         {
             ui_vertex vertex{};
             vertex.pivot_anchor = quad.pivot_anchor;
@@ -57,21 +57,22 @@ namespace rendering_engine::ui
             vertex.corner_offset.x += max_y ? 0.0f : quad.skew;
             vertex.rotation = rotation;
             vertex.uv = core::math::vec2{max_x ? quad.uv_max.x : quad.uv_min.x, max_y ? quad.uv_max.y : quad.uv_min.y};
-            vertex.color = quad.color;
+            vertex.color = quad.corner_colors ? quad.corner_color[index] : quad.color;
             vertex.shape_min_anchor = quad.shape_min_anchor;
             vertex.shape_min_offset = quad.shape_min_offset;
             vertex.shape_max_anchor = quad.shape_max_anchor;
             vertex.shape_max_offset = quad.shape_max_offset;
             vertex.shape = core::math::vec2{quad.corner_radius, quad.border_width};
             vertex.border_color = quad.border_color;
+            vertex.gradient = quad.gradient;
             return vertex;
         };
         // Top-left, top-right, bottom-right, bottom-left; the renderer's
         // index buffer splits every quad along the 0-2 diagonal.
-        group.vertices.push_back(corner(false, false));
-        group.vertices.push_back(corner(true, false));
-        group.vertices.push_back(corner(true, true));
-        group.vertices.push_back(corner(false, true));
+        group.vertices.push_back(corner(false, false, 0));
+        group.vertices.push_back(corner(true, false, 1));
+        group.vertices.push_back(corner(true, true, 2));
+        group.vertices.push_back(corner(false, true, 3));
         ++m_quad_count;
         changed();
     }
