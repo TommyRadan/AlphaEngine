@@ -634,7 +634,7 @@ void rendering_engine::renderer::init(const render_services& services)
                     "of dynamic global illumination do not run and the lighting stays baked");
         }
         // While the probes run, the lightmaps and the volumes' baked probes
-        // no longer feed the diffuse light; the dynamic volumes still do.
+        // do not feed the diffuse light; the dynamic volumes still do.
         m_baked_lighting->set_dynamic_only(m_screen_probes || m_screen_probe_field);
     }
     // The skybox composites the environment cube map into the HDR target
