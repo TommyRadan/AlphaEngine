@@ -359,8 +359,10 @@
  *   the default, or walking its character controller,
  *   @c "character_controller"; @c nil stops) and @c root_motion() (the
  *   latest step's movement and turn in the target's frame, a @c vec3 and a
- *   @c quat), @c set_ik_target(name, target, weight) (aims the graph's
- *   IK solver at a world-space @c vec3 or a node, @c nil turning it off),
+ *   @c quat), @c set_ik_target(name, target, weight, rotation) (aims the
+ *   graph's IK solver at a world-space @c vec3 or a node, @c nil turning
+ *   it off; a full-body effector also turns its joint to the world-space
+ *   @c quat @c rotation when given),
  *   @c retarget(model, options) (adds the clips of another model, an
  *   @c assets.model handle, retargeted onto the animator's skeleton
  *   through both models' humanoid rigs, runtime/animation/retarget.hpp;

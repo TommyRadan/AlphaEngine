@@ -270,6 +270,10 @@ namespace runtime::animation
         look_at,
         // The chain from ik_setting::root down to ik_setting::joint reaches the target (FABRIK).
         fabrik,
+        // ik_setting::joint is an effector of the full-body solve: every
+        // full_body solver of the graph reaches its target together, over
+        // the whole skeleton (full_body_ik_settings).
+        full_body,
     };
 
     /**
@@ -332,8 +336,43 @@ namespace runtime::animation
         // fabrik: passes and the distance to stop within.
         int iterations{10};
         float tolerance{0.001f};
-        // two_bone: foot placement.
+        // full_body: the point in the joint's own frame that reaches the
+        // target (a hand at the end of a forearm); none, the joint itself.
+        core::math::vec3 offset{0.0f, 0.0f, 0.0f};
+        // How many seconds the solver's weight takes to ease to a new one
+        // (in and out); none, at once.
+        float blend_time{0.0f};
+        // two_bone, full_body: foot placement.
         ik_ground ground;
+    };
+
+    /** @brief How much a joint of the full-body solve resists moving (see @ref full_body_ik_settings). */
+    struct joint_stiffness
+    {
+        std::string joint;
+        float value{0.0f};
+    };
+
+    /**
+     * @brief What the graph's full-body solve (its @ref ik_kind::full_body
+     *        solvers, the effectors) keeps to: the joint it moves as well as
+     *        turns (the pelvis, by default the foot placement's), how many
+     *        passes it makes, how stiff each joint is (0, the default,
+     *        giving way freely; 1 staying as animated), and the ragdoll
+     *        asset whose parts give the joints their limits
+     *        (runtime/animation/full_body_ik.hpp).
+     *
+     * A full-body effector that stands on the ground (its @ref ik_ground)
+     * takes its target from foot placement, as a two-bone foot does, with
+     * the pelvis left free: the solve moves it, in place of the foot
+     * placement's pelvis offset.
+     */
+    struct full_body_ik_settings
+    {
+        std::string root;
+        int iterations{12};
+        std::vector<joint_stiffness> stiffness;
+        std::string ragdoll;
     };
 
     /**
@@ -418,9 +457,14 @@ namespace runtime::animation
      * @c "forward" axis, a @c "max_angle" in degrees, @c "iterations",
      * @c "tolerance", and a @c "ground" object (@c "ray_up", @c "ray_down",
      * @c "forward", @c "heel", @c "toe", @c "align", @c "layer_mask") for
-     * foot placement; an optional @c "foot_placement" object gives the
-     * @c "pelvis" joint, its @c "max_drop", the easing @c "speed" and the
-     * @c "up" axis.
+     * foot placement; a @c "full_body" solver (an effector) may give an
+     * @c "offset" and stand on the @c "ground", and any solver a
+     * @c "blend_time" in seconds; an optional @c "foot_placement" object
+     * gives the @c "pelvis" joint, its @c "max_drop", the easing @c "speed"
+     * and the @c "up" axis; an optional @c "full_body" object (see
+     * @ref full_body_ik_settings) gives the @c "root" joint,
+     * @c "iterations", @c "stiffness" as an object of joint names to values
+     * and a @c "ragdoll" asset's path.
      */
     struct ALPHA_API animation_graph
     {
@@ -430,6 +474,7 @@ namespace runtime::animation
         root_motion_settings root_motion;
         std::vector<ik_setting> ik;
         foot_placement_settings foot_placement;
+        full_body_ik_settings full_body;
 
         /** @brief The IK solver named @p name, or @ref no_graph_index. */
         std::size_t find_ik(std::string_view name) const noexcept;

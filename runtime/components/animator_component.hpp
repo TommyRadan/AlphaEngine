@@ -294,6 +294,14 @@ namespace runtime
         /** @brief Aims IK solver @p name at @p target's position, followed every step. */
         bool set_ik_target(std::string_view name, node& target, float weight = 1.0f);
 
+        /**
+         * @brief Gives the graph's full-body effector @p name a world-space
+         *        rotation to turn its joint to, by its weight (null: none);
+         *        false without a graph or such a solver. Kept until changed
+         *        or the target is cleared.
+         */
+        bool set_ik_rotation(std::string_view name, const core::math::quat* rotation);
+
         /** @brief Turns IK solver @p name off (a foot-placement solver goes back to the ground). */
         bool clear_ik_target(std::string_view name);
 

@@ -220,6 +220,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/ai/perception.hpp
     runtime/animation/animation_clip.hpp
     runtime/animation/animation_graph.hpp
+    runtime/animation/full_body_ik.hpp
     runtime/animation/graph_instance.hpp
     runtime/animation/inertialization.hpp
     runtime/animation/retarget.hpp

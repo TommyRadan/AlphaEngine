@@ -11,8 +11,10 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -20,6 +22,7 @@
 #include <core/math/math.hpp>
 #include <runtime/animation/animation_clip.hpp>
 #include <runtime/animation/animation_graph.hpp>
+#include <runtime/animation/full_body_ik.hpp>
 #include <runtime/animation/inertialization.hpp>
 #include <runtime/animation/skeleton.hpp>
 
@@ -239,9 +242,19 @@ namespace runtime::animation
         /**
          * @brief Gives IK solver @p ik a target in the skeleton's model space,
          *        reached by @p weight (0..1, 0 turning it off). False for an
-         *        unknown solver. Every evaluation from then on runs it.
+         *        unknown solver. Every evaluation from then on runs it. A
+         *        solver with a blend time (@ref ik_setting::blend_time) eases
+         *        its weight to the new one over that time as playback
+         *        advances, keeping its last target while it eases out to 0.
          */
         bool set_ik_target(std::size_t ik, const core::math::vec3& target, float weight = 1.0f) noexcept;
+
+        /**
+         * @brief Gives a full-body effector a rotation to turn its joint to,
+         *        in the skeleton's model space (null: none), by its weight.
+         *        False for an unknown solver.
+         */
+        bool set_ik_rotation(std::size_t ik, const core::math::quat* rotation) noexcept;
 
         /** @brief The weight IK solver @p ik runs at; 0 for an unknown one. */
         float ik_weight(std::size_t ik) const noexcept;
@@ -332,6 +345,7 @@ namespace runtime::animation
         void collect_events();
         void motion_events(std::size_t motion, float from, float to, float weight, std::size_t layer);
         void apply_ik(std::vector<core::math::trs>& pose);
+        void resolve_full_body(const std::function<std::size_t(const std::string&, const char*)>& joint_named);
         float motion_length(std::size_t motion) const;
         bool motion_loops(std::size_t motion) const;
         void motion_weights(std::size_t motion, std::vector<float>& out) const;
@@ -367,11 +381,21 @@ namespace runtime::animation
             std::size_t root{no_joint};
             core::math::vec3 target{0.0f, 0.0f, 0.0f};
             float weight{0.0f};
+            float target_weight{0.0f};
+            bool has_rotation{false};
+            core::math::quat rotation{};
             bool has_normal{false};
             core::math::vec3 normal{0.0f, 1.0f, 0.0f};
             core::math::trs source{};
         };
         std::vector<ik_state> m_ik;
+
+        // The full-body solve: its settings resolved against the skeleton,
+        // whether a foot of it stands on the ground (leaving the pelvis to
+        // it), and its effectors, gathered at each evaluation.
+        full_body_settings m_full_body;
+        bool m_full_body_feet{false};
+        std::vector<full_body_effector> m_effectors;
         bool m_has_ik_sources{false};
         std::size_t m_pelvis{no_joint};
         core::math::vec3 m_pelvis_offset{0.0f, 0.0f, 0.0f};
