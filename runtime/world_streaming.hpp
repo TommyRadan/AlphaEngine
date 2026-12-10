@@ -150,8 +150,8 @@ namespace runtime
     /**
      * @brief Emitted on the event bus once a data layer set to another state
      *        has settled (Lua's @c "data_layer_streamed"): every part of it
-     *        in the cells loaded then is in, enabled or out as the state
-     *        asks (a part that fails counts as settled).
+     *        in the cells loaded or on their way in then is in, enabled or
+     *        out as the state asks (a part that fails counts as settled).
      */
     struct data_layer_streamed
     {
@@ -280,8 +280,10 @@ namespace runtime
      * a cell does (by @c "<cell>:<layers>"). A cell of parts alone loads an
      * empty scene of its own, so it streams as any cell. Once every part of
      * a layer set to another state has settled, @ref data_layer_streamed is
-     * emitted. A save game holds every layer's state, and a restore and the
-     * same world loaded again keep it.
+     * emitted, for a layer set while its world was asked for and not yet
+     * started as well, once the world has started and the layer settled. A
+     * save game holds every layer's state, and a restore and the same world
+     * loaded again (before or after it started) keep it.
      *
      * That main-thread work runs in the @c "world_streaming" profiler zone,
      * and @ref stats reports its time. A cell scene's assets resolve through
