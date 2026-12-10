@@ -463,6 +463,15 @@ namespace core
     };
 
     /**
+     * @brief The audio output plays: in a browser, which keeps a page's audio
+     *        suspended until a user gesture, after the first click, key or
+     *        touch; elsewhere at the first frame. Emitted once.
+     */
+    struct audio_unlocked
+    {
+    };
+
+    /**
      * @brief The window manager asked for the window to be closed (close
      *        button, Alt+F4, ...). @ref quit_requested follows when it is
      *        the last window; this event lets a listener react to the

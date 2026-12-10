@@ -31,6 +31,7 @@
 #include <core/audio/audio_hrtf.hpp>
 #include <core/math/dvec3.hpp>
 #include <core/os/os.hpp>
+#include <platform/audio_device.hpp>
 #include <runtime/audio_middleware.hpp>
 #include <runtime/dialogue.hpp>
 #include <runtime/engine_services.hpp>
@@ -413,6 +414,8 @@ void runtime::scripting::bind_audio(script_host::state& host)
     bind_graph_voice(types);
 
     sol::table audio = lua.create_named_table("audio");
+    // Whether the output plays; in a browser, false until the first click, key or touch ("audio_unlocked").
+    audio["unlocked"] = [] { return platform::audio_output_unlocked(); };
     audio["bus"] = [owner](const std::string& name) -> sol::optional<bus_ref>
     {
         core::audio& mixer = mixer_of(*owner);

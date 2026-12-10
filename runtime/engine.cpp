@@ -1499,6 +1499,20 @@ namespace runtime
                 audio->set_time_scale(static_cast<float>(frame.time_scale));
                 audio->update(frame.unscaled_delta);
             });
+        // Once the output plays (in a browser, after the first gesture), the game hears of it once.
+        add(stage::audio,
+            "audio_unlock",
+            order::audio_unlock,
+            always,
+            [this, unlocked = false](const frame_time&) mutable
+            {
+                if (!unlocked && platform::audio_output_unlocked())
+                {
+                    unlocked = true;
+                    LOG_INF("Audio unlocked");
+                    events->emit<core::audio_unlocked>();
+                }
+            });
         // The middleware, after the listener arbitration above, on real time.
         if (m_services.audio_middleware != nullptr)
         {

@@ -76,4 +76,14 @@ namespace platform
                         std::vector<float>& samples,
                         std::string& error) override;
     };
+
+    /**
+     * @brief Whether the audio output can play. A browser keeps a page's
+     *        audio context suspended until a user gesture (SDL resumes it
+     *        after the first one, and the page's own listeners at once,
+     *        cmake/web/shell.html), so in the web build this reads false until
+     *        then; a page with no audio context (no device opened) and every
+     *        other build read true.
+     */
+    bool audio_output_unlocked() noexcept;
 } // namespace platform

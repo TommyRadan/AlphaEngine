@@ -182,6 +182,7 @@ namespace runtime
         inline constexpr int audio_reverb_zones = -25; ///< The buses' reverbs, from the zones around the listener.
         inline constexpr int audio_sync = 0;        ///< The time scale and the listener pose go to the mixer's thread.
         inline constexpr int audio_middleware = 50; ///< The listener, the events and the frame go to the middleware.
+        inline constexpr int audio_unlock = 75;     ///< The audio output plays: audio_unlocked, once.
 
         // stage::render_extract
         inline constexpr int overlay = -100;         ///< The tools (runtime/tool.hpp) begin their frame.
