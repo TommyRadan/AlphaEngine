@@ -9,6 +9,18 @@
 #include <SDL3/SDL_audio.h>
 #include <SDL3/SDL_init.h>
 
+#if defined(__EMSCRIPTEN__)
+#include <emscripten/em_js.h>
+
+// Whether SDL's audio context runs (cmake/web/shell.html resumes it on the first gesture); true without one.
+// clang-format off
+EM_JS(int, alpha_audio_context_running, (), {
+    const context = Module['SDL3'] && Module['SDL3'].audioContext;
+    return !context || context.state === 'running' ? 1 : 0;
+});
+// clang-format on
+#endif
+
 namespace platform
 {
     namespace
@@ -201,5 +213,14 @@ namespace platform
         }
         SDL_DestroyAudioStream(convert);
         return true;
+    }
+
+    bool audio_output_unlocked() noexcept
+    {
+#if defined(__EMSCRIPTEN__)
+        return alpha_audio_context_running() != 0;
+#else
+        return true;
+#endif
     }
 } // namespace platform

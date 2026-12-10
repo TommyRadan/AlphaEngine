@@ -181,7 +181,9 @@
  *   @c find(name) (@c nil when none is loaded) and @c loaded() (every
  *   loaded scene, the persistent one first).
  * - @c audio — the mixer's buses (core/audio/audio.hpp), in a build with
- *   audio: @c bus(name) (@c nil for none) and @c add_bus(name, [parent]) give
+ *   audio: @c unlocked() (whether the output plays; in a browser, false
+ *   until the first click, key or touch, then @c "audio_unlocked"),
+ *   @c bus(name) (@c nil for none) and @c add_bus(name, [parent]) give
  *   an @c audio_bus (@c name, @c parent, @c volume, @c muted, read-only
  *   @c level and @c duck_gain, and @c add_effect{type, ...}, which appends
  *   an @c audio_effect to the bus's chain, and @c effects()); an
@@ -771,7 +773,9 @@
  *   @c emit(name[, payload]) calls every listener of a custom event at
  *   once, in the order they subscribed, with @p payload (any value, a table
  *   say); an error in a listener stops its behaviour. The engine emits
- *   @c "quit" (no payload), @c "key_down" (@c key, @c layout_key — the
+ *   @c "quit" (no payload), @c "audio_unlocked" (no payload: the audio
+ *   output plays, in a browser after the first click, key or touch; once),
+ *   @c "key_down" (@c key, @c layout_key — the
  *   key names input bindings use — and @c repeat), @c "key_up" (@c key,
  *   @c layout_key), @c "mouse_down" and @c "mouse_up" (@c button,
  *   @c x, @c y in window points), in the frame's input stage, and

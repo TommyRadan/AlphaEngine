@@ -4,8 +4,9 @@
   Copyright (c) 2015-2026 Tomislav Radanovic
 
   The page a web game is written into (alpha_add_game(), cmake/web.cmake):
-  the progress of the downloads before the engine starts, the canvas the
-  engine draws to, the engine's console output, and its exit
+  the progress of the downloads before the engine starts, a prompt for a
+  gesture while the browser holds the audio back, the canvas the engine
+  draws to, the engine's console output, and its exit
   code once it stops, in window.alpha_exit_code and the page's title, where a
   headless browser run reads it.
 -->
@@ -18,11 +19,13 @@
         body { margin: 0; background: #000; color: #ccc; font: 12px monospace; }
         #canvas { display: block; width: 100vw; height: 75vh; }
         #status { position: absolute; padding: 4px; }
+        #sound { position: absolute; right: 0; padding: 4px; background: #000; }
         #output { margin: 0; height: 25vh; overflow: auto; white-space: pre-wrap; }
     </style>
 </head>
 <body>
     <div id="status"></div>
+    <div id="sound" hidden>Click, tap or press a key for sound</div>
     <canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="-1"></canvas>
     <pre id="output"></pre>
     <script>
@@ -56,6 +59,32 @@
                 document.title = 'exit 1';
             },
         };
+        // A browser keeps the page's audio suspended until a user gesture.
+        // The prompt shows while SDL's audio context waits, and the first
+        // click, key or touch resumes it from within the gesture, which a
+        // browser requires; the engine then emits audio_unlocked.
+        const sound = document.getElementById('sound');
+        function audio_context()
+        {
+            return Module['SDL3'] && Module['SDL3'].audioContext;
+        }
+        function unlock_audio()
+        {
+            const context = audio_context();
+            if (context && context.state !== 'running')
+            {
+                context.resume();
+            }
+        }
+        for (const type of ['pointerdown', 'keydown', 'touchstart'])
+        {
+            window.addEventListener(type, unlock_audio, { capture: true });
+        }
+        setInterval(() =>
+        {
+            const context = audio_context();
+            sound.hidden = !context || context.state === 'running';
+        }, 250);
     </script>
     {{{ SCRIPT }}}
 </body>

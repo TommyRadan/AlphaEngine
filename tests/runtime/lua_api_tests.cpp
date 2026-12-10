@@ -1582,6 +1582,47 @@ return quitter
     CHECK(quits == 1);
 }
 
+TEST_CASE("lua: audio.unlocked reads the output plays, and scripts hear audio_unlocked")
+{
+    engine_fixture fixture;
+    runtime::lua_behavior* listener = fixture.attach("listener", "audio_unlock.lua", R"(
+local listener = { properties = { unlocked = false, heard = 0 } }
+function listener:on_start()
+    self.unlocked = audio.unlocked()
+    events.on("audio_unlocked", function() self.heard = self.heard + 1 end)
+end
+return listener
+)");
+    REQUIRE(listener != nullptr);
+    fixture.frame();
+    CHECK_FALSE(listener->has_failed());
+    // Outside a browser the output is never held back.
+    CHECK(flag(*listener, "unlocked"));
+
+    fixture.engine.events->emit<core::audio_unlocked>();
+    CHECK(number(*listener, "heard") == doctest::Approx(1.0f));
+}
+
+TEST_CASE("lua: engine.quit asks the engine to quit")
+{
+    engine_fixture fixture;
+    int quits = 0;
+    core::subscription heard =
+        fixture.engine.events->subscribe<core::quit_requested>([&quits](const core::quit_requested&) { ++quits; });
+    runtime::lua_behavior* quitter = fixture.attach("quitter", "quitter.lua", R"(
+local quitter = {}
+function quitter:on_start()
+    engine.quit()
+end
+return quitter
+)");
+    REQUIRE(quitter != nullptr);
+    fixture.frame();
+    fixture.engine.events->flush();
+    CHECK_FALSE(quitter->has_failed());
+    CHECK(quits == 1);
+}
+
 TEST_CASE("lua: engine.environment reads the engine's own variables and nothing else")
 {
     const tests::scoped_environment_variable model{"ALPHAENGINE_TEST_MODEL", std::string{"models/x.glb"}};

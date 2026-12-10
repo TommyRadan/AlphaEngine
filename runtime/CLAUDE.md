@@ -675,6 +675,7 @@ The engine's systems (each named, with its order, in `runtime::engine_order`), s
    and one reverb effect on the bus's chain takes the blend, added the first time a zone names the bus and taken off once none does;
    a zone with an `impulse_response` is a recorded room instead, played by a convolution effect on its bus, the two heaviest rooms at once by their weights, so walking between two cross-fades them, a room new to the two taking a slot only once the room it replaces has fallen silent), then the time scale and the active listener's pose (`audio_sync`:
    `core::audio::set_time_scale`, `core::audio::update`, which also steps a mixer snapshot's blend), all through the mixer's command queue;
+   once the output plays (in a browser, after the first click, key or touch; `platform::audio_output_unlocked`), `audio_unlock` emits `core::audio_unlocked` (Lua's `"audio_unlocked"`), once;
    the mix itself runs on the audio device's thread, on real time, its voices at the time scale, so a long frame neither glitches the sound nor waits for it,
    and it is silent while the game is suspended (below), its voices at a time scale of 0. With an audio middleware playing in place of the mixer (below), the mixer has no device and the occlusion and reverb zones do not run;
    `audio_middleware` (`runtime::audio_middleware_driver`) then hands the middleware the active listener's pose and every `audio_event_component`'s place and velocity, and runs its update,

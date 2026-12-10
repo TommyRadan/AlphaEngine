@@ -1430,6 +1430,9 @@ local audio_effect = {}
 function audio_effect:remove() end
 
 audio = {}
+--- Whether the audio output plays; in a browser, false until the first click, key or touch ("audio_unlocked").
+---@return boolean
+function audio.unlocked() end
 --- The mixer bus named name ("master", "music", "effects", "voice", "ui" or one a game added), or nil.
 ---@param name string
 ---@return audio_bus?
@@ -2305,9 +2308,10 @@ function ai.log(node, text) end
 
 events = {}
 --- Subscribes from a hook; the subscription belongs to that behaviour. Engine events: "quit", "app_suspended" and
---- "app_resumed" (the window hidden or minimised, game time and audio stopped, and back), "fullscreen_changed"
---- ({fullscreen}), "pointer_lock_lost" (the user left relative mouse mode), "key_down", "key_up", "mouse_down",
---- "mouse_up", "scene_loaded", "locale_changed", "chunk_mounted", "data_layer_streamed"
+--- "app_resumed" (the window hidden or minimised, game time and audio stopped, and back), "audio_unlocked" (once,
+--- when the audio plays: in a browser, after the first click, key or touch), "fullscreen_changed" ({fullscreen}),
+--- "pointer_lock_lost" (the user left relative mouse mode), "key_down", "key_up", "mouse_down", "mouse_up",
+--- "scene_loaded", "locale_changed", "chunk_mounted", "data_layer_streamed"
 --- (name, state), "music_beat" and "music_bar" (state, bar, beat (music_beat only) and the mix frame they land
 --- on), "dialogue_line_started" (id, line, channel, speaker, text, duration, elapsed, relocalized),
 --- "dialogue_line_finished" (id, line, channel) and "dialogue_line_interrupted" (id, line, channel and by, the

@@ -35,6 +35,7 @@ namespace alpha
     // The events of the bus.
     using core::app_resumed;
     using core::app_suspended;
+    using core::audio_unlocked;
     using core::engine_start;
     using core::engine_stop;
     using core::finger_down;
