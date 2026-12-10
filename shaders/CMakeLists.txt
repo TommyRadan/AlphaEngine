@@ -191,7 +191,9 @@ set(ALPHAENGINE_SHADER_SOURCES
 # by that path (vendor/<file>), each listed by name like the engine's
 # own: the shader sources of AMD FidelityFX Super Resolution 2.2
 # (v2.2.1, MIT, vendor/fsr2/LICENSE.txt), unmodified, which
-# include/fsr2.hlsli and the FSR 2 passes build on.
+# include/fsr2.hlsli and the FSR 2 passes build on, and PNanoVDB (v12.0.0,
+# Apache-2.0, vendor/pnanovdb/LICENSE.txt), unmodified, which the
+# volumetric fog march reads the sparse volumes' grids through.
 set(ALPHAENGINE_VENDOR_SHADER_SOURCES
     fsr2/ffx_common_types.h
     fsr2/ffx_core_gpu_common.h
@@ -208,6 +210,7 @@ set(ALPHAENGINE_VENDOR_SHADER_SOURCES
     fsr2/ffx_fsr2_sample.h
     fsr2/ffx_fsr2_upsample.h
     fsr2/ffx_spd.h
+    pnanovdb/PNanoVDB.h
 )
 
 set(ALPHAENGINE_SHADER_GENERATED_DIR ${PROJECT_BINARY_DIR}/generated/shaders)

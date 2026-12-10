@@ -19,6 +19,7 @@
 #include <rendering_engine/gpu/shader_bindings.hpp>
 #include <rendering_engine/gpu/shader_hot_reload.hpp>
 #include <rendering_engine/passes/post/fullscreen_triangle.hpp>
+#include <rendering_engine/volumes/packed_volumes.hpp>
 
 namespace
 {
@@ -29,9 +30,11 @@ namespace
     // triangle.
 
     // std140 layout of the VolumetricFog block the march and the upsample
-    // share: vec4 medium (x density scale, y anisotropy, z max distance,
-    // w intensity) at 0, vec4 march (x step count, y noise frame offset)
-    // at 16, mat4 inverseProjection at 32. 96 bytes, no padding.
+    // share: vec4 medium (x density scale, 0 for no height fog, y
+    // anisotropy, z max distance, w intensity) at 0, vec4 march (x step
+    // count, y noise frame offset, z the volumes' count, w the steps
+    // through a volume) at 16, mat4 inverseProjection at 32. 96 bytes, no
+    // padding.
     constexpr std::size_t params_floats = 4 + 4 + 16;
     constexpr std::size_t params_ubo_size = params_floats * sizeof(float);
 
@@ -51,16 +54,20 @@ namespace
     // the shaders handle, the noise frame offset, and the inverse
     // projection the upsample linearises depth with.
     std::array<float, params_floats> pack_params(const rendering_engine::volumetric_fog_settings& settings,
+                                                 bool height_fog,
+                                                 uint32_t volume_count,
                                                  float frame_offset,
                                                  const core::math::mat4& inverse_projection)
     {
         std::array<float, params_floats> params{};
-        params[0] = settings.density_scale;
+        params[0] = height_fog ? settings.density_scale : 0.0f;
         params[1] = std::clamp(settings.anisotropy, -max_anisotropy, max_anisotropy);
         params[2] = settings.max_distance;
         params[3] = std::max(settings.intensity, 0.0f);
         params[4] = static_cast<float>(std::clamp(settings.steps, min_steps, max_steps));
         params[5] = frame_offset;
+        params[6] = static_cast<float>(volume_count);
+        params[7] = static_cast<float>(std::clamp(settings.volume_steps, min_steps, max_steps));
         std::memcpy(params.data() + 8, inverse_projection.data(), sizeof(core::math::mat4));
         return params;
     }
@@ -77,10 +84,15 @@ namespace rendering_engine
 
         ~view_state() override
         {
-            // Bind groups first, then the targets they reference.
+            // Bind groups first, then the targets and buffers they reference.
             release_bind_groups();
             upsample.release(*device);
             march.release(*device);
+            if (volumes.valid())
+            {
+                device->destroy(volumes);
+                volumes = {};
+            }
         }
 
         view_state(const view_state&) = delete;
@@ -102,6 +114,7 @@ namespace rendering_engine
                 }
             }
             bound_depth = {};
+            bound_grids = {};
         }
 
         gpu::device* device;
@@ -110,8 +123,12 @@ namespace rendering_engine
         gpu::bind_group march_group{};
         gpu::bind_group upsample_group{};
         gpu::bind_group composite_group{};
-        // The scene depth the groups were built against.
+        // The scene depth and the volume grid buffer the groups were built against.
         gpu::texture bound_depth{};
+        gpu::buffer bound_grids{};
+        // The records of the volumes the view marches, max_view_volumes of
+        // them, rewritten every drawn frame the view has volumes.
+        gpu::buffer volumes{};
     };
 
     volumetric_fog_pass::volumetric_fog_pass(gpu::device& device,
@@ -157,7 +174,20 @@ namespace rendering_engine
         gpu::bind_group_layout_descriptor march_layout{};
         march_layout.entries.push_back(march_params_entry);
         march_layout.entries.push_back({gpu::shader_bindings::volumetric_fog_depth, gpu::binding_kind::texture});
+        march_layout.entries.push_back(
+            {gpu::shader_bindings::volumetric_fog_volumes, gpu::binding_kind::storage_buffer});
+        march_layout.entries.push_back(
+            {gpu::shader_bindings::volumetric_fog_volume_grids, gpu::binding_kind::storage_buffer});
         m_march_layout = gpu.create_bind_group_layout(march_layout);
+
+        // What the march's grid slot binds while no volume is drawn.
+        const std::array<uint32_t, 4> no_grids{};
+        gpu::buffer_descriptor grids_descriptor{};
+        grids_descriptor.size = sizeof(no_grids);
+        grids_descriptor.usage = gpu::buffer_usage_storage;
+        grids_descriptor.hint = gpu::buffer_usage_hint::static_data;
+        grids_descriptor.initial_data = no_grids.data();
+        m_no_volume_grids = gpu.create_buffer(grids_descriptor);
 
         gpu::bind_group_layout_descriptor upsample_layout{};
         upsample_layout.entries.push_back({0, gpu::binding_kind::texture});
@@ -274,6 +304,11 @@ namespace rendering_engine
             gpu.destroy(m_vertex_buffer);
             m_vertex_buffer = {};
         }
+        if (m_no_volume_grids.valid())
+        {
+            gpu.destroy(m_no_volume_grids);
+            m_no_volume_grids = {};
+        }
         if (m_composite_shader.valid())
         {
             gpu.destroy(m_composite_shader);
@@ -296,7 +331,7 @@ namespace rendering_engine
         }
     }
 
-    void volumetric_fog_pass::rebuild_bind_groups(view_state& state, gpu::texture scene_depth)
+    void volumetric_fog_pass::rebuild_bind_groups(view_state& state, gpu::texture scene_depth, gpu::buffer grids)
     {
         auto& gpu = *m_device;
 
@@ -324,6 +359,16 @@ namespace rendering_engine
         march_descriptor.layout = m_march_layout;
         march_descriptor.entries.push_back(params_entry(gpu::shader_bindings::volumetric_fog_params));
         march_descriptor.entries.push_back(texture_entry(gpu::shader_bindings::volumetric_fog_depth, scene_depth));
+        auto storage_entry = [](uint32_t binding, gpu::buffer buffer_handle)
+        {
+            gpu::binding_value value{};
+            value.binding = binding;
+            value.kind = gpu::binding_kind::storage_buffer;
+            value.buffer_value = buffer_handle;
+            return value;
+        };
+        march_descriptor.entries.push_back(storage_entry(gpu::shader_bindings::volumetric_fog_volumes, state.volumes));
+        march_descriptor.entries.push_back(storage_entry(gpu::shader_bindings::volumetric_fog_volume_grids, grids));
         state.march_group = gpu.create_bind_group(march_descriptor);
 
         gpu::bind_group_descriptor upsample_descriptor{};
@@ -339,9 +384,10 @@ namespace rendering_engine
         state.composite_group = gpu.create_bind_group(composite_descriptor);
 
         state.bound_depth = scene_depth;
+        state.bound_grids = grids;
     }
 
-    void volumetric_fog_pass::upload_params(const frame_context& ctx)
+    void volumetric_fog_pass::upload_params(const frame_context& ctx, bool height_fog, uint32_t volume_count)
     {
         auto& gpu = *m_device;
 
@@ -353,7 +399,7 @@ namespace rendering_engine
             ctx.post.taa.enabled ? static_cast<float>(ctx.frame_index % noise_frame_period) : 0.0f;
         const core::math::mat4 inverse_projection = core::math::inverse(ctx.active_camera->projection);
         const std::array<float, params_floats> params =
-            pack_params(ctx.post.volumetric, frame_offset, inverse_projection);
+            pack_params(ctx.post.volumetric, height_fog, volume_count, frame_offset, inverse_projection);
         m_params_offset = gpu::upload(gpu, params.data(), params_ubo_size).dynamic_offset();
     }
 
@@ -361,19 +407,37 @@ namespace rendering_engine
     {
         const volumetric_fog_settings& settings = ctx.post.volumetric;
 
-        // Off (the default), no camera, no scene pass to take the view
-        // from, no depth to march toward, or no medium to march through:
-        // draw nothing, leaving the scene colour exactly as the scene and
-        // skybox passes wrote it. The medium is the height fog, so a zero
-        // height density means empty air.
+        // No camera, no scene pass to take the view from, no depth to march
+        // toward, or no medium to march through: draw nothing, leaving the
+        // scene colour exactly as the scene and skybox passes wrote it. The
+        // media are the height fog, while the volumetric settings turn it
+        // on (off by default) and it has a density, and the sparse volumes
+        // in the view, whatever the settings say.
         const scene_view_data* view = ctx.resources->find(frame_resources::scene_view);
         const gpu::texture scene_depth = ctx.resources->get(frame_resources::scene_depth);
-        m_draws = m_enabled && volumetric_fog_active(settings) && ctx.active_camera != nullptr && view != nullptr &&
-                  scene_depth.valid() && ctx.fog.height_density > 0.0f;
+        m_draws = m_enabled && ctx.active_camera != nullptr && view != nullptr && scene_depth.valid();
         if (!m_draws)
         {
             return;
         }
+        const bool height_fog = volumetric_fog_active(settings) && ctx.fog.height_density > 0.0f;
+        m_volume_records.clear();
+        const volume_data* volumes = ctx.resources->find(frame_resources::volumes);
+        if (volumes != nullptr && volumes->drawn != nullptr && volumes->pack != nullptr && volumes->grids.valid())
+        {
+            const core::math::mat4& eye = ctx.active_camera->world;
+            pack_view_volumes(*volumes->drawn,
+                              *volumes->pack,
+                              ctx.active_camera->frustum,
+                              core::math::vec3{eye.data()[12], eye.data()[13], eye.data()[14]},
+                              m_volume_records);
+        }
+        if (!height_fog && m_volume_records.empty())
+        {
+            m_draws = false;
+            return;
+        }
+        const gpu::buffer grids = m_volume_records.empty() ? m_no_volume_grids : volumes->grids;
         m_frame_group = view->frame_group;
         m_frame_offsets = view->frame_offsets;
         m_target = ctx.resources->get(frame_resources::scene_color).target;
@@ -381,6 +445,19 @@ namespace rendering_engine
         // Follow the view's transients: a resize or a change to the list
         // hands the view new ones.
         view_state& state = ctx.view_state<view_state>(this, *m_device);
+        if (!state.volumes.valid())
+        {
+            gpu::buffer_descriptor descriptor{};
+            descriptor.size = max_view_volumes * sizeof(gpu_volume);
+            descriptor.usage = gpu::buffer_usage_storage;
+            descriptor.hint = gpu::buffer_usage_hint::dynamic_data;
+            state.volumes = m_device->create_buffer(descriptor);
+        }
+        if (!m_volume_records.empty())
+        {
+            m_device->write_buffer(
+                state.volumes, m_volume_records.data(), m_volume_records.size() * sizeof(gpu_volume));
+        }
         const bool march_changed = state.march.follow(*m_device, *ctx.transients, march_transient);
         const bool upsample_changed = state.upsample.follow(*m_device, *ctx.transients, upsample_transient);
         if (!state.march.target().valid() || !state.upsample.target().valid())
@@ -389,13 +466,14 @@ namespace rendering_engine
             return;
         }
 
-        upload_params(ctx);
+        upload_params(ctx, height_fog, static_cast<uint32_t>(m_volume_records.size()));
 
         // Rebind when the scene depth or a transient changes (a resize
         // recreates them) — the view's first drawn frame included.
-        if (scene_depth != state.bound_depth || march_changed || upsample_changed || !state.march_group.valid())
+        if (scene_depth != state.bound_depth || grids != state.bound_grids || march_changed || upsample_changed ||
+            !state.march_group.valid())
         {
-            rebuild_bind_groups(state, scene_depth);
+            rebuild_bind_groups(state, scene_depth, grids);
         }
         m_march_target = state.march.target();
         m_upsample_target = state.upsample.target();

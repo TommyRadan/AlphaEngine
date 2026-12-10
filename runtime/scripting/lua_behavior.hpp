@@ -137,6 +137,7 @@
  *   - @c soft_body()
  *   - @c spawn_point()
  *   - @c terrain()
+ *   - @c volume()
  *   - @c water()
  *
  *   @c script([path]) (the @c self of the node's first scripted behaviour, or of the first running the script at
@@ -512,7 +513,11 @@
  *   @c fade_distance_start, @c fade_distance_end, @c enabled, and
  *   @c albedo_map, @c normal_map and @c surface_map (the paths they were
  *   loaded from; assigning one loads it through the scene's asset cache,
- *   an error when it does not load, and @c "" clears it); a terrain
+ *   an error when it does not load, and @c "" clears it); a volume
+ *   (@c node:volume()): @c volume (the path of its @c .nvdb file;
+ *   assigning one loads it, an error when it does not load, and @c ""
+ *   clears it), @c density_scale, @c albedo, @c emission_strength,
+ *   @c temperature_scale, @c temperature_offset and @c enabled; a terrain
  *   (@c node:terrain()): @c size, @c height_scale, @c lod_distance,
  *   @c casts_shadow, @c heightmap and @c splat_map (the GUIDs or paths
  *   they were read from; assigning one reads it, an error when it does not

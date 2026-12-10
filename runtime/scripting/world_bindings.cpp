@@ -55,6 +55,7 @@
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/reflection_probe_component.hpp>
 #include <runtime/components/terrain_component.hpp>
+#include <runtime/components/volume_component.hpp>
 #include <runtime/components/water_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
@@ -348,6 +349,21 @@ namespace
                 raise("the decal of node '" + label(target) + "' could not load the map '" + path +
                       "' (the log has the reason)");
             }
+        }
+    };
+
+    struct volume_ref
+    {
+        node_ref owner;
+
+        runtime::volume_component& resolve() const
+        {
+            return component_of<runtime::volume_component>(owner, "volume");
+        }
+
+        rendering_engine::volume_settings& settings() const
+        {
+            return resolve().settings();
         }
     };
 
@@ -692,6 +708,37 @@ namespace
         type["light_function_size"] =
             sol::property([](const light_ref& self) { return self.component().light_function_size(); },
                           [](const light_ref& self, float size) { self.component().set_light_function_size(size); });
+    }
+
+    void bind_volume(sol::table& types)
+    {
+        sol::usertype<volume_ref> type = types.new_usertype<volume_ref>("volume", sol::no_constructor);
+        type["volume"] = sol::property([](const volume_ref& self) { return self.resolve().volume_path(); },
+                                       [](const volume_ref& self, const std::string& path)
+                                       {
+                                           if (!self.resolve().set_volume(path))
+                                           {
+                                               raise("the volume of node '" + label(self.owner.resolve()) +
+                                                     "' could not load '" + path + "' (the log has the reason)");
+                                           }
+                                       });
+        type["density_scale"] =
+            sol::property([](const volume_ref& self) { return self.settings().density_scale; },
+                          [](const volume_ref& self, float value) { self.settings().density_scale = value; });
+        type["albedo"] =
+            sol::property([](const volume_ref& self) { return self.settings().albedo; },
+                          [](const volume_ref& self, const math::vec3& value) { self.settings().albedo = value; });
+        type["emission_strength"] =
+            sol::property([](const volume_ref& self) { return self.settings().emission_strength; },
+                          [](const volume_ref& self, float value) { self.settings().emission_strength = value; });
+        type["temperature_scale"] =
+            sol::property([](const volume_ref& self) { return self.settings().temperature_scale; },
+                          [](const volume_ref& self, float value) { self.settings().temperature_scale = value; });
+        type["temperature_offset"] =
+            sol::property([](const volume_ref& self) { return self.settings().temperature_offset; },
+                          [](const volume_ref& self, float value) { self.settings().temperature_offset = value; });
+        type["enabled"] = sol::property([](const volume_ref& self) { return self.settings().enabled; },
+                                        [](const volume_ref& self, bool value) { self.settings().enabled = value; });
     }
 
     void bind_decal(sol::table& types)
@@ -2034,6 +2081,9 @@ namespace
         type["decal"] = runtime::scripting::function_member(
             type.lua_state(),
             [](const node_ref& self) { return component_ref<runtime::decal_component, decal_ref>(self); });
+        type["volume"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const node_ref& self) { return component_ref<runtime::volume_component, volume_ref>(self); });
         type["terrain"] = runtime::scripting::function_member(
             type.lua_state(),
             [](const node_ref& self) { return component_ref<runtime::terrain_component, terrain_ref>(self); });
@@ -2496,6 +2546,7 @@ void runtime::scripting::bind_world(sol::state& lua,
     bind_light(types);
     bind_camera(types);
     bind_decal(types);
+    bind_volume(types);
     bind_terrain(types);
     bind_foliage(types);
     bind_water(types);

@@ -49,6 +49,10 @@
  *   layer's albedo as an asset reference and its tint, the layers' scales
  *   and roughness, the distance its tiles split at and the shadow flag.
  *   The terrain is placed by its node.
+ * - @c "volume": the NanoVDB file of the volume's grids as an asset
+ *   reference, the density scale, the albedo, the emission strength at
+ *   1500 K, the temperature's scale and offset to kelvin and the enabled
+ *   flag. The volume is placed by its node.
  * - @c "water": the body (@c "lake" or @c "ocean"), a lake's size, the
  *   grid's cell size, each of the four waves' direction (degrees),
  *   wavelength, amplitude and steepness (@c "wave0_direction" ...), the
@@ -123,6 +127,7 @@
 #include <runtime/components/scatter_component.hpp>
 #include <runtime/components/terrain_component.hpp>
 #include <runtime/components/ui_element_component.hpp>
+#include <runtime/components/volume_component.hpp>
 #include <runtime/components/water_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/engine_settings.hpp>
@@ -1841,6 +1846,43 @@ namespace
             [](decal_component& c, bool value) { c.settings().enabled = value; });
     }
 
+    // A float of the volume's settings, by member.
+    void add_volume_float_field(runtime::type_builder<runtime::volume_component>& type,
+                                const char* name,
+                                float rendering_engine::volume_settings::*member)
+    {
+        type.field(
+            name,
+            [member](const runtime::volume_component& c) { return c.settings().*member; },
+            [member](runtime::volume_component& c, float value) { c.settings().*member = value; });
+    }
+
+    void register_volume(runtime::type_registry& registry)
+    {
+        using runtime::volume_component;
+        auto volume = registry.register_component<volume_component>("volume");
+        volume
+            .field(
+                "volume",
+                [](const volume_component& c) { return c.volume_path(); },
+                [](volume_component& c, const std::string& path) { c.set_volume(path); })
+            .asset("volume");
+        add_volume_float_field(volume, "density_scale", &rendering_engine::volume_settings::density_scale);
+        volume
+            .field(
+                "albedo",
+                [](const volume_component& c) { return c.settings().albedo; },
+                [](volume_component& c, const math::vec3& value) { c.settings().albedo = value; })
+            .color();
+        add_volume_float_field(volume, "emission_strength", &rendering_engine::volume_settings::emission_strength);
+        add_volume_float_field(volume, "temperature_scale", &rendering_engine::volume_settings::temperature_scale);
+        add_volume_float_field(volume, "temperature_offset", &rendering_engine::volume_settings::temperature_offset);
+        volume.field(
+            "enabled",
+            [](const volume_component& c) { return c.settings().enabled; },
+            [](volume_component& c, bool value) { c.settings().enabled = value; });
+    }
+
     // A terrain layer's albedo field: the path it was loaded from, which
     // setting loads through the scene's asset cache.
     template<uint32_t Layer>
@@ -2178,6 +2220,7 @@ void runtime::register_rendering_component_types(type_registry& registry)
     register_reflection_probe(registry);
     register_irradiance_volume(registry);
     register_decal(registry);
+    register_volume(registry);
     register_terrain(registry);
     register_water(registry);
     register_particles(registry);

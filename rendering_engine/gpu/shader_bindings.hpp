@@ -154,6 +154,11 @@ namespace rendering_engine::gpu::shader_bindings
     // records, so it takes that group's numbers, which no set 0 holds.
     constexpr uint32_t volumetric_fog_params = 1;
     constexpr uint32_t volumetric_fog_depth = 24;
+    // The same set 1: the records of the sparse volumes the view marches
+    // and the buffer of their NanoVDB grids (volumes/packed_volumes.hpp),
+    // past every set 0 number below the scene colour copy.
+    constexpr uint32_t volumetric_fog_volumes = 52;
+    constexpr uint32_t volumetric_fog_volume_grids = 53;
 
     // Set 0, owned by the scene pass: the baked lighting the lit materials
     // read their diffuse ambient from (include/baked_lighting.hlsli): the

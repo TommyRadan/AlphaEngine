@@ -487,6 +487,40 @@ void rendering_engine::render_world::collect_drawn_decals(std::vector<const deca
     }
 }
 
+rendering_engine::volume_proxy_handle rendering_engine::render_world::create_volume(const volume_proxy& proxy)
+{
+    assert(!m_in_frame && "volume proxies are created between frames");
+    return m_volumes.insert(proxy);
+}
+
+void rendering_engine::render_world::destroy_volume(volume_proxy_handle volume)
+{
+    assert(!m_in_frame && "volume proxies are destroyed between frames");
+    m_volumes.erase(volume);
+}
+
+rendering_engine::volume_proxy* rendering_engine::render_world::volume(volume_proxy_handle volume) noexcept
+{
+    return m_volumes.get(volume);
+}
+
+const rendering_engine::volume_proxy* rendering_engine::render_world::volume(volume_proxy_handle volume) const noexcept
+{
+    return m_volumes.get(volume);
+}
+
+void rendering_engine::render_world::collect_drawn_volumes(std::vector<const volume_proxy*>& out) const
+{
+    out.clear();
+    for (const volume_proxy& proxy : m_volumes.values())
+    {
+        if (volume_drawn(proxy))
+        {
+            out.push_back(&proxy);
+        }
+    }
+}
+
 rendering_engine::light_proxy_handle rendering_engine::render_world::create_light(const light_proxy& proxy,
                                                                                   bool enabled)
 {
@@ -687,6 +721,10 @@ void rendering_engine::render_world::set_render_origin(const core::math::dvec3& 
     for (decal_proxy& proxy : m_decals.values())
     {
         place_decal(back * proxy.world, proxy);
+    }
+    for (volume_proxy& proxy : m_volumes.values())
+    {
+        proxy.world = back * proxy.world;
     }
     for (camera_proxy& proxy : m_cameras.values())
     {

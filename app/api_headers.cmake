@@ -242,6 +242,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     rendering_engine/ui_proxy.hpp
     rendering_engine/view.hpp
     rendering_engine/view_resources.hpp
+    rendering_engine/volumes/volume.hpp
     runtime/ai/ai_recorder.hpp
     runtime/ai/behavior_tree.hpp
     runtime/ai/blackboard.hpp

@@ -131,6 +131,7 @@ target_sources(alpha_tests PRIVATE
     virtual_shadow_map_tests.cpp
     virtual_texture_residency_tests.cpp
     virtual_texture_tests.cpp
+    volume_tests.cpp
     water_tests.cpp
     wgsl_tests.cpp
 )

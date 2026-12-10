@@ -31,6 +31,17 @@
 // The march start is offset by an interleaved-gradient-noise fraction of
 // a step, per texel and, while temporal AA runs, per frame: the banding
 // a low step count produces becomes fine noise the TAA resolve averages.
+//
+// Beside the height fog it marches the view's sparse volumes
+// (volumes/packed_volumes.hpp): NanoVDB grids read through PNanoVDB from one
+// buffer of 32-bit words, each placed in render space by its record's
+// matrix. Where the ray crosses a volume's box it steps through it in at
+// least its share of the volume steps and no finer than its smallest voxel,
+// and jumps the empty stretches between media. A volume's density times its
+// scale extinguishes, its albedo of that scatters the same lights the fog
+// does, the sun's dimmed by a short march toward it through the volumes,
+// and its temperature, where it has a grid of one, glows along a blackbody
+// curve (volume_emission). With no volume the march is the fog's alone.
 
 #include "include/bindings.hlsli"
 #include "include/constants.hlsli"
@@ -43,10 +54,12 @@
 
 // std140, 96 bytes, mirroring volumetric_fog_pass's params block (shared
 // with the upsample stage, which declares the same layout):
-//     0   float4 medium             x density scale, y anisotropy g,
-//                                 z max distance, w intensity
-//    16   float4 march              x step count, y noise frame offset
-//                                 (z, w unused)
+//     0   float4 medium             x density scale (0: no height fog),
+//                                 y anisotropy g, z max distance,
+//                                 w intensity
+//    16   float4 march              x step count, y noise frame offset,
+//                                 z the volumes' count, w the steps a
+//                                 ray takes through a volume
 //    32   float4x4 inverseProjection  the camera's unjittered inverse
 //                                 projection (the upsample's depth
 //                                 linearisation; unused here)
@@ -62,6 +75,30 @@ struct VolumetricFog
 [[vk::binding(BINDING_VOLUMETRIC_FOG_DEPTH, 1)]] Texture2D sceneDepth;
 [[vk::binding(BINDING_VOLUMETRIC_FOG_DEPTH + BINDING_SAMPLER_OFFSET, 1)]] SamplerState sceneDepth_sampler;
 
+#define PNANOVDB_HLSL
+#define PNANOVDB_ADDRESS_32
+#include "vendor/pnanovdb/PNanoVDB.h"
+
+// std430, 144 bytes, mirroring rendering_engine::gpu_volume.
+struct VolumeRecord
+{
+    // Render space to the grids' world space.
+    float4x4 toGrid;
+    // xyz the density grid's active bounds in its world space; the mins' w
+    // the density scale, the maxes' w the shortest step, a voxel.
+    float4 boundsMin;
+    float4 boundsMax;
+    // rgb the albedo, w the emission strength at 1500 K.
+    float4 albedo;
+    // x kelvin per temperature value, y kelvin at 0.
+    float4 temperature;
+    // x the density grid's byte offset, y the temperature grid's or ~0.
+    uint4 grids;
+};
+
+[[vk::binding(BINDING_VOLUMETRIC_FOG_VOLUMES, 1)]] StructuredBuffer<VolumeRecord> volumes;
+[[vk::binding(BINDING_VOLUMETRIC_FOG_VOLUME_GRIDS, 1)]] StructuredBuffer<uint> volumeGrids;
+
 // Bounds that keep a pixel's cost fixed however many lights the scene
 // has: only the first few point, spot and area lights scatter into the fog.
 // Every directional light does (the block holds at most four).
@@ -69,6 +106,10 @@ static const int FOG_MAX_POINT_LIGHTS = 4;
 static const int FOG_MAX_SPOT_LIGHTS = 4;
 static const int FOG_MAX_AREA_LIGHTS = 4;
 static const int FOG_MAX_STEPS = 128;
+static const int VOLUME_MAX_RECORDS = 8;
+static const int VOLUME_MAX_ITERATIONS = 256;
+static const int VOLUME_SHADOW_STEPS = 6;
+static const uint VOLUME_NO_GRID = 0xffffffffu;
 
 // Interleaved gradient noise (Jimenez 2014) in [0, 1): neighbouring
 // pixels differ strongly, so a step offset drawn from it dithers the
@@ -100,6 +141,133 @@ float fog_density(float3 p)
     float falloff = u_frame.heightFogParams.x;
     float referenceHeight = u_frame.heightFogParams.y;
     return u_fog.medium.x * heightDensity * exp(min(-falloff * (p.z - referenceHeight), 60.0));
+}
+
+// The trilinear blend of the eight voxels of the float grid at gridOffset
+// around the point of its world space gridWorld, the shader twin of
+// assets::sample_volume_world.
+float volume_grid_sample(uint gridOffset, float3 gridWorld)
+{
+    pnanovdb_grid_handle_t grid;
+    grid.address.byte_offset = gridOffset;
+    float3 index = pnanovdb_grid_world_to_indexf(volumeGrids, grid, gridWorld);
+    pnanovdb_root_handle_t root = pnanovdb_tree_get_root(volumeGrids, pnanovdb_grid_get_tree(volumeGrids, grid));
+    pnanovdb_readaccessor_t accessor;
+    pnanovdb_readaccessor_init(accessor, root);
+    float3 base = floor(index);
+    float3 f = index - base;
+    int3 b = int3(base);
+    float corner[8];
+    for (int c = 0; c < 8; ++c)
+    {
+        int3 ijk = b + int3(c & 1, (c >> 1) & 1, (c >> 2) & 1);
+        pnanovdb_address_t address =
+            pnanovdb_readaccessor_get_value_address(PNANOVDB_GRID_TYPE_FLOAT, volumeGrids, accessor, ijk);
+        corner[c] = pnanovdb_read_float(volumeGrids, address);
+    }
+    float x00 = lerp(corner[0], corner[1], f.x);
+    float x10 = lerp(corner[2], corner[3], f.x);
+    float x01 = lerp(corner[4], corner[5], f.x);
+    float x11 = lerp(corner[6], corner[7], f.x);
+    return lerp(lerp(x00, x10, f.y), lerp(x01, x11, f.y), f.z);
+}
+
+// Where the ray origin + t * dir, t in [0, maxT], lies inside volume v's
+// box: the span of t, empty (x >= y) when it misses.
+float2 volume_span(VolumeRecord v, float3 origin, float3 dir, float maxT)
+{
+    float3 o = mul(v.toGrid, float4(origin, 1.0)).xyz;
+    float3 d = mul(v.toGrid, float4(dir, 0.0)).xyz;
+    d = select(abs(d) < 1e-12, (float3)(1e-12), d);
+    float3 t0 = (v.boundsMin.xyz - o) / d;
+    float3 t1 = (v.boundsMax.xyz - o) / d;
+    float3 near = min(t0, t1);
+    float3 far = max(t0, t1);
+    return float2(max(max(near.x, near.y), max(near.z, 0.0)), min(min(far.x, far.y), min(far.z, maxT)));
+}
+
+// Volume v's extinction coefficient at the render-space point p, and the
+// grid-space point it was read at.
+float volume_density(VolumeRecord v, float3 p, out float3 gridPoint)
+{
+    gridPoint = mul(v.toGrid, float4(p, 1.0)).xyz;
+    if (any(gridPoint < v.boundsMin.xyz) || any(gridPoint > v.boundsMax.xyz))
+    {
+        return 0.0;
+    }
+    return max(volume_grid_sample(v.grids.x, gridPoint), 0.0) * v.boundsMin.w;
+}
+
+// The linear Rec. 709 colour of a blackbody, of luminance 1: Kim et al.'s
+// fit of the Planckian locus. The twin of rendering_engine::blackbody_color.
+float3 blackbody_color(float kelvin)
+{
+    float t = clamp(kelvin, 1667.0, 25000.0);
+    float t1 = 1.0e3 / t;
+    float t2 = t1 * t1;
+    float t3 = t2 * t1;
+    float x = t <= 4000.0 ? -0.2661239 * t3 - 0.2343589 * t2 + 0.8776956 * t1 + 0.179910
+                          : -3.0258469 * t3 + 2.1070379 * t2 + 0.2226347 * t1 + 0.240390;
+    float x2 = x * x;
+    float x3 = x2 * x;
+    float y;
+    if (t <= 2222.0)
+    {
+        y = -1.1063814 * x3 - 1.34811020 * x2 + 2.18555832 * x - 0.20219683;
+    }
+    else if (t <= 4000.0)
+    {
+        y = -0.9549476 * x3 - 1.37418593 * x2 + 2.09137015 * x - 0.16748867;
+    }
+    else
+    {
+        y = 3.0817580 * x3 - 5.87338670 * x2 + 3.75112997 * x - 0.37001483;
+    }
+    float X = x / y;
+    float Z = (1.0 - x - y) / y;
+    float3 rgb = max(float3(3.2404542 * X - 1.5371385 - 0.4985314 * Z,
+                            -0.9692660 * X + 1.8760108 + 0.0415560 * Z,
+                            0.0556434 * X - 0.2040259 + 1.0572252 * Z),
+                     (float3)(0.0));
+    return rgb / max(dot(rgb, float3(0.2126, 0.7152, 0.0722)), 1e-6);
+}
+
+// The light a volume emits per world unit at kelvin, for a strength at
+// 1500 K: the twin of rendering_engine::volume_emission.
+float3 volume_emission(float kelvin, float strength)
+{
+    if (!(kelvin > 798.0) || !(strength > 0.0))
+    {
+        return (float3)(0.0);
+    }
+    float relative = kelvin / 1500.0;
+    float glow = min((kelvin - 798.0) / 200.0, 1.0);
+    return blackbody_color(kelvin) * (strength * relative * relative * relative * relative * glow);
+}
+
+// The share of the sun's light that reaches p through the volumes: a short
+// march toward it through each box the way crosses.
+float volume_sun_transmittance(float3 p, float3 towardSun, int count)
+{
+    float opticalDepth = 0.0;
+    for (int v = 0; v < count; ++v)
+    {
+        VolumeRecord record = volumes[v];
+        float2 span = volume_span(record, p, towardSun, 1.0e30);
+        if (span.y <= span.x)
+        {
+            continue;
+        }
+        float stepLength = (span.y - span.x) / float(VOLUME_SHADOW_STEPS);
+        for (int s = 0; s < VOLUME_SHADOW_STEPS; ++s)
+        {
+            float3 gridPoint;
+            opticalDepth += volume_density(record, p + towardSun * (span.x + (float(s) + 0.5) * stepLength),
+                                           gridPoint) *
+                            stepLength;
+        }
+    }
+    return exp(-opticalDepth);
 }
 
 // The directional caster's shadow at a point in the medium: one
@@ -195,8 +363,9 @@ float volume_spot_shadow(float3 p, LocalLight source)
 }
 
 // Light scattered toward the camera per unit of scattering coefficient
-// at p, for a ray travelling along rayDir.
-float3 in_scattered_light(float3 p, float3 rayDir, float g)
+// at p, for a ray travelling along rayDir; sunThrough is the share of the
+// first directional light the volumes let through to p.
+float3 in_scattered_light(float3 p, float3 rayDir, float g, float sunThrough)
 {
     float3 light = u_lights.ambient.rgb;
 
@@ -206,7 +375,7 @@ float3 in_scattered_light(float3 p, float3 rayDir, float g)
         float phase = henyey_greenstein(dot(L, rayDir), g);
         // Through any coloured glass between the light and the point.
         float3 radiance = directional_light_color(i, p) * directional_shadow_transmittance(p, i);
-        light += radiance * phase * volume_directional_shadow(p, i);
+        light += radiance * phase * volume_directional_shadow(p, i) * (i == 0 ? sunThrough : 1.0);
     }
 
     int pointCount = min(u_lights.counts.y, FOG_MAX_POINT_LIGHTS);
@@ -283,6 +452,119 @@ float3 in_scattered_light(float3 p, float3 rayDir, float g)
     return light;
 }
 
+// The march through the height fog and the view's volumes together: a
+// step at a time, each the finest of the media at its start and ending at
+// the next place a medium begins or ends, the empty stretches between
+// media jumped. Returns the scattered light and the transmittance as
+// ps_main does.
+float4 march_with_volumes(float3 origin,
+                          float3 rayDir,
+                          float sceneDistance,
+                          float marchDistance,
+                          float fogStep,
+                          float offset,
+                          float g,
+                          int volumeCount)
+{
+    float fogEnd = u_fog.medium.x > 0.0 ? marchDistance : 0.0;
+    float end = fogEnd;
+    float2 spans[VOLUME_MAX_RECORDS];
+    for (int v = 0; v < VOLUME_MAX_RECORDS; ++v)
+    {
+        spans[v] = float2(0.0, 0.0);
+        if (v < volumeCount)
+        {
+            spans[v] = volume_span(volumes[v], origin, rayDir, sceneDistance);
+            if (spans[v].y > spans[v].x)
+            {
+                end = max(end, spans[v].y);
+            }
+        }
+    }
+    int volumeSteps = max(int(u_fog.march.w), 1);
+    bool sunShadowed = u_lights.counts.x > 0;
+    float3 towardSun = sunShadowed ? normalize(-u_lights.directional[0].direction.xyz) : float3(0.0, 0.0, 1.0);
+
+    float3 scattered = ((float3)(0.0));
+    float transmittance = 1.0;
+    float t = 0.0;
+    for (int i = 0; i < VOLUME_MAX_ITERATIONS && t < end && transmittance > 1e-3; ++i)
+    {
+        float stepLength = t < fogEnd ? fogStep : 1.0e30;
+        float next = t < fogEnd ? fogEnd : end;
+        bool inside = false;
+        for (int v = 0; v < volumeCount; ++v)
+        {
+            float2 span = spans[v];
+            if (span.y <= span.x)
+            {
+                continue;
+            }
+            if (t >= span.x && t < span.y)
+            {
+                inside = true;
+                stepLength = min(stepLength, max((span.y - span.x) / float(volumeSteps), volumes[v].boundsMax.w));
+                next = min(next, span.y);
+            }
+            else if (span.x > t)
+            {
+                next = min(next, span.x);
+            }
+        }
+        if (!inside && t >= fogEnd)
+        {
+            // No medium here: on to where the next one begins.
+            t = next;
+            continue;
+        }
+        stepLength = max(min(stepLength, next - t), 1e-5);
+        float3 p = origin + rayDir * (t + offset * stepLength);
+
+        float fogExtinction = t < fogEnd ? fog_density(p) : 0.0;
+        float extinction = fogExtinction;
+        float3 scattering = (float3)(fogExtinction * u_fog.medium.w);
+        float3 emission = (float3)(0.0);
+        for (int v = 0; v < volumeCount; ++v)
+        {
+            if (!(t >= spans[v].x && t < spans[v].y))
+            {
+                continue;
+            }
+            VolumeRecord record = volumes[v];
+            float3 gridPoint;
+            float density = volume_density(record, p, gridPoint);
+            extinction += density;
+            scattering += density * record.albedo.rgb;
+            if (record.grids.y != VOLUME_NO_GRID && density > 0.0)
+            {
+                float kelvin = volume_grid_sample(record.grids.y, gridPoint) * record.temperature.x + record.temperature.y;
+                emission += volume_emission(kelvin, record.albedo.w);
+            }
+        }
+
+        float3 source = emission;
+        if (any(scattering > 0.0))
+        {
+            float sunThrough = sunShadowed ? volume_sun_transmittance(p, towardSun, volumeCount) : 1.0;
+            source += scattering * in_scattered_light(p, rayDir, g, sunThrough);
+        }
+        if (extinction > 1e-6)
+        {
+            // The light the segment adds and still reaching its start,
+            // (scattering * S + emission) / extinction * (1 - exp(-extinction * length)).
+            float stepTransmittance = exp(-extinction * stepLength);
+            scattered += transmittance * source * ((1.0 - stepTransmittance) / extinction);
+            transmittance *= stepTransmittance;
+        }
+        else
+        {
+            scattered += transmittance * emission * stepLength;
+        }
+        t += stepLength;
+    }
+    return float4(scattered, transmittance);
+}
+
 float4 ps_main(fullscreen_varyings input) : SV_Target0
 {
     // The full-resolution pixel this texel stands for. The target is
@@ -313,6 +595,12 @@ float4 ps_main(fullscreen_varyings input) : SV_Target0
     float offset = interleaved_gradient_noise(((float2)(halfPixel)), u_fog.march.y);
     float g = u_fog.medium.y;
 
+    int volumeCount = min(int(u_fog.march.z), VOLUME_MAX_RECORDS);
+    if (volumeCount > 0)
+    {
+        return march_with_volumes(origin, rayDir, sceneDistance, marchDistance, stepLength, offset, g, volumeCount);
+    }
+
     float3 scattered = ((float3)(0.0));
     float transmittance = 1.0;
     for (int i = 0; i < steps; ++i)
@@ -328,7 +616,7 @@ float4 ps_main(fullscreen_varyings input) : SV_Target0
         // S * (1 - exp(-extinction * stepLength)); the transmittance so far
         // carries it the rest of the way to the camera.
         float stepTransmittance = exp(-extinction * stepLength);
-        scattered += transmittance * in_scattered_light(p, rayDir, g) * (1.0 - stepTransmittance);
+        scattered += transmittance * in_scattered_light(p, rayDir, g, 1.0) * (1.0 - stepTransmittance);
         transmittance *= stepTransmittance;
     }
 
