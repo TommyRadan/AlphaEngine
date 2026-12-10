@@ -621,12 +621,11 @@ namespace rendering_engine
         const gpu::texture color_copy = scene_color_copy.valid() ? scene_color_copy : m_no_scene_color_copy;
         const gpu::texture profiles = light_profiles.valid() ? light_profiles : m_no_light_profiles;
         if (state.frame_bind_group.valid() && occlusion == state.bound_ambient_occlusion &&
-            profiles == state.bound_light_profiles &&
-            traced == state.bound_ray_traced_shadows && color_copy == state.bound_scene_color_copy &&
-            baked.atlas == state.bound_baked.atlas && baked.data == state.bound_baked.data &&
-            decal_array == state.bound_decal_atlas && clusters.decals == state.bound_clusters.decals &&
-            reflection_history == state.bound_reflection_history && probes.probes == state.bound_probes.probes &&
-            probes.atlas == state.bound_probes.atlas &&
+            profiles == state.bound_light_profiles && traced == state.bound_ray_traced_shadows &&
+            color_copy == state.bound_scene_color_copy && baked.atlas == state.bound_baked.atlas &&
+            baked.data == state.bound_baked.data && decal_array == state.bound_decal_atlas &&
+            clusters.decals == state.bound_clusters.decals && reflection_history == state.bound_reflection_history &&
+            probes.probes == state.bound_probes.probes && probes.atlas == state.bound_probes.atlas &&
             clusters.probe_clusters == state.bound_clusters.probe_clusters &&
             clusters.probe_indices == state.bound_clusters.probe_indices && shadow_map == state.bound_shadow_map &&
             shadow_sampler == state.bound_shadow_sampler && shadow_atlas == state.bound_shadow_atlas &&

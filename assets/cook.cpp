@@ -34,8 +34,8 @@
 #include <assets/engine_content.hpp>
 #include <assets/fracture.hpp>
 #include <assets/gltf_importer.hpp>
-#include <assets/ies_profile.hpp>
 #include <assets/hlod_build.hpp>
+#include <assets/ies_profile.hpp>
 #include <assets/image.hpp>
 #include <assets/irradiance_volume.hpp>
 #include <assets/ktx2_writer.hpp>
@@ -1151,8 +1151,7 @@ namespace assets
                 if (record.importer == "texture" || record.importer == "model" || record.importer == "strings" ||
                     record.importer == "reflection_capture" || record.importer == "lightmap" ||
                     record.importer == "irradiance_volume" || record.importer == "fracture" ||
-                    record.importer == "ies_profile" ||
-                    (alpha::config::physics && record.importer == "navmesh"))
+                    record.importer == "ies_profile" || (alpha::config::physics && record.importer == "navmesh"))
                 {
                     std::vector<std::byte> bytes;
                     std::string_view extension;

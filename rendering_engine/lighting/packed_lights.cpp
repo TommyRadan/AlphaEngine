@@ -51,8 +51,7 @@ namespace rendering_engine
                 const core::math::vec3 forward = core::math::normalize(l.direction);
                 const core::math::vec3 side = l.tangent - forward * core::math::dot(l.tangent, forward);
                 const float side_length = core::math::length(side);
-                const core::math::vec3 across =
-                    side_length > 1e-6f ? side / side_length : perpendicular_to(forward);
+                const core::math::vec3 across = side_length > 1e-6f ? side / side_length : perpendicular_to(forward);
                 write_vec3(slot.direction, forward, 0.0f);
                 write_vec3(slot.profile, across, static_cast<float>(profile_layer));
             }

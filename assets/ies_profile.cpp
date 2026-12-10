@@ -55,8 +55,8 @@ namespace assets
                     return false;
                 }
                 std::size_t end = m_at;
-                while (end < m_text.size() &&
-                       std::isspace(static_cast<unsigned char>(m_text[end])) == 0 && m_text[end] != ',')
+                while (end < m_text.size() && std::isspace(static_cast<unsigned char>(m_text[end])) == 0 &&
+                       m_text[end] != ',')
                 {
                     ++end;
                 }

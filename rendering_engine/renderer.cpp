@@ -19,7 +19,6 @@
 #include <rendering_engine/debug_draw/infinite_grid.hpp>
 #include <rendering_engine/debug_draw/line_batches.hpp>
 #include <rendering_engine/decals/decal_atlas.hpp>
-#include <rendering_engine/lighting/light_profiles.hpp>
 #include <rendering_engine/decals/decal_selection.hpp>
 #include <rendering_engine/display_output.hpp>
 #include <rendering_engine/gpu/command_encoder.hpp>
@@ -30,6 +29,7 @@
 #include <rendering_engine/graphics_settings.hpp>
 #include <rendering_engine/lighting/baked_lighting.hpp>
 #include <rendering_engine/lighting/environment_probe.hpp>
+#include <rendering_engine/lighting/light_profiles.hpp>
 #include <rendering_engine/lighting/ray_tracing_scene.hpp>
 #include <rendering_engine/lighting/reflection_probe_atlas.hpp>
 #include <rendering_engine/materials/grid_material.hpp>
