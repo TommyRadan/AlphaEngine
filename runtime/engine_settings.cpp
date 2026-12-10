@@ -340,6 +340,7 @@ namespace runtime
         platform::register_settings(registry, out.window);
         rendering_engine::register_settings(registry, out.graphics, out.camera, out.shadows);
         rendering_engine::register_streaming_settings(registry, out.streaming);
+        rendering_engine::register_ui_settings(registry, out.ui);
         rendering_engine::register_virtual_texturing_settings(registry, out.virtual_texturing);
         core::register_settings(registry, out.input);
 #if ALPHA_WITH_AUDIO
@@ -387,6 +388,7 @@ namespace runtime
         text += registry.help_lines_for("graphics");
         text += registry.help_lines_for("shadows");
         text += registry.help_lines_for("streaming");
+        text += registry.help_lines_for("ui");
         text += registry.help_lines_for("input");
         text += registry.help_lines_for("audio");
         text += registry.help_lines_for("audio_middleware");

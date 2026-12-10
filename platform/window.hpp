@@ -65,6 +65,15 @@ namespace platform
         std::uint32_t height{0};
     };
 
+    /** @brief How far in from each edge of a drawable something lies, in pixels. */
+    struct window_insets
+    {
+        float top{0.0f};
+        float right{0.0f};
+        float bottom{0.0f};
+        float left{0.0f};
+    };
+
     /**
      * @brief What the window system reports about the HDR state of the
      *        display a window is on. A zero value is unknown.
@@ -239,6 +248,21 @@ namespace platform
          *        before @ref init.
          */
         window_extent pixel_size() const noexcept;
+
+        /**
+         * @brief The display's scale for the window: pixels per point of UI
+         *        drawn at the size the display wants (SDL's display scale,
+         *        its pixel density times its content scale), 2 on a typical
+         *        high-density display; 1 without a window.
+         */
+        float display_scale() const noexcept;
+
+        /**
+         * @brief The pixels of each edge of the drawable outside the safe
+         *        area, the part no notch, rounded corner or overscan hides;
+         *        none without a window or where the whole window is safe.
+         */
+        window_insets safe_area() const noexcept;
 
         /**
          * @brief Whether the window is currently minimized. A minimized

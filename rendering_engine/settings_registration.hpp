@@ -22,6 +22,7 @@ namespace rendering_engine
     struct post_process_settings;
     struct streaming_settings;
     struct virtual_texturing_settings;
+    struct ui_settings;
 
     /**
      * @brief Registers @ref graphics_settings, @ref camera_settings and @ref shadow_settings against
@@ -39,6 +40,9 @@ namespace rendering_engine
 
     /** @brief Registers @ref virtual_texturing_settings, the @c virtual_texturing section, against @p registry. */
     void register_virtual_texturing_settings(core::settings_registry& registry, virtual_texturing_settings& settings);
+
+    /** @brief Registers @ref ui_settings, the @c ui section, against @p registry. */
+    void register_ui_settings(core::settings_registry& registry, ui_settings& ui);
 
     /** @brief Registers @ref post_process_settings against @p registry. See @ref register_settings. */
     void register_post_settings(core::settings_registry& registry, post_process_settings& post);

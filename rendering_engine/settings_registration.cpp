@@ -19,6 +19,7 @@
 #include <rendering_engine/post_settings.hpp>
 #include <rendering_engine/resources/streaming_settings.hpp>
 #include <rendering_engine/resources/virtual_texturing_settings.hpp>
+#include <rendering_engine/ui/ui_settings.hpp>
 
 namespace rendering_engine
 {
@@ -718,6 +719,27 @@ namespace rendering_engine
                         s.feedback_divisor,
                         s.uploads_per_frame,
                         s.max_pending_reads);
+            });
+    }
+
+    void register_ui_settings(core::settings_registry& registry, ui_settings& ui)
+    {
+        core::typed_section<ui_settings> section = core::add_typed_section(registry, "ui", ui);
+        section.add_number("scale", &ui_settings::scale, ui_settings::min_scale, ui_settings::max_scale)
+            .with_env("ALPHAENGINE_UI_SCALE")
+            .with_cli("--ui-scale")
+            .with_help("  --ui-scale <s>           UI documents drawn s times the display's scale\n");
+        section.add_number("safe_area_margin", &ui_settings::safe_area_margin, 0.0f, ui_settings::max_safe_area_margin)
+            .with_env("ALPHAENGINE_UI_SAFE_AREA_MARGIN")
+            .with_cli("--ui-safe-area-margin")
+            .with_help("  --ui-safe-area-margin <points>\n"
+                       "                           how far safe-area UI keeps inside the display's safe area\n");
+        section.set_log_resolved(
+            [](const ui_settings& s)
+            {
+                LOG_INF("UI settings resolved: scale=%g safe_area_margin=%g",
+                        static_cast<double>(s.scale),
+                        static_cast<double>(s.safe_area_margin));
             });
     }
 

@@ -392,6 +392,37 @@ namespace platform
         return extent;
     }
 
+    float window::display_scale() const noexcept
+    {
+        if (m_window == nullptr)
+        {
+            return 1.0f;
+        }
+        const float scale = SDL_GetWindowDisplayScale(m_window.get());
+        return scale > 0.0f ? scale : 1.0f;
+    }
+
+    window_insets window::safe_area() const noexcept
+    {
+        window_insets insets{};
+        SDL_Rect safe{};
+        int width = 0;
+        int height = 0;
+        if (m_window == nullptr || !SDL_GetWindowSafeArea(m_window.get(), &safe) ||
+            !SDL_GetWindowSize(m_window.get(), &width, &height))
+        {
+            return insets;
+        }
+        // The safe area is in window coordinates; the drawable's pixels are as many more as its density says.
+        const float density =
+            SDL_GetWindowPixelDensity(m_window.get()) > 0.0f ? SDL_GetWindowPixelDensity(m_window.get()) : 1.0f;
+        insets.left = static_cast<float>(safe.x) * density;
+        insets.top = static_cast<float>(safe.y) * density;
+        insets.right = static_cast<float>(width - safe.x - safe.w) * density;
+        insets.bottom = static_cast<float>(height - safe.y - safe.h) * density;
+        return insets;
+    }
+
     bool window::is_minimized() const noexcept
     {
         return m_minimized;

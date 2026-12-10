@@ -11,8 +11,8 @@
             "anchor": "center",
             "pivot": "center",
             "size": [
-                480.0,
-                280.0
+                520.0,
+                300.0
             ],
             "classes": [
                 "card"
@@ -21,21 +21,11 @@
                 {
                     "name": "title",
                     "type": "label",
-                    "text": "Styled"
+                    "text": "Styled with stylesheets, laid out in a flex column with rows and a grid"
                 },
                 {
                     "name": "buttons",
                     "type": "group",
-                    "anchor_min": "left",
-                    "anchor_max": "right",
-                    "size": [
-                        0.0,
-                        48.0
-                    ],
-                    "layout": {
-                        "direction": "horizontal",
-                        "spacing": 16.0
-                    },
                     "children": [
                         {
                             "name": "plain",
@@ -68,6 +58,84 @@
                             ],
                             "classes": [
                                 "button"
+                            ]
+                        }
+                    ],
+                    "classes": [
+                        "buttons"
+                    ]
+                },
+                {
+                    "name": "swatches",
+                    "type": "group",
+                    "classes": [
+                        "swatches"
+                    ],
+                    "children": [
+                        {
+                            "name": "swatch_0",
+                            "type": "panel",
+                            "size": [
+                                10.0,
+                                24.0
+                            ],
+                            "classes": [
+                                "swatch"
+                            ]
+                        },
+                        {
+                            "name": "swatch_1",
+                            "type": "panel",
+                            "size": [
+                                10.0,
+                                24.0
+                            ],
+                            "classes": [
+                                "swatch"
+                            ]
+                        },
+                        {
+                            "name": "swatch_2",
+                            "type": "panel",
+                            "size": [
+                                10.0,
+                                24.0
+                            ],
+                            "classes": [
+                                "swatch"
+                            ]
+                        },
+                        {
+                            "name": "swatch_3",
+                            "type": "panel",
+                            "size": [
+                                10.0,
+                                24.0
+                            ],
+                            "classes": [
+                                "swatch"
+                            ]
+                        },
+                        {
+                            "name": "swatch_4",
+                            "type": "panel",
+                            "size": [
+                                10.0,
+                                24.0
+                            ],
+                            "classes": [
+                                "swatch"
+                            ]
+                        },
+                        {
+                            "name": "swatch_5",
+                            "type": "panel",
+                            "size": [
+                                10.0,
+                                24.0
+                            ],
+                            "classes": [
+                                "swatch"
                             ]
                         }
                     ]
