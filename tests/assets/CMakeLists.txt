@@ -55,6 +55,7 @@ target_sources(alpha_tests PRIVATE
     texture_decode_tests.cpp
     virtual_texture_tests.cpp
     visual_script_tests.cpp
+    volume_grid_tests.cpp
     world_layout_tests.cpp
     world_partition_tests.cpp
 )

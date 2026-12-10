@@ -213,6 +213,7 @@ There is no `docs/` tree: reference material lives in doxygen comments next to t
   no system package is needed for any of them.
   stb and cgltf (vendored, header-only) round out the stack,
   with the shader headers of AMD FidelityFX Super Resolution 2.2 (vendored unmodified under `vendor/fsr2/`, MIT), which the engine embeds with its own shaders.
+  PNanoVDB (vendored unmodified under `vendor/pnanovdb/`, Apache-2.0), NanoVDB's portable reader of sparse volume grids, is the one reader of a grid the CPU (`assets/volume_grid.hpp`) and the shaders share.
   DXC, the HLSL compiler (HLSL → SPIR-V, and DXIL for the Direct3D 12 backend),
   is the Vulkan SDK's where the SDK has one (the LunarG SDK on Windows and macOS), else a pinned, SHA-256-checked prebuilt Linux x86-64 release CMake downloads (`ALPHAENGINE_DXC=auto|sdk|fetch`, `cmake/dxc.cmake`);
   its library (`dxcompiler.dll`, `libdxcompiler.so`, `libdxcompiler.dylib`) is loaded at run time, never linked, from beside the executable,
@@ -412,7 +413,7 @@ its include check (`cmake/module_includes.cmake`) resolves every first-party hea
   Every GPU backend carries its own ImGui renderer the same way.
   The build tool `alpha_shaderc`, whose `main` is there (`shaderc_main.cpp`), links `assets` as well, to generate the shaders of a game's material graphs as the engine serves them;
   the `alpha_rhi` library does not.
-- `assets` depends on `core` alone (plus the vendored stb and cgltf, libktx, meshoptimizer, xatlas and, with the engine's physics, Recast and Detour): no `rendering_engine`, `gpu`,
+- `assets` depends on `core` alone (plus the vendored stb, cgltf and PNanoVDB, libktx, meshoptimizer, xatlas and, with the engine's physics, Recast and Detour): no `rendering_engine`, `gpu`,
   renderer or `runtime` include, so a tool, a world system or a worker thread can decode and import without the renderer.
   `rendering_engine`, `runtime` and game code build on it.
 - `runtime` depends on `rendering_engine`,

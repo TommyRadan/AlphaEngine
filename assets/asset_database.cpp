@@ -273,6 +273,9 @@ namespace assets
             // An IESNA LM-63 photometric profile (assets/ies_profile.hpp),
             // which the cook bakes into its table.
             {".ies", "ies_profile"},
+            // A NanoVDB file of sparse volume grids (assets/volume_grid.hpp),
+            // which the cook checks and ships as it is.
+            {".nvdb", "volume"},
             {".ttf", "font"},
             {".otf", "font"},
             {".hlsl", "shader"},

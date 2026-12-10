@@ -70,6 +70,7 @@
 #include <assets/utility_asset.hpp>
 #include <assets/virtual_texture.hpp>
 #include <assets/visual_script.hpp>
+#include <assets/volume_grid.hpp>
 #include <assets/world_layout.hpp>
 #include <assets/world_partition.hpp>
 #if ALPHA_WITH_PHYSICS
@@ -580,10 +581,10 @@ namespace assets
                 return true;
             }
             if (importer == "heightmap" || importer == "splatmap" || importer == "scatter_mask" ||
-                importer == "scatter")
+                importer == "scatter" || importer == "volume")
             {
-                // Shipped as they are: a terrain reads them through the
-                // VFS at the same path, cooked or not.
+                // Shipped as they are: a terrain, and a volume, reads them
+                // through the VFS at the same path, cooked or not.
                 std::vector<std::byte> bytes;
                 std::string error;
                 if (!core::os::read_file(file, bytes, &error))
@@ -609,6 +610,11 @@ namespace assets
                                 importer == "splatmap" ? "splat map" : "placement mask");
                         return false;
                     }
+                }
+                if (importer == "volume" && !read_volume(bytes, label, error).has_value())
+                {
+                    LOG_ERR("cook: %s", error.c_str());
+                    return false;
                 }
                 if (importer == "scatter" && !decode_scatter_placements(bytes, error).has_value())
                 {
