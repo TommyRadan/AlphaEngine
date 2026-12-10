@@ -182,6 +182,12 @@ namespace runtime::ai
         bool has_task(std::string_view name) const;
         bool has_condition(std::string_view name) const;
 
+        /** @brief The names of the registered tasks, the built-in ones included, in order. */
+        std::vector<std::string> task_names() const;
+
+        /** @brief The names of the registered conditions, the built-in ones included, in order. */
+        std::vector<std::string> condition_names() const;
+
         /**
          * @brief A task for @p leaf, a @c task or a @c condition leaf, from
          *        what is registered under its name; null when nothing is.
@@ -236,6 +242,12 @@ namespace runtime::ai
 
     /** @brief Whether a condition named @p name is registered (the built-in ones included). */
     ALPHA_API bool has_condition(std::string_view name);
+
+    /** @brief The names of the registered tasks (the built-in ones included), in order: what a tool offers a leaf. */
+    ALPHA_API std::vector<std::string> task_names();
+
+    /** @brief The names of the registered conditions (the built-in ones included), in order. */
+    ALPHA_API std::vector<std::string> condition_names();
 
     /**
      * @brief Whether the code of @p made, a task a leaf runs, lies in the
