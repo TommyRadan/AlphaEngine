@@ -51,6 +51,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     include/mesh_distance_field.hlsli
     include/order_independent.hlsli
     include/particles.hlsli
+    include/path_tracing_brdf.hlsli
     include/per_draw.hlsli
     include/per_frame.hlsli
     include/per_material.hlsli
