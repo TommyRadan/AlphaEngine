@@ -7,34 +7,55 @@
  *        scene graph, each far cheaper than a node with components.
  *
  * **Agents.** An agent is a slot of the world's packed arrays — its
- * position (doubles), velocity, goal, lane, level of detail and archetype —
- * named by an @ref agent_handle, a slot and a generation, which reads as
- * gone once the agent is despawned, even after a later agent reuses its
- * slot. The arrays stay dense: despawning moves the last agent into the
- * hole, so an update walks one run of memory.
+ * position (doubles), velocity, goal, lane, flow field, level of detail and
+ * archetype — named by an @ref agent_handle, a slot and a generation, which
+ * reads as gone once the agent is despawned, even after a later agent
+ * reuses its slot. The arrays stay dense: despawning moves the last agent
+ * into the hole, so an update walks one run of memory.
  *
  * **Archetypes.** An @ref archetype is what its agents share: a name, a
  * radius, the fastest they move and speed up, and how near a goal counts as
  * reached. Agents are spawned by archetype, one at a time or many at once.
  *
- * **The update.** Each update moves every agent with a goal towards it at
- * up to its archetype's speed, speeding up and slowing down at up to its
- * acceleration, and stops it once it is within its arrival radius;
- * the agents are updated in batches on the job pool, each agent from its
- * own state alone, so the same agents, goals and steps give the same state
- * whatever the number of workers. Lanes, flow fields, avoidance and the
- * levels of detail's effect on the update are later parts of the crowd;
- * here the lane and the level are state an agent carries.
+ * **Movement.** An agent goes one of three ways (@ref movement):
+ * - to a goal (@ref crowd_world::set_goal), straight there;
+ * - along a lane (@ref crowd_world::set_lane) of the world's
+ *   @ref lane_network of splines, keeping to its own place across the
+ *   lane's width, at up to the lane's speed limit, and at the lane's end on
+ *   into one of the lanes its junction leads into, chosen by the agent's
+ *   slot and how many lanes it has taken, or stopping there when none goes
+ *   on; the lanes are made in code (@ref crowd_world::lanes) or by the
+ *   @c crowd_lane_component nodes of the enabled scenes
+ *   (@ref crowd_world::sync_lanes);
+ * - down a flow field (@ref crowd_world::add_flow_field,
+ *   @ref crowd_world::set_flow), one goal many agents share
+ *   (flow_field.hpp), stopping within its arrival radius of it.
  *
- * **Queries.** @ref agents_within finds the agents within a radius of a
- * point, in the order of their handles, so a query's answer does not depend
- * on where despawning moved them.
+ * Every way, it speeds up and slows down at up to its archetype's
+ * acceleration and slows to stop where it is going.
+ *
+ * **Avoidance.** Each update hashes the agents into a grid over the ground
+ * (XY) and pushes each one away from the neighbours nearer than their two
+ * radii and the margin (@ref avoidance_settings); after the agents move, it
+ * moves each overlapping pair apart by half their overlap each, over a few
+ * passes, so agents keep their radii apart, moving or standing.
+ *
+ * **The update.** The agents are updated in batches on the job pool, each
+ * agent's new state made from the state every agent had before the update
+ * (or the pass) alone, so the same agents, goals and steps give the same
+ * state whatever the number of workers. The level of detail is state an
+ * agent carries here.
+ *
+ * **Queries.** @ref crowd_world::agents_within finds the agents within a
+ * radius of a point, in the order of their handles, so a query's answer
+ * does not depend on where despawning moved them.
  *
  * Owned by the engine (@c engine::crowds, @c engine_services::crowds) and
  * updated by its @c crowd system in the scheduler's @c update stage, on game
- * time; Lua reaches it as the @c crowd table and game code through
- * @c <alpha/crowd.hpp>. Main-thread-only, but for the batches the update
- * hands the job pool.
+ * time; in tools builds it draws its lanes and flow fields
+ * (@ref crowd_world::set_debug_draw). Lua reaches it as the @c crowd table
+ * and game code through @c <alpha/crowd.hpp>. Main-thread-only, but for the
+ * batches the update hands the job pool.
  */
 
 #pragma once
@@ -51,11 +72,22 @@
 #include <core/export.hpp>
 #include <core/math/dvec3.hpp>
 #include <core/math/vec3.hpp>
+#include <runtime/crowd/flow_field.hpp>
+#include <runtime/crowd/lane_network.hpp>
 
 namespace core
 {
     struct job_pool;
 }
+namespace rendering_engine
+{
+    struct render_world;
+}
+namespace runtime
+{
+    struct node;
+    struct scene_manager;
+} // namespace runtime
 
 namespace runtime::crowd
 {
@@ -63,7 +95,7 @@ namespace runtime::crowd
     struct archetype
     {
         std::string name;
-        /** @brief How much room an agent takes, for the queries and the avoidance to come. */
+        /** @brief How much room an agent takes: avoidance keeps two agents' radii apart. */
         float radius{0.3f};
         /** @brief The fastest it moves, in metres a second. */
         float max_speed{1.4f};
@@ -76,12 +108,40 @@ namespace runtime::crowd
     /** @brief An archetype's index in the world, in the order they were added. */
     using archetype_id = std::uint32_t;
 
+    /** @brief A flow field's id in the world. */
+    using flow_id = std::uint32_t;
+
+    /** @brief The flow field of an agent down none, and the id of no field. */
+    inline constexpr flow_id no_flow = 0xFFFFFFFFu;
+
     /** @brief How finely an agent is simulated and shown, nearest first; set by game code here. */
     enum class detail_level : std::uint8_t
     {
         full = 0,
         reduced = 1,
         minimal = 2,
+    };
+
+    /** @brief Which way an agent goes (see the file notes). */
+    enum class movement : std::uint8_t
+    {
+        /** @brief It stands, moved only by avoidance. */
+        none = 0,
+        goal = 1,
+        lane = 2,
+        flow = 3,
+    };
+
+    /** @brief How agents keep out of one another's way. */
+    struct avoidance_settings
+    {
+        bool enabled{true};
+        /** @brief The room kept between two agents' radii, in metres. */
+        float margin{0.1f};
+        /** @brief How hard a neighbour pushes, as a share of the agent's top speed at full overlap. */
+        float strength{1.0f};
+        /** @brief The passes that move overlapping agents apart after they move. */
+        int iterations{4};
     };
 
     /** @brief An agent: its slot and the generation the slot had when it was spawned. */
@@ -114,18 +174,20 @@ namespace runtime::crowd
         archetype_id archetype{0};
         core::math::dvec3 position{};
         core::math::vec3 velocity{};
+        movement moving{movement::none};
         /** @brief Its goal; meaningful with @ref has_goal. */
         core::math::dvec3 goal{};
         bool has_goal{false};
-        /** @brief Whether it reached its goal and stopped there. */
+        /** @brief Whether it reached its goal, its lane's last end or its flow field's goal, and stopped there. */
         bool arrived{false};
         /** @brief The lane it is on; @ref no_lane for none. */
-        std::uint32_t lane{0};
+        lane_id lane{no_lane};
+        /** @brief How far along its lane it is. */
+        double lane_distance{0.0};
+        /** @brief The flow field it goes down; @ref no_flow for none. */
+        flow_id flow{no_flow};
         detail_level level{detail_level::full};
     };
-
-    /** @brief The lane of an agent on none. */
-    inline constexpr std::uint32_t no_lane = 0xFFFFFFFFu;
 
     /** @brief See the file notes. */
     struct ALPHA_API crowd_world
@@ -173,17 +235,27 @@ namespace runtime::crowd
         std::size_t count() const noexcept;
         std::size_t count(archetype_id kind) const;
 
-        /** @brief Sends @p agent to @p goal; false when it is gone. */
+        /** @brief Sends @p agent straight to @p goal, off any lane or field; false when it is gone. */
         bool set_goal(agent_handle agent, const core::math::dvec3& goal);
 
-        /** @brief Stops @p agent where it is and forgets its goal; false when it is gone. */
+        /** @brief Stops @p agent where it is, off any goal, lane or field; false when it is gone. */
         bool clear_goal(agent_handle agent);
 
-        /** @brief Moves @p agent to @p position, stopped, its goal kept; false when it is gone. */
+        /** @brief Moves @p agent to @p position, stopped, going on the way it went; false when it is gone. */
         bool place(agent_handle agent, const core::math::dvec3& position);
 
-        /** @brief Puts @p agent on @p lane (@ref no_lane for none); false when it is gone. */
-        bool set_lane(agent_handle agent, std::uint32_t lane);
+        /**
+         * @brief Puts @p agent on @p lane where the lane passes nearest it,
+         *        to follow it; @ref no_lane stops it. False when it is gone
+         *        or @p lane is no lane.
+         */
+        bool set_lane(agent_handle agent, lane_id lane);
+
+        /**
+         * @brief Sends @p agent down the flow field @p flow; @ref no_flow
+         *        stops it. False when it is gone or @p flow is no field.
+         */
+        bool set_flow(agent_handle agent, flow_id flow);
 
         /** @brief Gives @p agent the level of detail @p level; false when it is gone. */
         bool set_level(agent_handle agent, detail_level level);
@@ -203,14 +275,56 @@ namespace runtime::crowd
         void each(const std::function<void(const agent_view&)>& visit) const;
 
         /**
-         * @brief Moves every agent with a goal by @p delta_seconds (see the
-         *        file notes), its batches on @p jobs when it is given, else
-         *        on the calling thread.
+         * @brief The lanes agents follow; an agent on a lane removed through
+         *        them stops where it is at the next update.
+         */
+        lane_network& lanes() noexcept;
+        const lane_network& lanes() const noexcept;
+
+        /**
+         * @brief Makes the lanes of the effectively active
+         *        @c crowd_lane_component nodes of @p scenes' enabled scenes
+         *        part of the network: a lane added for a new node, changed
+         *        when its node's points, width, speed limit or pose changed,
+         *        removed when its node went or was disabled.
+         */
+        void sync_lanes(scene_manager& scenes);
+
+        /** @brief Removes @p lane, and its agents stop where they are; false when it is no lane. */
+        bool remove_lane(lane_id lane);
+
+        /** @brief The lane @p owner's @c crowd_lane_component made, or @ref no_lane. */
+        lane_id lane_of(const node& owner) const;
+
+        /** @brief Adds @p field and gives its id. */
+        flow_id add_flow_field(flow_field field);
+
+        /** @brief Removes @p flow; its agents stop where they are. False when it is no field. */
+        bool remove_flow_field(flow_id flow);
+
+        /** @brief The field @p flow names, or @c nullptr. */
+        const flow_field* flow_field_of(flow_id flow) const;
+
+        /** @brief How agents avoid one another. */
+        void set_avoidance(const avoidance_settings& settings);
+        const avoidance_settings& avoidance() const noexcept;
+
+        /**
+         * @brief Moves every agent by @p delta_seconds (see the file notes),
+         *        its batches on @p jobs when it is given, else on the calling
+         *        thread.
          */
         void update(double delta_seconds, core::job_pool* jobs = nullptr);
 
         /** @brief How many updates have run. */
         std::uint64_t updates() const noexcept;
+
+        /** @brief Whether @ref draw_debug draws the lanes and flow fields (tools builds). */
+        void set_debug_draw(bool enabled) noexcept;
+        bool debug_draw() const noexcept;
+
+        /** @brief Draws the lanes, their junctions and the flow fields into @p target, when asked to. */
+        void draw_debug(rendering_engine::render_world& target) const;
 
     private:
         struct impl;

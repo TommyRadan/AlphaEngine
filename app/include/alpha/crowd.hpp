@@ -11,10 +11,14 @@
  * an acceleration and an arrival radius) and the agents spawned from them,
  * each named by an @c alpha::crowd::agent_handle, which reads as gone once
  * the agent is despawned. Game code spawns agents one at a time or many at
- * once, sends them to goals, and finds those within a radius of a point;
- * the engine moves them every frame of game time on the job pool, so the
- * same agents, goals and steps give the same state. Scripts reach it as the
- * @c crowd table.
+ * once, sends them to goals, along lanes (@c alpha::crowd::lane_network,
+ * or an @c alpha::crowd_lane_component's spline, joined to the lanes at
+ * its end) or down flow fields (@c alpha::crowd::build_flow_field, over a
+ * grid of its own or, through alpha/physics.hpp, the navigation mesh's,
+ * @c alpha::crowd::grid_from_navigation), and finds those within a radius
+ * of a point; the engine moves them every frame of game time on the job
+ * pool, keeping them out of one another's way, so the same agents, goals
+ * and steps give the same state. Scripts reach it as the @c crowd table.
  *
  * @par Stability
  * Experimental: may change or go away in any release, without deprecation
@@ -25,10 +29,15 @@
 
 #pragma once
 
+#include <runtime/components/crowd_lane_component.hpp>
 #include <runtime/crowd/crowd_world.hpp>
+#include <runtime/crowd/flow_field.hpp>
+#include <runtime/crowd/lane_network.hpp>
 
 namespace alpha
 {
+    using runtime::crowd_lane_component;
+
     /// Mass crowds: archetypes, agents, goals and queries.
     namespace crowd = runtime::crowd;
 } // namespace alpha

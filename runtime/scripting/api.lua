@@ -1936,10 +1936,35 @@ function content.version() end
 ---@field archetype string its archetype's name
 ---@field position vec3
 ---@field velocity vec3
----@field goal? vec3 its goal, when it has one
----@field arrived boolean whether it reached its goal and stopped there
+---@field movement "none"|"goal"|"lane"|"flow" which way it goes
+---@field goal? vec3 its goal, when it goes to one
+---@field arrived boolean whether it reached its goal, its lane's last end or its flow field's goal, and stopped there
 ---@field lane? integer the lane it is on, when it is on one
+---@field lane_distance? number how far along its lane it is
+---@field flow? integer the flow field it goes down, when it goes down one
 ---@field level crowd_level its level of detail
+
+---@class crowd_lane_options
+---@field width? number how wide it is: its agents spread across it (2 m)
+---@field speed_limit? number the fastest its agents move; 0 for their archetypes' own
+
+---@class crowd_box
+---@field min vec3
+---@field max vec3
+
+---@class crowd_flow_field_options
+---@field goal vec3 where its agents go
+---@field min vec3 the grid's lowest corner
+---@field max vec3 the grid's highest corner
+---@field cell_size? number the side of a cell (1 m)
+---@field navigation? boolean whether the navigation mesh says which cells are walkable (with the engine's physics)
+---@field blocked? crowd_box[] boxes whose cells are blocked
+
+---@class crowd_avoidance
+---@field enabled? boolean
+---@field margin? number the room kept between two agents' radii (0.1 m)
+---@field strength? number how hard a neighbour pushes, as a share of the agent's top speed
+---@field iterations? integer the passes that move overlapping agents apart (4)
 
 crowd = {}
 --- Adds an archetype, or replaces the one of its name; its id.
@@ -1988,11 +2013,17 @@ function crowd.clear_goal(agent) end
 ---@param position vec3
 ---@return boolean
 function crowd.place(agent, position) end
---- Puts the agent on a lane, or on none with nil; false when it is gone.
+--- Puts the agent on a lane where it passes nearest, to follow it, or stops it with nil; false when it is gone or the
+--- lane is none.
 ---@param agent crowd_agent
 ---@param lane? integer
 ---@return boolean
 function crowd.set_lane(agent, lane) end
+--- Sends the agent down a flow field, or stops it with nil; false when it is gone or the field is none.
+---@param agent crowd_agent
+---@param field? integer
+---@return boolean
+function crowd.set_flow(agent, field) end
 --- Gives the agent a level of detail; false when it is gone.
 ---@param agent crowd_agent
 ---@param level crowd_level
@@ -2020,6 +2051,49 @@ function crowd.arrived(agent) end
 ---@param archetype? string|integer
 ---@return crowd_agent[]
 function crowd.query(position, radius, archetype) end
+--- Adds a lane through the points, first to last; its id. It leads into every lane starting near its end.
+---@param points vec3[]
+---@param options? crowd_lane_options
+---@return integer
+function crowd.add_lane(points, options) end
+--- Removes the lane; its agents stop. False when it is no lane.
+---@param lane integer
+---@return boolean
+function crowd.remove_lane(lane) end
+--- Every lane's id, in order.
+---@return integer[]
+function crowd.lanes() end
+--- The lanes the lane leads into at its end, in order.
+---@param lane integer
+---@return integer[]
+function crowd.lane_next(lane) end
+--- The lane's length along its spline; 0 for no lane.
+---@param lane integer
+---@return number
+function crowd.lane_length(lane) end
+--- The lane the node's crowd_lane component made, or nil.
+---@param node node
+---@return integer?
+function crowd.lane_of(node) end
+--- Builds a flow field to a goal over a grid; its id.
+---@param options crowd_flow_field_options
+---@return integer
+function crowd.flow_field(options) end
+--- Removes the flow field; its agents stop. False when it is no field.
+---@param field integer
+---@return boolean
+function crowd.remove_flow_field(field) end
+--- Sets how agents avoid one another; the fields left out keep their values.
+---@param options crowd_avoidance
+function crowd.set_avoidance(options) end
+--- How agents avoid one another.
+---@return crowd_avoidance
+function crowd.avoidance() end
+--- Whether tools builds draw the lanes and flow fields.
+---@param enabled boolean
+function crowd.set_debug_draw(enabled) end
+---@return boolean
+function crowd.debug_draw() end
 
 -------------------------------------------------------------------------------
 -- The streamed world.

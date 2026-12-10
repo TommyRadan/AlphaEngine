@@ -963,11 +963,22 @@
  *   (an archetype by its name or id); @c despawn(agent), @c clear(),
  *   @c alive(agent) and @c count([archetype]); @c set_goal(agent, goal),
  *   @c clear_goal(agent) and @c place(agent, position); @c set_lane(agent,
- *   lane) and @c set_level(agent, "full" | "reduced" | "minimal");
- *   @c get(agent), @c {archetype, position, velocity, goal, arrived, lane,
- *   level} or nil, @c position(agent), @c velocity(agent) and
- *   @c arrived(agent); and @c query(position, radius[, archetype]), the
- *   agents within the radius in handle order.
+ *   lane) and @c set_flow(agent, field), nil stopping it;
+ *   @c set_level(agent, "full" | "reduced" | "minimal"); @c get(agent),
+ *   @c {archetype, position, velocity, movement, goal, arrived, lane,
+ *   lane_distance, flow, level} or nil, @c position(agent),
+ *   @c velocity(agent) and @c arrived(agent); @c query(position, radius[,
+ *   archetype]), the agents within the radius in handle order; the lanes
+ *   (runtime/crowd/lane_network.hpp), @c add_lane(points[, {width,
+ *   speed_limit}]), returning its id, @c remove_lane(lane), @c lanes(),
+ *   @c lane_next(lane), @c lane_length(lane) and @c lane_of(node), the lane
+ *   a node's @c crowd_lane component made; the flow fields
+ *   (runtime/crowd/flow_field.hpp), @c flow_field{goal, min, max,
+ *   cell_size, navigation, blocked}, over an open grid or, with
+ *   @c navigation, the navigation mesh's, with @c blocked boxes
+ *   (@c {min, max}), returning its id, and @c remove_flow_field(field);
+ *   @c set_avoidance{enabled, margin, strength, iterations} and
+ *   @c avoidance(); and @c set_debug_draw(enabled) and @c debug_draw().
  * - @c world — the streamed world (runtime/world_streaming.hpp):
  *   @c load(reference), which loads the world file a GUID or path names in
  *   place of any world, at the next update, and returns false (logged)

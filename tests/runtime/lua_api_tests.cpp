@@ -47,6 +47,7 @@
 #include <runtime/components/behavior_component.hpp>
 #include <runtime/components/behavior_tree_component.hpp>
 #include <runtime/components/collider_component.hpp>
+#include <runtime/components/crowd_lane_component.hpp>
 #include <runtime/components/decal_component.hpp>
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/navmesh_component.hpp>
@@ -3990,8 +3991,7 @@ function herder:on_start()
     self.unknown = not pcall(crowd.spawn, "swimmer", vec3.new(0, 0, 0))
     self.despawned = crowd.despawn(flock[3])
     self.gone = not crowd.alive(flock[3]) and crowd.get(flock[3]) == nil and not crowd.set_goal(flock[3], vec3.new(0, 0, 0))
-    crowd.set_goal(self.lead, vec3.new(4, 0, 0))
-    crowd.set_lane(self.lead, 3)
+    crowd.set_goal(self.lead, vec3.new(0, -4, 0))
     crowd.set_level(self.lead, "reduced")
 end
 
@@ -3999,8 +3999,8 @@ function herder:on_update(dt)
     local state = crowd.get(self.lead)
     self.arrived = crowd.arrived(self.lead)
     self.level = state.level
-    self.lane = state.lane
-    self.at = crowd.position(self.lead).x
+    self.lane = state.lane or -1
+    self.at = crowd.position(self.lead).y
 end
 return herder
 )");
@@ -4023,10 +4023,102 @@ return herder
     fixture.frame();
     CHECK_FALSE(herder->has_failed());
     CHECK(flag(*herder, "arrived"));
-    CHECK(number(*herder, "at") == doctest::Approx(4.0f).epsilon(0.07));
+    CHECK(number(*herder, "at") == doctest::Approx(-4.0f).epsilon(0.07));
     CHECK(text(*herder, "level") == "reduced");
-    CHECK(number(*herder, "lane") == doctest::Approx(3.0f));
+    CHECK(number(*herder, "lane") == doctest::Approx(-1.0f));
     fixture.engine.crowds->clear();
+}
+
+TEST_CASE("lua: the crowd table makes lanes and flow fields and sends agents along them")
+{
+    engine_fixture fixture;
+    runtime::lua_behavior* driver = fixture.attach("driver", "driver.lua", R"(
+local driver = { properties = { lanes = 0, joined = false, length = 0, from_node = false, walker_lane = "",
+                                fielded = "", avoidance = 0, arrived_lane = false, arrived_flow = false,
+                                lane_at = 0, removed = false, refused = false } }
+
+function driver:on_start()
+    crowd.add_archetype{ name = "walker", max_speed = 2, arrival_radius = 0.25 }
+    self.first = crowd.add_lane({ vec3.new(0, 0, 0), vec3.new(4, 0, 0) }, { width = 0 })
+    self.second = crowd.add_lane({ vec3.new(4, 0, 0), vec3.new(4, 4, 0) }, { width = 0, speed_limit = 1.5 })
+    self.lanes = #crowd.lanes()
+    local next = crowd.lane_next(self.first)
+    self.joined = #next == 1 and next[1] == self.second
+    self.length = crowd.lane_length(self.first)
+    self.from_node = crowd.lane_of(self.node) == nil and crowd.lane_of(self.node:find("road")) ~= nil
+
+    self.lane_walker = crowd.spawn("walker", vec3.new(0, 0, 0))
+    crowd.set_lane(self.lane_walker, self.first)
+    self.walker_lane = crowd.get(self.lane_walker).movement
+
+    local field = crowd.flow_field{ goal = vec3.new(-10, 0, 0), min = vec3.new(-20, -5, 0), max = vec3.new(-5, 5, 0),
+                                    cell_size = 0.5, blocked = { { min = vec3.new(-13, -5, 0), max = vec3.new(-12, 3, 0) } } }
+    self.flow_walker = crowd.spawn("walker", vec3.new(-17, 0, 0))
+    crowd.set_flow(self.flow_walker, field)
+    local state = crowd.get(self.flow_walker)
+    self.fielded = state.movement .. ":" .. tostring(state.flow == field)
+    self.refused = not crowd.set_lane(self.flow_walker, 99) and not pcall(crowd.flow_field, { goal = vec3.new(0, 0, 0) })
+
+    crowd.set_avoidance{ margin = 0.2 }
+    self.avoidance = crowd.avoidance().margin
+    crowd.set_debug_draw(true)
+end
+
+function driver:on_update(dt)
+    local walker = crowd.get(self.lane_walker)
+    self.arrived_lane = self.arrived_lane or (walker.arrived and walker.lane == self.second)
+    self.lane_at = walker.position.y
+    self.arrived_flow = crowd.arrived(self.flow_walker)
+    if self.arrived_lane and not self.removed then
+        self.removed = crowd.remove_lane(self.second) and crowd.get(self.lane_walker).movement == "none"
+    end
+end
+return driver
+)");
+    REQUIRE(driver != nullptr);
+    // A lane made by a node's component, under the driver's node.
+    runtime::node& road =
+        fixture.scene().create_node(core::string_id{"road"}, fixture.scene().find(core::string_id{"driver"}));
+    road.transform.set_position(core::math::dvec3{0.0, 20.0, 0.0});
+    road.add_component(runtime::crowd_lane_component{
+        {core::math::vec3{0.0f, 0.0f, 0.0f}, core::math::vec3{8.0f, 0.0f, 0.0f}}, 0.0f, 0.0f});
+    fixture.engine.scenes->apply_deferred();
+    fixture.engine.scenes->propagate_transforms();
+    fixture.engine.crowds->sync_lanes(*fixture.engine.scenes);
+    REQUIRE(fixture.engine.crowds->lane_of(road) != runtime::crowd::no_lane);
+    CHECK(fixture.engine.crowds->lanes().point_at(fixture.engine.crowds->lane_of(road), 0.0).y ==
+          doctest::Approx(20.0));
+    fixture.frame();
+    CHECK_FALSE(driver->has_failed());
+    CHECK(number(*driver, "lanes") == doctest::Approx(3.0f));
+    CHECK(flag(*driver, "joined"));
+    CHECK(number(*driver, "length") == doctest::Approx(4.0f));
+    CHECK(flag(*driver, "from_node"));
+    CHECK(text(*driver, "walker_lane") == "lane");
+    CHECK(text(*driver, "fielded") == "flow:true");
+    CHECK(flag(*driver, "refused"));
+    CHECK(number(*driver, "avoidance") == doctest::Approx(0.2f));
+    CHECK(fixture.engine.crowds->debug_draw());
+
+    for (int step = 0; step < 400; ++step)
+    {
+        fixture.engine.crowds->update(0.05, fixture.engine.jobs.get());
+    }
+    fixture.frame();
+    fixture.frame();
+    CHECK_FALSE(driver->has_failed());
+    CHECK(flag(*driver, "arrived_lane"));
+    CHECK(number(*driver, "lane_at") == doctest::Approx(4.0f).epsilon(0.07));
+    CHECK(flag(*driver, "arrived_flow"));
+    CHECK(flag(*driver, "removed"));
+
+    // The node's lane goes with the node.
+    fixture.scene().destroy_node(road);
+    fixture.engine.scenes->apply_deferred();
+    fixture.engine.crowds->sync_lanes(*fixture.engine.scenes);
+    CHECK(fixture.engine.crowds->lanes().count() == 1);
+    fixture.engine.crowds->clear();
+    fixture.engine.crowds->lanes().clear();
 }
 
 TEST_CASE("lua: a smart object's script hears its slot claimed, used and released, and a script claims one")
