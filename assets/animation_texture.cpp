@@ -42,9 +42,18 @@ namespace assets
         // Every node's model-space matrix (in the file's space) with the
         // channels @p animation drives sampled at @p time over the nodes' own
         // poses, as the CPU animator poses its skeleton.
+        // The drift a baked-in-place clip takes off a node's translation:
+        // the node, and how far along the ground per second of the clip.
+        struct root_drift
+        {
+            std::size_t node{gltf_npos};
+            math::vec3 per_second{};
+        };
+
         void pose_nodes(const gltf_document& document,
                         const gltf_animation& animation,
                         float time,
+                        const root_drift& drift,
                         std::vector<math::mat4>& out)
         {
             std::vector<math::trs> local(document.nodes.size());
@@ -63,6 +72,10 @@ namespace assets
                 if (!track.translation.empty())
                 {
                     pose.translation = track.translation.sample(time);
+                    if (track.node == drift.node)
+                    {
+                        pose.translation -= drift.per_second * time;
+                    }
                 }
                 if (!track.rotation.empty())
                 {
@@ -301,7 +314,7 @@ namespace assets
         for (const auto& [key, value] : json.items())
         {
             if (key != "format" && key != "version" && key != "model" && key != "mesh" && key != "clips" &&
-                key != "frame_rate" && key != "kind")
+                key != "frame_rate" && key != "kind" && key != "in_place")
             {
                 LOG_WRN("%.*s: the key '%s' is not one the format lists",
                         static_cast<int>(label.size()),
@@ -371,6 +384,15 @@ namespace assets
                 return std::nullopt;
             }
             source.kind = *kind == "palette" ? animation_texture_kind::palette : animation_texture_kind::vertices;
+        }
+        if (const auto in_place = json.find("in_place"); in_place != json.end())
+        {
+            if (!in_place->is_boolean())
+            {
+                fail(error, "its 'in_place' is not true or false");
+                return std::nullopt;
+            }
+            source.in_place = in_place->get<bool>();
         }
         return source;
     }
@@ -495,18 +517,51 @@ namespace assets
             return std::nullopt;
         }
 
+        // The skin's root joint, which a clip baked in place holds on the spot.
+        std::size_t root_joint = gltf_npos;
+        if (source.in_place)
+        {
+            for (const std::size_t joint : skin.joints)
+            {
+                if (joint == gltf_npos || joint >= document.nodes.size())
+                {
+                    continue;
+                }
+                const std::size_t parent = document.nodes[joint].parent;
+                if (std::find(skin.joints.begin(), skin.joints.end(), parent) == skin.joints.end())
+                {
+                    root_joint = joint;
+                    break;
+                }
+            }
+        }
+
         texture.texels.assign(static_cast<std::size_t>(texture.width) * texture.height * 4, 0.0f);
         std::vector<math::mat4> model;
         std::vector<math::mat4> palette;
         for (std::size_t c = 0; c < animations.size(); ++c)
         {
             animation_texture_clip& clip = texture.clips[c];
+            root_drift drift;
+            if (root_joint != gltf_npos && clip.duration > 0.0f)
+            {
+                for (const gltf_node_track& track : animations[c]->tracks)
+                {
+                    if (track.node == root_joint && !track.translation.empty())
+                    {
+                        const math::vec3 travel =
+                            track.translation.sample(clip.duration) - track.translation.sample(0.0f);
+                        drift.node = root_joint;
+                        drift.per_second = math::vec3{travel.x, 0.0f, travel.z} / clip.duration;
+                    }
+                }
+            }
             bool first_box = true;
             for (std::uint32_t frame = 0; frame < clip.frame_count; ++frame)
             {
                 const float time =
                     frame + 1 == clip.frame_count ? clip.duration : static_cast<float>(frame) * clip.frame_step();
-                pose_nodes(document, *animations[c], time, model);
+                pose_nodes(document, *animations[c], time, drift, model);
                 skin_palette(skin, model, mesh.node, palette);
                 float* row =
                     texture.texels.data() + static_cast<std::size_t>(clip.first_frame + frame) * texture.width * 4;

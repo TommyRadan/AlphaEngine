@@ -16,7 +16,8 @@
  *     "mesh": "Body",
  *     "clips": ["Walk", "Run"],
  *     "frame_rate": 30,
- *     "kind": "palette"
+ *     "kind": "palette",
+ *     "in_place": false
  * }
  * @endcode
  * @c model names the model by path or GUID; @c mesh the node that draws its
@@ -24,7 +25,13 @@
  * left out); @c clips the animations baked, in that order (every one, in
  * the file's order, when left out); @c frame_rate the frames a second of
  * each clip, 30 by default, between 1 and 240; @c kind, @c "palette" (the
- * default) or @c "vertices".
+ * default) or @c "vertices"; @c in_place, when true, bakes each clip in
+ * place: the skin's root joint (the first of its joints whose parent is
+ * not one of them, a character's hips) loses the drift across the ground
+ * its clip carries it by, the straight line from where the clip starts it
+ * to where it ends it along the file's horizontal axes (X and Z, +Y up),
+ * keeping every other motion, so a copy walks on the spot and the code
+ * that places it moves it (false by default).
  *
  * **Palette textures** hold, for every frame of every clip, the joint
  * palette the mesh is skinned with, as the CPU animator gives it
@@ -104,6 +111,7 @@ namespace assets
         std::vector<std::string> clips;
         float frame_rate{30.0f};
         animation_texture_kind kind{animation_texture_kind::palette};
+        bool in_place{false};
     };
 
     /**
