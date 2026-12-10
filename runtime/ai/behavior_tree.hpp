@@ -31,7 +31,9 @@
  * level, or at the @c level its argument names: @c debug, @c info or
  * @c warning, for a leaf a tree reaches once in a while), @c run_query
  * (runs the environment query its @c query argument names and writes the
- * best candidate under @c key, runtime/ai/env_query.hpp) and, with the
+ * best candidate under @c key, runtime/ai/env_query.hpp),
+ * @c use_smart_object (claims, walks to and uses a smart object's slot,
+ * runtime/ai/smart_objects.hpp) and, with the
  * engine's physics,
  * @c move_to (walks the node's @c nav_agent to the position @c key names on
  * the blackboard, a vector or a node it follows, succeeding once it has

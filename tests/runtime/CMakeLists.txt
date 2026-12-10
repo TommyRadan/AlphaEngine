@@ -37,6 +37,7 @@ target_sources(alpha_tests PRIVATE
     scene_lifetime_tests.cpp
     scene_serializer_tests.cpp
     scene_tests.cpp
+    smart_objects_tests.cpp
     scheduler_tests.cpp
     standard_material_description_tests.cpp
     state_tree_tests.cpp

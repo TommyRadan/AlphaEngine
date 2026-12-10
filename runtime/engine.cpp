@@ -40,6 +40,7 @@
 #include <rendering_engine/renderer.hpp>
 #include <rendering_engine/resources/asset_cache.hpp>
 #include <runtime/ai/env_query.hpp>
+#include <runtime/ai/smart_objects.hpp>
 #include <runtime/components/animator_component.hpp>
 #include <runtime/components/behavior_tree_component.hpp>
 #include <runtime/components/particle_component.hpp>
@@ -394,6 +395,8 @@ namespace runtime
         debris = std::make_unique<runtime::debris_pool>();
 #endif
         queries = std::make_unique<runtime::ai::query_system>();
+        smart_objects = std::make_unique<runtime::ai::smart_objects>();
+        smart_objects->set_event_bus(events.get());
 #if ALPHA_WITH_SCRIPTING
         scripts = std::make_unique<runtime::script_host>();
 #endif
@@ -417,6 +420,7 @@ namespace runtime
                                      .assets = assets.get(),
                                      .renderer = renderer.get(),
                                      .queries = queries.get(),
+                                     .smart_objects = smart_objects.get(),
                                      .scenes = nullptr};
         // The subsystems of the optional features, null in a build without
         // them.
@@ -438,6 +442,7 @@ namespace runtime
 #endif
         scenes = std::make_unique<runtime::scene_manager>(renderer->world(), &m_services);
         m_services.scenes = scenes.get();
+        smart_objects->set_scenes(scenes.get());
         saves = std::make_unique<runtime::save_games>();
         m_services.saves = saves.get();
         localization = std::make_unique<runtime::localization>();
@@ -474,6 +479,7 @@ namespace runtime
         // The queries' callbacks may hold Lua functions, released before the
         // state closes.
         queries.reset();
+        smart_objects.reset();
 #if ALPHA_WITH_SCRIPTING
         scripts.reset();
 #endif
@@ -1111,6 +1117,13 @@ namespace runtime
         // The environment queries, under their budget of tests, after the
         // trees that start them, on game time.
         add(stage::update, "env_queries", order::env_queries, game, [this](const frame_time&) { queries->update(); });
+        // The smart objects' claims whose nodes went are released, after the
+        // trees that claim and use them, on game time.
+        add(stage::update,
+            "smart_objects",
+            order::smart_objects,
+            game,
+            [this](const frame_time& frame) { smart_objects->update(static_cast<float>(frame.delta)); });
 #if ALPHA_WITH_PHYSICS
         // What the AI agents see and hear, before their behaviour trees
         // read it, on game time.

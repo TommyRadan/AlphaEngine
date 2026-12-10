@@ -3,12 +3,16 @@
 
 /**
  * @file component_types_ai.cpp
- * @brief Registers the behaviour tree and state tree components.
+ * @brief Registers the behaviour tree, state tree and smart object components.
  *
  * - @c "behavior_tree": the tree as an asset reference (a @c .btree.json)
  *   and whether it runs; its blackboard and running nodes are not saved.
  * - @c "state_tree": the tree as an asset reference (a @c .statetree.json)
  *   and whether it runs; its blackboard and active states are not saved.
+ * - @c "smart_object": its tags, whether it is enabled and its cooldown;
+ *   @c "smart_object_slot": its actions, tags and enter, loop and exit
+ *   animations (runtime/components/smart_object_component.hpp); the claims
+ *   on its slots are not saved.
  */
 
 #include <runtime/components/component_types_areas.hpp>
@@ -19,6 +23,7 @@
 
 #include <core/log.hpp>
 #include <runtime/components/behavior_tree_component.hpp>
+#include <runtime/components/smart_object_component.hpp>
 #include <runtime/components/state_tree_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/reflection.hpp>
@@ -101,10 +106,26 @@ namespace
             .asset("state_tree")
             .field("enabled", &component::enabled, &component::set_enabled);
     }
+    void register_smart_objects(runtime::type_registry& registry)
+    {
+        using object = runtime::smart_object_component;
+        registry.register_component<object>("smart_object")
+            .field("tags", &object::tags)
+            .field("enabled", &object::enabled)
+            .field("cooldown", &object::cooldown);
+        using slot = runtime::smart_object_slot_component;
+        registry.register_component<slot>("smart_object_slot")
+            .field("actions", &slot::actions)
+            .field("tags", &slot::tags)
+            .field("enter", &slot::enter)
+            .field("loop", &slot::loop)
+            .field("exit", &slot::exit);
+    }
 } // namespace
 
 void runtime::register_ai_component_types(type_registry& registry)
 {
     register_behavior_tree(registry);
     register_state_tree(registry);
+    register_smart_objects(registry);
 }

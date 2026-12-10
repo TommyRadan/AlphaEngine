@@ -4,7 +4,8 @@
 # Behaviour trees: the tree instance, its blackboard and the tasks and
 # conditions its leaves run; environment queries, whose physics and
 # navigation tests pass every candidate without the engine's physics;
-# state trees, whose leaves are the behaviour trees'.
+# state trees, whose leaves are the behaviour trees'; smart objects, whose
+# use walks with a navigation agent only with the engine's physics.
 target_sources(alpha_world PRIVATE
     behavior_tree.cpp
     behavior_tree.hpp
@@ -12,6 +13,8 @@ target_sources(alpha_world PRIVATE
     blackboard.hpp
     env_query.cpp
     env_query.hpp
+    smart_objects.cpp
+    smart_objects.hpp
     state_tree.cpp
     state_tree.hpp
 )

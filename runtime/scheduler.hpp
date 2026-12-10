@@ -152,6 +152,7 @@ namespace runtime
         inline constexpr int perception = 480;     ///< What the AI agents see and hear, before their trees read it.
         inline constexpr int behavior_trees = 490; ///< Every behaviour tree's tick, before navigation steps the agents.
         inline constexpr int state_trees = 492;    ///< Every state tree's tick, beside the behaviour trees.
+        inline constexpr int smart_objects = 494;  ///< The smart objects' claims, after the trees that claim them.
         inline constexpr int env_queries = 495;    ///< The environment queries' tests, after the trees that start them.
         inline constexpr int navigation = 500;     ///< The navigation mesh's changed tiles and the crowd's agents.
         inline constexpr int navigation_debug = 510;    ///< The navigation mesh's debug drawing (tools builds).
