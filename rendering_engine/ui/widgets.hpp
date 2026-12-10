@@ -39,6 +39,11 @@
  * - a @c dialog's @c box, holding the dialog's own children, in the middle
  *   of the dialog, which is the scrim it shows over, shown while its
  *   @c value is 1;
+ * - a @c text_field's @c selection behind its @c text, a label of its
+ *   text (or of its @c placeholder, the field classed @c empty, while it
+ *   has none), and over them an input method's @c composition underline
+ *   and the @c caret, which the runtime places and shows while the field
+ *   is @c :focus (rendering_engine/ui/text_edit.hpp holds its editing);
  * - any widget with a @c tooltip, its @c tooltip part, holding a
  *   @c tooltip_text label, below it and shown while the pointer rests on
  *   it (@ref set_tooltip_shown).
@@ -64,7 +69,8 @@
 
 namespace rendering_engine::ui
 {
-    /** @brief Whether a widget of @p kind takes pointer input: a button, a toggle, a slider or a dropdown. */
+    /** @brief Whether a widget of @p kind takes pointer input: a button, a toggle, a slider, a dropdown or a text
+     * field. */
     ALPHA_API bool is_interactive(widget_kind kind);
 
     /** @brief Whether a widget of @p kind holds the pointer from the widgets under it while shown: a dialog. */

@@ -10,6 +10,7 @@
 #pragma once
 
 #include <optional>
+#include <string_view>
 #include <vector>
 
 #include <core/export.hpp>
@@ -17,6 +18,11 @@
 #include <core/subscription.hpp>
 #include <runtime/components/ui_document_component.hpp>
 #include <runtime/node_handle.hpp>
+
+namespace core
+{
+    enum class key_code;
+}
 
 namespace runtime
 {
@@ -106,6 +112,33 @@ namespace runtime
             return m_pressed;
         }
 
+        /** @brief The text field that has the keyboard; empty for none. */
+        const node_handle& focused() const noexcept
+        {
+            return m_focused;
+        }
+
+        /**
+         * @brief Gives the keyboard to the text field whose node is
+         *        @p field, taking it from the one that had it; an empty
+         *        handle, or a node of another widget, takes it from every
+         *        field. While a field has it the window takes text input,
+         *        its input method's candidates beside the caret.
+         */
+        void focus(const node_handle& field);
+
+        /** @brief A key pressed: Shift, Ctrl and Cmd are held, any other key edits the focused text field. */
+        void key_down(core::key_code key);
+
+        /** @brief A key released. */
+        void key_up(core::key_code key);
+
+        /** @brief Text the keyboard or an input method committed, typed into the focused text field. */
+        void type(std::string_view text);
+
+        /** @brief An input method's composition, shown in the focused text field at its caret. */
+        void compose(std::string_view text, int cursor);
+
     private:
         // The topmost widget at @p point that takes the pointer.
         node_handle
@@ -133,6 +166,9 @@ namespace runtime
         // Sets the slider whose node is @p slider to the value under @p point along its track.
         static void drag(const node_handle& slider, const core::math::vec2& point, const core::math::vec2& drawable);
 
+        // Tells the window where the focused field's caret is, for an input method's candidates.
+        void place_text_input();
+
         // Window points to drawable pixels, and the drawable's size, through the attached window.
         std::optional<core::math::vec2> to_pixels(float x, float y, core::math::vec2& drawable) const;
 
@@ -150,5 +186,10 @@ namespace runtime
         node_handle m_tooltip_owner;
         float m_tooltip_time{0.0f};
         bool m_tooltip_shown{false};
+        // The text field that has the keyboard, whether the pointer is selecting in it, and the modifiers held.
+        node_handle m_focused;
+        bool m_selecting{false};
+        bool m_shift{false};
+        bool m_command{false};
     };
 } // namespace runtime

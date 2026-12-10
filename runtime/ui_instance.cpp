@@ -16,6 +16,7 @@
 #include <rendering_engine/resources/asset_cache.hpp>
 #include <rendering_engine/ui/label.hpp>
 #include <rendering_engine/ui/panel.hpp>
+#include <rendering_engine/ui/text_edit.hpp>
 #include <rendering_engine/ui/widgets.hpp>
 #include <runtime/components/ui_document_component.hpp>
 #include <runtime/components/ui_element_component.hpp>
@@ -239,6 +240,18 @@ namespace runtime
         return true;
     }
 
+    std::string ui_instance::text(std::string_view name) const
+    {
+        const ui_document_state::widget_entry* entry = document != nullptr ? document->find(name) : nullptr;
+        return entry != nullptr ? document->text(*entry) : std::string{};
+    }
+
+    bool ui_instance::set_text(std::string_view name, std::string_view text) const
+    {
+        ui_document_state::widget_entry* entry = document != nullptr ? document->find(name) : nullptr;
+        return entry != nullptr && document->set_text(*entry, text);
+    }
+
     bool ui_instance::set_items(std::string_view name, int items) const
     {
         ui_document_state::widget_entry* entry = document != nullptr ? document->find(name) : nullptr;
@@ -290,6 +303,13 @@ namespace runtime
             record.kind = entry->kind;
             record.classes = ui::widget_classes(*entry);
             record.has_tooltip = !entry->tooltip.empty();
+            if (entry->kind == ui::widget_kind::text_field)
+            {
+                record.edit = std::make_shared<ui::text_edit>();
+                record.edit->max_length = static_cast<std::size_t>(std::max(entry->max_length.value_or(0), 0));
+                record.edit->password = entry->password;
+                record.edit->assign(entry->text);
+            }
             if (entry->kind == ui::widget_kind::toggle && ui::widget_value(*entry) >= 0.5f)
             {
                 record.states |= ui::widget_state::selected;
@@ -357,8 +377,20 @@ namespace runtime
             }
         }
 
-        // Every style applied and the document laid out at the window's drawable and scale, its labels measured.
+        // Every style applied and the document laid out at the window's drawable and scale, its labels measured,
+        // then each text field's parts placed by its text and laid out again.
         state->restyle(services, true);
+        for (ui_document_state::widget_entry& record : state->widgets)
+        {
+            if (record.edit != nullptr)
+            {
+                state->place_text_field(record);
+            }
+        }
+        if (state->dirty)
+        {
+            state->restyle(services);
+        }
 
         node& holder = parent != nullptr ? *parent : target_scene.root;
         if (auto* existing = holder.get_component<ui_document_component>())

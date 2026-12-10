@@ -53,6 +53,7 @@ namespace runtime
     class audio_middleware;
     struct scheduler;
     struct script_host;
+    struct ui_pointer;
     class world_streamer;
     class network_hub;
     struct debris_pool;
@@ -151,6 +152,11 @@ namespace runtime
         save_games* saves{nullptr};
         /** @brief The game's text in every locale, and the locale shown (runtime/localization.hpp). */
         runtime::localization* localization{nullptr};
+        /**
+         * @brief The UI's pointer and keyboard: the widget under the mouse and
+         *        the text field that has the keyboard (runtime/ui_pointer.hpp).
+         */
+        runtime::ui_pointer* ui_pointer{nullptr};
         /** @brief The streamed world's cells around the streaming sources (runtime/world_streaming.hpp). */
         world_streamer* world{nullptr};
         /**

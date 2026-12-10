@@ -43,9 +43,11 @@
  * A widget is a @c group (a rect that only places its children), a
  * @c panel (a flat rectangle), a @c label (text), or a @c button,
  * @c toggle, @c slider, @c progress_bar, @c image, @c scroll_view,
- * @c list_view, @c tab_view, @c dropdown or @c dialog, which draw as
- * panels and are built of parts (rendering_engine/ui/widgets.hpp), with
- * their @c value, @c min, @c max, @c step, @c image and @c items. Any
+ * @c list_view, @c tab_view, @c dropdown, @c dialog or @c text_field,
+ * which draw as panels and are built of parts
+ * (rendering_engine/ui/widgets.hpp), with their @c value, @c min, @c max,
+ * @c step, @c image and @c items, and a text field's @c text,
+ * @c placeholder, @c max_length and @c password. Any
  * widget may have a @c tooltip. Its rect is a
  * @ref layout_rect inside its parent's: @c anchor (a point: a name such as
  * @c "top_left" or @c [x, y] fractions), or @c anchor_min and @c anchor_max
@@ -146,6 +148,8 @@ namespace rendering_engine::ui
         dropdown,
         /** @brief A modal box of its children over a scrim it fills, shown while its @c value is 1. */
         dialog,
+        /** @brief One line of editable @c text, with a caret, a selection and a @c placeholder shown while empty. */
+        text_field,
     };
 
     /** @brief The axis a widget's @ref widget_layout arranges its children along. */
@@ -195,7 +199,7 @@ namespace rendering_engine::ui
         /** @brief Declarations that win over every rule, as an HTML @c style attribute's. */
         std::vector<declaration> inline_style;
         std::optional<assets::color> color;
-        /** @brief A label's text. */
+        /** @brief A label's text, a button's or a toggle's caption, or a text field's text. */
         std::string text;
         /**
          * @brief The key of a label's text in the game's string tables; the
@@ -221,6 +225,12 @@ namespace rendering_engine::ui
         std::optional<int> items;
         /** @brief Text shown beside the widget while the pointer rests on it; empty for none. */
         std::string tooltip;
+        /** @brief A text field's text shown while it is empty; empty for none. */
+        std::string placeholder;
+        /** @brief The most characters (codepoints) a text field takes; unset for no limit. */
+        std::optional<int> max_length;
+        /** @brief Whether a text field shows its text as @c '*'s. */
+        bool password{false};
         std::vector<widget> children;
     };
 

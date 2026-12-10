@@ -47,6 +47,7 @@
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
 #include <runtime/ui_instance.hpp>
+#include <runtime/ui_pointer.hpp>
 
 namespace
 {
@@ -146,6 +147,20 @@ namespace
             raise("node '" + label_of(target) + "' is no widget of a UI document, so it has no classes or states");
         }
         return {document, document->find(target)};
+    }
+
+    // The document and entry of @p self when it is a text field; nothing for another widget.
+    std::optional<std::pair<runtime::ui_document_state*, runtime::ui_document_state::widget_entry*>>
+    text_field_of(const widget_ref& self)
+    {
+        runtime::node* target = self.owner.get();
+        runtime::ui_document_state* document = target != nullptr ? runtime::find_ui_document(*target) : nullptr;
+        runtime::ui_document_state::widget_entry* entry = document != nullptr ? document->find(*target) : nullptr;
+        if (entry == nullptr || entry->edit == nullptr)
+        {
+            return std::nullopt;
+        }
+        return std::pair{document, entry};
     }
 
     ui::state_flags state_of(const std::string& name)
@@ -419,16 +434,28 @@ namespace
                 }
                 return self.label() != nullptr ? "label" : "element";
             });
-        type["text"] =
-            sol::property([](const widget_ref& self) { return self.label("text").get_text(); },
-                          [](const widget_ref& self, const std::string& text)
-                          {
-                              // Text set as it is stops following a text key, or the next change of locale would
-                              // replace it.
-                              ui::label& target = self.label("text");
-                              self.owner.resolve().get_component<runtime::ui_element_component>()->set_text_key({});
-                              target.set_text(text);
-                          });
+        type["text"] = sol::property(
+            [](const widget_ref& self)
+            {
+                if (const auto field = text_field_of(self))
+                {
+                    return field->first->text(*field->second);
+                }
+                return self.label("text").get_text();
+            },
+            [](const widget_ref& self, const std::string& text)
+            {
+                if (const auto field = text_field_of(self))
+                {
+                    field->first->set_text(*field->second, text);
+                    return;
+                }
+                // Text set as it is stops following a text key, or the next change of locale would
+                // replace it.
+                ui::label& target = self.label("text");
+                self.owner.resolve().get_component<runtime::ui_element_component>()->set_text_key({});
+                target.set_text(text);
+            });
         type["text_key"] = sol::property(
             [](const widget_ref& self)
             {
@@ -628,6 +655,40 @@ namespace
                 auto [document, entry] = document_of(self);
                 return entry->kind == rendering_engine::ui::widget_kind::dialog ? document->value(*entry) >= 0.5f
                                                                                 : entry->open;
+            });
+        // The keyboard is the engine's pointer's to give: a text field takes it, any other widget takes it away.
+        const auto focus_pointer = [](const widget_ref& self) -> runtime::ui_pointer*
+        {
+            const runtime::engine_services* services = runtime::services_of(self.owner.resolve());
+            return services != nullptr ? services->ui_pointer : nullptr;
+        };
+        type["focus"] = runtime::scripting::function_member(type.lua_state(),
+                                                            [focus_pointer](const widget_ref& self)
+                                                            {
+                                                                if (!text_field_of(self))
+                                                                {
+                                                                    raise("only a text field takes the keyboard");
+                                                                }
+                                                                if (runtime::ui_pointer* pointer = focus_pointer(self))
+                                                                {
+                                                                    pointer->focus(self.owner.handle);
+                                                                }
+                                                            });
+        type["blur"] =
+            runtime::scripting::function_member(type.lua_state(),
+                                                [focus_pointer](const widget_ref& self)
+                                                {
+                                                    runtime::ui_pointer* pointer = focus_pointer(self);
+                                                    if (pointer != nullptr && pointer->focused() == self.owner.handle)
+                                                    {
+                                                        pointer->focus(runtime::node_handle{});
+                                                    }
+                                                });
+        type["focused"] = sol::readonly_property(
+            [focus_pointer](const widget_ref& self)
+            {
+                const runtime::ui_pointer* pointer = focus_pointer(self);
+                return pointer != nullptr && pointer->focused() == self.owner.handle;
             });
         type["click"] = runtime::scripting::function_member(type.lua_state(),
                                                             [](const widget_ref& self)
@@ -973,7 +1034,11 @@ void runtime::scripting::bind_ui(script_host::state& host)
                                 {
                                     continue;
                                 }
-                                const sol::object args[] = {sol::make_object(owner->lua, event.event.value),
+                                // A text field's events hand the handler its text in place of a value.
+                                const bool text = event.event.type == runtime::ui_event_type::text_changed ||
+                                                  event.event.type == runtime::ui_event_type::submit;
+                                const sol::object args[] = {text ? sol::make_object(owner->lua, event.event.text)
+                                                                 : sol::make_object(owner->lua, event.event.value),
                                                             sol::make_object(owner->lua, event.event.widget)};
                                 call_callback(*owner, *handler.owner, handler.function, args, "a widget's handler");
                             }
