@@ -120,3 +120,7 @@ set(ALPHAENGINE_WEB_PRE_JS "${CMAKE_CURRENT_LIST_DIR}/web/arguments.js" CACHE IN
     "The script that hands a web game the command line from its page's URL query")
 set(ALPHAENGINE_WEB_PREFERENCES_JS "${CMAKE_CURRENT_LIST_DIR}/web/preferences.js" CACHE INTERNAL
     "The script that keeps a web game's preference directory in IndexedDB")
+# The script that fetches what a web game's engine reads at once from its
+# content archive before main runs (platform/web_content.hpp).
+set(ALPHAENGINE_WEB_CONTENT_JS "${CMAKE_CURRENT_LIST_DIR}/web/content.js" CACHE INTERNAL
+    "The script that fetches a web game's content before it starts")

@@ -749,6 +749,7 @@ function(_alpha_add_web_game name cook_project)
     set(shell "${ALPHAENGINE_WEB_SHELL}")
     set(pre_js "${ALPHAENGINE_WEB_PRE_JS}")
     set(preferences_js "${ALPHAENGINE_WEB_PREFERENCES_JS}")
+    set(content_js "${ALPHAENGINE_WEB_CONTENT_JS}")
     set_target_properties(${name} PROPERTIES SUFFIX ".html")
     # The preference directory on IndexedDB (cmake/web/preferences.js): IDBFS,
     # with the file system and the run dependencies the script uses.
@@ -759,21 +760,25 @@ function(_alpha_add_web_game name cook_project)
         -lidbfs.js
         -sFORCE_FILESYSTEM=1
         -sEXPORTED_RUNTIME_METHODS=addRunDependency,removeRunDependency
+        "SHELL:--pre-js \"${content_js}\""
         -sENVIRONMENT=web
         -sALLOW_MEMORY_GROWTH=1
         -sSTACK_SIZE=8388608
         -sEXIT_RUNTIME=1)
-    set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS "${shell}" "${pre_js}" "${preferences_js}")
+    set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS "${shell}" "${pre_js}" "${preferences_js}"
+        "${content_js}")
     if(NOT cook_project)
         return()
     endif()
 
-    # The content cooked as alpha_package_game() cooks it, with the engine's
-    # built-in content the game uses, again whenever a file of the content
-    # root changes (the list is read at configure time and again when a
-    # file is added or removed).
+    # The content cooked as alpha_package_game() cooks it, into one archive
+    # with the engine's built-in content the game uses, again whenever a
+    # file of the content root changes (the list is read at configure time
+    # and again when a file is added or removed), and copied beside the
+    # page with its project. The page preloads the project alone, and the
+    # engine reads the archive by range over HTTP (platform/web_content.hpp,
+    # cmake/web/content.js), so a game does not wait for all its content.
     get_target_property(engine_content AlphaEngine::Engine ALPHAENGINE_ENGINE_CONTENT_DIR)
-    get_filename_component(project_directory "${cook_project}" DIRECTORY)
     set(cooked "${CMAKE_CURRENT_BINARY_DIR}/${name}_web_content")
     set(stamp "${CMAKE_CURRENT_BINARY_DIR}/${name}_web_content.stamp")
     get_target_property(content_root ${name} ALPHAENGINE_CONTENT_ROOT)
@@ -783,14 +788,15 @@ function(_alpha_add_web_game name cook_project)
     endif()
     add_custom_command(OUTPUT "${stamp}"
         COMMAND "${CMAKE_COMMAND}" -E rm -rf "${cooked}"
-        COMMAND AlphaEngine::cook --engine-content "${engine_content}" "${cook_project}" "${cooked}"
+        COMMAND AlphaEngine::cook --archive --engine-content "${engine_content}" "${cook_project}" "${cooked}"
+        COMMAND "${CMAKE_COMMAND}" -E copy_directory "${cooked}" "$<TARGET_FILE_DIR:${name}>"
         COMMAND "${CMAKE_COMMAND}" -E touch "${stamp}"
         DEPENDS AlphaEngine::cook "${cook_project}" ${content_files}
         COMMENT "Cooking ${name}'s content for the web"
         VERBATIM)
     add_custom_target(${name}_web_content DEPENDS "${stamp}")
     add_dependencies(${name} ${name}_web_content)
-    target_link_options(${name} PRIVATE "SHELL:--preload-file \"${cooked}@/\"")
+    target_link_options(${name} PRIVATE "SHELL:--preload-file \"${cooked}/project.json@/project.json\"")
     set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS "${stamp}")
 endfunction()
 
@@ -1091,7 +1097,11 @@ namespace
         else()
             set(project_file "$<TARGET_FILE_DIR:${name}>/project.json")
         endif()
-        file(GENERATE OUTPUT "${project_file}" CONTENT "${project}\n")
+        # The web build's page reads the cooked project the cook copies
+        # beside it (_alpha_add_web_game()).
+        if(NOT EMSCRIPTEN)
+            file(GENERATE OUTPUT "${project_file}" CONTENT "${project}\n")
+        endif()
         set(cook_project "${CMAKE_CURRENT_BINARY_DIR}/${name}_project/project.json")
         file(GENERATE OUTPUT "${cook_project}" CONTENT "${cook_project_text}\n")
         set_target_properties(${name} PROPERTIES ALPHAENGINE_PROJECT "${cook_project}")

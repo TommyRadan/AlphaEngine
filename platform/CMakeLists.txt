@@ -23,3 +23,13 @@ if(ALPHAENGINE_WITH_AUDIO)
         audio_device.hpp
     )
 endif()
+
+# The web build's content archive over HTTP (web_content.hpp), on
+# Emscripten's fetch, which a game's link takes from here.
+if(EMSCRIPTEN)
+    target_sources(alpha_platform PRIVATE
+        web_content.cpp
+        web_content.hpp
+    )
+    target_link_options(alpha_platform INTERFACE -sFETCH=1)
+endif()

@@ -101,7 +101,25 @@ const server = createServer(async (request, response) =>
             headers['Cross-Origin-Opener-Policy'] = 'same-origin';
             headers['Cross-Origin-Embedder-Policy'] = 'require-corp';
         }
-        response.writeHead(200, headers).end(await readFile(file));
+        // A Range request, as the engine reads the content archive (platform/web_content.hpp), is answered
+        // with the bytes it names.
+        const bytes = await readFile(file);
+        headers['Accept-Ranges'] = 'bytes';
+        const range = /^bytes=(\d+)-(\d*)$/.exec(request.headers.range ?? '');
+        if (range)
+        {
+            const first = Number(range[1]);
+            const last = range[2] === '' ? bytes.length - 1 : Math.min(Number(range[2]), bytes.length - 1);
+            if (first > last || first >= bytes.length)
+            {
+                response.writeHead(416, { 'Content-Range': `bytes */${bytes.length}` }).end();
+                return;
+            }
+            headers['Content-Range'] = `bytes ${first}-${last}/${bytes.length}`;
+            response.writeHead(206, headers).end(bytes.subarray(first, last + 1));
+            return;
+        }
+        response.writeHead(200, headers).end(bytes);
     }
     catch
     {

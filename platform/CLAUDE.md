@@ -25,6 +25,8 @@ Where the engine talks to the OS through SDL3, in namespace `platform`; it depen
 - `platform/platform.hpp` provides the executable and per-user preference directories (`base_path`, `pref_path`; in the web build the preference directory lives in IndexedDB, mounted and read by the page before `main` and written back every second, when the page is hidden and when `sync_preferences` asks, after a save game is written and as the engine quits, `cmake/web/preferences.js`), setting an environment variable, and `install_log_sinks`,
   which adds the `engine.log` mirror in the directory it is handed (the engine passes the pref path) and routes SDL's own diagnostics into the log under the `sdl` category;
 - `platform/platform.hpp`'s `install_clipboard` backs `core/clipboard.hpp` with SDL's clipboard, which the engine installs once the window is up and removes before it goes;
+- `platform/web_content.hpp` (the web build only) reads the game's content archive by range over HTTP, as a `core::byte_source`, through Emscripten's fetch API:
+  the ranges the page fetched before `main()` (`cmake/web/content.js`) are served at once, a worker fetches a range synchronously, and the main thread's reads are fetched ahead (`byte_source::fetch`), since it cannot wait;
 - `platform/dynamic_library.hpp` loads shared libraries;
 - `platform/crash_handler.hpp` installs the crash handler,
   the one part of the module written against the OS's own APIs rather than SDL (`sigaction` on an alternate signal stack and libc's `backtrace` on Linux and macOS;
