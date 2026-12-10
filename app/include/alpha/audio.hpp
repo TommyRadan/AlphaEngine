@@ -41,6 +41,8 @@ namespace alpha
     using core::audio_attenuation;
     using core::audio_bus_id;
     using core::audio_clip;
+    using core::audio_concurrency;
+    using core::audio_concurrency_id;
     using core::audio_curve_point;
     using core::audio_distance_curve;
     using core::audio_duck_id;
@@ -49,10 +51,12 @@ namespace alpha
     using core::audio_effect_id;
     using core::audio_effect_params;
     using core::audio_effect_type;
+    using core::audio_limit_rule;
     using core::audio_play_params;
     using core::audio_settings;
     using core::audio_snapshot;
     using core::audio_spatialization;
+    using core::audio_voice_counts;
     using core::audio_voice_id;
     namespace audio_buses = core::audio_buses;
     using runtime::audio_3d_attributes;

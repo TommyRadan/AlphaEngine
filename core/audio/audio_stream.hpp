@@ -90,6 +90,21 @@ namespace core
         /** @brief Main thread: reads (and decodes) the first chunk now, on this thread, so playback starts with it. */
         void prime();
 
+        /**
+         * @brief Main thread, before the first @ref prime or @ref pump: starts
+         *        the stream at file frame @p frame (taken modulo the file's
+         *        length when looping), which is the first playback frame it
+         *        publishes.
+         *
+         * A WAV file's next range read starts there. For an Ogg file the
+         * headers are read and decoded, and the page to decode from is found
+         * by bisecting the file on its pages' granule positions, by range
+         * reads on this thread (a few small ones), starting far enough back
+         * for an Opus decoder to settle; the decoder then drops what it
+         * decodes before @p frame (@ref ogg_audio_decoder::seek).
+         */
+        void start_at(std::uint64_t frame);
+
         /** @brief Main thread: cancels a queued read, or waits for the one running. */
         void cancel() noexcept;
 
@@ -163,6 +178,9 @@ namespace core
         // The file's frames are all queued: a looping stream takes the
         // decoder back to the first audio page, any other ends.
         void end_ogg_pass();
+        // Reads the Ogg file's headers into the decoder and has it decode
+        // from @p frame on; false (logged) when it cannot.
+        bool seek_ogg(std::uint64_t frame);
 
         std::filesystem::path m_path;
         wav_layout m_layout;

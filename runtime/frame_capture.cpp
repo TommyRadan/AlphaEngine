@@ -32,6 +32,9 @@
 #if ALPHA_WITH_NETWORKING
 #include <runtime/networking.hpp>
 #endif
+#if ALPHA_WITH_AUDIO
+#include <core/audio/audio.hpp>
+#endif
 
 #include <nlohmann/json.hpp>
 
@@ -86,7 +89,8 @@ void runtime::frame_capture::after_frame(unsigned int frame_number,
                                          [[maybe_unused]] const script_host* scripts,
                                          const world_streamer* world,
                                          [[maybe_unused]] const network_totals* network,
-                                         scene_manager* scenes)
+                                         scene_manager* scenes,
+                                         [[maybe_unused]] const core::audio* audio)
 {
     if (m_stats.is_open())
     {
@@ -237,6 +241,16 @@ void runtime::frame_capture::after_frame(unsigned int frame_number,
                                {"received_kbps", network->received_kbps},
                                {"rtt_ms", network->rtt_ms},
                                {"packet_loss_percent", network->packet_loss_percent}};
+        }
+#endif
+
+        // The mixer's voices: those it plays and those virtual, silent until
+        // one is important enough.
+#if ALPHA_WITH_AUDIO
+        if (audio != nullptr)
+        {
+            const core::audio_voice_counts voices = audio->voice_counts();
+            line["audio"] = {{"real", voices.real}, {"virtual", voices.virtualized}};
         }
 #endif
 

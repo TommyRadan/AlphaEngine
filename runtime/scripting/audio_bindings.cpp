@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -354,6 +355,38 @@ void runtime::scripting::bind_audio(script_host::state& host)
         mixer_of(*owner).set_spatialization(*mode);
     };
     audio["binaural_voices"] = [owner] { return mixer_of(*owner).binaural_voice_count(); };
+    audio["define_concurrency"] =
+        [owner](const std::string& name, std::uint32_t max_voices, sol::optional<std::string> rule_name)
+    {
+        core::audio_concurrency rule;
+        rule.max_voices = max_voices;
+        if (rule_name)
+        {
+            const std::optional<core::audio_limit_rule> parsed = core::audio_limit_rule_from_string(*rule_name);
+            if (!parsed)
+            {
+                raise("'" + *rule_name +
+                      "' is no concurrency rule (oldest, quietest, farthest, lowest_priority or refuse)");
+            }
+            rule.rule = *parsed;
+        }
+        if (name.empty())
+        {
+            raise("a concurrency group needs a name");
+        }
+        mixer_of(*owner).define_concurrency(name, rule);
+    };
+    audio["voice_counts"] = [owner](sol::this_state state)
+    {
+        const core::audio_voice_counts counts = mixer_of(*owner).voice_counts();
+        sol::state_view view{state};
+        sol::table result = view.create_table();
+        result["real"] = counts.real;
+        result["virtual"] = counts.virtualized;
+        return result;
+    };
+    audio["max_voices"] = [owner] { return mixer_of(*owner).max_voices(); };
+    audio["set_max_voices"] = [owner](std::size_t count) { mixer_of(*owner).set_max_voices(count); };
     audio["save_settings"] = [owner]
     {
         core::audio& mixer = mixer_of(*owner);

@@ -329,6 +329,65 @@ TEST_CASE("ogg audio stream: a looping stream decodes into its ring and plays th
     }
 }
 
+TEST_CASE("ogg audio stream: a stream started at a frame decodes from exactly that frame")
+{
+    for (const std::filesystem::path& path : {vorbis_fixture(), opus_fixture()})
+    {
+        const std::vector<std::byte> bytes = read_bytes(path);
+        const std::vector<float> whole = decode_all(bytes, bytes.size());
+        const core::ogg_audio_info info =
+            *core::read_ogg_audio_info(bytes.data(), bytes.size(), bytes.data(), bytes.size());
+
+        constexpr std::uint64_t k_start = 9000;
+        core::audio_stream stream{path, info, bytes.size(), false, core::audio_stream::chunk_frames * 2};
+        stream.start_at(k_start);
+        stream.prime();
+        stream.pump(nullptr);
+        CHECK_FALSE(stream.failed());
+        CHECK(stream.published() == info.frames);
+        float left = 0.0f;
+        float right = 0.0f;
+        CHECK_FALSE(stream.read(k_start - 1, left, right));
+        for (std::uint64_t frame = k_start; frame < info.frames; frame += 331)
+        {
+            REQUIRE(stream.read(frame, left, right));
+            CHECK(left == whole[frame * 2]);
+            CHECK(right == whole[frame * 2 + 1]);
+        }
+    }
+}
+
+TEST_CASE("ogg audio: a seek to a page in the middle of a Vorbis stream decodes what a whole decode gives there")
+{
+    const std::vector<std::byte> bytes = read_bytes(vorbis_fixture());
+    const std::vector<float> whole = decode_all(bytes, bytes.size());
+
+    core::ogg_audio_decoder decoder;
+    decoder.feed(bytes.data(), bytes.size());
+    REQUIRE(decoder.read_headers());
+    REQUIRE(decoder.serial().has_value());
+    CHECK(decoder.pre_skip() == 0);
+
+    // A page past the first audio page, found from the middle of the file.
+    const std::size_t middle = bytes.size() / 2;
+    const std::optional<core::ogg_page_position> page =
+        core::find_ogg_page(bytes.data() + middle, bytes.size() - middle, *decoder.serial());
+    REQUIRE(page.has_value());
+    CHECK(page->granule > 0);
+    CHECK_FALSE(core::find_ogg_page(bytes.data() + middle, bytes.size() - middle, *decoder.serial() + 1).has_value());
+
+    const std::uint64_t frame = static_cast<std::uint64_t>(page->granule) + 1500;
+    REQUIRE(decoder.seek(middle + page->offset, frame));
+    decoder.feed(bytes.data() + middle + page->offset, bytes.size() - middle - page->offset);
+    std::vector<float> decoded(2048 * 2);
+    const std::size_t frames = decoder.decode(decoded.data(), 2048);
+    REQUIRE(frames > 100);
+    for (std::size_t i = 0; i < frames && frame + i < whole.size() / 2; i += 37)
+    {
+        CHECK(decoded[i * 2] == doctest::Approx(whole[(frame + i) * 2]).epsilon(1e-4));
+    }
+}
+
 TEST_CASE("ogg audio stream: a long clip streams through the I/O thread in a bounded ring and plays to its end")
 {
     core::async_io io{core::default_vfs()};

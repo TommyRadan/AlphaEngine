@@ -18,6 +18,7 @@
 
 #include <runtime/scripting/lua_state.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -1518,6 +1519,15 @@ namespace
                           [](const audio_source_ref& self, const std::string& bus) { self.resolve().set_bus(bus); });
         type["gain"] = sol::property([](const audio_source_ref& self) { return self.resolve().gain(); },
                                      [](const audio_source_ref& self, float gain) { self.resolve().set_gain(gain); });
+        type["priority"] = sol::property(
+            [](const audio_source_ref& self) { return static_cast<int>(self.resolve().priority()); },
+            [](const audio_source_ref& self, int priority)
+            { self.resolve().set_priority(static_cast<std::uint8_t>(std::clamp(priority, 0, 255))); });
+        type["concurrency"] = sol::property([](const audio_source_ref& self) { return self.resolve().concurrency(); },
+                                            [](const audio_source_ref& self, const std::string& group)
+                                            { self.resolve().set_concurrency(group); });
+        type["virtual"] =
+            sol::readonly_property([](const audio_source_ref& self) { return self.resolve().is_virtual(); });
         type["pitch"] =
             sol::property([](const audio_source_ref& self) { return self.resolve().pitch(); },
                           [](const audio_source_ref& self, float pitch) { self.resolve().set_pitch(pitch); });

@@ -305,12 +305,12 @@ There is no `docs/` tree: reference material lives in doxygen comments next to t
     or of `--screenshot-frame <n>`;
   - `--screenshot <file.pfm>` writes that frame as floats (in HDR output the composition target, the UI included, with highlights over SDR white);
   - `--stats-out <file>` writes each frame's passes, draw statistics, the view's light counts, graphics pipeline compiles, device memory by category, the texture streamer's residency and the streamed meshes' cluster pages,
-    the particles' counts, the Lua state's memory, the network's traffic (with the engine's networking) and timings as JSON Lines;
+    the particles' counts, the Lua state's memory, the network's traffic (with the engine's networking), the mixer's real and virtual voices (with the engine's audio) and timings as JSON Lines;
   - `--trace-out <file>` writes, at exit, the CPU profiler's zones as a Chrome trace (`chrome://tracing`, Perfetto), in a build with the profiler's zones.
 
   `scripts/check.sh --samples <dir> --capture <dir>` writes both for every sample project it runs (`AlphaSamples.*` for the default project, `<project>.*` for the others), at 1/60 s per frame, as `--game ... --capture <dir>` does for a game,
   and `scripts/compare_capture.py dir <a> <b>` compares two such directories: pixels within a tolerance,
-  every statistic but the timings, the pipeline compiles, the device memory, the texture streaming and the script memory exactly, and those side by side.
+  every statistic but the timings, the pipeline compiles, the device memory, the texture streaming, the script memory and the audio voices exactly, and those side by side.
   Running the capture on `origin/master` and on a branch shows whether a change renders the same.
   `scripts/compare_capture.py metric <a> <b> --min-psnr <dB> --min-ssim <s>` scores two screenshots that are not meant to match pixel for pixel (the same scene through two render paths),
   or every screenshot two such directories share, by the PSNR and SSIM of their luma against the thresholds the caller states, with each run's timing side by side.

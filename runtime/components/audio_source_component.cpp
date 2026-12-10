@@ -108,6 +108,16 @@ void runtime::audio_source_component::play()
     params.curve = m_config.curve;
     params.curve_points = m_config.curve_points;
     params.bus = bus_of(*audio, m_config.bus);
+    params.priority = m_config.priority;
+    if (!m_config.concurrency.empty())
+    {
+        params.concurrency = audio->find_concurrency(m_config.concurrency);
+        if (params.concurrency == 0)
+        {
+            LOG_WRN("runtime::audio_source_component: no concurrency group '%s'; it plays in none",
+                    m_config.concurrency.c_str());
+        }
+    }
     m_voice = audio->play(params);
     // A new voice starts open: hand it the occlusion again.
     m_posted_occlusion = -1.0f;
@@ -123,6 +133,24 @@ void runtime::audio_source_component::set_bus(std::string bus)
             audio->set_bus(m_voice, bus_of(*audio, m_config.bus));
         }
     }
+}
+
+void runtime::audio_source_component::set_priority(std::uint8_t priority)
+{
+    m_config.priority = priority;
+    if (m_voice.valid())
+    {
+        if (core::audio* audio = m_audio)
+        {
+            audio->set_priority(m_voice, priority);
+        }
+    }
+}
+
+bool runtime::audio_source_component::is_virtual() const
+{
+    const core::audio* audio = m_audio;
+    return audio != nullptr && m_voice.valid() && audio->is_virtual(m_voice);
 }
 
 void runtime::audio_source_component::stop()

@@ -70,17 +70,24 @@ namespace core
             .with_help("  --audio-spatialization <m>\n"
                        "                           spatial sound: panning (stereo, the default), or hrtf\n"
                        "                           (binaural, through a model of the head, for headphones)\n");
+        section
+            .add_count("max_voices", &audio_settings::max_voices, 1, static_cast<unsigned int>(audio::k_max_voices))
+            .with_env("ALPHAENGINE_AUDIO_MAX_VOICES")
+            .with_cli("--audio-max-voices")
+            .with_help("  --audio-max-voices <n>   the most voices mixed at once, 1 to 64 (default 32);\n"
+                       "                           the rest play on virtually, silent\n");
         section.set_log_resolved(
             [](const audio_settings& settings)
             {
                 LOG_INF("Audio: bus volumes master %.2f, music %.2f, effects %.2f, voice %.2f, ui %.2f; "
-                        "spatialization %s",
+                        "spatialization %s; %u voices",
                         settings.master_volume,
                         settings.music_volume,
                         settings.effects_volume,
                         settings.voice_volume,
                         settings.ui_volume,
-                        std::string{to_string(settings.spatialization)}.c_str());
+                        std::string{to_string(settings.spatialization)}.c_str(),
+                        settings.max_voices);
             });
     }
 
@@ -91,6 +98,7 @@ namespace core
             mixer.set_bus_volume(field.bus, settings.*field.member);
         }
         mixer.set_spatialization(settings.spatialization);
+        mixer.set_max_voices(settings.max_voices);
     }
 
     audio_settings capture_settings(const audio& mixer)
@@ -101,6 +109,7 @@ namespace core
             settings.*field.member = std::min(mixer.bus_volume(field.bus), k_max_volume);
         }
         settings.spatialization = mixer.spatialization();
+        settings.max_voices = static_cast<unsigned int>(mixer.max_voices());
         return settings;
     }
 
@@ -112,6 +121,7 @@ namespace core
             values[std::string{field.name} + "_volume"] = settings.*field.member;
         }
         values["spatialization"] = std::string{to_string(settings.spatialization)};
+        values["max_voices"] = settings.max_voices;
         return values;
     }
 } // namespace core

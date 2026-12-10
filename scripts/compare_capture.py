@@ -33,8 +33,10 @@ stats: every field of every frame except "timing", "pipelines",
 "memory", "streaming" and "virtual_texturing" (which follow when the I/O
 thread's reads land),
 "scripting" (the Lua state's memory, which the collector moves) and
-"world" (the streamed world's cells, which follow the I/O thread too)
-and "network" (the network's traffic, which follows the sockets) must be
+"world" (the streamed world's cells, which follow the I/O thread too),
+"network" (the network's traffic, which follows the sockets) and "audio"
+(the mixer's real and virtual voices, which end as the device plays
+them) must be
 equal; the timing is summarised side by side instead
 (mean CPU render time, mean CPU time of the scheduler stages, mean GPU
 frame time), and so are the pipeline compiles (variants compiled ahead of
@@ -263,7 +265,8 @@ def compare_metric(a_path, b_path, min_psnr, min_ssim, diff_path=None):
 
 
 # Per-frame fields that are reported side by side rather than compared.
-UNCOMPARED = ("timing", "pipelines", "memory", "streaming", "virtual_texturing", "scripting", "world", "network")
+UNCOMPARED = ("timing", "pipelines", "memory", "streaming", "virtual_texturing", "scripting", "world", "network",
+              "audio")
 
 
 def load_stats(path):

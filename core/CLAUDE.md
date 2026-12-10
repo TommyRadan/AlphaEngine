@@ -76,7 +76,16 @@ It holds:
   scaled by its volume (zero while muted) ramped across the block,
   then by the gain of the ducking rules on it (`add_duck`: a target bus turned down while a trigger bus's level in the block before is above a threshold, with an attack and a release),
   and `apply_snapshot` blends the buses a snapshot names to its volumes and mutes over a time on the main thread;
-  `core::audio_settings` (`core/audio/audio_settings.hpp`) is the `audio` settings section, each built-in bus's volume and the spatialization, which the engine applies as the mixer starts and writes back to the user's settings file,
+  `play` gives up to `k_max_logical_voices` (512) voices at once, each with a priority (`audio_play_params::priority`, 0 to 255),
+  of which the most important, their priority times how loud they are at the active listener (gain, distance curve, occlusion and buses' volumes, weighed in `play` and `update`), hold the mix's slots,
+  at most `max_voices` (`set_max_voices`, the `audio.max_voices` setting, 32 by default, up to the 64 slots of `k_max_voices`),
+  and the rest are virtual: silent, their place moving on by time, pitch and the time scale on the main thread, real again from there fading in over a block, a voice losing its slot fading out over one in it,
+  and a streamed one giving up its ring while virtual and starting a new one at its place (`audio_stream::start_at`: a WAV by a range read, an Ogg by bisecting the file on its pages' granule positions, `find_ogg_page`, and `ogg_audio_decoder::seek`);
+  `audio_play_params::start_offset` starts a voice part way into its clip;
+  named concurrency groups (`define_concurrency`, `audio_play_params::concurrency`) and a clip's limit (`audio_play_params::clip_limit`) hold how many voices play at once by a rule (`audio_limit_rule`:
+  stop the oldest, quietest, farthest or lowest-priority voice, which fades out over a block, or refuse the new one);
+  `voice_counts` and `is_virtual` tell which voices are real, and a `--stats-out` line carries the counts as its `audio` object;
+  `core::audio_settings` (`core/audio/audio_settings.hpp`) is the `audio` settings section, each built-in bus's volume, the spatialization and the most voices mixed at once, which the engine applies as the mixer starts and writes back to the user's settings file,
   `core::write_settings_section`, the file `core::settings_load_result::settings_file` names);
 - `core::sha256` (`core/sha256.hpp`: SHA-256, incremental, for keys machines share, the derived data cache's);
 - `core::guid` (`core/guid.hpp`: 128 random bits, nil when zero, written as 32 hex digits — the identity the asset database gives every asset);

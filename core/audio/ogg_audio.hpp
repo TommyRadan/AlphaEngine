@@ -40,6 +40,22 @@ namespace core
         std::uint64_t frames{0};
     };
 
+    /** @brief An Ogg page @ref find_ogg_page found: where it starts in the bytes searched, and its granule position. */
+    struct ogg_page_position
+    {
+        std::size_t offset{0};
+        std::int64_t granule{-1};
+    };
+
+    /**
+     * @brief The first whole page of logical stream @p serial in @p bytes, its
+     *        checksum checked, that finishes a packet (its granule position
+     *        is not -1); @c std::nullopt when they hold none.
+     */
+    ALPHA_API std::optional<ogg_page_position> find_ogg_page(const std::byte* bytes,
+                                                             std::size_t size,
+                                                             std::uint32_t serial) noexcept;
+
     /** @brief Whether @p bytes start with an Ogg page. */
     ALPHA_API bool is_ogg(const std::byte* bytes, std::size_t size) noexcept;
 
@@ -126,6 +142,31 @@ namespace core
 
         /** @brief Forgets everything fed and decoded: the next byte fed starts a stream again. */
         void reset();
+
+        /**
+         * @brief Decodes the headers from the bytes fed so far, and no audio.
+         * @return Whether every header is decoded (@ref audio_offset is set).
+         */
+        bool read_headers();
+
+        /** @brief The serial number of the stream decoded, once its first page is in; @c std::nullopt before. */
+        std::optional<std::uint32_t> serial() const noexcept;
+
+        /** @brief The frames an Opus stream drops at its start (its pre-skip): 0 for Vorbis. */
+        std::uint32_t pre_skip() const noexcept;
+
+        /**
+         * @brief Goes to frame @p frame of the stream (as @ref decode counts
+         *        them from its start), keeping the headers: the next byte fed
+         *        is the one at @p byte_offset, the start of a page of the
+         *        stream whose granule position is at most where @p frame lies
+         *        (@ref find_ogg_page). The decoder decodes from there, learns
+         *        where it is from the first page whose packets it finishes,
+         *        and drops what comes before @p frame, so @ref decode returns
+         *        frames from @p frame on. False, changing nothing, before the
+         *        headers are decoded or after a failure.
+         */
+        bool seek(std::uint64_t byte_offset, std::uint64_t frame);
 
     private:
         struct state;

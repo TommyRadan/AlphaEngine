@@ -73,7 +73,8 @@ namespace core
     } // namespace
 
     audio::audio(std::unique_ptr<audio_output> output, std::unique_ptr<audio_decoder> decoder)
-        : m_output{std::move(output)}, m_decoder{std::move(decoder)}, m_commands{k_command_capacity}
+        : m_output{std::move(output)}, m_decoder{std::move(decoder)}, m_voices(k_max_logical_voices),
+          m_commands{k_command_capacity}
     {
         for (const auto& [name, parent] : {std::pair{"master", audio_buses::none},
                                            std::pair{"music", audio_buses::master},
@@ -153,11 +154,19 @@ namespace core
         reset_mixer_buses();
         for (std::size_t index = 0; index < m_slots.size(); ++index)
         {
-            if (m_slots[index].active)
+            if (m_slots[index].taken())
             {
                 free_slot(index, true);
             }
             m_finished[index].store(0, std::memory_order_relaxed);
+            m_cursor_generations[index].store(0, std::memory_order_relaxed);
+        }
+        for (std::size_t index = 0; index < m_voices.size(); ++index)
+        {
+            if (m_voices[index].active)
+            {
+                free_voice(index);
+            }
         }
         m_retired_clips.clear();
         m_retired_effects.clear();
@@ -436,26 +445,35 @@ namespace core
         m_overflow.erase(m_overflow.begin(), m_overflow.begin() + static_cast<std::ptrdiff_t>(handed));
     }
 
-    const audio::voice_slot* audio::resolve(audio_voice_id id) const noexcept
+    const audio::voice_record* audio::resolve(audio_voice_id id) const noexcept
     {
-        if (!id.valid() || id.index >= m_slots.size())
+        if (!id.valid() || id.index >= m_voices.size())
         {
             return nullptr;
         }
-        const voice_slot& slot = m_slots[id.index];
-        if (!slot.active || slot.generation != id.generation ||
-            m_finished[id.index].load(std::memory_order_acquire) == slot.generation)
+        const voice_record& record = m_voices[id.index];
+        if (!record.active || record.generation != id.generation)
         {
             return nullptr;
         }
-        return &slot;
+        if (record.slot != k_no_voice &&
+            m_finished[record.slot].load(std::memory_order_acquire) == m_slots[record.slot].generation)
+        {
+            return nullptr;
+        }
+        return &record;
+    }
+
+    audio::voice_record* audio::resolve(audio_voice_id id) noexcept
+    {
+        return const_cast<voice_record*>(std::as_const(*this).resolve(id));
     }
 
     std::size_t audio::find_free_slot() const noexcept
     {
         for (std::size_t i = 0; i < m_slots.size(); ++i)
         {
-            if (!m_slots[i].active)
+            if (!m_slots[i].taken())
             {
                 return i;
             }
@@ -466,7 +484,8 @@ namespace core
     void audio::free_slot(std::size_t index, bool mixer_released) noexcept
     {
         voice_slot& slot = m_slots[index];
-        slot.active = false;
+        slot.owner = k_no_voice;
+        slot.draining = false;
         if (mixer_released)
         {
             slot.clip.reset();
@@ -485,14 +504,39 @@ namespace core
         }
     }
 
+    void audio::free_voice(std::size_t index) noexcept
+    {
+        voice_record& record = m_voices[index];
+        const std::uint32_t generation = record.generation + 1;
+        record = voice_record{};
+        // Skip the invalid handle value on wrap.
+        record.generation = generation == 0 ? 1 : generation;
+    }
+
+    void audio::post_voice(const voice_record& record, command change)
+    {
+        if (record.slot == k_no_voice)
+        {
+            return;
+        }
+        change.index = record.slot;
+        change.generation = m_slots[record.slot].generation;
+        post(change);
+    }
+
     void audio::reap_finished_voices() noexcept
     {
         for (std::size_t index = 0; index < m_slots.size(); ++index)
         {
             // The mix drops its pointer to the clip before it reports the
             // voice finished (a release store), so the clip can go at once.
-            if (m_slots[index].active && m_finished[index].load(std::memory_order_acquire) == m_slots[index].generation)
+            voice_slot& slot = m_slots[index];
+            if (slot.taken() && m_finished[index].load(std::memory_order_acquire) == slot.generation)
             {
+                if (slot.owner != k_no_voice)
+                {
+                    free_voice(slot.owner);
+                }
                 free_slot(index, true);
             }
         }
@@ -505,6 +549,205 @@ namespace core
         std::erase_if(m_retired_effects, [applied](const retired_effect& retired) { return retired.after <= applied; });
     }
 
+    std::size_t audio::real_voice_count() const noexcept
+    {
+        return static_cast<std::size_t>(
+            std::count_if(m_slots.begin(), m_slots.end(), [](const voice_slot& slot) { return slot.owner != k_no_voice; }));
+    }
+
+    float audio::distance_of(const voice_record& record) const noexcept
+    {
+        const listener_record* listener = active_listener();
+        if (!record.spatial || listener == nullptr)
+        {
+            return 0.0f;
+        }
+        return core::math::length(record.position - listener->position);
+    }
+
+    float audio::audibility_of(const voice_record& record) const noexcept
+    {
+        if (record.paused)
+        {
+            return 0.0f;
+        }
+        float gain = record.gain;
+        if (record.spatial)
+        {
+            if (active_listener() == nullptr)
+            {
+                return 0.0f;
+            }
+            gain *= attenuation_gain(record.attenuation, distance_of(record)) * record.occlusion_gain;
+        }
+        // The buses it passes through on the way to the device.
+        for (audio_bus_id bus = record.bus; bus < m_buses.size(); bus = m_buses[bus].parent)
+        {
+            gain *= m_buses[bus].muted ? 0.0f : m_buses[bus].volume;
+        }
+        return std::max(gain, 0.0f);
+    }
+
+    float audio::importance_of(const voice_record& record) noexcept
+    {
+        return record.audibility * (static_cast<float>(record.priority) + 1.0f) / 256.0f;
+    }
+
+    bool audio::make_real(std::size_t index, bool fade_in)
+    {
+        const std::size_t slot_index = find_free_slot();
+        if (slot_index == m_slots.size())
+        {
+            return false;
+        }
+        voice_record& record = m_voices[index];
+        voice_slot& slot = m_slots[slot_index];
+        record.slot = static_cast<std::uint32_t>(slot_index);
+        record.stream = nullptr;
+        if (record.clip->stream.has_value())
+        {
+            // A ring of two seconds at the file's rate, starting at the
+            // voice's place, its first chunk read now so the voice starts
+            // with it.
+            const audio_clip::stream_source& source = *record.clip->stream;
+            record.stream =
+                source.ogg.has_value()
+                    ? std::make_shared<audio_stream>(
+                          source.path, *source.ogg, source.file_bytes, record.loop, source.ogg->sample_rate * 2)
+                    : std::make_shared<audio_stream>(
+                          source.path, source.layout, record.loop, source.layout.sample_rate * 2);
+            record.stream->start_at(static_cast<std::uint64_t>(record.cursor));
+            record.stream->prime();
+            record.stream->pump(m_io);
+        }
+        slot.owner = static_cast<std::uint32_t>(index);
+        slot.clip = record.clip;
+        slot.stream = record.stream;
+
+        command change;
+        change.kind = command_kind::play;
+        change.clip = record.clip.get();
+        change.stream = record.stream.get();
+        change.cursor = record.stream != nullptr ? std::floor(record.cursor) : record.cursor;
+        change.fade_in = fade_in;
+        change.gain = record.gain;
+        change.pitch = record.pitch;
+        change.pan = record.pan;
+        change.loop = record.loop;
+        change.spatial = record.spatial;
+        change.paused = record.paused;
+        change.position = record.position;
+        change.attenuation = record.attenuation;
+        change.occlusion_gain = record.occlusion_gain;
+        change.occlusion_cutoff = record.occlusion_cutoff;
+        change.bus = record.bus;
+        post_voice(record, change);
+        return true;
+    }
+
+    void audio::make_virtual(std::size_t index)
+    {
+        voice_record& record = m_voices[index];
+        const std::uint32_t slot_index = record.slot;
+        if (slot_index == k_no_voice)
+        {
+            return;
+        }
+        voice_slot& slot = m_slots[slot_index];
+        // Its place as of the mix's last block; the one it started at when
+        // the mix has not rendered it yet.
+        if (m_cursor_generations[slot_index].load(std::memory_order_acquire) == slot.generation)
+        {
+            record.cursor = m_cursors[slot_index].load(std::memory_order_relaxed);
+        }
+        const double frames = static_cast<double>(record.clip->frame_count);
+        if (record.loop && frames > 0.0)
+        {
+            record.cursor = std::fmod(record.cursor, frames);
+        }
+        command change;
+        change.kind = command_kind::fade_out;
+        post_voice(record, change);
+        // The slot keeps the clip and the stream the mix reads until the fade
+        // ends; the voice lets its stream go.
+        slot.owner = k_no_voice;
+        slot.draining = true;
+        record.slot = k_no_voice;
+        record.stream = nullptr;
+    }
+
+    void audio::steal(std::size_t index)
+    {
+        make_virtual(index);
+        free_voice(index);
+    }
+
+    template<typename Member>
+    bool audio::hold_limit(std::size_t limit, audio_limit_rule rule, const voice_record& incoming, Member member)
+    {
+        limit = std::max<std::size_t>(limit, 1);
+        for (;;)
+        {
+            std::size_t count = 0;
+            std::size_t victim = m_voices.size();
+            for (std::size_t index = 0; index < m_voices.size(); ++index)
+            {
+                const voice_record& record = m_voices[index];
+                if (!record.active || resolve({static_cast<std::uint32_t>(index), record.generation}) == nullptr ||
+                    !member(record))
+                {
+                    continue;
+                }
+                ++count;
+                if (victim == m_voices.size())
+                {
+                    victim = index;
+                    continue;
+                }
+                const voice_record& chosen = m_voices[victim];
+                bool better = false;
+                switch (rule)
+                {
+                case audio_limit_rule::steal_oldest:
+                case audio_limit_rule::refuse:
+                    better = record.serial < chosen.serial;
+                    break;
+                case audio_limit_rule::steal_quietest:
+                    better = audibility_of(record) < audibility_of(chosen);
+                    break;
+                case audio_limit_rule::steal_farthest:
+                    better = distance_of(record) > distance_of(chosen);
+                    break;
+                case audio_limit_rule::steal_lowest_priority:
+                    better = record.priority < chosen.priority ||
+                             (record.priority == chosen.priority && record.serial < chosen.serial);
+                    break;
+                }
+                if (better)
+                {
+                    victim = index;
+                }
+            }
+            if (count < limit)
+            {
+                return true;
+            }
+            const voice_record& chosen = m_voices[victim];
+            // A new voice that would itself be the one chosen is refused.
+            const bool refused = rule == audio_limit_rule::refuse ||
+                                 (rule == audio_limit_rule::steal_quietest &&
+                                  audibility_of(incoming) < audibility_of(chosen)) ||
+                                 (rule == audio_limit_rule::steal_farthest &&
+                                  distance_of(incoming) > distance_of(chosen)) ||
+                                 (rule == audio_limit_rule::steal_lowest_priority && incoming.priority < chosen.priority);
+            if (refused)
+            {
+                return false;
+            }
+            steal(victim);
+        }
+    }
+
     audio_voice_id audio::play(const audio_play_params& params)
     {
         if (params.clip == nullptr || params.clip->frame_count == 0)
@@ -513,48 +756,15 @@ namespace core
         }
 
         reap_finished_voices();
-        const std::size_t index = find_free_slot();
-        if (index == m_slots.size())
-        {
-            if (!m_voice_cap_warned)
-            {
-                LOG_WRN("core::audio: voice cap (%zu) reached; dropping a playback request", k_max_voices);
-                m_voice_cap_warned = true;
-            }
-            return {};
-        }
 
-        voice_slot& slot = m_slots[index];
-        slot.active = true;
-        slot.clip = params.clip;
-        slot.stream = nullptr;
-        if (params.clip->stream.has_value())
-        {
-            // A ring of two seconds at the file's rate, its first chunk read
-            // now so the voice starts with it.
-            const audio_clip::stream_source& source = *params.clip->stream;
-            slot.stream =
-                source.ogg.has_value()
-                    ? std::make_shared<audio_stream>(
-                          source.path, *source.ogg, source.file_bytes, params.loop, source.ogg->sample_rate * 2)
-                    : std::make_shared<audio_stream>(
-                          source.path, source.layout, params.loop, source.layout.sample_rate * 2);
-            slot.stream->prime();
-            slot.stream->pump(m_io);
-        }
-
-        command change;
-        change.kind = command_kind::play;
-        change.index = static_cast<std::uint32_t>(index);
-        change.generation = slot.generation;
-        change.clip = params.clip.get();
-        change.stream = slot.stream.get();
-        change.gain = params.gain;
-        change.pitch = sanitized_pitch(params.pitch);
-        change.pan = params.pan;
-        change.loop = params.loop;
-        change.spatial = params.spatial;
-        change.position = params.position;
+        voice_record incoming;
+        incoming.clip = params.clip;
+        incoming.gain = params.gain;
+        incoming.pitch = sanitized_pitch(params.pitch);
+        incoming.pan = params.pan;
+        incoming.loop = params.loop;
+        incoming.spatial = params.spatial;
+        incoming.position = params.position;
         audio_attenuation attenuation;
         attenuation.curve = params.curve;
         attenuation.min_distance = params.min_distance;
@@ -563,10 +773,109 @@ namespace core
         attenuation.point_count =
             static_cast<std::uint32_t>(std::min(params.curve_points.size(), k_max_audio_curve_points));
         std::copy_n(params.curve_points.begin(), attenuation.point_count, attenuation.points.begin());
-        change.attenuation = sanitize(attenuation);
-        change.bus = valid_bus(params.bus) ? params.bus : audio_buses::master;
-        post(change);
-        return audio_voice_id{change.index, change.generation};
+        incoming.attenuation = sanitize(attenuation);
+        incoming.bus = valid_bus(params.bus) ? params.bus : audio_buses::master;
+        incoming.priority = params.priority;
+        incoming.concurrency = concurrency(params.concurrency) != nullptr ? params.concurrency : 0;
+        incoming.audibility = audibility_of(incoming);
+
+        // Where it starts, in source frames.
+        const double frames = static_cast<double>(params.clip->frame_count);
+        double cursor = std::isfinite(params.start_offset) && params.start_offset > 0.0
+                            ? params.start_offset * static_cast<double>(params.clip->sample_rate)
+                            : 0.0;
+        if (params.loop)
+        {
+            cursor = std::fmod(cursor, frames);
+        }
+        else if (cursor >= frames)
+        {
+            return {};
+        }
+        incoming.cursor = cursor;
+
+        const audio_clip* clip = params.clip.get();
+        if (params.clip_limit > 0 &&
+            !hold_limit(params.clip_limit,
+                        params.clip_limit_rule,
+                        incoming,
+                        [clip](const voice_record& record) { return record.clip.get() == clip; }))
+        {
+            return {};
+        }
+        if (const audio_concurrency* group = concurrency(incoming.concurrency))
+        {
+            const audio_concurrency_id id = incoming.concurrency;
+            if (!hold_limit(group->max_voices,
+                            group->rule,
+                            incoming,
+                            [id](const voice_record& record) { return record.concurrency == id; }))
+            {
+                return {};
+            }
+        }
+
+        auto free_record = std::find_if(m_voices.begin(), m_voices.end(), [](const voice_record& record)
+                                        { return !record.active; });
+        if (free_record == m_voices.end())
+        {
+            // Every voice is taken: the least important of no higher priority makes way.
+            std::size_t victim = m_voices.size();
+            for (std::size_t index = 0; index < m_voices.size(); ++index)
+            {
+                voice_record& record = m_voices[index];
+                record.audibility = audibility_of(record);
+                if (record.priority <= incoming.priority &&
+                    (victim == m_voices.size() || importance_of(record) < importance_of(m_voices[victim])))
+                {
+                    victim = index;
+                }
+            }
+            if (victim == m_voices.size())
+            {
+                if (!m_voice_cap_warned)
+                {
+                    LOG_WRN("core::audio: every one of the %zu voices plays something more important; dropping a "
+                            "playback request",
+                            k_max_logical_voices);
+                    m_voice_cap_warned = true;
+                }
+                return {};
+            }
+            steal(victim);
+            free_record = m_voices.begin() + static_cast<std::ptrdiff_t>(victim);
+        }
+
+        const auto index = static_cast<std::size_t>(free_record - m_voices.begin());
+        incoming.generation = free_record->generation;
+        incoming.active = true;
+        incoming.serial = ++m_next_serial;
+        *free_record = std::move(incoming);
+        voice_record& record = *free_record;
+
+        // Real at once within the budget, or in place of a real voice that
+        // matters less; virtual otherwise, until it matters enough.
+        if (real_voice_count() >= m_max_real)
+        {
+            std::size_t weakest = m_voices.size();
+            for (std::size_t other = 0; other < m_voices.size(); ++other)
+            {
+                if (m_voices[other].active && m_voices[other].slot != k_no_voice &&
+                    (weakest == m_voices.size() || importance_of(m_voices[other]) < importance_of(m_voices[weakest])))
+                {
+                    weakest = other;
+                }
+            }
+            if (weakest != m_voices.size() && importance_of(record) > importance_of(m_voices[weakest]))
+            {
+                make_virtual(weakest);
+            }
+        }
+        if (real_voice_count() < m_max_real)
+        {
+            make_real(index, false);
+        }
+        return audio_voice_id{static_cast<std::uint32_t>(index), record.generation};
     }
 
     void audio::play_one_shot(const std::shared_ptr<audio_clip>& clip, float gain, float pan)
@@ -580,30 +889,32 @@ namespace core
 
     void audio::stop(audio_voice_id id)
     {
-        if (resolve(id) == nullptr)
+        const voice_record* record = resolve(id);
+        if (record == nullptr)
         {
             return;
         }
-        command change;
-        change.kind = command_kind::stop;
-        change.index = id.index;
-        change.generation = id.generation;
-        post(change);
-        // The mix may be playing the voice until it applies the stop, so the
-        // clip is retired rather than dropped.
-        free_slot(id.index, false);
+        if (record->slot != k_no_voice)
+        {
+            command change;
+            change.kind = command_kind::stop;
+            post_voice(*record, change);
+            // The mix may be playing the voice until it applies the stop, so
+            // the clip is retired rather than dropped.
+            free_slot(record->slot, false);
+        }
+        free_voice(id.index);
     }
 
     void audio::set_paused(audio_voice_id id, bool paused)
     {
-        if (resolve(id) != nullptr)
+        if (voice_record* record = resolve(id))
         {
+            record->paused = paused;
             command change;
             change.kind = command_kind::set_paused;
-            change.index = id.index;
-            change.generation = id.generation;
             change.paused = paused;
-            post(change);
+            post_voice(*record, change);
         }
     }
 
@@ -612,100 +923,252 @@ namespace core
         return resolve(id) != nullptr;
     }
 
+    bool audio::is_virtual(audio_voice_id id) const
+    {
+        const voice_record* record = resolve(id);
+        return record != nullptr && record->slot == k_no_voice;
+    }
+
+    void audio::set_priority(audio_voice_id id, std::uint8_t priority)
+    {
+        if (voice_record* record = resolve(id))
+        {
+            record->priority = priority;
+        }
+    }
+
+    audio_voice_counts audio::voice_counts() const noexcept
+    {
+        audio_voice_counts counts;
+        for (std::size_t index = 0; index < m_voices.size(); ++index)
+        {
+            const voice_record& record = m_voices[index];
+            if (resolve({static_cast<std::uint32_t>(index), record.generation}) == nullptr)
+            {
+                continue;
+            }
+            if (record.slot != k_no_voice)
+            {
+                ++counts.real;
+            }
+            else
+            {
+                ++counts.virtualized;
+            }
+        }
+        return counts;
+    }
+
+    void audio::set_max_voices(std::size_t count) noexcept
+    {
+        m_max_real = std::clamp<std::size_t>(count, 1, k_max_voices);
+    }
+
+    audio_concurrency_id audio::define_concurrency(std::string_view name, const audio_concurrency& rule)
+    {
+        if (name.empty())
+        {
+            LOG_WRN("core::audio: a concurrency group needs a name");
+            return 0;
+        }
+        audio_concurrency sane = rule;
+        sane.max_voices = std::max<std::uint32_t>(sane.max_voices, 1);
+        if (const audio_concurrency_id id = find_concurrency(name); id != 0)
+        {
+            m_concurrency[id - 1].rule = sane;
+            return id;
+        }
+        m_concurrency.push_back({std::string{name}, sane});
+        return static_cast<audio_concurrency_id>(m_concurrency.size());
+    }
+
+    audio_concurrency_id audio::find_concurrency(std::string_view name) const noexcept
+    {
+        for (std::size_t index = 0; index < m_concurrency.size(); ++index)
+        {
+            if (m_concurrency[index].name == name)
+            {
+                return static_cast<audio_concurrency_id>(index + 1);
+            }
+        }
+        return 0;
+    }
+
+    const audio_concurrency* audio::concurrency(audio_concurrency_id id) const noexcept
+    {
+        return id != 0 && id <= m_concurrency.size() ? &m_concurrency[id - 1].rule : nullptr;
+    }
+
+    void audio::advance_virtual_voices(double delta_seconds) noexcept
+    {
+        const double seconds = std::clamp(delta_seconds, 0.0, 1.0);
+        for (std::size_t index = 0; index < m_voices.size(); ++index)
+        {
+            voice_record& record = m_voices[index];
+            if (!record.active || record.slot != k_no_voice || record.paused)
+            {
+                continue;
+            }
+            const double frames = static_cast<double>(record.clip->frame_count);
+            record.cursor += seconds * static_cast<double>(record.pitch) * static_cast<double>(m_time_scale) *
+                             static_cast<double>(record.clip->sample_rate);
+            if (record.cursor >= frames)
+            {
+                if (record.loop)
+                {
+                    record.cursor = std::fmod(record.cursor, frames);
+                }
+                else
+                {
+                    free_voice(index);
+                }
+            }
+        }
+    }
+
+    void audio::balance_voices()
+    {
+        std::vector<std::uint32_t> order;
+        order.reserve(m_voices.size());
+        for (std::size_t index = 0; index < m_voices.size(); ++index)
+        {
+            voice_record& record = m_voices[index];
+            if (record.active)
+            {
+                record.audibility = audibility_of(record);
+                order.push_back(static_cast<std::uint32_t>(index));
+            }
+        }
+        // Most important first; a real voice is held a little above its
+        // importance, so two of about the same do not trade places frame by
+        // frame, and among equals the real ones and then the older ones come
+        // first.
+        constexpr float k_hold = 1.05f;
+        const auto key = [this](std::uint32_t index)
+        {
+            const voice_record& record = m_voices[index];
+            return importance_of(record) * (record.slot != k_no_voice ? k_hold : 1.0f);
+        };
+        std::sort(order.begin(),
+                  order.end(),
+                  [this, &key](std::uint32_t a, std::uint32_t b)
+                  {
+                      const float key_a = key(a);
+                      const float key_b = key(b);
+                      if (key_a != key_b)
+                      {
+                          return key_a > key_b;
+                      }
+                      const voice_record& first = m_voices[a];
+                      const voice_record& second = m_voices[b];
+                      if (first.priority != second.priority)
+                      {
+                          return first.priority > second.priority;
+                      }
+                      const bool real_a = first.slot != k_no_voice;
+                      const bool real_b = second.slot != k_no_voice;
+                      if (real_a != real_b)
+                      {
+                          return real_a;
+                      }
+                      return first.serial < second.serial;
+                  });
+        const std::size_t wanted = std::min(order.size(), m_max_real);
+        for (std::size_t rank = wanted; rank < order.size(); ++rank)
+        {
+            make_virtual(order[rank]);
+        }
+        for (std::size_t rank = 0; rank < wanted; ++rank)
+        {
+            if (m_voices[order[rank]].slot == k_no_voice && !make_real(order[rank], true))
+            {
+                // No slot free until the fades out end; the next update tries again.
+                break;
+            }
+        }
+    }
+
     void audio::set_gain(audio_voice_id id, float gain)
     {
-        if (resolve(id) != nullptr)
+        if (voice_record* record = resolve(id))
         {
+            record->gain = gain;
             command change;
             change.kind = command_kind::set_gain;
-            change.index = id.index;
-            change.generation = id.generation;
             change.gain = gain;
-            post(change);
+            post_voice(*record, change);
         }
     }
 
     void audio::set_pitch(audio_voice_id id, float pitch)
     {
-        if (resolve(id) != nullptr)
+        if (voice_record* record = resolve(id))
         {
+            record->pitch = sanitized_pitch(pitch);
             command change;
             change.kind = command_kind::set_pitch;
-            change.index = id.index;
-            change.generation = id.generation;
-            change.pitch = sanitized_pitch(pitch);
-            post(change);
+            change.pitch = record->pitch;
+            post_voice(*record, change);
         }
     }
 
     void audio::set_pan(audio_voice_id id, float pan)
     {
-        if (resolve(id) != nullptr)
+        if (voice_record* record = resolve(id))
         {
+            record->pan = pan;
             command change;
             change.kind = command_kind::set_pan;
-            change.index = id.index;
-            change.generation = id.generation;
             change.pan = pan;
-            post(change);
+            post_voice(*record, change);
         }
     }
 
     void audio::set_position(audio_voice_id id, const core::math::vec3& position)
     {
-        if (resolve(id) != nullptr)
+        if (voice_record* record = resolve(id))
         {
+            record->position = position;
             command change;
             change.kind = command_kind::set_position;
-            change.index = id.index;
-            change.generation = id.generation;
             change.position = position;
-            post(change);
+            post_voice(*record, change);
         }
     }
 
     void audio::set_attenuation(audio_voice_id id, float min_distance, float max_distance, float rolloff)
     {
-        if (resolve(id) != nullptr)
-        {
-            command change;
-            change.kind = command_kind::set_attenuation;
-            change.index = id.index;
-            change.generation = id.generation;
-            audio_attenuation attenuation;
-            attenuation.min_distance = min_distance;
-            attenuation.max_distance = max_distance;
-            attenuation.rolloff = rolloff;
-            change.attenuation = sanitize(attenuation);
-            post(change);
-        }
+        audio_attenuation attenuation;
+        attenuation.min_distance = min_distance;
+        attenuation.max_distance = max_distance;
+        attenuation.rolloff = rolloff;
+        set_attenuation(id, attenuation);
     }
 
     void audio::set_occlusion(audio_voice_id id, float gain, float cutoff_hz)
     {
-        if (resolve(id) != nullptr)
+        if (voice_record* record = resolve(id))
         {
+            record->occlusion_gain = std::isfinite(gain) ? std::clamp(gain, 0.0f, 1.0f) : 1.0f;
+            record->occlusion_cutoff =
+                std::isfinite(cutoff_hz) ? std::clamp(cutoff_hz, 10.0f, k_open_cutoff) : k_open_cutoff;
             command change;
             change.kind = command_kind::set_occlusion;
-            change.index = id.index;
-            change.generation = id.generation;
-            change.occlusion_gain = std::isfinite(gain) ? std::clamp(gain, 0.0f, 1.0f) : 1.0f;
-            change.occlusion_cutoff =
-                std::isfinite(cutoff_hz) ? std::clamp(cutoff_hz, 10.0f, k_open_cutoff) : k_open_cutoff;
-            post(change);
+            change.occlusion_gain = record->occlusion_gain;
+            change.occlusion_cutoff = record->occlusion_cutoff;
+            post_voice(*record, change);
         }
     }
 
     void audio::set_attenuation(audio_voice_id id, const audio_attenuation& attenuation)
     {
-        if (resolve(id) != nullptr)
+        if (voice_record* record = resolve(id))
         {
+            record->attenuation = sanitize(attenuation);
             command change;
             change.kind = command_kind::set_attenuation;
-            change.index = id.index;
-            change.generation = id.generation;
-            change.attenuation = sanitize(attenuation);
-            post(change);
+            change.attenuation = record->attenuation;
+            post_voice(*record, change);
         }
     }
 
@@ -1125,16 +1588,16 @@ namespace core
 
     void audio::set_bus(audio_voice_id id, audio_bus_id bus)
     {
-        if (resolve(id) == nullptr || !valid_bus(bus))
+        voice_record* record = resolve(id);
+        if (record == nullptr || !valid_bus(bus))
         {
             return;
         }
+        record->bus = bus;
         command change;
         change.kind = command_kind::set_voice_bus;
-        change.index = id.index;
-        change.generation = id.generation;
         change.bus = bus;
-        post(change);
+        post_voice(*record, change);
     }
 
     void audio::set_time_scale(float scale)
@@ -1283,7 +1746,7 @@ namespace core
     {
         for (const voice_slot& slot : m_slots)
         {
-            if (slot.active && slot.stream != nullptr)
+            if (slot.taken() && slot.stream != nullptr)
             {
                 slot.stream->pump(m_io);
             }
@@ -1322,6 +1785,8 @@ namespace core
 
         reap_finished_voices();
         release_retired_clips();
+        advance_virtual_voices(delta_seconds);
+        balance_voices();
     }
 
     // --- The mix ------------------------------------------------------------
@@ -1419,8 +1884,8 @@ namespace core
             v.generation = change.generation;
             v.clip = change.clip;
             v.stream = change.stream;
-            v.cursor = 0.0;
-            v.paused = false;
+            v.cursor = change.cursor;
+            v.paused = change.paused;
             v.gain = change.gain;
             v.pitch = change.pitch;
             v.pan = change.pan;
@@ -1429,11 +1894,15 @@ namespace core
             v.position = change.position;
             v.attenuation = change.attenuation;
             v.bus = change.bus;
-            v.occlusion_gain_target = 1.0f;
-            v.occlusion_cutoff_target = k_open_cutoff;
-            v.occlusion_gain = 1.0f;
-            v.occlusion_log_cutoff = std::log(k_open_cutoff);
+            v.occlusion_gain_target = change.occlusion_gain;
+            v.occlusion_cutoff_target = change.occlusion_cutoff;
+            v.occlusion_gain = change.occlusion_gain;
+            v.occlusion_log_cutoff = std::log(change.occlusion_cutoff);
             v.filter_state = {};
+            v.fade = change.fade_in ? 0.0f : 1.0f;
+            v.fade_from = v.fade;
+            v.fade_to = v.fade;
+            v.fading_out = false;
             // A voice that starts through the head model starts in it, from
             // silence; one that moves into it later fades in.
             v.binaural.reset();
@@ -1481,6 +1950,9 @@ namespace core
             break;
         case command_kind::set_voice_bus:
             v.bus = change.bus;
+            break;
+        case command_kind::fade_out:
+            v.fading_out = true;
             break;
         case command_kind::play:
         case command_kind::set_time_scale:
@@ -1622,8 +2094,17 @@ namespace core
         // The voice's playback rate: its pitch at the game's time scale. At 0
         // it holds its place and contributes nothing.
         const double rate = static_cast<double>(v.pitch) * static_cast<double>(m_mixer.time_scale);
-        if (!v.active || v.paused || v.clip == nullptr || !(rate > 0.0))
+        if (!v.active || v.clip == nullptr)
         {
+            return;
+        }
+        if (v.paused || !(rate > 0.0))
+        {
+            // Silent where it is: a voice fading out has nothing left to fade.
+            if (v.fading_out)
+            {
+                finish(v, index);
+            }
             return;
         }
         float left_gain = 0.0f;
@@ -1662,6 +2143,13 @@ namespace core
         }
 
         ease_occlusion(v, frame_count);
+        // The fade of voice management: in or out across this block, by a
+        // block's worth.
+        v.fade_from = v.fade;
+        v.fade = v.fading_out ? 0.0f
+                              : std::min(1.0f,
+                                         v.fade + static_cast<float>(frame_count) / static_cast<float>(k_block_frames));
+        v.fade_to = v.fade;
         const bool binaural = begin_binaural(v, direction, binaural_gain, frame_count);
         if (binaural && v.binaural_wanted && listener.present)
         {
@@ -1670,6 +2158,7 @@ namespace core
         if (v.stream != nullptr)
         {
             mix_stream(v, index, rate, left_gain, right_gain, binaural, out, frame_count);
+            end_block(v, index);
             return;
         }
 
@@ -1716,6 +2205,24 @@ namespace core
                 }
             }
         }
+        end_block(v, index);
+    }
+
+    void audio::end_block(voice& v, std::size_t index) noexcept
+    {
+        if (!v.active)
+        {
+            return;
+        }
+        if (v.fading_out)
+        {
+            // Faded out across the block: it ends here.
+            finish(v, index);
+            return;
+        }
+        // Where it is, for the main thread to take should it go virtual.
+        m_cursors[index].store(v.cursor, std::memory_order_relaxed);
+        m_cursor_generations[index].store(v.generation, std::memory_order_release);
     }
 
     bool audio::begin_binaural(voice& v, const hrtf_direction& direction, float gain, std::size_t frame_count) noexcept

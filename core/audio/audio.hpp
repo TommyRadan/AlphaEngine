@@ -100,6 +100,25 @@ namespace core
      * listener's up axis as well as its right one. A stereo clip is panned
      * either way. A voice crossfades between the two over a block when the
      * mode changes while it plays.
+     *
+     * **Voice management.** @ref play gives a voice up to
+     * @ref k_max_logical_voices at once, each with a priority
+     * (@ref audio_play_params::priority). Only the most important hold a
+     * slot of the mix, at most @ref max_voices (@ref set_max_voices, the
+     * `audio.max_voices` setting); the rest are virtual: silent, their place
+     * in the clip moving on by time, pitch and the time scale on the main
+     * thread, and real again from that place, fading in over a block, once
+     * they are important enough. A voice's importance, weighed in
+     * @ref update and in @ref play, is its priority times how loud it is at
+     * the active listener: its gain, its distance curve, its occlusion and
+     * its buses' volumes. A voice that loses its slot fades out over a block
+     * in it. A streamed voice gives up its ring while virtual and starts a
+     * new one at its place when real again (@ref audio_stream::start_at).
+     * Limits on how many voices play at once, a concurrency group's
+     * (@ref define_concurrency) and a clip's
+     * (@ref audio_play_params::clip_limit), stop a voice by their rule
+     * (@ref audio_limit_rule), which fades out over a block, or refuse the new
+     * one.
      */
     struct ALPHA_API audio
     {
@@ -187,11 +206,20 @@ namespace core
         void set_io(async_io* io) noexcept;
 
         /**
-         * @brief Starts playing @p params on a free voice.
+         * @brief Starts playing @p params on a new voice, real when one of
+         *        the mix's slots is free within @ref max_voices or the voice
+         *        is more important than a real one (which goes virtual), and
+         *        virtual otherwise (see the class notes).
+         *
+         * The clip's limit (@ref audio_play_params::clip_limit) and the
+         * concurrency group's (@ref audio_play_params::concurrency) are held
+         * first, each stopping a voice by its rule or refusing this one. With
+         * every one of the @ref k_max_logical_voices voices taken, the least
+         * important voice of no higher priority is stopped for it.
          * @return A handle to the new voice, or an invalid one when
-         *         @c params.clip is null/empty or every voice is busy (the
-         *         request is dropped and logged once; there is no voice
-         *         stealing).
+         *         @c params.clip is null/empty, its start offset is past the
+         *         end of a clip that does not loop, a limit refused it, or no
+         *         voice could be found for it (logged once).
          */
         audio_voice_id play(const audio_play_params& params);
 
@@ -205,11 +233,49 @@ namespace core
         void set_paused(audio_voice_id id, bool paused);
 
         /**
-         * @brief Whether @p id names a voice still playing (or paused). A
-         *        voice that reached its end turns false once the mix has
-         *        played its last frame.
+         * @brief Whether @p id names a voice still playing (or paused), real
+         *        or virtual. A voice that reached its end turns false once
+         *        the mix has played its last frame; a stolen one at once.
          */
         bool is_playing(audio_voice_id id) const;
+
+        /** @brief Whether @p id names a playing voice that is virtual: silent, holding no slot of the mix. */
+        bool is_virtual(audio_voice_id id) const;
+
+        /** @brief Gives voice @p id the priority @p priority (0 to 255), weighed from the next @ref update. */
+        void set_priority(audio_voice_id id, std::uint8_t priority);
+
+        /** @brief The voices playing now, real and virtual. */
+        audio_voice_counts voice_counts() const noexcept;
+
+        /**
+         * @brief At most @p count voices are real, from the next @ref update:
+         *        1 to @ref k_max_voices (clamped); @ref k_default_max_voices
+         *        until set.
+         */
+        void set_max_voices(std::size_t count) noexcept;
+
+        /** @brief The most voices that are real at once (see @ref set_max_voices). */
+        std::size_t max_voices() const noexcept
+        {
+            return m_max_real;
+        }
+
+        /**
+         * @brief Defines the concurrency group @p name, or gives the one of
+         *        that name @p rule: a voice played in it
+         *        (@ref audio_play_params::concurrency) past
+         *        @c rule.max_voices (at least 1) stops one of its voices by
+         *        @c rule.rule or is refused.
+         * @return The group's id; 0 (logged) for an empty name.
+         */
+        audio_concurrency_id define_concurrency(std::string_view name, const audio_concurrency& rule);
+
+        /** @brief The concurrency group named @p name, or 0. */
+        audio_concurrency_id find_concurrency(std::string_view name) const noexcept;
+
+        /** @brief The rule of concurrency group @p id, or null for an unknown id. */
+        const audio_concurrency* concurrency(audio_concurrency_id id) const noexcept;
 
         void set_gain(audio_voice_id id, float gain);
         void set_pitch(audio_voice_id id, float pitch);
@@ -443,8 +509,12 @@ namespace core
         static constexpr std::uint32_t k_mixer_sample_rate = 48000;
         /** @brief Fixed channel count (stereo) every clip is converted to and the mixer runs at. */
         static constexpr std::uint32_t k_mixer_channels = 2;
-        /** @brief Maximum number of voices mixed at once; a @ref play beyond this is dropped. */
-        static constexpr std::size_t k_max_voices = 32;
+        /** @brief The mix's slots: the most voices @ref set_max_voices lets be real at once. */
+        static constexpr std::size_t k_max_voices = 64;
+        /** @brief The voices real at once until @ref set_max_voices says otherwise. */
+        static constexpr std::size_t k_default_max_voices = 32;
+        /** @brief The most voices playing at once, real and virtual. */
+        static constexpr std::size_t k_max_logical_voices = 512;
         /** @brief Maximum number of buses, the built-in ones included. */
         static constexpr std::size_t k_max_buses = 16;
         /** @brief Maximum number of ducking rules. */
@@ -459,6 +529,9 @@ namespace core
         static constexpr float k_occlusion_ease_seconds = 0.05f;
 
     private:
+        // Names no voice or slot.
+        static constexpr std::uint32_t k_no_voice = UINT32_MAX;
+
         // --- Commands: the main thread's side of the hand-over ---------
 
         enum class command_kind : std::uint8_t
@@ -482,6 +555,7 @@ namespace core
             set_duck,
             set_bus_effects,
             set_effect_params,
+            fade_out,
         };
 
         // One change for the mix to apply. A voice command names the voice
@@ -515,22 +589,63 @@ namespace core
             std::array<audio_effect*, k_max_bus_effects> effects{};
             audio_effect* effect{nullptr};       // set_effect_params
             audio_effect_params effect_params{}; // set_effect_params
+            double cursor{0.0};                  // play: the source frame it starts at
+            bool fade_in{false};                 // play: from silence over a block
             bool loop{false};                    // play
             bool spatial{false};                 // play
-            bool paused{false};                  // set_paused
+            bool paused{false};                  // play, set_paused
             bool has_listener{false};            // set_listener
         };
 
-        // The main thread's mirror of one voice slot: whether it is taken,
-        // the generation its current (or next) voice carries, and the clip
-        // that voice plays, held here so the mix can read it by pointer.
+        // The main thread's mirror of one slot of the mix: the voice that
+        // holds it (k_no_voice for none), whether it is fading out a voice
+        // that lost it, the generation its current (or next) voice in the mix
+        // carries, and the clip (and stream) the mix reads there, held here
+        // until the mix lets go of them.
         struct voice_slot
+        {
+            std::uint32_t owner{k_no_voice};
+            bool draining{false};
+            std::uint32_t generation{1};
+            std::shared_ptr<audio_clip> clip;
+            std::shared_ptr<audio_stream> stream;
+
+            bool taken() const noexcept
+            {
+                return owner != k_no_voice || draining;
+            }
+        };
+
+        // The main thread's record of one voice, real or virtual: how it
+        // plays, as the last calls set it, the slot it holds (k_no_voice
+        // while virtual) and, while virtual, its place in the clip.
+        struct voice_record
         {
             bool active{false};
             std::uint32_t generation{1};
             std::shared_ptr<audio_clip> clip;
-            // The voice's stream, for a streamed clip; the main thread fills it.
+            // A real voice's stream, for a streamed clip.
             std::shared_ptr<audio_stream> stream;
+            std::uint32_t slot{k_no_voice};
+            // Source frames: where a virtual voice is, or where a real one started.
+            double cursor{0.0};
+            float gain{1.0f};
+            float pitch{1.0f};
+            float pan{0.0f};
+            bool loop{false};
+            bool spatial{false};
+            bool paused{false};
+            core::math::vec3 position{};
+            audio_attenuation attenuation{};
+            audio_bus_id bus{0};
+            float occlusion_gain{1.0f};
+            float occlusion_cutoff{k_open_cutoff};
+            std::uint8_t priority{128};
+            audio_concurrency_id concurrency{0};
+            // The order voices started in, oldest lowest.
+            std::uint64_t serial{0};
+            // How loud it is at the active listener, as last weighed.
+            float audibility{0.0f};
         };
 
         // One effect on a bus: its id, its parameters as the main thread
@@ -614,6 +729,13 @@ namespace core
             float shaping_to{1.0f};
             float filter_coefficient{1.0f};
             std::size_t shaping_frames{1};
+            // Voice management's fade: in from 0 over a block as a voice
+            // becomes real, out to 0 over a block as it loses its slot, after
+            // which it ends; this block ramps from one to the other.
+            float fade{1.0f};
+            float fade_from{1.0f};
+            float fade_to{1.0f};
+            bool fading_out{false};
             // Binaural rendering (audio_spatialization::hrtf): the head
             // model's state; whether this block places the voice through it,
             // and whether the block before fed it; and how much of the voice
@@ -630,8 +752,9 @@ namespace core
             {
                 filter_state[0] += filter_coefficient * (left - filter_state[0]);
                 filter_state[1] += filter_coefficient * (right - filter_state[1]);
-                const float gain = shaping_from + (shaping_to - shaping_from) * static_cast<float>(frame + 1) /
-                                                      static_cast<float>(shaping_frames);
+                const float along = static_cast<float>(frame + 1) / static_cast<float>(shaping_frames);
+                const float gain = (shaping_from + (shaping_to - shaping_from) * along) *
+                                   (fade_from + (fade_to - fade_from) * along);
                 left = filter_state[0] * gain;
                 right = filter_state[1] * gain;
             }
@@ -723,15 +846,53 @@ namespace core
         // at its own rate, or returns nullptr and logs why.
         std::shared_ptr<audio_clip> decode_ogg(const std::vector<std::byte>& bytes, const std::string& label);
 
-        // Main thread: the mirror slot @p id names, if its voice is still
-        // live — not stopped, and not reported finished by the mix.
-        const voice_slot* resolve(audio_voice_id id) const noexcept;
+        // Main thread: the record @p id names, if its voice is still live —
+        // not stopped, and not reported finished by the mix.
+        const voice_record* resolve(audio_voice_id id) const noexcept;
+        voice_record* resolve(audio_voice_id id) noexcept;
+        // Main thread: a slot of the mix no voice holds or fades out in, or
+        // k_max_voices.
         std::size_t find_free_slot() const noexcept;
         // Main thread: frees slot @p index. Its clip is dropped at once when
         // the mix has already let go of it, else once the mix has applied
         // every command posted so far.
         void free_slot(std::size_t index, bool mixer_released) noexcept;
+        // Main thread: frees record @p index (not its slot).
+        void free_voice(std::size_t index) noexcept;
+        // Main thread: posts @p change for voice @p record when it is real,
+        // naming its slot.
+        void post_voice(const voice_record& record, command change);
         void reap_finished_voices() noexcept;
+        // Main thread: the voices that hold a slot of the mix.
+        std::size_t real_voice_count() const noexcept;
+        // Main thread: how loud voice @p record is at the active listener
+        // (its gain, distance curve, occlusion and buses' volumes; 0 while
+        // paused, and for a spatial voice with no listener).
+        float audibility_of(const voice_record& record) const noexcept;
+        // Main thread: @p record's distance from the active listener; 0 for
+        // a non-spatial voice or with no listener.
+        float distance_of(const voice_record& record) const noexcept;
+        // Main thread: how much voice @p record matters, its priority times its audibility.
+        static float importance_of(const voice_record& record) noexcept;
+        // Main thread: gives voice @p index a free slot of the mix, starting
+        // it there at its place (from silence over a block with @p fade_in);
+        // false, and nothing changed, with no slot free.
+        bool make_real(std::size_t index, bool fade_in);
+        // Main thread: takes voice @p index's slot, which fades it out over a
+        // block, keeping its place in the clip.
+        void make_virtual(std::size_t index);
+        // Main thread: stops voice @p index, fading it out over a block when real.
+        void steal(std::size_t index);
+        // Main thread: holds a limit of @p limit voices by @p rule over the
+        // voices @p member picks, against a new voice like @p incoming:
+        // false when the new voice is refused.
+        template<typename Member>
+        bool hold_limit(std::size_t limit, audio_limit_rule rule, const voice_record& incoming, Member member);
+        // Main thread: moves every virtual voice on by @p delta_seconds,
+        // ending one that runs past the end of a clip it does not loop.
+        void advance_virtual_voices(double delta_seconds) noexcept;
+        // Main thread: makes the most important voices real and the rest virtual.
+        void balance_voices();
         void release_retired_clips();
         void post_listener_pose();
         const listener_record* active_listener() const noexcept;
@@ -792,6 +953,9 @@ namespace core
         bool begin_binaural(voice& v, const hrtf_direction& direction, float gain, std::size_t frame_count) noexcept;
         // Eases voice @p v's occlusion by a block of @p frame_count frames and sets that block's shaping.
         void ease_occlusion(voice& v, std::size_t frame_count) noexcept;
+        // After a block of voice @p v (slot @p index): ends a voice that
+        // faded out, and publishes the place of one that plays on.
+        void end_block(voice& v, std::size_t index) noexcept;
         // Ends voice @p v (slot @p index) and reports it to the main thread.
         void finish(voice& v, std::size_t index) noexcept;
 
@@ -803,6 +967,16 @@ namespace core
 
         // Main thread.
         std::array<voice_slot, k_max_voices> m_slots;
+        std::vector<voice_record> m_voices;
+        std::size_t m_max_real{k_default_max_voices};
+        std::uint64_t m_next_serial{0};
+        // The concurrency groups by id less 1.
+        struct concurrency_record
+        {
+            std::string name;
+            audio_concurrency rule{};
+        };
+        std::vector<concurrency_record> m_concurrency;
         std::vector<bus_record> m_buses;
         // The ducking rules by slot; a slot's id is its index plus 1.
         std::array<bool, k_max_ducks> m_ducks{};
@@ -847,6 +1021,10 @@ namespace core
         // Per slot, the generation of the last voice that reached its end in
         // the mix (0 for none yet).
         std::array<std::atomic<std::uint32_t>, k_max_voices> m_finished{};
+        // Per slot, where the voice there is in its clip (source frames) as of
+        // the last block, and the generation of that voice, stored after it.
+        std::array<std::atomic<double>, k_max_voices> m_cursors{};
+        std::array<std::atomic<std::uint32_t>, k_max_voices> m_cursor_generations{};
         // Per bus, the peak level of the last block the mix rendered.
         std::array<std::atomic<float>, k_max_buses> m_bus_levels{};
         // Per bus, the gain ducking gave the last block.

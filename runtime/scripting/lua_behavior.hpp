@@ -187,7 +187,12 @@
  *   model, core/audio/audio_hrtf.hpp), @c set_spatialization(name) changes
  *   it (an unknown name is an error), crossfading each voice into the new
  *   placement, and @c binaural_voices() counts the voices the last mixed
- *   block placed through the head model; @c save_settings() writes the
+ *   block placed through the head model; @c define_concurrency(name,
+ *   max_voices, [rule]) defines a concurrency group (@c "oldest",
+ *   @c "quietest", @c "farthest", @c "lowest_priority" or @c "refuse"),
+ *   @c voice_counts() gives the voices playing as @c {real, virtual}, and
+ *   @c max_voices() and @c set_max_voices(n) read and set how many the mix
+ *   plays at once (the rest virtual); @c save_settings() writes the
  *   built-in buses' volumes and the spatialization to the user's settings
  *   file for the next start; @c middleware() names the audio middleware
  *   playing in place of the mixer (runtime/audio_middleware.hpp; @c nil for
@@ -527,7 +532,9 @@
  *   @c rebuild() and @c particle_position(i) (from 1; @c nil out of range
  *   or before it is simulated);
  *   an audio source: @c play(), @c stop(),
- *   @c playing, @c gain, @c pitch, @c bus (the mixer bus it plays into,
+ *   @c playing, @c gain, @c pitch, @c priority (0 to 255),
+ *   @c concurrency (the group it plays in, by name), the read-only
+ *   @c virtual, @c bus (the mixer bus it plays into,
  *   by name), @c min_distance, @c max_distance, @c rolloff, @c curve
  *   (@c "linear", @c "inverse", @c "exponential" or @c "custom") and
  *   @c curve_points (a custom curve's, at most eight @c vec2s of a

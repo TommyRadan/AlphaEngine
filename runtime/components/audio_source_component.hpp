@@ -92,6 +92,12 @@ namespace runtime
             float occlusion_time{0.15f};                 // seconds to ease most of the way to a new occlusion
 
             std::string bus{"master"}; // the mixer bus the source plays into, by name (core::audio::find_bus)
+
+            // How much the source matters, 0 to 255, when the mixer chooses which voices are real
+            // (core::audio_play_params::priority), and the concurrency group it plays in, by name
+            // (core::audio::define_concurrency; empty for none).
+            std::uint8_t priority{128};
+            std::string concurrency;
         };
 
         /** @brief Empty component — plays nothing until @ref set_clip / a new @ref config is applied. */
@@ -183,6 +189,30 @@ namespace runtime
         {
             return m_config.spatial;
         }
+
+        /** @brief Changes the priority (0 to 255), live if a voice is currently playing. */
+        void set_priority(std::uint8_t priority);
+        std::uint8_t priority() const noexcept
+        {
+            return m_config.priority;
+        }
+
+        /**
+         * @brief Sets the concurrency group the source plays in, by name, from
+         *        its next @ref play; empty for none. An unknown name plays in
+         *        none (logged once the source plays).
+         */
+        void set_concurrency(std::string group) noexcept
+        {
+            m_config.concurrency = std::move(group);
+        }
+        const std::string& concurrency() const noexcept
+        {
+            return m_config.concurrency;
+        }
+
+        /** @brief Whether the source's voice plays virtually: silent while more important voices hold the mix. */
+        bool is_virtual() const;
 
         /**
          * @brief Changes the distances and rolloff of the distance curve,
