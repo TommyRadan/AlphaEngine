@@ -752,49 +752,6 @@ namespace assets
             return core::guid::parse(hex).value_or(core::guid{});
         }
 
-        // The mean linear colour of the texture file at @p file; nullopt when it cannot be decoded.
-        std::optional<core::math::vec4> mean_color(const std::filesystem::path& file)
-        {
-            try
-            {
-                const decoded_texture decoded =
-                    decode_texture_file(file, color_space::srgb, compressed_format_support{});
-                if (decoded.has_levels())
-                {
-                    return std::nullopt;
-                }
-                const image& pixels = decoded.image;
-                const std::size_t count = static_cast<std::size_t>(pixels.get_width()) * pixels.get_height();
-                if (count == 0)
-                {
-                    return std::nullopt;
-                }
-                const auto linear = [](std::uint8_t value)
-                {
-                    const double c = value / 255.0;
-                    return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4);
-                };
-                double sum[4] = {0.0, 0.0, 0.0, 0.0};
-                for (std::size_t index = 0; index < count; ++index)
-                {
-                    const color& texel = pixels.get_pixels()[index];
-                    sum[0] += linear(texel.r);
-                    sum[1] += linear(texel.g);
-                    sum[2] += linear(texel.b);
-                    sum[3] += texel.a / 255.0;
-                }
-                const auto n = static_cast<double>(count);
-                return core::math::vec4{static_cast<float>(sum[0] / n),
-                                        static_cast<float>(sum[1] / n),
-                                        static_cast<float>(sum[2] / n),
-                                        static_cast<float>(sum[3] / n)};
-            }
-            catch (const std::exception&)
-            {
-                return std::nullopt; // the decoder logged why
-            }
-        }
-
         // What cooking a world gives: its cooked file's text, the records of the HLOD models it wrote and how many.
         struct cooked_world
         {
@@ -914,8 +871,36 @@ namespace assets
                 const auto found = geometry.find(model + fragment);
                 return found != geometry.end() && found->second ? &*found->second : nullptr;
             };
-            const hlod_color_loader load_color = [&](const std::string& path, const std::string& guid)
-            { return mean_color(source_of(current_path(path, guid))); };
+            // The textures the cells' materials name, decoded once for the whole world: an image of its texels as
+            // stored, or none for one that cannot be decoded into one.
+            std::map<std::string, std::optional<image>> textures;
+            const hlod_texture_loader load_texture = [&](const std::string& path,
+                                                         const std::string& guid) -> const image*
+            {
+                const std::string file = current_path(path, guid);
+                auto [entry, made] = textures.try_emplace(file);
+                if (made)
+                {
+                    try
+                    {
+                        decoded_texture decoded =
+                            decode_texture_file(source_of(file), color_space::srgb, compressed_format_support{});
+                        if (!decoded.has_levels() && decoded.image.get_width() > 0)
+                        {
+                            entry->second = std::move(decoded.image);
+                        }
+                    }
+                    catch (const std::exception& failure)
+                    {
+                        LOG_WRN("cook: %s: the texture %s cannot be baked into an HLOD (%s); its material's factors "
+                                "stand alone",
+                                label.c_str(),
+                                file.c_str(),
+                                failure.what());
+                    }
+                }
+                return entry->second ? &*entry->second : nullptr;
+            };
 
             std::vector<std::filesystem::path> written;
             const auto give_up = [&written]() -> std::optional<cooked_world>
@@ -1058,7 +1043,8 @@ namespace assets
                             cell.name.c_str());
                     continue;
                 }
-                std::optional<cell_hlod> hlod = build_cell_hlod(*scene_text, load_mesh, load_color, {}, &error);
+                std::optional<cell_hlod> hlod =
+                    build_textured_cell_hlod(*scene_text, load_mesh, load_texture, {}, {}, &error);
                 if (!hlod)
                 {
                     if (!error.empty())
@@ -1111,7 +1097,60 @@ namespace assets
                     return give_up();
                 }
 
-                const core::math::vec4& color = hlod->base_color;
+                // Its baked textures, named like its model for source paths no file holds, <name>.<kind>.png,
+                // which the manifest maps to the KTX2 files written here; the material draws with them in place of
+                // the mean colour.
+                nlohmann::ordered_json material_fields;
+                if (hlod->textures)
+                {
+                    const struct
+                    {
+                        const char* kind;
+                        const char* field;
+                        const image* pixels;
+                        color_space space;
+                    } maps[] = {{"base_color", "albedo_map", &hlod->textures->base_color, color_space::srgb},
+                                {"normal", "normal_map", &hlod->textures->normal, color_space::linear},
+                                {"orm", "orm_map", &hlod->textures->orm, color_space::linear}};
+                    material_fields["base_color"] = {1.0, 1.0, 1.0, 1.0};
+                    material_fields["roughness"] = 1.0;
+                    material_fields["metalness"] = 1.0;
+                    for (const auto& map : maps)
+                    {
+                        asset_record texture;
+                        texture.guid = stable_guid(id.to_string() + "/" + map.kind);
+                        texture.path = name + "." + map.kind + ".png";
+                        texture.importer = "texture";
+                        texture.settings = {{"color_space", map.space == color_space::srgb ? "srgb" : "linear"}};
+                        texture.cooked = std::string{k_cooked_directory} + "/" + texture.guid.to_string() + ".ktx2";
+                        if (database.find(texture.path) != nullptr)
+                        {
+                            LOG_ERR("cook: %s: the HLOD of cell '%s' would be written over the content's own %s",
+                                    label.c_str(),
+                                    cell.name.c_str(),
+                                    texture.path.c_str());
+                            return give_up();
+                        }
+                        const std::vector<std::byte> encoded = encode_ktx2_rgba8(*map.pixels, map.space, true);
+                        written.push_back(output_root / core::os::utf8_path(texture.cooked));
+                        if (encoded.empty() || !write_bytes(written.back(), encoded.data(), encoded.size()))
+                        {
+                            LOG_ERR("cook: %s: the HLOD texture %s of cell '%s' could not be written",
+                                    label.c_str(),
+                                    map.kind,
+                                    cell.name.c_str());
+                            return give_up();
+                        }
+                        material_fields[map.field] = texture.path;
+                        cooked.records.push_back(std::move(texture));
+                    }
+                }
+                else
+                {
+                    const core::math::vec4& color = hlod->base_color;
+                    material_fields["base_color"] = {color.x, color.y, color.z, color.w};
+                    material_fields["roughness"] = 1.0;
+                }
                 const nlohmann::ordered_json hlod_scene = {
                     {"format", "alphaengine.scene"},
                     {"version", 3},
@@ -1123,14 +1162,11 @@ namespace assets
                            {"active", true},
                            {"transform", {{"position", {0, 0, 0}}, {"rotation", {1, 0, 0, 0}}, {"scale", {1, 1, 1}}}},
                            {"components",
-                            nlohmann::ordered_json::array({{{"type", "mesh"},
-                                                            {"fields",
-                                                             {{"mesh", "gltf:" + model + "#mesh0/prim0"},
-                                                              {"material",
-                                                               {{"type", "standard"},
-                                                                {"fields",
-                                                                 {{"base_color", {color.x, color.y, color.z, color.w}},
-                                                                  {"roughness", 1.0}}}}}}}}})}}})}};
+                            nlohmann::ordered_json::array(
+                                {{{"type", "mesh"},
+                                  {"fields",
+                                   {{"mesh", "gltf:" + model + "#mesh0/prim0"},
+                                    {"material", {{"type", "standard"}, {"fields", material_fields}}}}}}})}}})}};
                 const std::string scene_bytes = hlod_scene.dump(4) + "\n";
                 written.push_back(output_root / core::os::utf8_path(scene_file));
                 if (!write_bytes(written.back(), scene_bytes.data(), scene_bytes.size()))

@@ -118,8 +118,9 @@ It holds:
   a world edited as one naming its `objects`, a split scene whose objects `world_partition.hpp` sorts into the cells of the grids their roots' `world_object` component names (or the persistent level) by the centre of what they draw, an object of data layers into its cell's part of that set, `<cell>__<layers>.scene.json` (`partition_world`; `partition_world_file` writes the cells as split scenes in `<world>.cells/` and the world with them, what an editor's save and Lua's `world.partition` run; the cook partitions it again into `<world>.partition/`),
   a cell's `hlod` and the world's `hlod_distance` naming the simplified stand-in it draws for the cell from afar) and world cell HLODs (`hlod_build.hpp`: `build_cell_hlod` merges the static meshes of a cell's scene file in world space into one mesh,
   rebuilt from their references — a procedural shape's key, a glTF primitive — and simplified through meshoptimizer, with one colour,
-  the materials' base colours times their albedo maps' means by triangles;
-  the cook gives each cell of a world with an HLOD distance one, a cooked model the manifest lists for `<world>.hlod/<guid>.glb` and a scene drawing it,
+  the materials' base colours times their albedo maps' means by triangles,
+  or, `build_textured_cell_hlod`, unwrapped with xatlas and given textures baked on the CPU from the surface of the merged meshes nearest each texel: its base colour (the material's factor times its albedo map), its normal in the HLOD's tangent frame and its roughness and metalness, `hlod_textures`;
+  the cook gives each cell of a world with an HLOD distance one, a cooked model the manifest lists for `<world>.hlod/<guid>.glb`, its textures as KTX2 files the manifest lists for `<world>.hlod/<guid>.<kind>.png` and a scene drawing it with a standard material of them,
   `<world>.hlod/<guid>.scene.json`, which the cooked world names, the GUID made from the world's and the cell's names);
 - split scene files (`scene_objects.hpp`: a scene file of the split form and its object files, one per top-level node, `<scene>.objects/<guid>.object.json`, which no importer claims,
   so they get no meta; `join_scene_objects` joins them into the whole form, by their orders and GUIDs, and `read_scene_source` reads a native scene file of either form as one document,

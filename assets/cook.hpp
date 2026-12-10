@@ -89,8 +89,12 @@
  *   with each cell given an HLOD (assets/hlod_build.hpp) built from its
  *   scene's static meshes: the merged, simplified mesh as a cooked model,
  *   @c cooked/<guid>.amodel, which the manifest lists for the source path
- *   @c <world>.hlod/<guid>.glb no file holds, and a scene of one node
- *   drawing it in the cell's colour, @c <world>.hlod/<guid>.scene.json,
+ *   @c <world>.hlod/<guid>.glb no file holds, its textures baked from the
+ *   cell's materials (base colour, normal and ORM, @c cooked/<guid>.ktx2,
+ *   listed for @c <world>.hlod/<guid>.<kind>.png), and a scene of one node
+ *   drawing it with a standard material of those textures (or, for a mesh
+ *   that cannot be unwrapped, the cell's mean colour),
+ *   @c <world>.hlod/<guid>.scene.json,
  *   which the cooked world names as the cell's @c hlod (@c <world> is the
  *   world's path without @c .world.json, and the GUID is made from the
  *   world's and the cell's names, so a cook of the same content gives the
@@ -175,7 +179,8 @@
  * - **lightmap UVs** (assets/lightmap_uv.hpp): xatlas measures chart angles
  *   with @c acosf, @c atan2f, @c sinf and @c cosf, so a model whose meta
  *   sets @c lightmap may be charted and packed differently;
- * - a world cell's **HLOD** colour, whose sRGB decode is @c std::pow;
+ * - a world cell's **HLOD**: its textures' sRGB conversions are
+ *   @c std::pow, and its UVs are xatlas', as a lightmap's are;
  * - a **fracture**'s pieces, whose faces' corners are ordered by
  *   @c std::atan2, which can swap two corners at almost the same angle.
  */
