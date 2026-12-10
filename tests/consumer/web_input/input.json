@@ -1,0 +1,25 @@
+{
+    "ready": "web input: ready",
+    "steps": [
+        { "click": [640, 270] },
+        { "wait": 300 },
+        { "key": "KeyA" },
+        { "exit_pointer_lock": true },
+        { "wait": 300 },
+        { "tap": [320, 135] },
+        { "wait": 300 },
+        { "visibility": "hidden" },
+        { "wait": 300 },
+        { "visibility": "visible" },
+        { "wait": 300 }
+    ],
+    "expect": [
+        "web input: audio_unlocked",
+        "web input: mouse_down left",
+        "web input: key_down a",
+        "web input: pointer_lock_lost",
+        "web input: touch",
+        "web input: app_suspended",
+        "web input: app_resumed"
+    ]
+}

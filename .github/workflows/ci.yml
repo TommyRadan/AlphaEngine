@@ -2401,7 +2401,9 @@ jobs:
   # Chromium, on the null backend and on WebGPU over SwiftShader, with
   # --fail-on-error (scripts/run_web_game.mjs), the threaded build on a
   # cross-origin-isolated page and the single-threaded one on a page without
-  # the headers.
+  # the headers; then the web input game is driven with a click, a key, a
+  # touch, the pointer lock left and the tab hidden and shown, and its log
+  # checked (--input).
   # ---------------------------------------------------------------------------
   web:
     name: web (${{ matrix.threads == 'ON' && 'threaded' || 'single-threaded' }})
@@ -2498,6 +2500,13 @@ jobs:
             done
             echo "::endgroup::"
           done
+          # The browser's input and lifecycle, driven through the page
+          # (tests/consumer/web_input/input.json), on WebGPU: the null
+          # backend opens no canvas to send input to.
+          echo "::group::web_input"
+          node scripts/run_web_game.mjs "${bin}/web_input/alpha_consumer_web_input.html" "${isolated[@]}" \
+            --input tests/consumer/web_input/input.json -- --backend webgpu --fail-on-error
+          echo "::endgroup::"
 
   # ---------------------------------------------------------------------------
   # samples: the sample games of the AlphaSamples repository (its main),

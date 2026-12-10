@@ -139,7 +139,8 @@ There is no `docs/` tree: reference material lives in doxygen comments next to t
   `alpha_add_game()` writes `<game>.html`, `.js`, `.wasm` and `.data`, the last Emscripten's preloaded file package holding the cooked `project.json`, mounted at `/` where the page's executable finds it,
   and beside them the project's content cooked into one archive, `content.apak`, which the engine reads by range over HTTP (`platform/web_content.hpp`): the page fetches what the engine reads at once before `main()` runs (`cmake/web/content.js`), a worker fetches a range as it reads it and the main thread's reads are fetched ahead (`core::byte_source::fetch`);
   the page's URL query is the command line (`<game>.html?--frames=60&--backend=null`), and `SERVER` is refused.
-  `node scripts/run_web_game.mjs <game>.html [--isolated] -- <options>` runs a game in headless Chromium, with WebGPU on SwiftShader, and exits with its exit code;
+  `node scripts/run_web_game.mjs <game>.html [--isolated] -- <options>` runs a game in headless Chromium, with WebGPU on SwiftShader, and exits with its exit code,
+  and with `--input <steps.json>` drives it with clicks, keys, touches, the pointer lock's exit and the tab hidden and shown, and checks its log for the lines the file expects (`tests/consumer/web_input/`);
   the unit tests run under Node (`node Binaries/alpha_tests.js`; threaded, `main` on a worker of its own, `PROXY_TO_PTHREAD`).
 - **Running a game:** a game's executable (`alpha_add_game()`) runs the project whose `project.json` the build wrote beside it,
   or `--project <path>` (a project file, or the directory holding its `project.json`; `ALPHAENGINE_PROJECT` does the same).
@@ -580,6 +581,7 @@ its include check (`cmake/module_includes.cmake`) resolves every first-party hea
   checking that a tools build carries the DXC library beside each.
 - **`web`** (Linux, the pinned emsdk; matrix: threaded, single-threaded) — builds the host tools natively (`alpha_shaderc` with the WebGPU backend on native Dawn), the engine and its unit tests with Emscripten (the `web` preset, warnings as errors) and runs the tests under Node,
   then builds `tests/consumer/` for the web with the same host tools, and runs each game 60 frames in headless Chromium, on the null backend and on WebGPU over SwiftShader, with `--fail-on-error` (`scripts/run_web_game.mjs`),
+  and drives the web input game (`tests/consumer/web_input/`) with a click, a key, a touch, the pointer lock left and the tab hidden and shown, checking its script's log,
   the threaded build on a cross-origin-isolated page and the single-threaded one on a page without the headers.
 - **`samples`**
   — AlphaSamples' own workflow (`TommyRadan/AlphaSamples/.github/workflows/ci.yml@main`, called with `workflow_call`), run on its `main` with this engine commit in place of the engine its submodule pins: its runner built with GCC, Clang + libc++, MSVC and Apple Clang in each configuration,

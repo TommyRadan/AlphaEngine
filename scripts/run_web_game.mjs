@@ -4,7 +4,7 @@
 // Runs a web game (the <game>.html alpha_add_game() writes in a web build,
 // cmake/web.cmake) in headless Chromium and exits with the game's exit code.
 //
-//   node scripts/run_web_game.mjs <game.html> [--isolated] [--timeout <seconds>] [-- <game options>...]
+//   node scripts/run_web_game.mjs <game.html> [--isolated] [--timeout <seconds>] [--input <steps.json>] [-- <game options>...]
 //
 // It serves the page's directory over HTTP on a free local port, with the
 // cross-origin-isolation headers (COOP and COEP) when --isolated is given,
@@ -14,6 +14,16 @@
 // shell sets window.alpha_exit_code. A page that does not stop within the
 // timeout (120 s by default) fails the run. Chromium runs with WebGPU on
 // its SwiftShader adapter, the software one a machine without a GPU has.
+//
+// With --input <steps.json> it drives the game instead (tests/consumer/web_input/input.json): once the page logs
+// the file's "ready" line it runs each step, then waits until every line of "expect" has been logged and the run
+// passes, or fails it at the timeout naming the lines missing; the game is not waited for to stop. A step is one of
+//   { "click": [x, y] }          a left click at the page point
+//   { "key": "KeyA" }            a key pressed and released (Playwright's key names)
+//   { "tap": [x, y] }            a touch (the page is made with touch support)
+//   { "exit_pointer_lock": true } the pointer lock let go, as Escape does
+//   { "visibility": "hidden" }   the tab hidden ("visible": shown again), as switching tabs does
+//   { "wait": milliseconds }
 //
 // It needs Playwright (require('playwright') or `npm install playwright`) and
 // a Chromium it can launch: PLAYWRIGHT_CHROMIUM_EXECUTABLE names one, else
@@ -29,7 +39,8 @@ const require = createRequire(import.meta.url);
 function usage(message)
 {
     console.error(`run_web_game: ${message}`);
-    console.error('usage: node run_web_game.mjs <game.html> [--isolated] [--timeout <seconds>] [-- <game options>...]');
+    console.error(
+        'usage: node run_web_game.mjs <game.html> [--isolated] [--timeout <seconds>] [--input <steps.json>] [-- <game options>...]');
     process.exit(2);
 }
 
@@ -38,6 +49,7 @@ let page_file = null;
 let isolated = false;
 let timeout_seconds = 120;
 let game_options = [];
+let input_file = null;
 for (let i = 0; i < argv.length; ++i)
 {
     const argument = argv[i];
@@ -54,6 +66,10 @@ for (let i = 0; i < argv.length; ++i)
     {
         timeout_seconds = Number(argv[++i]);
     }
+    else if (argument === '--input')
+    {
+        input_file = argv[++i];
+    }
     else if (page_file === null)
     {
         page_file = argument;
@@ -66,6 +82,11 @@ for (let i = 0; i < argv.length; ++i)
 if (page_file === null)
 {
     usage('no page given');
+}
+const input = input_file === null ? null : JSON.parse(await readFile(input_file, 'utf8'));
+if (input !== null && (typeof input.ready !== 'string' || !Array.isArray(input.steps) || !Array.isArray(input.expect)))
+{
+    usage(`${input_file} needs "ready", "steps" and "expect"`);
 }
 
 const root = resolve(dirname(page_file));
@@ -147,6 +168,80 @@ for (let i = 0; i < game_options.length; ++i)
 }
 const url = `http://127.0.0.1:${port}/${page_name}${query.size > 0 ? '?' + query.toString() : ''}`;
 
+// Resolves once some logged line contains each of @p lines, or rejects at the deadline naming those missing.
+function wait_for_lines(logged, lines, deadline, set_wake)
+{
+    const missing = () => lines.filter((line) => !logged.some((text) => text.includes(line)));
+    return new Promise((done, failed) =>
+    {
+        const check = () =>
+        {
+            const left = missing();
+            if (left.length === 0)
+            {
+                clearTimeout(timer);
+                set_wake(() => {});
+                done();
+            }
+        };
+        const timer = setTimeout(() =>
+        {
+            set_wake(() => {});
+            failed(new Error(`never logged: ${missing().join(', ')}`));
+        }, Math.max(0, deadline - Date.now()));
+        set_wake(check);
+        check();
+    });
+}
+
+// Runs the steps of --input once the game is ready, then checks the log; returns the run's exit code.
+async function drive(page, logged, set_wake)
+{
+    const deadline = Date.now() + timeout_seconds * 1000;
+    await wait_for_lines(logged, [input.ready], deadline, set_wake);
+    for (const step of input.steps)
+    {
+        console.log(`run_web_game: step ${JSON.stringify(step)}`);
+        if (step.click)
+        {
+            await page.mouse.click(step.click[0], step.click[1]);
+        }
+        else if (step.key)
+        {
+            await page.keyboard.press(step.key);
+        }
+        else if (step.tap)
+        {
+            await page.touchscreen.tap(step.tap[0], step.tap[1]);
+        }
+        else if (step.exit_pointer_lock)
+        {
+            await page.evaluate(() => document.exitPointerLock());
+        }
+        else if (step.visibility)
+        {
+            // A headless page is never hidden: the document reads as the step says and hears the change.
+            await page.evaluate((state) =>
+            {
+                Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+                Object.defineProperty(document, 'hidden', { configurable: true, get: () => state === 'hidden' });
+                document.dispatchEvent(new Event('visibilitychange'));
+            }, step.visibility);
+        }
+        else if (step.wait !== undefined)
+        {
+            await page.waitForTimeout(step.wait);
+        }
+        else
+        {
+            throw new Error(`unknown step ${JSON.stringify(step)}`);
+        }
+    }
+    await wait_for_lines(logged, input.expect, deadline, set_wake);
+    console.log(`run_web_game: every expected line was logged (${input.expect.length})`);
+    return 0;
+}
+
 const { chromium } = require('playwright');
 const launch_options = {
     args: ['--enable-unsafe-swiftshader', '--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader'],
@@ -159,17 +254,33 @@ const browser = await chromium.launch(launch_options);
 let code = 1;
 try
 {
-    const page = await browser.newPage();
-    page.on('console', (message) => console.log(message.text()));
+    const context = await browser.newContext({ hasTouch: input !== null });
+    const page = await context.newPage();
+    const logged = [];
+    let on_logged = () => {};
+    page.on('console', (message) =>
+    {
+        const text = message.text();
+        console.log(text);
+        logged.push(text);
+        on_logged();
+    });
     page.on('pageerror', (error) => console.log(`page error: ${error.message}`));
     console.log(`run_web_game: ${url}${isolated ? ' (cross-origin isolated)' : ''}`);
     await page.goto(url);
-    await page.waitForFunction(() => window.alpha_exit_code !== undefined, null, {
-        timeout: timeout_seconds * 1000,
-        polling: 250,
-    });
-    code = await page.evaluate(() => window.alpha_exit_code);
-    console.log(`run_web_game: the game exited with ${code}`);
+    if (input === null)
+    {
+        await page.waitForFunction(() => window.alpha_exit_code !== undefined, null, {
+            timeout: timeout_seconds * 1000,
+            polling: 250,
+        });
+        code = await page.evaluate(() => window.alpha_exit_code);
+        console.log(`run_web_game: the game exited with ${code}`);
+    }
+    else
+    {
+        code = await drive(page, logged, (wake) => { on_logged = wake; });
+    }
 }
 catch (error)
 {

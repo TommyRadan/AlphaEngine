@@ -21,6 +21,9 @@
 #                 loaded from beside it with the shared engine
 #                 (ALPHAENGINE_SHARED), linked into it with the static
 #                 engine, from the same sources
+#   web_input/    in the web build alone, a scene whose script logs the
+#                 browser's input and lifecycle events, which
+#                 scripts/run_web_game.mjs --input drives (input.json)
 #
 # and a tool built through the engine's tools contract, as an editor is,
 # in the tools configurations (Debug, Development) of the static or the
@@ -187,6 +190,10 @@ endforeach()
 
 if("scripting" IN_LIST ALPHAENGINE_FEATURES)
     add_subdirectory(lua_game)
+    # The browser's input, driven in headless Chromium (web_input/input.json).
+    if(EMSCRIPTEN)
+        add_subdirectory(web_input)
+    endif()
 endif()
 add_subdirectory(native_game)
 # The tool, in a single-config build of a tools configuration, against
