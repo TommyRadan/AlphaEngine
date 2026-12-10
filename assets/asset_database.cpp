@@ -202,6 +202,7 @@ namespace assets
             {".fracture.json", "fracture"},
             {".btree.json", "behavior_tree"},
             {".envquery.json", "env_query"},
+            {".statetree.json", "state_tree"},
             {".probe.ktx2", "reflection_capture"},
             {".lightmap.ktx2", "lightmap"},
             {".irradiance.ktx2", "irradiance_volume"},

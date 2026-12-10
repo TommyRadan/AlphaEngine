@@ -130,6 +130,7 @@ namespace assets
      * @c particle_effect (.particles.json, assets/particle_effect.hpp),
      * @c behavior_tree (.btree.json, assets/behavior_tree.hpp),
      * @c env_query (.envquery.json, assets/env_query.hpp),
+     * @c state_tree (.statetree.json, assets/state_tree.hpp),
      * @c animation_graph (.animgraph.json,
      * runtime/animation/animation_graph.hpp), @c world (.world.json, a
      * streamed world's layout, assets/world_layout.hpp), @c material_graph
