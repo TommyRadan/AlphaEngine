@@ -77,6 +77,7 @@
 #include <runtime/audio_middleware.hpp>
 #include <runtime/components/audio_event_component.hpp>
 #include <runtime/components/audio_listener_component.hpp>
+#include <runtime/components/audio_propagation.hpp>
 #include <runtime/components/audio_reverb_zone_component.hpp>
 #include <runtime/components/audio_source_component.hpp>
 #include <runtime/dialogue.hpp>
@@ -1447,6 +1448,15 @@ namespace runtime
                 [this](const frame_time& frame)
                 { update_audio_occlusion(*scenes, *physics, *audio, static_cast<float>(frame.unscaled_delta)); });
 #endif
+            // Without physics no rays reach between rooms: the walls muffle a source fully.
+            add(stage::audio,
+                "audio_propagation",
+                order::audio_propagation,
+                always,
+                [this](const frame_time& frame) {
+                    update_sound_propagation(
+                        *scenes, *audio, ALPHA_WITH_PHYSICS != 0, static_cast<float>(frame.unscaled_delta));
+                });
         }
         add(stage::audio,
             "sound_containers",

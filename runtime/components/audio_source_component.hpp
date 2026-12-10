@@ -383,6 +383,42 @@ namespace runtime
          */
         float doppler_rate() const;
 
+        /**
+         * @brief Plays the source from @p position, at @p gain and low-passed at
+         *        @p cutoff in place of its occlusion's, until
+         *        @ref clear_propagation: how the engine's sound propagation
+         *        (runtime/components/audio_propagation.hpp) places a source in
+         *        another room than the listener, @p apparent being where its
+         *        sound seems to come from and @p weight how much of it comes
+         *        through the portals rather than the wall.
+         */
+        void set_propagation(const core::math::dvec3& position,
+                             float gain,
+                             float cutoff,
+                             const core::math::dvec3& apparent,
+                             float weight);
+
+        /** @brief Plays the source from its node again, shaped by its occlusion alone. */
+        void clear_propagation();
+
+        /** @brief How much of the source comes through portals, 0 to 1, as the propagation eased it; 0 without. */
+        float propagation_weight() const noexcept
+        {
+            return m_propagated ? m_propagation_weight : 0.0f;
+        }
+
+        /** @brief Where the source seems to come from: its path's point on the listener's side, or its node. */
+        const core::math::dvec3& apparent_position() const noexcept
+        {
+            return m_propagated ? m_apparent : m_position;
+        }
+
+        /** @brief Whether the engine's sound propagation places the source now. */
+        bool is_propagated() const noexcept
+        {
+            return m_propagated;
+        }
+
         /** @brief The node's world position the last @ref sync took, which a spatial voice plays at. */
         const core::math::dvec3& position() const noexcept
         {
@@ -415,6 +451,12 @@ namespace runtime
         audio_velocity_tracker m_velocity;
         // Hands a playing voice or sound the shape the settings give.
         void post_shape();
+        // Where the sound propagation plays the source from, where it seems to come from and how much of it comes
+        // through portals, while it does.
+        bool m_propagated{false};
+        core::math::dvec3 m_propagated_position{};
+        core::math::dvec3 m_apparent{};
+        float m_propagation_weight{0.0f};
         // The occlusion eased to so far, and the one last handed to the voice (-1 for none yet).
         float m_occlusion{0.0f};
         float m_posted_occlusion{-1.0f};

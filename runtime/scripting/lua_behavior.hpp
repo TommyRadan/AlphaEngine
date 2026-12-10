@@ -607,7 +607,9 @@
  *   (core/audio/audio_spatial.hpp), the read-only @c doppler_rate and
  *   @c velocity, and @c set_velocity(v), @c clear_velocity() and
  *   @c reset_velocity() (an explicit velocity, measuring again, a
- *   teleport); an audio event (the middleware's,
+ *   teleport), @c apparent_position, @c propagated and
+ *   @c propagation_weight (its path through portals from another room,
+ *   runtime/components/audio_propagation.hpp); an audio event (the middleware's,
  *   runtime/components/audio_event_component.hpp): @c play(), @c stop(),
  *   @c set_parameter(name, value), @c parameter(name) (@c nil when it holds
  *   none), the read-only @c playing, @c event and @c volume.

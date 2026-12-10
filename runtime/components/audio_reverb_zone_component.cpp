@@ -17,6 +17,7 @@
 #include <core/log.hpp>
 #include <core/math/math.hpp>
 #include <runtime/components/audio_listener_component.hpp>
+#include <runtime/components/audio_room_component.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
 #include <runtime/scene_manager.hpp>
@@ -351,6 +352,25 @@ void runtime::reverb_zone_mixer::update(scene_manager& scenes, core::audio& mixe
                 room->weight += weight;
                 room->weighted_wet += weight * std::max(settings.wet_gain, 0.0f);
                 room->weighted_pre_delay += weight * std::max(settings.pre_delay, 0.0f);
+            });
+        // A room with a reverb is a zone of its box.
+        scenes.scene_at(index).each_visited<audio_room_component>(
+            [&](node& owner, audio_room_component& room)
+            {
+                if (!room.configuration().reverb)
+                {
+                    return;
+                }
+                const audio_reverb_zone_component zone{room.reverb_zone()};
+                const core::audio_bus_id bus = mixer.find_bus(zone.configuration().bus);
+                if (bus == core::audio_buses::none)
+                {
+                    return;
+                }
+                const float weight = listener != nullptr
+                                         ? zone.weight(math::relative_to(owner.world_matrix(), position), math::vec3{})
+                                         : 0.0f;
+                self.zones[bus].push_back({zone.settings(), weight});
             });
     }
 

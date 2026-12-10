@@ -70,8 +70,12 @@ if(ALPHAENGINE_WITH_AUDIO)
         audio_event_component.hpp
         audio_listener_component.cpp
         audio_listener_component.hpp
+        audio_propagation.cpp
+        audio_propagation.hpp
         audio_reverb_zone_component.cpp
         audio_reverb_zone_component.hpp
+        audio_room_component.cpp
+        audio_room_component.hpp
         audio_source_component.cpp
         audio_source_component.hpp
         component_types_audio.cpp

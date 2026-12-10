@@ -177,7 +177,8 @@ namespace runtime
         inline constexpr int sound_containers = -75; ///< The sound containers' delays, chains and blends.
         inline constexpr int music = -70;            ///< The music's next segments, stems' gains and beat events.
         inline constexpr int dialogue = -65; ///< The spoken lines end, start from their queues and follow speakers.
-        inline constexpr int audio_occlusion = -50;    ///< Each spatial source's occlusion, from physics raycasts.
+        inline constexpr int audio_occlusion = -50;   ///< Each spatial source's occlusion, from physics raycasts.
+        inline constexpr int audio_propagation = -40; ///< Sources in other rooms placed by their paths through portals.
         inline constexpr int audio_reverb_zones = -25; ///< The buses' reverbs, from the zones around the listener.
         inline constexpr int audio_sync = 0;        ///< The time scale and the listener pose go to the mixer's thread.
         inline constexpr int audio_middleware = 50; ///< The listener, the events and the frame go to the middleware.

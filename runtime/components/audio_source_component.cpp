@@ -67,17 +67,19 @@ void runtime::audio_source_component::sync(node& owner, double delta_seconds)
     m_position = owner.world_position();
     m_direction = forward_of(owner);
     const core::math::vec3 velocity = m_velocity.measure(m_position, delta_seconds);
+    // A propagated source keeps playing from where the propagation put it until its next update.
+    const core::math::dvec3& heard = m_propagated ? m_propagated_position : m_position;
     if (m_config.spatial && m_voice.valid())
     {
         if (core::audio* audio = m_audio)
         {
-            audio->set_position(m_voice, audio->local_position(m_position));
+            audio->set_position(m_voice, audio->local_position(heard));
             audio->set_motion(m_voice, velocity, m_direction);
         }
     }
     if (m_config.spatial && m_instance.valid() && m_sounds != nullptr)
     {
-        m_sounds->set_position(m_instance, m_position);
+        m_sounds->set_position(m_instance, heard);
         m_sounds->set_motion(m_instance, velocity, m_direction);
     }
 }
@@ -482,6 +484,59 @@ void runtime::audio_source_component::set_occlusion(
     m_config.occlusion_time = ease_seconds;
 }
 
+void runtime::audio_source_component::set_propagation(
+    const core::math::dvec3& position, float gain, float cutoff, const core::math::dvec3& apparent, float weight)
+{
+    m_propagated = true;
+    m_propagated_position = position;
+    m_apparent = apparent;
+    m_propagation_weight = weight;
+    core::audio* audio = m_audio;
+    if (audio == nullptr)
+    {
+        return;
+    }
+    // The occlusion hands the voice its shaping again once the propagation lets go.
+    m_posted_occlusion = -1.0f;
+    if (m_voice.valid())
+    {
+        audio->set_position(m_voice, audio->local_position(position));
+        audio->set_occlusion(m_voice, gain, cutoff);
+    }
+    if (m_instance.valid() && m_sounds != nullptr)
+    {
+        m_sounds->set_position(m_instance, position);
+        for (const core::audio_voice_id voice : m_sounds->voices(m_instance))
+        {
+            audio->set_occlusion(voice, gain, cutoff);
+        }
+    }
+}
+
+void runtime::audio_source_component::clear_propagation()
+{
+    if (!m_propagated)
+    {
+        return;
+    }
+    m_propagated = false;
+    m_propagation_weight = 0.0f;
+    m_posted_occlusion = -1.0f;
+    core::audio* audio = m_audio;
+    if (audio == nullptr || !m_config.spatial)
+    {
+        return;
+    }
+    if (m_voice.valid())
+    {
+        audio->set_position(m_voice, audio->local_position(m_position));
+    }
+    if (m_instance.valid() && m_sounds != nullptr)
+    {
+        m_sounds->set_position(m_instance, m_position);
+    }
+}
+
 void runtime::audio_source_component::apply_occlusion(float target, float delta_seconds)
 {
     const float goal = m_config.occlusion && std::isfinite(target) ? std::clamp(target, 0.0f, 1.0f) : 0.0f;
@@ -494,7 +549,8 @@ void runtime::audio_source_component::apply_occlusion(float target, float delta_
     {
         m_occlusion = goal;
     }
-    if (m_audio == nullptr)
+    // The propagation shapes a propagated source in place of the occlusion.
+    if (m_audio == nullptr || m_propagated)
     {
         return;
     }

@@ -5,7 +5,8 @@
  * @file audio.hpp
  * @brief Sound: the @c core::audio mixer, its clips and buses (volume, mute, effects, ducking, snapshots), the
  *        audio settings, distance attenuation, how a spatial voice is placed (stereo panning or the head model),
- *        the audio source, listener, reverb zone and event components, sound containers and their player
+ *        the audio source, listener, reverb zone, room, portal and event components (rooms and portals propagating
+ *        sound, runtime/components/audio_propagation.hpp), sound containers and their player
  *        (assets/sound_container.hpp, runtime/sound_player.hpp), interactive music and its player
  *        (assets/music.hpp, runtime/music_player.hpp), spoken dialogue (assets/dialogue.hpp, runtime/dialogue.hpp),
  *        procedural sounds (assets/audio_graph.hpp, core/audio/audio_graph_voice.hpp),
@@ -41,7 +42,9 @@
 #include <runtime/audio_middleware.hpp>
 #include <runtime/components/audio_event_component.hpp>
 #include <runtime/components/audio_listener_component.hpp>
+#include <runtime/components/audio_propagation.hpp>
 #include <runtime/components/audio_reverb_zone_component.hpp>
+#include <runtime/components/audio_room_component.hpp>
 #include <runtime/components/audio_source_component.hpp>
 #include <runtime/dialogue.hpp>
 #include <runtime/music_player.hpp>
@@ -97,16 +100,22 @@ namespace alpha
     using runtime::audio_middleware;
     using runtime::audio_middleware_context;
     using runtime::audio_middleware_factory;
+    using runtime::audio_portal_component;
     using runtime::audio_reverb_zone_component;
+    using runtime::audio_room_component;
     using runtime::audio_source_component;
     using runtime::dialogue_line_finished;
     using runtime::dialogue_line_interrupted;
     using runtime::dialogue_line_started;
     using runtime::dialogue_say_options;
     using runtime::dialogue_system;
+    using runtime::find_propagation_path;
     using runtime::music_bar;
     using runtime::music_beat;
     using runtime::music_player;
+    using runtime::propagation_path;
+    using runtime::propagation_portal;
+    using runtime::propagation_room;
     using runtime::reverb_preset;
     using runtime::reverb_settings;
     using runtime::reverb_zone_shape;
