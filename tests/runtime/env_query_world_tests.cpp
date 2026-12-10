@@ -173,8 +173,7 @@ TEST_CASE("env query: the navmesh generator draws points of the mesh within its 
     const auto query = parse(R"({"type": "navmesh", "radius": 3, "count": 16, "seed": 5})",
                              R"([{"type": "distance", "filter": {"max": 3.01}}])");
     const ai::query_result result = fixture.run(query);
-    CHECK(result.candidates > 8);
-    CHECK(result.candidates <= 16);
+    CHECK(result.candidates == 16);
     CHECK(result.items.size() == result.candidates);
     for (const ai::query_item& item : result.items)
     {
@@ -193,6 +192,30 @@ TEST_CASE("env query: the navmesh generator draws points of the mesh within its 
     const std::vector<math::dvec3> other = fixture.navigation.sample_points(math::vec3{2.0f, -1.0f, 0.0f}, 3.0f, 16, 6);
     CHECK_FALSE(other.empty());
     CHECK_FALSE(math::vec3{other.front()} == result.items.front().position);
+}
+
+TEST_CASE("env query: a small circle over a large polygon of the mesh gets every point it asks for")
+{
+    world_fixture fixture;
+    fixture.build_navmesh();
+    // The open ground's polygons span metres; the circle is a few dozen centimetres.
+    for (std::uint32_t seed = 1; seed <= 8; ++seed)
+    {
+        const math::dvec3 center{-3.0 + static_cast<double>(seed), -2.0, 0.0};
+        const std::vector<math::dvec3> points = fixture.navigation.sample_points(center, 0.5f, 12, seed);
+        CHECK(points.size() == 12);
+        for (const math::dvec3& point : points)
+        {
+            CHECK(std::hypot(point.x - center.x, point.y - center.y) <= 0.5);
+        }
+    }
+    // A circle past the mesh's edge gets only its points on the mesh.
+    const std::vector<math::dvec3> edge = fixture.navigation.sample_points(math::dvec3{9.0, 0.0, 0.0}, 3.0f, 32, 3);
+    CHECK_FALSE(edge.empty());
+    for (const math::dvec3& point : edge)
+    {
+        CHECK(point.x < 10.0);
+    }
 }
 
 TEST_CASE("env query: a grid projected onto the mesh drops the points off it")
