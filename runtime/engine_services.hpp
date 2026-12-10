@@ -56,6 +56,7 @@ namespace runtime
     struct scheduler;
     struct script_host;
     struct ui_pointer;
+    class ui_screens;
     class world_streamer;
     class network_hub;
     struct debris_pool;
@@ -170,6 +171,8 @@ namespace runtime
         /** @brief The project's content chunks: which are installed and mounted, and mounting one
          * (runtime/content_chunks.hpp). */
         runtime::content_chunks* content{nullptr};
+        /** @brief The UI's screen stack: menus and overlays (runtime/ui_screens.hpp). */
+        runtime::ui_screens* ui_screens{nullptr};
         /** @brief The streamed world's cells around the streaming sources (runtime/world_streaming.hpp). */
         world_streamer* world{nullptr};
         /**

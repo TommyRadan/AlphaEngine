@@ -344,6 +344,9 @@ namespace core
         /** @brief Pops the top context. A no-op, warned about, when the stack is already empty. */
         void pop_context();
 
+        /** @brief Removes the context named @p name nearest the top, wherever it is; false when none is. */
+        bool remove_context(std::string_view name);
+
         /** @brief Name of the context on top of the stack, or empty with none pushed. */
         std::string_view top_context() const noexcept;
 

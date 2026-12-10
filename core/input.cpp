@@ -1138,6 +1138,19 @@ namespace core
         m_context_stack.pop_back();
     }
 
+    bool input::remove_context(std::string_view name)
+    {
+        for (auto it = m_context_stack.rbegin(); it != m_context_stack.rend(); ++it)
+        {
+            if (it->name == name)
+            {
+                m_context_stack.erase(std::next(it).base());
+                return true;
+            }
+        }
+        return false;
+    }
+
     std::string_view input::top_context() const noexcept
     {
         return m_context_stack.empty() ? std::string_view{} : std::string_view{m_context_stack.back().name};
