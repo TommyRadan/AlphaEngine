@@ -20,12 +20,18 @@ target_sources(alpha_tests PRIVATE
     profiler_tests.cpp
     settings_tests.cpp
     sha256_tests.cpp
-    tcp_socket_tests.cpp
     time_tests.cpp
     transform_tests.cpp
     type_key_tests.cpp
     vfs_tests.cpp
 )
+
+# The web build listens on no socket (cmake/web.cmake).
+if(NOT EMSCRIPTEN)
+    target_sources(alpha_tests PRIVATE
+        tcp_socket_tests.cpp
+    )
+endif()
 
 # The tests of the optional features the build has (cmake/features.cmake).
 if(ALPHAENGINE_WITH_AUDIO)

@@ -14,7 +14,6 @@ target_sources(alpha_tests PRIVATE
     cook_tests.cpp
     cooked_model_material_tests.cpp
     cooked_model_sampler_tests.cpp
-    ddc_http_tests.cpp
     derived_data_cache_tests.cpp
     env_query_tests.cpp
     foliage_tests.cpp
@@ -51,8 +50,14 @@ target_sources(alpha_tests PRIVATE
     world_layout_tests.cpp
 )
 
-# The derived data cache's HTTP layer, which only the build tools link (assets/ddc_http.hpp), compiled in to be tested.
-target_sources(alpha_tests PRIVATE ${PROJECT_SOURCE_DIR}/assets/ddc_http.cpp)
+# The derived data cache's HTTP layer, which only the build tools link (assets/ddc_http.hpp), compiled in to be tested;
+# the web build has neither the tools nor the sockets its tests serve on.
+if(NOT EMSCRIPTEN)
+    target_sources(alpha_tests PRIVATE
+        ddc_http_tests.cpp
+        ${PROJECT_SOURCE_DIR}/assets/ddc_http.cpp
+    )
+endif()
 
 # The tests of the optional features the build has (cmake/features.cmake).
 if(ALPHAENGINE_WITH_AUDIO)

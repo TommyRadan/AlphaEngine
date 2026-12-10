@@ -12,6 +12,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <alpha/config.hpp>
 #include <core/profiler.hpp>
 #include <tests/support/test_support.hpp>
 
@@ -135,7 +136,8 @@ TEST_CASE("profiler: a full ring overwrites its oldest zones and counts them as 
     CHECK(thread->zones.back().begin_ns == (core::profiler::zones_per_thread + k_extra - 1) * 10);
 }
 
-TEST_CASE("profiler: each thread records on a timeline of its own, kept after the thread exits until clear")
+TEST_CASE("profiler: each thread records on a timeline of its own, kept after the thread exits until clear" *
+          doctest::skip(!alpha::config::threads))
 {
     const recording_guard guard;
     core::profiler::set_recording(true);

@@ -537,7 +537,8 @@ endfunction()
 option(ALPHAENGINE_WARNINGS_AS_ERRORS "Treat compiler warnings in first-party targets as errors" OFF)
 
 function(alpha_target_settings target)
-    if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
+    # Emscripten's Clang has libc++ as its one standard library.
+    if((CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND NOT EMSCRIPTEN) OR CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
         target_compile_options(${target} PRIVATE -stdlib=libc++)
         target_link_options(${target} PRIVATE -stdlib=libc++)
     endif()
@@ -569,11 +570,11 @@ function(alpha_target_settings target)
             target_compile_options(${target} PRIVATE -Werror)
         endif()
     endif()
-    # An executable exports its symbols (-rdynamic) outside Windows, so the
-    # crash handler's backtrace_symbols names engine functions rather than
-    # bare offsets into the binary.
+    # An executable exports its symbols (-rdynamic) outside Windows and the
+    # web build, so the crash handler's backtrace_symbols names engine
+    # functions rather than bare offsets into the binary.
     get_target_property(target_type ${target} TYPE)
-    if(NOT WIN32 AND target_type STREQUAL "EXECUTABLE")
+    if(NOT WIN32 AND NOT EMSCRIPTEN AND target_type STREQUAL "EXECUTABLE")
         set_target_properties(${target} PROPERTIES ENABLE_EXPORTS ON)
     endif()
 endfunction()
@@ -737,6 +738,55 @@ function(_alpha_add_game_include_check name sources excluded)
     endif()
 endfunction()
 
+# The web build of the game <name> (cmake/web.cmake): <name>.html, .js and
+# .wasm, the page the game runs in, and its project's content cooked by the
+# host alpha_cook into Emscripten's preloaded file package (<name>.data),
+# mounted at the root of the page's file system, where the cooked
+# project.json is the one beside the executable. <cook_project> is the
+# project the packaging cooks (empty for a game with no PROJECT, which then
+# runs the project --project names in the page's URL query).
+function(_alpha_add_web_game name cook_project)
+    set(shell "${ALPHAENGINE_WEB_SHELL}")
+    set(pre_js "${ALPHAENGINE_WEB_PRE_JS}")
+    set_target_properties(${name} PROPERTIES SUFFIX ".html")
+    target_link_options(${name} PRIVATE
+        "SHELL:--shell-file \"${shell}\""
+        "SHELL:--pre-js \"${pre_js}\""
+        -sENVIRONMENT=web
+        -sALLOW_MEMORY_GROWTH=1
+        -sSTACK_SIZE=8388608
+        -sEXIT_RUNTIME=1)
+    set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS "${shell}" "${pre_js}")
+    if(NOT cook_project)
+        return()
+    endif()
+
+    # The content cooked as alpha_package_game() cooks it, with the engine's
+    # built-in content the game uses, again whenever a file of the content
+    # root changes (the list is read at configure time and again when a
+    # file is added or removed).
+    get_target_property(engine_content AlphaEngine::Engine ALPHAENGINE_ENGINE_CONTENT_DIR)
+    get_filename_component(project_directory "${cook_project}" DIRECTORY)
+    set(cooked "${CMAKE_CURRENT_BINARY_DIR}/${name}_web_content")
+    set(stamp "${CMAKE_CURRENT_BINARY_DIR}/${name}_web_content.stamp")
+    get_target_property(content_root ${name} ALPHAENGINE_CONTENT_ROOT)
+    set(content_files "")
+    if(content_root AND IS_DIRECTORY "${content_root}")
+        file(GLOB_RECURSE content_files CONFIGURE_DEPENDS LIST_DIRECTORIES false "${content_root}/*")
+    endif()
+    add_custom_command(OUTPUT "${stamp}"
+        COMMAND "${CMAKE_COMMAND}" -E rm -rf "${cooked}"
+        COMMAND AlphaEngine::cook --engine-content "${engine_content}" "${cook_project}" "${cooked}"
+        COMMAND "${CMAKE_COMMAND}" -E touch "${stamp}"
+        DEPENDS AlphaEngine::cook "${cook_project}" ${content_files}
+        COMMENT "Cooking ${name}'s content for the web"
+        VERBATIM)
+    add_custom_target(${name}_web_content DEPENDS "${stamp}")
+    add_dependencies(${name} ${name}_web_content)
+    target_link_options(${name} PRIVATE "SHELL:--preload-file \"${cooked}@/\"")
+    set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS "${stamp}")
+endfunction()
+
 function(alpha_add_game name)
     cmake_parse_arguments(PARSE_ARGV 1 arg "NO_MAIN;SERVER" "PROJECT;CONTENT;VARIANTS;MIN_VERSION"
         "SOURCES;FEATURES;PLUGINS;MODULE_LIBRARIES")
@@ -745,6 +795,9 @@ function(alpha_add_game name)
     endif()
     if(arg_CONTENT AND NOT arg_PROJECT)
         message(FATAL_ERROR "alpha_add_game(${name}): CONTENT is the content root of a PROJECT, and none is given")
+    endif()
+    if(EMSCRIPTEN AND arg_SERVER)
+        message(FATAL_ERROR "alpha_add_game(${name}): SERVER: the web build has no dedicated server")
     endif()
     # The game's manifest lists variants of its content shaders, which
     # alpha_shaderc reads from the project's content root: without a
@@ -1000,6 +1053,7 @@ namespace
         ALPHAENGINE_PLUGINS "${plugins}"
         ALPHAENGINE_MODULE_LIBRARIES "${module_libraries}")
     _alpha_add_shader_table(${name} "${game_variants}" "${content_root}")
+    set_target_properties(${name} PROPERTIES ALPHAENGINE_CONTENT_ROOT "${content_root}")
     if(NOT arg_NO_MAIN)
         target_link_libraries(${name} PRIVATE AlphaEngine::runner)
     endif()
@@ -1034,6 +1088,11 @@ namespace
         set(cook_project "${CMAKE_CURRENT_BINARY_DIR}/${name}_project/project.json")
         file(GENERATE OUTPUT "${cook_project}" CONTENT "${cook_project_text}\n")
         set_target_properties(${name} PROPERTIES ALPHAENGINE_PROJECT "${cook_project}")
+    endif()
+
+    if(EMSCRIPTEN)
+        _alpha_add_web_game(${name} "${cook_project}")
+        return()
     endif()
 
     # The run-time files beside the executable (_alpha_copy_beside() above):

@@ -12,14 +12,16 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/lua_game")
 alpha_add_game(alpha_consumer_lua
     PROJECT project.json
     FEATURES scripting)
-# Its dedicated server: the same project, headless (no window, GPU or audio
-# device), beside the game, which shares the project.json both write.
-alpha_add_game(alpha_consumer_lua_server
-    SERVER
-    PROJECT project.json
-    FEATURES scripting)
-# Packaged with its cooked content packed into one archive, content.apak,
-# and its server likewise, on its own (scripts/server.Dockerfile builds a
-# container image of it).
+# Packaged with its cooked content packed into one archive, content.apak.
 alpha_package_game(alpha_consumer_lua ARCHIVE)
-alpha_package_game(alpha_consumer_lua_server ARCHIVE)
+# Its dedicated server: the same project, headless (no window, GPU or audio
+# device), beside the game, which shares the project.json both write;
+# packaged likewise, on its own (scripts/server.Dockerfile builds a
+# container image of it). The web build has none.
+if(NOT EMSCRIPTEN)
+    alpha_add_game(alpha_consumer_lua_server
+        SERVER
+        PROJECT project.json
+        FEATURES scripting)
+    alpha_package_game(alpha_consumer_lua_server ARCHIVE)
+endif()

@@ -10,6 +10,7 @@
 #define DOCTEST_CONFIG_IMPLEMENT
 #include <doctest/doctest.h>
 
+#include <alpha/config.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
 #include <rendering_engine/gpu/shader_compiler.hpp>
@@ -50,7 +51,9 @@ namespace
                     seconds = parsed;
                 }
             }
-            if (seconds > 0)
+            // A build without threads (the single-threaded web build) has no
+            // watchdog.
+            if (seconds > 0 && alpha::config::threads)
             {
                 m_timeout = std::chrono::seconds{seconds};
                 m_watchdog = std::thread{[this] { watch(); }};

@@ -4,7 +4,14 @@
 # The unit tests of platform/, one file per area; tests/CMakeLists.txt adds this
 # directory.
 target_sources(alpha_tests PRIVATE
-    crash_handler_tests.cpp
-    dynamic_library_tests.cpp
     sdl_input_tests.cpp
 )
+
+# The web build has no crash handler and loads no library at run time
+# (cmake/web.cmake).
+if(NOT EMSCRIPTEN)
+    target_sources(alpha_tests PRIVATE
+        crash_handler_tests.cpp
+        dynamic_library_tests.cpp
+    )
+endif()

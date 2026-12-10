@@ -15,6 +15,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <alpha/config.hpp>
 #include <core/os/tcp_socket.hpp>
 #include <runtime/components/behavior_component.hpp>
 #include <runtime/engine.hpp>
@@ -218,7 +219,8 @@ namespace
     }
 } // namespace
 
-TEST_CASE("script debugger: a client stops at a breakpoint, inspects the frame, steps and continues")
+TEST_CASE("script debugger: a client stops at a breakpoint, inspects the frame, steps and continues" *
+          doctest::skip(!alpha::config::threads))
 {
     const std::uint16_t port = free_port();
     runtime::engine_settings settings;
@@ -319,7 +321,8 @@ namespace
     }
 } // namespace
 
-TEST_CASE("script debugger: a script error stops where it was raised, and continuing lets it stop the behaviour")
+TEST_CASE("script debugger: a script error stops where it was raised, and continuing lets it stop the behaviour" *
+          doctest::skip(!alpha::config::threads))
 {
     const std::uint16_t port = free_port();
     runtime::engine_settings settings;

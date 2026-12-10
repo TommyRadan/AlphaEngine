@@ -1,0 +1,52 @@
+<!doctype html>
+<!--
+  SPDX-License-Identifier: MIT
+  Copyright (c) 2015-2026 Tomislav Radanovic
+
+  The page a web game is written into (alpha_add_game(), cmake/web.cmake):
+  the canvas the engine draws to, the engine's console output, and its exit
+  code once it stops, in window.alpha_exit_code and the page's title, where a
+  headless browser run reads it.
+-->
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>AlphaEngine</title>
+    <style>
+        body { margin: 0; background: #000; color: #ccc; font: 12px monospace; }
+        #canvas { display: block; width: 100vw; height: 75vh; }
+        #output { margin: 0; height: 25vh; overflow: auto; white-space: pre-wrap; }
+    </style>
+</head>
+<body>
+    <canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="-1"></canvas>
+    <pre id="output"></pre>
+    <script>
+        const output = document.getElementById('output');
+        function show(text)
+        {
+            console.log(text);
+            output.textContent += text + '\n';
+            output.scrollTop = output.scrollHeight;
+        }
+        var Module = {
+            canvas: document.getElementById('canvas'),
+            print: show,
+            printErr: show,
+            onExit: (code) =>
+            {
+                window.alpha_exit_code = code;
+                document.title = 'exit ' + code;
+            },
+            onAbort: (reason) =>
+            {
+                show('aborted: ' + reason);
+                window.alpha_exit_code = 1;
+                document.title = 'exit 1';
+            },
+        };
+    </script>
+    {{{ SCRIPT }}}
+</body>
+</html>

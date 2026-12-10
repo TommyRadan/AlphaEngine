@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include <alpha/config.hpp>
 #include <core/memory_tracking.hpp>
 
 namespace
@@ -80,7 +81,8 @@ TEST_CASE("memory tracking: a tracked block charges its bytes while it lives and
     CHECK(live_bytes(tag::audio) == before);
 }
 
-TEST_CASE("memory tracking: counters stay exact under allocations from several threads")
+TEST_CASE("memory tracking: counters stay exact under allocations from several threads" *
+          doctest::skip(!alpha::config::threads))
 {
     using core::memory::tag;
     const std::int64_t before = live_bytes(tag::other);
