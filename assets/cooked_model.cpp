@@ -630,6 +630,16 @@ namespace assets
                 out.values(field->brick_table);
                 out.values(field->samples);
             }
+            out.put(static_cast<uint32_t>(geometry.surface_cards.size()));
+            for (const surface_card& card : geometry.surface_cards)
+            {
+                out.put(card.face);
+                out.put(card.min);
+                out.put(card.max);
+                out.put(card.width);
+                out.put(card.height);
+                out.put(card.coverage);
+            }
         }
 
         cluster_paging read_paging(reader& in, const mesh_data& geometry)
@@ -827,6 +837,24 @@ namespace assets
                     }
                 }
                 geometry.distance_field = std::move(field);
+            }
+            if (version >= 13)
+            {
+                geometry.surface_cards.resize(
+                    in.count(sizeof(uint32_t) * 3 + sizeof(core::math::vec3) * 2 + sizeof(float)));
+                for (surface_card& card : geometry.surface_cards)
+                {
+                    card.face = in.get<uint32_t>();
+                    card.min = in.get<core::math::vec3>();
+                    card.max = in.get<core::math::vec3>();
+                    card.width = in.get<uint32_t>();
+                    card.height = in.get<uint32_t>();
+                    card.coverage = in.get<float>();
+                    if (card.face >= surface_card_faces || card.width == 0 || card.height == 0)
+                    {
+                        throw std::runtime_error{"a surface card names no face or has no texels"};
+                    }
+                }
             }
             return primitive;
         }

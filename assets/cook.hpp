@@ -30,10 +30,11 @@
  *   reordered for the GPU and given its levels of detail and its clusters
  *   (assets/mesh_optimize.hpp) with their level-of-detail hierarchy
  *   (assets/cluster_hierarchy.hpp), cut into the pages a renderer streams
- *   (assets/cluster_pages.hpp), and its signed distance field
- *   (assets/mesh_distance_field.hpp, at the meta's @c distance_field_density voxels per unit, 8 by default),
- *   unless its meta sets @c optimize, @c lods, @c clusters, @c cluster_lods, @c cluster_pages or
- *   @c distance_field to false, and, when its meta sets @c lightmap to true,
+ *   (assets/cluster_pages.hpp), its signed distance field
+ *   (assets/mesh_distance_field.hpp, at the meta's @c distance_field_density voxels per unit, 8 by default)
+ *   and its surface cards (assets/surface_cards.hpp, at the meta's @c surface_card_density texels per unit,
+ *   16 by default), unless its meta sets @c optimize, @c lods, @c clusters, @c cluster_lods, @c cluster_pages,
+ *   @c distance_field or @c surface_cards to false, and, when its meta sets @c lightmap to true,
  * given lightmap UVs first: the file's @c TEXCOORD_1, else generated (assets/lightmap_uv.hpp) for a lightmap of about
  *   @c lightmap_resolution texels a side (64 by default);
  * - every **audio** asset whose meta's @c format is @c "vorbis" or

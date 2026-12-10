@@ -59,10 +59,11 @@ namespace assets
      *        no cluster hierarchy, @ref mesh_data::cluster_hierarchy, nor
      *        the clusters' errors, versions 1 to 9 no humanoid rig,
      *        versions 1 to 10 no cluster pages, @ref mesh_data::cluster_pages,
-     *        and versions 1 to 11 no distance fields,
-     *        @ref mesh_data::distance_field).
+     *        versions 1 to 11 no distance fields,
+     *        @ref mesh_data::distance_field, and versions 1 to 12 no
+     *        surface cards, @ref mesh_data::surface_cards).
      */
-    inline constexpr uint32_t cooked_model_version = 12;
+    inline constexpr uint32_t cooked_model_version = 13;
 
     /**
      * @brief The bytes a cooked model with cluster pages ends in: where its

@@ -50,6 +50,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     assets/sound_container.hpp
     assets/state_tree.hpp
     assets/string_table.hpp
+    assets/surface_cards.hpp
     assets/tangent.hpp
     assets/texture_decode.hpp
     assets/texture_sampler.hpp

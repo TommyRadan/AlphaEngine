@@ -28,6 +28,8 @@ It holds:
   kept as bricks of 8³ samples that share their border samples, a brick the surface passes near holding its samples quantised to 8 bits over the band and every other one a single value;
   the triangles are put in one order first, so the same surface gives the same field whatever the order of its indices;
   `mesh_data::distance_field`, which the cook builds for every model primitive at its meta's `distance_field_density` unless its meta sets `distance_field` to false, and the cooked model carries);
+- surface cards (`surface_cards.hpp`: the views of a mesh's full level from the faces of its bounds that dynamic global illumination keeps its surface cache in, each face that is not degenerate and whose grid of rays through the bounds meets the mesh often enough keeping a card sized by the face at a texel density, clamped per side;
+  `mesh_data::surface_cards`, which the cook places for every model primitive at its meta's `surface_card_density` unless its meta sets `surface_cards` to false, and the cooked model carries);
 - the procedural mesh generators (`mesh_generators.hpp`, namespace `assets::mesh_generators`: one parameter struct per primitive shape — `box`, `capsule`, `circle`, `cubed_sphere`,
   `cylinder` (and `cone()`), `plane`, `polyhedron` (and the four platonic solids), `ring`, `sphere`, `torus`
   — that `generate` turns into `mesh_data` and `cache_key` into the structural key an asset cache holds it under, and `generate_from_cache_key` back into the geometry such a key names);

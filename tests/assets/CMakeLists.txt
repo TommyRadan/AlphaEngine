@@ -48,6 +48,7 @@ target_sources(alpha_tests PRIVATE
     sound_container_tests.cpp
     state_tree_tests.cpp
     string_table_tests.cpp
+    surface_cards_tests.cpp
     terrain_edit_tests.cpp
     terrain_tests.cpp
     text_shaping_tests.cpp
