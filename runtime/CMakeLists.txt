@@ -96,6 +96,8 @@ if(ALPHAENGINE_WITH_AUDIO)
         audio_middleware.hpp
         dialogue.cpp
         dialogue.hpp
+        lip_sync.cpp
+        lip_sync.hpp
         music_player.cpp
         music_player.hpp
         sound_player.cpp

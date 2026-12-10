@@ -62,6 +62,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     assets/utility.hpp
     assets/utility_asset.hpp
     assets/vertex.hpp
+    assets/viseme_track.hpp
     assets/visemes.hpp
     assets/virtual_texture.hpp
     core/audio/audio.hpp
@@ -258,6 +259,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/animation/full_body_ik.hpp
     runtime/animation/graph_instance.hpp
     runtime/animation/inertialization.hpp
+    runtime/animation/lip_sync.hpp
     runtime/animation/motion_matching.hpp
     runtime/animation/retarget.hpp
     runtime/animation/rig_graph.hpp

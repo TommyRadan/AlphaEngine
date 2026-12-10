@@ -81,6 +81,7 @@ namespace runtime
     class audio_middleware;
     class frame_capture;
     class dialogue_system;
+    class lip_sync_system;
     class music_player;
     class sound_player;
     struct debris_pool;
@@ -345,6 +346,8 @@ namespace runtime
         std::unique_ptr<runtime::music_player> music;
         // Plays spoken lines on the mixer's voice bus (engine_services::dialogue), from the localization's text.
         std::unique_ptr<runtime::dialogue_system> dialogue;
+        // Moves the faces of the dialogue lines' speakers with the lines (runtime/lip_sync.hpp).
+        std::unique_ptr<runtime::lip_sync_system> lip_sync;
 #endif
         std::unique_ptr<core::input> input;
         std::unique_ptr<platform::window> window;

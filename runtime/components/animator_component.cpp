@@ -193,6 +193,7 @@ namespace runtime
         // face turns (the jaw, the left eye, the right eye; no_joint where
         // the face rig maps none), found once the face is set.
         animation::face_state face;
+        animation::lip_sync lip;
         animation::face_shape_weights face_shapes{};
         std::array<std::size_t, 3> face_joints{no_joint, no_joint, no_joint};
 
@@ -650,6 +651,18 @@ namespace runtime
             animation::blend_clip_weights(weight_samples, b.joint, b.rest, count, weights);
         }
 
+        // The face layer's shapes @p alpha of the way between the last two
+        // steps: the expressions' and the lip sync's visemes', held to 1.
+        void face_frame_shapes(float alpha, animation::face_shape_weights& out) const
+        {
+            face.shapes(alpha, out);
+            lip.pose(face.asset().get(), alpha, out);
+            for (float& weight : out)
+            {
+                weight = std::clamp(weight, 0.0f, 1.0f);
+            }
+        }
+
         // Whether @p joint is one the face turns.
         bool is_face_joint(std::size_t joint) const noexcept
         {
@@ -748,11 +761,11 @@ namespace runtime
 
             // The face layer: its shapes' weights at this frame, and its jaw
             // and eyes turned by them over the pose.
-            const bool face_on = face.asset() != nullptr;
-            const bool face_changing = face_on && face.changing();
+            const bool face_on = face.asset() != nullptr || lip.active();
+            const bool face_changing = face_on && (face.changing() || lip.active());
             if (face_on)
             {
-                face.shapes(static_cast<float>(std::clamp(alpha, 0.0, 1.0)), face_shapes);
+                face_frame_shapes(static_cast<float>(std::clamp(alpha, 0.0, 1.0)), face_shapes);
                 turn_face_joints();
             }
 
@@ -826,7 +839,8 @@ namespace runtime
                 {
                     take_targets(binding, *mesh);
                 }
-                const bool faced = face_on && (face.active() || face_changing) && binding.face.count() > 0;
+                const bool faced =
+                    face_on && (face.active() || lip.active() || face_changing) && binding.face.count() > 0;
                 bool driven = false;
                 if (!graph_playing)
                 {
@@ -1074,10 +1088,45 @@ namespace runtime
         return m_impl->face.expression(name);
     }
 
+    void animator_component::play_line(std::shared_ptr<const assets::viseme_track> track)
+    {
+        m_impl->lip.play(std::move(track));
+        m_impl->needs_apply = true;
+    }
+
+    void animator_component::play_line_estimated(std::shared_ptr<const void> owner,
+                                                 std::span<const float> samples,
+                                                 std::uint32_t channels,
+                                                 std::uint32_t sample_rate)
+    {
+        m_impl->lip.play_estimated(std::move(owner), samples, channels, sample_rate);
+        m_impl->needs_apply = true;
+    }
+
+    void animator_component::set_line_time(float seconds) noexcept
+    {
+        m_impl->lip.set_time(seconds);
+    }
+
+    void animator_component::stop_line()
+    {
+        m_impl->lip.stop();
+    }
+
+    bool animator_component::speaking() const noexcept
+    {
+        return m_impl->lip.playing();
+    }
+
+    float animator_component::viseme_weight(assets::viseme v) const noexcept
+    {
+        return m_impl->lip.weight(v);
+    }
+
     float animator_component::face_shape(assets::face_shape shape) const
     {
         animation::face_shape_weights shapes{};
-        m_impl->face.shapes(1.0f, shapes);
+        m_impl->face_frame_shapes(1.0f, shapes);
         return shapes[static_cast<std::size_t>(shape)];
     }
 
@@ -2006,6 +2055,11 @@ namespace runtime
             {
                 state.face.advance(static_cast<float>(std::max(delta_seconds, 0.0)));
                 state.needs_apply = state.needs_apply || state.face.changing();
+            }
+            if (state.lip.active())
+            {
+                state.lip.advance(static_cast<float>(std::max(delta_seconds, 0.0)));
+                state.needs_apply = true;
             }
             if (state.graph.is_valid())
             {

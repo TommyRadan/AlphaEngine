@@ -34,6 +34,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -111,6 +112,22 @@ namespace assets
                                              std::uint32_t channels,
                                              std::uint32_t sample_rate,
                                              std::string_view transcript);
+
+    /** @brief A weight for each viseme, in @c assets::viseme order. */
+    using viseme_weights = std::array<float, viseme_count>;
+
+    /**
+     * @brief The visemes a line without a track shows at @p time seconds of
+     *        its audio @p samples (interleaved, of @p channels channels at
+     *        @p sample_rate frames a second), estimated from the 30 ms around
+     *        that time: nothing (silence) below a level, @c SS for a
+     *        fricative's noise, else the mouth open as wide as the level is
+     *        loud, between @c aa and, as the sound brightens, @c E and @c ih.
+     */
+    ALPHA_API viseme_weights estimate_visemes(std::span<const float> samples,
+                                              std::uint32_t channels,
+                                              std::uint32_t sample_rate,
+                                              float time) noexcept;
 
     /** @brief The viseme the track holds at @p time seconds: the last key's at or before it. */
     ALPHA_API viseme viseme_at(const viseme_track& track, float time) noexcept;

@@ -279,6 +279,14 @@ namespace core
         /** @brief Whether @p id names a playing voice that is virtual: silent, holding no slot of the mix. */
         bool is_virtual(audio_voice_id id) const;
 
+        /**
+         * @brief How far voice @p id has played into its clip, in seconds of
+         *        the clip: where the mix's last block left a real voice, where
+         *        the main thread holds a virtual one; 0 for a voice of no clip
+         *        (a graph's) or one that is not playing.
+         */
+        double playback_position(audio_voice_id id) const;
+
         /** @brief Gives voice @p id the priority @p priority (0 to 255), weighed from the next @ref update. */
         void set_priority(audio_voice_id id, std::uint8_t priority);
 

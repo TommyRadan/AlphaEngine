@@ -35,6 +35,9 @@ namespace runtime
         bool spatial{false};
         core::math::dvec3 world{};
         core::audio_voice_id voice;
+        // The audio that speaks it and its clip; empty for a silent line.
+        std::string audio;
+        std::shared_ptr<const core::audio_clip> clip;
         double duration{0.0};
         double elapsed{0.0};
         // Seconds of fade left once interrupted; negative while it plays on.
@@ -134,7 +137,7 @@ namespace runtime
         return m_strings != nullptr ? m_strings->text(key) : key;
     }
 
-    std::shared_ptr<core::audio_clip> dialogue_system::audio_of(const assets::dialogue_line& line)
+    std::shared_ptr<core::audio_clip> dialogue_system::audio_of(const assets::dialogue_line& line, std::string& found)
     {
         if (m_mixer == nullptr || line.audio.empty())
         {
@@ -156,6 +159,7 @@ namespace runtime
                 m_load ? m_load(path) : m_mixer->load_clip(core::os::utf8_path(path));
             if (clip != nullptr)
             {
+                found = path;
                 return clip;
             }
         }
@@ -180,14 +184,19 @@ namespace runtime
         event.duration = playing.duration;
         event.elapsed = playing.elapsed;
         event.relocalized = relocalized;
+        event.speaker_node = playing.speaker;
+        event.audio = playing.audio;
+        event.voice = playing.voice;
+        event.clip = playing.clip;
         m_events->emit<dialogue_line_started>(std::move(event));
     }
 
     void dialogue_system::start(channel_state& channel, std::unique_ptr<play> next)
     {
         const assets::dialogue_line& line = *next->line;
-        if (const std::shared_ptr<core::audio_clip> clip = audio_of(line))
+        if (const std::shared_ptr<core::audio_clip> clip = audio_of(line, next->audio))
         {
+            next->clip = clip;
             core::audio_play_params params;
             params.clip = clip;
             params.bus = core::audio_buses::voice;

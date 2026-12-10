@@ -576,11 +576,26 @@ function animator:set_expression(name, weight, seconds) end
 ---@param name string
 ---@return number
 function animator:expression(name) end
---- The weight the face's expressions give a shape of the face rig, by ARKit's name ("jawOpen"); an error
---- for a name the rig lacks.
+--- The weight the face's expressions and its lip sync give a shape of the face rig, by ARKit's name
+--- ("jawOpen"); an error for a name the rig lacks.
 ---@param name string
 ---@return number
 function animator:face_shape(name) end
+--- Moves the face's mouth with the viseme track (a .visemes.json file) at the path, from its start, by the
+--- animator's own clock; a dialogue line said from the animator's node does this by itself, following its
+--- voice. An error when the track cannot be read.
+---@param path string
+function animator:play_line(path) end
+--- Ends the line playing on the face; the mouth eases back to rest.
+function animator:stop_line() end
+--- Whether a line plays on the face.
+---@return boolean
+function animator:speaking() end
+--- A viseme's weight on the face now, by its name (sil, PP, FF, TH, DD, kk, CH, SS, nn, RR, aa, E, ih, oh,
+--- ou); an error for another name.
+---@param name string
+---@return number
+function animator:viseme(name) end
 ---@param name string
 ---@param value number
 function animator:set_float(name, value) end

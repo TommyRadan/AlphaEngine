@@ -28,6 +28,7 @@
 #include <runtime/animation/animation_graph.hpp>
 #include <runtime/animation/face.hpp>
 #include <runtime/animation/graph_instance.hpp>
+#include <runtime/animation/lip_sync.hpp>
 #include <runtime/animation/retarget.hpp>
 #include <runtime/animation/rig_graph.hpp>
 #include <runtime/animation/skeleton.hpp>
@@ -123,7 +124,9 @@ namespace runtime
      * fixed step, whose shapes add over the morph-target weights of the
      * bound meshes through the skeleton's face rig (assets/face_rig.hpp)
      * and turn its jaw and eyes, read between the last two steps like the
-     * pose.
+     * pose; @ref play_line adds a spoken line's visemes over them
+     * (runtime/animation/lip_sync.hpp), which the engine's lip sync starts
+     * for the speaker of each dialogue line (runtime/lip_sync.hpp).
      *
      * **Timing.** The engine's animation systems drive every animator on an
      * effectively active node under its scene's root (runtime/scheduler.hpp):
@@ -277,8 +280,40 @@ namespace runtime
         /** @brief Expression @p name's weight at the latest step; 0 for one the face lacks. */
         float expression(std::string_view name) const noexcept;
 
-        /** @brief The weight the face's expressions give @p shape at the latest step. */
+        /** @brief The weight the face's expressions and its lip sync give @p shape at the latest step. */
         float face_shape(assets::face_shape shape) const;
+
+        /**
+         * @brief Moves the face's mouth with a spoken line's viseme track
+         *        (assets/viseme_track.hpp; null stops) on its face layer, from
+         *        the track's start, by the fixed steps unless
+         *        @ref set_line_time gives its time (runtime/animation/lip_sync.hpp).
+         *        Without a face asset the visemes take their default poses.
+         */
+        void play_line(std::shared_ptr<const assets::viseme_track> track);
+
+        /**
+         * @brief Moves the mouth with a line that has no track, its visemes
+         *        estimated from its audio @p samples (interleaved, of
+         *        @p channels channels at @p sample_rate frames a second), which
+         *        @p owner keeps alive while it plays.
+         */
+        void play_line_estimated(std::shared_ptr<const void> owner,
+                                 std::span<const float> samples,
+                                 std::uint32_t channels,
+                                 std::uint32_t sample_rate);
+
+        /** @brief Has the line playing follow @p seconds, its audio's place, from now on. */
+        void set_line_time(float seconds) noexcept;
+
+        /** @brief Ends the line playing: the mouth eases back to rest. */
+        void stop_line();
+
+        /** @brief Whether a line plays on the face. */
+        bool speaking() const noexcept;
+
+        /** @brief Viseme @p v's weight on the face at the latest step. */
+        float viseme_weight(assets::viseme v) const noexcept;
 
         /**
          * @brief The graph playing, with its parameters (set them here:
