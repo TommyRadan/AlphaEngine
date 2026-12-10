@@ -24,4 +24,5 @@ target_sources(alpha_render PRIVATE
     sprite_batch.hpp
     stylesheet.cpp
     stylesheet.hpp
+    ui_settings.hpp
 )

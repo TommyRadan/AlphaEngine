@@ -4,12 +4,13 @@
 /**
  * @file ui_document_component.hpp
  * @brief The live UI tree of the documents instantiated under a node: each
- *        widget's classes, states and computed style, restyled before the
- *        render extraction.
+ *        widget's classes, states and computed style, restyled and laid out
+ *        again before the render extraction.
  */
 
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -41,10 +42,15 @@ namespace runtime
      * which @ref ui_document_component::restyle runs before the render
      * extraction: the cascade is computed again (@c ui::style_document),
      * and each widget whose style changed has it applied to its element
-     * (its colours, opacity, border, corners, image, font and visibility),
-     * and its rect set again when a change of padding moved it. Nothing is
-     * applied to a widget whose style stayed the same, so what code set on
-     * an element directly stays until its style changes.
+     * (its colours, opacity, border, corners, image, font and visibility).
+     * The document is then laid out again (@c ui::place_document, its flex
+     * and grid containers on Yoga) whenever its styles, the drawable's size,
+     * the UI's scale (the display's times @c ui.scale), the display's safe
+     * area or a label's text changed, a label's text measured at the width
+     * it is given, and each widget whose rect moved is placed there, a
+     * label in flow wrapping its text to its box. Nothing is applied to a
+     * widget whose style and rect stayed the same, so what code set on an
+     * element directly stays until they change.
      */
     struct ALPHA_API ui_document_state
     {
@@ -65,6 +71,10 @@ namespace runtime
             /** @brief The font a label is laid out in, held while it is drawn, and the path it was read from. */
             std::shared_ptr<rendering_engine::font_asset> font;
             std::string font_path;
+            /** @brief The scale its style was applied at, in pixels per point. */
+            float scale{1.0f};
+            /** @brief A label's content revision at the last layout. */
+            std::uint64_t content_revision{0};
         };
 
         rendering_engine::ui::document doc;
@@ -79,6 +89,10 @@ namespace runtime
         std::vector<widget_entry> widgets;
         /** @brief Whether a class, state or the theme changed since the last restyle. */
         bool dirty{false};
+        /** @brief Whether it was laid out against @ref context at least once. */
+        bool laid_out{false};
+        /** @brief What it was last laid out against (its measure left empty). */
+        rendering_engine::ui::layout_context context;
 
         /** @brief The widget named @p name, or @c nullptr. */
         widget_entry* find(std::string_view name);
@@ -105,23 +119,35 @@ namespace runtime
         std::vector<rendering_engine::ui::computed_style> compute() const;
 
         /**
-         * @brief Computes the cascade again and applies the styles that
-         *        changed to the widgets' elements, loading fonts and images
-         *        through @p services (none: the styles are only recorded).
+         * @brief Computes the cascade again when it is marked, applies the
+         *        styles that changed to the widgets' elements, loading fonts
+         *        and images through @p services (none: the styles are only
+         *        recorded), and lays the document out again when that or
+         *        what it is laid out against changed (@p force: always).
          */
-        void restyle(const engine_services* services);
+        void restyle(const engine_services* services, bool force = false);
+
+        /**
+         * @brief What the document is laid out against through @p services:
+         *        the window's drawable, its display scale times
+         *        @c ui.scale, and its safe area with @c ui.safe_area_margin;
+         *        the defaults without a window.
+         */
+        static rendering_engine::ui::layout_context context_of(const engine_services* services);
     };
 
     /**
      * @brief Applies @p style to the element of @p entry's node (a panel's
      *        fill, image, border, corners and opacity; a label's colour,
-     *        font and size; either's visibility), loading its image and
-     *        font through @p services, and records it as the entry's style.
+     *        font and size; either's visibility), its lengths in points
+     *        drawn @p scale pixels each, loading its image and font through
+     *        @p services, and records it as the entry's style.
      */
     ALPHA_API void apply_ui_style(ui_document_state::widget_entry& entry,
                                   const rendering_engine::ui::computed_style& style,
                                   const std::string& default_font,
-                                  const engine_services* services);
+                                  const engine_services* services,
+                                  float scale = 1.0f);
 
     /**
      * @brief Reads the stylesheet @p path (a @c .uistyle asset) through the VFS.

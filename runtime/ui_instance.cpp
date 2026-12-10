@@ -222,7 +222,8 @@ namespace runtime
             state->widgets.push_back(std::move(record));
         }
         const std::vector<ui::computed_style> styles = state->compute();
-        const std::vector<ui::placed_widget> placed = ui::place_document(state->doc, styles);
+        const std::vector<ui::placed_widget> placed =
+            ui::place_document(state->doc, styles, ui_document_state::context_of(services));
 
         ui_instance instance;
         instance.document = state;
@@ -249,9 +250,9 @@ namespace runtime
             {
                 element = make_label(*services, entry, options, record);
             }
+            record.style = entry.style;
             if (element == nullptr)
             {
-                record.style = entry.style;
                 continue;
             }
             if (entry.clip)
@@ -259,7 +260,6 @@ namespace runtime
                 element->set_clip(*entry.clip);
             }
             ui_element_component* component = created.add_component(ui_element_component{std::move(element)});
-            apply_ui_style(record, entry.style, options.font, services);
             if (component != nullptr && !entry.source->text_key.empty())
             {
                 component->set_text_key(entry.source->text_key);
@@ -269,6 +269,9 @@ namespace runtime
                 }
             }
         }
+
+        // Every style applied and the document laid out at the window's drawable and scale, its labels measured.
+        state->restyle(services, true);
 
         node& holder = parent != nullptr ? *parent : target_scene.root;
         if (auto* existing = holder.get_component<ui_document_component>())

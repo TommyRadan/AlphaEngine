@@ -14,6 +14,9 @@
     border-width: 3px;
     border-color: var(--accent);
     padding: 16px;
+    display: flex;
+    flex-direction: column;
+    row-gap: 12px;
 }
 
 .card label
@@ -56,4 +59,59 @@
 .secret
 {
     visibility: hidden;
+}
+
+.buttons
+{
+    display: flex;
+    flex-direction: row;
+    column-gap: 16px;
+    height: 48px;
+}
+
+.buttons .button
+{
+    flex-grow: 1;
+}
+
+.swatches
+{
+    display: grid;
+    grid-min-column-width: 100px;
+    gap: 8px;
+}
+
+.swatch
+{
+    background-color: var(--accent);
+    border-radius: 4px;
+}
+
+#danger, #framed, #hidden
+{
+    position: absolute;
+}
+
+#danger
+{
+    left: 16px;
+    bottom: 16px;
+    width: 128px;
+    height: 40px;
+}
+
+#framed
+{
+    right: 16px;
+    bottom: 16px;
+    width: 200px;
+    height: 64px;
+}
+
+#hidden
+{
+    right: 0;
+    top: 0;
+    width: 40px;
+    height: 40px;
 }

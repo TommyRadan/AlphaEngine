@@ -15,12 +15,14 @@
 #include <core/log.hpp>
 #include <core/os/os.hpp>
 #include <core/vfs/vfs.hpp>
+#include <platform/window.hpp>
 #include <rendering_engine/resources/asset_cache.hpp>
 #include <rendering_engine/resources/texture_asset.hpp>
 #include <rendering_engine/ui/label.hpp>
 #include <rendering_engine/ui/panel.hpp>
 #include <runtime/components/ui_element_component.hpp>
 #include <runtime/engine_services.hpp>
+#include <runtime/engine_settings.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
 
@@ -60,7 +62,8 @@ namespace runtime
         void apply_to_panel(ui_document_state::widget_entry& entry,
                             ui::panel& panel,
                             const ui::computed_style& style,
-                            const engine_services* services)
+                            const engine_services* services,
+                            float scale)
         {
             const float opacity = style.effective_opacity;
             std::shared_ptr<rendering_engine::texture_asset> image;
@@ -76,8 +79,11 @@ namespace runtime
                 {
                     panel.set_texture(image->texture);
                 }
-                panel.set_slice(style.background_slice,
-                                core::math::vec2{static_cast<float>(image->width), static_cast<float>(image->height)});
+                // The slice's borders are image pixels in the texture and points on the panel.
+                const ui::box_sides& slice = style.background_slice;
+                panel.set_slice(
+                    ui::box_sides{slice.top * scale, slice.right * scale, slice.bottom * scale, slice.left * scale},
+                    core::math::vec2{static_cast<float>(image->width), static_cast<float>(image->height)} * scale);
                 panel.set_background(style.background_color
                                          ? std::optional<assets::color>{faded(*style.background_color, opacity)}
                                          : std::nullopt);
@@ -93,18 +99,19 @@ namespace runtime
                 panel.set_color(faded(style.background_color.value_or(assets::color{255, 255, 255, 255}), opacity));
             }
             entry.image = std::move(image);
-            panel.set_corner_radius(style.border_radius);
-            panel.set_border(style.border_width, faded(style.border_color.value_or(style.color), opacity));
+            panel.set_corner_radius(style.border_radius * scale);
+            panel.set_border(style.border_width * scale, faded(style.border_color.value_or(style.color), opacity));
         }
 
         void apply_to_label(ui_document_state::widget_entry& entry,
                             ui::label& label,
                             const ui::computed_style& style,
                             const std::string& default_font,
-                            const engine_services* services)
+                            const engine_services* services,
+                            float scale)
         {
             label.set_color(faded(style.color, style.effective_opacity));
-            label.set_font_size(style.font_size);
+            label.set_font_size(style.font_size * scale);
             const std::string& path = style.font.empty() ? default_font : style.font;
             if (path.empty() || path == entry.font_path || services == nullptr || services->assets == nullptr)
             {
@@ -135,6 +142,10 @@ namespace runtime
             }
             else if (auto* label = dynamic_cast<ui::label*>(&element))
             {
+                // A label given a width, by a layout or its style, wraps its text to it.
+                const bool sized = placed.in_flow || placed.style.width.kind == ui::style_length::unit::points ||
+                                   placed.style.width.kind == ui::style_length::unit::percent;
+                label->set_wrap_width(placed.style.text_wrap && sized ? placed.rect.size.x : 0.0f);
                 label->set_anchor(placed.rect.anchor_min);
                 label->set_pivot(placed.rect.pivot);
                 label->set_position(placed.rect.position);
@@ -236,31 +247,132 @@ namespace runtime
         return ui::style_document(doc, sources);
     }
 
-    void ui_document_state::restyle(const engine_services* services)
+    ui::layout_context ui_document_state::context_of(const engine_services* services)
     {
-        if (!dirty)
+        ui::layout_context context;
+        if (services == nullptr)
+        {
+            return context;
+        }
+        float scale = 1.0f;
+        float margin = 0.0f;
+        if (services->settings != nullptr)
+        {
+            scale = services->settings->ui.scale;
+            margin = services->settings->ui.safe_area_margin;
+        }
+        if (services->window != nullptr && services->window->is_open())
+        {
+            const platform::window_extent pixels = services->window->pixel_size();
+            context.drawable = core::math::vec2{static_cast<float>(pixels.width), static_cast<float>(pixels.height)};
+            scale *= services->window->display_scale();
+            const platform::window_insets safe = services->window->safe_area();
+            context.safe_area = ui::box_sides{safe.top, safe.right, safe.bottom, safe.left};
+        }
+        context.scale = scale;
+        context.safe_area_margin = margin;
+        return context;
+    }
+
+    void ui_document_state::restyle(const engine_services* services, bool force)
+    {
+        const ui::layout_context now = context_of(services);
+        const bool scale_changed = now.scale != context.scale;
+        bool layout = force || !laid_out || dirty || scale_changed || now.drawable != context.drawable ||
+                      now.safe_area != context.safe_area || now.safe_area_margin != context.safe_area_margin;
+
+        std::vector<ui::computed_style> styles;
+        if (dirty || force || scale_changed)
+        {
+            dirty = false;
+            styles = compute();
+            for (std::size_t index = 0; index < widgets.size() && index < styles.size(); ++index)
+            {
+                widget_entry& entry = widgets[index];
+                if (force || scale_changed || styles[index] != entry.style)
+                {
+                    apply_ui_style(entry, styles[index], default_font, services, now.scale);
+                }
+            }
+        }
+        else
+        {
+            styles.reserve(widgets.size());
+            for (const widget_entry& entry : widgets)
+            {
+                styles.push_back(entry.style);
+            }
+        }
+
+        // A label whose text, font or size changed measures differently.
+        const auto label_of = [](const widget_entry& entry) -> ui::label*
+        {
+            node* target = entry.node.get();
+            auto* component = target != nullptr ? target->get_component<ui_element_component>() : nullptr;
+            return component != nullptr ? component->get_as<ui::label>() : nullptr;
+        };
+        for (const widget_entry& entry : widgets)
+        {
+            const ui::label* label = label_of(entry);
+            layout = layout || (label != nullptr && label->content_revision() != entry.content_revision);
+        }
+        if (!layout)
         {
             return;
         }
-        dirty = false;
-        const std::vector<ui::computed_style> styles = compute();
-        const std::vector<ui::placed_widget> placed = ui::place_document(doc, styles);
-        for (std::size_t index = 0; index < widgets.size() && index < styles.size(); ++index)
+
+        context = now;
+        laid_out = true;
+        ui::layout_context measured = now;
+        const float scale = now.scale;
+        measured.measure = [this, &label_of, scale](std::size_t index,
+                                                    std::optional<float> width,
+                                                    std::optional<float> height) -> std::optional<core::math::vec2>
+        {
+            if (index >= widgets.size())
+            {
+                return std::nullopt;
+            }
+            const widget_entry& entry = widgets[index];
+            if (const ui::label* label = label_of(entry))
+            {
+                const float wrap = entry.style.text_wrap && width ? *width * scale : 0.0f;
+                return label->measure(wrap) / scale;
+            }
+            if (entry.image != nullptr && entry.image->width > 0 && entry.image->height > 0)
+            {
+                const float aspect = static_cast<float>(entry.image->width) / static_cast<float>(entry.image->height);
+                if (width)
+                {
+                    return core::math::vec2{*width, *width / aspect};
+                }
+                if (height)
+                {
+                    return core::math::vec2{*height * aspect, *height};
+                }
+                return core::math::vec2{static_cast<float>(entry.image->width),
+                                        static_cast<float>(entry.image->height)};
+            }
+            return std::nullopt;
+        };
+        const std::vector<ui::placed_widget> placed = ui::place_document(doc, styles, measured);
+        for (std::size_t index = 0; index < widgets.size() && index < placed.size(); ++index)
         {
             widget_entry& entry = widgets[index];
-            if (styles[index] != entry.style)
-            {
-                apply_ui_style(entry, styles[index], default_font, services);
-            }
-            if (placed[index].rect != entry.rect)
+            node* target = entry.node.get();
+            auto* component = target != nullptr ? target->get_component<ui_element_component>() : nullptr;
+            ui::element* element = component != nullptr ? component->get() : nullptr;
+            if (placed[index].rect != entry.rect || force)
             {
                 entry.rect = placed[index].rect;
-                node* target = entry.node.get();
-                auto* component = target != nullptr ? target->get_component<ui_element_component>() : nullptr;
-                if (component != nullptr && component->get() != nullptr)
+                if (element != nullptr)
                 {
-                    place_element(*component->get(), placed[index]);
+                    place_element(*element, placed[index]);
                 }
+            }
+            if (const ui::label* label = label_of(entry))
+            {
+                entry.content_revision = label->content_revision();
             }
         }
     }
@@ -268,7 +380,8 @@ namespace runtime
     void apply_ui_style(ui_document_state::widget_entry& entry,
                         const ui::computed_style& style,
                         const std::string& default_font,
-                        const engine_services* services)
+                        const engine_services* services,
+                        float scale)
     {
         node* target = entry.node.get();
         auto* component = target != nullptr ? target->get_component<ui_element_component>() : nullptr;
@@ -278,14 +391,15 @@ namespace runtime
             element->set_visible(style.visible);
             if (auto* panel = dynamic_cast<ui::panel*>(element))
             {
-                apply_to_panel(entry, *panel, style, services);
+                apply_to_panel(entry, *panel, style, services, scale);
             }
             else if (auto* label = dynamic_cast<ui::label*>(element))
             {
-                apply_to_label(entry, *label, style, default_font, services);
+                apply_to_label(entry, *label, style, default_font, services, scale);
             }
         }
         entry.style = style;
+        entry.scale = scale;
     }
 
     std::shared_ptr<const ui::stylesheet> load_ui_stylesheet(const std::string& path, std::string& error)
