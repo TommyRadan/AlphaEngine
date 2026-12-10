@@ -24,6 +24,7 @@
 #include <vector>
 
 #include <core/audio/audio_backend.hpp>
+#include <core/audio/audio_clip.hpp>
 #include <core/audio/audio_effects.hpp>
 #include <core/audio/audio_hrtf.hpp>
 #include <core/audio/audio_speakers.hpp>
@@ -222,6 +223,17 @@ namespace core
          *        Unset, or empty, reads the path as given.
          */
         void set_path_resolver(std::function<std::filesystem::path(const std::filesystem::path&)> resolver);
+
+        /**
+         * @brief Tells how the clip at the path @ref load_clip is given is to be
+         *        read, as its import settings say: the engine looks up the
+         *        asset's meta. A clip it calls ambisonic must hold four
+         *        channels (AmbiX: W, Y, Z, X, SN3D), which are kept, decoded
+         *        whole or streamed, and played as a sound field
+         *        (@ref audio_clip::ambisonic); without a resolver every clip
+         *        is plain.
+         */
+        void set_clip_settings_resolver(std::function<audio_clip_settings(const std::filesystem::path&)> resolver);
 
         /**
          * @brief The I/O thread streamed clips read on; null (the default)
@@ -692,6 +704,9 @@ namespace core
     private:
         // Names no voice or slot.
         static constexpr std::uint32_t k_no_voice = UINT32_MAX;
+        // The virtual speakers an ambisonic field is decoded to for the head
+        // model: six around the listener, 60 degrees apart from straight ahead.
+        static constexpr std::size_t k_field_speakers = 6;
 
         // --- Commands: the main thread's side of the hand-over ---------
 
@@ -965,6 +980,23 @@ namespace core
             bool binaural_wanted{false};
             bool binaural_fed{false};
             float binaural_share{0.0f};
+            // An ambisonic clip's decoding (audio_clip::ambisonic): this
+            // block's gain of the field's W, X, Y and Z on each output
+            // channel, or, through the head model, on each virtual speaker
+            // around it, whose renderers place them, and whether they were
+            // fed the block before.
+            std::array<std::array<float, 4>, k_max_audio_channels> field_decode{};
+            std::array<hrtf_renderer, k_field_speakers> field_ears;
+            bool field_ears_fed{false};
+
+            // The gain of frame @p frame of this block: the occlusion's
+            // shaping times voice management's fade.
+            float envelope(std::size_t frame) const noexcept
+            {
+                const float along = static_cast<float>(frame + 1) / static_cast<float>(shaping_frames);
+                return (shaping_from + (shaping_to - shaping_from) * along) *
+                       (fade_from + (fade_to - fade_from) * along);
+            }
 
             // Low-passes and scales frame @p frame of this block's (@p left,
             // @p right) of the voice by its occlusion.
@@ -1070,23 +1102,28 @@ namespace core
 
         // A streamed clip of @p path when it is long enough and in a format a
         // stream converts; null otherwise.
-        std::shared_ptr<audio_clip> open_streamed(const std::filesystem::path& path, const std::string& label);
+        std::shared_ptr<audio_clip>
+        open_streamed(const std::filesystem::path& path, const std::string& label, std::uint32_t channels);
         // The same for an Ogg file of @p size bytes whose first bytes are @p header.
         std::shared_ptr<audio_clip> open_streamed_ogg(const std::filesystem::path& path,
                                                       const std::string& label,
                                                       const std::vector<std::byte>& header,
-                                                      std::uint64_t size);
+                                                      std::uint64_t size,
+                                                      std::uint32_t channels);
         // Main thread: tops up the stream of every voice playing a streamed clip.
         void pump_streams();
         // Decodes @p bytes (a whole WAV file already read into memory) and
         // converts it to the mixer format, or returns nullptr and logs why.
-        std::shared_ptr<audio_clip> decode_wav(const std::vector<std::byte>& bytes, const std::string& label);
+        std::shared_ptr<audio_clip>
+        decode_wav(const std::vector<std::byte>& bytes, const std::string& label, std::uint32_t channels);
         // Decodes @p bytes (a whole Ogg Vorbis or Opus file) to stereo float
         // at its own rate, or returns nullptr and logs why.
-        std::shared_ptr<audio_clip> decode_ogg(const std::vector<std::byte>& bytes, const std::string& label);
+        std::shared_ptr<audio_clip>
+        decode_ogg(const std::vector<std::byte>& bytes, const std::string& label, std::uint32_t channels);
         // Reads @p file and decodes the whole clip, whatever its length, as
         // @p label; null (logged) on failure.
-        std::shared_ptr<audio_clip> decode_whole(const std::filesystem::path& file, const std::string& label);
+        std::shared_ptr<audio_clip>
+        decode_whole(const std::filesystem::path& file, const std::string& label, std::uint32_t channels = 2);
         // The file the path @p path is read from, through the resolver.
         std::filesystem::path resolve_path(const std::filesystem::path& path) const;
 
@@ -1181,6 +1218,17 @@ namespace core
         // An effect of @p params for the mix's channels, playing its
         // convolution's responses without holding them.
         std::unique_ptr<audio_effect> make_effect(const audio_effect_params& params) const;
+        // Mixes frames @p begin to @p end of this block (of @p frame_count
+        // frames) of voice @p v (slot @p index), an ambisonic clip's, into
+        // @p out at @p rate: the field turned by the listener's head and
+        // decoded to the speakers, or to virtual ones through the head model.
+        void mix_field(voice& v,
+                       std::size_t index,
+                       double rate,
+                       float* out,
+                       std::size_t begin,
+                       std::size_t end,
+                       std::size_t frame_count) noexcept;
         // Writes frame @p frame of this block's (@p left, @p right) of voice
         // @p v into @p out, by the placement the block worked out.
         void emit(voice& v,
@@ -1244,6 +1292,7 @@ namespace core
         std::unique_ptr<audio_output> m_output;
         std::unique_ptr<audio_decoder> m_decoder;
         std::function<std::filesystem::path(const std::filesystem::path&)> m_resolver;
+        std::function<audio_clip_settings(const std::filesystem::path&)> m_clip_settings;
 
         // Main thread.
         std::array<voice_slot, k_max_voices> m_slots;

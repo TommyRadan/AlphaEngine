@@ -21,6 +21,17 @@
 namespace core
 {
     /**
+     * @brief How a clip is to be read, as its import settings say
+     *        (@c audio::set_clip_settings_resolver): whether it is a
+     *        first-order ambisonic sound field (`"ambisonic": true` in an
+     *        audio asset's meta), whose four channels are kept.
+     */
+    struct audio_clip_settings
+    {
+        bool ambisonic{false};
+    };
+
+    /**
      * @brief One decoded sound, cached and shared like @c texture_asset /
      *        @c mesh_asset.
      *
@@ -41,8 +52,15 @@ namespace core
      */
     struct audio_clip
     {
-        std::vector<float> samples;   // interleaved, k_mixer_channels floats per frame
-        std::uint32_t frame_count{0}; // samples.size() / k_mixer_channels
+        std::vector<float> samples;   // interleaved, channels floats per frame
+        std::uint32_t frame_count{0}; // samples.size() / channels
+        // The floats a frame of @c samples (or of a streamed clip's ring)
+        // holds: 2 (stereo), or 4 for an ambisonic clip (@c ambisonic).
+        std::uint32_t channels{2};
+        // A first-order ambisonic sound field, AmbiX (W, Y, Z, X in ACN
+        // order, SN3D), which the mix turns with the listener and decodes to
+        // the speakers rather than places (@c audio_clip_settings).
+        bool ambisonic{false};
         // The rate of @c samples (or of a streamed clip's file), which the mix
         // resamples to its own.
         std::uint32_t sample_rate{48000};

@@ -36,6 +36,7 @@ endif()
 # The tests of the optional features the build has (cmake/features.cmake).
 if(ALPHAENGINE_WITH_AUDIO)
     target_sources(alpha_tests PRIVATE
+        audio_ambisonic_tests.cpp
         audio_attenuation_tests.cpp
         audio_convolution_tests.cpp
         audio_effects_tests.cpp

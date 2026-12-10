@@ -82,6 +82,8 @@ It holds:
   over more than two speakers a spatial voice is placed by vector-base amplitude panning (`vbap_gains`), its spread towards all of them at constant power, a non-spatial one on the front pair, and any voice sends its `lfe_send` to the LFE (`set_lfe_send`);
   the device opens with the layout's channels, or, when it plays fewer (`audio_output::device_channels`), with the most of 8, 6, 4 and 2 it does, the mix folded into them by the ITU-R BS.775 downmix (`downmix_matrix`, `output_channels`);
   a change of layout opens the device again and makes every effect anew, and the web build, where a browser offers two channels, falls back to stereo with a warning;
+  a clip its import settings call ambisonic (`set_clip_settings_resolver`, the asset's meta's `"ambisonic": true`, which the engine reads) is a first-order AmbiX field, W, Y, Z and X (SN3D), kept in its four channels decoded whole or streamed (`audio_clip::channels`, `ogg_audio_decoder`'s output channels, Vorbis or Opus of mapping 1 or 2, `audio_stream`, `wav_streamable`),
+  and the mix turns it with the listener's head and decodes it in phase to the speakers, to two cardioids on stereo, or to six virtual speakers through the head model on headphones, rather than placing it;
   every voice mixes into a bus (`audio_play_params::bus`) and every bus into its parent
   — master, with music, effects, voice and ui under it (`audio_buses`) and up to sixteen in all with those `add_bus` adds — the mix rendering blocks of 256 frames,
   each bus summing its voices and children,

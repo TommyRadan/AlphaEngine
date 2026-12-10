@@ -16,10 +16,11 @@
 
 namespace core
 {
-    audio_stream::audio_stream(std::filesystem::path path, const wav_layout& layout, bool loop, std::uint32_t capacity)
-        : m_path{std::move(path)}, m_layout{layout}, m_sample_rate{layout.sample_rate},
+    audio_stream::audio_stream(
+        std::filesystem::path path, const wav_layout& layout, bool loop, std::uint32_t capacity, std::uint32_t channels)
+        : m_path{std::move(path)}, m_layout{layout}, m_sample_rate{layout.sample_rate}, m_channels{channels},
           m_file_frames{layout.frame_count()}, m_loop{loop}, m_capacity{std::max(capacity, chunk_frames * 2)},
-          m_ring(static_cast<std::size_t>(m_capacity) * 2, 0.0f),
+          m_ring(static_cast<std::size_t>(m_capacity) * channels, 0.0f),
           m_accounted{memory::tag::audio, m_ring.size() * sizeof(float)}
     {
     }
@@ -28,11 +29,13 @@ namespace core
                                const ogg_audio_info& info,
                                std::uint64_t file_bytes,
                                bool loop,
-                               std::uint32_t capacity)
-        : m_path{std::move(path)}, m_sample_rate{info.sample_rate}, m_file_frames{info.frames}, m_loop{loop},
-          m_capacity{std::max(capacity, chunk_frames * 2)}, m_ring(static_cast<std::size_t>(m_capacity) * 2, 0.0f),
+                               std::uint32_t capacity,
+                               std::uint32_t channels)
+        : m_path{std::move(path)}, m_sample_rate{info.sample_rate}, m_channels{channels}, m_file_frames{info.frames},
+          m_loop{loop}, m_capacity{std::max(capacity, chunk_frames * 2)},
+          m_ring(static_cast<std::size_t>(m_capacity) * channels, 0.0f),
           m_accounted{memory::tag::audio, m_ring.size() * sizeof(float)},
-          m_decoder{std::make_unique<ogg_audio_decoder>()}, m_file_bytes{file_bytes}
+          m_decoder{std::make_unique<ogg_audio_decoder>(channels)}, m_file_bytes{file_bytes}
     {
         // A read of about a chunk's worth of audio at the file's average
         // bitrate, within sensible bounds.
@@ -67,7 +70,11 @@ namespace core
             // The run up to the ring's end, then the rest from its start.
             const auto at = static_cast<std::size_t>((first + done) % m_capacity);
             const std::size_t run = std::min(frames - done, static_cast<std::size_t>(m_capacity) - at);
-            convert_wav_frames(bytes.data() + done * m_layout.frame_bytes(), run, m_layout, m_ring.data() + at * 2);
+            convert_wav_frames(bytes.data() + done * m_layout.frame_bytes(),
+                               run,
+                               m_layout,
+                               m_ring.data() + at * m_channels,
+                               m_channels);
             done += run;
         }
         m_published.store(first + frames, std::memory_order_release);
@@ -270,11 +277,11 @@ namespace core
         // The run up to the ring's end; the caller comes back for the rest.
         const auto at = static_cast<std::size_t>(m_queued % m_capacity);
         const std::size_t run = std::min(static_cast<std::size_t>(frames), static_cast<std::size_t>(m_capacity) - at);
-        float* out = m_ring.data() + at * 2;
+        float* out = m_ring.data() + at * m_channels;
         std::size_t written = run;
         if (silence)
         {
-            std::fill(out, out + run * 2, 0.0f);
+            std::fill(out, out + run * m_channels, 0.0f);
         }
         else
         {
@@ -410,9 +417,20 @@ namespace core
         {
             return false;
         }
-        const auto at = static_cast<std::size_t>(frame % m_capacity) * 2;
+        const auto at = static_cast<std::size_t>(frame % m_capacity) * m_channels;
         left = m_ring[at];
         right = m_ring[at + 1];
+        return true;
+    }
+
+    bool audio_stream::read(std::uint64_t frame, float* out) const noexcept
+    {
+        if (frame >= m_published.load(std::memory_order_acquire))
+        {
+            return false;
+        }
+        const auto at = static_cast<std::size_t>(frame % m_capacity) * m_channels;
+        std::copy_n(m_ring.data() + at, m_channels, out);
         return true;
     }
 

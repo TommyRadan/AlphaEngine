@@ -169,7 +169,8 @@ It holds:
   - each audio asset whose meta's `format` is `vorbis` or `opus` encoded to it (`audio_encode.hpp`, with the engine's audio only, on libvorbis and libopus: a WAV or Ogg source decoded to float samples,
     resampled to 48 kHz for Opus through a windowed sinc (around the seam, for a clip whose meta sets `loop`),
     and written as Ogg Vorbis at the meta's `quality` or Ogg Opus at its `bitrate`, byte for byte the same for the same input),
-    as `cooked/<guid>.ogg` or `.opus`, which the engine's mixer reads, and streams when long, for the source's path,
+    as `cooked/<guid>.ogg` or `.opus`, which the engine's mixer reads, and streams when long, for the source's path
+    (an ambisonic clip, `"ambisonic": true` in its meta, four channels, is `source` or `vorbis`, Opus encoding taking two channels at most),
   - the rest copied,
   - the engine's built-in assets the game uses — named by path or GUID in its content, implied by a script that makes a label (the default font),
     or asked for by name (`cook_options::engine_assets`, `alpha_cook --engine-asset`) — cooked with it, the copied ones under `engine/<path>`,

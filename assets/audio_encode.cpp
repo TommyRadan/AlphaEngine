@@ -59,9 +59,9 @@ namespace assets
                 error = "a WAV sample format other than 8- to 32-bit integer or 32- or 64-bit float";
                 return std::nullopt;
             }
-            if (layout->channels < 1 || layout->channels > 2 || layout->sample_rate == 0)
+            if (layout->channels < 1 || layout->channels > 8 || layout->sample_rate == 0)
             {
-                error = "only mono and stereo audio is encoded";
+                error = "only audio of one to eight channels is encoded";
                 return std::nullopt;
             }
             pcm_audio audio;
@@ -108,16 +108,18 @@ namespace assets
             {
                 return std::nullopt;
             }
-            core::ogg_audio_decoder decoder;
+            // Mono and stereo decode to stereo; more channels (an ambisonic field's) as they are.
+            const std::uint32_t decoded_channels = info->channels > 2 ? info->channels : 2;
+            core::ogg_audio_decoder decoder{decoded_channels};
             decoder.feed(bytes.data(), bytes.size());
             std::vector<float> stereo;
             constexpr std::size_t k_block = 4096;
             for (;;)
             {
                 const std::size_t at = stereo.size();
-                stereo.resize(at + k_block * 2);
+                stereo.resize(at + k_block * decoded_channels);
                 const std::size_t frames = decoder.decode(stereo.data() + at, k_block);
-                stereo.resize(at + frames * 2);
+                stereo.resize(at + frames * decoded_channels);
                 if (frames == 0)
                 {
                     break;
@@ -131,7 +133,7 @@ namespace assets
             pcm_audio audio;
             audio.channels = info->channels;
             audio.sample_rate = info->sample_rate;
-            if (audio.channels == 2)
+            if (audio.channels >= 2)
             {
                 audio.samples = std::move(stereo);
             }
@@ -383,9 +385,9 @@ namespace assets
 
     std::vector<std::byte> encode_ogg_vorbis(const pcm_audio& audio, float quality, std::string& error)
     {
-        if (audio.channels < 1 || audio.channels > 2 || audio.sample_rate == 0)
+        if (audio.channels < 1 || audio.channels > 8 || audio.sample_rate == 0)
         {
-            error = "only mono and stereo audio is encoded";
+            error = "only audio of one to eight channels is encoded";
             return {};
         }
         vorbis_encoder encoder;
