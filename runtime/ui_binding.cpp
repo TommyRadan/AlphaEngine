@@ -222,6 +222,11 @@ namespace runtime
         return std::nullopt;
     }
 
+    std::vector<std::string> ui_view_model::fields(std::string_view /*path*/) const
+    {
+        return {};
+    }
+
     void ui_view_model::notify(std::string_view /*field*/)
     {
         ++m_revision;
@@ -277,5 +282,53 @@ namespace runtime
         }
         notify(path);
         return true;
+    }
+
+    std::vector<std::string> reflected_view_model::fields(std::string_view path) const
+    {
+        // A value a binding reads, or an object to walk into.
+        const auto listed = [](const field_value& value)
+        { return std::holds_alternative<object_value>(value) || to_ui_value(value).has_value(); };
+        std::vector<std::string> out;
+        if (path.empty())
+        {
+            for (const field_info& field : m_type->fields)
+            {
+                if (field.get && field.applies_to(m_object) && listed(field.get(m_object)))
+                {
+                    out.push_back(field.name);
+                }
+            }
+            return out;
+        }
+        const std::vector<std::string_view> parts = split_path(path);
+        const field_info* field = m_type->find_field(parts.front());
+        if (field == nullptr || !field->get)
+        {
+            return out;
+        }
+        field_value value = field->get(m_object);
+        for (std::size_t i = 1; i < parts.size(); ++i)
+        {
+            const auto* object = std::get_if<object_value>(&value);
+            const field_value* inner = object != nullptr ? find_field(*object, parts[i]) : nullptr;
+            if (inner == nullptr)
+            {
+                return out;
+            }
+            field_value next = *inner;
+            value = std::move(next);
+        }
+        if (const auto* object = std::get_if<object_value>(&value))
+        {
+            for (const field_entry& entry : object->fields)
+            {
+                if (listed(entry.value))
+                {
+                    out.push_back(entry.name);
+                }
+            }
+        }
+        return out;
     }
 } // namespace runtime

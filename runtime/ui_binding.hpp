@@ -40,6 +40,7 @@
 #include <string_view>
 #include <typeindex>
 #include <variant>
+#include <vector>
 
 #include <core/export.hpp>
 #include <runtime/reflection.hpp>
@@ -82,6 +83,17 @@ namespace runtime
          */
         virtual std::optional<std::size_t> count(std::string_view path) const;
 
+        /**
+         * @brief The names of the fields of the object at @p path (the model
+         *        itself for an empty path), in the order the model keeps
+         *        them, as a tool lists them to bind: each a value a binding
+         *        reads, an object reached through it, or a collection, whose
+         *        elements are named by their number; empty where the path
+         *        holds no object, and by default (a model that does not list
+         *        its fields).
+         */
+        virtual std::vector<std::string> fields(std::string_view path = {}) const;
+
         /** @brief Tells the bound documents a field changed: they read their paths again before the next frame. */
         void notify(std::string_view field = {});
 
@@ -109,6 +121,7 @@ namespace runtime
 
         std::optional<ui_value> get(std::string_view path) const override;
         bool set(std::string_view path, const ui_value& value) override;
+        std::vector<std::string> fields(std::string_view path = {}) const override;
 
     private:
         void* m_object;
