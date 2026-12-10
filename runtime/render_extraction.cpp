@@ -8,6 +8,7 @@
 #include <vector>
 
 #include <rendering_engine/render_world.hpp>
+#include <runtime/components/animated_instances_component.hpp>
 #include <runtime/components/camera_component.hpp>
 #include <runtime/components/crowd_display_component.hpp>
 #include <runtime/components/decal_component.hpp>
@@ -90,6 +91,8 @@ void runtime::extract_render_proxies(scene_manager& scenes)
         // After the cameras too, whose eye an ocean is drawn around.
         target.each<water_component>([](node& owner, water_component& water) { water.extract(owner); });
         target.each<renderable_component>([](node& owner, renderable_component& drawn) { drawn.extract(owner); });
+        target.each<animated_instances_component>([](node& owner, animated_instances_component& crowd)
+                                                  { crowd.extract(owner); });
         // The documents whose classes, states or theme changed restyle their elements before the elements are read.
         target.each<ui_document_component>([](node& owner, ui_document_component& documents)
                                            { documents.restyle(owner); });

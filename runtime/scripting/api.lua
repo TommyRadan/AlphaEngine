@@ -473,7 +473,10 @@ function component:valid() end
 -- when none is), in_state(name), state_time(), active_path(), send_event(name) and stop(); a perception component target(), sees(node), visible(), last_seen(),
 -- heard(), heard_source() and forget(); an audio source play(), stop() and is_playing(); an audio
 -- event play(), stop(), is_playing() and set_parameter(name, value); a sequence
--- player play(), pause(), stop(), seek(time), time(), length() and is_playing(); a particle effect
+-- player play(), pause(), stop(), seek(time), time(), length() and is_playing(); a GPU-animated crowd
+-- ("animated_instances", instances numbered from 1) add(position, clip, speed, time, loop, yaw),
+-- set_placement(i, position, yaw, scale), position(i), play(i, clip, fade, time, loop), set_speed(i, speed),
+-- speed(i), time(i), clip(i), count(), clear(), is_handed(i) and character(i); a particle effect
 -- the methods of particles below.
 
 --- One wheel of a vehicle as of the last physics step (a vehicle's wheel(i): 2i - 1 is axle i's left
