@@ -367,6 +367,12 @@
  *   @c "cross_fade", the default, or @c "inertialize"),
  *   @c inertialize(duration) (decays the pose from what showed to what the
  *   graph plays over @c duration seconds; graph_instance::inertialize),
+ *   @c set_desired_velocity(v, facing) (asks the graph's motion matching to
+ *   move at the world-space @c vec3 velocity, facing @c facing or the way it
+ *   moves; @c nil stops asking; animator_component::set_desired_velocity),
+ *   @c set_trajectory(points) (a list of @c { time, position, facing }
+ *   world places and facings for it to follow instead; @c nil or an empty
+ *   list clears it),
  *   @c layer_weight(layer), @c set_layer_weight(layer, w),
  *   @c set_root_motion(target, mode) (hands the graph's root motion to the
  *   node @p target each fixed step, moving its transform, @c "transform",

@@ -1140,7 +1140,7 @@ namespace assets
                 {"ies_profile", 1},
                 {"navmesh", 1},
                 {"audio", 1},
-                {"motion_database", 1},
+                {"motion_database", 2},
             };
             for (const versioned& entry : versions)
             {

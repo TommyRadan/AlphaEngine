@@ -43,6 +43,35 @@ namespace runtime::animation
         // projection of its vector part onto the axis, so that
         // q == twist * (inverse(twist) * q) with the twist about the axis
         // in the frame q rotates into.
+        // Whether frames @p a and @p b of @p table pose the character alike: their joint features, as the
+        // search measures them, nearly the same.
+        bool same_pose(const assets::motion_database& table, std::size_t a, std::size_t b)
+        {
+            if (a == assets::motion_database::npos || b == assets::motion_database::npos)
+            {
+                return false;
+            }
+            constexpr float alike = 1e-3f;
+            const std::size_t dimensions = table.dimensions;
+            float distance = 0.0f;
+            std::size_t offset = 0;
+            for (const assets::motion_feature& feature : table.features)
+            {
+                const std::size_t count = assets::motion_feature_dimensions(feature.kind);
+                if (feature.kind == assets::motion_feature_kind::joint_position ||
+                    feature.kind == assets::motion_feature_kind::joint_velocity)
+                {
+                    for (std::size_t d = offset; d < offset + count; ++d)
+                    {
+                        const float difference = table.values[a * dimensions + d] - table.values[b * dimensions + d];
+                        distance += difference * difference;
+                    }
+                }
+                offset += count;
+            }
+            return distance <= alike;
+        }
+
         math::quat twist_about(const math::quat& q, const math::vec3& axis)
         {
             const float along = q.x * axis.x + q.y * axis.y + q.z * axis.z;
@@ -74,9 +103,14 @@ namespace runtime::animation
         }
 
         m_motion_clips.assign(m_graph->motions.size(), nullptr);
+        m_matchers.resize(m_graph->motions.size());
         for (std::size_t m = 0; m < m_graph->motions.size(); ++m)
         {
             const graph_motion& motion = m_graph->motions[m];
+            if (motion.kind == motion_kind::motion_matching)
+            {
+                m_matching_motions.push_back(m);
+            }
             if (motion.kind != motion_kind::clip)
             {
                 continue;
@@ -296,6 +330,266 @@ namespace runtime::animation
         return m_pose_inertia.active();
     }
 
+    std::span<const std::size_t> graph_instance::motion_matching_motions() const noexcept
+    {
+        return m_matching_motions;
+    }
+
+    bool graph_instance::set_motion_database(std::size_t motion,
+                                             std::shared_ptr<const assets::motion_database> database)
+    {
+        if (!m_graph || motion >= m_graph->motions.size() ||
+            m_graph->motions[motion].kind != motion_kind::motion_matching)
+        {
+            return false;
+        }
+        const graph_motion& source = m_graph->motions[motion];
+        matcher_state& matcher = m_matchers[motion];
+        matcher = matcher_state{};
+        matcher.database = std::move(database);
+        if (matcher.database == nullptr)
+        {
+            return true;
+        }
+        const assets::motion_database& table = *matcher.database;
+        bool mirrored = false;
+        matcher.clips.assign(table.clips.size(), nullptr);
+        for (std::size_t c = 0; c < table.clips.size(); ++c)
+        {
+            mirrored = mirrored || table.clips[c].mirrored;
+            for (const auto& clip : m_clips)
+            {
+                if (clip && clip->name() == table.clips[c].animation)
+                {
+                    matcher.clips[c] = clip.get();
+                    break;
+                }
+            }
+            if (matcher.clips[c] == nullptr && !table.clips[c].mirrored)
+            {
+                LOG_WRN("animation graph: motion database '%s' plays the animation '%s', which no clip is; it "
+                        "plays the bind pose",
+                        source.database.c_str(),
+                        table.clips[c].animation.c_str());
+            }
+        }
+        const auto tags_of = [&table, &source](const std::vector<std::string>& names)
+        {
+            std::uint32_t mask = 0;
+            for (const std::string& name : names)
+            {
+                const std::uint32_t bit = table.tag_mask(name);
+                if (bit == 0)
+                {
+                    LOG_WRN(
+                        "animation graph: motion database '%s' has no tag '%s'", source.database.c_str(), name.c_str());
+                }
+                mask |= bit;
+            }
+            return mask;
+        };
+        matcher.required_tags = tags_of(source.required_tags);
+        matcher.excluded_tags = tags_of(source.excluded_tags);
+        if (mirrored && m_skeleton && !m_mirror.is_valid())
+        {
+            m_mirror = pose_mirror(*m_skeleton, math::cross(table.up, table.forward));
+        }
+        return true;
+    }
+
+    const assets::motion_database* graph_instance::motion_database(std::size_t motion) const noexcept
+    {
+        return motion < m_matchers.size() ? m_matchers[motion].database.get() : nullptr;
+    }
+
+    void graph_instance::set_motion_trajectory(std::span<const motion_trajectory_point> points)
+    {
+        m_trajectory.assign(points.begin(), points.end());
+    }
+
+    std::span<const motion_trajectory_point> graph_instance::motion_trajectory() const noexcept
+    {
+        return m_trajectory;
+    }
+
+    motion_matching_status graph_instance::motion_matching(std::size_t motion) const noexcept
+    {
+        motion_matching_status status;
+        if (motion >= m_matchers.size())
+        {
+            return status;
+        }
+        const matcher_state& matcher = m_matchers[motion];
+        status.clip = matcher.clip;
+        status.time = matcher.time;
+        status.cost = matcher.cost;
+        status.searches = matcher.searches;
+        status.jumps = matcher.jumps;
+        if (matcher.database != nullptr && matcher.clip < matcher.database->clips.size())
+        {
+            status.frame = assets::motion_database_frame(*matcher.database, matcher.clip, matcher.time);
+            status.mirrored = matcher.database->clips[matcher.clip].mirrored;
+        }
+        return status;
+    }
+
+    void graph_instance::advance_matcher(std::size_t motion, float dt)
+    {
+        matcher_state& matcher = m_matchers[motion];
+        if (matcher.stepped == m_advances)
+        {
+            return;
+        }
+        matcher.stepped = m_advances;
+        matcher.segment_count = 0;
+        const assets::motion_database* table = matcher.database.get();
+        if (table == nullptr || table->frame_count() == 0)
+        {
+            return;
+        }
+        if (matcher.clip >= table->clips.size())
+        {
+            search_matcher(motion, true);
+            return;
+        }
+
+        // Play on through the clip: round a loop, or to the end of one that does not.
+        const assets::motion_database_clip& range = table->clips[matcher.clip];
+        bool forced = false;
+        const float to = matcher.time + dt;
+        if (to <= range.end)
+        {
+            matcher.segments[matcher.segment_count++] = matcher_segment{matcher.clip, matcher.time, to};
+            matcher.time = to;
+        }
+        else if (range.loop && range.end > range.start)
+        {
+            matcher.segments[matcher.segment_count++] = matcher_segment{matcher.clip, matcher.time, range.end};
+            const float within = range.start + std::fmod(to - range.end, range.end - range.start);
+            matcher.segments[matcher.segment_count++] = matcher_segment{matcher.clip, range.start, within};
+            matcher.time = within;
+        }
+        else
+        {
+            matcher.segments[matcher.segment_count++] = matcher_segment{matcher.clip, matcher.time, range.end};
+            matcher.time = range.end;
+            forced = true;
+        }
+        // Past the last frame of a clip that does not loop nothing carries on: search at once.
+        if (!range.loop && range.frame_count > 0)
+        {
+            const float last = table->frame_times[range.first_frame + range.frame_count - 1];
+            forced = forced || matcher.time > last + 0.5f / table->sample_rate;
+        }
+        matcher.since_search += dt;
+        if (forced || matcher.since_search >= m_graph->motions[motion].search_interval)
+        {
+            search_matcher(motion, forced);
+        }
+    }
+
+    void graph_instance::search_matcher(std::size_t motion, bool forced)
+    {
+        matcher_state& matcher = m_matchers[motion];
+        const assets::motion_database& table = *matcher.database;
+        const graph_motion& source = m_graph->motions[motion];
+        matcher.since_search = 0.0f;
+
+        // The query: the frame playing (the first, before any), with the
+        // trajectory asked for in place of its own.
+        const std::size_t current = matcher.clip < table.clips.size()
+                                        ? assets::motion_database_frame(table, matcher.clip, matcher.time)
+                                        : assets::motion_database::npos;
+        assets::motion_frame_features(table, current != assets::motion_database::npos ? current : 0, m_raw_query);
+        if (!m_trajectory.empty())
+        {
+            std::size_t offset = 0;
+            for (const assets::motion_feature& feature : table.features)
+            {
+                if (feature.kind == assets::motion_feature_kind::trajectory_position)
+                {
+                    const math::vec2 at = sample_trajectory(m_trajectory, feature.time).position;
+                    m_raw_query[offset] = at.x;
+                    m_raw_query[offset + 1] = at.y;
+                }
+                else if (feature.kind == assets::motion_feature_kind::trajectory_facing)
+                {
+                    const math::vec2 facing = sample_trajectory(m_trajectory, feature.time).facing;
+                    m_raw_query[offset] = facing.x;
+                    m_raw_query[offset + 1] = facing.y;
+                }
+                offset += assets::motion_feature_dimensions(feature.kind);
+            }
+        }
+        assets::normalize_motion_query(table, m_raw_query, m_query);
+
+        assets::motion_search search;
+        search.query = m_query;
+        search.continuing = forced ? assets::motion_database::npos : current;
+        search.switch_cost = source.switch_cost;
+        search.required_tags = matcher.required_tags;
+        search.excluded_tags = matcher.excluded_tags;
+        const assets::motion_match match = assets::search_motion_database(table, search);
+        ++matcher.searches;
+        if (match.frame == assets::motion_database::npos)
+        {
+            return;
+        }
+        matcher.cost = match.cost;
+        const std::size_t clip = table.frame_clips[match.frame];
+        // A frame next to the one playing carries it on: no jump.
+        const bool beside = !forced && current != assets::motion_database::npos && clip == matcher.clip &&
+                            (match.frame + 1 >= current && match.frame <= current + 1);
+        if (beside)
+        {
+            return;
+        }
+        const bool first = matcher.clip >= table.clips.size();
+        // Where the playhead stood within its frame it stands within the new one, so the pose and its
+        // velocity carry on in step and the inertialization starts from no difference where the frames match.
+        float within = 0.0f;
+        if (!first && current != assets::motion_database::npos)
+        {
+            const float half = 0.5f / table.sample_rate;
+            within = std::clamp(matcher.time - table.frame_times[current], -half, half);
+        }
+        matcher.clip = clip;
+        matcher.time = std::clamp(table.frame_times[match.frame] + within,
+                                  table.clips[clip].start,
+                                  std::max(table.clips[clip].start, table.clips[clip].end));
+        if (!first)
+        {
+            ++matcher.jumps;
+            // A frame that poses the character as the one playing does (the same step of a loop, say) takes
+            // its place at once: there is no difference to blend, and an inertialization would only carry
+            // the velocities of the moments either side of the jump into the pose.
+            if (source.blend_time > 0.0f && !same_pose(table, current, match.frame))
+            {
+                inertialize(source.blend_time);
+            }
+        }
+    }
+
+    graph_instance::root_delta graph_instance::matcher_root_delta(std::size_t motion) const
+    {
+        const matcher_state& matcher = m_matchers[motion];
+        root_delta total;
+        for (std::size_t i = 0; i < matcher.segment_count; ++i)
+        {
+            const matcher_segment& segment = matcher.segments[i];
+            const animation_clip* clip = segment.clip < matcher.clips.size() ? matcher.clips[segment.clip] : nullptr;
+            if (clip == nullptr)
+            {
+                continue;
+            }
+            const bool mirrored = matcher.database->clips[segment.clip].mirrored && m_mirror.is_valid();
+            const root_delta step = segment_delta(*clip, segment.from, segment.to, mirrored);
+            total = root_delta{total.translation + total.rotation * step.translation,
+                               math::normalize(total.rotation * step.rotation)};
+        }
+        return total;
+    }
+
     graph_layer_status graph_instance::status(std::size_t layer) const noexcept
     {
         graph_layer_status out;
@@ -330,6 +624,11 @@ namespace runtime::animation
     float graph_instance::motion_length(std::size_t motion) const
     {
         const graph_motion& m = m_graph->motions[motion];
+        if (m.kind == motion_kind::motion_matching)
+        {
+            // Its normalised time counts seconds.
+            return 1.0f;
+        }
         if (m.kind == motion_kind::clip)
         {
             const animation_clip* clip = m_motion_clips[motion];
@@ -356,6 +655,10 @@ namespace runtime::animation
     bool graph_instance::motion_loops(std::size_t motion) const
     {
         const graph_motion& m = m_graph->motions[motion];
+        if (m.kind == motion_kind::motion_matching)
+        {
+            return true;
+        }
         if (m.kind == motion_kind::clip)
         {
             return m.loop;
@@ -467,6 +770,20 @@ namespace runtime::animation
             return;
         }
         const graph_motion& m = m_graph->motions[motion];
+        if (m.kind == motion_kind::motion_matching)
+        {
+            const matcher_state& matcher = m_matchers[motion];
+            if (matcher.database == nullptr || matcher.clip >= matcher.clips.size())
+            {
+                out.push_back(clip_sample{nullptr, 0.0f, weight});
+                return;
+            }
+            out.push_back(clip_sample{matcher.clips[matcher.clip],
+                                      matcher.time,
+                                      weight,
+                                      matcher.database->clips[matcher.clip].mirrored && m_mirror.is_valid()});
+            return;
+        }
         if (m.kind == motion_kind::clip)
         {
             const animation_clip* clip = m_motion_clips[motion];
@@ -679,6 +996,7 @@ namespace runtime::animation
         m_fired.clear();
         const float dt = std::max(delta_seconds, 0.0f);
         m_clock += dt;
+        ++m_advances;
         for (std::size_t i = 0; i < m_ik.size(); ++i)
         {
             ik_state& ik = m_ik[i];
@@ -699,6 +1017,10 @@ namespace runtime::animation
             {
                 active.previous_time = active.time;
                 const graph_state& state = source.states[active.state];
+                if (m_graph->motions[state.motion].kind == motion_kind::motion_matching)
+                {
+                    advance_matcher(state.motion, dt * std::max(state_speed(state), 0.0f));
+                }
                 const float length = motion_length(state.motion);
                 if (length > weight_epsilon)
                 {
@@ -786,6 +1108,27 @@ namespace runtime::animation
     void graph_instance::motion_events(std::size_t motion, float from, float to, float weight, std::size_t layer)
     {
         const graph_motion& m = m_graph->motions[motion];
+        if (m.kind == motion_kind::motion_matching)
+        {
+            const matcher_state& matcher = m_matchers[motion];
+            for (std::size_t i = 0; i < matcher.segment_count; ++i)
+            {
+                const matcher_segment& segment = matcher.segments[i];
+                const animation_clip* clip =
+                    segment.clip < matcher.clips.size() ? matcher.clips[segment.clip] : nullptr;
+                if (clip == nullptr || clip->events().empty())
+                {
+                    continue;
+                }
+                m_crossed.clear();
+                clip->collect_events(segment.from, segment.to, false, m_crossed);
+                for (const clip_event* event : m_crossed)
+                {
+                    m_fired.push_back(fired_clip_event{event, clip, weight, layer});
+                }
+            }
+            return;
+        }
         if (m.kind != motion_kind::clip)
         {
             // One playhead for every child: the leading child's events stand
@@ -999,8 +1342,16 @@ namespace runtime::animation
         return m_root_joint;
     }
 
-    math::trs graph_instance::root_local(const animation_clip& clip, float time) const
+    math::trs graph_instance::root_local(const animation_clip& clip, float time, bool mirrored) const
     {
+        if (mirrored)
+        {
+            // The whole pose mirrored: the root's mirror depends on its counterpart and its parents.
+            std::vector<math::trs> pose = m_skeleton->bind_pose();
+            clip.sample(time, pose);
+            m_mirror.apply(pose);
+            return pose[m_root_joint];
+        }
         math::trs local = m_skeleton->joints()[m_root_joint].bind_pose;
         for (const joint_track& track : clip.tracks())
         {
@@ -1021,11 +1372,11 @@ namespace runtime::animation
     }
 
     graph_instance::root_delta
-    graph_instance::segment_delta(const animation_clip& clip, float from_time, float to_time) const
+    graph_instance::segment_delta(const animation_clip& clip, float from_time, float to_time, bool mirrored) const
     {
         const root_motion_settings& settings = m_graph->root_motion;
-        const math::trs from = root_local(clip, from_time);
-        const math::trs to = root_local(clip, to_time);
+        const math::trs from = root_local(clip, from_time, mirrored);
+        const math::trs to = root_local(clip, to_time, mirrored);
         root_delta delta;
         math::vec3 moved = to.translation - from.translation;
         if (settings.rotation == root_rotation::yaw)
@@ -1095,6 +1446,10 @@ namespace runtime::animation
             return root_delta{-(back * forward.translation), back};
         }
         const graph_motion& m = m_graph->motions[motion];
+        if (m.kind == motion_kind::motion_matching)
+        {
+            return matcher_root_delta(motion);
+        }
         if (m.kind == motion_kind::clip)
         {
             return clip_root_delta(motion, from, to);
@@ -1236,6 +1591,10 @@ namespace runtime::animation
                 if (m_samples.front().clip != nullptr)
                 {
                     m_samples.front().clip->sample(m_samples.front().time, m_layer_pose);
+                    if (m_samples.front().mirrored)
+                    {
+                        m_mirror.apply(m_layer_pose);
+                    }
                 }
             }
             else
@@ -1249,6 +1608,10 @@ namespace runtime::animation
                     if (sample.clip != nullptr)
                     {
                         sample.clip->sample(sample.time, m_sample_pose);
+                        if (sample.mirrored)
+                        {
+                            m_mirror.apply(m_sample_pose);
+                        }
                     }
                     for (std::size_t j = 0; j < count; ++j)
                     {

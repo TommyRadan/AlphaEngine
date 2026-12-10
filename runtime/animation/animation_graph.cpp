@@ -186,12 +186,32 @@ namespace runtime::animation
                     motion.parameter_x = parameter_named(axes[0], where + "'s blend_2d");
                     motion.parameter_y = parameter_named(axes[1], where + "'s blend_2d");
                 }
+                else if (value.contains("motion_matching"))
+                {
+                    motion.kind = motion_kind::motion_matching;
+                    motion.database = string_of(value["motion_matching"], where + "'s motion_matching");
+                    motion.search_interval = number_or(value, "search_interval", motion.search_interval, where);
+                    motion.blend_time = number_or(value, "blend_time", motion.blend_time, where);
+                    motion.switch_cost = number_or(value, "switch_cost", motion.switch_cost, where);
+                    for (const json& tag : array_of(value, "tags", where))
+                    {
+                        motion.required_tags.push_back(string_of(tag, where + "'s tag"));
+                    }
+                    for (const json& tag : array_of(value, "exclude", where))
+                    {
+                        motion.excluded_tags.push_back(string_of(tag, where + "'s excluded tag"));
+                    }
+                    if (!(motion.search_interval > 0.0f) || motion.blend_time < 0.0f || motion.switch_cost < 0.0f)
+                    {
+                        fail(where + " searches at an interval not above 0, or blends or costs below 0");
+                    }
+                }
                 else
                 {
-                    fail(where + " has none of 'clip', 'blend_1d' or 'blend_2d'");
+                    fail(where + " has none of 'clip', 'blend_1d', 'blend_2d' or 'motion_matching'");
                 }
 
-                if (motion.kind != motion_kind::clip)
+                if (motion.kind == motion_kind::blend_1d || motion.kind == motion_kind::blend_2d)
                 {
                     const json& children = array_of(value, "children", where);
                     if (children.empty())
@@ -766,6 +786,15 @@ namespace runtime::animation
             {
                 continue;
             }
+            if (motion.kind == motion_kind::motion_matching)
+            {
+                if (motion.database.empty() || !(motion.search_interval > 0.0f))
+                {
+                    return report("motion " + std::to_string(m) +
+                                  " plays motion matching without a database or a search interval");
+                }
+                continue;
+            }
             if (motion.children.empty())
             {
                 return report("motion " + std::to_string(m) + " is a blend space with no children");
@@ -780,6 +809,10 @@ namespace runtime::animation
                 if (child.motion >= motions.size())
                 {
                     return report("motion " + std::to_string(m) + " has a child the graph does not have");
+                }
+                if (motions[child.motion].kind == motion_kind::motion_matching)
+                {
+                    return report("motion " + std::to_string(m) + " blends a motion matching child");
                 }
             }
         }
