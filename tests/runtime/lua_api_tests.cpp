@@ -4121,6 +4121,57 @@ return driver
     fixture.engine.crowds->lanes().clear();
 }
 
+TEST_CASE("lua: the crowd table sets levels of detail and promotes an agent to a node and back")
+{
+    engine_fixture fixture;
+    runtime::lua_behavior* director = fixture.attach("director", "director.lua", R"(
+local director = { properties = { lod = "", viewers = 0, promotion = "", promoted = false, marked = false,
+                                   counted = 0, demoted = false, back = "", refused = false } }
+
+function director:on_start()
+    crowd.add_archetype{ name = "walker" }
+    crowd.set_lod{ automatic = false, reduced_distance = 30, reduced_interval = 2 }
+    local lod = crowd.lod()
+    self.lod = tostring(lod.automatic) .. ":" .. lod.reduced_distance .. ":" .. lod.reduced_interval .. ":" ..
+        lod.minimal_interval
+    crowd.set_viewers({ vec3.new(1, 2, 3), vec3.new(4, 5, 6) })
+    self.viewers = #crowd.viewers()
+    crowd.set_promotion{ promote_distance = 5, demote_distance = 8 }
+    local promotion = crowd.promotion()
+    self.promotion = tostring(promotion.automatic) .. ":" .. promotion.promote_distance .. ":" ..
+        promotion.demote_distance
+
+    local agent = crowd.spawn("walker", vec3.new(3, 4, 0))
+    crowd.set_level(agent, "reduced")
+    local node = crowd.promote(agent)
+    self.promoted = node ~= nil and crowd.get(agent).promoted and crowd.promoted_node(agent) == node
+    self.marked = crowd.agent_of(node) == agent and crowd.agent_of(self.node) == nil
+    self.refused = crowd.promote(agent) == nil
+    self.counted = crowd.promoted_count()
+    node.position = vec3.new(6, 7, 0)
+    self.demoted = crowd.demote(agent) and not crowd.get(agent).promoted and crowd.promoted_count() == 0
+    local state = crowd.get(agent)
+    self.back = state.position.x .. ":" .. state.position.y .. ":" .. state.level
+end
+return director
+)");
+    REQUIRE(director != nullptr);
+    fixture.frame();
+    CHECK_FALSE(director->has_failed());
+    CHECK(text(*director, "lod") == "false:30.0:2:16");
+    CHECK(number(*director, "viewers") == doctest::Approx(2.0f));
+    CHECK(text(*director, "promotion") == "false:5.0:8.0");
+    CHECK(flag(*director, "promoted"));
+    CHECK(flag(*director, "marked"));
+    CHECK(flag(*director, "refused"));
+    CHECK(number(*director, "counted") == doctest::Approx(1.0f));
+    CHECK(flag(*director, "demoted"));
+    CHECK(text(*director, "back") == "6.0:7.0:reduced");
+    fixture.engine.crowds->clear();
+    fixture.engine.crowds->set_lod({});
+    fixture.engine.crowds->set_viewers({});
+}
+
 TEST_CASE("lua: a smart object's script hears its slot claimed, used and released, and a script claims one")
 {
     engine_fixture fixture;

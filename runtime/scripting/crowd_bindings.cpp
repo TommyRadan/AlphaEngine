@@ -4,8 +4,8 @@
 /**
  * @file crowd_bindings.cpp
  * @brief The @c crowd table: the mass crowds' archetypes, agents, lanes,
- *        flow fields and avoidance (runtime/scripting/lua_behavior.hpp
- *        lists the API).
+ *        flow fields, avoidance, levels of detail and promotion
+ *        (runtime/scripting/lua_behavior.hpp lists the API).
  */
 
 #define LOG_CATEGORY "script"
@@ -21,10 +21,12 @@
 #include <string>
 #include <vector>
 
+#include <runtime/components/crowd_agent_component.hpp>
 #include <runtime/crowd/crowd_world.hpp>
 #include <runtime/crowd/flow_field.hpp>
 #include <runtime/crowd/lane_network.hpp>
 #include <runtime/engine_services.hpp>
+#include <runtime/node.hpp>
 #if ALPHA_WITH_PHYSICS
 #include <runtime/crowd/crowd_navigation.hpp>
 #include <runtime/navigation/navigation_world.hpp>
@@ -222,8 +224,8 @@ void runtime::scripting::bind_crowd(script_host::state& host)
 {
     const script_host::state* owner = &host;
     sol::table table = host.lua.create_named_table("crowd");
-    // crowd.add_archetype{name, radius, max_speed, max_acceleration, arrival_radius}: its id; replaces one of the
-    // same name.
+    // crowd.add_archetype{name, radius, max_speed, max_acceleration, arrival_radius, promoted_prefab, promoted_tree}:
+    // its id; replaces one of the same name.
     table["add_archetype"] = [owner](const sol::table& options)
     {
         crowd::archetype kind;
@@ -237,6 +239,8 @@ void runtime::scripting::bind_crowd(script_host::state& host)
         kind.max_speed = options.get_or("max_speed", kind.max_speed);
         kind.max_acceleration = options.get_or("max_acceleration", kind.max_acceleration);
         kind.arrival_radius = options.get_or("arrival_radius", kind.arrival_radius);
+        kind.promoted_prefab = options.get_or("promoted_prefab", std::string{});
+        kind.promoted_tree = options.get_or("promoted_tree", std::string{});
         return crowds_of(*owner).add_archetype(kind);
     };
     // crowd.archetype(name): the archetype's id, or nil.
@@ -289,8 +293,8 @@ void runtime::scripting::bind_crowd(script_host::state& host)
     // crowd.set_level(agent, "full" | "reduced" | "minimal").
     table["set_level"] = [owner](std::int64_t agent, const std::string& level)
     { return crowds_of(*owner).set_level(agent_of(agent), level_named(level)); };
-    // crowd.get(agent): {archetype, position, velocity, movement, goal, arrived, lane, lane_distance, flow, level},
-    // or nil when it is gone.
+    // crowd.get(agent): {archetype, position, velocity, movement, goal, arrived, lane, lane_distance, flow, level,
+    // promoted, steps}, or nil when it is gone.
     table["get"] = [owner](std::int64_t agent, sol::this_state state) -> sol::object
     {
         const crowd::crowd_world& crowds = crowds_of(*owner);
@@ -300,7 +304,7 @@ void runtime::scripting::bind_crowd(script_host::state& host)
             return sol::make_object(state, sol::lua_nil);
         }
         sol::state_view lua{state};
-        sol::table out = lua.create_table(0, 11);
+        sol::table out = lua.create_table(0, 13);
         out["archetype"] = crowds.archetype_of(view->archetype)->name;
         out["position"] = view->position;
         out["velocity"] = core::math::dvec3{view->velocity};
@@ -320,6 +324,8 @@ void runtime::scripting::bind_crowd(script_host::state& host)
             out["flow"] = view->flow;
         }
         out["level"] = level_name(view->level);
+        out["promoted"] = view->promoted;
+        out["steps"] = view->steps;
         return out;
     };
     // crowd.position(agent) / crowd.velocity(agent): nil when the agent is gone.
@@ -433,4 +439,96 @@ void runtime::scripting::bind_crowd(script_host::state& host)
     // crowd.set_debug_draw(enabled) / crowd.debug_draw(): whether tools builds draw the lanes and flow fields.
     table["set_debug_draw"] = [owner](bool enabled) { crowds_of(*owner).set_debug_draw(enabled); };
     table["debug_draw"] = [owner]() { return crowds_of(*owner).debug_draw(); };
+    // crowd.set_lod{automatic, follow_players, reduced_distance, minimal_distance, margin, reduced_interval,
+    // minimal_interval} / crowd.lod(): how the levels of detail are set and how often each moves.
+    table["set_lod"] = [owner](const sol::table& options)
+    {
+        crowd::crowd_world& crowds = crowds_of(*owner);
+        crowd::lod_settings settings = crowds.lod();
+        settings.automatic = options.get_or("automatic", settings.automatic);
+        settings.follow_players = options.get_or("follow_players", settings.follow_players);
+        settings.reduced_distance = options.get_or("reduced_distance", settings.reduced_distance);
+        settings.minimal_distance = options.get_or("minimal_distance", settings.minimal_distance);
+        settings.margin = options.get_or("margin", settings.margin);
+        settings.reduced_interval = options.get_or("reduced_interval", settings.reduced_interval);
+        settings.minimal_interval = options.get_or("minimal_interval", settings.minimal_interval);
+        crowds.set_lod(settings);
+    };
+    table["lod"] = [owner](sol::this_state state)
+    {
+        const crowd::lod_settings& settings = crowds_of(*owner).lod();
+        sol::state_view lua{state};
+        sol::table out = lua.create_table(0, 7);
+        out["automatic"] = settings.automatic;
+        out["follow_players"] = settings.follow_players;
+        out["reduced_distance"] = settings.reduced_distance;
+        out["minimal_distance"] = settings.minimal_distance;
+        out["margin"] = settings.margin;
+        out["reduced_interval"] = settings.reduced_interval;
+        out["minimal_interval"] = settings.minimal_interval;
+        return out;
+    };
+    // crowd.set_viewers({positions}) / crowd.viewers(): where the levels and the promotion measure from (the engine
+    // sets them every frame while lod's follow_players is on).
+    table["set_viewers"] = [owner](const sol::table& positions)
+    { crowds_of(*owner).set_viewers(points_of(positions, "crowd.set_viewers")); };
+    table["viewers"] = [owner](sol::this_state state)
+    {
+        const std::vector<core::math::dvec3>& viewers = crowds_of(*owner).viewers();
+        sol::state_view lua{state};
+        sol::table out = lua.create_table(static_cast<int>(viewers.size()), 0);
+        for (std::size_t index = 0; index < viewers.size(); ++index)
+        {
+            out[index + 1] = viewers[index];
+        }
+        return out;
+    };
+    // crowd.set_promotion{automatic, promote_distance, demote_distance, max_promoted} / crowd.promotion().
+    table["set_promotion"] = [owner](const sol::table& options)
+    {
+        crowd::crowd_world& crowds = crowds_of(*owner);
+        crowd::promotion_settings settings = crowds.promotion();
+        settings.automatic = options.get_or("automatic", settings.automatic);
+        settings.promote_distance = options.get_or("promote_distance", settings.promote_distance);
+        settings.demote_distance = options.get_or("demote_distance", settings.demote_distance);
+        settings.max_promoted = options.get_or("max_promoted", settings.max_promoted);
+        crowds.set_promotion(settings);
+    };
+    table["promotion"] = [owner](sol::this_state state)
+    {
+        const crowd::promotion_settings& settings = crowds_of(*owner).promotion();
+        sol::state_view lua{state};
+        sol::table out = lua.create_table(0, 4);
+        out["automatic"] = settings.automatic;
+        out["promote_distance"] = settings.promote_distance;
+        out["demote_distance"] = settings.demote_distance;
+        out["max_promoted"] = settings.max_promoted;
+        return out;
+    };
+    // crowd.promote(agent): the node it became, or nil; crowd.demote(agent): false when it was not promoted.
+    table["promote"] = [owner](std::int64_t agent, sol::this_state state) -> sol::object
+    {
+        node* made = crowds_of(*owner).promote(agent_of(agent));
+        return made != nullptr ? sol::make_object(state, make_node_ref(*made)) : sol::make_object(state, sol::lua_nil);
+    };
+    table["demote"] = [owner](std::int64_t agent) { return crowds_of(*owner).demote(agent_of(agent)); };
+    // crowd.promoted_node(agent): the node it is promoted to, or nil; crowd.promoted_count().
+    table["promoted_node"] = [owner](std::int64_t agent, sol::this_state state) -> sol::object
+    {
+        node* promoted = crowds_of(*owner).promoted_node(agent_of(agent));
+        return promoted != nullptr ? sol::make_object(state, make_node_ref(*promoted))
+                                   : sol::make_object(state, sol::lua_nil);
+    };
+    table["promoted_count"] = [owner]() { return crowds_of(*owner).promoted_count(); };
+    // crowd.agent_of(node): the agent a promoted node stands for, or nil.
+    table["agent_of"] = [owner](const node_ref& target, sol::this_state state) -> sol::object
+    {
+        node& resolved = target.resolve();
+        const auto* mark = resolved.get_component<runtime::crowd_agent_component>();
+        if (mark == nullptr || !crowds_of(*owner).alive(mark->agent))
+        {
+            return sol::make_object(state, sol::lua_nil);
+        }
+        return sol::make_object(state, packed(mark->agent));
+    };
 }

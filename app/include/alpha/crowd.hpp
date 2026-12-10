@@ -18,7 +18,12 @@
  * @c alpha::crowd::grid_from_navigation), and finds those within a radius
  * of a point; the engine moves them every frame of game time on the job
  * pool, keeping them out of one another's way, so the same agents, goals
- * and steps give the same state. Scripts reach it as the @c crowd table.
+ * and steps give the same state. Agents far from the viewers (the players)
+ * are simulated more coarsely (@c alpha::crowd::lod_settings), and those
+ * nearest can become full nodes, marked with an
+ * @c alpha::crowd_agent_component, and go back
+ * (@c alpha::crowd::promotion_settings). Scripts reach it as the @c crowd
+ * table.
  *
  * @par Stability
  * Experimental: may change or go away in any release, without deprecation
@@ -29,6 +34,7 @@
 
 #pragma once
 
+#include <runtime/components/crowd_agent_component.hpp>
 #include <runtime/components/crowd_lane_component.hpp>
 #include <runtime/crowd/crowd_world.hpp>
 #include <runtime/crowd/flow_field.hpp>
@@ -36,6 +42,7 @@
 
 namespace alpha
 {
+    using runtime::crowd_agent_component;
     using runtime::crowd_lane_component;
 
     /// Mass crowds: archetypes, agents, goals and queries.

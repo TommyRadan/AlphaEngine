@@ -23,6 +23,7 @@
 #include <vector>
 
 #include <alpha/config.hpp>
+#include <core/math/dvec3.hpp>
 #include <core/subscription.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/scheduler.hpp>
@@ -429,6 +430,9 @@ namespace runtime
 
     private:
         // Adds the engine's own systems (see tick) to the scheduler.
+        // Where the crowds measure their levels of detail and promotion from: the players' pawns, else the active
+        // camera as the last frame drew it.
+        std::vector<core::math::dvec3> crowd_viewers();
         void add_engine_systems();
 
         // Writes the navigation mesh baked, at quit, when the diagnostics
