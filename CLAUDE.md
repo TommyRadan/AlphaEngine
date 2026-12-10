@@ -171,6 +171,7 @@ There is no `docs/` tree: reference material lives in doxygen comments next to t
   xatlas (the cook step's lightmap UVs),
   Recast and Detour (recastnavigation: navigation meshes, path queries and the crowd, with the engine's physics),
   HarfBuzz (text shaping, `assets/text_shaping.hpp`),
+  Yoga (the flexbox layout of UI documents, `rendering_engine/ui/flex_layout.hpp`),
   libogg,
   libvorbis and libopus (the audio's Ogg Vorbis and Opus decoders and the cook step's encoders, with the engine's audio only),
   yojimbo (the network transport's UDP connections, reliability, fragmentation, encryption and network simulator, with netcode,

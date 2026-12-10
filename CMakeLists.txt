@@ -545,7 +545,7 @@ target_link_libraries(alpha_core PUBLIC Threads::Threads)
 # The third-party libraries. Each is fetched from source with
 # FetchContent and pinned, under the FetchContent name its declaration
 # below gives (SDL3, glm, json, vma, d3d12ma, imgui, imguizmo,
-# JoltPhysics, ktx, meshoptimizer, xatlas, harfbuzz, lua, sol2, doctest; dxc in
+# JoltPhysics, ktx, meshoptimizer, xatlas, harfbuzz, yoga, lua, sol2, doctest; dxc in
 # cmake/dxc.cmake, metal_cpp and spirv_cross in cmake/metal.cmake, ogg,
 # vorbis and opus in cmake/audio_codecs.cmake), and
 # declared SYSTEM, so its headers are system headers to the engine and to
@@ -560,7 +560,7 @@ target_link_libraries(alpha_core PUBLIC Threads::Threads)
 #     glm::glm-header-only,
 #     nlohmann_json::nlohmann_json, GPUOpen::VulkanMemoryAllocator,
 #     doctest::doctest, Ogg::ogg, Vorbis::vorbis, Vorbis::vorbisenc,
-#     Opus::opus; Jolt, ktx_read, meshoptimizer, xatlas and harfbuzz as the
+#     Opus::opus; Jolt, ktx_read, meshoptimizer, xatlas, harfbuzz and yogacore as the
 #     libraries' own builds name them);
 #   - FETCHCONTENT_SOURCE_DIR_<NAME> (the name upper-cased) points the
 #     engine's own declaration at a local checkout, for an offline build.
@@ -1143,6 +1143,49 @@ if(TARGET harfbuzz)
     endif()
 endif()
 target_link_libraries(alpha_assets PRIVATE harfbuzz)
+
+# Yoga — the flexbox layout of UI documents (rendering_engine/ui/flex_layout.hpp).
+# FetchContent only populates it (SOURCE_SUBDIR names a directory with no
+# CMakeLists.txt): its own build turns warnings into errors and link-time
+# optimisation on for every configuration, so the engine builds its sources
+# as a small static library from an explicit file list instead, outside the
+# first-party warning settings. Linked privately: only the renderer's UI
+# module calls it, and its headers never reach the public API.
+FetchContent_Declare(
+    yoga
+    GIT_REPOSITORY https://github.com/facebook/yoga.git
+    GIT_TAG v3.2.1
+    GIT_SHALLOW TRUE
+    SOURCE_SUBDIR no-cmake
+    SYSTEM
+)
+FetchContent_MakeAvailable(yoga)
+if(NOT TARGET yogacore)
+    add_library(yogacore STATIC
+        ${yoga_SOURCE_DIR}/yoga/YGConfig.cpp
+        ${yoga_SOURCE_DIR}/yoga/YGEnums.cpp
+        ${yoga_SOURCE_DIR}/yoga/YGNode.cpp
+        ${yoga_SOURCE_DIR}/yoga/YGNodeLayout.cpp
+        ${yoga_SOURCE_DIR}/yoga/YGNodeStyle.cpp
+        ${yoga_SOURCE_DIR}/yoga/YGPixelGrid.cpp
+        ${yoga_SOURCE_DIR}/yoga/YGValue.cpp
+        ${yoga_SOURCE_DIR}/yoga/algorithm/AbsoluteLayout.cpp
+        ${yoga_SOURCE_DIR}/yoga/algorithm/Baseline.cpp
+        ${yoga_SOURCE_DIR}/yoga/algorithm/Cache.cpp
+        ${yoga_SOURCE_DIR}/yoga/algorithm/CalculateLayout.cpp
+        ${yoga_SOURCE_DIR}/yoga/algorithm/FlexLine.cpp
+        ${yoga_SOURCE_DIR}/yoga/algorithm/PixelGrid.cpp
+        ${yoga_SOURCE_DIR}/yoga/config/Config.cpp
+        ${yoga_SOURCE_DIR}/yoga/debug/AssertFatal.cpp
+        ${yoga_SOURCE_DIR}/yoga/debug/Log.cpp
+        ${yoga_SOURCE_DIR}/yoga/event/event.cpp
+        ${yoga_SOURCE_DIR}/yoga/node/LayoutResults.cpp
+        ${yoga_SOURCE_DIR}/yoga/node/Node.cpp)
+    target_include_directories(yogacore SYSTEM PUBLIC $<BUILD_INTERFACE:${yoga_SOURCE_DIR}>)
+    target_compile_features(yogacore PUBLIC cxx_std_20)
+    set_target_properties(yogacore PROPERTIES POSITION_INDEPENDENT_CODE ON)
+endif()
+target_link_libraries(alpha_render PRIVATE yogacore)
 
 # Lua 5.4 and sol2 — the embedded scripting behind runtime/scripting (the
 # script host and lua_behavior).
