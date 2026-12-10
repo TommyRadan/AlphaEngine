@@ -50,19 +50,20 @@ namespace
         std::string error;
     };
 
-    // One source: where it is and how far around it cells load.
+    // One source: where it is and how far around it cells load on a grid without a range of its own.
     struct source
     {
-        math::vec3 position{};
+        math::dvec3 position{};
         float radius{0.0f};
     };
 
-    // How far @p point lies from the box [@p min, @p max]; 0 inside it.
-    float distance_to_box(const math::vec3& point, const math::vec3& min, const math::vec3& max) noexcept
+    // How far @p point lies from the box [@p min, @p max]; 0 inside it. Measured in doubles and given as a float,
+    // so a source far from the origin measures as one near it.
+    float distance_to_box(const math::dvec3& point, const math::dvec3& min, const math::dvec3& max) noexcept
     {
-        const math::vec3 nearest{
+        const math::dvec3 nearest{
             std::clamp(point.x, min.x, max.x), std::clamp(point.y, min.y, max.y), std::clamp(point.z, min.z, max.z)};
-        return math::length(point - nearest);
+        return math::length(math::vec3{point - nearest});
     }
 
     double milliseconds_since(clock::time_point start) noexcept
@@ -168,6 +169,10 @@ struct runtime::world_streamer::state
     std::unordered_map<std::string, kept_state> cell_states;
 
     std::optional<assets::world_layout> layout;
+    // The layout's grids with their defaults filled in (assets::resolved_grids), and each grid's cells, in the
+    // layout's order.
+    std::vector<assets::world_grid> grids;
+    std::vector<std::vector<std::size_t>> grid_cells;
     core::string_id persistent_scene;
     std::vector<cell_status> statuses;
     std::vector<cell_work> work;
@@ -329,6 +334,8 @@ struct runtime::world_streamer::state
         }
         persistent_scene = {};
         layout.reset();
+        grids.clear();
+        grid_cells.clear();
         statuses.clear();
         work.clear();
         stats = {};
@@ -447,12 +454,30 @@ struct runtime::world_streamer::state
         }
         statuses.assign(next.cells.size(), cell_status{});
         work.assign(next.cells.size(), cell_work{});
+        grids = assets::resolved_grids(next);
+        grid_cells.assign(grids.size(), {});
+        stats.grids.assign(grids.size(), grid_streaming_stats{});
+        for (std::size_t index = 0; index < grids.size(); ++index)
+        {
+            stats.grids[index].name = grids[index].name;
+        }
         for (std::size_t index = 0; index < next.cells.size(); ++index)
         {
             work[index].cell.scene = world_streamer::scene_name(next.cells[index]);
             work[index].hlod.scene = world_streamer::hlod_scene_name(next.cells[index]);
+            std::optional<std::size_t> grid = assets::grid_index(grids, next.cells[index]);
+            if (!grid)
+            {
+                LOG_WRN("world: the cell '%s' names the grid '%s', which the world has not; it streams on '%s'",
+                        next.cells[index].name.c_str(),
+                        next.cells[index].grid.c_str(),
+                        grids.front().name.c_str());
+                grid = 0;
+            }
+            statuses[index].grid = static_cast<std::uint32_t>(*grid);
+            grid_cells[*grid].push_back(index);
         }
-        LOG_INF("world: streaming %zu cells", next.cells.size());
+        LOG_INF("world: streaming %zu cells on %zu grids", next.cells.size(), grids.size());
         layout = std::move(next);
     }
 
@@ -535,17 +560,11 @@ struct runtime::world_streamer::state
         }
     }
 
-    // Decides what loads and unloads this update and does it: drops what
-    // is on its way in past the margin, unloads what is loaded past it
-    // (the farthest first, the first always and more while the update is
-    // within the budget), makes room at the cell limit for a cell within a
-    // source's radius by evicting the cell kept farthest outside one,
-    // starts the reads of the cells within reach, nearest first, and
-    // does the same for the HLODs by the HLOD distance.
-    void stream(clock::time_point start)
+    // Decides what loads and unloads this update and does it, grid by grid
+    // (stream_grid), then the HLODs by the HLOD distance (stream_hlods).
+    void stream()
     {
         const std::vector<source> sources = gather_sources();
-        const assets::world_streaming_settings& settings = layout->streaming;
         const std::size_t count = layout->cells.size();
 
         advance_in_flight();
@@ -562,27 +581,50 @@ struct runtime::world_streamer::state
             return;
         }
 
-        // How far each cell lies outside the nearest source's reach, and from the nearest source at all.
+        // How far each cell lies outside the nearest source's reach on its grid (its grid's loading range, or the
+        // source's radius on a grid without one), and from the nearest source at all.
         std::vector<float> nearest(count, std::numeric_limits<float>::infinity());
         for (std::size_t index = 0; index < count; ++index)
         {
+            const assets::world_grid& grid = grids[statuses[index].grid];
             float gap = std::numeric_limits<float>::infinity();
             for (const source& from : sources)
             {
                 const float distance =
                     distance_to_box(from.position, layout->cells[index].min, layout->cells[index].max);
-                gap = std::min(gap, distance - from.radius);
+                const float range = grid.loading_range > 0.0f ? grid.loading_range : from.radius;
+                gap = std::min(gap, distance - range);
                 nearest[index] = std::min(nearest[index], distance);
             }
             statuses[index].gap = gap;
         }
+
+        for (std::size_t grid = 0; grid < grids.size(); ++grid)
+        {
+            stream_grid(grid, nearest);
+        }
+        stream_hlods(nearest);
+    }
+
+    // One grid's part of an update: drops what is on its way in past the
+    // margin, unloads what is loaded past it (the farthest first, the first
+    // always and more while the grid's work this update is within its
+    // budget), makes room at the grid's cell limit for a cell within reach
+    // by evicting the cell kept farthest outside it, and starts the reads of
+    // the cells within reach, nearest first.
+    void stream_grid(std::size_t grid, const std::vector<float>& nearest)
+    {
+        const clock::time_point start = clock::now();
+        const assets::world_streaming_settings& settings = layout->streaming;
+        const assets::world_grid& rules = grids[grid];
+        const std::vector<std::size_t>& members = grid_cells[grid];
         const auto farthest_first = [this](std::size_t a, std::size_t b) { return statuses[a].gap > statuses[b].gap; };
 
         // What is on its way in past the margin is dropped (cheap); what is
         // loaded past it waits its turn to unload.
         std::vector<std::size_t> unloads;
         std::uint32_t active = 0;
-        for (std::size_t index = 0; index < count; ++index)
+        for (const std::size_t index : members)
         {
             cell_status& status = statuses[index];
             const bool keep = status.gap <= settings.unload_margin;
@@ -601,9 +643,9 @@ struct runtime::world_streamer::state
         }
         std::stable_sort(unloads.begin(), unloads.end(), farthest_first);
 
-        // The cells within a source's radius to start, nearest first.
+        // The cells within reach to start, nearest first.
         std::vector<std::size_t> wanted;
-        for (std::size_t index = 0; index < count; ++index)
+        for (const std::size_t index : members)
         {
             if (statuses[index].state == cell_state::unloaded && statuses[index].gap <= 0.0f)
             {
@@ -617,14 +659,15 @@ struct runtime::world_streamer::state
         // At the limit, the slots the wanted cells need come first from the
         // unloads already due, then from the cells kept by the margin alone,
         // the farthest first: one on its way in is dropped, a loaded one
-        // joins the unloads. A cell within a radius is never evicted.
-        const std::size_t free_slots = active < settings.max_loaded_cells ? settings.max_loaded_cells - active : 0;
+        // joins the unloads. A cell within reach is never evicted.
+        const std::uint32_t limit = rules.max_loaded_cells;
+        const std::size_t free_slots = active < limit ? limit - active : 0;
         std::size_t short_by =
             wanted.size() > free_slots + unloads.size() ? wanted.size() - free_slots - unloads.size() : 0;
         if (short_by > 0)
         {
             std::vector<std::size_t> kept;
-            for (std::size_t index = 0; index < count; ++index)
+            for (const std::size_t index : members)
             {
                 const cell_status& status = statuses[index];
                 if (status.gap > 0.0f && status.gap <= settings.unload_margin &&
@@ -649,14 +692,14 @@ struct runtime::world_streamer::state
             }
         }
 
-        // The unloads, within the budget after the first. A cell that will draw its HLOD swaps to it in the same
-        // update: its HLOD, read and parsed while the cell was beyond its radius (stream_hlods), is instantiated as
+        // The unloads, within the grid's budget after the first. A cell that will draw its HLOD swaps to it in the
+        // same update: its HLOD, read and parsed while the cell was beyond reach (stream_hlods), is instantiated as
         // the cell goes, so the distance never shows a hole; while that HLOD is still being read or parsed, the
         // cell waits to unload.
         std::size_t done = 0;
         for (const std::size_t index : unloads)
         {
-            if (done > 0 && milliseconds_since(start) >= static_cast<double>(settings.budget_ms))
+            if (done > 0 && milliseconds_since(start) >= static_cast<double>(rules.budget_ms))
             {
                 break;
             }
@@ -678,7 +721,7 @@ struct runtime::world_streamer::state
 
         for (const std::size_t index : wanted)
         {
-            if (active >= settings.max_loaded_cells)
+            if (active >= limit)
             {
                 break;
             }
@@ -688,8 +731,7 @@ struct runtime::world_streamer::state
                 ++active;
             }
         }
-
-        stream_hlods(nearest);
+        stats.grids[grid].last_ms = milliseconds_since(start);
     }
 
     // The HLODs: one shows while its cell is not loaded and a source is within the HLOD distance of its box, and
@@ -772,46 +814,56 @@ struct runtime::world_streamer::state
         }
     }
 
-    // The budgeted part: instantiating what is parsed, the cells nearest first and then the HLODs nearest first,
-    // the first of them always.
-    void instantiate_ready(clock::time_point start)
+    // The budgeted part: instantiating what is parsed, grid by grid, each grid's cells nearest first within its
+    // budget after the first, then the HLODs nearest first within the world's first grid's budget, after the
+    // first of them.
+    void instantiate_ready()
     {
-        std::vector<std::size_t> cells;
+        const auto nearest_first = [this](std::size_t a, std::size_t b) { return statuses[a].gap < statuses[b].gap; };
+        for (std::size_t grid = 0; grid < grids.size(); ++grid)
+        {
+            const clock::time_point start = clock::now();
+            std::vector<std::size_t> cells;
+            for (const std::size_t index : grid_cells[grid])
+            {
+                if (statuses[index].state == cell_state::ready)
+                {
+                    cells.push_back(index);
+                }
+            }
+            std::stable_sort(cells.begin(), cells.end(), nearest_first);
+            bool first = true;
+            for (const std::size_t index : cells)
+            {
+                if (!first && milliseconds_since(start) >= static_cast<double>(grids[grid].budget_ms))
+                {
+                    break;
+                }
+                scene& target = instantiate_slot(work[index].cell, statuses[index].state, true);
+                // What the cell gave the nodes marked for save games, as a level loaded from its file records;
+                // then what the cell held as it unloaded last, or as a save restored it.
+                mark_save_baseline(target);
+                if (const auto kept = cell_states.find(layout->cells[index].name); kept != cell_states.end())
+                {
+                    apply_scene_state(target, kept->second.state, kept->second.game_version);
+                }
+                ++stats.cells_loaded;
+                first = false;
+            }
+            stats.grids[grid].last_ms += milliseconds_since(start);
+        }
+
+        const clock::time_point start = clock::now();
         std::vector<std::size_t> hlods;
         for (std::size_t index = 0; index < statuses.size(); ++index)
         {
-            if (statuses[index].state == cell_state::ready)
-            {
-                cells.push_back(index);
-            }
             if (statuses[index].hlod == cell_state::ready)
             {
                 hlods.push_back(index);
             }
         }
-        const auto nearest_first = [this](std::size_t a, std::size_t b) { return statuses[a].gap < statuses[b].gap; };
-        std::stable_sort(cells.begin(), cells.end(), nearest_first);
         std::stable_sort(hlods.begin(), hlods.end(), nearest_first);
         bool first = true;
-        const auto within_budget = [&]()
-        { return first || milliseconds_since(start) < static_cast<double>(layout->streaming.budget_ms); };
-        for (const std::size_t index : cells)
-        {
-            if (!within_budget())
-            {
-                return;
-            }
-            scene& target = instantiate_slot(work[index].cell, statuses[index].state, true);
-            // What the cell gave the nodes marked for save games, as a level loaded from its file records; then
-            // what the cell held as it unloaded last, or as a save restored it.
-            mark_save_baseline(target);
-            if (const auto kept = cell_states.find(layout->cells[index].name); kept != cell_states.end())
-            {
-                apply_scene_state(target, kept->second.state, kept->second.game_version);
-            }
-            ++stats.cells_loaded;
-            first = false;
-        }
         for (const std::size_t index : hlods)
         {
             // A cell loaded, this update or before, draws itself: its HLOD stays ready for when it unloads.
@@ -819,7 +871,7 @@ struct runtime::world_streamer::state
             {
                 continue;
             }
-            if (!within_budget())
+            if (!first && milliseconds_since(start) >= static_cast<double>(grids.front().budget_ms))
             {
                 return;
             }
@@ -846,20 +898,33 @@ struct runtime::world_streamer::state
         stats.loaded = 0;
         stats.pending = 0;
         stats.hlods = 0;
+        for (grid_streaming_stats& grid : stats.grids)
+        {
+            grid.loaded = 0;
+            grid.pending = 0;
+        }
         for (const cell_status& status : statuses)
         {
+            grid_streaming_stats& grid = stats.grids[status.grid];
             if (status.state == cell_state::loaded)
             {
                 ++stats.loaded;
+                ++grid.loaded;
             }
             else if (in_flight(status.state))
             {
                 ++stats.pending;
+                ++grid.pending;
             }
             if (status.hlod == cell_state::loaded)
             {
                 ++stats.hlods;
             }
+        }
+        for (grid_streaming_stats& grid : stats.grids)
+        {
+            grid.peak_loaded = std::max(grid.peak_loaded, grid.loaded);
+            grid.peak_ms = std::max(grid.peak_ms, grid.last_ms);
         }
         stats.peak_loaded = std::max(stats.peak_loaded, stats.loaded);
         stats.peak_hlods = std::max(stats.peak_hlods, stats.hlods);
@@ -995,8 +1060,8 @@ void runtime::world_streamer::update()
         self.stats.last_ms = milliseconds_since(start);
         return;
     }
-    self.stream(start);
-    self.instantiate_ready(start);
+    self.stream();
+    self.instantiate_ready();
     self.hide_covered_hlods();
     self.count();
     self.stats.last_ms = milliseconds_since(start);

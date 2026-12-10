@@ -20,6 +20,7 @@
 #include <alpha/config.hpp>
 #include <assets/asset_database.hpp>
 #include <assets/world_layout.hpp>
+#include <core/math/dvec3.hpp>
 #include <core/math/vec3.hpp>
 #include <core/vfs/archive.hpp>
 #include <core/vfs/vfs.hpp>
@@ -1493,3 +1494,149 @@ TEST_CASE("world streaming: a restore keeps its state when a level loads the sam
     }
 }
 #endif
+
+namespace
+{
+    std::string fine_path(int index)
+    {
+        return "world/fine_" + std::to_string(index) + ".scene.json";
+    }
+
+    // The row on a coarse grid that loads 25 m out, two cells at most, beside a row of fine cells along y = 10 to
+    // 20 on a grid that loads 1 m out.
+    assets::world_layout two_grids(const tests::temporary_directory& directory)
+    {
+        for (int index = 0; index < 4; ++index)
+        {
+            directory.write_file(cell_path(index), cell_scene(index));
+            directory.write_file(fine_path(index), cell_scene(10 + index));
+        }
+        assets::world_layout layout = row_layout(cell_path);
+        layout.grids = {{.name = "coarse", .cell_size = 10.0f, .loading_range = 25.0f, .max_loaded_cells = 2},
+                        {.name = "fine", .cell_size = 10.0f, .loading_range = 1.0f}};
+        for (assets::world_cell& cell : layout.cells)
+        {
+            cell.grid = "coarse";
+        }
+        for (int index = 0; index < 4; ++index)
+        {
+            const double x = 10.0 * index;
+            layout.cells.push_back({.name = "f" + std::to_string(index),
+                                    .scene = fine_path(index),
+                                    .grid = "fine",
+                                    .min = core::math::dvec3{x, 10.0, 0.0},
+                                    .max = core::math::dvec3{x + 10.0, 20.0, 10.0}});
+        }
+        return layout;
+    }
+} // namespace
+
+TEST_CASE("world streaming: each grid loads its cells by its own range and holds its own limit")
+{
+    tests::temporary_directory directory;
+    streaming_fixture fixture;
+    core::default_vfs().mount_directory(directory.path(), {}, false);
+    fixture.world().load_world(two_grids(directory));
+
+    // From inside c0: the coarse grid reaches all four cells, 25 m out, and loads the nearest two, its limit; the
+    // fine row is 5 m away, past its 1 m range.
+    fixture.move_to(core::math::vec3{5.0f, 5.0f, 5.0f}, 100.0f);
+    for (int frame = 0; frame < 50; ++frame)
+    {
+        fixture.frame();
+        REQUIRE(fixture.world().stats().grids.size() == 2);
+        const runtime::grid_streaming_stats& coarse = fixture.world().stats().grids[0];
+        CHECK(coarse.loaded + coarse.pending <= 2);
+        std::this_thread::sleep_for(std::chrono::milliseconds{1});
+    }
+    fixture.settle();
+    CHECK(fixture.state(0) == cell_state::loaded);
+    CHECK(fixture.state(1) == cell_state::loaded);
+    CHECK(fixture.state(2) == cell_state::unloaded);
+    CHECK(fixture.state(4) == cell_state::unloaded);
+    CHECK(fixture.world().cells()[2].gap == doctest::Approx(-10.0f));
+    CHECK(fixture.world().cells()[4].grid == 1);
+    CHECK(fixture.world().cells()[4].gap == doctest::Approx(4.0f));
+    const runtime::world_streaming_stats& stats = fixture.world().stats();
+    CHECK(stats.grids[0].name == "coarse");
+    CHECK(stats.grids[0].loaded == 2);
+    CHECK(stats.grids[1].name == "fine");
+    CHECK(stats.grids[1].loaded == 0);
+
+    // Into f0: the fine grid loads it alone; the coarse grid keeps its two.
+    fixture.move_to(core::math::vec3{5.0f, 15.0f, 5.0f});
+    fixture.settle();
+    CHECK(fixture.state(4) == cell_state::loaded);
+    CHECK(fixture.state(5) == cell_state::unloaded);
+    CHECK(fixture.state(0) == cell_state::loaded);
+    CHECK(fixture.state(1) == cell_state::loaded);
+    CHECK(fixture.world().stats().grids[1].loaded == 1);
+    CHECK(fixture.world().stats().grids[0].loaded == 2);
+    CHECK(fixture.world().stats().loaded == 3);
+}
+
+TEST_CASE("world streaming: a world file of version 1 streams on one grid, main, by the sources' radii")
+{
+    tests::temporary_directory directory;
+    for (int index = 0; index < 4; ++index)
+    {
+        directory.write_file(cell_path(index), cell_scene(index));
+    }
+    std::string text = R"({"format": "alphaengine.world", "version": 1, "cell_size": 10,
+        "streaming": {"unload_margin": 8, "max_loaded_cells": 8, "budget_ms": 100}, "cells": [)";
+    for (int index = 0; index < 4; ++index)
+    {
+        text += index > 0 ? ", " : "";
+        text += R"({"name": "c)";
+        text += std::to_string(index);
+        text += R"(", "scene": ")";
+        text += cell_path(index);
+        text += R"(", "bounds": {"min": [)";
+        text += std::to_string(10 * index);
+        text += R"(, 0, 0], "max": [)";
+        text += std::to_string(10 * index + 10);
+        text += R"(, 10, 10]}})";
+    }
+    text += "]}";
+    directory.write_file("world/old.world.json", text);
+    streaming_fixture fixture;
+    core::default_vfs().mount_directory(directory.path(), {}, false);
+    REQUIRE(fixture.world().load_world("world/old.world.json"));
+    fixture.move_to(core::math::vec3{5.0f, 5.0f, 5.0f}, 6.0f);
+    fixture.settle();
+    CHECK(fixture.state(0) == cell_state::loaded);
+    CHECK(fixture.state(1) == cell_state::loaded);
+    CHECK(fixture.state(2) == cell_state::unloaded);
+    REQUIRE(fixture.world().stats().grids.size() == 1);
+    CHECK(fixture.world().stats().grids[0].name == assets::k_main_grid);
+    CHECK(fixture.world().stats().grids[0].loaded == 2);
+}
+
+TEST_CASE("world streaming: a cell 100 km from the origin loads by its exact distance from a source")
+{
+    tests::temporary_directory directory;
+    directory.write_file(cell_path(0), cell_scene(0));
+    assets::world_layout layout;
+    layout.streaming.unload_margin = 0.0f;
+    layout.streaming.budget_ms = 100.0f;
+    layout.cells.push_back({.name = "c0",
+                            .scene = cell_path(0),
+                            .min = core::math::dvec3{100000.37, 0.0, 0.0},
+                            .max = core::math::dvec3{100010.37, 10.0, 10.0}});
+    streaming_fixture fixture;
+    core::default_vfs().mount_directory(directory.path(), {}, false);
+    fixture.world().load_world(std::move(layout));
+
+    // 4 mm short of the box: a 3 mm radius falls short of it, a 5 mm one reaches it.
+    runtime::node* source = fixture.source.get();
+    REQUIRE(source != nullptr);
+    source->transform.set_position(core::math::dvec3{100000.366, 5.0, 5.0});
+    source->get_component<runtime::streaming_source_component>()->radius = 0.003f;
+    fixture.engine.scenes->propagate_transforms();
+    fixture.settle();
+    CHECK(fixture.state(0) == cell_state::unloaded);
+    CHECK(fixture.world().cells()[0].gap == doctest::Approx(0.001f).epsilon(0.05));
+    source->get_component<runtime::streaming_source_component>()->radius = 0.005f;
+    fixture.settle();
+    CHECK(fixture.state(0) == cell_state::loaded);
+}

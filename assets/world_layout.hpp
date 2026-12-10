@@ -3,34 +3,48 @@
 
 /**
  * @file world_layout.hpp
- * @brief A streamed world: its persistent level and the cells, each a scene
- *        file with its bounds, that stream in and out around the streaming
- *        sources (a @c .world.json asset).
+ * @brief A streamed world: its persistent level, its grids and the cells of
+ *        each, a scene file with its bounds, that stream in and out around
+ *        the streaming sources (a @c .world.json asset).
  *
- * The file:
+ * The file, version 2:
  * @code{.json}
  * {
  *     "format": "alphaengine.world",
- *     "version": 1,
+ *     "version": 2,
  *     "persistent_level": "scenes/world.scene.json",
- *     "cell_size": 64.0,
  *     "streaming": { "unload_margin": 8.0, "max_loaded_cells": 32, "budget_ms": 2.0,
  *                    "hlod_distance": 512.0, "max_loaded_hlods": 64 },
+ *     "grids": [
+ *         { "name": "buildings", "cell_size": 128.0, "loading_range": 384.0, "max_loaded_cells": 16, "budget_ms": 1.0
+ * }, { "name": "props", "cell_size": 32.0, "loading_range": 64.0 }
+ *     ],
  *     "cells": [
- *         { "name": "0_0", "scene": "4f0c...", "bounds": { "min": [0, 0, 0], "max": [64, 64, 16] },
- *           "hlod": "worlds/main.hlod/0_0.scene.json" }
+ *         { "name": "b_0_0", "grid": "buildings", "scene": "4f0c...",
+ *           "bounds": { "min": [0, 0, 0], "max": [128, 128, 32] }, "hlod": "worlds/main.hlod/b_0_0.scene.json" }
  *     ]
  * }
  * @endcode
  * A scene is named by GUID (32 hex digits) or by path, as a project's
- * startup scene is; @c persistent_level, @c cell_size and @c streaming are
- * optional. A cell's @c hlod, the scene that draws its simplified stand-in
+ * startup scene is; @c persistent_level and @c streaming are optional.
+ * Each grid streams its cells on its own: within its @c loading_range of a
+ * source (or, for a grid without one, within the source's own radius), no
+ * more than its @c max_loaded_cells at once, within its @c budget_ms of
+ * main-thread time an update; a grid that gives no limit or budget takes the
+ * world's @c streaming ones. A cell names its grid, the first grid when it
+ * names none. A cell's @c hlod, the scene that draws its simplified stand-in
  * (assets/hlod_build.hpp), is what the cook writes into the world it cooks;
  * a source world names none.
+ *
+ * Version 1 has no @c grids: its cells stream on one grid, named @c main,
+ * with the world's @c cell_size, @c max_loaded_cells and @c budget_ms and
+ * the sources' radii as its range, which is how it reads.
+ * @ref to_json writes version 2.
  */
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -38,17 +52,19 @@
 #include <vector>
 
 #include <core/export.hpp>
-#include <core/math/vec3.hpp>
+#include <core/math/dvec3.hpp>
 
 namespace assets
 {
-    /** @brief One cell of a world: a scene file and the box it covers. */
+    /** @brief One cell of a world: a scene file, the grid it streams on and the box it covers. */
     struct world_cell
     {
         std::string name;  ///< unique within the world; no path separator or ':' (it names a scene)
         std::string scene; ///< the cell's scene file, by GUID or path
-        core::math::vec3 min{};
-        core::math::vec3 max{};
+        std::string grid;  ///< the grid it streams on, by name; empty for the world's first
+        /** @brief The box it covers, in world space; doubles, so a cell far from the origin keeps its box. */
+        core::math::dvec3 min{};
+        core::math::dvec3 max{};
         std::string hlod; ///< the scene drawing the cell's HLOD, by path; empty for none (an uncooked world)
     };
 
@@ -57,10 +73,13 @@ namespace assets
     {
         /** @brief How far past a source's radius a loaded cell stays loaded, in metres, so it does not flicker. */
         float unload_margin{8.0f};
-        /** @brief The most cells loaded or loading at once; the nearest win. */
+        /** @brief The most cells of a grid loaded or loading at once, for a grid that gives none; the nearest win. */
         std::uint32_t max_loaded_cells{32};
-        /** @brief The main-thread milliseconds an update spends unloading and instantiating cells, after the first of
-         * each. */
+        /**
+         * @brief The main-thread milliseconds an update spends unloading and
+         *        instantiating a grid's cells, after the first of each, for
+         *        a grid that gives none.
+         */
         float budget_ms{2.0f};
         /** @brief How far from a source a cell out of reach draws its HLOD, in metres; 0 for none. */
         float hlod_distance{0.0f};
@@ -68,14 +87,49 @@ namespace assets
         std::uint32_t max_loaded_hlods{64};
     };
 
-    /** @brief A world: its persistent level, its grid's cell size and its cells. */
+    /** @brief One grid of a world: the cells on it stream by its range, limit and budget. */
+    struct world_grid
+    {
+        std::string name; ///< unique within the world
+        /** @brief The size of the square cells it was cut into, for tools; 0 when its cells follow none. */
+        float cell_size{0.0f};
+        /** @brief How far from a source its cells load, in metres; 0 for each source's own radius. */
+        float loading_range{0.0f};
+        /** @brief The most of its cells loaded or loading at once; 0 for the world's @c max_loaded_cells. */
+        std::uint32_t max_loaded_cells{0};
+        /** @brief Its main-thread budget an update, in milliseconds; negative for the world's @c budget_ms. */
+        float budget_ms{-1.0f};
+    };
+
+    /** @brief The name of the one grid a world of version 1, or a layout made without grids, streams on. */
+    inline constexpr std::string_view k_main_grid = "main";
+
+    /** @brief A world: its persistent level, how it streams, its grids and its cells. */
     struct world_layout
     {
         std::string persistent_level; ///< a scene file by GUID or path; empty for none
-        float cell_size{0.0f};        ///< the grid the cells were cut on, for tools; 0 when they follow none
+        /** @brief The size of the first grid's cells, as version 1 gives it; @ref grids holds each grid's own. */
+        float cell_size{0.0f};
         world_streaming_settings streaming{};
+        /** @brief The grids, in order; empty for one grid, @ref k_main_grid, of the world's settings. */
+        std::vector<world_grid> grids;
         std::vector<world_cell> cells;
     };
+
+    /**
+     * @brief @p layout's grids with every default filled in: its own, each
+     *        with the world's limit and budget where it gives none, or, when
+     *        it has none, one grid, @ref k_main_grid, of the world's
+     *        @c cell_size, limit and budget.
+     */
+    ALPHA_API std::vector<world_grid> resolved_grids(const world_layout& layout);
+
+    /**
+     * @brief The index, in @ref resolved_grids, of the grid @p cell streams
+     *        on: the one it names, the first when it names none;
+     *        @c std::nullopt for a name no grid has.
+     */
+    ALPHA_API std::optional<std::size_t> grid_index(const std::vector<world_grid>& grids, const world_cell& cell);
 
     /** @brief The extension a world file carries. */
     inline constexpr std::string_view k_world_extension = ".world.json";
@@ -83,11 +137,13 @@ namespace assets
     /**
      * @brief Parses a world file's text; @c std::nullopt, with @p error set
      *        when it is not null, for text that is not a world of a version
-     *        this build reads, a cell with no name or scene, a name used
-     *        twice, or bounds whose minimum exceeds their maximum.
+     *        this build reads (1 or 2), a cell with no name or scene, a cell
+     *        or grid name used twice, a cell naming a grid there is not,
+     *        a range, limit or budget out of range, or bounds whose minimum
+     *        exceeds their maximum.
      */
     ALPHA_API std::optional<world_layout> parse_world_layout(std::string_view text, std::string* error = nullptr);
 
-    /** @brief @p layout as a world file's text, indented and ending in a newline. */
+    /** @brief @p layout as a world file's text of version 2, indented and ending in a newline. */
     ALPHA_API std::string to_json(const world_layout& layout);
 } // namespace assets

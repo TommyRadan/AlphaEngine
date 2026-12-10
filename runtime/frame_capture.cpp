@@ -257,7 +257,7 @@ void runtime::frame_capture::after_frame(unsigned int frame_number,
         // The streamed world, while one is loaded: the main-thread time its
         // update took (its "world_streaming" profiler zone), the cells
         // loaded and on their way in, the HLODs drawn, and the cells loaded
-        // and unloaded since it loaded.
+        // and unloaded since it loaded, and each grid's time and cells.
         if (world != nullptr && world->layout() != nullptr)
         {
             const world_streaming_stats& cells = world->stats();
@@ -268,6 +268,13 @@ void runtime::frame_capture::after_frame(unsigned int frame_number,
                              {"peak_hlods", cells.peak_hlods},
                              {"cells_loaded", cells.cells_loaded},
                              {"cells_unloaded", cells.cells_unloaded}};
+            nlohmann::json grids = nlohmann::json::array();
+            for (const grid_streaming_stats& grid : cells.grids)
+            {
+                grids.push_back(
+                    {{"name", grid.name}, {"ms", grid.last_ms}, {"loaded", grid.loaded}, {"pending", grid.pending}});
+            }
+            line["world"]["grids"] = std::move(grids);
         }
 
         // The foliage layers, while there are any: their plants, the cells
