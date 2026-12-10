@@ -4,6 +4,7 @@
 #include <rendering_engine/passes/instance_culling.hpp>
 
 #include <algorithm>
+#include <cstddef>
 
 #include <core/log.hpp>
 #include <core/math/frustum.hpp>
@@ -42,6 +43,24 @@ namespace
 
 namespace rendering_engine
 {
+    std::optional<std::array<uint32_t, 4>> instance_cull_layout(uint32_t stride) noexcept
+    {
+        constexpr auto vec4_size = static_cast<uint32_t>(sizeof(core::math::vec4));
+        if (stride == sizeof(mesh_instance))
+        {
+            return std::array<uint32_t, 4>{stride / vec4_size, 0, 0, 0};
+        }
+        if (stride == animated_instance_stride)
+        {
+            // The animation's box follows the record's matrix, tint and two
+            // clips.
+            constexpr auto bounds = static_cast<uint32_t>(
+                (sizeof(mesh_instance) + offsetof(instance_animation, bounds_min)) / sizeof(core::math::vec4));
+            return std::array<uint32_t, 4>{stride / vec4_size, bounds, 0, 0};
+        }
+        return std::nullopt;
+    }
+
     instance_culling::instance_culling(gpu::device& device) : m_device(&device)
     {
         auto& gpu = *m_device;
@@ -130,8 +149,10 @@ namespace rendering_engine
     {
         ++m_frame;
         m_frame_records.clear();
+        m_frame_animated.clear();
         m_frame_draws = 0;
         m_frame_tested = 0;
+        m_frame_animated_tested = 0;
         m_camera = camera;
 
         // The frame that last used this slot has finished (the device
@@ -150,16 +171,26 @@ namespace rendering_engine
             if (gpu.read_buffer(slot.buffer, m_readback_scratch.data(), m_readback_scratch.size() * sizeof(uint32_t)))
             {
                 uint32_t kept = 0;
+                uint32_t animated_kept = 0;
                 for (std::size_t draw = 0; draw < slot.draws; ++draw)
                 {
-                    kept += m_readback_scratch[draw * words + 1];
+                    const uint32_t draw_kept = m_readback_scratch[draw * words + 1];
+                    kept += draw_kept;
+                    if (draw < slot.animated.size() && slot.animated[draw] != 0)
+                    {
+                        animated_kept += draw_kept;
+                    }
                 }
                 m_last_tested = slot.tested;
                 m_last_kept = std::min(kept, slot.tested);
+                m_last_animated_tested = slot.animated_tested;
+                m_last_animated_kept = std::min(animated_kept, slot.animated_tested);
             }
         }
         slot.draws = 0;
         slot.tested = 0;
+        slot.animated.clear();
+        slot.animated_tested = 0;
 
         const core::math::frustum frustum = core::math::frustum::from_view_projection(view_projection);
         for (std::size_t plane = 0; plane < m_planes.size(); ++plane)
@@ -182,8 +213,9 @@ namespace rendering_engine
 
     bool instance_culling::add(draw_item& item, const core::math::aabb& bounds, float max_distance)
     {
+        const std::optional<std::array<uint32_t, 4>> layout = instance_cull_layout(item.instance_stride);
         if (!supported() || !item.indirect_buffer.valid() || !item.instance_buffer.valid() ||
-            !item.index_buffer.valid() || item.instance_stride != sizeof(mesh_instance) || item.instance_count == 0)
+            !item.index_buffer.valid() || !layout || item.instance_count == 0)
         {
             return false;
         }
@@ -198,14 +230,14 @@ namespace rendering_engine
         }
         draw.last_frame = m_frame;
 
-        if (draw.capacity < item.instance_count)
+        if (draw.capacity < item.instance_count || draw.stride != item.instance_stride)
         {
             release(draw);
             // Headroom, so a draw that grows by a few instances does not
             // reallocate every frame.
             const uint32_t capacity = std::max(item.instance_count + item.instance_count / 4, 64u);
             gpu::buffer_descriptor kept{};
-            kept.size = static_cast<std::size_t>(capacity) * sizeof(mesh_instance);
+            kept.size = static_cast<std::size_t>(capacity) * item.instance_stride;
             kept.usage = gpu::buffer_usage_storage | gpu::buffer_usage_vertex;
             kept.hint = gpu::buffer_usage_hint::static_data;
             draw.kept = gpu.create_buffer(kept);
@@ -223,6 +255,7 @@ namespace rendering_engine
                 return false;
             }
             draw.capacity = capacity;
+            draw.stride = item.instance_stride;
         }
 
         gpu_instance_cull_params params{};
@@ -232,6 +265,7 @@ namespace rendering_engine
         params.camera = core::math::vec4{m_camera, max_distance > 0.0f ? max_distance : 0.0f};
         params.counts = {
             item.instance_count, item.index_count, item.first_index, static_cast<uint32_t>(item.vertex_offset)};
+        params.layout = *layout;
         const gpu::upload_allocation uploaded = gpu::upload(gpu, &params, sizeof(params));
         if (!uploaded.valid())
         {
@@ -268,8 +302,14 @@ namespace rendering_engine
         }
 
         m_frame_records.push_back(item.draw_index);
+        const bool animated = item.instance_stride == animated_instance_stride;
+        m_frame_animated.push_back(animated ? 1 : 0);
         ++m_frame_draws;
         m_frame_tested += item.instance_count;
+        if (animated)
+        {
+            m_frame_animated_tested += item.instance_count;
+        }
         item.instance_buffer = draw.kept;
         item.indirect_buffer = draw.args;
         return true;
@@ -328,6 +368,8 @@ namespace rendering_engine
             }
             slot.draws = draws;
             slot.tested = m_frame_tested;
+            slot.animated = m_frame_animated;
+            slot.animated_tested = m_frame_animated_tested;
         }
         m_frame_records.clear();
     }

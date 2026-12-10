@@ -12,14 +12,14 @@
 // after the ones earlier chunks kept. The kept count goes into the draw's
 // indexed-indirect record, so the draw issues the survivors alone, in the
 // order it would have drawn them.
+//
+// A record is a run of float4s, the model matrix's four columns first: a
+// mesh_instance's five, or a GPU-animated instance's nine
+// (rendering_engine/animated_instances.hpp), whose eighth and ninth hold
+// the box its clips' poses keep within, which it is tested by in place of
+// the geometry's.
 
 #include "include/bindings.hlsli"
-
-struct Instance
-{
-    float4x4 model;
-    float4 color;
-};
 
 struct Params
 {
@@ -34,6 +34,9 @@ struct Params
     float4 camera;
     // x instances, y index count, z first index, w base vertex.
     uint4 counts;
+    // x the float4s of a record, y the float4 of a record its own box starts
+    // at (its minimum, then its maximum), 0 for the geometry's bounds.
+    uint4 layout;
 };
 
 // The draw's indexed-indirect record (VkDrawIndexedIndirectCommand), the
@@ -48,19 +51,30 @@ struct IndirectArgs
 };
 
 [[vk::binding(BINDING_INSTANCE_CULL_PARAMS, 0)]] ConstantBuffer<Params> u_params;
-[[vk::binding(BINDING_INSTANCE_CULL_SOURCE, 0)]] StructuredBuffer<Instance> u_source;
-[[vk::binding(BINDING_INSTANCE_CULL_KEPT, 0)]] RWStructuredBuffer<Instance> u_kept;
+[[vk::binding(BINDING_INSTANCE_CULL_SOURCE, 0)]] StructuredBuffer<float4> u_source;
+[[vk::binding(BINDING_INSTANCE_CULL_KEPT, 0)]] RWStructuredBuffer<float4> u_kept;
 [[vk::binding(BINDING_INSTANCE_CULL_ARGS, 0)]] RWStructuredBuffer<IndirectArgs> u_args;
 
 groupshared uint s_scan[256];
 
-bool visible(float4x4 model)
+bool visible(uint index)
 {
+    uint first = index * u_params.layout.x;
+    // The record's columns, as the matrix's rows hold them.
+    float4x4 model = transpose(
+        float4x4(u_source[first], u_source[first + 1u], u_source[first + 2u], u_source[first + 3u]));
+    float3 bounds_min = u_params.boundsMin.xyz;
+    float3 bounds_max = u_params.boundsMax.xyz;
+    if (u_params.layout.y != 0u)
+    {
+        bounds_min = u_source[first + u_params.layout.y].xyz;
+        bounds_max = u_source[first + u_params.layout.y + 1u].xyz;
+    }
     // The box placed by the model matrix, as a centre and the half extents
     // of the box around it, which holds every corner. The rows of the
     // transpose are the matrix's columns, its basis vectors.
-    float3 centre = (u_params.boundsMin.xyz + u_params.boundsMax.xyz) * 0.5;
-    float3 half_extent = (u_params.boundsMax.xyz - u_params.boundsMin.xyz) * 0.5;
+    float3 centre = (bounds_min + bounds_max) * 0.5;
+    float3 half_extent = (bounds_max - bounds_min) * 0.5;
     float3 world_centre = mul(model, float4(centre, 1.0)).xyz;
     float4x4 columns = transpose(model);
     float3 world_half = abs(columns[0].xyz) * half_extent.x + abs(columns[1].xyz) * half_extent.y +
@@ -94,7 +108,7 @@ void cs_main(uint lane : SV_GroupIndex)
     for (uint start = 0u; start < count; start += 256u)
     {
         uint index = start + lane;
-        bool keep = index < count && visible(u_source[index].model);
+        bool keep = index < count && visible(index);
         s_scan[lane] = keep ? 1u : 0u;
         GroupMemoryBarrierWithGroupSync();
         // An inclusive scan over the workgroup (Hillis-Steele).
@@ -107,7 +121,13 @@ void cs_main(uint lane : SV_GroupIndex)
         }
         if (keep)
         {
-            u_kept[kept + s_scan[lane] - 1u] = u_source[index];
+            uint words = u_params.layout.x;
+            uint source = index * words;
+            uint target = (kept + s_scan[lane] - 1u) * words;
+            for (uint word = 0u; word < words; ++word)
+            {
+                u_kept[target + word] = u_source[source + word];
+            }
         }
         kept += s_scan[255];
         GroupMemoryBarrierWithGroupSync();

@@ -200,18 +200,37 @@ void rendering_engine::render_world::write_mesh_instances(mesh_proxy_handle mesh
                                                           uint32_t changed_end,
                                                           const mesh_indirect_args& args)
 {
+    write_mesh_instances(mesh, records, {}, changed_begin, changed_end, args);
+}
+
+void rendering_engine::render_world::write_mesh_instances(mesh_proxy_handle mesh,
+                                                          std::span<const mesh_instance> records,
+                                                          std::span<const instance_animation> animations,
+                                                          uint32_t changed_begin,
+                                                          uint32_t changed_end,
+                                                          const mesh_indirect_args& args)
+{
     mesh_proxy* proxy = m_meshes.get(mesh);
     if (proxy == nullptr)
     {
         return;
     }
+    if (!animations.empty() && animations.size() != records.size())
+    {
+        LOG_ERR("render world: %zu instance animations for %zu instance records of '%s' are dropped",
+                animations.size(),
+                records.size(),
+                proxy->source.name);
+        animations = {};
+    }
     mesh_instances& snapshot = proxy->instances;
     const auto slots = static_cast<uint32_t>(records.size());
-    if (snapshot.records.size() != records.size())
+    if (snapshot.records.size() != records.size() || snapshot.animations.empty() != animations.empty())
     {
-        // A new slot count: every record is copied, and the renderer
-        // reallocates its stream and uploads it whole on its own.
+        // A new slot count or record layout: every record is copied, and the
+        // renderer reallocates its stream and uploads it whole on its own.
         snapshot.records.assign(records.begin(), records.end());
+        snapshot.animations.assign(animations.begin(), animations.end());
         changed_begin = 0;
         changed_end = slots;
     }
@@ -223,6 +242,12 @@ void rendering_engine::render_world::write_mesh_instances(mesh_proxy_handle mesh
             std::copy(records.begin() + changed_begin,
                       records.begin() + changed_end,
                       snapshot.records.begin() + changed_begin);
+            if (!animations.empty())
+            {
+                std::copy(animations.begin() + changed_begin,
+                          animations.begin() + changed_end,
+                          snapshot.animations.begin() + changed_begin);
+            }
         }
     }
     if (changed_begin < changed_end)

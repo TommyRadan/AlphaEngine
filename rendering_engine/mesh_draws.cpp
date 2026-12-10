@@ -6,6 +6,7 @@
 #include <algorithm>
 
 #include <core/log.hpp>
+#include <rendering_engine/animated_instances.hpp>
 #include <rendering_engine/gpu/buffer.hpp>
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/gpu/shader_bindings.hpp>
@@ -216,7 +217,8 @@ namespace rendering_engine
                 // vertex slot 1), the indirect record the counts.
                 const mesh_indirect_args written = resources.indirect_args;
                 const bool pending = proxy.instances.dirty_end > proxy.instances.dirty_begin;
-                drawable = geometry->index_buffer.valid() && sync_instances(device, proxy, resources);
+                drawable =
+                    geometry->index_buffer.valid() && sync_instances(device, proxy, resources, m_instance_scratch);
                 draw.changed = draw.changed || pending || resources.indirect_args != written;
                 if (drawable)
                 {
@@ -224,7 +226,7 @@ namespace rendering_engine
                     draw.instance_cull_distance = source.instance_cull_distance;
                     item.indirect_buffer = resources.indirect_buffer;
                     item.instance_buffer = resources.instance_buffer;
-                    item.instance_stride = static_cast<uint32_t>(sizeof(mesh_instance));
+                    item.instance_stride = resources.instance_stride;
                     item.instance_count = proxy.instances.args.instance_count;
                 }
             }
@@ -354,7 +356,10 @@ namespace rendering_engine
         }
     }
 
-    bool mesh_draw_builder::sync_instances(gpu::device& device, mesh_proxy& proxy, proxy_resources& resources)
+    bool mesh_draw_builder::sync_instances(gpu::device& device,
+                                           mesh_proxy& proxy,
+                                           proxy_resources& resources,
+                                           std::vector<core::math::vec4>& scratch)
     {
         mesh_instances& snapshot = proxy.instances;
         const auto capacity = static_cast<uint32_t>(snapshot.records.size());
@@ -362,20 +367,40 @@ namespace rendering_engine
         {
             return false;
         }
+        const bool animated = snapshot.animations.size() == snapshot.records.size();
+        const uint32_t stride = animated ? animated_instance_stride : static_cast<uint32_t>(sizeof(mesh_instance));
 
-        // The per-instance stream, reallocated when the snapshot outgrew it;
-        // the old one is released through the device, which defers the free
-        // until no frame still reads it. A fresh stream holds nothing, so
-        // every record is uploaded, and a later count increase never samples
-        // uninitialised storage.
-        if (!resources.instance_buffer.valid() || resources.instance_capacity < capacity)
+        // A GPU-animated draw's records carry its vertex base, which a
+        // vertex texture is read by: every record is written again when it
+        // moves.
+        uint32_t vertex_base = 0;
+        if (const mesh_asset* geometry = proxy.source.mesh.get();
+            animated && geometry != nullptr && device.features().vertex_index_includes_base_vertex)
+        {
+            vertex_base = static_cast<uint32_t>(geometry->base_vertex);
+        }
+        if (animated && vertex_base != resources.instance_vertex_base)
+        {
+            resources.instance_vertex_base = vertex_base;
+            snapshot.dirty_begin = 0;
+            snapshot.dirty_end = capacity;
+        }
+
+        // The per-instance stream, reallocated when the snapshot outgrew it
+        // or its records changed layout; the old one is released through the
+        // device, which defers the free until no frame still reads it. A
+        // fresh stream holds nothing, so every record is uploaded, and a
+        // later count increase never samples uninitialised storage.
+        if (!resources.instance_buffer.valid() || resources.instance_capacity < capacity ||
+            resources.instance_stride != stride)
         {
             if (resources.instance_buffer.valid())
             {
                 device.destroy(resources.instance_buffer);
             }
+            resources.instance_stride = stride;
             gpu::buffer_descriptor instance_descriptor{};
-            instance_descriptor.size = static_cast<size_t>(capacity) * sizeof(mesh_instance);
+            instance_descriptor.size = static_cast<size_t>(capacity) * stride;
             // Read as a vertex stream, and as storage by the scene pass's
             // instance culling (passes/instance_culling.hpp).
             instance_descriptor.usage =
@@ -406,10 +431,27 @@ namespace rendering_engine
         // Only the records captured since the last upload.
         if (snapshot.dirty_end > snapshot.dirty_begin)
         {
-            device.write_buffer(resources.instance_buffer,
-                                snapshot.records.data() + snapshot.dirty_begin,
-                                static_cast<size_t>(snapshot.dirty_end - snapshot.dirty_begin) * sizeof(mesh_instance),
-                                static_cast<size_t>(snapshot.dirty_begin) * sizeof(mesh_instance));
+            const size_t count = snapshot.dirty_end - snapshot.dirty_begin;
+            if (animated)
+            {
+                pack_animated_instances(snapshot.records,
+                                        snapshot.animations,
+                                        snapshot.dirty_begin,
+                                        snapshot.dirty_end,
+                                        vertex_base,
+                                        scratch);
+                device.write_buffer(resources.instance_buffer,
+                                    scratch.data(),
+                                    count * stride,
+                                    static_cast<size_t>(snapshot.dirty_begin) * stride);
+            }
+            else
+            {
+                device.write_buffer(resources.instance_buffer,
+                                    snapshot.records.data() + snapshot.dirty_begin,
+                                    count * stride,
+                                    static_cast<size_t>(snapshot.dirty_begin) * stride);
+            }
             snapshot.dirty_begin = 0;
             snapshot.dirty_end = 0;
         }

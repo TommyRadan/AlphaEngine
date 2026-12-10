@@ -270,6 +270,10 @@ namespace rendering_engine
             // into it.
             gpu::buffer instance_buffer{};
             uint32_t instance_capacity{0};
+            // The stream's record stride, and for a GPU-animated draw the
+            // vertex base its records carry (animated_instances.hpp).
+            uint32_t instance_stride{0};
+            uint32_t instance_vertex_base{0};
             gpu::buffer indirect_buffer{};
             mesh_indirect_args indirect_args{};
             bool indirect_written{false};
@@ -288,7 +292,10 @@ namespace rendering_engine
 
         // Brings @p resources up to date with an instanced proxy's snapshot;
         // false when there is nothing to draw.
-        static bool sync_instances(gpu::device& device, mesh_proxy& proxy, proxy_resources& resources);
+        static bool sync_instances(gpu::device& device,
+                                   mesh_proxy& proxy,
+                                   proxy_resources& resources,
+                                   std::vector<core::math::vec4>& scratch);
 
         // Appends a skinned proxy's palette, and its previous one when the
         // skin moved, to @ref m_joint_matrices and points @p record at them;
@@ -317,6 +324,8 @@ namespace rendering_engine
         draw_record_table m_records;
         std::vector<draw_record_table::range> m_dirty_ranges;
         std::vector<core::math::mat4> m_joint_matrices;
+        // The packed records of a GPU-animated draw's upload, kept between frames.
+        std::vector<core::math::vec4> m_instance_scratch;
 
         // The buffers they are uploaded into (records and matrices each has
         // room for), the layout of the draw-data group and the group over

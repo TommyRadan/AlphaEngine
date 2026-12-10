@@ -89,6 +89,12 @@ namespace rendering_engine
         uint32_t gpu_instances{0};
         uint32_t gpu_instances_culled{0};
 
+        // Of @ref gpu_instances and @ref gpu_instances_culled, the instances
+        // of GPU-animated draws (animated_instances.hpp), each tested by the
+        // box its clips' poses keep within.
+        uint32_t gpu_animated_instances{0};
+        uint32_t gpu_animated_instances_culled{0};
+
         // Draw calls the scene pass issued this frame: one per direct
         // draw, and one per GPU-culled batch and phase, whatever number of
         // draws the culling kept in it.

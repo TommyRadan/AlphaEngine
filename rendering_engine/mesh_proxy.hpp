@@ -42,6 +42,44 @@ namespace rendering_engine
     static_assert(sizeof(mesh_instance) == 80, "an instance record is a mat4 and a vec4");
 
     /**
+     * @brief What one instance of a GPU-animated instanced draw plays: a
+     *        clip of the draw's animation texture
+     *        (assets/animation_texture.hpp), a second clip it blends toward,
+     *        and the box its poses keep within.
+     *
+     * A clip is four floats (@ref make_instance_clip in
+     * animated_instances.hpp): its first row of the texture, its rows
+     * (negative for a clip that holds its last frame rather than looping),
+     * the rows a second of the material's animation time plays, and its
+     * frame at animation time 0. The vertex stage
+     * finds each clip's row from the time alone, so an instance that keeps
+     * playing is never written again.
+     *
+     * The renderer uploads it after the instance's @ref mesh_instance, one
+     * 144-byte record per instance (@ref animated_instance_stride), and
+     * writes the draw's vertex base into @c bounds_max.w.
+     */
+    struct instance_animation
+    {
+        core::math::vec4 clip{0.0f, 2.0f, 0.0f, 0.0f};
+        core::math::vec4 blend_clip{0.0f, 2.0f, 0.0f, 0.0f};
+        // The box, in the instance's own space, around every pose of its
+        // clips, which the GPU culling tests it by (xyz); w of the minimum
+        // is the blend toward @ref blend_clip, 0 playing @ref clip alone.
+        core::math::vec4 bounds_min{};
+        core::math::vec4 bounds_max{};
+    };
+
+    static_assert(sizeof(instance_animation) == 64, "an instance's animation is four vec4s");
+
+    /** @brief The stride of a GPU-animated draw's instance records: a @ref mesh_instance, then its @ref
+     * instance_animation. */
+    inline constexpr uint32_t animated_instance_stride =
+        static_cast<uint32_t>(sizeof(mesh_instance) + sizeof(instance_animation));
+
+    static_assert(animated_instance_stride == 144, "an animated instance record is nine vec4s");
+
+    /**
      * @brief The arguments of one indexed-indirect draw, in the five-uint32
      *        layout of Vulkan's @c VkDrawIndexedIndirectCommand that
      *        @c gpu::render_pass_encoder::draw_indexed_indirect reads.
@@ -139,6 +177,10 @@ namespace rendering_engine
     {
         // One record per instance slot (the source's capacity).
         std::vector<mesh_instance> records;
+
+        // For a GPU-animated draw, one animation per record, uploaded after
+        // it (@ref animated_instance_stride); empty for any other draw.
+        std::vector<instance_animation> animations;
 
         // The draw's arguments; its instance count is how many records,
         // from the front of @ref records, are drawn.

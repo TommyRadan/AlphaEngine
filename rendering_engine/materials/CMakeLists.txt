@@ -2,6 +2,8 @@
 # Copyright (c) 2015-2026 Tomislav Radanovic
 
 target_sources(alpha_render PRIVATE
+    animated_instance_material.cpp
+    animated_instance_material.hpp
     basic_material.cpp
     basic_material.hpp
     eye_material.cpp

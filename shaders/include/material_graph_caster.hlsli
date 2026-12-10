@@ -24,7 +24,11 @@
 // locations 6 to 9 (include/instance_matrix.hlsli), instead of the draw
 // record. A material that moves its vertices (AE_VERTEX_DISPLACEMENT, see
 // include/lit_vertex.hlsli) moves the caster's alike, for the camera the
-// view renders with, so its shadow moves with it.
+// view renders with, so its shadow moves with it, and one that deforms
+// them in the mesh's space (AE_VERTEX_DEFORMATION) deforms the caster's,
+// reading the joints (AE_VERTEX_JOINTS) and each instance's animation
+// (AE_INSTANCE_ANIMATION) at the locations the lit vertex stage reads
+// them at.
 #ifndef AE_MATERIAL_GRAPH_CASTER_HLSLI
 #define AE_MATERIAL_GRAPH_CASTER_HLSLI
 
@@ -37,13 +41,26 @@ struct vertex_input
     [[vk::location(0)]] float3 position : POSITION;
     [[vk::location(1)]] float2 uv : TEXCOORD0;
     [[vk::location(2)]] float3 normal : NORMAL;
+#ifdef AE_VERTEX_JOINTS
+    [[vk::location(4)]] uint4 joints : BLENDINDICES;
+    [[vk::location(5)]] float4 weights : BLENDWEIGHT;
+#endif
 #ifdef INSTANCED
     [[vk::location(6)]] float4 instanceModel0 : INSTANCE_MODEL0;
     [[vk::location(7)]] float4 instanceModel1 : INSTANCE_MODEL1;
     [[vk::location(8)]] float4 instanceModel2 : INSTANCE_MODEL2;
     [[vk::location(9)]] float4 instanceModel3 : INSTANCE_MODEL3;
+#ifdef AE_INSTANCE_ANIMATION
+    [[vk::location(11)]] float4 instanceClip : INSTANCE_CLIP;
+    [[vk::location(12)]] float4 instanceBlendClip : INSTANCE_BLEND_CLIP;
+    [[vk::location(13)]] float4 instanceBoundsMin : INSTANCE_BOUNDS_MIN;
+    [[vk::location(14)]] float4 instanceBoundsMax : INSTANCE_BOUNDS_MAX;
+#endif
 #endif
     uint instance : SV_InstanceID;
+#ifdef AE_VERTEX_DEFORMATION
+    uint ae_vertex_id : SV_VertexID;
+#endif
 };
 
 struct vertex_output
@@ -68,6 +85,14 @@ void displace_vertex(inout float3 world_position,
                      float3 camera_position);
 #endif
 
+#ifdef AE_VERTEX_DEFORMATION
+// The material's deformation, as include/lit_vertex.hlsli declares it.
+void deform_vertex(vertex_input input,
+                   inout float3 local_position,
+                   inout float3 local_normal,
+                   inout float3 local_tangent);
+#endif
+
 // The caster's vertex stage, which its vs_main returns.
 vertex_output caster_vertex(vertex_input input)
 {
@@ -80,10 +105,16 @@ vertex_output caster_vertex(vertex_input input)
     float4x4 modelMatrix = draw.modelMatrix;
     float3x3 normalMatrix = (float3x3)draw.normalMatrix;
 #endif
-    float4 world = mul(modelMatrix, float4(input.position, 1.0));
-    float3 worldNormal = mul(normalMatrix, input.normal);
+    float3 localPosition = input.position;
+    float3 localNormal = input.normal;
+#ifdef AE_VERTEX_DEFORMATION
+    float3 localTangent = (float3)0.0;
+    deform_vertex(input, localPosition, localNormal, localTangent);
+#endif
+    float4 world = mul(modelMatrix, float4(localPosition, 1.0));
+    float3 worldNormal = mul(normalMatrix, localNormal);
 #ifdef AE_VERTEX_DISPLACEMENT
-    displace_vertex(world.xyz, worldNormal, input.position, modelMatrix, u_light.cameraPosition.xyz);
+    displace_vertex(world.xyz, worldNormal, localPosition, modelMatrix, u_light.cameraPosition.xyz);
 #endif
     vertex_output output;
     output.worldPosition = world.xyz;

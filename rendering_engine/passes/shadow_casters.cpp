@@ -71,21 +71,31 @@ namespace
     constexpr uint32_t caster_instance_location = 6;
 
     // How the pipelines of a shadow target cut a caster out: by its
-    // alpha test, or as its translucent shadow, dithered or coloured.
+    // alpha test, or as its translucent shadow, dithered or coloured; or,
+    // for a GPU-animated draw, how its template's caster poses it, opaque.
     enum class caster_cut
     {
         none,
         alpha_test,
         dithered,
         colored,
+        posed,
     };
+
+    // Whether @p item is a GPU-animated instanced draw, whose records carry
+    // what poses each instance (rendering_engine/animated_instances.hpp).
+    bool gpu_animated(const rendering_engine::draw_item& item)
+    {
+        return item.instance_buffer.valid() && item.instance_stride == rendering_engine::animated_instance_stride;
+    }
 
     // How @p alpha's pipelines cut @p item out: a rigid draw with a
     // per-material group to bind whose material is alpha-tested or casts a
     // translucent shadow, a single draw or, for a template with a caster of
     // its own, which reads the per-instance stream, an instanced one; a
     // coloured target takes the coloured casters alone, and a depth target
-    // casts them dithered.
+    // casts them dithered. A GPU-animated draw casts through its template's
+    // caster whatever its material, since that is what poses it.
     caster_cut cut_of(const rendering_engine::alpha_tested_shadow_pipeline& alpha,
                       const rendering_engine::draw_item& item)
     {
@@ -104,8 +114,11 @@ namespace
         {
             return caster_cut::alpha_test;
         }
-        return translucent != rendering_engine::translucent_shadow_mode::opaque ? caster_cut::dithered
-                                                                                : caster_cut::none;
+        if (translucent != rendering_engine::translucent_shadow_mode::opaque)
+        {
+            return caster_cut::dithered;
+        }
+        return gpu_animated(item) ? caster_cut::posed : caster_cut::none;
     }
 
     // The translucent shadow a caster's stages compile for @p cut.
@@ -119,6 +132,7 @@ namespace
             return rendering_engine::translucent_shadow_mode::colored;
         case caster_cut::none:
         case caster_cut::alpha_test:
+        case caster_cut::posed:
             break;
         }
         return rendering_engine::translucent_shadow_mode::opaque;
@@ -390,6 +404,20 @@ namespace rendering_engine
                 vertex_layout.attributes.push_back({alpha_uv_location, 2, gpu::scalar_type::float32, alpha_uv_offset});
                 vertex_layout.attributes.push_back(
                     {caster_normal_location, 3, gpu::scalar_type::float32, caster_normal_offset});
+                // Any attribute of the template's own record past those (a
+                // posed caster's joints), at the template's locations; the
+                // pipeline declares those its caster reads.
+                if (!tmpl.descriptor().vertex_layouts.empty())
+                {
+                    for (const gpu::vertex_attribute& attribute : tmpl.descriptor().vertex_layouts.front().attributes)
+                    {
+                        if (attribute.location > caster_normal_location &&
+                            attribute.location != tmpl.descriptor().tangent_location)
+                        {
+                            vertex_layout.attributes.push_back(attribute);
+                        }
+                    }
+                }
 
                 gpu::pipeline_descriptor pipeline_descriptor{};
                 pipeline_descriptor.vertex_shader = caster.vertex_shader;
@@ -397,17 +425,22 @@ namespace rendering_engine
                 pipeline_descriptor.vertex_buffers.push_back(vertex_layout);
                 if ((caster.keywords & keyword_bit(material_keyword::instanced)) != 0)
                 {
-                    // Slot 1: the instance's model matrix, the four columns
-                    // at the front of each mesh_instance record, at the
-                    // locations the template's lit stage reads them at.
-                    gpu::vertex_buffer_layout instance_layout{};
-                    instance_layout.stride = static_cast<uint32_t>(sizeof(mesh_instance));
-                    instance_layout.step_mode = gpu::vertex_step_mode::instance;
-                    const auto vec4_size = static_cast<uint32_t>(4 * sizeof(float));
-                    for (uint32_t column = 0; column < 4; ++column)
+                    // Slot 1: the template's own instance records, at the
+                    // locations its lit stage reads them at; the caster
+                    // reads the model matrix's four columns at the front of
+                    // each and, posed, the animation after them. A template
+                    // without a layout of its own has mesh_instance records.
+                    gpu::vertex_buffer_layout instance_layout = tmpl.descriptor().instance_layout;
+                    if (instance_layout.attributes.empty())
                     {
-                        instance_layout.attributes.push_back(
-                            {caster_instance_location + column, 4, gpu::scalar_type::float32, column * vec4_size});
+                        instance_layout.stride = static_cast<uint32_t>(sizeof(mesh_instance));
+                        instance_layout.step_mode = gpu::vertex_step_mode::instance;
+                        const auto vec4_size = static_cast<uint32_t>(4 * sizeof(float));
+                        for (uint32_t column = 0; column < 4; ++column)
+                        {
+                            instance_layout.attributes.push_back(
+                                {caster_instance_location + column, 4, gpu::scalar_type::float32, column * vec4_size});
+                        }
                     }
                     pipeline_descriptor.vertex_buffers.push_back(instance_layout);
                 }
@@ -617,6 +650,12 @@ namespace rendering_engine
         // A skinned caster is posed by the joint palette its record points
         // at in the draw-data group.
         const bool skinned = !instanced && item.mat != nullptr && item.mat->is_skinned();
+        // A GPU-animated caster is posed by its template's caster alone: one
+        // the pass has none for casts no shadow rather than its bind pose.
+        if (gpu_animated(item) && (m_alpha == nullptr || !alpha_tested_shadow_pipeline_for(*m_alpha, item).valid()))
+        {
+            return false;
+        }
 
         // Switch pipelines only when the item kind changes; the light group
         // is re-bound with it since every pipeline takes it at slot 0.
