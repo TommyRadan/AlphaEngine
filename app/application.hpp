@@ -91,8 +91,10 @@ namespace app
      * order, brings it up, loads the project's startup scene and installs its
      * game modules in the project's order into the persistent scene, then
      * runs the frame loop until a quit is requested and takes everything
-     * down again. A failure at any point is logged, shown in a message box
-     * once the window exists if the run is attended
+     * down again: @ref start, @ref frame until it returns false, then
+     * @ref stop, which a host that owns the frame loop calls itself. A
+     * failure at any point is logged, shown in a message box once the
+     * window exists if the run is attended
      * (app/message_box.hpp: not with @c --frames, @c --fail-on-error or
      * @c --unattended), and turned into a failing exit code after an
      * orderly shutdown.
@@ -114,7 +116,7 @@ namespace app
         application& operator=(const application&) = delete;
         application(application&&) = delete;
         application& operator=(application&&) = delete;
-        ~application() = default;
+        ~application();
 
         /**
          * @brief Has @ref run make a tool with @p factory and add it to the
@@ -221,7 +223,47 @@ namespace app
          */
         int run();
 
+        /**
+         * @brief The first part of @ref run: everything before the frame
+         *        loop, from picking the project to installing its game
+         *        modules (see the class notes).
+         *
+         * A host that drives the frames itself — a browser, whose page calls
+         * back once per frame and never lets a loop block — calls
+         * @ref start once, then @ref frame from each callback until it
+         * returns false, then @ref stop; @ref run is the same three on a
+         * loop of its own.
+         * @return The process's exit code when the run ended here (after
+         *         @c --help, a failure to start or @c --bake-lighting), with
+         *         nothing for @ref frame or @ref stop to do; empty when the
+         *         engine runs and @ref frame is next.
+         */
+        std::optional<int> start();
+
+        /**
+         * @brief Runs one frame of a run @ref start began, and between two
+         *        frames, in a tools build, reloads the module libraries that
+         *        asked for it.
+         * @return False once a quit was requested or the frame failed: the
+         *         run is over and @ref stop is next. False as well when no
+         *         run is under way.
+         */
+        bool frame();
+
+        /**
+         * @brief The last part of @ref run: tells the game the engine stops
+         *        and takes everything down, the module libraries last.
+         * @return The process's exit code (see @ref run); success when no
+         *         run is under way.
+         */
+        int stop();
+
     private:
+        struct running;
+
+        // Logs a failure of the running engine, shows it when the run is
+        // attended and takes the engine down.
+        static void fail_running(running& state, const char* what);
         int m_argc;
         char** m_argv;
         std::vector<tool_factory> m_tools;
@@ -234,6 +276,8 @@ namespace app
         std::vector<std::pair<std::string, runtime::audio_middleware_factory>> m_audio_middleware;
 #endif
         runtime::game_module_registry m_modules;
+        // The state of a run between start() and stop(); null outside one.
+        std::unique_ptr<running> m_running;
     };
 
     /**

@@ -25,6 +25,7 @@ brings it up,
 loads the project's startup scene,
 installs the project's game modules into the persistent scene in the project's order,
 runs the frame loop until a quit is requested
+(`run()` is `start()`, `frame()` until it returns false, then `stop()`, which a host that owns the frame loop, a browser page, calls itself)
 — in a tools build reloading, between two frames, a module library that was rebuilt or every one on the reload key (`modules.hot_reload`, `modules.reload_key` in `runtime::module_settings`) or on a tool's request (`runtime::reload_module_libraries`, honoured whether or not `modules.hot_reload` is on, since a tools build loads every library from a copy),
 which also loads each library the project names that start-up skipped (an executable that allows missing modules starts a project whose library is not built yet) and exists by then,
 installs the project's skipped game modules it brings into the persistent scene, in the project's order, and tells the tools (`runtime::project_info::skipped_modules` and `skipped_module_libraries`, `runtime::game_modules_installed`; see `app/module_libraries.hpp`)
