@@ -12,7 +12,8 @@
 // (cmake/web/arguments.js turns them back into the command line),
 // prints the page's console, and waits for the engine to stop: the page's
 // shell sets window.alpha_exit_code. A page that does not stop within the
-// timeout (120 s by default) fails the run.
+// timeout (120 s by default) fails the run. Chromium runs with WebGPU on
+// its SwiftShader adapter, the software one a machine without a GPU has.
 //
 // It needs Playwright (require('playwright') or `npm install playwright`) and
 // a Chromium it can launch: PLAYWRIGHT_CHROMIUM_EXECUTABLE names one, else
@@ -129,7 +130,9 @@ for (let i = 0; i < game_options.length; ++i)
 const url = `http://127.0.0.1:${port}/${page_name}${query.size > 0 ? '?' + query.toString() : ''}`;
 
 const { chromium } = require('playwright');
-const launch_options = { args: ['--enable-unsafe-swiftshader'] };
+const launch_options = {
+    args: ['--enable-unsafe-swiftshader', '--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader'],
+};
 if (process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE)
 {
     launch_options.executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;

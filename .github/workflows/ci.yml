@@ -2173,12 +2173,14 @@ jobs:
   # ---------------------------------------------------------------------------
   # web: the web build (Emscripten, cmake/web.cmake), with WebAssembly
   # threads and single-threaded (ALPHAENGINE_WEB_THREADS), with the emsdk
-  # release EMSDK_VERSION names. The host tools (alpha_cook, alpha_shaderc)
-  # are built natively first and handed to the unit tests' build through
-  # ALPHAENGINE_HOST_TOOLS; the consumer games build their own (the external
-  # project cmake/web.cmake runs). The unit tests run under Node; the
-  # consumer games run 60 frames in headless Chromium on the null backend
-  # with --fail-on-error (scripts/run_web_game.mjs), the threaded build on a
+  # release EMSDK_VERSION names and the WebGPU backend on the browser's WebGPU
+  # (emdawnwebgpu, cmake/webgpu.cmake). The host tools (alpha_cook, and
+  # alpha_shaderc with the WebGPU backend on native Dawn, which writes the
+  # shader table's WGSL) are built natively first and handed to the unit
+  # tests' and the consumer games' builds through ALPHAENGINE_HOST_TOOLS. The
+  # unit tests run under Node; the consumer games run 60 frames in headless
+  # Chromium, on the null backend and on WebGPU over SwiftShader, with
+  # --fail-on-error (scripts/run_web_game.mjs), the threaded build on a
   # cross-origin-isolated page and the single-threaded one on a page without
   # the headers.
   # ---------------------------------------------------------------------------
@@ -2201,7 +2203,7 @@ jobs:
         run: |
           set -euxo pipefail
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ${LINUX_DEV_PACKAGES} ccache g++
+          sudo apt-get install -y --no-install-recommends ${LINUX_DEV_PACKAGES} libx11-xcb-dev ccache g++
 
       - name: Install Emscripten
         run: |
@@ -2228,7 +2230,8 @@ jobs:
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DALPHAENGINE_BINARIES_DIR="${PWD}/build-host/bin" \
             -DALPHAENGINE_BUILD_TESTS=OFF -DALPHAENGINE_LTO=OFF \
-            -DALPHAENGINE_WITH_TOOLS=OFF -DALPHAENGINE_WITH_NETWORKING=OFF
+            -DALPHAENGINE_WITH_TOOLS=OFF -DALPHAENGINE_WITH_NETWORKING=OFF \
+            -DALPHAENGINE_WITH_WEBGPU=ON
           cmake --build build-host --target alpha_cook alpha_shaderc
 
       - name: Configure
@@ -2256,7 +2259,7 @@ jobs:
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DALPHAENGINE_WARNINGS_AS_ERRORS=ON \
             -DALPHAENGINE_WEB_THREADS=${{ matrix.threads }} \
-            -DALPHAENGINE_HOST_C_COMPILER=gcc -DALPHAENGINE_HOST_CXX_COMPILER=g++
+            -DALPHAENGINE_HOST_TOOLS="${PWD}/build-host/bin"
           cmake --build "${RUNNER_TEMP}/consumer"
 
       - name: Run the consumer games in headless Chromium
@@ -2271,7 +2274,9 @@ jobs:
           for page in lua_game/alpha_consumer_lua.html native_game/alpha_consumer_native.html \
                       module_game/alpha_consumer_runner.html; do
             echo "::group::${page}"
-            node scripts/run_web_game.mjs "${bin}/${page}" "${isolated[@]}" -- --backend null --frames 60 --fail-on-error
+            for backend in null webgpu; do
+              node scripts/run_web_game.mjs "${bin}/${page}" "${isolated[@]}" -- --backend "${backend}" --frames 60 --fail-on-error
+            done
             echo "::endgroup::"
           done
 
