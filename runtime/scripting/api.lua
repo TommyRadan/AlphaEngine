@@ -1693,6 +1693,39 @@ function perception.set_debug_draw(enabled) end
 ---@return boolean
 function perception.debug_draw() end
 
+-------------------------------------------------------------------------------
+-- Environment queries.
+-------------------------------------------------------------------------------
+
+---@class query_item
+---@field position vec3
+---@field node node?
+---@field score number
+
+ai = {}
+--- Runs the environment query (a .envquery.json path or GUID) for owner, its contexts read from owner's behaviour
+--- tree blackboard; callback is called with its candidates, the best first (one for a "best" query, none when it
+--- finds nothing), once its tests are done over the coming frames. Dropped without a call when owner is destroyed.
+--- The query's id.
+---@param path string
+---@param owner node
+---@param callback fun(items: query_item[])
+---@return integer
+function ai.query(path, owner, callback) end
+--- Drops a running query without calling its callback; false when it is not running.
+---@param id integer
+---@return boolean
+function ai.cancel(id) end
+--- Whether a query is still running.
+---@param id integer
+---@return boolean
+function ai.running(id) end
+--- Draws each finished query's candidates coloured by score, in tools builds.
+---@param enabled boolean
+function ai.set_debug_draw(enabled) end
+---@return boolean
+function ai.debug_draw() end
+
 events = {}
 --- Subscribes from a hook; the subscription belongs to that behaviour. Engine events: "quit", "key_down",
 --- "key_up", "mouse_down", "mouse_up", "scene_loaded", "locale_changed".
