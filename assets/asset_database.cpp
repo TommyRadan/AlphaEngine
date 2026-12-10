@@ -450,6 +450,19 @@ namespace assets
         return parse_manifest(std::string{reinterpret_cast<const char*>(bytes.data()), bytes.size()}, label);
     }
 
+    bool asset_database::read_mounted_manifest()
+    {
+        const std::string label = m_root_mount->describe() + ":" + std::string{asset_manifest_name};
+        std::vector<std::byte> bytes;
+        std::string error;
+        if (!m_root_mount->read(std::string{asset_manifest_name}, bytes, error))
+        {
+            LOG_ERR("asset database: could not read the asset manifest %s: %s", label.c_str(), error.c_str());
+            return false;
+        }
+        return parse_manifest(std::string{reinterpret_cast<const char*>(bytes.data()), bytes.size()}, label);
+    }
+
     bool asset_database::parse_manifest(const std::string& text, const std::string& label)
     {
         const nlohmann::json document = nlohmann::json::parse(text, nullptr, false);
@@ -635,6 +648,16 @@ namespace assets
         m_by_path.clear();
         m_cooked = false;
 
+        if (m_root_mount != nullptr && !m_manifest_source.contains(m_root) &&
+            m_root_mount->exists(std::string{asset_manifest_name}))
+        {
+            // Cooked content, its manifest read where the root is mounted
+            // (unless a content patch's manifest replaces it).
+            m_cooked = true;
+            read_mounted_manifest();
+            read_merged();
+            return report;
+        }
         std::error_code manifest_ec;
         if (std::filesystem::is_regular_file(m_root, manifest_ec) || m_manifest_source.contains(m_root))
         {

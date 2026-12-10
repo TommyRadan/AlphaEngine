@@ -87,7 +87,7 @@ namespace core
         return {nullptr, std::string{}};
     }
 
-    void vfs::mount(std::unique_ptr<vfs_mount> mount, std::string_view prefix)
+    void vfs::mount(std::shared_ptr<vfs_mount> mount, std::string_view prefix)
     {
         if (mount == nullptr)
         {

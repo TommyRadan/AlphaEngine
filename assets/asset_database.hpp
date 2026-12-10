@@ -105,6 +105,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -115,6 +116,11 @@
 
 #include <core/export.hpp>
 #include <core/guid.hpp>
+
+namespace core
+{
+    struct vfs_mount;
+} // namespace core
 
 namespace assets
 {
@@ -257,6 +263,21 @@ namespace assets
         void add_root(std::string prefix, std::filesystem::path root, bool writable = false);
 
         /**
+         * @brief Names the mount the content root is in the VFS (the
+         *        engine's, core/vfs/vfs.hpp): a scan that finds the asset
+         *        manifest there reads it through the mount, so cooked content
+         *        whose archive has no local file (one the web build fetches
+         *        by range) is listed as a local one is. Without one, when it
+         *        holds no manifest, or when a content patch's manifest
+         *        replaces the root's (@ref set_manifest_source), the scan
+         *        reads by path.
+         */
+        void set_root_mount(std::shared_ptr<const core::vfs_mount> mount) noexcept
+        {
+            m_root_mount = std::move(mount);
+        }
+
+        /**
          * @brief Freezes the database: a scan writes nothing on any root, as
          *        a read-only one, and lists in @ref scan_report::stale every
          *        meta a writable scan would write, hashing each asset's file
@@ -373,6 +394,8 @@ namespace assets
         bool read_manifest(const std::filesystem::path& path);
         // Fills the map from the asset manifest inside the archive @p archive.
         bool read_archived_manifest(const std::filesystem::path& archive);
+        // Fills the map from the asset manifest in the root's mount.
+        bool read_mounted_manifest();
         // The manifest of the cooked root @p root, a directory or an archive.
         bool read_cooked_root(const std::filesystem::path& root);
         // read_cooked_root of every root merge_cooked added.
@@ -389,6 +412,7 @@ namespace assets
         };
 
         std::filesystem::path m_root;
+        std::shared_ptr<const core::vfs_mount> m_root_mount;
         bool m_writable;
         bool m_frozen{false};
         // The cooked roots merge_cooked added, which every scan reads again.

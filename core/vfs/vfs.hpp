@@ -189,8 +189,12 @@ namespace core
          *        prefix @p prefix (see the path rules above; empty for none).
          *        A prefix that is not a valid one is logged and the mount
          *        refused.
+         *
+         * The VFS shares the mount with whoever else holds it: the engine
+         * hands its content root's mount to the asset database, which reads
+         * the cooked manifest through it (assets/asset_database.hpp).
          */
-        void mount(std::unique_ptr<vfs_mount> mount, std::string_view prefix = {});
+        void mount(std::shared_ptr<vfs_mount> mount, std::string_view prefix = {});
 
         /**
          * @brief Mounts the loose directory @p root (it need not exist yet; a
@@ -342,7 +346,7 @@ namespace core
         // One mount and the prefix it was made under.
         struct mount_entry
         {
-            std::unique_ptr<vfs_mount> mount;
+            std::shared_ptr<vfs_mount> mount;
             std::string prefix;
         };
 
