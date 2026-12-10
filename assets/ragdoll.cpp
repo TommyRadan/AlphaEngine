@@ -40,6 +40,12 @@ namespace assets
             {"hinge", ragdoll_constraint::hinge},
         }};
 
+        constexpr std::array<named<ragdoll_drive_mode>, 3> k_drive_modes = {{
+            {"kinematic", ragdoll_drive_mode::kinematic},
+            {"simulated", ragdoll_drive_mode::simulated},
+            {"powered", ragdoll_drive_mode::powered},
+        }};
+
         bool fail(std::string* error, std::string message)
         {
             if (error != nullptr)
@@ -286,7 +292,137 @@ namespace assets
                          where);
             return true;
         }
+
+        // A drive's values at @p object into @p drive, which holds the ones left out.
+        bool read_drive(const json& object, ragdoll_drive& drive, const std::string& where, std::string* error)
+        {
+            return read_enum(object, "mode", k_drive_modes, drive.mode, where, error) &&
+                   read_number(object, "strength", 0.0, 4.0, drive.strength, where, error) &&
+                   read_number(object, "damping", 0.0, 10.0, drive.damping, where, error) &&
+                   read_number(object, "blend", 0.0, 1.0, drive.blend, where, error);
+        }
+
+        bool read_profile(
+            const json& object, std::size_t index, ragdoll_profile& profile, std::string_view label, std::string* error)
+        {
+            std::string where = "profile " + std::to_string(index) + ": ";
+            if (!object.is_object())
+            {
+                return fail(error, where + "is not a JSON object");
+            }
+            const auto name = object.find("name");
+            if (name == object.end() || !name->is_string() || name->get<std::string>().empty())
+            {
+                return fail(error, where + "has no 'name'");
+            }
+            profile.name = name->get<std::string>();
+            where = "profile '" + profile.name + "': ";
+            if (!read_drive(object, profile.drive, where, error))
+            {
+                return false;
+            }
+            if (const auto regions = object.find("regions"); regions != object.end())
+            {
+                if (!regions->is_array())
+                {
+                    return fail(error, where + "'regions' is not a list");
+                }
+                for (const json& entry : *regions)
+                {
+                    if (!entry.is_object() || !entry.contains("joint"))
+                    {
+                        return fail(error, where + "a region names no 'joint'");
+                    }
+                    ragdoll_region region;
+                    region.drive = profile.drive;
+                    if (!read_name(entry, "joint", region.joint, where, error))
+                    {
+                        return false;
+                    }
+                    const std::string at = where + "region '" + region.joint + "': ";
+                    if (const auto children = entry.find("children"); children != entry.end())
+                    {
+                        if (!children->is_boolean())
+                        {
+                            return fail(error, at + "'children' is not true or false");
+                        }
+                        region.include_children = children->get<bool>();
+                    }
+                    if (!read_drive(entry, region.drive, at, error))
+                    {
+                        return false;
+                    }
+                    warn_unknown(entry, {"joint", "children", "mode", "strength", "damping", "blend"}, label, at);
+                    profile.regions.push_back(std::move(region));
+                }
+            }
+            warn_unknown(object, {"name", "mode", "strength", "damping", "blend", "regions"}, label, where);
+            return true;
+        }
+
+        bool read_balance(const json& object, ragdoll_balance& balance, std::string_view label, std::string* error)
+        {
+            const std::string where = "balance: ";
+            if (!object.is_object())
+            {
+                return fail(error, where + "is not a JSON object");
+            }
+            const auto feet = object.find("feet");
+            if (feet == object.end() || !feet->is_array() || feet->empty())
+            {
+                return fail(error, where + "'feet' is not a list of one joint or more");
+            }
+            for (const json& foot : *feet)
+            {
+                if (!foot.is_string() || foot.get<std::string>().empty())
+                {
+                    return fail(error, where + "'feet' holds something not a joint's name");
+                }
+                balance.feet.push_back(foot.get<std::string>());
+            }
+            if (!read_name(object, "tilt_joint", balance.tilt_joint, where, error) ||
+                !read_number(object, "margin", 0.0, 100.0, balance.margin, where, error) ||
+                !read_number(object, "max_tilt", 0.0, 180.0, balance.max_tilt, where, error) ||
+                !read_number(object, "rest_speed", 0.0, 100.0, balance.rest_speed, where, error) ||
+                !read_number(object, "rest_seconds", 0.0, 1.0e3, balance.rest_seconds, where, error) ||
+                !read_number(object, "recover_seconds", 0.0, 1.0e3, balance.recover_seconds, where, error))
+            {
+                return false;
+            }
+            if (const auto recover = object.find("recover"); recover != object.end())
+            {
+                if (!recover->is_boolean())
+                {
+                    return fail(error, where + "'recover' is not true or false");
+                }
+                balance.recover = recover->get<bool>();
+            }
+            warn_unknown(object,
+                         {"feet",
+                          "tilt_joint",
+                          "margin",
+                          "max_tilt",
+                          "rest_speed",
+                          "rest_seconds",
+                          "recover_seconds",
+                          "recover"},
+                         label,
+                         where);
+            return true;
+        }
     } // namespace
+
+    const ragdoll_profile* find_ragdoll_profile(const ragdoll& asset, std::string_view name) noexcept
+    {
+        for (const ragdoll_profile& profile : asset.profiles)
+        {
+            if (profile.name == name)
+            {
+                return &profile;
+            }
+        }
+        return nullptr;
+    }
 
     std::string_view ragdoll_shape_name(ragdoll_shape shape) noexcept
     {
@@ -358,6 +494,35 @@ namespace assets
             }
             result.parts.push_back(std::move(part));
         }
+        if (const auto profiles = document.find("profiles"); profiles != document.end())
+        {
+            if (!profiles->is_array())
+            {
+                fail(error, "'profiles' is not a list");
+                return std::nullopt;
+            }
+            for (std::size_t index = 0; index < profiles->size(); ++index)
+            {
+                ragdoll_profile profile;
+                if (!read_profile((*profiles)[index], index, profile, label, error))
+                {
+                    return std::nullopt;
+                }
+                if (find_ragdoll_profile(result, profile.name) != nullptr)
+                {
+                    fail(error, "two profiles are named '" + profile.name + "'");
+                    return std::nullopt;
+                }
+                result.profiles.push_back(std::move(profile));
+            }
+        }
+        if (const auto balance = document.find("balance"); balance != document.end())
+        {
+            if (!read_balance(*balance, result.balance, label, error))
+            {
+                return std::nullopt;
+            }
+        }
         warn_unknown(document,
                      {"forward",
                       "up",
@@ -367,7 +532,9 @@ namespace assets
                       "linear_damping",
                       "angular_damping",
                       "joint_friction",
-                      "parts"},
+                      "parts",
+                      "profiles",
+                      "balance"},
                      label,
                      top);
         return result;

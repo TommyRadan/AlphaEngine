@@ -691,6 +691,21 @@ namespace runtime::physics
         std::uint32_t layer{0};
     };
 
+    /**
+     * @brief How one part of a ragdoll moves under a profile, in place of
+     *        the settings' mode and motors (see @ref ragdoll_state::drives).
+     */
+    struct ragdoll_part_drive
+    {
+        ragdoll_mode mode{ragdoll_mode::powered};
+        /** @brief What the settings' largest motor torque is scaled by: 0 drives nothing. */
+        float strength{1.0f};
+        /** @brief The motor's damping ratio, in place of the settings'. */
+        float damping{1.0f};
+        /** @brief How much the part's simulated pose shows over its animated one, 0 to 1. */
+        float blend{1.0f};
+    };
+
     /** @brief Where a ragdoll part's body is, or is to be, in world space. */
     struct ragdoll_part_pose
     {
@@ -734,6 +749,14 @@ namespace runtime::physics
          *        ragdoll is built until there is one per part.
          */
         std::vector<ragdoll_part_pose> targets;
+        /**
+         * @brief Per part (index-aligned with the definition's parts), how it
+         *        moves: its own mode, a kinematic part following its target
+         *        and a powered one driven by a motor of its own strength and
+         *        damping, whatever the settings' mode and @c pinned say.
+         *        Empty: every part as the settings say.
+         */
+        std::vector<ragdoll_part_drive> drives;
         /** @brief Put every body at its target at the next step, at rest, rather than drive it there. */
         bool teleport_requested{false};
 

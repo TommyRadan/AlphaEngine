@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
 
 #include <core/export.hpp>
@@ -20,10 +21,34 @@
 #include <runtime/physics/physics_body.hpp>
 #include <runtime/physics/ragdoll.hpp>
 
+namespace runtime::animation
+{
+    struct skeleton;
+} // namespace runtime::animation
+
 namespace runtime
 {
     struct node;
     struct scene_manager;
+
+    /** @brief How a hit weakens the part it strikes and those around it (see @ref ragdoll_component::hit). */
+    struct ragdoll_hit_reaction
+    {
+        /** @brief The share of the struck part's strength the hit takes away, 0 to 1. */
+        float drop{0.8f};
+        /** @brief How many parts away, along the joints, the weakening reaches, halving at each. */
+        int spread{1};
+        /** @brief Seconds until the parts are as strong as before. */
+        float recovery_seconds{1.0f};
+    };
+
+    /** @brief Where a ragdoll that keeps its balance stands (see @ref ragdoll_component::balance_state). */
+    enum class ragdoll_balance_state
+    {
+        standing,
+        fallen,
+        getting_up,
+    };
 
     /**
      * @brief Lays a ragdoll over the skeleton of the
@@ -55,6 +80,23 @@ namespace runtime
      * (@ref animator_component::model_to_world), whose uniform scale scales
      * its lengths and its masses' cube. Each part is named, in the queries
      * and the contact events, by the node its joint is bound to.
+     *
+     * **Physical animation.** A profile of the asset
+     * (@c assets::ragdoll_profile, @ref set_profile) drives each part on
+     * its own, in place of the mode: a kinematic part (the legs of a
+     * walking character, say) follows the animation while a powered one
+     * (its upper body) holds the animated pose with a motor of the part's
+     * strength and damping, and the model shows each part's simulated pose
+     * over its animated one by the part's blend. Switching profiles eases
+     * the strengths, dampings and blends over the time given, the modes
+     * changing at once. A @ref hit pushes the part nearest the point and
+     * weakens it and its neighbours, recovering along a curve
+     * (@c physics::hit_weakness). With the asset's balance, a character
+     * playing a profile falls when its centre of mass leaves the ground
+     * between its feet by the margin or its root part (or the part the
+     * balance names) tilts past the limit: the ragdoll goes limp, and once it has lain at rest it
+     * recovers and takes up its profile again (@ref balance_state).
+     * Setting a mode drops the profile.
      *
      * The animation plays on beneath the ragdoll, its root motion included,
      * so a game holds its character still while the ragdoll lies, and
@@ -105,6 +147,48 @@ namespace runtime
          *        bodies at the animated pose at once.
          */
         void set_mode(physics::ragdoll_mode mode, float blend_seconds = 0.0f);
+
+        /**
+         * @brief Plays the asset's profile @p name from the next step on,
+         *        easing from how the parts move to it over @p blend_seconds
+         *        (see the class comment); an empty name drops the profile, the
+         *        mode moving the parts again. False, changing nothing, for a
+         *        name the asset has no profile of.
+         */
+        bool set_profile(std::string_view name, float blend_seconds = 0.0f);
+        /** @brief The profile played, or empty. */
+        const std::string& profile() const;
+
+        /**
+         * @brief A hit at @p point (world space) of @p impulse (newton
+         *        seconds): pushes the dynamic part nearest @p point there at
+         *        the next step and takes @p reaction's share of strength off
+         *        the part nearest it and, halving at each step along the
+         *        joints, its neighbours within the reaction's spread, all
+         *        recovering over its time.
+         */
+        void hit(const core::math::dvec3& point,
+                 const core::math::vec3& impulse,
+                 const ragdoll_hit_reaction& reaction = ragdoll_hit_reaction{});
+
+        /**
+         * @brief The strength the part on the joint named @p joint drives
+         *        with after the last step: its profile's, less what hits
+         *        took away; nothing without a profile or such a part.
+         */
+        std::optional<float> part_strength(std::string_view joint) const;
+        /**
+         * @brief How far the body on the joint named @p joint is from where
+         *        the animation puts it after the last step, in metres;
+         *        nothing when the ragdoll has no part there or no bodies.
+         */
+        std::optional<float> part_offset(std::string_view joint) const;
+
+        /** @brief Whether the ragdoll keeps its balance, as its asset says, while playing a profile (on by default). */
+        bool balance_enabled() const;
+        void set_balance_enabled(bool enabled);
+        /** @brief Standing, lying where it fell, or getting up (see the class comment). */
+        ragdoll_balance_state balance_state() const;
 
         bool pinned() const;
         void set_pinned(bool pinned);
@@ -203,6 +287,10 @@ namespace runtime
         impl& state();
         const impl* state_or_null() const;
         void release();
+        // set_mode without dropping the profile: what a fall and a recovery switch to.
+        void apply_mode(physics::ragdoll_mode mode, float blend_seconds);
+        // The balance's fall, rest and getting up, before the step.
+        void keep_balance(const animation::skeleton& skeleton, float step_seconds);
 
         std::unique_ptr<impl> m_impl;
     };

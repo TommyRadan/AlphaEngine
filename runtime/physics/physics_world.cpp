@@ -2245,15 +2245,40 @@ namespace runtime::physics
             bool warned{false};
         };
 
-        // Whether a ragdoll of @p settings moves the part @p part kinematically.
-        bool kinematic_part(const ragdoll_settings& settings, std::size_t part)
+        // Whether a ragdoll of @p state moves the part @p part kinematically:
+        // by its own drive where it has one, else by the settings.
+        bool kinematic_part(const ragdoll_state& state, std::size_t part)
         {
+            if (part < state.drives.size())
+            {
+                return state.drives[part].mode == ragdoll_mode::kinematic;
+            }
+            const ragdoll_settings& settings = state.settings;
             return settings.mode == ragdoll_mode::kinematic ||
                    (settings.mode == ragdoll_mode::powered && settings.pinned && part == 0);
         }
 
-        JPH::MotorSettings ragdoll_motor(const ragdoll_settings& settings)
+        // Whether a motor drives part @p part of a ragdoll of @p state.
+        bool powered_part(const ragdoll_state& state, std::size_t part)
         {
+            if (part < state.drives.size())
+            {
+                return state.drives[part].mode == ragdoll_mode::powered;
+            }
+            return state.settings.mode == ragdoll_mode::powered;
+        }
+
+        // The motor driving part @p part of a ragdoll of @p state: the
+        // settings', its torque scaled by the part's strength and its
+        // damping the part's where the part has a drive.
+        JPH::MotorSettings part_motor(const ragdoll_state& state, std::size_t part)
+        {
+            ragdoll_settings settings = state.settings;
+            if (part < state.drives.size())
+            {
+                settings.motor_max_torque *= std::max(state.drives[part].strength, 0.0f);
+                settings.motor_damping = state.drives[part].damping;
+            }
             JPH::MotorSettings motor;
             motor.mSpringSettings.mFrequency = std::max(settings.motor_frequency, 0.0f);
             motor.mSpringSettings.mDamping = std::max(settings.motor_damping, 0.0f);
@@ -4218,8 +4243,7 @@ namespace runtime::physics
                 body.SetShape(shape);
                 body.mPosition = to_jolt_position(state.targets[i].position);
                 body.mRotation = to_jolt(state.targets[i].rotation);
-                body.mMotionType =
-                    kinematic_part(state.settings, i) ? JPH::EMotionType::Kinematic : JPH::EMotionType::Dynamic;
+                body.mMotionType = kinematic_part(state, i) ? JPH::EMotionType::Kinematic : JPH::EMotionType::Dynamic;
                 body.mObjectLayer = object_layer(state.settings.layer, true);
                 body.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
                 body.mMassPropertiesOverride.mMass = std::max(part.mass * mass_scale, 1.0e-3f);
@@ -4282,17 +4306,22 @@ namespace runtime::physics
         void drive_ragdoll_motors(ragdoll_record& record)
         {
             const ragdoll_state& state = *record.state;
-            const bool powered = state.settings.mode == ragdoll_mode::powered;
-            if (!powered && !record.motors_on)
+            const std::vector<ragdoll_part_definition>& parts = state.definition->parts;
+            bool any_powered = false;
+            for (std::size_t i = 0; i < parts.size(); ++i)
+            {
+                any_powered = any_powered || powered_part(state, i);
+            }
+            if (!any_powered && !record.motors_on)
             {
                 return;
             }
-            const bool retune = !record.motors_on || record.applied.motor_frequency != state.settings.motor_frequency ||
+            // Per-part drives change from step to step (a hit, a profile
+            // blending in), so their motors are set every step.
+            const bool retune = !record.motors_on || !state.drives.empty() ||
+                                record.applied.motor_frequency != state.settings.motor_frequency ||
                                 record.applied.motor_damping != state.settings.motor_damping ||
                                 record.applied.motor_max_torque != state.settings.motor_max_torque;
-            const JPH::MotorSettings motor = ragdoll_motor(state.settings);
-            const JPH::EMotorState motor_state = powered ? JPH::EMotorState::Position : JPH::EMotorState::Off;
-            const std::vector<ragdoll_part_definition>& parts = state.definition->parts;
             for (std::size_t i = 0; i < parts.size(); ++i)
             {
                 const int index = record.constraint_of[i];
@@ -4300,6 +4329,8 @@ namespace runtime::physics
                 {
                     continue;
                 }
+                const bool powered = powered_part(state, i);
+                const JPH::EMotorState motor_state = powered ? JPH::EMotorState::Position : JPH::EMotorState::Off;
                 // The bodies sit in their joints' frames, so the target of
                 // the second body's rotation relative to the first's is the
                 // targets' relative rotation.
@@ -4312,6 +4343,7 @@ namespace runtime::physics
                     auto* cone = static_cast<JPH::SwingTwistConstraint*>(constraint);
                     if (retune)
                     {
+                        const JPH::MotorSettings motor = part_motor(state, i);
                         cone->GetSwingMotorSettings() = motor;
                         cone->GetTwistMotorSettings() = motor;
                     }
@@ -4327,7 +4359,7 @@ namespace runtime::physics
                     auto* hinge = static_cast<JPH::HingeConstraint*>(constraint);
                     if (retune)
                     {
-                        hinge->GetMotorSettings() = motor;
+                        hinge->GetMotorSettings() = part_motor(state, i);
                     }
                     hinge->SetMotorState(motor_state);
                     if (powered)
@@ -4336,9 +4368,9 @@ namespace runtime::physics
                     }
                 }
             }
-            record.motors_on = powered;
+            record.motors_on = any_powered;
             record.applied = state.settings;
-            if (powered)
+            if (any_powered)
             {
                 // A motor turning towards a new target does not wake its bodies.
                 record.ragdoll->Activate();
@@ -4400,7 +4432,7 @@ namespace runtime::physics
                 for (std::size_t i = 0; i < count; ++i)
                 {
                     const JPH::EMotionType motion =
-                        kinematic_part(state.settings, i) ? JPH::EMotionType::Kinematic : JPH::EMotionType::Dynamic;
+                        kinematic_part(state, i) ? JPH::EMotionType::Kinematic : JPH::EMotionType::Dynamic;
                     if (record.motion[i] != motion)
                     {
                         // The body keeps its velocity: a character that goes

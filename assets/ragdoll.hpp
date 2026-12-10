@@ -60,6 +60,36 @@
  * the root, are checked against a skeleton when the ragdoll is resolved
  * (runtime/physics/ragdoll.hpp).
  *
+ * **Profiles** say how each part moves while the ragdoll plays one, for
+ * physical animation (runtime/components/ragdoll_component.hpp): a
+ * profile's @c "mode" (@c "kinematic", following the animation;
+ * @c "simulated", limp; @c "powered", its motor driving it towards the
+ * animated pose, the default), @c "strength" (0 to 4, what the motor's
+ * largest torque is scaled by; 1 by default), @c "damping" (the motor's
+ * damping ratio, 0 to 10; 1 by default) and @c "blend" (0 to 1, how much
+ * the part's simulated pose shows over its animated one; 1 by default)
+ * are every part's, and each of its @c "regions" names a @c "joint" whose
+ * part, and with @c "children" (the default) every part under it, takes
+ * the region's values in place of the profile's (those it gives; a later
+ * region over an earlier):
+ * @code
+ * "profiles": [
+ *     { "name": "upper_body", "mode": "kinematic", "blend": 0,
+ *       "regions": [ { "joint": "spine", "mode": "powered", "strength": 0.6, "blend": 1 } ] }
+ * ]
+ * @endcode
+ *
+ * **Balance** (@c "balance") says when a character playing a profile
+ * falls: its @c "feet" (joint names), the @c "margin" in metres its centre
+ * of mass may stray beyond the ground between them (0.15 by default), the
+ * @c "max_tilt" in degrees (60 by default) of the up axis of the part on
+ * @c "tilt_joint" (by default the root part, the pelvis; the trunk, say,
+ * for a character whose pelvis follows its animation) from the world's,
+ * and, lying, the @c "rest_speed" below which (0.25 m/s
+ * by default) it has lain for @c "rest_seconds" (1 by default) before it
+ * gets up over @c "recover_seconds" (0.6 by default; @c "recover": false
+ * leaves it lying).
+ *
  * The asset database claims the file by its @c .ragdoll.json extension
  * (the @c ragdoll importer, assets/asset_database.hpp), and the cook step
  * checks it with @ref parse_ragdoll and copies it as it is
@@ -138,10 +168,74 @@ namespace assets
         bool operator==(const ragdoll_part&) const = default;
     };
 
+    /** @brief How a part moves under a profile (see the file comment). */
+    enum class ragdoll_drive_mode
+    {
+        kinematic,
+        simulated,
+        powered,
+    };
+
+    /** @brief One part's mode, motor and blend under a profile (see the file comment). */
+    struct ragdoll_drive
+    {
+        ragdoll_drive_mode mode{ragdoll_drive_mode::powered};
+        float strength{1.0f};
+        float damping{1.0f};
+        float blend{1.0f};
+
+        bool operator==(const ragdoll_drive&) const = default;
+    };
+
+    /** @brief A part of the skeleton a profile drives otherwise: a joint's part and, with children, those under it. */
+    struct ragdoll_region
+    {
+        std::string joint;
+        bool include_children{true};
+        ragdoll_drive drive;
+
+        bool operator==(const ragdoll_region&) const = default;
+    };
+
+    /** @brief A named way of driving every part (see the file comment). */
+    struct ragdoll_profile
+    {
+        std::string name;
+        ragdoll_drive drive;
+        std::vector<ragdoll_region> regions;
+
+        bool operator==(const ragdoll_profile&) const = default;
+    };
+
+    /** @brief When a character playing a profile falls and gets up (see the file comment). */
+    struct ragdoll_balance
+    {
+        std::vector<std::string> feet;
+        /** @brief The joint whose part's tilt is tested; empty for the root part. */
+        std::string tilt_joint;
+        float margin{0.15f};
+        /** @brief Degrees. */
+        float max_tilt{60.0f};
+        float rest_speed{0.25f};
+        float rest_seconds{1.0f};
+        float recover_seconds{0.6f};
+        bool recover{true};
+
+        /** @brief Whether the ragdoll keeps its balance at all: it names feet. */
+        bool enabled() const noexcept
+        {
+            return !feet.empty();
+        }
+
+        bool operator==(const ragdoll_balance&) const = default;
+    };
+
     /** @brief A ragdoll: its parts and what they share (see the file comment). */
     struct ragdoll
     {
         std::vector<ragdoll_part> parts;
+        std::vector<ragdoll_profile> profiles;
+        ragdoll_balance balance;
         /** @brief The model's forward axis in its model space. */
         core::math::vec3 forward{0.0f, 0.0f, 1.0f};
         /** @brief The model's up axis in its model space. */
@@ -162,6 +256,9 @@ namespace assets
 
     /** @brief The name a ragdoll file gives @p shape (@c "capsule", ...). */
     ALPHA_API std::string_view ragdoll_shape_name(ragdoll_shape shape) noexcept;
+
+    /** @brief The profile named @p name in @p asset, or null. */
+    ALPHA_API const ragdoll_profile* find_ragdoll_profile(const ragdoll& asset, std::string_view name) noexcept;
 
     /** @brief The name a ragdoll file gives @p constraint (@c "cone", ...). */
     ALPHA_API std::string_view ragdoll_constraint_name(ragdoll_constraint constraint) noexcept;

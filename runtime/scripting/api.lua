@@ -929,7 +929,29 @@ function joint:set_motor(mode, target) end
 ---@field sleeping boolean read only: every body sleeps
 ---@field speed number read only: the fastest body's speed, metres per second
 ---@field blend number read only: how much it poses the model, 1 limp or powered, falling to 0 as it blends back
+---@field profile string read only: the profile played, or ""
+---@field balance boolean whether it keeps its balance, falling and getting up, while it plays a profile
+---@field balance_state "standing"|"fallen"|"getting_up" read only
 local ragdoll = {}
+--- Plays the ragdoll asset's profile from the next step on, easing to it over blend_seconds; "" drops it.
+--- False for a name the asset has no profile of.
+---@param name string
+---@param blend_seconds? number
+---@return boolean
+function ragdoll:set_profile(name, blend_seconds) end
+--- A hit at point: pushes the part nearest it by impulse and weakens it and its neighbours, which recover.
+---@param point vec3
+---@param impulse vec3 newton seconds
+---@param reaction? {drop: number?, spread: integer?, recovery: number?}
+function ragdoll:hit(point, impulse, reaction) end
+--- The strength the part on the joint drives with after the last step, or nil without a profile or such a part.
+---@param joint string
+---@return number?
+function ragdoll:part_strength(joint) end
+--- How far the body on the joint is from where the animation puts it, in metres, or nil.
+---@param joint string
+---@return number?
+function ragdoll:part_offset(joint) end
 --- Switches to mode from the next step on; back to "kinematic", blends to the animation over blend_seconds.
 ---@param mode "kinematic"|"simulated"|"powered"
 ---@param blend_seconds? number
