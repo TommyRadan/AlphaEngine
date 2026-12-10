@@ -19,6 +19,7 @@
 #include <rendering_engine/gpu/shader_bindings.hpp>
 #include <rendering_engine/gpu/shader_hot_reload.hpp>
 #include <rendering_engine/passes/post/fullscreen_triangle.hpp>
+#include <rendering_engine/volumes/fluid_simulator.hpp>
 #include <rendering_engine/volumes/packed_volumes.hpp>
 
 namespace
@@ -115,6 +116,7 @@ namespace rendering_engine
             }
             bound_depth = {};
             bound_grids = {};
+            bound_fluid = {};
         }
 
         gpu::device* device;
@@ -126,6 +128,7 @@ namespace rendering_engine
         // The scene depth and the volume grid buffer the groups were built against.
         gpu::texture bound_depth{};
         gpu::buffer bound_grids{};
+        gpu::texture bound_fluid{};
         // The records of the volumes the view marches, max_view_volumes of
         // them, rewritten every drawn frame the view has volumes.
         gpu::buffer volumes{};
@@ -178,7 +181,25 @@ namespace rendering_engine
             {gpu::shader_bindings::volumetric_fog_volumes, gpu::binding_kind::storage_buffer});
         march_layout.entries.push_back(
             {gpu::shader_bindings::volumetric_fog_volume_grids, gpu::binding_kind::storage_buffer});
+        gpu::bind_group_layout_entry fluid_entry{gpu::shader_bindings::volumetric_fog_fluid,
+                                                 gpu::binding_kind::texture};
+        fluid_entry.dimension = gpu::texture_dimension::d3;
+        march_layout.entries.push_back(fluid_entry);
         m_march_layout = gpu.create_bind_group_layout(march_layout);
+
+        // What the march's fluid slot binds while the view has no fluid.
+        const std::array<uint16_t, 4> no_fluid{};
+        gpu::texture_descriptor fluid_descriptor{};
+        fluid_descriptor.dimension = gpu::texture_dimension::d3;
+        fluid_descriptor.format = gpu::texture_format::rgba16_float;
+        fluid_descriptor.width = 1;
+        fluid_descriptor.height = 1;
+        fluid_descriptor.depth = 1;
+        m_no_fluid = gpu.create_texture(fluid_descriptor);
+        if (m_no_fluid.valid())
+        {
+            gpu.write_texture(m_no_fluid, no_fluid.data(), sizeof(no_fluid));
+        }
 
         // What the march's grid slot binds while no volume is drawn.
         const std::array<uint32_t, 4> no_grids{};
@@ -309,6 +330,11 @@ namespace rendering_engine
             gpu.destroy(m_no_volume_grids);
             m_no_volume_grids = {};
         }
+        if (m_no_fluid.valid())
+        {
+            gpu.destroy(m_no_fluid);
+            m_no_fluid = {};
+        }
         if (m_composite_shader.valid())
         {
             gpu.destroy(m_composite_shader);
@@ -331,7 +357,10 @@ namespace rendering_engine
         }
     }
 
-    void volumetric_fog_pass::rebuild_bind_groups(view_state& state, gpu::texture scene_depth, gpu::buffer grids)
+    void volumetric_fog_pass::rebuild_bind_groups(view_state& state,
+                                                  gpu::texture scene_depth,
+                                                  gpu::buffer grids,
+                                                  gpu::texture fluid)
     {
         auto& gpu = *m_device;
 
@@ -369,6 +398,7 @@ namespace rendering_engine
         };
         march_descriptor.entries.push_back(storage_entry(gpu::shader_bindings::volumetric_fog_volumes, state.volumes));
         march_descriptor.entries.push_back(storage_entry(gpu::shader_bindings::volumetric_fog_volume_grids, grids));
+        march_descriptor.entries.push_back(texture_entry(gpu::shader_bindings::volumetric_fog_fluid, fluid));
         state.march_group = gpu.create_bind_group(march_descriptor);
 
         gpu::bind_group_descriptor upsample_descriptor{};
@@ -385,6 +415,7 @@ namespace rendering_engine
 
         state.bound_depth = scene_depth;
         state.bound_grids = grids;
+        state.bound_fluid = fluid;
     }
 
     void volumetric_fog_pass::upload_params(const frame_context& ctx, bool height_fog, uint32_t volume_count)
@@ -432,12 +463,26 @@ namespace rendering_engine
                               core::math::vec3{eye.data()[12], eye.data()[13], eye.data()[14]},
                               m_volume_records);
         }
+        gpu::texture fluid = m_no_fluid;
+        const fluid_data* fluids = ctx.resources->find(frame_resources::fluids);
+        if (fluids != nullptr && fluids->entries != nullptr)
+        {
+            const core::math::mat4& eye = ctx.active_camera->world;
+            const int chosen = append_view_fluid(*fluids->entries,
+                                                 ctx.active_camera->frustum,
+                                                 core::math::vec3{eye.data()[12], eye.data()[13], eye.data()[14]},
+                                                 m_volume_records);
+            if (chosen >= 0)
+            {
+                fluid = (*fluids->entries)[static_cast<std::size_t>(chosen)].scalars;
+            }
+        }
         if (!height_fog && m_volume_records.empty())
         {
             m_draws = false;
             return;
         }
-        const gpu::buffer grids = m_volume_records.empty() ? m_no_volume_grids : volumes->grids;
+        const gpu::buffer grids = volumes != nullptr && volumes->grids.valid() ? volumes->grids : m_no_volume_grids;
         m_frame_group = view->frame_group;
         m_frame_offsets = view->frame_offsets;
         m_target = ctx.resources->get(frame_resources::scene_color).target;
@@ -470,10 +515,10 @@ namespace rendering_engine
 
         // Rebind when the scene depth or a transient changes (a resize
         // recreates them) — the view's first drawn frame included.
-        if (scene_depth != state.bound_depth || grids != state.bound_grids || march_changed || upsample_changed ||
-            !state.march_group.valid())
+        if (scene_depth != state.bound_depth || grids != state.bound_grids || fluid != state.bound_fluid ||
+            march_changed || upsample_changed || !state.march_group.valid())
         {
-            rebuild_bind_groups(state, scene_depth, grids);
+            rebuild_bind_groups(state, scene_depth, grids, fluid);
         }
         m_march_target = state.march.target();
         m_upsample_target = state.upsample.target();

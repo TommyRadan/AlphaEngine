@@ -12,6 +12,7 @@
 #include <assets/volume_grid.hpp>
 #include <core/math/aabb.hpp>
 #include <core/math/math.hpp>
+#include <rendering_engine/volumes/fluid_simulator.hpp>
 
 namespace rendering_engine
 {
@@ -162,5 +163,65 @@ namespace rendering_engine
                                           : no_volume_grid;
             out.push_back(record);
         }
+    }
+    int append_view_fluid(std::span<const fluid_frame_entry> fluids,
+                          const core::math::frustum& view,
+                          const core::math::vec3& eye,
+                          std::vector<gpu_volume>& records)
+    {
+        int nearest = -1;
+        float nearest_distance = 0.0f;
+        for (std::size_t i = 0; i < fluids.size(); ++i)
+        {
+            const fluid_proxy* proxy = fluids[i].proxy;
+            if (proxy == nullptr || !fluids[i].scalars.valid())
+            {
+                continue;
+            }
+            const core::math::aabb bounds = core::math::transform(
+                core::math::aabb{fluid_box_min(proxy->simulation), fluid_box_max(proxy->simulation)}, proxy->world);
+            if (!view.intersects(bounds))
+            {
+                continue;
+            }
+            const float distance = distance_squared(bounds, eye);
+            if (nearest < 0 || distance < nearest_distance)
+            {
+                nearest = static_cast<int>(i);
+                nearest_distance = distance;
+            }
+        }
+        if (nearest < 0)
+        {
+            return -1;
+        }
+        const fluid_proxy& proxy = *fluids[static_cast<std::size_t>(nearest)].proxy;
+        const fluid_settings& simulation = proxy.simulation;
+        gpu_volume record{};
+        record.to_grid = core::math::inverse(proxy.world);
+        record.bounds_min = core::math::vec4{fluid_box_min(simulation), std::max(proxy.look.density_scale, 0.0f)};
+        const float* m = proxy.world.data();
+        const float scale = std::min({std::sqrt(m[0] * m[0] + m[1] * m[1] + m[2] * m[2]),
+                                      std::sqrt(m[4] * m[4] + m[5] * m[5] + m[6] * m[6]),
+                                      std::sqrt(m[8] * m[8] + m[9] * m[9] + m[10] * m[10])});
+        record.bounds_max = core::math::vec4{fluid_box_max(simulation), std::max(simulation.cell_size * scale, 1e-6f)};
+        const auto unit = [](float value) { return std::clamp(value, 0.0f, 1.0f); };
+        record.albedo = core::math::vec4{unit(proxy.look.albedo.x),
+                                         unit(proxy.look.albedo.y),
+                                         unit(proxy.look.albedo.z),
+                                         std::max(proxy.look.emission_strength, 0.0f)};
+        // The texture's heat is kelvin over the ambient.
+        record.temperature = core::math::vec4{1.0f, simulation.ambient_temperature, 0.0f, 0.0f};
+        record.density_grid = fluid_volume_grid;
+        record.temperature_grid = proxy.look.emission_strength > 0.0f ? fluid_volume_grid : no_volume_grid;
+        if (records.size() >= max_view_volumes)
+        {
+            records.back() = record;
+        }
+        else
+        {
+            records.push_back(record);
+        }
+        return nearest;
     }
 } // namespace rendering_engine

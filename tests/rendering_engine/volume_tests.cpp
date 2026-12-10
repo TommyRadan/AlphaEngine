@@ -16,6 +16,7 @@
 #include <core/math/frustum.hpp>
 #include <core/math/mat4.hpp>
 #include <core/math/vec3.hpp>
+#include <rendering_engine/volumes/fluid_simulator.hpp>
 #include <rendering_engine/volumes/packed_volumes.hpp>
 #include <rendering_engine/volumes/volume.hpp>
 #include <tests/support/test_support.hpp>
@@ -172,4 +173,48 @@ TEST_CASE("volumes: a view marches the volumes it sees, nearest first, up to the
     {
         CHECK(record.density_grid == 0u);
     }
+}
+
+TEST_CASE("volumes: a view marches the nearest fluid it sees, from its texture, as one more volume")
+{
+    rendering_engine::fluid_proxy near{};
+    near.world = math::translate(math::mat4{1.0f}, math::vec3{10.0f, 0.0f, -2.0f});
+    near.look.density_scale = 5.0f;
+    near.look.emission_strength = 2.0f;
+    near.simulation.ambient_temperature = 290.0f;
+    rendering_engine::fluid_proxy far = near;
+    far.world = math::translate(math::mat4{1.0f}, math::vec3{40.0f, 0.0f, -2.0f});
+    far.look.emission_strength = 0.0f;
+    rendering_engine::fluid_proxy behind = near;
+    behind.world = math::translate(math::mat4{1.0f}, math::vec3{-30.0f, 0.0f, -2.0f});
+    rendering_engine::gpu::texture near_texture{};
+    near_texture.id = 7;
+    rendering_engine::gpu::texture far_texture{};
+    far_texture.id = 8;
+    const std::vector<rendering_engine::fluid_frame_entry> fluids{
+        {&far, far_texture}, {&behind, near_texture}, {&near, near_texture}};
+
+    std::vector<rendering_engine::gpu_volume> records;
+    CHECK(rendering_engine::append_view_fluid(fluids, view_along_x(), math::vec3{0.0f}, records) == 2);
+    REQUIRE(records.size() == 1);
+    const rendering_engine::gpu_volume& record = records[0];
+    CHECK(record.density_grid == rendering_engine::fluid_volume_grid);
+    CHECK(record.temperature_grid == rendering_engine::fluid_volume_grid);
+    CHECK(record.to_grid.data()[12] == doctest::Approx(-10.0f));
+    CHECK(record.bounds_min.w == doctest::Approx(5.0f));
+    CHECK(record.bounds_min.x == doctest::Approx(rendering_engine::fluid_box_min(near.simulation).x));
+    CHECK(record.bounds_max.z == doctest::Approx(rendering_engine::fluid_box_max(near.simulation).z));
+    CHECK(record.temperature.y == doctest::Approx(290.0f));
+
+    // A full list gives up its farthest record for the fluid.
+    records.assign(rendering_engine::max_view_volumes, rendering_engine::gpu_volume{});
+    CHECK(rendering_engine::append_view_fluid(fluids, view_along_x(), math::vec3{0.0f}, records) == 2);
+    CHECK(records.size() == rendering_engine::max_view_volumes);
+    CHECK(records.back().density_grid == rendering_engine::fluid_volume_grid);
+
+    // None in view adds nothing.
+    records.clear();
+    const std::vector<rendering_engine::fluid_frame_entry> unseen{{&behind, near_texture}};
+    CHECK(rendering_engine::append_view_fluid(unseen, view_along_x(), math::vec3{0.0f}, records) == -1);
+    CHECK(records.empty());
 }

@@ -49,6 +49,15 @@
  *   layer's albedo as an asset reference and its tint, the layers' scales
  *   and roughness, the distance its tiles split at and the shadow flag.
  *   The terrain is placed by its node.
+ * - @c "fluid": a grid fluid's simulation (the resolution along each
+ *   axis, the cell size, buoyancy, weight, the ambient temperature,
+ *   cooling, the density's and the velocity's dissipation, vorticity, the
+ *   pressure iterations and the time step), its look (the density scale,
+ *   the albedo and the emission strength at 1500 K), each of its four
+ *   sources (@c "source0_shape" ..., @c none, @c sphere or @c box, with its
+ *   centre, size, density and temperature rates and velocity) and four
+ *   obstacles (@c "obstacle0_shape" ..., with centre and size), whether it
+ *   plays and the enabled flag. The box stands on its node.
  * - @c "volume": the NanoVDB file of the volume's grids as an asset
  *   reference, the density scale, the albedo, the emission strength at
  *   1500 K, the temperature's scale and offset to kelvin and the enabled
@@ -117,6 +126,7 @@
 #include <rendering_engine/resources/mesh_asset.hpp>
 #include <runtime/components/camera_component.hpp>
 #include <runtime/components/decal_component.hpp>
+#include <runtime/components/fluid_component.hpp>
 #include <runtime/components/foliage_component.hpp>
 #include <runtime/components/irradiance_volume_component.hpp>
 #include <runtime/components/light_component.hpp>
@@ -1883,6 +1893,166 @@ namespace
             [](volume_component& c, bool value) { c.settings().enabled = value; });
     }
 
+    // A float of the fluid's simulation settings, by member.
+    void add_fluid_float_field(runtime::type_builder<runtime::fluid_component>& type,
+                               const char* name,
+                               float rendering_engine::fluid_settings::*member)
+    {
+        type.field(
+            name,
+            [member](const runtime::fluid_component& c) { return c.settings().*member; },
+            [member](runtime::fluid_component& c, float value) { c.settings().*member = value; });
+    }
+
+    // A shape field of a fluid's source or obstacle.
+    template<typename Getter>
+    void add_fluid_shape_field(runtime::type_builder<runtime::fluid_component>& type,
+                               const std::string& name,
+                               Getter shape_of)
+    {
+        using rendering_engine::fluid_shape;
+        type.field(
+                name,
+                [shape_of](const runtime::fluid_component& c)
+                { return shape_of(const_cast<runtime::fluid_component&>(c)); },
+                [shape_of](runtime::fluid_component& c, fluid_shape value)
+                {
+                    if (value > fluid_shape::box)
+                    {
+                        return false;
+                    }
+                    shape_of(c) = value;
+                    return true;
+                })
+            .enumerators({{"none", static_cast<int64_t>(fluid_shape::none)},
+                          {"sphere", static_cast<int64_t>(fluid_shape::sphere)},
+                          {"box", static_cast<int64_t>(fluid_shape::box)}});
+    }
+
+    // A vec3 field of a fluid's source or obstacle.
+    template<typename Getter>
+    void add_fluid_vec3_field(runtime::type_builder<runtime::fluid_component>& type, const std::string& name, Getter of)
+    {
+        type.field(
+            name,
+            [of](const runtime::fluid_component& c) { return of(const_cast<runtime::fluid_component&>(c)); },
+            [of](runtime::fluid_component& c, const math::vec3& value) { of(c) = value; });
+    }
+
+    // A float field of a fluid's source.
+    template<typename Getter>
+    void add_fluid_rate_field(runtime::type_builder<runtime::fluid_component>& type, const std::string& name, Getter of)
+    {
+        type.field(
+            name,
+            [of](const runtime::fluid_component& c) { return of(const_cast<runtime::fluid_component&>(c)); },
+            [of](runtime::fluid_component& c, float value) { of(c) = value; });
+    }
+
+    void register_fluid(runtime::type_registry& registry)
+    {
+        using runtime::fluid_component;
+        using settings = rendering_engine::fluid_settings;
+        auto fluid = registry.register_component<fluid_component>("fluid");
+        const char* const axes[3] = {"resolution_x", "resolution_y", "resolution_z"};
+        for (std::size_t axis = 0; axis < 3; ++axis)
+        {
+            fluid.field(
+                axes[axis],
+                [axis](const fluid_component& c) { return static_cast<int64_t>(c.settings().resolution[axis]); },
+                [axis](fluid_component& c, int64_t value)
+                {
+                    if (value < 4 || value > static_cast<int64_t>(rendering_engine::max_fluid_resolution))
+                    {
+                        return false;
+                    }
+                    c.settings().resolution[axis] = static_cast<uint32_t>(value);
+                    return true;
+                });
+        }
+        add_fluid_float_field(fluid, "cell_size", &settings::cell_size);
+        add_fluid_float_field(fluid, "buoyancy", &settings::buoyancy);
+        add_fluid_float_field(fluid, "weight", &settings::weight);
+        add_fluid_float_field(fluid, "ambient_temperature", &settings::ambient_temperature);
+        add_fluid_float_field(fluid, "cooling", &settings::cooling);
+        add_fluid_float_field(fluid, "density_dissipation", &settings::density_dissipation);
+        add_fluid_float_field(fluid, "velocity_dissipation", &settings::velocity_dissipation);
+        add_fluid_float_field(fluid, "vorticity", &settings::vorticity);
+        fluid.field(
+            "pressure_iterations",
+            [](const fluid_component& c) { return static_cast<int64_t>(c.settings().pressure_iterations); },
+            [](fluid_component& c, int64_t value)
+            {
+                if (value < 2 || value > 200)
+                {
+                    return false;
+                }
+                c.settings().pressure_iterations = static_cast<uint32_t>(value);
+                return true;
+            });
+        add_fluid_float_field(fluid, "time_step", &settings::time_step);
+        fluid.field(
+            "density_scale",
+            [](const fluid_component& c) { return c.look().density_scale; },
+            [](fluid_component& c, float value) { c.look().density_scale = value; });
+        fluid
+            .field(
+                "albedo",
+                [](const fluid_component& c) { return c.look().albedo; },
+                [](fluid_component& c, const math::vec3& value) { c.look().albedo = value; })
+            .color();
+        fluid.field(
+            "emission_strength",
+            [](const fluid_component& c) { return c.look().emission_strength; },
+            [](fluid_component& c, float value) { c.look().emission_strength = value; });
+        for (std::size_t s = 0; s < rendering_engine::max_fluid_sources; ++s)
+        {
+            const std::string prefix = "source" + std::to_string(s) + "_";
+            add_fluid_shape_field(fluid,
+                                  prefix + "shape",
+                                  [s](fluid_component& c) -> rendering_engine::fluid_shape&
+                                  { return c.settings().sources[s].shape; });
+            add_fluid_vec3_field(fluid,
+                                 prefix + "center",
+                                 [s](fluid_component& c) -> math::vec3& { return c.settings().sources[s].center; });
+            add_fluid_vec3_field(fluid,
+                                 prefix + "size",
+                                 [s](fluid_component& c) -> math::vec3& { return c.settings().sources[s].size; });
+            add_fluid_rate_field(fluid,
+                                 prefix + "density_rate",
+                                 [s](fluid_component& c) -> float& { return c.settings().sources[s].density_rate; });
+            add_fluid_rate_field(fluid,
+                                 prefix + "temperature_rate",
+                                 [s](fluid_component& c) -> float&
+                                 { return c.settings().sources[s].temperature_rate; });
+            add_fluid_vec3_field(fluid,
+                                 prefix + "velocity",
+                                 [s](fluid_component& c) -> math::vec3& { return c.settings().sources[s].velocity; });
+        }
+        for (std::size_t o = 0; o < rendering_engine::max_fluid_obstacles; ++o)
+        {
+            const std::string prefix = "obstacle" + std::to_string(o) + "_";
+            add_fluid_shape_field(fluid,
+                                  prefix + "shape",
+                                  [o](fluid_component& c) -> rendering_engine::fluid_shape&
+                                  { return c.settings().obstacles[o].shape; });
+            add_fluid_vec3_field(fluid,
+                                 prefix + "center",
+                                 [o](fluid_component& c) -> math::vec3& { return c.settings().obstacles[o].center; });
+            add_fluid_vec3_field(fluid,
+                                 prefix + "size",
+                                 [o](fluid_component& c) -> math::vec3& { return c.settings().obstacles[o].size; });
+        }
+        fluid.field(
+            "playing",
+            [](const fluid_component& c) { return c.playing(); },
+            [](fluid_component& c, bool value) { c.set_playing(value); });
+        fluid.field(
+            "enabled",
+            [](const fluid_component& c) { return c.enabled; },
+            [](fluid_component& c, bool value) { c.enabled = value; });
+    }
+
     // A terrain layer's albedo field: the path it was loaded from, which
     // setting loads through the scene's asset cache.
     template<uint32_t Layer>
@@ -2221,6 +2391,7 @@ void runtime::register_rendering_component_types(type_registry& registry)
     register_irradiance_volume(registry);
     register_decal(registry);
     register_volume(registry);
+    register_fluid(registry);
     register_terrain(registry);
     register_water(registry);
     register_particles(registry);

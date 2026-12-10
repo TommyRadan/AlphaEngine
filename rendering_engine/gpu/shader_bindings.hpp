@@ -159,6 +159,9 @@ namespace rendering_engine::gpu::shader_bindings
     // past every set 0 number below the scene colour copy.
     constexpr uint32_t volumetric_fog_volumes = 52;
     constexpr uint32_t volumetric_fog_volume_grids = 53;
+    // The same set 1: the density and heat of the simulated fluid the view
+    // marches (volumes/fluid_simulator.hpp), a 3D texture with its sampler.
+    constexpr uint32_t volumetric_fog_fluid = 54;
 
     // Set 0, owned by the scene pass: the baked lighting the lit materials
     // read their diffuse ambient from (include/baked_lighting.hlsli): the

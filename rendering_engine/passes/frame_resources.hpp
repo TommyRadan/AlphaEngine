@@ -408,6 +408,14 @@ namespace rendering_engine
 
     struct volume_proxy;
     struct volume_grid_pack;
+    struct fluid_frame_entry;
+
+    /** @brief The grid fluids the renderer stepped this frame (see @c volumes/fluid_simulator.hpp), with their
+     * textures. */
+    struct fluid_data
+    {
+        const std::vector<fluid_frame_entry>* entries{nullptr};
+    };
 
     /**
      * @brief The frame's sparse volumes as the renderer publishes them (see
@@ -663,6 +671,11 @@ namespace rendering_engine
         // renderer while a volume is drawn; the volumetric fog pass marches
         // them.
         inline constexpr resource_key<volume_data> volumes{"volumes"};
+
+        // The grid fluids (volumes/fluid_simulator.hpp), stepped by the
+        // renderer before any pass records and published while one is
+        // drawn; the volumetric fog pass marches the nearest in view.
+        inline constexpr resource_key<fluid_data> fluids{"fluids"};
 
         // The IES profile atlas (lighting/light_profiles.hpp), published by
         // the renderer while a light names a profile; the scene pass packs

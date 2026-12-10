@@ -100,6 +100,7 @@ The renderer sees a scene's meshes, lights and cameras only through **render ext
   a `.probe.ktx2` asset whose levels the renderer takes in its place and `save_capture` writes from the probe's current capture, Lua's `node:reflection_probe()` reaching both),
 - `camera_component`,
 - `decal_component`,
+- `fluid_component` (`"fluid"`: a grid fluid at its node, its simulation, look, four sources and four obstacles, `rendering_engine/volumes/fluid_simulation.hpp`, which hands the renderer the whole steps of its time step the frame's game time adds up to while it plays, and `play`, `pause` and `reset`; Lua's `node:fluid()`),
 - `volume_component` (`"volume"`: a sparse volume at its node, a NanoVDB file's grids read by `load_volume` and shared while held, `rendering_engine/volumes/volume.hpp`; Lua's `node:volume()`),
 - `particle_component` (a particle effect playing from its node: its `.particles.json`, loaded by `load_particle_effect` and shared while held, the textures and meshes its emitters name,
   a spawner per emitter, which the engine's `particles` system in the `update` stage moves on by the frame's game time, and the effect's parameters;

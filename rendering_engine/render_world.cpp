@@ -546,6 +546,42 @@ void rendering_engine::render_world::collect_drawn_volumes(std::vector<const vol
     }
 }
 
+rendering_engine::fluid_proxy_handle rendering_engine::render_world::create_fluid(const fluid_proxy& proxy)
+{
+    assert(!m_in_frame && "fluid proxies are created between frames");
+    fluid_proxy added = proxy;
+    added.id = m_next_fluid_id++;
+    return m_fluids.insert(added);
+}
+
+void rendering_engine::render_world::destroy_fluid(fluid_proxy_handle fluid)
+{
+    assert(!m_in_frame && "fluid proxies are destroyed between frames");
+    m_fluids.erase(fluid);
+}
+
+rendering_engine::fluid_proxy* rendering_engine::render_world::fluid(fluid_proxy_handle fluid) noexcept
+{
+    return m_fluids.get(fluid);
+}
+
+const rendering_engine::fluid_proxy* rendering_engine::render_world::fluid(fluid_proxy_handle fluid) const noexcept
+{
+    return m_fluids.get(fluid);
+}
+
+void rendering_engine::render_world::collect_drawn_fluids(std::vector<const fluid_proxy*>& out) const
+{
+    out.clear();
+    for (const fluid_proxy& proxy : m_fluids.values())
+    {
+        if (proxy.active && proxy.enabled)
+        {
+            out.push_back(&proxy);
+        }
+    }
+}
+
 rendering_engine::light_proxy_handle rendering_engine::render_world::create_light(const light_proxy& proxy,
                                                                                   bool enabled)
 {
@@ -748,6 +784,10 @@ void rendering_engine::render_world::set_render_origin(const core::math::dvec3& 
         place_decal(back * proxy.world, proxy);
     }
     for (volume_proxy& proxy : m_volumes.values())
+    {
+        proxy.world = back * proxy.world;
+    }
+    for (fluid_proxy& proxy : m_fluids.values())
     {
         proxy.world = back * proxy.world;
     }

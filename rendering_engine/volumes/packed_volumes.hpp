@@ -49,6 +49,9 @@ namespace rendering_engine
     /** @brief The offset that names no grid: a volume without a temperature grid. */
     inline constexpr std::uint32_t no_volume_grid = 0xffffffffu;
 
+    /** @brief The offset that names the view's simulated fluid's texture in place of a grid of the buffer. */
+    inline constexpr std::uint32_t fluid_volume_grid = 0xfffffffeu;
+
     /**
      * @brief One volume a view marches, std430, mirroring @c VolumeRecord
      *        in @c shaders/passes/volumetric_fog.hlsl.
@@ -111,4 +114,18 @@ namespace rendering_engine
                                      const core::math::frustum& view,
                                      const core::math::vec3& eye,
                                      std::vector<gpu_volume>& out);
+
+    struct fluid_frame_entry;
+
+    /**
+     * @brief Adds to @p records the record of the nearest of @p fluids
+     *        whose box meets @p view, sampled from its texture
+     *        (@ref fluid_volume_grid) where the shader samples a grid, in
+     *        place of the farthest record when @p records is full.
+     * @return The index in @p fluids of the fluid added, or -1 for none.
+     */
+    ALPHA_API int append_view_fluid(std::span<const fluid_frame_entry> fluids,
+                                    const core::math::frustum& view,
+                                    const core::math::vec3& eye,
+                                    std::vector<gpu_volume>& records);
 } // namespace rendering_engine

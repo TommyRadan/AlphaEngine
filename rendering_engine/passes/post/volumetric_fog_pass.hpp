@@ -63,8 +63,11 @@ namespace rendering_engine
      * the buffer of their grids (@ref frame_resources::volumes), and
      * @ref prepare packs the records of those the view sees
      * (@ref pack_view_volumes) into a buffer the view keeps, bound at slot 1
-     * with the grids. A volume is marched whatever the volumetric settings
-     * say, through at least @ref volumetric_fog_settings::volume_steps steps.
+     * with the grids; and the nearest grid fluid in view
+     * (@ref frame_resources::fluids, @ref append_view_fluid) is one more
+     * record, read from its texture of density and heat. A volume is marched
+     * whatever the volumetric settings say, through at least
+     * @ref volumetric_fog_settings::volume_steps steps.
      *
      * Always in the pass list, but @ref record draws nothing unless a
      * camera is active and there is a medium: the height fog, while
@@ -113,6 +116,7 @@ namespace rendering_engine
             io.read_optional(frame_resources::directional_shadow);
             io.read_optional(frame_resources::local_shadows);
             io.read_optional(frame_resources::volumes);
+            io.read_optional(frame_resources::fluids);
             io.read(frame_resources::scene_color);
             io.write(frame_resources::scene_color, gpu::resource_state::render_target);
             // The march at half resolution, rounded up so every
@@ -143,8 +147,8 @@ namespace rendering_engine
 
         // Builds @p state's march, upsample and composite bind groups
         // against @p scene_depth, its transients, its volume records and
-        // @p grids, remembering the depth and grid handles.
-        void rebuild_bind_groups(view_state& state, gpu::texture scene_depth, gpu::buffer grids);
+        // @p grids and @p fluid, remembering the handles.
+        void rebuild_bind_groups(view_state& state, gpu::texture scene_depth, gpu::buffer grids, gpu::texture fluid);
 
         gpu::shader_module m_vertex_shader{};
         gpu::shader_module m_march_shader{};
@@ -153,6 +157,8 @@ namespace rendering_engine
         gpu::buffer m_vertex_buffer{};
         // What the march binds for the volumes' grids while the view has none.
         gpu::buffer m_no_volume_grids{};
+        // What the march binds for a fluid's density and heat while the view has none.
+        gpu::texture m_no_fluid{};
         // The records of the volumes this view marches, packed by prepare().
         std::vector<gpu_volume> m_volume_records;
 
@@ -163,7 +169,8 @@ namespace rendering_engine
 
         // March slot 1: {params @ volumetric_fog_params, scene depth @
         // volumetric_fog_depth, volume records @ volumetric_fog_volumes,
-        // volume grids @ volumetric_fog_volume_grids}, numbered from the shader binding table
+        // volume grids @ volumetric_fog_volume_grids, fluid @
+        // volumetric_fog_fluid}, numbered from the shader binding table
         // because slot 0 is the scene's per-frame set. The upsample and
         // composite bind nothing of the scene's and number locally:
         // {march @0, scene depth @1, params @2} and {upsampled fog @0}.

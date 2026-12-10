@@ -127,6 +127,7 @@
  *   - @c character_controller()
  *   - @c decal()
  *   - @c destructible()
+ *   - @c fluid()
  *   - @c foliage()
  *   - @c joint()
  *   - @c light()
@@ -517,7 +518,12 @@
  *   @c fade_distance_start, @c fade_distance_end, @c enabled, and
  *   @c albedo_map, @c normal_map and @c surface_map (the paths they were
  *   loaded from; assigning one loads it through the scene's asset cache,
- *   an error when it does not load, and @c "" clears it); a volume
+ *   an error when it does not load, and @c "" clears it); a fluid
+ *   (@c node:fluid()): @c play(), @c pause() and @c reset(), @c playing,
+ *   @c steps (read only), @c enabled, @c density_scale, @c albedo,
+ *   @c emission_strength, @c buoyancy, @c vorticity, @c cooling, and
+ *   @c source_rates(index) and @c set_source_rates(index, density_rate,
+ *   temperature_rate) of a source numbered 1 to 4; a volume
  *   (@c node:volume()): @c volume (the path of its @c .nvdb file;
  *   assigning one loads it, an error when it does not load, and @c ""
  *   clears it), @c density_scale, @c albedo, @c emission_strength,
