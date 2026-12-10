@@ -183,6 +183,7 @@ TEST_CASE("particles: an emitter's record carries its share of the pool, its rin
     CHECK((flags & particle_flag_sorted) != 0u);
     CHECK((flags & particle_flag_textured) != 0u);
     CHECK((flags & particle_flag_radial) == 0u);
+    CHECK((flags & particle_flag_distance_field_collision) == 0u);
     CHECK(((flags >> particle_shape_shift) & 7u) == static_cast<uint32_t>(assets::particle_shape::box));
     CHECK(((flags >> particle_mode_shift) & 3u) == static_cast<uint32_t>(assets::particle_render_mode::stretched));
     CHECK(((flags >> particle_blend_shift) & 3u) == static_cast<uint32_t>(assets::particle_blend::premultiplied));
@@ -354,4 +355,22 @@ TEST_CASE("particles: an effect with no room in the pool waits for room, and a m
     CHECK(frame.draws.size() == 1);
     CHECK(frame.draws[0].mode == assets::particle_render_mode::billboard);
     CHECK(mesh_pool.used() == 512);
+}
+
+TEST_CASE("particles: an emitter that collides with the distance field is flagged so, and only while it collides")
+{
+    using namespace rendering_engine;
+    assets::particle_emitter emitter = emitter_of(256, false);
+    emitter.collision.mode = assets::particle_collision_mode::distance_field;
+    const particle_emitter_controls controls{};
+    const particle_emitter_placement placement{};
+    // Off, the mode flags nothing.
+    CHECK((pack_particle_emitter(emitter, controls, placement).info[2] &
+           (particle_flag_collision | particle_flag_distance_field_collision)) == 0u);
+    emitter.collision.enabled = true;
+    const uint32_t flags = pack_particle_emitter(emitter, controls, placement).info[2];
+    CHECK((flags & particle_flag_collision) != 0u);
+    CHECK((flags & particle_flag_distance_field_collision) != 0u);
+    // The flag sits below the shape's bits.
+    CHECK(particle_flag_distance_field_collision < (1u << particle_shape_shift));
 }

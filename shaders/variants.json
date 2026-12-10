@@ -165,6 +165,7 @@
     {"path": "passes/particle_draw.hlsl", "stage": "fragment", "defines": []},
     {"path": "passes/particle_draw.hlsl", "stage": "vertex", "defines": []},
     {"path": "passes/particle_draw.hlsl", "stage": "vertex", "defines": [["PARTICLE_MESH", ""]]},
+    {"path": "passes/particle_field_collision.hlsl", "stage": "compute", "defines": []},
     {"path": "passes/particle_scan.hlsl", "stage": "compute", "defines": []},
     {"path": "passes/particle_simulate.hlsl", "stage": "compute", "defines": []},
     {"path": "passes/particle_sort.hlsl", "stage": "compute", "defines": []},

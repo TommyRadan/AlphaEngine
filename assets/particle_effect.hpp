@@ -76,9 +76,13 @@
  *   second) and up to @ref max_particle_attractors @c attractors, each
  *   pulling with @c strength toward its @c position, out to @c radius
  *   (0: everywhere).
- * - @c collision bounces particles off the scene's depth: they lose all
- *   but @c bounce of the velocity into the surface and @c friction of the
- *   velocity along it, colliding at @c radius_scale times their size.
+ * - @c collision bounces particles off the scene: they lose all but
+ *   @c bounce of the velocity into the surface and @c friction of the
+ *   velocity along it, colliding at @c radius_scale times their size;
+ *   @c mode @c depth (the default) collides with the depth the camera saw
+ *   the frame before, @c distance_field with the global distance field
+ *   (what the camera does not see too), and with the depth while the
+ *   renderer keeps no field.
  * - @c space @c world leaves particles where they spawned as the node
  *   moves; @c local carries them with it, and the forces are then the
  *   node's.
@@ -237,7 +241,19 @@ namespace assets
         bool operator==(const particle_attractor&) const = default;
     };
 
-    /** @brief How particles bounce off the scene's depth. */
+    /** @brief What particles collide with. */
+    enum class particle_collision_mode : uint8_t
+    {
+        /** @brief The depth the primary view saw the frame before. */
+        depth,
+        /**
+         * @brief The global distance field, which holds the placed meshes
+         *        out of view too; the depth while the renderer keeps none.
+         */
+        distance_field,
+    };
+
+    /** @brief How particles bounce off the scene. */
     struct particle_collision
     {
         bool enabled{false};
@@ -247,6 +263,8 @@ namespace assets
         float friction{0.1f};
         /** @brief The radius a particle collides at, times its size. */
         float radius_scale{1.0f};
+        /** @brief What they collide with. */
+        particle_collision_mode mode{particle_collision_mode::depth};
 
         bool operator==(const particle_collision&) const = default;
     };

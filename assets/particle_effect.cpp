@@ -390,6 +390,11 @@ namespace assets
             {"ribbon", particle_render_mode::ribbon},
         }};
 
+        constexpr std::array<std::pair<std::string_view, particle_collision_mode>, 2> k_collision_modes = {{
+            {"depth", particle_collision_mode::depth},
+            {"distance_field", particle_collision_mode::distance_field},
+        }};
+
         constexpr std::array<std::pair<std::string_view, particle_blend>, 3> k_blends = {{
             {"additive", particle_blend::additive},
             {"alpha", particle_blend::alpha},
@@ -540,13 +545,14 @@ namespace assets
             // A collision in the file turns it on unless it says otherwise.
             out.enabled = true;
             if (!optional_bool(value, where, "enabled", out.enabled) ||
+                !optional_enum(value, where, "mode", k_collision_modes, out.mode) ||
                 !optional_number(value, where, "bounce", 0.0, 1.0, out.bounce) ||
                 !optional_number(value, where, "friction", 0.0, 1.0, out.friction) ||
                 !optional_number(value, where, "radius_scale", 0.0, 100.0, out.radius_scale))
             {
                 return false;
             }
-            warn_unknown(value, where, {"enabled", "bounce", "friction", "radius_scale"});
+            warn_unknown(value, where, {"enabled", "mode", "bounce", "friction", "radius_scale"});
             return true;
         }
 

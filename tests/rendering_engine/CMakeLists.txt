@@ -63,6 +63,7 @@ target_sources(alpha_tests PRIVATE
     morph_deformer_tests.cpp
     motion_vectors_tests.cpp
     order_independent_transparency_tests.cpp
+    particle_field_collision_tests.cpp
     particle_pool_tests.cpp
     particle_system_tests.cpp
     particle_tests.cpp

@@ -708,6 +708,12 @@ void rendering_engine::renderer::init(const render_services& services)
     // The transparent surfaces that blend order-independently, over the
     // sky and the clouds; records nothing on a frame without one in view.
     add_pass(std::make_unique<order_independent_transparency_pass>(device), pass_placement::in(render_stage::scene));
+    // The emitters that collide with the global distance field bounce off
+    // it before the particles draw, on the graphics queue the field is
+    // composed on, so the simulation's async work joins here as it joins
+    // the draw without it; it records nothing while no emitter does or no
+    // field is kept.
+    add_pass(std::make_unique<particle_field_collision_pass>(), pass_placement::in(render_stage::scene));
     add_pass(std::make_unique<particle_pass>(), pass_placement::in(render_stage::scene));
     add_pass(std::make_unique<reflection_history_pass>(), pass_placement::in(render_stage::scene));
     // The virtual textures' feedback, which also runs the frame's page

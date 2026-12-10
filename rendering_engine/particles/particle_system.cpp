@@ -287,6 +287,33 @@ namespace rendering_engine
         m_sort_pipeline = kernel(m_sort_shader, {"passes/particle_sort.hlsl"}, m_view_layout);
         m_depth_pipeline = kernel(m_depth_shader, {"passes/particle_depth.hlsl"}, m_depth_layout);
 
+        // The field collision: its block of the field's levels in place of
+        // the parameters, the buffers it moves particles in and reads their
+        // sizes from, and the levels.
+        gpu::bind_group_layout_descriptor field_layout{};
+        gpu::bind_group_layout_entry field_params =
+            entry(bindings::particle_params, gpu::binding_kind::uniform_buffer, compute);
+        field_params.has_dynamic_offset = true;
+        field_layout.entries.push_back(field_params);
+        for (const uint32_t binding : {bindings::particle_particles,
+                                       bindings::particle_emitters,
+                                       bindings::particle_blocks,
+                                       bindings::particle_curves})
+        {
+            field_layout.entries.push_back(entry(binding, gpu::binding_kind::storage_buffer, compute));
+        }
+        for (const uint32_t binding : {bindings::particle_field_level0,
+                                       bindings::particle_field_level1,
+                                       bindings::particle_field_level2,
+                                       bindings::particle_field_level3})
+        {
+            gpu::bind_group_layout_entry level = entry(binding, gpu::binding_kind::texture, compute);
+            level.dimension = gpu::texture_dimension::d3;
+            field_layout.entries.push_back(level);
+        }
+        m_field_layout = device.create_bind_group_layout(field_layout);
+        m_field_pipeline = kernel(m_field_shader, {"passes/particle_field_collision.hlsl"}, m_field_layout);
+
         // The draw: set 0 the scene pass's per-frame group, set 1 the
         // particles and the scene depth, set 2 the emitter's texture.
         gpu::bind_group_layout_descriptor draw_layout{};
@@ -370,6 +397,7 @@ namespace rendering_engine
         }
         destroy_handle(device, m_simulate_group);
         destroy_handle(device, m_view_group);
+        destroy_handle(device, m_field_group);
         for (auto& [key, pipeline] : m_mesh_pipelines)
         {
             destroy_handle(device, pipeline);
@@ -384,7 +412,8 @@ namespace rendering_engine
                                         &m_scan_pipeline,
                                         &m_scatter_pipeline,
                                         &m_sort_pipeline,
-                                        &m_depth_pipeline})
+                                        &m_depth_pipeline,
+                                        &m_field_pipeline})
         {
             destroy_handle(device, *pipeline);
         }
@@ -394,6 +423,7 @@ namespace rendering_engine
                                            &m_scatter_shader,
                                            &m_sort_shader,
                                            &m_depth_shader,
+                                           &m_field_shader,
                                            &m_draw_vertex_shader,
                                            &m_draw_mesh_vertex_shader,
                                            &m_draw_fragment_shader})
@@ -401,7 +431,7 @@ namespace rendering_engine
             destroy_handle(device, *shader);
         }
         for (gpu::bind_group_layout* layout :
-             {&m_simulate_layout, &m_view_layout, &m_depth_layout, &m_draw_layout, &m_texture_layout})
+             {&m_simulate_layout, &m_view_layout, &m_depth_layout, &m_field_layout, &m_draw_layout, &m_texture_layout})
         {
             destroy_handle(device, *layout);
         }
@@ -664,13 +694,27 @@ namespace rendering_engine
         prune(m_texture_groups);
     }
 
-    bool particle_system::begin_simulation(uint64_t frame_index)
+    bool particle_system::begin_simulation(uint64_t frame_index, const global_distance_field_data* field)
     {
         if (!m_supported || m_frame.blocks.empty() || m_simulated_frame == frame_index || !m_simulate_group.valid())
         {
             return false;
         }
         auto& device = *m_device;
+
+        // The field collision runs after the simulation this frame when
+        // the field holds a ready level and an emitter collides with it.
+        m_field_collides = false;
+        if (field != nullptr && field->ready != 0 && m_field_pipeline.valid())
+        {
+            const uint32_t wanted = particle_flag_collision | particle_flag_distance_field_collision;
+            m_field_collides = std::any_of(m_frame.emitters.begin(),
+                                           m_frame.emitters.end(),
+                                           [wanted](const gpu_particle_emitter& emitter)
+                                           { return (emitter.info[2] & wanted) == wanted; });
+            m_field = *field;
+        }
+
         gpu_particle_params params{};
         params.collision_view_projection = m_collision_view_projection;
         params.collision_inverse_view_projection = m_collision_inverse_view_projection;
@@ -678,10 +722,11 @@ namespace rendering_engine
                          static_cast<uint32_t>(m_frame.emitters.size()),
                          m_collision_valid ? particle_collision_width : 0u,
                          m_collision_valid ? particle_collision_height : 0u};
-        params.origin_shift = core::math::vec4{m_origin_shift, 0.0f};
+        params.origin_shift = core::math::vec4{m_origin_shift, m_field_collides ? 1.0f : 0.0f};
         const gpu::upload_allocation uploaded = gpu::upload(device, &params, sizeof(params));
         if (!uploaded.valid())
         {
+            m_field_collides = false;
             return false;
         }
         m_simulate_offset = uploaded.dynamic_offset();
@@ -721,6 +766,56 @@ namespace rendering_engine
             encoder.copy_buffer_to_buffer(
                 m_alive, 0, slot.buffer, 0, static_cast<size_t>(slot.count) * sizeof(uint32_t));
         }
+    }
+
+    bool particle_system::begin_field_collision(uint64_t frame_index)
+    {
+        if (!m_field_collides || m_simulated_frame != frame_index || m_field_frame == frame_index)
+        {
+            return false;
+        }
+        auto& device = *m_device;
+        if (!m_field_group.valid() || m_field_group_generation != m_generation || m_field_levels != m_field.levels)
+        {
+            destroy_handle(device, m_field_group);
+            gpu::binding_value params{};
+            params.binding = bindings::particle_params;
+            params.kind = gpu::binding_kind::uniform_buffer;
+            params.buffer_value = device.upload_buffer();
+            params.size = global_distance_field_param_floats * sizeof(float);
+            gpu::bind_group_descriptor descriptor{};
+            descriptor.layout = m_field_layout;
+            descriptor.entries = {params,
+                                  buffer_slot(bindings::particle_particles, m_particles),
+                                  buffer_slot(bindings::particle_emitters, m_emitters),
+                                  buffer_slot(bindings::particle_blocks, m_blocks),
+                                  buffer_slot(bindings::particle_curves, m_curves),
+                                  texture_slot(bindings::particle_field_level0, m_field.levels[0]),
+                                  texture_slot(bindings::particle_field_level1, m_field.levels[1]),
+                                  texture_slot(bindings::particle_field_level2, m_field.levels[2]),
+                                  texture_slot(bindings::particle_field_level3, m_field.levels[3])};
+            m_field_group = device.create_bind_group(descriptor);
+            m_field_group_generation = m_generation;
+            m_field_levels = m_field.levels;
+        }
+        const auto block = pack_global_distance_field_params(m_field);
+        const gpu::upload_allocation uploaded = gpu::upload(device, block.data(), sizeof(block));
+        if (!m_field_group.valid() || !uploaded.valid())
+        {
+            return false;
+        }
+        m_field_offset = uploaded.dynamic_offset();
+        m_field_frame = frame_index;
+        return true;
+    }
+
+    void particle_system::record_field_collision(gpu::command_encoder& encoder)
+    {
+        auto pass = encoder.begin_compute_pass();
+        pass->set_pipeline(m_field_pipeline);
+        pass->set_bind_group(0, m_field_group, {&m_field_offset, 1});
+        pass->dispatch(static_cast<uint32_t>(m_frame.blocks.size()), 1, 1);
+        pass->end();
     }
 
     bool particle_system::prepare_view(const frame_context& ctx)

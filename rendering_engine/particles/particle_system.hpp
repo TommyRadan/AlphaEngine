@@ -24,6 +24,12 @@
  *   and the particle pass waits for it. Its block counts of live particles
  *   are copied to a read-back buffer of the frame slot, which
  *   @ref particle_stats::alive reports once the slot comes round.
+ * - the particle field collision pass (@ref particle_field_collision_pass,
+ *   right before the particle pass, on the graphics queue, since it reads
+ *   the global distance field the frame composes there) dispatches
+ *   @c passes/particle_field_collision.hlsl in the same view on a frame
+ *   with a ready field and an emitter that collides with it, bouncing that
+ *   emitter's particles off the field (particle_field_collision.hpp).
  * - the particle pass (@ref particle_pass, after the sky and the clouds)
  *   culls each view's particles against its frustum (@c particle_cull.hlsl,
  *   which counts a block's drawn particles, then @c particle_scan.hlsl, a
@@ -134,10 +140,26 @@ namespace rendering_engine
          *        with emitters to move, which then records
          *        @ref record_simulation.
          */
-        bool begin_simulation(uint64_t frame_index);
+        bool begin_simulation(uint64_t frame_index, const global_distance_field_data* field = nullptr);
 
         /** @brief Records the frame's simulation and the copy of its live counts. */
         void record_simulation(gpu::command_encoder& encoder);
+
+        /**
+         * @brief Whether the view being prepared bounces the frame's
+         *        particles off the global distance field: true once a frame,
+         *        in the view that simulated them, when @ref begin_simulation
+         *        was handed a field with a ready level and an emitter of the
+         *        frame collides with it
+         *        (@c assets::particle_collision_mode::distance_field), which
+         *        then records @ref record_field_collision. The simulation
+         *        leaves those emitters' collisions to it, and collides them
+         *        with the depth on a frame it does not run.
+         */
+        bool begin_field_collision(uint64_t frame_index);
+
+        /** @brief Records the frame's collision with the distance field (particle_field_collision.hpp). */
+        void record_field_collision(gpu::command_encoder& encoder);
 
         /**
          * @brief Prepares the view @p ctx describes: whether it draws
@@ -300,5 +322,20 @@ namespace rendering_engine
         };
         view_plan m_view;
         uint32_t m_simulate_offset{0};
+
+        // The collision with the distance field: its kernel, its group over
+        // the field's levels (made again when they or the buffers change),
+        // the frame it last ran in, and the field the frame's simulation
+        // was handed while it runs this frame.
+        gpu::bind_group_layout m_field_layout{};
+        gpu::shader_module m_field_shader{};
+        gpu::pipeline m_field_pipeline{};
+        gpu::bind_group m_field_group{};
+        uint64_t m_field_group_generation{0};
+        std::array<gpu::texture, global_distance_field_levels> m_field_levels{};
+        bool m_field_collides{false};
+        global_distance_field_data m_field{};
+        uint64_t m_field_frame{~uint64_t{0}};
+        uint32_t m_field_offset{0};
     };
 } // namespace rendering_engine

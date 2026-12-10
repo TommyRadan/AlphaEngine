@@ -331,7 +331,8 @@ namespace rendering_engine::gpu::shader_bindings
     // simulation's), the collision depth, each block's drawn count and its
     // offset among its emitter's entries, the entries the draw reads, the
     // indirect draws, the sort's chunk list, the scene depth the collision
-    // depth is kept from and the curves over life.
+    // depth is kept from, the curves over life and the global distance
+    // field's four levels the field collision reads.
     constexpr uint32_t particle_params = 0;
     constexpr uint32_t particle_particles = 1;
     constexpr uint32_t particle_emitters = 2;
@@ -345,6 +346,10 @@ namespace rendering_engine::gpu::shader_bindings
     constexpr uint32_t particle_sort_chunks = 10;
     constexpr uint32_t particle_scene_depth = 11;
     constexpr uint32_t particle_curves = 12;
+    constexpr uint32_t particle_field_level0 = 13;
+    constexpr uint32_t particle_field_level1 = 14;
+    constexpr uint32_t particle_field_level2 = 15;
+    constexpr uint32_t particle_field_level3 = 16;
 
     // Set 1 of the particle draw, whose set 0 is the scene pass's
     // per-frame group: the particle buffer, the emitter records, the view's

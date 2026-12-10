@@ -139,6 +139,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/particle_cull.hlsl
     passes/particle_depth.hlsl
     passes/particle_draw.hlsl
+    passes/particle_field_collision.hlsl
     passes/particle_scan.hlsl
     passes/particle_simulate.hlsl
     passes/particle_sort.hlsl

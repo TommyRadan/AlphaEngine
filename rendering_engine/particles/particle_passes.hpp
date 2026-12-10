@@ -42,8 +42,41 @@ namespace rendering_engine
         void declare_io(pass_io_builder& io) const override
         {
             io.read(frame_resources::particles);
+            io.read_optional(frame_resources::global_distance_field);
             io.write(frame_resources::particles);
             io.async_compute();
+        }
+
+    private:
+        particle_system* m_system{nullptr};
+        bool m_runs{false};
+    };
+
+    /**
+     * @brief Bounces the frame's particles off the global distance field,
+     *        before the particle pass, in the view that simulated them
+     *        (@ref particle_system::begin_field_collision).
+     *
+     * It reads the field's levels, which the frame composes on the graphics
+     * queue, so unlike the simulation it does not run on the async compute
+     * queue; it records nothing on a frame without a ready field or an
+     * emitter that collides with it.
+     */
+    struct particle_field_collision_pass : pass
+    {
+        void prepare(const frame_context& ctx) override;
+        void record(gpu::command_encoder& encoder, const frame_context& ctx) override;
+
+        const char* name() const override
+        {
+            return builtin_passes::particle_field_collision;
+        }
+
+        void declare_io(pass_io_builder& io) const override
+        {
+            io.read(frame_resources::particles);
+            io.read_optional(frame_resources::global_distance_field);
+            io.write(frame_resources::particles);
         }
 
     private:

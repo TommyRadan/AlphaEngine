@@ -23,7 +23,9 @@ namespace rendering_engine
     void particle_simulation_pass::prepare(const frame_context& ctx)
     {
         m_system = published_system(ctx);
-        m_runs = m_system != nullptr && m_system->begin_simulation(ctx.frame_index);
+        const global_distance_field_data* field =
+            ctx.resources != nullptr ? ctx.resources->find(frame_resources::global_distance_field) : nullptr;
+        m_runs = m_system != nullptr && m_system->begin_simulation(ctx.frame_index, field);
     }
 
     void particle_simulation_pass::record(gpu::command_encoder& encoder, const frame_context& /*ctx*/)
@@ -31,6 +33,20 @@ namespace rendering_engine
         if (m_runs)
         {
             m_system->record_simulation(encoder);
+        }
+    }
+
+    void particle_field_collision_pass::prepare(const frame_context& ctx)
+    {
+        m_system = published_system(ctx);
+        m_runs = m_system != nullptr && m_system->begin_field_collision(ctx.frame_index);
+    }
+
+    void particle_field_collision_pass::record(gpu::command_encoder& encoder, const frame_context& /*ctx*/)
+    {
+        if (m_runs)
+        {
+            m_system->record_field_collision(encoder);
         }
     }
 
