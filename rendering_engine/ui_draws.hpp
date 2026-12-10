@@ -35,12 +35,14 @@ namespace rendering_engine
     /**
      * @brief One draw of the UI pass: a quad group's draw item and the rect
      *        its element is clipped to (none: the whole drawable), which the
-     *        pass resolves into a scissor against the drawable's size.
+     *        pass resolves into a scissor against the drawable's size, and
+     *        the mask it is cut to beyond that (none: no mask).
      */
     struct ui_draw
     {
         draw_item item;
         std::optional<ui_clip> clip;
+        std::optional<ui_mask> mask;
     };
 
     /**

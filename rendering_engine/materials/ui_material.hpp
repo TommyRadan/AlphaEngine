@@ -90,6 +90,8 @@ namespace rendering_engine
         static constexpr uint32_t frame_binding = 0;
         // Binding of the sampled texture in the per-draw group (set 1).
         static constexpr uint32_t texture_binding = 1;
+        // Binding of the mask's image in the ui pass's per-frame group (set 0); a white texel for no image.
+        static constexpr uint32_t mask_binding = 2;
 
         // @p tmpl is the ui template (see @ref create_template). Creates
         // @ref white_texture on the template's device.
@@ -97,7 +99,8 @@ namespace rendering_engine
         ~ui_material() override;
 
         // The per-frame layout the ui pass creates and binds at slot 0:
-        // one uniform buffer at @ref frame_binding.
+        // one uniform buffer at @ref frame_binding, bound at a dynamic offset
+        // per mask, and the mask's image at @ref mask_binding.
         static gpu::bind_group_layout_descriptor frame_layout_descriptor();
 
         // The template the ui materials of one @p shading share, over the

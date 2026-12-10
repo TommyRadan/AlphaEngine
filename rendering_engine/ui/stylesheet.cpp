@@ -854,6 +854,29 @@ namespace rendering_engine::ui
                      style.text_gradient = read ? std::move(gradient) : style.text_gradient;
                      return read;
                  }},
+                {"mask",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     const std::string name = lower(trim(value));
+                     if (name != "none" && name != "shape")
+                     {
+                         return false;
+                     }
+                     style.mask = name == "shape";
+                     return true;
+                 }},
+                {"mask-image",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     if (lower(trim(value)) == "none")
+                     {
+                         style.mask_image.clear();
+                         return true;
+                     }
+                     const std::optional<std::string> path = parse_url(value);
+                     style.mask_image = path ? *path : style.mask_image;
+                     return path.has_value();
+                 }},
                 {"shape",
                  [](computed_style& style, std::string_view value)
                  {
@@ -1777,8 +1800,8 @@ namespace rendering_engine::ui
                a.scale_y == b.scale_y && a.rotate == b.rotate && a.transitions == b.transitions &&
                a.background_gradient == b.background_gradient && a.border_gradient == b.border_gradient &&
                a.text_gradient == b.text_gradient && a.box_shadows == b.box_shadows && a.shape == b.shape &&
-               a.text_shadows == b.text_shadows && a.text_outline_width == b.text_outline_width &&
-               same(a.text_outline_color, b.text_outline_color);
+               a.mask == b.mask && a.mask_image == b.mask_image && a.text_shadows == b.text_shadows &&
+               a.text_outline_width == b.text_outline_width && same(a.text_outline_color, b.text_outline_color);
     }
 
     std::span<const std::string_view> transitioned_properties()
