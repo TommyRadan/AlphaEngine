@@ -87,6 +87,8 @@ target_sources(alpha_assets PRIVATE
     motion_database.hpp
     morph_targets.cpp
     morph_targets.hpp
+    music.cpp
+    music.hpp
     particle_effect.cpp
     particle_effect.hpp
     png_encode.cpp

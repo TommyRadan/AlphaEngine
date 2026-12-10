@@ -64,6 +64,7 @@ if(ALPHAENGINE_WITH_AUDIO)
         audio_middleware_tests.cpp
         audio_reverb_zone_tests.cpp
         large_world_audio_tests.cpp
+        music_player_tests.cpp
         sound_player_tests.cpp
     )
 endif()

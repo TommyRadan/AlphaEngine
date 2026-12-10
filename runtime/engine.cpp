@@ -74,6 +74,7 @@
 #include <runtime/components/audio_listener_component.hpp>
 #include <runtime/components/audio_reverb_zone_component.hpp>
 #include <runtime/components/audio_source_component.hpp>
+#include <runtime/music_player.hpp>
 #include <runtime/sound_player.hpp>
 #endif
 #if ALPHA_WITH_PHYSICS
@@ -338,6 +339,20 @@ namespace runtime
                                                     }
                                                     return reference;
                                                 });
+        music = std::make_unique<music_player>(*audio,
+                                               events.get(),
+                                               [this](const std::string& reference) -> std::string
+                                               {
+                                                   if (asset_database != nullptr)
+                                                   {
+                                                       if (const std::optional<core::guid> id =
+                                                               core::guid::parse(reference))
+                                                       {
+                                                           return asset_database->path_of(*id).value_or(std::string{});
+                                                       }
+                                                   }
+                                                   return reference;
+                                               });
 #endif
         // Maps physical input to actions and axes from the same raw events the window will emit once it starts
         // pumping OS events; it only needs the bus, so it can be constructed here, ahead of the window.
@@ -431,6 +446,7 @@ namespace runtime
 #if ALPHA_WITH_AUDIO
         m_services.audio = audio.get();
         m_services.sounds = sounds.get();
+        m_services.music = music.get();
 #endif
 #if ALPHA_WITH_PHYSICS
         m_services.physics = physics.get();
@@ -933,6 +949,7 @@ namespace runtime
             m_services.audio_middleware = nullptr;
         }
         sounds->stop_all();
+        music->stop(0.0);
         audio->quit();
 #endif
         m_quit_subscription.reset();
@@ -1304,6 +1321,7 @@ namespace runtime
             order::sound_containers,
             always,
             [this](const frame_time& frame) { sounds->update(frame.unscaled_delta); });
+        add(stage::audio, "music", order::music, always, [this](const frame_time&) { music->update(); });
         add(stage::audio,
             "audio_sync",
             order::audio_sync,

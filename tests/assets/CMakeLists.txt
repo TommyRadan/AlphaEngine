@@ -36,6 +36,7 @@ target_sources(alpha_tests PRIVATE
     model_animation_tests.cpp
     morph_targets_tests.cpp
     motion_database_tests.cpp
+    music_tests.cpp
     particle_effect_tests.cpp
     png_encode_tests.cpp
     reflection_capture_tests.cpp

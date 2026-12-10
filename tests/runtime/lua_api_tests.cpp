@@ -1852,7 +1852,7 @@ local checker = { properties = { problems = "" } }
 -- The global tables whose every entry the stub must declare.
 local plain_tables = { "input", "physics", "audio", "events", "engine", "render", "scenes", "saves", "navigation", "prefab",
                        "assets", "materials", "log", "localization", "content", "world", "perception", "gameplay", "net",
-                       "ai", "smart_objects", "ui" }
+                       "ai", "smart_objects", "ui", "music" }
 
 function checker:on_start()
     local problems = {}
@@ -1862,7 +1862,7 @@ function checker:on_start()
                       render = render, log = log,
                       localization = localization, content = content, world = world, perception = perception,
                       gameplay = gameplay,
-                      net = net, ai = ai, smart_objects = smart_objects, ui = ui }
+                      net = net, ai = ai, smart_objects = smart_objects, ui = ui, music = music }
     local known = {}
     -- The net table exists with the engine's networking alone.
     local optional = { net = true }

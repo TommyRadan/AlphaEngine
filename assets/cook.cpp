@@ -51,6 +51,7 @@
 #include <assets/mesh_optimize.hpp>
 #include <assets/model_animation.hpp>
 #include <assets/motion_database.hpp>
+#include <assets/music.hpp>
 #include <assets/particle_effect.hpp>
 #include <assets/reflection_capture.hpp>
 #include <assets/release_manifest.hpp>
@@ -475,15 +476,15 @@ namespace assets
         // tree, an environment query, a world
         // (an engine's or a plugin's, which is copied rather than given
         // HLODs), a particle effect and a physics material (with the
-        // engine's physics) are parsed, as are a sequence and a sound
-        // container, a material graph
+        // engine's physics) are parsed, as are a sequence, a sound
+        // container and music, a material graph
         // has to generate its shader and a visual script its Lua; every
         // other asset passes.
         bool check_asset(const std::filesystem::path& file, const std::string& label, const std::string& importer)
         {
             if (importer == "behavior_tree" || importer == "env_query" || importer == "state_tree" ||
                 importer == "world" || importer == "material_graph" || importer == "visual_script" ||
-                importer == "sequence" || importer == "particle_effect" || importer == "sound")
+                importer == "sequence" || importer == "particle_effect" || importer == "sound" || importer == "music")
             {
                 std::string text;
                 std::string error;
@@ -505,6 +506,11 @@ namespace assets
                 if (importer == "state_tree" && !parse_state_tree(text, label, &error).has_value())
                 {
                     LOG_ERR("cook: %s is not a state tree: %s", label.c_str(), error.c_str());
+                    return false;
+                }
+                if (importer == "music" && !parse_music(text, label, error).has_value())
+                {
+                    LOG_ERR("cook: %s", error.c_str());
                     return false;
                 }
                 if (importer == "sound" && !parse_sound_container(text, label, error).has_value())
@@ -1284,7 +1290,7 @@ namespace assets
         {
             return importer == "scene" || importer == "prefab" || importer == "ui" || importer == "ui_style" ||
                    importer == "icon_atlas" || importer == "script" || importer == "shader" || importer == "model" ||
-                   importer == "world" || importer == "sound";
+                   importer == "world" || importer == "sound" || importer == "music";
         }
 
         // The game's assets each asset of @p records references, by path: every asset of the content root its

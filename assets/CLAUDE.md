@@ -55,6 +55,11 @@ It holds:
   any node varying a play's gain, pitch and start offset within ranges with a delay, a priority and a concurrency group,
   read from a `.sound.json` file by `parse_sound_container` and written back by `write_sound_container`, which the asset database claims for the `sound` importer and the cook checks and copies;
   the player is `runtime/sound_player.hpp`);
+- interactive music (`music.hpp`: `assets::music`, a tempo and a time signature, segments of stems played in lock step with a pickup before their first downbeat, each stem following a parameter's range,
+  states that play their segments in turn, transitions between them on the next beat, the next bar or the end of the playing segment with fades and an optional segment between, and stingers,
+  read from a `.music.json` file by `parse_music`, which the asset database claims for the `music` importer and the cook checks and copies,
+  with `next_music_boundary`, where a change lands on the grid;
+  the player is `runtime/music_player.hpp`);
 - physics material assets (`physics_material.hpp`, with the engine's physics only: `assets::physics_material`, a surface's friction and restitution and how each combines with another surface's,
   `physics_combine`, read from a `.physmat.json` file by `parse_physics_material`, which the asset database claims for the `physics_material` importer and the cook checks and copies,
   and `combine_physics_values`, the combination itself);

@@ -1424,6 +1424,44 @@ function audio.set_switch(name, value) end
 ---@param name string
 ---@return string
 function audio.switch(name) end
+
+--- Interactive music (a .music.json file): segments of stems in lock step, states, transitions and stingers on the
+--- beat, on the mixer's music bus. Its beats and bars reach events.on as "music_beat" and "music_bar".
+music = {}
+--- Plays the music at path (or GUID) from its state, its first segment starting a moment from now.
+---@param path string
+---@param state string
+---@return boolean played
+function music.play(path, state) end
+--- Moves the music to a state on the boundary its transition names (the next bar unless it names another).
+---@param state string
+---@return boolean
+function music.set_state(state) end
+--- The state last asked for; empty with no music playing.
+---@return string
+function music.state() end
+---@return boolean
+function music.playing() end
+--- Fades the music out over seconds (at once by default) and ends it.
+---@param seconds? number
+function music.stop(seconds) end
+--- Sets a parameter the stems following it read (an intensity, say).
+---@param name string
+---@param value number
+function music.set_parameter(name, value) end
+---@param name string
+---@return number
+function music.parameter(name) end
+--- Plays a stinger on its next beat or bar: the mix frame it starts on, or nil.
+---@param name string
+---@return integer?
+function music.stinger(name) end
+--- The mix frames of a beat of the playing music; 0 with none.
+---@return number
+function music.beat_frames() end
+--- The mix's clock: the frames it has rendered so far.
+---@return integer
+function music.frame() end
 --- The voices playing now: those the mix plays and those virtual, silent until one is important enough.
 ---@return {real: integer, virtual: integer}
 function audio.voice_counts() end
@@ -2103,7 +2141,8 @@ function ai.debug_draw() end
 
 events = {}
 --- Subscribes from a hook; the subscription belongs to that behaviour. Engine events: "quit", "key_down",
---- "key_up", "mouse_down", "mouse_up", "scene_loaded", "locale_changed", "chunk_mounted".
+--- "key_up", "mouse_down", "mouse_up", "scene_loaded", "locale_changed", "chunk_mounted", "music_beat" and "music_bar"
+--- (state, bar, beat (music_beat only) and the mix frame they land on).
 ---@param name string
 ---@param listener fun(payload: any)
 ---@return integer id

@@ -29,6 +29,7 @@
 #include <string>
 #include <string_view>
 
+#include <alpha/config.hpp>
 #include <core/event.hpp>
 #include <core/event_engine.hpp>
 #include <core/input.hpp>
@@ -40,6 +41,9 @@
 #include <runtime/components/sequence_player_component.hpp>
 #include <runtime/content_chunks.hpp>
 #include <runtime/localization.hpp>
+#if ALPHA_WITH_AUDIO
+#include <runtime/music_player.hpp>
+#endif
 #include <runtime/node.hpp>
 
 namespace
@@ -47,7 +51,7 @@ namespace
     using runtime::scripting::raise;
 
     // The events the engine emits; a script listens to them but cannot emit them.
-    constexpr std::array<std::string_view, 10> k_engine_events = {
+    constexpr std::array<std::string_view, 12> k_engine_events = {
         "quit",
         "key_down",
         "key_up",
@@ -58,6 +62,8 @@ namespace
         "save_loaded",
         "locale_changed",
         "chunk_mounted",
+        "music_beat",
+        "music_bar",
     };
 
     bool is_engine_event(std::string_view name)
@@ -236,6 +242,29 @@ void runtime::scripting::bind_events(script_host::state& host)
                                      : sol::make_object(lua_view, std::string{event.action})};
             owner->dispatch(*event.object, "on_smart_object_use", args);
         }));
+#if ALPHA_WITH_AUDIO
+    forward<runtime::music_beat>(host,
+                                 "music_beat",
+                                 [](sol::state_view& view, const runtime::music_beat& event)
+                                 {
+                                     sol::table payload = view.create_table(0, 4);
+                                     payload["state"] = event.state;
+                                     payload["bar"] = event.bar;
+                                     payload["beat"] = event.beat;
+                                     payload["frame"] = event.frame;
+                                     return sol::object{payload};
+                                 });
+    forward<runtime::music_bar>(host,
+                                "music_bar",
+                                [](sol::state_view& view, const runtime::music_bar& event)
+                                {
+                                    sol::table payload = view.create_table(0, 3);
+                                    payload["state"] = event.state;
+                                    payload["bar"] = event.bar;
+                                    payload["frame"] = event.frame;
+                                    return sol::object{payload};
+                                });
+#endif
     forward<core::quit_requested>(host,
                                   "quit",
                                   [](sol::state_view& view, const core::quit_requested&)

@@ -37,6 +37,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     assets/mesh_distance_field.hpp
     assets/mesh_generators.hpp
     assets/motion_database.hpp
+    assets/music.hpp
     assets/navmesh_build.hpp
     assets/navmesh_data.hpp
     assets/particle_effect.hpp
@@ -292,6 +293,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/gameplay/player_controller.hpp
     runtime/gltf_instantiate.hpp
     runtime/localization.hpp
+    runtime/music_player.hpp
     runtime/navigation/navigation_settings.hpp
     runtime/navigation/navigation_world.hpp
     runtime/networking.hpp
