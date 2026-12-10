@@ -42,9 +42,10 @@
  *
  * A widget is a @c group (a rect that only places its children), a
  * @c panel (a flat rectangle), a @c label (text), or a @c button,
- * @c toggle, @c slider, @c progress_bar or @c image, which draw as panels
- * and are built of parts (rendering_engine/ui/widgets.hpp), with their
- * @c value, @c min, @c max, @c step and @c image. Its rect is a
+ * @c toggle, @c slider, @c progress_bar, @c image, @c scroll_view,
+ * @c list_view or @c tab_view, which draw as panels and are built of parts
+ * (rendering_engine/ui/widgets.hpp), with their @c value, @c min, @c max,
+ * @c step, @c image and @c items. Its rect is a
  * @ref layout_rect inside its parent's: @c anchor (a point: a name such as
  * @c "top_left" or @c [x, y] fractions), or @c anchor_min and @c anchor_max
  * (stretched with the parent between them), @c pivot, @c position, @c size
@@ -134,6 +135,12 @@ namespace rendering_engine::ui
         progress_bar,
         /** @brief A texture asset (@c image), drawn at its aspect. */
         image,
+        /** @brief Its children in a @c content part scrolled inside a clipped @c viewport, with a scroll bar. */
+        scroll_view,
+        /** @brief @c items rows made from its first child, as many as show, recycled as it scrolls. */
+        list_view,
+        /** @brief Its children as pages, the one its @c value selects shown, with a tab button each. */
+        tab_view,
     };
 
     /** @brief The axis a widget's @ref widget_layout arranges its children along. */
@@ -205,6 +212,8 @@ namespace rendering_engine::ui
         std::optional<float> step;
         /** @brief An image's texture, a path; empty for none. */
         std::string image;
+        /** @brief A list view's number of items. */
+        std::optional<int> items;
         std::vector<widget> children;
     };
 

@@ -7,6 +7,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -40,6 +41,21 @@ slider:hover .thumb, slider:pressed .thumb { background-color: #ffffff; }
 progress_bar { display: flex; background-color: #2a2f39; border-radius: 3px; }
 progress_bar .fill { position: absolute; left: 0; top: 0; bottom: 0; background-color: #3080ff; border-radius: 3px; }
 image { background-color: transparent; }
+scroll_view, list_view { display: flex; background-color: #14161c; border-radius: 4px; }
+scroll_view .viewport, list_view .viewport { display: flex; flex-grow: 1; }
+scroll_view .content { position: absolute; left: 0; top: 0; right: 0; height: auto; display: flex;
+                       flex-direction: column; }
+list_view .content { position: absolute; left: 0; top: 0; right: 0; display: flex; }
+list_view .list_row { position: absolute; left: 0; right: 0; }
+scroll_view .scrollbar, list_view .scrollbar { position: absolute; top: 2px; right: 2px; bottom: 2px; width: 6px;
+                                               display: flex; background-color: #ffffff14; border-radius: 3px; }
+scroll_view .scroll_thumb, list_view .scroll_thumb { position: absolute; left: 0; right: 0;
+                                                     background-color: #ffffff60; border-radius: 3px; }
+tab_view { display: flex; flex-direction: column; background-color: transparent; }
+tab_view .tabs { display: flex; column-gap: 2px; height: auto; }
+tab_view .tab { border-radius: 0; background-color: #2a2f39; }
+tab_view .tab:selected { background-color: #3c4250; }
+tab_view .pages { display: flex; flex-grow: 1; }
 )";
 
         widget make_part(const widget& owner, std::string_view part, widget_kind kind)
@@ -76,6 +92,23 @@ image { background-color: transparent; }
             return nullptr;
         }
 
+        std::string points(float value)
+        {
+            std::array<char, 32> text{};
+            std::snprintf(text.data(), text.size(), "%.6gpx", static_cast<double>(value));
+            return std::string{text.data()};
+        }
+
+        // @p entry with @p prefix put before its name and every descendant's, under a slash.
+        void rename_under(widget& entry, const std::string& name)
+        {
+            for (widget& child : entry.children)
+            {
+                rename_under(child, name + "/" + child.name);
+            }
+            entry.name = name;
+        }
+
         std::string percent(float fraction)
         {
             std::array<char, 32> text{};
@@ -83,18 +116,20 @@ image { background-color: transparent; }
             return std::string{text.data()};
         }
 
-        // Sets @p property of @p entry's inline style to @p value, replacing an earlier one.
-        void set_inline(widget& entry, const std::string& property, const std::string& value)
+        // Sets @p property of @p entry's inline style to @p value, replacing an earlier one; whether it changed.
+        bool set_inline(widget& entry, const std::string& property, const std::string& value)
         {
             for (declaration& item : entry.inline_style)
             {
                 if (item.property == property)
                 {
+                    const bool changed = item.value != value;
                     item.value = value;
-                    return;
+                    return changed;
                 }
             }
             entry.inline_style.push_back(declaration{property, value});
+            return true;
         }
 
         // Places the parts @p entry's value sizes and moves.
@@ -118,6 +153,19 @@ image { background-color: transparent; }
                 if (widget* fill = find_part(entry, part_name(entry.name, "fill")))
                 {
                     set_inline(*fill, "width", share);
+                }
+            }
+            else if (entry.kind == widget_kind::tab_view)
+            {
+                const int selected = static_cast<int>(widget_value(entry));
+                if (widget* pages = find_part(entry, part_name(entry.name, "pages")))
+                {
+                    for (std::size_t page = 0; page < pages->children.size(); ++page)
+                    {
+                        set_inline(pages->children[page],
+                                   "visibility",
+                                   static_cast<int>(page) == selected ? "visible" : "hidden");
+                    }
                 }
             }
         }
@@ -158,6 +206,74 @@ image { background-color: transparent; }
                 case widget_kind::progress_bar:
                     parts.push_back(make_part(entry, "fill", widget_kind::panel));
                     break;
+                case widget_kind::scroll_view:
+                {
+                    widget viewport = make_part(entry, "viewport", widget_kind::group);
+                    viewport.clip_children = true;
+                    widget content = make_part(entry, "content", widget_kind::group);
+                    content.children = std::move(entry.children);
+                    entry.children.clear();
+                    viewport.children.push_back(std::move(content));
+                    widget bar = make_part(entry, "scrollbar", widget_kind::panel);
+                    bar.children.push_back(make_part(entry, "scroll_thumb", widget_kind::panel));
+                    parts.push_back(std::move(viewport));
+                    parts.push_back(std::move(bar));
+                    break;
+                }
+                case widget_kind::list_view:
+                {
+                    const int slots = row_slots(entry);
+                    const float height = row_height(entry);
+                    widget viewport = make_part(entry, "viewport", widget_kind::group);
+                    viewport.clip_children = true;
+                    widget content = make_part(entry, "content", widget_kind::group);
+                    content.inline_style.push_back(
+                        declaration{"height", points(height * static_cast<float>(entry.items.value_or(0)))});
+                    if (!entry.children.empty())
+                    {
+                        const widget row_template = entry.children.front();
+                        entry.children.erase(entry.children.begin());
+                        for (int slot = 0; slot < slots; ++slot)
+                        {
+                            widget row = row_template;
+                            rename_under(row, part_name(entry.name, "row_" + std::to_string(slot)));
+                            row.classes.emplace_back("list_row");
+                            row.inline_style.push_back(declaration{"height", points(height)});
+                            content.children.push_back(std::move(row));
+                        }
+                    }
+                    viewport.children.push_back(std::move(content));
+                    widget bar = make_part(entry, "scrollbar", widget_kind::panel);
+                    bar.children.push_back(make_part(entry, "scroll_thumb", widget_kind::panel));
+                    parts.push_back(std::move(viewport));
+                    parts.push_back(std::move(bar));
+                    break;
+                }
+                case widget_kind::tab_view:
+                {
+                    widget tabs = make_part(entry, "tabs", widget_kind::group);
+                    widget pages = make_part(entry, "pages", widget_kind::group);
+                    for (std::size_t page = 0; page < entry.children.size(); ++page)
+                    {
+                        widget& source = entry.children[page];
+                        widget tab = make_part(entry, "tab_" + std::to_string(page), widget_kind::button);
+                        tab.classes = {"tab"};
+                        tab.text = source.text.empty() ? source.name : source.text;
+                        tabs.children.push_back(std::move(tab));
+                        for (const char* edge : {"left", "top", "right", "bottom"})
+                        {
+                            source.inline_style.push_back(declaration{edge, "0"});
+                        }
+                        source.inline_style.push_back(declaration{"position", "absolute"});
+                    }
+                    pages.children = std::move(entry.children);
+                    entry.children.clear();
+                    // The tab buttons are buttons: expanded for their text parts as any button is.
+                    expand(tabs.children);
+                    parts.push_back(std::move(tabs));
+                    parts.push_back(std::move(pages));
+                    break;
+                }
                 case widget_kind::image:
                     if (!entry.image.empty())
                     {
@@ -175,14 +291,149 @@ image { background-color: transparent; }
                                           std::make_move_iterator(parts.end()));
                 }
                 if (entry.kind == widget_kind::slider || entry.kind == widget_kind::progress_bar ||
-                    entry.kind == widget_kind::toggle)
+                    entry.kind == widget_kind::toggle || entry.kind == widget_kind::tab_view)
                 {
                     entry.value = widget_value(entry);
                     place_value_parts(entry);
                 }
+                if (is_scrollable(entry.kind))
+                {
+                    const float viewport = entry.rect.size.y;
+                    const float content = entry.kind == widget_kind::list_view
+                                              ? row_height(entry) * static_cast<float>(entry.items.value_or(0))
+                                              : viewport;
+                    place_scroll(entry, 0.0f, content, viewport);
+                    if (entry.kind == widget_kind::list_view)
+                    {
+                        const int slots = row_slots(entry);
+                        for (int slot = 0; slot < slots; ++slot)
+                        {
+                            place_row(entry, slot, slot < entry.items.value_or(0) ? slot : -1);
+                        }
+                    }
+                }
             }
         }
     } // namespace
+
+    bool is_scrollable(widget_kind kind)
+    {
+        return kind == widget_kind::scroll_view || kind == widget_kind::list_view;
+    }
+
+    float clamp_scroll(float offset, float content, float viewport)
+    {
+        return std::clamp(offset, 0.0f, std::max(content - viewport, 0.0f));
+    }
+
+    bool step_scroll(scroll_motion& motion, float seconds, float content, float viewport, float friction)
+    {
+        const float before = motion.offset;
+        motion.offset = clamp_scroll(motion.offset + motion.velocity * seconds, content, viewport);
+        // At an end, or slow enough to see no more, the motion stops.
+        const bool held = motion.offset != before + motion.velocity * seconds;
+        motion.velocity *= std::exp(-friction * seconds);
+        if (held || std::abs(motion.velocity) < 1.0f)
+        {
+            motion.velocity = 0.0f;
+        }
+        return motion.offset != before;
+    }
+
+    row_window visible_rows(float offset, float row_height, int items, int slots)
+    {
+        if (row_height <= 0.0f || items <= 0 || slots <= 0)
+        {
+            return row_window{};
+        }
+        const int first = std::clamp(static_cast<int>(std::floor(offset / row_height)), 0, items - 1);
+        // Near the end the window keeps its slots full by starting earlier.
+        const int start = std::max(std::min(first, items - slots), 0);
+        return row_window{start, std::min(slots, items - start)};
+    }
+
+    float row_height(const widget& list)
+    {
+        const std::string first_row = part_name(list.name, "row_0");
+        for (const widget& child : list.children)
+        {
+            for (const widget& part : child.children)
+            {
+                for (const widget& row : part.children)
+                {
+                    if (row.name == first_row)
+                    {
+                        return row.rect.size.y;
+                    }
+                }
+            }
+        }
+        return list.children.empty() ? 0.0f : list.children.front().rect.size.y;
+    }
+
+    int row_slots(const widget& list)
+    {
+        const float height = row_height(list);
+        if (!(height > 0.0f))
+        {
+            return 0;
+        }
+        return static_cast<int>(std::ceil(list.rect.size.y / height)) + 1;
+    }
+
+    int page_count(const widget& tabs)
+    {
+        for (const widget& child : tabs.children)
+        {
+            if (child.name == part_name(tabs.name, "pages"))
+            {
+                return static_cast<int>(child.children.size());
+            }
+        }
+        return static_cast<int>(tabs.children.size());
+    }
+
+    bool place_scroll(widget& view, float offset, float content, float viewport)
+    {
+        bool moved = false;
+        if (widget* part = find_part(view, part_name(view.name, "content")))
+        {
+            moved = set_inline(*part, "top", points(-offset)) || moved;
+        }
+        const bool overflows = content > viewport && content > 0.0f;
+        if (widget* bar = find_part(view, part_name(view.name, "scrollbar")))
+        {
+            moved = set_inline(*bar, "visibility", overflows ? "visible" : "hidden") || moved;
+        }
+        if (widget* thumb = find_part(view, part_name(view.name, "scroll_thumb")))
+        {
+            const float share = overflows ? viewport / content : 1.0f;
+            const float top = overflows ? offset / content : 0.0f;
+            moved = set_inline(*thumb, "height", percent(share)) || moved;
+            moved = set_inline(*thumb, "top", percent(top)) || moved;
+        }
+        return moved;
+    }
+
+    void set_list_items(widget& list, int items)
+    {
+        list.items = std::max(items, 0);
+        if (widget* content = find_part(list, part_name(list.name, "content")))
+        {
+            set_inline(*content, "height", points(row_height(list) * static_cast<float>(*list.items)));
+        }
+    }
+
+    void place_row(widget& list, int slot, int item)
+    {
+        widget* row = find_part(list, part_name(list.name, "row_" + std::to_string(slot)));
+        if (row == nullptr)
+        {
+            return;
+        }
+        set_inline(*row, "top", points(row_height(list) * static_cast<float>(std::max(item, 0))));
+        set_inline(*row, "visibility", item >= 0 ? "visible" : "hidden");
+    }
 
     bool is_interactive(widget_kind kind)
     {
@@ -245,6 +496,8 @@ image { background-color: transparent; }
             return snap_value(value, range.min, range.max, range.step);
         case widget_kind::progress_bar:
             return std::clamp(value, 0.0f, 1.0f);
+        case widget_kind::tab_view:
+            return std::clamp(std::round(value), 0.0f, static_cast<float>(std::max(page_count(entry) - 1, 0)));
         default:
             return value;
         }

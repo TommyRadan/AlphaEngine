@@ -18,7 +18,20 @@
  * - a @c slider's @c track holding its @c fill and its @c thumb, placed
  *   at the value's fraction of the track;
  * - a @c progress_bar's @c fill, as wide as its value's share;
- * - an @c image has none: it draws its @c image texture at its aspect.
+ * - an @c image has none: it draws its @c image texture at its aspect;
+ * - a @c scroll_view's @c viewport, clipping its @c content, which holds
+ *   the view's own children in a column and moves up by the scroll
+ *   offset, and its @c scrollbar holding a @c scroll_thumb as tall as the
+ *   share of the content that shows;
+ * - a @c list_view's @c viewport and @c content as tall as its @c items
+ *   rows, the rows a copy each of its first child (its template, as tall
+ *   as that child's size) named @c "<list>/row_<n>" with the template's
+ *   descendants named under it, only as many as show at once
+ *   (@ref row_slots), each placed at the item it shows and recycled as the
+ *   list scrolls (@ref visible_rows), and its @c scrollbar;
+ * - a @c tab_view's @c tabs, a button (@c tab) per page titled by its
+ *   page's @c text or name, and its @c pages, the view's own children laid
+ *   over each other, only the one its @c value selects shown.
  *
  * The built-in stylesheet (@ref default_widget_stylesheet) comes first in
  * every document's cascade and gives them a plain dark look, the
@@ -41,6 +54,69 @@ namespace rendering_engine::ui
     /** @brief Whether a widget of @p kind takes pointer input: a button, a toggle or a slider. */
     ALPHA_API bool is_interactive(widget_kind kind);
 
+    /** @brief Whether a widget of @p kind scrolls: a scroll view or a list view. */
+    ALPHA_API bool is_scrollable(widget_kind kind);
+
+    /** @brief @p offset held to how far @p content points of content scrolls in a @p viewport: 0 to their difference.
+     */
+    ALPHA_API float clamp_scroll(float offset, float content, float viewport);
+
+    /** @brief A scrolling widget's offset, in points from the content's top, and its inertia, in points a second. */
+    struct scroll_motion
+    {
+        float offset{0.0f};
+        float velocity{0.0f};
+    };
+
+    /**
+     * @brief Advances @p motion by @p seconds: the offset moves by the
+     *        velocity, which decays by @p friction a second and stops below
+     *        a point a second, or at an end of the range.
+     * @return Whether the offset moved.
+     */
+    ALPHA_API bool
+    step_scroll(scroll_motion& motion, float seconds, float content, float viewport, float friction = 4.0f);
+
+    /** @brief The items a list shows: the first, and how many from it. */
+    struct row_window
+    {
+        int first{0};
+        int count{0};
+
+        bool operator==(const row_window&) const = default;
+    };
+
+    /**
+     * @brief The items a list of @p items rows @p row_height tall shows at
+     *        @p offset in its @p slots rows: from the one at the offset, as
+     *        many as it has rows for and items left.
+     */
+    ALPHA_API row_window visible_rows(float offset, float row_height, int items, int slots);
+
+    /** @brief A list view's row height: its template's (its first child's) height. */
+    ALPHA_API float row_height(const widget& list);
+
+    /** @brief How many rows a list view makes: enough to fill its height and one more, whatever its items. */
+    ALPHA_API int row_slots(const widget& list);
+
+    /** @brief A tab view's pages: its children, or once expanded, its @c pages part's. */
+    ALPHA_API int page_count(const widget& tabs);
+
+    /**
+     * @brief Places @p view's content and scroll thumb for its scroll
+     *        @p offset, its content @p content points tall in a viewport
+     *        @p viewport tall; a list view's rows as well, each showing the
+     *        item @p items_shown gives for it (-1 hiding it).
+     * @return Whether a part moved.
+     */
+    ALPHA_API bool place_scroll(widget& view, float offset, float content, float viewport);
+
+    /** @brief Gives the list view @p list @p items items: its content as tall as their rows. */
+    ALPHA_API void set_list_items(widget& list, int items);
+
+    /** @brief Shows item @p item (-1: none) in a list view's row @p slot, placed at its place in the content. */
+    ALPHA_API void place_row(widget& list, int slot, int item);
+
     /** @brief The name of @p widget's part @p part: @c "<widget>/<part>". */
     ALPHA_API std::string part_name(std::string_view widget, std::string_view part);
 
@@ -53,7 +129,11 @@ namespace rendering_engine::ui
     /** @brief Where @p value lies from @p min (0) to @p max (1), held to [0, 1]; 0 when they are equal. */
     ALPHA_API float value_fraction(float value, float min, float max);
 
-    /** @brief A widget's value as its kind reads it: a slider's snapped, a toggle's 0 or 1, a progress bar's [0, 1]. */
+    /**
+     * @brief A widget's value as its kind reads it: a slider's snapped, a
+     *        toggle's 0 or 1, a progress bar's [0, 1], a tab view's selected
+     *        page, a whole number of its pages.
+     */
     ALPHA_API float widget_value(const widget& entry);
 
     /** @brief A slider's range and step: its @c min, @c max and @c step, by default 0, 1 and none. */
