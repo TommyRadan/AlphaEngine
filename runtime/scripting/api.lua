@@ -451,7 +451,8 @@ function component:valid() end
 -- A mesh component also has morph_target_count(), morph_target(name), morph_weight(target) and
 -- set_morph_weight(target, weight); an animator set_graph(path), has_graph(), set_float(name, v),
 -- set_int(name, v), set_bool(name, v), set_trigger(name), reset_trigger(name), parameter(name),
--- state(layer), set_state(name, layer, fade, blend), inertialize(duration), layer_weight(layer), set_layer_weight(layer, w),
+-- state(layer), set_state(name, layer, fade, blend), inertialize(duration), set_desired_velocity(v, facing),
+-- set_trajectory(points), layer_weight(layer), set_layer_weight(layer, w),
 -- set_root_motion(target, mode), root_motion(), set_ik_target(name, target, weight, rotation), retarget(model, options),
 -- clip_names(), set_update_lod(on), update_lod(), update_interval() and update_count(); a rigidbody
 -- add_force(f), add_force_at(f, p), add_torque(t), add_impulse(i), add_impulse_at(i, p),
@@ -590,6 +591,15 @@ function animator:set_state(name, layer, fade, blend) end
 --- Decays the pose from what showed to what the graph plays over duration seconds (0 snaps).
 ---@param duration number
 function animator:inertialize(duration) end
+--- Asks the graph's motion matching to move at the world velocity v (m/s), facing the way facing points or,
+--- without it, the way it moves; nil stops asking, and the frames carry on their own trajectories.
+---@param velocity vec3?
+---@param facing vec3?
+function animator:set_desired_velocity(velocity, facing) end
+--- Asks the graph's motion matching to follow these world places and facings, seconds from now, in place of
+--- the trajectory the desired velocity predicts; nil or an empty list clears it.
+---@param points { time: number, position: vec3, facing: vec3 }[]?
+function animator:set_trajectory(points) end
 ---@param layer integer|string?
 ---@return number
 function animator:layer_weight(layer) end

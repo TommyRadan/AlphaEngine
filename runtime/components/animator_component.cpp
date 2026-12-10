@@ -238,6 +238,19 @@ namespace runtime
         std::vector<math::trs> graph_pose;
         std::vector<math::trs> graph_previous_pose;
 
+        // Motion matching: per graph motion, the database it loads; what
+        // game code asks for, a velocity and facing or a trajectory; and the
+        // spring that predicts the trajectory from the velocity, with the
+        // facing it heads for.
+        std::vector<std::shared_ptr<const animation::motion_database_asset>> motion_databases;
+        std::optional<math::vec3> desired_velocity;
+        std::optional<math::vec3> desired_facing;
+        std::vector<animator_component::trajectory_point> trajectory;
+        animation::trajectory_spring spring;
+        bool spring_started{false};
+        float goal_yaw{0.0f};
+        std::vector<animation::motion_trajectory_point> motion_points;
+
         // The pose override: the joints it poses, their model-space poses
         // and its weight; per joint, its index in the override (or none),
         // and whether the override wrote the joint's bound node, which goes
@@ -919,6 +932,8 @@ namespace runtime
             return false;
         }
         m_impl->graph = animation::graph_instance{std::move(graph), m_impl->skeleton, m_impl->clips};
+        m_impl->motion_databases.clear();
+        m_impl->spring_started = false;
         m_impl->ik_goals.assign(m_impl->graph.ik_count(), impl::ik_goal{});
         m_impl->pelvis_drop = 0.0f;
         if (!m_impl->graph.is_valid())
@@ -1070,6 +1085,188 @@ namespace runtime
             m_impl->ik_goals[ik].rotation = math::normalize(*rotation);
         }
         return true;
+    }
+
+    void animator_component::set_desired_velocity(const math::vec3& velocity, const std::optional<math::vec3>& facing)
+    {
+        m_impl->desired_velocity = velocity;
+        m_impl->desired_facing = facing;
+    }
+
+    void animator_component::clear_desired_velocity()
+    {
+        m_impl->desired_velocity.reset();
+        m_impl->desired_facing.reset();
+    }
+
+    std::optional<math::vec3> animator_component::desired_velocity() const noexcept
+    {
+        return m_impl ? m_impl->desired_velocity : std::nullopt;
+    }
+
+    void animator_component::set_trajectory(std::span<const trajectory_point> points)
+    {
+        m_impl->trajectory.assign(points.begin(), points.end());
+        std::stable_sort(m_impl->trajectory.begin(),
+                         m_impl->trajectory.end(),
+                         [](const trajectory_point& a, const trajectory_point& b) { return a.time < b.time; });
+    }
+
+    animation::trajectory_spring& animator_component::trajectory_spring() noexcept
+    {
+        return m_impl->spring;
+    }
+
+    void animator_component::prepare_motion_matching(const engine_services* services,
+                                                     double delta_seconds,
+                                                     const std::optional<math::vec3>& fallback_velocity)
+    {
+        if (!m_impl || !m_impl->graph.is_valid() || !m_impl->skeleton)
+        {
+            return;
+        }
+        impl& state = *m_impl;
+        animation::graph_instance& graph = state.graph;
+        const std::span<const std::size_t> motions = graph.motion_matching_motions();
+        if (motions.empty())
+        {
+            return;
+        }
+
+        // The databases: loaded once, handed over once built.
+        const animation::animation_graph& source = *graph.graph();
+        state.motion_databases.resize(source.motions.size());
+        const assets::motion_database* table = nullptr;
+        for (const std::size_t motion : motions)
+        {
+            if (graph.motion_database(motion) == nullptr)
+            {
+                auto& asset = state.motion_databases[motion];
+                if (asset == nullptr)
+                {
+                    asset = animation::load_motion_database(source.motions[motion].database,
+                                                            services != nullptr ? services->asset_database : nullptr,
+                                                            services != nullptr ? services->jobs : nullptr);
+                }
+                if (asset->done() && asset->database() != nullptr)
+                {
+                    graph.set_motion_database(motion, asset->database());
+                }
+            }
+            if (table == nullptr)
+            {
+                table = graph.motion_database(motion);
+            }
+        }
+        if (table == nullptr)
+        {
+            return;
+        }
+        const std::size_t root = state.skeleton->find_joint(table->root);
+        const std::optional<math::vec3> velocity = state.desired_velocity ? state.desired_velocity : fallback_velocity;
+        if (root == no_joint || (state.trajectory.empty() && !velocity.has_value()))
+        {
+            graph.set_motion_trajectory({});
+            return;
+        }
+
+        // The character's frame: the database's root on the ground, facing
+        // the way it faces across it, in the world.
+        std::vector<math::trs> pose =
+            state.graph_pose.size() == state.skeleton->joint_count() ? state.graph_pose : state.skeleton->bind_pose();
+        std::vector<math::mat4> model;
+        state.skeleton->model_matrices(pose, model);
+        const math::trs root_model = math::to_trs(model[root]);
+        const math::vec3 up = math::normalize(table->up);
+        math::vec3 facing = root_model.rotation * table->forward;
+        facing = facing - up * math::dot(facing, up);
+        if (math::length(facing) < 1e-5f)
+        {
+            facing = table->forward;
+        }
+        const math::vec3 ground = root_model.translation - up * math::dot(root_model.translation, up);
+        const math::dmat4 to_world = state.model_to_world(root);
+        const math::dvec3 origin = math::transform_point(to_world, ground);
+        const auto direction = [&to_world](const math::vec3& v)
+        {
+            const math::dvec3 moved =
+                math::transform_point(to_world, v) - math::transform_point(to_world, math::vec3{});
+            return math::normalize(math::vec3{moved});
+        };
+        const math::vec3 world_up = direction(up);
+        const math::vec3 world_facing = direction(math::normalize(facing));
+
+        // A fixed frame over the world's ground, which the spring runs in.
+        math::vec3 reference{1.0f, 0.0f, 0.0f};
+        if (std::abs(math::dot(reference, world_up)) > 0.9f)
+        {
+            reference = math::vec3{0.0f, 1.0f, 0.0f};
+        }
+        const math::vec3 ahead = math::normalize(reference - world_up * math::dot(reference, world_up));
+        const math::vec3 across = math::cross(world_up, ahead);
+        const auto flat = [&ahead, &across](const math::vec3& v)
+        { return math::vec2{math::dot(v, across), math::dot(v, ahead)}; };
+        const auto yaw_of = [](const math::vec2& v) { return std::atan2(v.x, v.y); };
+        const float yaw = yaw_of(flat(world_facing));
+        const float cos_yaw = std::cos(yaw);
+        const float sin_yaw = std::sin(yaw);
+        // From the world's ground frame to the character's: across and forward of its facing.
+        const auto to_character = [cos_yaw, sin_yaw](const math::vec2& v)
+        { return math::vec2{v.x * cos_yaw - v.y * sin_yaw, v.x * sin_yaw + v.y * cos_yaw}; };
+        const auto facing_at = [yaw](float angle) { return math::vec2{std::sin(angle - yaw), std::cos(angle - yaw)}; };
+
+        state.motion_points.clear();
+        if (!state.trajectory.empty())
+        {
+            for (const trajectory_point& point : state.trajectory)
+            {
+                const math::vec3 offset{point.position - origin};
+                state.motion_points.push_back(animation::motion_trajectory_point{
+                    point.time, to_character(flat(offset)), facing_at(yaw_of(flat(point.facing)))});
+            }
+            graph.set_motion_trajectory(state.motion_points);
+            return;
+        }
+
+        const math::vec2 goal_velocity = flat(*velocity);
+        if (state.desired_velocity && state.desired_facing.has_value())
+        {
+            state.goal_yaw = yaw_of(flat(*state.desired_facing));
+        }
+        else if (math::length(goal_velocity) > 0.1f)
+        {
+            state.goal_yaw = yaw_of(goal_velocity);
+        }
+        else if (!state.spring_started)
+        {
+            state.goal_yaw = yaw;
+        }
+        if (!state.spring_started)
+        {
+            state.spring.reset(math::vec2{0.0f, 0.0f}, yaw);
+            state.spring_started = true;
+        }
+        state.spring.update(goal_velocity, state.goal_yaw, static_cast<float>(delta_seconds));
+        std::vector<float> times;
+        for (const assets::motion_feature& feature : table->features)
+        {
+            if ((feature.kind == assets::motion_feature_kind::trajectory_position ||
+                 feature.kind == assets::motion_feature_kind::trajectory_facing) &&
+                std::find(times.begin(), times.end(), feature.time) == times.end())
+            {
+                times.push_back(feature.time);
+            }
+        }
+        std::sort(times.begin(), times.end());
+        for (const float time : times)
+        {
+            math::vec2 offset;
+            float predicted = 0.0f;
+            state.spring.predict(goal_velocity, state.goal_yaw, time, offset, predicted);
+            state.motion_points.push_back(
+                animation::motion_trajectory_point{time, to_character(offset), facing_at(predicted)});
+        }
+        graph.set_motion_trajectory(state.motion_points);
     }
 
     void animator_component::prepare_ik(const ground_query& query, double delta_seconds)
@@ -1853,6 +2050,22 @@ namespace runtime
             }
 #endif
             stepped.animator->prepare_ik(query, *stepped.seconds);
+
+            // A character controller the animation does not walk walks at the velocity it is asked for.
+            std::optional<math::vec3> walking;
+#if ALPHA_WITH_PHYSICS
+            if (stepped.animator->root_motion_target_mode() != root_motion_mode::character_controller)
+            {
+                if (const auto* controller = stepped.owner->get_component<character_controller_component>();
+                    controller != nullptr)
+                {
+                    walking = controller->move_velocity();
+                }
+            }
+            stepped.animator->prepare_motion_matching(services, *stepped.seconds, walking);
+#else
+            stepped.animator->prepare_motion_matching(services_of(*stepped.owner), *stepped.seconds, walking);
+#endif
         }
 
         // An animator's step touches its own state alone (its layers, or its

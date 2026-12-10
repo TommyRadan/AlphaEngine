@@ -178,6 +178,11 @@ namespace assets
 
         std::vector<motion_feature> features;
         float sample_rate{30.0f};
+        // The source's root joint and model-space axes: the character's
+        // frame is the root's place on the ground and its facing across it.
+        std::string root{"hips"};
+        core::math::vec3 up{0.0f, 1.0f, 0.0f};
+        core::math::vec3 forward{0.0f, 0.0f, 1.0f};
         std::vector<std::string> tags;
         // The numbers a frame holds, the sum of its features' dimensions.
         std::size_t dimensions{0};
@@ -222,6 +227,13 @@ namespace assets
     ALPHA_API std::optional<motion_database> build_motion_database(const motion_database_source& source,
                                                                    const gltf_document& model,
                                                                    std::string* error = nullptr);
+
+    /**
+     * @brief The frame of clip @p clip nearest @p time (seconds of its
+     *        animation), clamped to the clip's frames; @ref motion_database::npos
+     *        for an unknown clip or one without frames.
+     */
+    ALPHA_API std::size_t motion_database_frame(const motion_database& database, std::size_t clip, float time) noexcept;
 
     /** @brief The binary form of @p database (little-endian, the same bytes for the same database). */
     ALPHA_API std::vector<std::byte> write_motion_database(const motion_database& database);

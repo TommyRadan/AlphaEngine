@@ -14,6 +14,8 @@ target_sources(alpha_world PRIVATE
     ik.hpp
     inertialization.cpp
     inertialization.hpp
+    motion_matching.cpp
+    motion_matching.hpp
     retarget.cpp
     retarget.hpp
     skeleton.cpp

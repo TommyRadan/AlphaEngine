@@ -10,7 +10,9 @@
 
 #pragma once
 
+#include <array>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <span>
@@ -24,6 +26,7 @@
 #include <runtime/animation/animation_graph.hpp>
 #include <runtime/animation/full_body_ik.hpp>
 #include <runtime/animation/inertialization.hpp>
+#include <runtime/animation/motion_matching.hpp>
 #include <runtime/animation/skeleton.hpp>
 
 namespace runtime::animation
@@ -66,6 +69,23 @@ namespace runtime::animation
         std::size_t from_state{no_graph_index};
         std::size_t to_state{no_graph_index};
         std::size_t transition{no_graph_index};
+    };
+
+    /** @brief Where a motion matching motion of a @ref graph_instance stands. */
+    struct motion_matching_status
+    {
+        // The database clip playing and its time in its animation, in
+        // seconds; npos before the first search.
+        std::size_t clip{assets::motion_database::npos};
+        float time{0.0f};
+        // The frame nearest that time, and whether its clip is mirrored.
+        std::size_t frame{assets::motion_database::npos};
+        bool mirrored{false};
+        // The cost of the latest search's match, and how many searches and
+        // jumps to another frame it has made.
+        float cost{0.0f};
+        std::uint64_t searches{0};
+        std::uint64_t jumps{0};
     };
 
     /**
@@ -115,6 +135,21 @@ namespace runtime::animation
      * sum), the layers in order over the bind pose, each by its weight and
      * mask. @ref evaluate_weights does the same for the morph-target weights
      * a joint's clips drive.
+     *
+     * A state whose motion is a @ref motion_kind::motion_matching one plays
+     * the frames of the motion database it is given
+     * (@ref set_motion_database; the bind pose until then), one clip at a
+     * time at its own time, by the state's speed: every
+     * @ref graph_motion::search_interval seconds of it, and whenever the clip
+     * playing runs out of frames, it measures the frame playing
+     * (@ref assets::motion_frame_features), puts the trajectory it is asked
+     * to follow (@ref set_motion_trajectory) in place of the frame's own,
+     * and searches the database for the best frame, carrying on costing
+     * @ref graph_motion::switch_cost less than jumping. A jump to another
+     * frame inertializes the pose over @ref graph_motion::blend_time. Its
+     * normalised time counts its seconds. A mirrored clip's pose is
+     * mirrored through the skeleton (@ref pose_mirror), and so is its root
+     * motion; its events fire as authored.
      */
     struct ALPHA_API graph_instance
     {
@@ -191,6 +226,34 @@ namespace runtime::animation
 
         /** @brief Whether an inertialization was still decaying in the latest @ref evaluate. */
         bool is_inertializing() const noexcept;
+
+        /** @brief The graph's motion matching motions, in the order the graph lists them. */
+        std::span<const std::size_t> motion_matching_motions() const noexcept;
+
+        /**
+         * @brief Gives motion matching motion @p motion the database it plays
+         *        (null: none, the bind pose), its clips found among the
+         *        instance's clips by their animations' names (a clip no
+         *        animation names plays the bind pose, logged). The motion
+         *        starts again from the frame its next search finds. False for
+         *        a motion that is not a motion matching one.
+         */
+        bool set_motion_database(std::size_t motion, std::shared_ptr<const assets::motion_database> database);
+
+        /** @brief The database motion @p motion plays; null before one is set. */
+        const assets::motion_database* motion_database(std::size_t motion) const noexcept;
+
+        /**
+         * @brief The trajectory the motion matching motions are asked to
+         *        follow, in the character's frame (@ref motion_trajectory_point,
+         *        sampled with @ref sample_trajectory); empty, each carries on
+         *        the trajectory of the frame it plays. Kept until changed.
+         */
+        void set_motion_trajectory(std::span<const motion_trajectory_point> points);
+        std::span<const motion_trajectory_point> motion_trajectory() const noexcept;
+
+        /** @brief Where motion matching motion @p motion stands; an empty status for another motion. */
+        motion_matching_status motion_matching(std::size_t motion) const noexcept;
 
         /** @brief Where layer @p layer stands; an empty status for an unknown layer. */
         graph_layer_status status(std::size_t layer) const noexcept;
@@ -327,6 +390,37 @@ namespace runtime::animation
             const animation_clip* clip{nullptr};
             float time{0.0f};
             float weight{0.0f};
+            // Posed mirrored, through m_mirror.
+            bool mirrored{false};
+        };
+
+        // What a motion matching motion played over the latest step: a
+        // clip of its database from one time to another.
+        struct matcher_segment
+        {
+            std::size_t clip{0};
+            float from{0.0f};
+            float to{0.0f};
+        };
+
+        // A motion matching motion's playback.
+        struct matcher_state
+        {
+            std::shared_ptr<const assets::motion_database> database;
+            // Per database clip, the animator's clip of its animation.
+            std::vector<const animation_clip*> clips;
+            std::uint32_t required_tags{0};
+            std::uint32_t excluded_tags{0};
+            std::size_t clip{assets::motion_database::npos};
+            float time{0.0f};
+            float since_search{0.0f};
+            float cost{0.0f};
+            std::uint64_t searches{0};
+            std::uint64_t jumps{0};
+            std::array<matcher_segment, 2> segments{};
+            std::size_t segment_count{0};
+            // The advance it last moved on, so a motion two states play moves once.
+            std::uint64_t stepped{0};
         };
 
         // A movement of the root joint over part of a step: translation in
@@ -337,10 +431,14 @@ namespace runtime::animation
             core::math::quat rotation{};
         };
 
-        core::math::trs root_local(const animation_clip& clip, float time) const;
+        core::math::trs root_local(const animation_clip& clip, float time, bool mirrored = false) const;
         root_delta clip_root_delta(std::size_t motion, float from, float to) const;
         root_delta motion_root_delta(std::size_t motion, float from, float to) const;
-        root_delta segment_delta(const animation_clip& clip, float from_time, float to_time) const;
+        root_delta
+        segment_delta(const animation_clip& clip, float from_time, float to_time, bool mirrored = false) const;
+        root_delta matcher_root_delta(std::size_t motion) const;
+        void advance_matcher(std::size_t motion, float dt);
+        void search_matcher(std::size_t motion, bool forced);
         void measure_root_motion();
         void collect_events();
         void motion_events(std::size_t motion, float from, float to, float weight, std::size_t layer);
@@ -408,6 +506,17 @@ namespace runtime::animation
         inertia_request m_inertia{};
         pose_inertializer m_pose_inertia;
         std::vector<weight_inertializer> m_weight_inertia;
+
+        // The motion matching motions' playback (one per graph motion, used
+        // by those of that kind), the trajectory they follow, the mirror
+        // their mirrored clips pose through, and the advances made.
+        std::vector<matcher_state> m_matchers;
+        std::vector<std::size_t> m_matching_motions;
+        std::vector<motion_trajectory_point> m_trajectory;
+        pose_mirror m_mirror;
+        std::uint64_t m_advances{0};
+        std::vector<float> m_raw_query;
+        std::vector<float> m_query;
 
         // Scratch reused across evaluations.
         std::vector<clip_sample> m_samples;

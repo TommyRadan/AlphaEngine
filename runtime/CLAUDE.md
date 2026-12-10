@@ -399,7 +399,7 @@ its pose sampled between the last two steps in the `animation` stage) and `runti
 (`runtime::gltf_skeleton` and `runtime::gltf_clips` build them alone, the skeleton carrying the document's humanoid rig,
 so `skeleton::find_joint` finds a joint by the humanoid bone it is when no joint has the name, and a graph naming `hips` or `left_foot` drives every rig that maps them);
 and the **animation graph** (`animation_graph.hpp`: parameters, layers that override or add over the ones before them by weight and joint mask,
-each a state machine whose states play a clip or a 1D or 2D blend space and whose transitions cross-fade or inertialize on conditions, exit times and interruption rules, read from a `.animgraph.json` asset,
+each a state machine whose states play a clip, a 1D or 2D blend space or a motion database (motion matching, below) and whose transitions cross-fade or inertialize on conditions, exit times and interruption rules, read from a `.animgraph.json` asset,
 which the asset database gives a GUID and the cook copies, with `load_animation_graph` or, by path or GUID, `load_animation_graph_reference`),
 which a character plays through a `graph_instance` of its own (`graph_instance.hpp`: its parameter values and its layers' states, evaluated into a local pose and morph-target weights):
 an inertialized transition (`transition_blend::inertialize`) plays the state it enters alone at once and decays the difference of the pose that showed, and of its velocity, by a quintic over its duration
@@ -419,6 +419,16 @@ lays it along the slope and lowers the pelvis for the lowest foot (`foot_placeme
 **full-body IK** (`full_body_ik.hpp`) solves the graph's `full_body` solvers together, after the others, as effectors on any joints (a position, an optional rotation, a weight eased over the solver's `blend_time`):
 a position-based solve over the chains from the effectors up to the pelvis that keeps every bone's length, moves the pelvis and spine by their stiffness and holds each joint to the cone or hinge of the skeleton's ragdoll asset where the graph names one (`full_body_ik_settings`),
 in a fixed number of passes, and a full-body foot that stands on the ground takes its target from foot placement with the pelvis left to the solve.
+
+**Motion matching** (`motion_matching.hpp`): a graph state whose motion is a `motion_matching` one plays the frames of a motion database (`assets/motion_database.hpp`) in place of a clip,
+one clip of it at a time, and every `search_interval` seconds, or when its clip runs out of frames, measures the frame playing, puts the trajectory it is asked to follow in place of the frame's own,
+searches the database (its clips held to the state's `tags` and `exclude`, carrying on cheaper by `switch_cost`) and jumps to the best frame, inertialized over `blend_time`,
+a mirrored frame posed, and its root motion measured, through the skeleton's `pose_mirror` (each joint as its counterpart on the other side, by the humanoid rig or the joints' names);
+the animator loads the database the graph names (`load_motion_database`: the cooked table in cooked content, else the `.motiondb.json` source built from its model on the job pool, shared while held)
+and, before each step, hands the graph the trajectory in the frame of the database's root on the ground: the world points `set_trajectory` gave,
+or the one a `trajectory_spring` predicts (critically damped springs on the velocity and the facing) from the velocity `set_desired_velocity` asks for,
+else from the velocity a character controller on its node walks at while its root motion does not walk it;
+Lua's animator `set_desired_velocity` and `set_trajectory` reach them.
 
 **Retargeting** (`retarget.hpp`): a `retargeter` plays one skeleton's poses and clips on another of other proportions, joint names and joint axes through the humanoid rig both map,
 each shared bone turned in the target's model space by the turn its source bone makes from its bind pose, seen through the turn from the source's bind frame onto the target's,

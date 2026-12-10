@@ -304,6 +304,50 @@ namespace
         };
         animator["inertialize"] = [](const component_ref& self, float duration)
         { graph_of(self).inertialize(duration); };
+        animator["set_desired_velocity"] =
+            [](const component_ref& self, const sol::object& velocity, const sol::optional<math::vec3>& facing)
+        {
+            auto& component = resolve_as<runtime::animator_component>(self);
+            if (velocity.get_type() == sol::type::lua_nil || velocity.get_type() == sol::type::none)
+            {
+                component.clear_desired_velocity();
+                return;
+            }
+            if (!velocity.is<math::vec3>())
+            {
+                raise("a desired velocity is a vec3, not a " + lua_type_name(velocity));
+            }
+            component.set_desired_velocity(velocity.as<math::vec3>(),
+                                           facing ? std::optional<math::vec3>{*facing} : std::nullopt);
+        };
+        animator["set_trajectory"] = [](const component_ref& self, const sol::optional<sol::table>& points)
+        {
+            auto& component = resolve_as<runtime::animator_component>(self);
+            std::vector<runtime::animator_component::trajectory_point> trajectory;
+            if (points)
+            {
+                for (std::size_t i = 1; i <= points->size(); ++i)
+                {
+                    const sol::optional<sol::table> entry = (*points)[i];
+                    if (!entry)
+                    {
+                        raise("a trajectory is a list of { time, position, facing } tables");
+                    }
+                    runtime::animator_component::trajectory_point point;
+                    point.time = entry->get_or("time", 0.0f);
+                    const sol::optional<math::dvec3> position = (*entry)["position"];
+                    const sol::optional<math::vec3> facing = (*entry)["facing"];
+                    if (!position || !facing)
+                    {
+                        raise("a trajectory point has a position and a facing (vec3)");
+                    }
+                    point.position = *position;
+                    point.facing = *facing;
+                    trajectory.push_back(point);
+                }
+            }
+            component.set_trajectory(trajectory);
+        };
         animator["layer_weight"] = [](const component_ref& self, const sol::object& layer)
         {
             const runtime::animation::graph_instance& graph = graph_of(self);

@@ -27,7 +27,7 @@ namespace assets
         using json = nlohmann::json;
 
         constexpr std::size_t k_max_tags = 32;
-        constexpr std::uint32_t k_format_version = 1;
+        constexpr std::uint32_t k_format_version = 2;
         constexpr std::array<char, 4> k_magic{'A', 'M', 'D', 'B'};
 
         struct named_kind
@@ -511,6 +511,18 @@ namespace assets
         return {};
     }
 
+    std::size_t motion_database_frame(const motion_database& database, std::size_t clip, float time) noexcept
+    {
+        if (clip >= database.clips.size() || database.clips[clip].frame_count == 0)
+        {
+            return motion_database::npos;
+        }
+        const motion_database_clip& range = database.clips[clip];
+        const float offset = std::round((time - range.start) * database.sample_rate);
+        const float last = static_cast<float>(range.frame_count - 1);
+        return range.first_frame + static_cast<std::size_t>(std::clamp(offset, 0.0f, last));
+    }
+
     std::uint32_t motion_database::tag_mask(std::string_view name) const noexcept
     {
         for (std::size_t i = 0; i < tags.size(); ++i)
@@ -720,6 +732,7 @@ namespace assets
         motion_database database;
         database.features = source.features;
         database.sample_rate = source.sample_rate;
+        database.root = source.root;
         for (const motion_clip_range& clip : source.clips)
         {
             for (const std::string& tag : clip.tags)
@@ -740,6 +753,8 @@ namespace assets
         axes.up = math::normalize(source.up);
         axes.forward = math::normalize(source.forward - axes.up * math::dot(source.forward, axes.up));
         axes.across = math::cross(axes.up, axes.forward);
+        database.up = axes.up;
+        database.forward = axes.forward;
 
         const std::size_t root = find_joint(model, source.root);
         if (root == gltf_npos)
@@ -1004,6 +1019,13 @@ namespace assets
         out.raw(k_magic.data(), k_magic.size());
         out.u32(k_format_version);
         out.f32(database.sample_rate);
+        out.text(database.root);
+        for (const math::vec3& axis : {database.up, database.forward})
+        {
+            out.f32(axis.x);
+            out.f32(axis.y);
+            out.f32(axis.z);
+        }
         out.u32(static_cast<std::uint32_t>(database.dimensions));
         out.u32(static_cast<std::uint32_t>(database.features.size()));
         for (const motion_feature& feature : database.features)
@@ -1057,6 +1079,13 @@ namespace assets
         }
         motion_database database;
         database.sample_rate = in.f32();
+        database.root = in.text();
+        for (math::vec3* axis : {&database.up, &database.forward})
+        {
+            axis->x = in.f32();
+            axis->y = in.f32();
+            axis->z = in.f32();
+        }
         database.dimensions = in.u32();
         database.features.resize(in.count(16));
         for (motion_feature& feature : database.features)

@@ -40,6 +40,7 @@ namespace core
 namespace runtime
 {
     struct node;
+    struct engine_services;
     struct scene_manager;
 
     /** @brief "No clip" / "no state" for the lookups below. */
@@ -322,6 +323,68 @@ namespace runtime
          *        animators advance, with the physics world's ray casts.
          */
         void prepare_ik(const ground_query& query, double delta_seconds);
+
+        /**
+         * @brief A point of the trajectory a character's motion matching is
+         *        asked to follow, in the world: where it should be and which
+         *        way it should face @ref time seconds on.
+         */
+        struct trajectory_point
+        {
+            float time{0.0f};
+            core::math::dvec3 position{0.0, 0.0, 0.0};
+            core::math::vec3 facing{0.0f, 1.0f, 0.0f};
+        };
+
+        /**
+         * @brief Asks the graph's motion matching to move at the world-space
+         *        @p velocity (m/s, its part along the up axis ignored),
+         *        facing @p facing, or, without one, the way it moves (and,
+         *        standing still, the way it faced last). Each step a
+         *        @ref animation::trajectory_spring predicts the trajectory
+         *        that brings the character to them, which the graph matches
+         *        (@ref animation::graph_instance::set_motion_trajectory). Kept
+         *        until changed or cleared.
+         */
+        void set_desired_velocity(const core::math::vec3& velocity,
+                                  const std::optional<core::math::vec3>& facing = std::nullopt);
+
+        /** @brief Stops asking for a velocity: the frames carry on their own trajectories. */
+        void clear_desired_velocity();
+
+        /** @brief The velocity @ref set_desired_velocity asked for, if any. */
+        std::optional<core::math::vec3> desired_velocity() const noexcept;
+
+        /**
+         * @brief Asks the graph's motion matching to follow @p points, world
+         *        places and facings by time, in place of a predicted
+         *        trajectory, from the next step until changed or cleared (an
+         *        empty span clears it).
+         */
+        void set_trajectory(std::span<const trajectory_point> points);
+
+        /** @brief The spring that predicts the trajectory from the desired velocity: its halflives may be tuned. */
+        animation::trajectory_spring& trajectory_spring() noexcept;
+
+        /**
+         * @brief Readies the graph's motion matching for the coming step:
+         *        loads the databases its motion matching motions name
+         *        (@ref animation::load_motion_database, through @p services'
+         *        asset database and job pool, either may be null), and hands
+         *        the graph the trajectory to follow in the character's frame,
+         *        the frame of the motion database's root on the ground: the one
+         *        @ref set_trajectory gave, else the one the spring predicts
+         *        from the desired velocity (@ref set_desired_velocity, else
+         *        @p fallback_velocity), moved on by @p delta_seconds, else
+         *        none. Main thread only: run by @ref advance_animators, which
+         *        hands the velocity a character controller on the animator's
+         *        node walks at (@ref character_controller_component::move_velocity)
+         *        as the fallback while the animator's root motion does not
+         *        walk it.
+         */
+        void prepare_motion_matching(const engine_services* services,
+                                     double delta_seconds,
+                                     const std::optional<core::math::vec3>& fallback_velocity = std::nullopt);
 
         /** @brief The root motion target's mode; @ref root_motion_mode::none without one. */
         root_motion_mode root_motion_target_mode() const noexcept;

@@ -36,6 +36,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     assets/mesh_data.hpp
     assets/mesh_distance_field.hpp
     assets/mesh_generators.hpp
+    assets/motion_database.hpp
     assets/navmesh_build.hpp
     assets/navmesh_data.hpp
     assets/particle_effect.hpp
@@ -233,6 +234,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/animation/full_body_ik.hpp
     runtime/animation/graph_instance.hpp
     runtime/animation/inertialization.hpp
+    runtime/animation/motion_matching.hpp
     runtime/animation/retarget.hpp
     runtime/animation/skeleton.hpp
     runtime/animation/update_lod.hpp

@@ -136,6 +136,10 @@ namespace runtime::animation
         blend_1d,
         // Children placed on a plane of two parameters, blended by gradient-band interpolation.
         blend_2d,
+        // The frames of a motion database, searched for the one that best
+        // carries on the pose towards the trajectory asked for
+        // (runtime/animation/motion_matching.hpp).
+        motion_matching,
     };
 
     /** @brief A child of a blend space: the motion it plays and where it sits. */
@@ -165,6 +169,18 @@ namespace runtime::animation
         std::size_t parameter_x{no_graph_index};
         std::size_t parameter_y{no_graph_index};
         std::vector<blend_child> children;
+
+        // motion_kind::motion_matching: the motion database (a path or a
+        // GUID); every how many seconds it searches; over how many seconds
+        // a jump to another frame is inertialized; what a jump costs over
+        // carrying on, in the database's normalised units; and the tags a
+        // clip must carry and must not carry to be chosen.
+        std::string database;
+        float search_interval{0.1f};
+        float blend_time{0.2f};
+        float switch_cost{0.1f};
+        std::vector<std::string> required_tags;
+        std::vector<std::string> excluded_tags;
     };
 
     /** @brief A state of a layer's state machine: the motion it plays and how fast. */
@@ -437,7 +453,12 @@ namespace runtime::animation
      * @endcode
      * A motion is a clip's name, @c {"clip", "loop", "speed"},
      * @c {"blend_1d": <parameter>, "children"} or
-     * @c {"blend_2d": [<x>, <y>], "children"} (positions @c [x, y]). A
+     * @c {"blend_2d": [<x>, <y>], "children"} (positions @c [x, y]) or
+     * @c {"motion_matching": <database>, "search_interval", "blend_time",
+     * "switch_cost", "tags", "exclude"} (a motion database by path or GUID,
+     * the seconds between searches, the inertialization of a jump, its cost,
+     * and the tags its clips must and must not carry; not a blend space's
+     * child). A
      * transition with no @c "from", or @c "from": "*", leaves any state.
      * A condition's @c "test" is @c "greater", @c "less", @c "equals",
      * @c "not_equals", @c "true" or @c "false" (by default @c "true"), with
