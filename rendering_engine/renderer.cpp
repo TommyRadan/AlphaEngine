@@ -589,7 +589,15 @@ void rendering_engine::renderer::init(const render_services& services)
                                                                              vrs_classification{
                                                                                  .allow_4x4 = true,
                                                                              });
-        if (variable_rate_shading->supported())
+        if (variable_rate_shading->supported() && variable_rate_shading->uses_rate_maps())
+        {
+            scene->set_variable_rate_shading(variable_rate_shading.get());
+            LOG_INF("renderer: variable-rate shading on: the opaque queue draws through a rasterization rate map "
+                    "built from %ux%u-pixel tiles' rates, collapsed to columns and rows",
+                    variable_rate_shading->tile(),
+                    variable_rate_shading->tile());
+        }
+        else if (variable_rate_shading->supported())
         {
             scene->set_variable_rate_shading(variable_rate_shading.get());
             LOG_INF("renderer: variable-rate shading on: the opaque draws read a shading rate image of %ux%u-pixel "

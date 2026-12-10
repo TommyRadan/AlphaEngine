@@ -354,8 +354,10 @@ namespace rendering_engine
          * shading rate, Direct3D 12's variable shading rate tier 2), the variable-rate shading pass classifies each
          * tile of the previous frame's image (@c rendering_engine::variable_rate_shading_pass,
          * rendering_engine/variable_rate_shading.hpp) and the scene pass's opaque, not alpha-tested draws take their
-         * rate from it; the rest shade at full rate. Without the feature (WebGPU, Metal, lavapipe) everything shades
-         * at full rate and the renderer says so once. Off by default. Read once during rendering-engine init.
+         * rate from it; the rest shade at full rate. On a device with rasterization rate maps in its place (Metal),
+         * the classification is collapsed to columns and rows and the opaque queue draws through that map, resolved
+         * into the scene colour and depth before the rest. Without either (WebGPU, lavapipe) everything shades at
+         * full rate and the renderer says so once. Off by default. Read once during rendering-engine init.
          */
         bool variable_rate_shading{false};
 

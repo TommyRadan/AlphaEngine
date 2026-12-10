@@ -42,6 +42,7 @@
 #include <array>
 #include <cstdint>
 #include <span>
+#include <vector>
 
 #include <core/export.hpp>
 #include <rendering_engine/gpu/rasterization_rate.hpp>
@@ -130,6 +131,22 @@ namespace rendering_engine
      */
     ALPHA_API gpu::rasterization_rate_map vrs_rasterization_rate_map(
         std::span<const uint32_t> rate_words, uint32_t tiles_x, uint32_t tiles_y, uint32_t width, uint32_t height);
+
+    /**
+     * @brief The side, in pixels, of the tiles the classification runs on
+     *        for a rasterization rate map, which has no tile size of its
+     *        own.
+     */
+    constexpr uint32_t vrs_rate_map_tile = 16;
+
+    /**
+     * @brief The buffer the resolve of a scene drawn through a rate map
+     *        reads (@c shaders/passes/rasterization_rate_resolve.hlsl): the
+     *        screen's width, then @p layout's physical x of each screen
+     *        column, then its physical y of each row. Empty for a layout
+     *        with no columns or rows.
+     */
+    ALPHA_API std::vector<float> pack_rate_map_mapping(const gpu::rasterization_rate_layout& layout);
 
     /** @brief The colour the tools' overlay shows the rate @p rate in: red where it is coarsest, clear at 1x1. */
     ALPHA_API std::array<float, 4> vrs_overlay_color(gpu::shading_rate rate) noexcept;

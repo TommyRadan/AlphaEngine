@@ -225,3 +225,36 @@ TEST_CASE("variable-rate shading: a flat image's rate map is coarse everywhere, 
     CHECK_FALSE(gpu::rasterization_rate_map_valid(empty));
     CHECK(empty.columns.empty());
 }
+
+TEST_CASE("variable-rate shading: the resolve's mapping is the width, then the columns, then the rows")
+{
+    gpu::rasterization_rate_layout layout;
+    layout.physical_width = 3;
+    layout.physical_height = 2;
+    layout.physical_x = {0.5f, 0.75f, 1.0f, 2.5f};
+    layout.physical_y = {0.5f, 1.5f};
+    const std::vector<float> mapping = re::pack_rate_map_mapping(layout);
+    CHECK(mapping == std::vector<float>{4.0f, 0.5f, 0.75f, 1.0f, 2.5f, 0.5f, 1.5f});
+
+    CHECK(re::pack_rate_map_mapping(gpu::rasterization_rate_layout{}).empty());
+}
+
+TEST_CASE("variable-rate shading: without rate maps the pass maps nothing")
+{
+    gpu::backend::null::null_device device;
+    REQUIRE_FALSE(device.features().rasterization_rate_map);
+    re::variable_rate_shading_pass pass{device, re::vrs_classification{}};
+    CHECK_FALSE(pass.uses_rate_maps());
+}
+
+TEST_CASE("variable-rate shading: the rate map's resolve compiles to SPIR-V and DXIL")
+{
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+    for (const gpu::shader_target target : {gpu::shader_target::spirv, gpu::shader_target::dxil})
+    {
+        CAPTURE(static_cast<int>(target));
+        CHECK_FALSE(gpu::compile_library_shader(
+                        "passes/rasterization_rate_resolve.hlsl", gpu::shader_stage::fragment, {}, target)
+                        .empty());
+    }
+}

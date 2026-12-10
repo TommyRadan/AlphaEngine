@@ -202,6 +202,7 @@
     {"path": "passes/tonemap.hlsl", "stage": "fragment", "defines": [["USE_COLOR_GRADING", "1"], ["USE_AUTO_EXPOSURE", "1"], ["USE_FILM_EFFECTS", "1"]]},
     {"path": "passes/tonemap.hlsl", "stage": "fragment", "defines": [["USE_COLOR_GRADING", "1"], ["USE_FILM_EFFECTS", "1"]]},
     {"path": "passes/tonemap.hlsl", "stage": "fragment", "defines": [["USE_FILM_EFFECTS", "1"]]},
+    {"path": "passes/rasterization_rate_resolve.hlsl", "stage": "fragment", "defines": []},
     {"path": "passes/variable_rate_shading.hlsl", "stage": "compute", "defines": []},
     {"path": "passes/variable_rate_shading_overlay.hlsl", "stage": "fragment", "defines": []},
     {"path": "passes/velocity.hlsl", "stage": "fragment", "defines": []},

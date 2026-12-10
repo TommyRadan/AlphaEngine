@@ -55,7 +55,10 @@ namespace rendering_engine
 {
     // What the pass keeps for one view: the buffer the rates are ORed into,
     // the image they are copied into, the group over the inputs it was built
-    // with, and whether the image holds a classification of this size.
+    // with, and whether the image holds a classification of this size; on a
+    // rate-map device, in place of the image, the frame slots' read-back
+    // buffers, the map built last with its physical target, mapping and
+    // resolve group, and what a new map replaced, until the next frame.
     struct variable_rate_shading_pass::view_state final : pass_view_state
     {
         explicit view_state(gpu::device& device) : device(&device) {}
@@ -63,6 +66,15 @@ namespace rendering_engine
         ~view_state() override
         {
             release();
+            retire_rate_map();
+            destroy_retired();
+            for (readback_slot& slot : readback)
+            {
+                if (slot.buffer.valid())
+                {
+                    device->destroy(slot.buffer);
+                }
+            }
         }
 
         view_state(const view_state&) = delete;
@@ -94,6 +106,100 @@ namespace rendering_engine
             classified = false;
         }
 
+        // Moves the map's target, mapping and group to the retired list:
+        // the scene pass may have taken them for the frame being recorded.
+        void retire_rate_map()
+        {
+            if (resolve_group.valid())
+            {
+                retired_groups.push_back(resolve_group);
+                resolve_group = {};
+            }
+            if (physical.valid())
+            {
+                retired_targets.push_back(physical);
+                physical = {};
+            }
+            if (mapping.valid())
+            {
+                retired_buffers.push_back(mapping);
+                mapping = {};
+            }
+            map = {};
+        }
+
+        void destroy_retired()
+        {
+            for (const gpu::bind_group retired : retired_groups)
+            {
+                device->destroy(retired);
+            }
+            for (const gpu::render_target retired : retired_targets)
+            {
+                device->destroy(retired);
+            }
+            for (const gpu::buffer retired : retired_buffers)
+            {
+                device->destroy(retired);
+            }
+            retired_groups.clear();
+            retired_targets.clear();
+            retired_buffers.clear();
+        }
+
+        // Builds what the scene pass draws @p next through: the map's
+        // physical target, the mapping of the screen onto it and the
+        // resolve's group over both. False, with no map kept, where the
+        // device refuses the map or a resource could not be made.
+        bool adopt_rate_map(const variable_rate_shading_pass& owner, const gpu::rasterization_rate_map& next)
+        {
+            retire_rate_map();
+            gpu::rasterization_rate_layout layout;
+            if (!device->map_rasterization_rate(next, layout) || layout.physical_width == 0 ||
+                layout.physical_height == 0)
+            {
+                return false;
+            }
+            const std::vector<float> table = pack_rate_map_mapping(layout);
+            gpu::buffer_descriptor mapping_descriptor{};
+            mapping_descriptor.size = table.size() * sizeof(float);
+            mapping_descriptor.usage = gpu::buffer_usage_storage;
+            mapping_descriptor.hint = gpu::buffer_usage_hint::static_data;
+            mapping_descriptor.initial_data = table.data();
+            mapping = device->create_buffer(mapping_descriptor);
+
+            gpu::render_target_descriptor target_descriptor{};
+            target_descriptor.color = {{view_scene_color_format}};
+            target_descriptor.width = layout.physical_width;
+            target_descriptor.height = layout.physical_height;
+            target_descriptor.with_depth = true;
+            target_descriptor.depth.format = view_scene_depth_format;
+            physical = device->create_render_target(target_descriptor);
+            if (!mapping.valid() || !physical.valid())
+            {
+                retire_rate_map();
+                return false;
+            }
+
+            gpu::bind_group_descriptor group_descriptor{};
+            group_descriptor.layout = owner.m_resolve_layout;
+            group_descriptor.entries.push_back(texture_slot(0, device->render_target_color_texture(physical)));
+            group_descriptor.entries.push_back(texture_slot(1, device->render_target_depth_texture(physical)));
+            gpu::binding_value mapping_slot{};
+            mapping_slot.binding = 2;
+            mapping_slot.kind = gpu::binding_kind::storage_buffer;
+            mapping_slot.buffer_value = mapping;
+            group_descriptor.entries.push_back(mapping_slot);
+            resolve_group = device->create_bind_group(group_descriptor);
+            if (!resolve_group.valid())
+            {
+                retire_rate_map();
+                return false;
+            }
+            map = next;
+            return true;
+        }
+
         bool build(const variable_rate_shading_pass& owner,
                    gpu::texture color,
                    gpu::texture motion,
@@ -119,6 +225,9 @@ namespace rendering_engine
                 buffer_descriptor.hint = gpu::buffer_usage_hint::static_data;
                 rates = device->create_buffer(buffer_descriptor);
 
+                // On a rate-map device the image is the way the rates reach
+                // the read-back buffer, a texel a byte as the buffer packs
+                // them.
                 gpu::texture_descriptor image_descriptor{};
                 image_descriptor.format = gpu::texture_format::r8_uint;
                 image_descriptor.width = tiles_x;
@@ -126,7 +235,8 @@ namespace rendering_engine
                 image_descriptor.min_filter = gpu::filter_mode::nearest;
                 image_descriptor.mag_filter = gpu::filter_mode::nearest;
                 image_descriptor.usage =
-                    gpu::texture_usage_sampled | gpu::texture_usage_copy_dst | gpu::texture_usage_shading_rate;
+                    gpu::texture_usage_sampled | gpu::texture_usage_copy_dst |
+                    (owner.m_rate_maps ? gpu::texture_usage_copy_src : gpu::texture_usage_shading_rate);
                 image = device->create_texture(image_descriptor);
                 if (!rates.valid() || !image.valid())
                 {
@@ -180,6 +290,23 @@ namespace rendering_engine
         // The image holds this size's classification, from a frame recorded
         // before the one reading it.
         bool classified{false};
+
+        // A frame slot's copy of the rates, and the view size it holds.
+        struct readback_slot
+        {
+            gpu::buffer buffer{};
+            uint32_t width{0};
+            uint32_t height{0};
+            bool written{false};
+        };
+        std::vector<readback_slot> readback;
+        gpu::rasterization_rate_map map;
+        gpu::render_target physical{};
+        gpu::buffer mapping{};
+        gpu::bind_group resolve_group{};
+        std::vector<gpu::bind_group> retired_groups;
+        std::vector<gpu::render_target> retired_targets;
+        std::vector<gpu::buffer> retired_buffers;
     };
 
     variable_rate_shading_pass::variable_rate_shading_pass(gpu::device& device, const vrs_classification& settings)
@@ -187,11 +314,17 @@ namespace rendering_engine
     {
         auto& gpu = *m_device;
         const gpu::device_features& features = gpu.features();
-        m_tile = features.shading_rate_tile_size;
-        m_settings.allow_4x4 = m_settings.allow_4x4 && features.shading_rate_4x4;
         const gpu::texture_usage rate_usage = gpu.format_support(gpu::texture_format::r8_uint);
-        if (!features.compute || !features.shading_rate_image || m_tile == 0 ||
-            (rate_usage & gpu::texture_usage_shading_rate) == 0u || (rate_usage & gpu::texture_usage_copy_dst) == 0u)
+        const bool rate_image = features.shading_rate_image && features.shading_rate_tile_size != 0 &&
+                                (rate_usage & gpu::texture_usage_shading_rate) != 0u &&
+                                (rate_usage & gpu::texture_usage_copy_dst) != 0u;
+        // A rate map takes any rate along each axis, the 4x ones included.
+        m_rate_maps = !rate_image && features.rasterization_rate_map &&
+                      (rate_usage & gpu::texture_usage_copy_src) != 0u &&
+                      (rate_usage & gpu::texture_usage_copy_dst) != 0u;
+        m_tile = rate_image ? features.shading_rate_tile_size : vrs_rate_map_tile;
+        m_settings.allow_4x4 = m_settings.allow_4x4 && (m_rate_maps || features.shading_rate_4x4);
+        if (!features.compute || (!rate_image && !m_rate_maps))
         {
             return;
         }
@@ -226,12 +359,92 @@ namespace rendering_engine
             gpu.write_texture(m_still, still.data(), sizeof(still));
         }
 
-        m_supported = m_pipeline.valid() && m_still.valid();
+        m_supported = m_pipeline.valid() && m_still.valid() && (!m_rate_maps || create_resolve());
+    }
+
+    bool variable_rate_shading_pass::create_resolve()
+    {
+        auto& gpu = *m_device;
+        m_resolve_vertex = gpu::create_library_shader_module(gpu, "passes/fullscreen.hlsl", gpu::shader_stage::vertex);
+        m_resolve_fragment = gpu::create_library_shader_module(
+            gpu, "passes/rasterization_rate_resolve.hlsl", gpu::shader_stage::fragment);
+
+        gpu::buffer_descriptor vertex_descriptor{};
+        vertex_descriptor.size = fullscreen_triangle_vertices.size() * sizeof(float);
+        vertex_descriptor.usage = gpu::buffer_usage_vertex;
+        vertex_descriptor.hint = gpu::buffer_usage_hint::static_data;
+        vertex_descriptor.initial_data = fullscreen_triangle_vertices.data();
+        m_resolve_vertices = gpu.create_buffer(vertex_descriptor);
+
+        gpu::bind_group_layout_descriptor layout{};
+        for (const uint32_t binding : {0u, 1u})
+        {
+            // Read texel by texel, through no sampler.
+            gpu::bind_group_layout_entry texture{binding, gpu::binding_kind::texture};
+            texture.stages = gpu::shader_stages_fragment;
+            texture.own_sampler = false;
+            layout.entries.push_back(texture);
+        }
+        gpu::bind_group_layout_entry mapping{2, gpu::binding_kind::storage_buffer};
+        mapping.stages = gpu::shader_stages_fragment;
+        layout.entries.push_back(mapping);
+        m_resolve_layout = gpu.create_bind_group_layout(layout);
+
+        gpu::vertex_buffer_layout vertex_layout{};
+        vertex_layout.stride = sizeof(float) * 2;
+        vertex_layout.attributes.push_back({0, 2, gpu::scalar_type::float32, 0});
+
+        // Every pixel written, its depth the physical texel's.
+        gpu::depth_state depth{};
+        depth.test_enabled = true;
+        depth.write_enabled = true;
+        depth.compare = gpu::compare_function::always;
+
+        gpu::rasterizer_state rasterizer{};
+        rasterizer.cull = gpu::cull_mode::none;
+        rasterizer.front = gpu::front_face::counter_clockwise;
+        rasterizer.polygon = gpu::polygon_mode::fill;
+
+        gpu::render_target_descriptor scene{};
+        scene.color = {{view_scene_color_format}};
+        scene.with_depth = true;
+        scene.depth.format = view_scene_depth_format;
+
+        gpu::pipeline_descriptor descriptor{};
+        descriptor.vertex_shader = m_resolve_vertex;
+        descriptor.fragment_shader = m_resolve_fragment;
+        descriptor.vertex_buffers.push_back(vertex_layout);
+        descriptor.depth = depth;
+        descriptor.rasterizer = rasterizer;
+        descriptor.bind_group_layouts.push_back(m_resolve_layout);
+        descriptor.attachments = {gpu::attachment_formats::of(scene, true)};
+        m_resolve_pipeline = gpu.create_pipeline(descriptor);
+        return m_resolve_pipeline.valid() && m_resolve_vertices.valid();
     }
 
     variable_rate_shading_pass::~variable_rate_shading_pass()
     {
         auto& gpu = *m_device;
+        if (m_resolve_pipeline.valid())
+        {
+            gpu.destroy(m_resolve_pipeline);
+        }
+        if (m_resolve_layout.valid())
+        {
+            gpu.destroy(m_resolve_layout);
+        }
+        if (m_resolve_vertices.valid())
+        {
+            gpu.destroy(m_resolve_vertices);
+        }
+        if (m_resolve_fragment.valid())
+        {
+            gpu.destroy(m_resolve_fragment);
+        }
+        if (m_resolve_vertex.valid())
+        {
+            gpu.destroy(m_resolve_vertex);
+        }
         if (m_still.valid())
         {
             gpu.destroy(m_still);
@@ -265,6 +478,10 @@ namespace rendering_engine
         const gpu::texture motion = has_motion ? *velocity : m_still;
 
         view_state& state = ctx.view_state<view_state>(this, *m_device);
+        if (m_rate_maps)
+        {
+            update_rate_map(state, ctx.viewport_width, ctx.viewport_height);
+        }
         if ((scene_color->texture != state.bound_color || motion != state.bound_motion ||
              state.width != ctx.viewport_width || state.height != ctx.viewport_height || !state.group.valid()) &&
             !state.build(*this, scene_color->texture, motion, ctx.viewport_width, ctx.viewport_height))
@@ -295,7 +512,111 @@ namespace rendering_engine
         region.width = state.tiles_x;
         region.height = state.tiles_y;
         encoder.copy_buffer_to_texture(state.rates, 0, state.image, region);
+        if (m_rate_maps)
+        {
+            // Read back when this frame slot comes round again
+            // (update_rate_map): a byte a texel, as the rate buffer packs
+            // them, padded to whole words.
+            auto& gpu = *m_device;
+            view_state::readback_slot& slot = state.readback[gpu.frame_slot()];
+            const size_t bytes = words * sizeof(uint32_t);
+            if (!slot.buffer.valid() || slot.width != state.width || slot.height != state.height)
+            {
+                if (slot.buffer.valid())
+                {
+                    gpu.destroy(slot.buffer);
+                }
+                gpu::buffer_descriptor descriptor{};
+                descriptor.size = bytes;
+                descriptor.usage = gpu::buffer_usage_copy_dst;
+                descriptor.hint = gpu::buffer_usage_hint::stream_data;
+                slot.buffer = gpu.create_buffer(descriptor);
+                gpu.set_debug_name(slot.buffer, "shading rate readback");
+            }
+            if (slot.buffer.valid())
+            {
+                encoder.copy_texture_to_buffer(state.image, region, slot.buffer, 0);
+                slot.width = state.width;
+                slot.height = state.height;
+                slot.written = true;
+            }
+        }
         state.classified = true;
+    }
+
+    void variable_rate_shading_pass::update_rate_map(view_state& state, uint32_t view_width, uint32_t view_height)
+    {
+        auto& gpu = *m_device;
+        // What a map replaced the frame before is no longer the scene pass's.
+        state.destroy_retired();
+        if (state.readback.size() < gpu.frames_in_flight())
+        {
+            state.readback.resize(gpu.frames_in_flight());
+        }
+        if (state.map.screen_width != view_width || state.map.screen_height != view_height)
+        {
+            state.retire_rate_map();
+        }
+        // The frame that last used this slot has finished (the device waited
+        // for it as it began this frame): its copy of the rates is back.
+        view_state::readback_slot& slot = state.readback[gpu.frame_slot()];
+        if (!slot.written || slot.width != view_width || slot.height != view_height)
+        {
+            return;
+        }
+        slot.written = false;
+        const uint32_t tiles_x = gpu::shading_rate_image_extent(view_width, m_tile);
+        const uint32_t tiles_y = gpu::shading_rate_image_extent(view_height, m_tile);
+        m_readback_words.assign(vrs_rate_words(tiles_x * tiles_y), 0u);
+        if (!gpu.read_buffer(slot.buffer, m_readback_words.data(), m_readback_words.size() * sizeof(uint32_t)))
+        {
+            return;
+        }
+        const gpu::rasterization_rate_map next =
+            vrs_rasterization_rate_map(m_readback_words, tiles_x, tiles_y, view_width, view_height);
+        if (next != state.map && !state.adopt_rate_map(*this, next))
+        {
+            LOG_TRC("variable-rate shading: the %ux%u view's rate map could not be built", view_width, view_height);
+        }
+    }
+
+    bool variable_rate_shading_pass::rate_mapped(const frame_context& ctx, rate_mapped_scene& scene) const
+    {
+        if (!m_supported || !m_rate_maps || ctx.view_states == nullptr)
+        {
+            return false;
+        }
+        const view_state* state = ctx.view_states->find<view_state>(this);
+        if (state == nullptr || !state->physical.valid() || !state->resolve_group.valid() ||
+            state->map.screen_width != ctx.viewport_width || state->map.screen_height != ctx.viewport_height)
+        {
+            return false;
+        }
+        scene.map = state->map;
+        scene.target = state->physical;
+        scene.resolve_group = state->resolve_group;
+        return true;
+    }
+
+    void variable_rate_shading_pass::record_rate_map_resolve(gpu::command_encoder& encoder,
+                                                             const rate_mapped_scene& scene,
+                                                             gpu::render_target destination) const
+    {
+        if (!m_resolve_pipeline.valid() || !scene.valid())
+        {
+            return;
+        }
+        gpu::render_pass_descriptor descriptor{};
+        descriptor.target = destination;
+        descriptor.color[0].load = gpu::load_op::dont_care;
+        descriptor.use_depth = true;
+        descriptor.depth.load = gpu::load_op::dont_care;
+        auto pass_encoder = encoder.begin_render_pass(descriptor);
+        pass_encoder->set_pipeline(m_resolve_pipeline);
+        pass_encoder->set_bind_group(0, scene.resolve_group);
+        pass_encoder->set_vertex_buffer(0, m_resolve_vertices, 0, 0);
+        pass_encoder->draw(3);
+        pass_encoder->end();
     }
 
     const variable_rate_shading_pass::view_state*
@@ -316,8 +637,9 @@ namespace rendering_engine
 
     gpu::texture variable_rate_shading_pass::rate_image(const frame_context& ctx) const
     {
+        // A rate-map device's image only carries the rates to the read-back.
         const view_state* state = current_state(ctx);
-        return state != nullptr ? state->image : gpu::texture{};
+        return state != nullptr && !m_rate_maps ? state->image : gpu::texture{};
     }
 
     gpu::buffer variable_rate_shading_pass::rate_buffer(const frame_context& ctx, uint32_t& tiles_x) const
@@ -353,7 +675,7 @@ namespace rendering_engine
 
     variable_rate_shading_overlay_pass::variable_rate_shading_overlay_pass(gpu::device& device,
                                                                            const variable_rate_shading_pass& rates)
-        : m_device(&device), m_rates(&rates), m_tile(device.features().shading_rate_tile_size)
+        : m_device(&device), m_rates(&rates), m_tile(rates.tile())
     {
         if (!rates.supported())
         {
