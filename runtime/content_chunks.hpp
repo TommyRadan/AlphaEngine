@@ -25,12 +25,25 @@
  * no chunk roots: every chunk's assets are in the content root, so every
  * chunk reads as installed, owned and mounted.
  *
+ * **Content patches** (assets/content_patches.hpp, made by
+ * @c alpha_cook --patch-against) lie beside the root they patch. At start
+ * the engine mounts the base content's above the content root, in version
+ * order from the version its manifest names (else the project's
+ * @c content_version), refusing with a logged reason one that applies to
+ * another version, and has the asset database read the top one's manifest
+ * (@ref content_chunks::patch_base), so an asset a patch removed is gone by
+ * path and by GUID; a chunk's patches are mounted above the chunk as it is
+ * mounted. @ref content_chunks::version, and @ref content_version, say
+ * which version the base content is at once patched, which the log and
+ * the crash reports name.
+ *
  * Main-thread-only.
  */
 
 #pragma once
 
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -111,6 +124,34 @@ namespace runtime
                        assets::asset_database* database,
                        core::event_bus* events);
 
+        /**
+         * @brief Mounts on @p files, above the content root @p content_root
+         *        it holds mounted, the content patches beside it that apply,
+         *        in version order from the version its manifest names, else
+         *        @p version (the project's), logging each it refuses with the
+         *        reason. Over @p loose content (sources) it mounts none.
+         * @return The version the content is at, which @ref version gives
+         *         from then on.
+         */
+        const std::string&
+        patch_base(const std::filesystem::path& content_root, std::string version, bool loose, core::vfs& files);
+
+        /**
+         * @brief The top content patch @ref patch_base mounted, whose
+         *        manifest the asset database reads in place of the content
+         *        root's; none when it mounted none.
+         */
+        const std::optional<std::filesystem::path>& top_base_patch() const noexcept
+        {
+            return m_top_base_patch;
+        }
+
+        /** @brief The version the base content is at, patched; empty when it names none. */
+        const std::string& version() const noexcept
+        {
+            return m_version;
+        }
+
         /** @brief Mounts every installed, owned chunk whose requirements are mounted, in the project's order. */
         void mount_installed();
 
@@ -146,7 +187,18 @@ namespace runtime
         // Looks at the content root again for every chunk not mounted.
         void refresh_installed() const;
 
+        // Mounts on @p files the patches of @p chunk's root @p root that apply to it at @p version, logging the rest;
+        // the top one mounted, if any.
+        static std::optional<std::filesystem::path> mount_patches(const std::filesystem::path& root,
+                                                                  std::string_view chunk,
+                                                                  std::string version,
+                                                                  core::vfs& files,
+                                                                  std::string* reached);
+
         mutable std::vector<chunk_state> m_chunks;
+        std::string m_version;
+        std::string m_unpatched_version;
+        std::optional<std::filesystem::path> m_top_base_patch;
         std::filesystem::path m_content_root;
         bool m_loose{false};
         core::vfs* m_files{nullptr};
@@ -154,4 +206,11 @@ namespace runtime
         core::event_bus* m_events{nullptr};
         const content_entitlements* m_entitlements{nullptr};
     };
+
+    /**
+     * @brief The version the engine's base content is at, patched, as its
+     *        @ref content_chunks last said (@ref content_chunks::patch_base);
+     *        empty before or when the content names none.
+     */
+    ALPHA_API std::string content_version();
 } // namespace runtime

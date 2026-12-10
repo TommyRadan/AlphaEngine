@@ -53,6 +53,7 @@ namespace alpha
     using runtime::chunk_state;
     using runtime::content_chunks;
     using runtime::content_entitlements;
+    using runtime::content_version;
     /// The shapes a mesh is generated from, and @c generate.
     namespace mesh_generators = assets::mesh_generators;
 } // namespace alpha

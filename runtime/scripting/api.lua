@@ -1615,6 +1615,10 @@ function content.is_mounted(name) end
 ---@return boolean mounted
 ---@return string? reason
 function content.mount(name) end
+--- The version the base content is at with its content patches mounted (project.json's content_version, then each
+--- patch's); nil when it names none.
+---@return string?
+function content.version() end
 
 -------------------------------------------------------------------------------
 -- The streamed world.

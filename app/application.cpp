@@ -32,6 +32,7 @@
 #include <platform/crash_handler.hpp>
 #include <platform/platform.hpp>
 #include <platform/window.hpp>
+#include <runtime/content_chunks.hpp>
 #include <runtime/engine.hpp>
 #include <runtime/engine_settings.hpp>
 #include <runtime/game_module.hpp>
@@ -472,6 +473,12 @@ namespace app
         try
         {
             engine.init();
+            // The crash report names the content the game runs, which the engine knows once it has mounted it.
+            if (const std::string version = runtime::content_version(); !version.empty())
+            {
+                platform::set_crash_report_details(crash_report_details(m_argc, m_argv, registry) +
+                                                   "\ncontent version: " + version);
+            }
             startup_scene = install_project(engine, *selected, resolved->installed, m_modules);
         }
         catch (const std::exception& e)

@@ -592,6 +592,12 @@ namespace runtime
         {
             core::default_vfs().mount_directory(content_root);
         }
+        // The content patches beside a cooked root, above it, in version order (runtime/content_chunks.hpp).
+        std::error_code manifest_kind;
+        const bool cooked_root =
+            archived || std::filesystem::is_regular_file(
+                            content_root / std::filesystem::path{assets::asset_manifest_name}, manifest_kind);
+        content->patch_base(content_root, project().content_version, !cooked_root, core::default_vfs());
         // Give every asset under the root its GUID. Tools builds write the
         // meta files a scan creates or moves; a shipped build reads them, as
         // its content root may not be writable.
@@ -601,6 +607,10 @@ namespace runtime
         constexpr bool write_meta_files = false;
 #endif
         asset_database = std::make_unique<assets::asset_database>(content_root, write_meta_files);
+        if (content->top_base_patch().has_value())
+        {
+            asset_database->set_manifest_source(content_root, *content->top_base_patch());
+        }
         // The engine's content is listed under engine:/ beside the game's;
         // its meta files ship with the engine and are never written here.
         if (!engine_content_root.empty())
