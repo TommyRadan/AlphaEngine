@@ -21,6 +21,7 @@
 #include <assets/cluster_hierarchy.hpp>
 #include <assets/color.hpp>
 #include <assets/cooked_model.hpp>
+#include <assets/derived_data_cache.hpp>
 #include <assets/gltf_importer.hpp>
 #include <assets/image.hpp>
 #include <assets/lightmap_uv.hpp>
@@ -290,6 +291,54 @@ namespace rendering_engine
             return document;
         }
 
+        // The loose model @p path of the content root @p database scans, imported through @p cache: taken from it
+        // when it holds the import of the same glTF, files, meta settings and options, in the cooked model format,
+        // else imported and stored there. A model outside the content root is imported as it is.
+        assets::gltf_document
+        import_loose_model_cached(const std::filesystem::path& path,
+                                  const assets::asset_database* database,
+                                  assets::derived_data_cache* cache,
+                                  const std::optional<assets::model_lightmap_settings>& lightmap,
+                                  const std::optional<assets::model_animation_settings>& animation,
+                                  const assets::gltf_import_options& options)
+        {
+            if (cache == nullptr || database == nullptr || path.is_absolute())
+            {
+                return import_loose_model(path, lightmap, animation, options);
+            }
+            const std::string relative = core::os::generic_path_to_utf8(path.lexically_normal());
+            const assets::asset_record* record = database->find(relative);
+            assets::derived_data_key key{"loose_model", 1};
+            key.add("cooked_model_version", std::to_string(assets::cooked_model_version));
+            key.add("path", relative);
+            key.add("settings", record != nullptr ? record->settings.dump() : std::string{});
+            key.add("options",
+                    std::to_string(static_cast<int>(options.base_color_space)) + " " +
+                        std::to_string(options.generate_missing_tangents ? 1 : 0) + " " +
+                        std::to_string(options.lightmap_uvs ? 1 : 0));
+            assets::add_gltf_files(key, core::default_vfs().resolve(path));
+            const std::string id = key.finish();
+            if (std::optional<std::vector<std::byte>> hit = cache->get(id))
+            {
+                try
+                {
+                    return assets::read_cooked_model(
+                        std::string_view{reinterpret_cast<const char*>(hit->data()), hit->size()},
+                        path,
+                        [database](const std::string& image) { return decode_base_level(database, image); });
+                }
+                catch (const std::exception& error)
+                {
+                    LOG_WRN("asset_cache: the cached import of %s does not read (%s); imported again",
+                            relative.c_str(),
+                            error.what());
+                }
+            }
+            assets::gltf_document document = import_loose_model(path, lightmap, animation, options);
+            cache->put(id, assets::write_cooked_model(document, database->root()));
+            return document;
+        }
+
         // The document for the model @p path: read from @p cooked, the cooked
         // model the database maps it to, or imported from the glTF when there
         // is none. A cooked model was imported with the cook's options, so
@@ -297,13 +346,14 @@ namespace rendering_engine
         assets::gltf_document import_model(const std::filesystem::path& path,
                                            const std::optional<std::filesystem::path>& cooked,
                                            const assets::asset_database* database,
+                                           assets::derived_data_cache* cache,
                                            const std::optional<assets::model_lightmap_settings>& lightmap,
                                            const std::optional<assets::model_animation_settings>& animation,
                                            const assets::gltf_import_options& options)
         {
             if (!cooked.has_value())
             {
-                return import_loose_model(path, lightmap, animation, options);
+                return import_loose_model_cached(path, database, cache, lightmap, animation, options);
             }
             // A model with cluster pages is read without its page section,
             // which the cluster page streamer reads a page at a time.
@@ -954,6 +1004,7 @@ namespace rendering_engine
         return upload_gltf(import_model(path,
                                         cooked_file(path),
                                         m_database,
+                                        m_derived_data,
                                         lightmap_settings_of(m_database, path),
                                         animation_settings_of(m_database, path),
                                         options),
@@ -981,6 +1032,7 @@ namespace rendering_engine
             std::filesystem::path path;
             std::optional<std::filesystem::path> cooked;
             const assets::asset_database* database{nullptr};
+            assets::derived_data_cache* cache{nullptr};
             std::optional<assets::model_lightmap_settings> lightmap;
             std::optional<assets::model_animation_settings> animation;
             assets::gltf_import_options options;
@@ -991,6 +1043,7 @@ namespace rendering_engine
         state->path = path;
         state->cooked = cooked_file(path);
         state->database = m_database;
+        state->cache = m_derived_data;
         state->lightmap = lightmap_settings_of(m_database, path);
         state->animation = animation_settings_of(m_database, path);
         state->options = options;
@@ -1000,8 +1053,13 @@ namespace rendering_engine
         {
             try
             {
-                state->document = import_model(
-                    state->path, state->cooked, state->database, state->lightmap, state->animation, state->options);
+                state->document = import_model(state->path,
+                                               state->cooked,
+                                               state->database,
+                                               state->cache,
+                                               state->lightmap,
+                                               state->animation,
+                                               state->options);
             }
             catch (const std::exception& e)
             {
@@ -1104,6 +1162,11 @@ namespace rendering_engine
     void asset_cache::set_database(const assets::asset_database* database) noexcept
     {
         m_database = database;
+    }
+
+    void asset_cache::set_derived_data_cache(assets::derived_data_cache* cache) noexcept
+    {
+        m_derived_data = cache;
     }
 
     const assets::asset_database* asset_cache::database() const noexcept
@@ -1350,5 +1413,18 @@ namespace rendering_engine
     {
         std::shared_lock lock{m_mutex};
         return count_live(m_meshes);
+    }
+
+    assets::gltf_document import_loose_gltf(const std::filesystem::path& path,
+                                            const assets::asset_database* database,
+                                            assets::derived_data_cache* cache,
+                                            const assets::gltf_import_options& options)
+    {
+        return import_loose_model_cached(path,
+                                         database,
+                                         cache,
+                                         lightmap_settings_of(database, path),
+                                         animation_settings_of(database, path),
+                                         options);
     }
 } // namespace rendering_engine

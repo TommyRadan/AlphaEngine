@@ -17,6 +17,7 @@
 #include <assets/asset_database.hpp>
 #include <assets/behavior_tree.hpp>
 #include <assets/cook.hpp>
+#include <assets/derived_data_cache.hpp>
 #include <assets/navmesh_data.hpp>
 #include <core/log.hpp>
 #include <core/math/vec3.hpp>
@@ -530,4 +531,46 @@ TEST_CASE("navigation: a move_to stopped as another takes over in the same tick 
     runtime::tick_behavior_trees(fixture.scenes, k_step);
     CHECK(agent->has_destination());
     CHECK(distance_2d(agent->destination(), math::vec3{-5.0f, 0.0f, 0.0f}) < 1e-4f);
+}
+
+TEST_CASE("navigation: a second full build takes every tile from the derived data cache, the same tiles")
+{
+    tests::temporary_directory directory;
+    assets::derived_data_cache cache{directory.path() / "ddc"};
+    std::optional<assets::navmesh::baked_mesh> first;
+    {
+        navigation_fixture fixture;
+        fixture.navigation.set_derived_data_cache(&cache);
+        fixture.add_ground();
+        add_wall_with_door(fixture);
+        fixture.build();
+        CHECK(fixture.navigation.tiles_cached() == 0);
+        CHECK(fixture.navigation.tiles_built() > 0);
+        first = fixture.navigation.bake();
+    }
+    REQUIRE(first.has_value());
+    CHECK(cache.misses() == first->tiles.size());
+
+    navigation_fixture fixture;
+    fixture.navigation.set_derived_data_cache(&cache);
+    fixture.add_ground();
+    add_wall_with_door(fixture);
+    fixture.build();
+    CHECK(fixture.navigation.tiles_built() == 0);
+    CHECK(fixture.navigation.tiles_cached() == first->tiles.size());
+    const std::optional<assets::navmesh::baked_mesh> second = fixture.navigation.bake();
+    REQUIRE(second.has_value());
+    CHECK(assets::navmesh::write_baked_mesh(*second) == assets::navmesh::write_baked_mesh(*first));
+    const std::vector<math::vec3> path =
+        fixture.navigation.find_path(math::vec3{-5.0f, 0.0f, 0.0f}, math::vec3{5.0f, 0.0f, 0.0f});
+    CHECK_FALSE(path.empty());
+
+    // Other geometry keys apart: a closed door misses for the tiles it reaches alone.
+    navigation_fixture changed;
+    changed.navigation.set_derived_data_cache(&cache);
+    changed.add_ground();
+    add_wall_with_door(changed).set_active(true);
+    changed.build();
+    CHECK(changed.navigation.tiles_built() > 0);
+    CHECK(changed.navigation.tiles_cached() > 0);
 }

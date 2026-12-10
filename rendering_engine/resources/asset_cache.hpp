@@ -43,6 +43,7 @@
 namespace assets
 {
     struct asset_database;
+    class derived_data_cache;
 } // namespace assets
 
 namespace core
@@ -533,6 +534,17 @@ namespace rendering_engine
         const assets::asset_database* database() const noexcept;
 
         /**
+         * @brief Installs the derived data cache (assets/derived_data_cache.hpp)
+         *        a loose glTF model's import is kept in (@c nullptr for none):
+         *        the imported document with its lightmap UVs and clusters, in
+         *        the cooked model format, keyed by the glTF, the files it
+         *        reads, its meta's settings and the import options. The engine
+         *        installs its own in tools builds; it must outlive its use
+         *        here, the asynchronous loads included.
+         */
+        void set_derived_data_cache(assets::derived_data_cache* cache) noexcept;
+
+        /**
          * @brief The path, relative to the content root, of the asset @p id
          *        names in the installed database, or @c std::nullopt (no
          *        database, or a GUID it does not know).
@@ -583,6 +595,7 @@ namespace rendering_engine
         std::filesystem::path path_for(const core::guid& id) const;
 
         const assets::asset_database* m_database{nullptr};
+        assets::derived_data_cache* m_derived_data{nullptr};
 
         // One piece of asynchronous work. `run` executes on a worker (or
         // inline without a pool) and touches only the state its closure
@@ -690,4 +703,18 @@ namespace rendering_engine
         uint64_t m_last_watch_ms{0};
         std::unordered_set<const texture_asset*> m_reloading;
     };
+
+    /**
+     * @brief The document a load of the loose glTF model @p path (a path of
+     *        the content root @p database scans) imports: its meta's lightmap
+     *        UVs, animation events and humanoid rig applied and every
+     *        primitive given its clusters and their hierarchy, taken from
+     *        @p cache when it holds the same import and stored there when it
+     *        does not (@ref asset_cache::set_derived_data_cache). What
+     *        @ref asset_cache::load_gltf uploads for loose content.
+     */
+    ALPHA_API assets::gltf_document import_loose_gltf(const std::filesystem::path& path,
+                                                      const assets::asset_database* database,
+                                                      assets::derived_data_cache* cache,
+                                                      const assets::gltf_import_options& options = {});
 } // namespace rendering_engine

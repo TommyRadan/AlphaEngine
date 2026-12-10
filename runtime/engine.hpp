@@ -63,7 +63,8 @@ namespace platform
 namespace assets
 {
     struct asset_database;
-}
+    class derived_data_cache;
+} // namespace assets
 namespace rendering_engine
 {
     struct texture_demand;
@@ -334,6 +335,10 @@ namespace runtime
         // by init once the root is mounted; the asset cache loads by GUID
         // through it. It writes missing meta files only in tools builds.
         std::unique_ptr<assets::asset_database> asset_database;
+        // What tools builds over loose content keep their loose model imports and navigation tiles in: the local
+        // store assets::derived_data_cache::default_local_directory names, shared with ALPHAENGINE_DDC_SHARED's
+        // when it is set. Null in other builds, over cooked content and where there is no local store.
+        std::unique_ptr<assets::derived_data_cache> derived_data;
         std::unique_ptr<rendering_engine::renderer> renderer;
         // Rigid-body simulation, stepped once per fixed update. Outlives the
         // scenes so their physics components unregister against it.

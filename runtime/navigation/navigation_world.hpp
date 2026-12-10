@@ -66,6 +66,11 @@
 #include <core/math/vec3.hpp>
 #include <runtime/node_handle.hpp>
 
+namespace assets
+{
+    class derived_data_cache;
+} // namespace assets
+
 namespace runtime
 {
     struct node;
@@ -201,6 +206,19 @@ namespace runtime::navigation
 
         /** @brief Tiles taken from a baked mesh in place of building them. */
         std::uint64_t tiles_loaded() const noexcept;
+
+        /** @brief Tiles a full build took from the derived data cache in place of building them. */
+        std::uint64_t tiles_cached() const noexcept;
+
+        /**
+         * @brief Installs the derived data cache (assets/derived_data_cache.hpp)
+         *        a full build keeps its tiles in (@c nullptr for none), each by
+         *        its signature (@c assets::navmesh::tile_signatures), the build
+         *        settings and the tiling, so a tile whose geometry did not
+         *        change is built once. The engine installs its own in tools
+         *        builds; it must outlive its use here.
+         */
+        void set_derived_data_cache(assets::derived_data_cache* cache) noexcept;
 
         /**
          * @brief The mesh baked as the source's geometry is now: every change

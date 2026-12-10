@@ -19,6 +19,7 @@
 namespace assets
 {
     struct asset_database;
+    class derived_data_cache;
 } // namespace assets
 namespace core
 {
@@ -121,6 +122,12 @@ namespace runtime
         rendering_engine::asset_cache* assets{nullptr};
         /** @brief The GUIDs of the assets under the content root; set once the engine has mounted and scanned it. */
         assets::asset_database* asset_database{nullptr};
+        /**
+         * @brief The derived data cache loose model imports and navigation tiles are kept in
+         *        (assets/derived_data_cache.hpp), whose hits, misses and size a tool shows; tools builds over loose
+         *        content only, null otherwise.
+         */
+        assets::derived_data_cache* derived_data{nullptr};
         /** @brief The renderer: materials, passes, fog, the environment. */
         rendering_engine::renderer* renderer{nullptr};
         /** @brief The rigid-body simulation. */

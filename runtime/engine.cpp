@@ -18,6 +18,7 @@
 #include <vector>
 
 #include <assets/asset_database.hpp>
+#include <assets/derived_data_cache.hpp>
 #include <assets/engine_content.hpp>
 #include <core/event_engine.hpp>
 #include <core/input.hpp>
@@ -564,6 +565,25 @@ namespace runtime
         }
         asset_database->scan();
         m_services.asset_database = asset_database.get();
+#if defined(ALPHAENGINE_TOOLS)
+        if (!asset_database->cooked())
+        {
+            const std::filesystem::path local = assets::derived_data_cache::default_local_directory();
+            std::filesystem::path shared;
+            if (const std::optional<std::string> set = core::os::environment_variable("ALPHAENGINE_DDC_SHARED"))
+            {
+                shared = core::os::utf8_path(*set);
+            }
+            if (!local.empty() || !shared.empty())
+            {
+                derived_data = std::make_unique<assets::derived_data_cache>(local, shared);
+                m_services.derived_data = derived_data.get();
+            }
+        }
+#endif
+#if ALPHA_WITH_PHYSICS
+        navigation->set_derived_data_cache(derived_data.get());
+#endif
         // The text of every locale, read through the mounts above, and the
         // locale the settings name; nothing is on screen yet to follow it.
         localization->load(*asset_database);
@@ -637,6 +657,7 @@ namespace runtime
         // built through.
         assets->init(*gpu, *renderer);
         assets->set_database(asset_database.get());
+        assets->set_derived_data_cache(derived_data.get());
 #if defined(ALPHAENGINE_TOOLS)
         // Tools builds reload a texture whose file under the content root
         // changes on disk (polled from assets->pump()); an archive's files
@@ -761,6 +782,7 @@ namespace runtime
             LOG_INF("Asset cache: swept %zu expired entries at scene teardown", swept);
         }
         assets->set_database(nullptr);
+        assets->set_derived_data_cache(nullptr);
         assets->quit();
         // The tools go while the window, the device and the renderer they
         // draw through are still up; then nothing routes events to them or
@@ -780,6 +802,11 @@ namespace runtime
         core::default_vfs().unmount_all();
         m_services.asset_database = nullptr;
         asset_database.reset();
+#if ALPHA_WITH_PHYSICS
+        navigation->set_derived_data_cache(nullptr);
+#endif
+        m_services.derived_data = nullptr;
+        derived_data.reset();
         input->quit();
 #if ALPHA_WITH_AUDIO
         // Every event component released its instance with its scene.
