@@ -210,6 +210,8 @@ namespace assets
         std::size_t string_tables{0};
         /** @brief Baked navigation meshes checked and shipped, with the engine's physics. */
         std::size_t navmeshes{0};
+        /** @brief Baked navigation volumes checked and shipped, with the engine's physics. */
+        std::size_t nav_volumes{0};
         /** @brief Fracture assets cut into their pieces (@c cooked/<guid>.afrac). */
         std::size_t fractures{0};
         /** @brief IES light profiles baked into their tables (@c cooked/<guid>.aies). */

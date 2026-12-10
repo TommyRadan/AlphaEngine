@@ -142,10 +142,12 @@ target_sources(alpha_assets PRIVATE
     visual_script.hpp
 )
 
-# The navigation mesh builder, with the engine's physics, whose colliders a
-# navigation mesh is built from (cmake/features.cmake).
+# The navigation mesh and volume builders, with the engine's physics, whose colliders a
+# navigation mesh or volume is built from (cmake/features.cmake).
 if(ALPHAENGINE_WITH_PHYSICS)
     target_sources(alpha_assets PRIVATE
+        nav_volume.cpp
+        nav_volume.hpp
         navmesh_build.cpp
         navmesh_build.hpp
         navmesh_data.cpp

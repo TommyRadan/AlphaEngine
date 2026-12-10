@@ -70,6 +70,7 @@
 #include <assets/world_layout.hpp>
 #include <assets/world_partition.hpp>
 #if ALPHA_WITH_PHYSICS
+#include <assets/nav_volume.hpp>
 #include <assets/navmesh_data.hpp>
 #include <assets/physics_material.hpp>
 #include <assets/ragdoll.hpp>
@@ -668,6 +669,35 @@ namespace assets
             }
             return bytes;
         }
+
+        // The baked navigation volume at @p source, checked as it is read and
+        // shipped as it is; empty on failure. A volume built from a scene that
+        // is not among @p scenes is warned about.
+        std::vector<std::byte> cook_nav_volume(const std::filesystem::path& source,
+                                               const std::string& label,
+                                               const std::set<std::string>& scenes)
+        {
+            std::vector<std::byte> bytes;
+            std::string error;
+            if (!core::os::read_file(source, bytes, &error))
+            {
+                LOG_ERR("cook: could not read %s: %s", label.c_str(), error.c_str());
+                return {};
+            }
+            const std::optional<nav_volume::volume> volume = nav_volume::read_volume(bytes, error);
+            if (!volume)
+            {
+                LOG_ERR("cook: %s is not a baked navigation volume: %s", label.c_str(), error.c_str());
+                return {};
+            }
+            if (!volume->scene.empty() && !scenes.contains(volume->scene))
+            {
+                LOG_WRN("cook: %s was built from the scene '%s', which the content does not have",
+                        label.c_str(),
+                        volume->scene.c_str());
+            }
+            return bytes;
+        }
 #endif
 
         // The IES light profile at @p source baked into its table, in its
@@ -1242,6 +1272,7 @@ namespace assets
                 {"fracture", 1},
                 {"ies_profile", 1},
                 {"navmesh", 1},
+                {"navvolume", 1},
                 {"audio", 1},
                 {"motion_database", 2},
             };
@@ -1816,7 +1847,7 @@ namespace assets
                     record.importer == "reflection_capture" || record.importer == "lightmap" ||
                     record.importer == "irradiance_volume" || record.importer == "fracture" ||
                     record.importer == "ies_profile" || record.importer == "motion_database" ||
-                    (alpha::config::physics && record.importer == "navmesh"))
+                    (alpha::config::physics && (record.importer == "navmesh" || record.importer == "navvolume")))
                 {
                     std::string_view processor = record.importer;
                     std::string_view extension;
@@ -1890,6 +1921,19 @@ namespace assets
                         make = [&] { return cook_motion_database(file, label, database, source_root); };
                         extension = ".amdb";
                         count = &report.motion_databases;
+                    }
+                    else if (record.importer == "navvolume")
+                    {
+                        make = [&]
+                        {
+#if ALPHA_WITH_PHYSICS
+                            return cook_nav_volume(file, label, scenes);
+#else
+                            return std::vector<std::byte>{};
+#endif
+                        };
+                        extension = ".anvv";
+                        count = &report.nav_volumes;
                     }
                     else
                     {
@@ -2078,7 +2122,8 @@ namespace assets
             }
         }
         LOG_INF("cook: %zu textures, %zu models, %zu encoded audio clips, %zu string tables, %zu navigation meshes, "
-                "%zu fractures, %zu IES profiles, %zu motion databases, %zu reflection probe captures, "
+                "%zu navigation volumes, %zu fractures, %zu IES profiles, %zu motion databases, %zu reflection probe "
+                "captures, "
                 "%zu world cell HLODs, %zu lightmaps, "
                 "%zu irradiance volumes and %zu other assets "
                 "(%zu of them the engine's, %zu the plugins') from %s into %s%s",
@@ -2087,6 +2132,7 @@ namespace assets
                 report.audio,
                 report.string_tables,
                 report.navmeshes,
+                report.nav_volumes,
                 report.fractures,
                 report.ies_profiles,
                 report.motion_databases,
