@@ -32,7 +32,7 @@ namespace rendering_engine::gpu::backend::metal
     {
         // The Metal descriptor of @p descriptor's texture, with @p levels
         // levels and @p layers layers; null for an unsupported shape.
-        MTL::TextureDescriptor* describe(const texture_descriptor& descriptor, uint32_t levels, uint32_t layers)
+        MTL::TextureDescriptor* describe_texture(const texture_descriptor& descriptor, uint32_t levels, uint32_t layers)
         {
             MTL::TextureDescriptor* const result = MTL::TextureDescriptor::alloc()->init();
             result->setTextureType(to_mtl_texture_type(descriptor.dimension, descriptor.sample_count));
@@ -171,7 +171,7 @@ namespace rendering_engine::gpu::backend::metal
         record.descriptor = descriptor;
         record.mip_levels = level_count(descriptor);
         record.layers = effective_array_layers(descriptor.dimension, descriptor.array_layers);
-        MTL::TextureDescriptor* const description = describe(descriptor, record.mip_levels, record.layers);
+        MTL::TextureDescriptor* const description = describe_texture(descriptor, record.mip_levels, record.layers);
         if (descriptor.heap.valid())
         {
             const mtl_memory_heap* heap = m_memory_heaps.lookup(descriptor.heap.id);
@@ -573,7 +573,7 @@ namespace rendering_engine::gpu::backend::metal
             return requirements;
         }
         NS::AutoreleasePool* const pool = NS::AutoreleasePool::alloc()->init();
-        MTL::TextureDescriptor* const description = describe(
+        MTL::TextureDescriptor* const description = describe_texture(
             descriptor, level_count(descriptor), effective_array_layers(descriptor.dimension, descriptor.array_layers));
         description->setResourceOptions(MTL::ResourceStorageModePrivate | MTL::ResourceHazardTrackingModeTracked);
         const MTL::SizeAndAlign size_and_align = m_device->heapTextureSizeAndAlign(description);
