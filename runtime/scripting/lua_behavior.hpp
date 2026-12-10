@@ -1024,7 +1024,8 @@
  *   its box's @c min and @c max; and @c stats(), the streamer's @c ms (its last
  *   update's main-thread time), @c peak_ms, @c loaded, @c activated, @c pending,
  *   @c hlods, @c peak_hlods, @c peak_loaded, @c cells_loaded,
- *   @c cells_unloaded, @c sources, @c parts, @c parts_activated and @c grids, each grid's @c name, @c ms, @c peak_ms,
+ *   @c cells_unloaded, @c sources, @c parts, @c parts_activated, @c hlod_nodes
+ *   and @c grids, each grid's @c name, @c ms, @c peak_ms,
  *   @c loaded, @c activated, @c pending and @c peak_loaded in the world's
  *   order; @c set_layer(name, state), which sets a data layer of the world
  *   loaded or asked for to @c "unloaded", @c "loaded" or @c "activated"

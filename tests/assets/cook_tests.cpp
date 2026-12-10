@@ -1567,3 +1567,167 @@ TEST_CASE("cook: a world's editor-only data layers, and their objects, are left 
     REQUIRE(split.cells.size() == 1);
     CHECK(split.cells[0].parts.empty());
 }
+
+TEST_CASE("cook: two coarser HLOD levels cover negative squares, odd edges and cells sharing a square")
+{
+    tests::temporary_directory source;
+    const std::string box = assets::mesh_generators::cache_key(assets::mesh_generators::box{});
+    // A row of five 10 m cells from x = -20, and a hand-placed cell whose box centre lies in cell (0, 0)'s square.
+    struct placed
+    {
+        std::string name;
+        int min_x;
+        int max_x;
+        int min_y;
+        int max_y;
+    };
+    std::vector<placed> placements;
+    for (int x = -2; x <= 2; ++x)
+    {
+        placements.push_back({"c" + std::to_string(x + 2), x * 10, x * 10 + 10, 0, 10});
+    }
+    placements.push_back({"extra", 2, 8, 2, 8});
+    std::string cells;
+    for (const placed& cell : placements)
+    {
+        source.write_file("content/world/" + cell.name + ".scene.json",
+                          R"({"format": "alphaengine.scene", "version": 3, "nodes": [{"id": 1, "name": "box",
+            "parent": null, "active": true, "transform": {"position": [)" +
+                              std::to_string((cell.min_x + cell.max_x) / 2) + ", " +
+                              std::to_string((cell.min_y + cell.max_y) / 2) +
+                              R"(, 0], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]},
+            "components": [{"type": "mesh", "fields": {"mesh": ")" +
+                              box + R"("}}]}]})");
+        nlohmann::json entry = {
+            {"name", cell.name},
+            {"scene", "world/" + cell.name + ".scene.json"},
+            {"bounds", {{"min", {cell.min_x, cell.min_y, 0}}, {"max", {cell.max_x, cell.max_y, 10}}}}};
+        cells += (cells.empty() ? "" : ",") + entry.dump();
+    }
+    source.write_file("content/world/row.world.json",
+                      R"({"format": "alphaengine.world", "version": 2,
+        "streaming": {"hlod_distance": 50, "hlod_levels": [200, 400]},
+        "grids": [{"name": "main", "cell_size": 10}], "cells": [)" +
+                          cells + "]}");
+    source.write_file("project.json", R"({"format": "alphaengine.project", "version": 1, "name": "World"})");
+
+    tests::temporary_directory output;
+    assets::cook_report report;
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::error};
+        REQUIRE(assets::cook_project(source.path(), output.path(), &report));
+    }
+    REQUIRE(report.ok());
+    std::string error;
+    const std::optional<assets::world_layout> world =
+        assets::parse_world_layout(tests::read_file(output.path() / "content/world/row.world.json"), &error);
+    REQUIRE_MESSAGE(world.has_value(), error);
+    // Level 1: squares -1 (c0, c1), 0 (c2, c3 and the extra cell) and 1 (c4 alone, at the odd edge).
+    // Level 2: squares -1 (the first) and 0 (the other two).
+    const auto node_of = [&world](std::uint32_t level, const std::string& cell) -> const assets::world_hlod_node*
+    {
+        for (const assets::world_hlod_node& node : world->hlod_nodes)
+        {
+            if (node.level == level && std::find(node.cells.begin(), node.cells.end(), cell) != node.cells.end())
+            {
+                return &node;
+            }
+        }
+        return nullptr;
+    };
+    CHECK(std::count_if(world->hlod_nodes.begin(),
+                        world->hlod_nodes.end(),
+                        [](const assets::world_hlod_node& node) { return node.level == 1; }) == 3);
+    CHECK(std::count_if(world->hlod_nodes.begin(),
+                        world->hlod_nodes.end(),
+                        [](const assets::world_hlod_node& node) { return node.level == 2; }) == 2);
+    CHECK(report.hlods == 6 + 5);
+    for (const placed& cell : placements)
+    {
+        CAPTURE(cell.name);
+        CHECK(node_of(1, cell.name) != nullptr);
+        CHECK(node_of(2, cell.name) != nullptr);
+    }
+    REQUIRE(node_of(1, "extra") != nullptr);
+    CHECK(node_of(1, "extra") == node_of(1, "c2"));
+    CHECK(node_of(1, "extra")->cells.size() == 3);
+    REQUIRE(node_of(1, "c4") != nullptr);
+    CHECK(node_of(1, "c4")->cells == std::vector<std::string>{"c4"});
+    REQUIRE(node_of(2, "c0") != nullptr);
+    CHECK(node_of(2, "c0")->min.x == doctest::Approx(-20.0));
+    CHECK(node_of(2, "c0")->cells.size() == 2);
+    CHECK(node_of(2, "c4")->cells.size() == 4);
+}
+
+TEST_CASE("cook: a world's coarser HLOD level gets a node over each square of 2 x 2 cells, built from their HLODs")
+{
+    tests::temporary_directory source;
+    const std::string box = assets::mesh_generators::cache_key(assets::mesh_generators::box{});
+    std::string cells;
+    for (int y = 0; y < 2; ++y)
+    {
+        for (int x = 0; x < 2; ++x)
+        {
+            const std::string name = "c" + std::to_string(x) + std::to_string(y);
+            source.write_file("content/world/" + name + ".scene.json",
+                              R"({"format": "alphaengine.scene", "version": 3, "nodes": [{"id": 1, "name": "box",
+                "parent": null, "active": true, "transform": {"position": [)" +
+                                  std::to_string(x * 10 + 5) + ", " + std::to_string(y * 10 + 5) +
+                                  R"(, 0], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]},
+                "components": [{"type": "mesh", "fields": {"mesh": ")" +
+                                  box + R"("}}]}]})");
+            const auto number = [](int value) { return std::to_string(value); };
+            for (const std::string& piece : {std::string{cells.empty() ? "" : ","},
+                                             std::string{R"({"name": ")"},
+                                             name,
+                                             std::string{R"(", "scene": "world/)"},
+                                             name,
+                                             std::string{R"(.scene.json", "bounds": {"min": [)"},
+                                             number(x * 10),
+                                             std::string{", "},
+                                             number(y * 10),
+                                             std::string{R"(, 0], "max": [)"},
+                                             number(x * 10 + 10),
+                                             std::string{", "},
+                                             number(y * 10 + 10),
+                                             std::string{", 10]}}"}})
+            {
+                cells += piece;
+            }
+        }
+    }
+    source.write_file("content/world/square.world.json",
+                      R"({"format": "alphaengine.world", "version": 2,
+        "streaming": {"hlod_distance": 50, "hlod_levels": [200]},
+        "grids": [{"name": "main", "cell_size": 10}], "cells": [)" +
+                          cells + "]}");
+    source.write_file("project.json", R"({"format": "alphaengine.project", "version": 1, "name": "World"})");
+
+    tests::temporary_directory output;
+    assets::cook_report report;
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::error};
+        REQUIRE(assets::cook_project(source.path(), output.path(), &report));
+    }
+    REQUIRE(report.ok());
+    // Four cells' HLODs and the node over them.
+    CHECK(report.hlods == 5);
+    std::string error;
+    const std::optional<assets::world_layout> world =
+        assets::parse_world_layout(tests::read_file(output.path() / "content/world/square.world.json"), &error);
+    REQUIRE_MESSAGE(world.has_value(), error);
+    REQUIRE(world->hlod_nodes.size() == 1);
+    const assets::world_hlod_node& node = world->hlod_nodes[0];
+    CHECK(node.level == 1);
+    CHECK(node.grid == "main");
+    CHECK(node.cells.size() == 4);
+    CHECK(node.min.x == doctest::Approx(0.0));
+    CHECK(node.max.x == doctest::Approx(20.0));
+    CHECK(node.max.y == doctest::Approx(20.0));
+    CHECK(std::filesystem::exists(output.path() / "content" / node.hlod));
+    for (const assets::world_cell& cell : world->cells)
+    {
+        CHECK_FALSE(cell.hlod.empty());
+        CHECK(cell.hlod != node.hlod);
+    }
+}

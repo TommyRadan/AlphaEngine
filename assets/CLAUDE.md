@@ -139,7 +139,8 @@ It holds:
   rebuilt from their references — a procedural shape's key, a glTF primitive — and simplified through meshoptimizer, with one colour,
   the materials' base colours times their albedo maps' means by triangles,
   or, `build_textured_cell_hlod`, unwrapped with xatlas and given textures baked on the CPU from the surface of the merged meshes nearest each texel: its base colour (the material's factor times its albedo map, a terrain's layers blended by its splat map), its normal in the HLOD's tangent frame and its roughness and metalness, `hlod_textures`;
-  the cook gives each cell of a world with an HLOD distance one, a cooked model the manifest lists for `<world>.hlod/<guid>.glb`, its textures as KTX2 files the manifest lists for `<world>.hlod/<guid>.<kind>.png` and a scene drawing it with a standard material of them,
+  `build_parent_hlod` builds an HLOD a level up from those it covers, baked through their textures;
+  the cook gives each cell of a world with an HLOD distance one, and each square of 2^level x 2^level cells of a grid one per level of its `hlod_levels` (listed as its `hlod_nodes`), a cooked model the manifest lists for `<world>.hlod/<guid>.glb`, its textures as KTX2 files the manifest lists for `<world>.hlod/<guid>.<kind>.png` and a scene drawing it with a standard material of them,
   `<world>.hlod/<guid>.scene.json`, which the cooked world names, the GUID made from the world's and the cell's names);
 - split scene files (`scene_objects.hpp`: a scene file of the split form and its object files, one per top-level node, `<scene>.objects/<guid>.object.json`, which no importer claims,
   so they get no meta; `join_scene_objects` joins them into the whole form, by their orders and GUIDs, and `read_scene_source` reads a native scene file of either form as one document,

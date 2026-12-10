@@ -1534,4 +1534,51 @@ namespace assets
         }
         return hlod;
     }
+
+    std::optional<cell_hlod> build_parent_hlod(const std::vector<const cell_hlod*>& children,
+                                               const hlod_options& options,
+                                               const hlod_bake_options& bake)
+    {
+        merged_meshes merged;
+        for (const cell_hlod* child : children)
+        {
+            if (child == nullptr)
+            {
+                continue;
+            }
+            source_material material;
+            if (child->textures)
+            {
+                // The baked roughness and metalness stand as they are: the ORM map's are the factors' products.
+                material.metalness = 1.0f;
+                material.albedo = &child->textures->base_color;
+                material.orm = &child->textures->orm;
+            }
+            else
+            {
+                material.base_color = child->base_color;
+            }
+            append(merged, child->mesh, math::mat4{}, add_material(merged, material));
+        }
+        if (merged.indices.empty())
+        {
+            return std::nullopt;
+        }
+        cell_hlod hlod;
+        for (const cell_hlod* child : children)
+        {
+            hlod.source_triangles += child != nullptr ? child->source_triangles : 0;
+        }
+        hlod.base_color = mean_source_color(merged, material_mean);
+        auto [vertices, indices] = simplify(merged, options);
+        hlod.mesh = mesh_data::from_vertices(vertices, std::move(indices));
+        hlod.mesh.bounds = hlod.mesh.compute_bounds();
+        mesh_data unwrapped = hlod.mesh;
+        if (unwrap(unwrapped, bake))
+        {
+            hlod.mesh = std::move(unwrapped);
+            hlod.textures = bake_textures(hlod.mesh, merged, bake, hlod.base_color);
+        }
+        return hlod;
+    }
 } // namespace assets
