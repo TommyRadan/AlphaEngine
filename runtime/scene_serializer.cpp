@@ -1682,13 +1682,6 @@ namespace runtime
             document["version"] = k_version;
         }
 
-        // The scene a file loads as: its file name up to the first dot.
-        std::string scene_name_for(const std::filesystem::path& path)
-        {
-            const std::string file = core::os::path_to_utf8(path.filename());
-            const std::size_t dot = file.find('.');
-            return dot == std::string::npos || dot == 0 ? file : file.substr(0, dot);
-        }
         node* instantiate_prefab_entry(
             load_state& state, runtime::scene& scene, const json& entry, node& parent, bool in_prefab);
 
@@ -2325,6 +2318,13 @@ namespace runtime
         return std::filesystem::path{"scenes"} / core::os::utf8_path(file);
     }
 
+    core::string_id scene_name_of_file(const std::filesystem::path& path)
+    {
+        const std::string file = core::os::path_to_utf8(path.filename());
+        const std::size_t dot = file.find('.');
+        return core::string_id{dot == std::string::npos || dot == 0 ? file : file.substr(0, dot)};
+    }
+
     runtime::scene* load_scene(scene_manager& scenes, const std::filesystem::path& path, bool additive)
     {
         const std::string label = core::os::path_to_utf8(path);
@@ -2335,15 +2335,22 @@ namespace runtime
             LOG_ERR("scene load: could not load %s: %s", label.c_str(), error.c_str());
             return nullptr;
         }
-        if (document->source_version() != k_version)
+        return load_scene(scenes, *document, path, additive);
+    }
+
+    runtime::scene*
+    load_scene(scene_manager& scenes, const scene_document& document, const std::filesystem::path& path, bool additive)
+    {
+        const std::string label = core::os::path_to_utf8(path);
+        if (document.source_version() != k_version)
         {
             LOG_INF("scene load: %s is format version %lld, migrated to %lld; saving it writes the new version",
                     label.c_str(),
-                    static_cast<long long>(document->source_version()),
+                    static_cast<long long>(document.source_version()),
                     static_cast<long long>(k_version));
         }
 
-        const core::string_id name{scene_name_for(path)};
+        const core::string_id name = scene_name_of_file(path);
         if (runtime::scene* existing = scenes.find(name))
         {
             if (existing == &scenes.persistent_scene() || existing->is_traversing())
@@ -2364,12 +2371,12 @@ namespace runtime
 
         runtime::scene& scene = scenes.load(name, additive ? load_mode::additive : load_mode::single);
         scene.set_source_path(path);
-        scene.set_source_split(document->is_split());
-        instantiate(*document, scene.root);
+        scene.set_source_split(document.is_split());
+        instantiate(document, scene.root);
         // What the level gave the nodes marked for save games, which a save
         // is a difference against.
         mark_save_baseline(scene);
-        LOG_INF("Loaded %zu nodes into scene '%s' from %s", document->node_count(), name.c_str(), label.c_str());
+        LOG_INF("Loaded %zu nodes into scene '%s' from %s", document.node_count(), name.c_str(), label.c_str());
         return &scene;
     }
 

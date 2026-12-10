@@ -10,7 +10,10 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
+#include <string>
+#include <string_view>
 #include <vector>
 
 #include <core/export.hpp>
@@ -33,6 +36,63 @@ namespace runtime
         single,
         /** Keep every loaded scene; the active scene does not change. */
         additive,
+    };
+
+    namespace detail
+    {
+        struct scene_load_state;
+    } // namespace detail
+
+    /**
+     * @brief An asynchronous scene load (@ref scene_manager::load_async):
+     *        how far it has read while it reads, then the scene it loaded or
+     *        why it failed. Copies share one load; an empty handle is no
+     *        load. Main-thread-only, as the manager is.
+     */
+    class ALPHA_API scene_load
+    {
+    public:
+        scene_load() = default;
+
+        /** @brief Whether this is a load (not an empty handle). */
+        bool valid() const noexcept
+        {
+            return m_state != nullptr;
+        }
+
+        /** @brief Whether the load has ended, with the scene loaded or failed. */
+        bool done() const noexcept;
+
+        /** @brief Whether the load ended without a scene; @ref error says why. */
+        bool failed() const noexcept;
+
+        /** @brief Why the load failed, naming the file at fault; empty while it has not. */
+        const std::string& error() const noexcept;
+
+        /** @brief The files read so far: the scene file, then the files it references. */
+        std::size_t files_read() const noexcept;
+
+        /**
+         * @brief The files the load reads: 1 until the scene file is parsed,
+         *        then that and every file it references.
+         */
+        std::size_t files_total() const noexcept;
+
+        /** @brief @ref files_read of @ref files_total, from 0 to 1; 1 once loaded. */
+        float progress() const noexcept;
+
+        /** @brief The scene file, as the VFS names it, once resolved; empty for a reference that names none. */
+        const std::filesystem::path& path() const noexcept;
+
+        /** @brief The name the scene loads under (@c runtime::scene_name_of_file), which @c scene_manager::find finds
+         * once it is loaded. */
+        core::string_id scene_name() const noexcept;
+
+    private:
+        friend struct scene_manager;
+        explicit scene_load(std::shared_ptr<detail::scene_load_state> state) : m_state{std::move(state)} {}
+
+        std::shared_ptr<detail::scene_load_state> m_state;
     };
 
     /**
@@ -242,6 +302,40 @@ namespace runtime
         /** @brief The name the scene at @p index was loaded under ("persistent" for index 0). */
         core::string_id name_at(std::size_t index) const noexcept;
 
+        /**
+         * @brief Loads the scene file @p reference names (a path, or a GUID
+         *        the asset database of this manager's services knows)
+         *        without blocking a frame, as @c runtime::load_scene does at
+         *        once: the file is read on the I/O thread
+         *        (@c engine_services::io), parsed on the job pool, then every
+         *        asset file its text names (the asset database's paths and
+         *        GUIDs, read as the cooked file that stands in for each) is
+         *        read on the I/O thread, so the instantiation finds them
+         *        fetched (the web build) or warm, and the scene is
+         *        instantiated on the main thread by @ref pump_loads.
+         *
+         * Without an I/O thread or a job pool (a manager without services)
+         * the next @ref pump_loads reads and parses on the main thread.
+         * A file that cannot be read or parsed fails the load, naming it;
+         * the scenes already loaded are left as they were.
+         */
+        scene_load load_async(std::string_view reference, load_mode mode = load_mode::single);
+
+        /**
+         * @brief Moves every load of @ref load_async along: starts the
+         *        reads and parses that are due, and instantiates each load
+         *        whose files are all read. The engine runs it once a frame
+         *        (its @c scene_loads system, also while paused); not callable
+         *        while the scenes are updating.
+         */
+        void pump_loads();
+
+        /** @brief How many loads of @ref load_async have not ended. */
+        std::size_t loads_pending() const noexcept
+        {
+            return m_loads.size();
+        }
+
     private:
         struct entry
         {
@@ -270,6 +364,8 @@ namespace runtime
 
         // [0] is the persistent scene; the rest in load order.
         std::vector<entry> m_scenes;
+        // The loads of load_async that have not ended, in the order they were asked for.
+        std::vector<std::shared_ptr<detail::scene_load_state>> m_loads;
         scene* m_active{nullptr};
         bool m_updating{false};
         std::uint64_t m_load_count{0};

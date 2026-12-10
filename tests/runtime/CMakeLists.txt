@@ -38,6 +38,7 @@ target_sources(alpha_tests PRIVATE
     scatter_component_tests.cpp
     scene_guid_reference_tests.cpp
     scene_lifetime_tests.cpp
+    scene_loading_tests.cpp
     scene_serializer_tests.cpp
     scene_tests.cpp
     smart_objects_tests.cpp
