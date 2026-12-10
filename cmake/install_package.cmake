@@ -61,6 +61,11 @@
 #                             ALPHAENGINE_ENGINE_CONTENT_DIR, which
 #                             alpha_add_game() writes into a game's
 #                             project.json
+#   bin/engine_shader_cache/  in a tools configuration, the binaries of the
+#                             engine's shader variants as a tools build
+#                             compiles them, a derived data store a tools
+#                             build of a game seeds its own from
+#                             (runtime/shader_binary_cache.hpp)
 #   lib/cmake/AlphaEngine/    AlphaEngineConfig.cmake and its version file,
 #                             AlphaEnginePreProject.cmake, which a game
 #                             includes before its project() call, the
@@ -286,6 +291,26 @@ endif()
 # The engine's built-in content, beside alpha_cook.
 install(DIRECTORY "${PROJECT_SOURCE_DIR}/engine_content/"
     DESTINATION "${alpha_package_bin_dir}/engine_content"
+    COMPONENT ${alpha_package_component} EXCLUDE_FROM_ALL)
+
+# The binaries of the engine's own shader variants, beside its built-in
+# content, as a tools build compiles them at run time, which a tools build
+# of a game seeds its local derived data store from
+# (runtime/shader_binary_cache.hpp), so it compiles none of them: written
+# by alpha_shaderc --cache-out at install time, in a tools configuration
+# alone, since no other compiles at run time.
+install(CODE "
+    if(${ALPHAENGINE_TOOLS_ENABLED})
+        set(alpha_shader_cache \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${alpha_package_bin_dir}/engine_shader_cache\")
+        message(STATUS \"Compiling the engine's shader cache: \${alpha_shader_cache}\")
+        execute_process(
+            COMMAND \"$<TARGET_FILE:alpha_shaderc>\" --cache-out \"\${alpha_shader_cache}\"
+                \"${alpha_package_shader_variants}\"
+            RESULT_VARIABLE alpha_shader_cache_result)
+        if(NOT alpha_shader_cache_result EQUAL 0)
+            message(FATAL_ERROR \"alpha_shaderc --cache-out failed (\${alpha_shader_cache_result})\")
+        endif()
+    endif()"
     COMPONENT ${alpha_package_component} EXCLUDE_FROM_ALL)
 
 # alpha_add_game() and the files it reads, beside the package's
