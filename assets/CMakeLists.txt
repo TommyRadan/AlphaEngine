@@ -75,6 +75,8 @@ target_sources(alpha_assets PRIVATE
     material_graph.hpp
     mesh_data.cpp
     mesh_data.hpp
+    mesh_distance_field.cpp
+    mesh_distance_field.hpp
     mesh_generators.cpp
     mesh_generators.hpp
     mesh_optimize.cpp

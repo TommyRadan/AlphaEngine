@@ -23,6 +23,11 @@ It holds:
   Basis Universal transcoded to the best family in a `compressed_format_support` the caller captured from the device);
 - the vertex structs and `vertex_format` (`vertex.hpp`),
   `mesh_data` (layout-agnostic interleaved vertex bytes, indices and object-space bounds, with optional levels of detail, morph targets and lightmap UVs) and `generate_tangents`;
+- mesh distance fields (`mesh_distance_field.hpp`: the signed distance from the surface of a mesh's full level at each sample of a grid of cubic voxels over its bounds and a band around them,
+  at a texel density capped per axis, measured to the nearest triangle through the triangles' hierarchy (`nearest_bvh`) and signed by the ray parity of three rays (`count_bvh_crossings`),
+  kept as bricks of 8³ samples that share their border samples, a brick the surface passes near holding its samples quantised to 8 bits over the band and every other one a single value;
+  the triangles are put in one order first, so the same surface gives the same field whatever the order of its indices;
+  `mesh_data::distance_field`, which the cook builds for every model primitive at its meta's `distance_field_density` unless its meta sets `distance_field` to false, and the cooked model carries);
 - the procedural mesh generators (`mesh_generators.hpp`, namespace `assets::mesh_generators`: one parameter struct per primitive shape — `box`, `capsule`, `circle`, `cubed_sphere`,
   `cylinder` (and `cone()`), `plane`, `polyhedron` (and the four platonic solids), `ring`, `sphere`, `torus`
   — that `generate` turns into `mesh_data` and `cache_key` into the structural key an asset cache holds it under, and `generate_from_cache_key` back into the geometry such a key names);

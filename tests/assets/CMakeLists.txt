@@ -30,6 +30,7 @@ target_sources(alpha_tests PRIVATE
     lightmap_tests.cpp
     lightmap_uv_tests.cpp
     material_graph_tests.cpp
+    mesh_distance_field_tests.cpp
     mesh_generators_tests.cpp
     mesh_optimize_tests.cpp
     model_animation_tests.cpp
