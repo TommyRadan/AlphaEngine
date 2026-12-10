@@ -6,16 +6,20 @@
 #include <cmath>
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include <assets/audio_encode.hpp>
+#include <assets/sound_container.hpp>
 #include <core/audio/audio.hpp>
 #include <core/audio/audio_backend.hpp>
 #include <core/audio/audio_clip.hpp>
 #include <core/audio/audio_effects.hpp>
 #include <core/math/dvec3.hpp>
 #include <core/math/math.hpp>
+#include <core/os/os.hpp>
 #include <core/string_id.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <runtime/components/audio_listener_component.hpp>
@@ -25,6 +29,8 @@
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
 #include <runtime/scene_manager.hpp>
+#include <runtime/sound_player.hpp>
+#include <tests/support/test_support.hpp>
 
 // A listener and a source placed at the world's origin and 100 km from it,
 // whose mix is compared block by block: the engine hands the mix positions
@@ -111,6 +117,30 @@ namespace
             return {block[block.size() - 2], block[block.size() - 1]};
         }
 
+        // The poses handed over and the containers' voices placed, and the root
+        // mean square of each channel over the next few blocks.
+        std::pair<float, float> loudness()
+        {
+            scenes.apply_deferred();
+            scenes.propagate_transforms();
+            runtime::sync_audio_poses(scenes, *mixer);
+            services.sounds->update(0.0);
+            mixer->update(0.0);
+            std::vector<float> block(core::audio::k_block_frames * k_channels);
+            double left = 0.0;
+            double right = 0.0;
+            for (int i = 0; i < 4; ++i)
+            {
+                (*render)(block.data(), core::audio::k_block_frames);
+                for (std::size_t frame = 0; frame < core::audio::k_block_frames; ++frame)
+                {
+                    left += static_cast<double>(block[frame * 2]) * block[frame * 2];
+                    right += static_cast<double>(block[frame * 2 + 1]) * block[frame * 2 + 1];
+                }
+            }
+            return {static_cast<float>(std::sqrt(left)), static_cast<float>(std::sqrt(right))};
+        }
+
         std::shared_ptr<core::audio_output::render_function> render;
         std::unique_ptr<core::audio> mixer;
         runtime::engine_services services;
@@ -149,6 +179,65 @@ TEST_CASE("large world audio: a source 100 km from the origin plays at the gain 
     REQUIRE(near.first != doctest::Approx(near.second));
     CHECK(far.first == doctest::Approx(near.first).epsilon(1e-5));
     CHECK(far.second == doctest::Approx(near.second).epsilon(1e-5));
+}
+
+TEST_CASE("large world audio: a sound container 100 km from the origin plays as it plays near it")
+{
+    // A looping tone, as a container's clip.
+    const tests::temporary_directory directory;
+    assets::pcm_audio tone;
+    tone.channels = 1;
+    tone.sample_rate = 48000;
+    for (std::size_t i = 0; i < 48000; ++i)
+    {
+        tone.samples.push_back(0.5f * static_cast<float>(std::sin(static_cast<double>(i) * 0.0523598776)));
+    }
+    std::string error;
+    const std::vector<std::byte> bytes = assets::encode_ogg_vorbis(tone, 0.3f, error);
+    REQUIRE_MESSAGE(!bytes.empty(), error);
+    REQUIRE(core::os::write_file(directory.path() / "tone.ogg", bytes.data(), bytes.size()));
+    std::optional<assets::sound_container> parsed = assets::parse_sound_container(
+        R"({ "format": "alphaengine.sound", "version": 1, "root":
+            { "type": "random", "children": [ { "type": "clip", "clip": "tone.ogg", "loop": true } ] } })",
+        "tone",
+        error);
+    REQUIRE_MESSAGE(parsed.has_value(), error);
+    const auto sound = std::make_shared<const assets::sound_container>(std::move(*parsed));
+
+    // A listener at @p at and the container just off it, ahead and to one side: the loudness of each channel.
+    const auto loudness_at = [&](const math::dvec3& at)
+    {
+        audio_scene audio;
+        runtime::sound_player player{*audio.mixer, [&directory](const std::string& reference) {
+                                         return core::os::path_to_utf8(directory.path() / reference);
+                                     }};
+        audio.services.sounds = &player;
+        runtime::node& ears = audio.scene().create_node(core::string_id{"ears"});
+        ears.transform.set_position(at);
+        ears.add_component(runtime::audio_listener_component{});
+        runtime::audio_source_component::config settings;
+        settings.sound = sound;
+        settings.spatial = true;
+        settings.play_on_attach = true;
+        settings.min_distance = 0.1f;
+        settings.max_distance = 10.0f;
+        runtime::node& radio = audio.scene().create_node(core::string_id{"radio"});
+        radio.transform.set_position(at + math::dvec3{0.31, 0.47, 0.0});
+        radio.add_component(runtime::audio_source_component{settings});
+        audio.loudness();
+        CHECK(audio.mixer->origin() == ears.world_position());
+        const std::pair<float, float> levels = audio.loudness();
+        // The source lets go of its instance while the player is still there.
+        radio.get_component<runtime::audio_source_component>()->stop();
+        return levels;
+    };
+
+    const std::pair<float, float> near = loudness_at(math::dvec3{});
+    const std::pair<float, float> far = loudness_at(math::dvec3{100000.37, -100000.81, 0.0});
+    REQUIRE(near.first > 0.0f);
+    REQUIRE(near.first != doctest::Approx(near.second));
+    CHECK(far.first == doctest::Approx(near.first).epsilon(1e-4));
+    CHECK(far.second == doctest::Approx(near.second).epsilon(1e-4));
 }
 
 TEST_CASE("large world audio: a reverb zone 100 km from the origin weighs the listener as one at it")

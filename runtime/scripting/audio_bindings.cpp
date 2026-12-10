@@ -23,11 +23,14 @@
 #include <utility>
 #include <vector>
 
+#include <assets/sound_container.hpp>
 #include <core/audio/audio.hpp>
 #include <core/audio/audio_hrtf.hpp>
+#include <core/math/dvec3.hpp>
 #include <runtime/audio_middleware.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/engine_settings.hpp>
+#include <runtime/sound_player.hpp>
 
 namespace
 {
@@ -38,6 +41,13 @@ namespace
     {
         core::audio* mixer{nullptr};
         core::audio_bus_id id{core::audio_buses::none};
+    };
+
+    // A play of a sound container as a script holds it: the player and the instance.
+    struct sound_ref
+    {
+        runtime::sound_player* player{nullptr};
+        runtime::sound_instance_id id;
     };
 
     // An effect as a script holds it: the mixer and the effect's id.
@@ -92,6 +102,34 @@ namespace
             raise("there is no audio mixer");
         }
         return *host.services->audio;
+    }
+
+    runtime::sound_player& sounds_of(const runtime::script_host::state& host)
+    {
+        if (host.services == nullptr || host.services->sounds == nullptr)
+        {
+            raise("there is no sound player");
+        }
+        return *host.services->sounds;
+    }
+
+    void bind_sound(sol::table& types)
+    {
+        sol::usertype<sound_ref> type = new_ref_type<sound_ref>(types, "sound_instance");
+        type["playing"] =
+            sol::readonly_property([](const sound_ref& self) { return self.player->is_playing(self.id); });
+        type["stop"] = [](const sound_ref& self) { self.player->stop(self.id); };
+        type["set_parameter"] = [](const sound_ref& self, const std::string& name, float value)
+        { self.player->set_parameter(self.id, name, value); };
+        type["parameter"] = [](const sound_ref& self, const std::string& name)
+        { return self.player->parameter(self.id, name); };
+        type["set_switch"] = [](const sound_ref& self, const std::string& name, const std::string& value)
+        { self.player->set_switch(self.id, name, value); };
+        type["set_position"] = [](const sound_ref& self, const core::math::dvec3& position)
+        { self.player->set_position(self.id, position); };
+        type["set_gain"] = [](const sound_ref& self, float gain) { self.player->set_gain(self.id, gain); };
+        type["voices"] =
+            sol::readonly_property([](const sound_ref& self) { return self.player->voices(self.id).size(); });
     }
 
     core::audio_bus_id bus_named(const core::audio& mixer, const std::string& name)
@@ -264,6 +302,7 @@ void runtime::scripting::bind_audio(script_host::state& host)
     sol::table types = lua.registry()["alphaengine.script_types"];
     bind_effect(types);
     bind_bus(types);
+    bind_sound(types);
 
     sol::table audio = lua.create_named_table("audio");
     audio["bus"] = [owner](const std::string& name) -> sol::optional<bus_ref>
@@ -376,6 +415,60 @@ void runtime::scripting::bind_audio(script_host::state& host)
         }
         mixer_of(*owner).define_concurrency(name, rule);
     };
+    audio["play_sound"] = [owner](const std::string& reference,
+                                  sol::optional<sol::table> options) -> sol::optional<sound_ref>
+    {
+        runtime::sound_player& player = sounds_of(*owner);
+        core::audio& mixer = mixer_of(*owner);
+        const std::shared_ptr<const assets::sound_container> sound = player.load(reference);
+        if (sound == nullptr)
+        {
+            raise("'" + reference + "' is no sound container");
+        }
+        core::audio_play_params params;
+        runtime::sound_controls controls;
+        if (options)
+        {
+            const sol::table& table = *options;
+            if (const auto position = table.get<sol::optional<core::math::dvec3>>("position"))
+            {
+                params.spatial = true;
+                params.position = mixer.local_position(*position);
+            }
+            params.gain = table.get_or("gain", 1.0f);
+            params.pitch = table.get_or("pitch", 1.0f);
+            params.min_distance = table.get_or("min_distance", params.min_distance);
+            params.max_distance = table.get_or("max_distance", params.max_distance);
+            params.priority = static_cast<std::uint8_t>(std::clamp(table.get_or("priority", 128), 0, 255));
+            if (const auto bus = table.get<sol::optional<std::string>>("bus"))
+            {
+                params.bus = bus_named(mixer, *bus);
+            }
+            if (const auto parameters = table.get<sol::optional<sol::table>>("parameters"))
+            {
+                for (const auto& [name, value] : *parameters)
+                {
+                    controls.parameters[name.as<std::string>()] = value.as<float>();
+                }
+            }
+            if (const auto switches = table.get<sol::optional<sol::table>>("switches"))
+            {
+                for (const auto& [name, value] : *switches)
+                {
+                    controls.switches[name.as<std::string>()] = value.as<std::string>();
+                }
+            }
+        }
+        const runtime::sound_instance_id id = player.play(sound, params, controls);
+        if (!id.valid())
+        {
+            return sol::nullopt;
+        }
+        return sound_ref{&player, id};
+    };
+    audio["set_switch"] = [owner](const std::string& name, const std::string& value)
+    { sounds_of(*owner).set_global_switch(name, value); };
+    audio["switch"] = [owner](const std::string& name) { return sounds_of(*owner).global_switch(name); };
     audio["voice_counts"] = [owner](sol::this_state state)
     {
         const core::audio_voice_counts counts = mixer_of(*owner).voice_counts();

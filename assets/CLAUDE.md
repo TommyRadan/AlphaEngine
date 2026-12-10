@@ -38,6 +38,11 @@ It holds:
   shown and hidden nodes, animation clips, sounds and events — read from a `.sequence.json` file by `parse_sequence`,
   which the asset database claims for the `sequence` importer and the cook checks and copies, with `sample_sequence_transform`, `sequence_key_at` and `sequence_keys_between` to pose and fire it;
   the player is `runtime/components/sequence_player_component.hpp`));
+- sound containers (`sound_container.hpp`: `assets::sound_container`, a sound as a tree whose leaves are clips, by path or GUID, and whose nodes play one child at random
+  (by weight, never one of the last few, or shuffled), the next in a sequence or every one chained with gaps, the one a switch's value names, or all of them blended by a parameter's ranges (`sound_blend_gain`),
+  any node varying a play's gain, pitch and start offset within ranges with a delay, a priority and a concurrency group,
+  read from a `.sound.json` file by `parse_sound_container` and written back by `write_sound_container`, which the asset database claims for the `sound` importer and the cook checks and copies;
+  the player is `runtime/sound_player.hpp`);
 - physics material assets (`physics_material.hpp`, with the engine's physics only: `assets::physics_material`, a surface's friction and restitution and how each combines with another surface's,
   `physics_combine`, read from a `.physmat.json` file by `parse_physics_material`, which the asset database claims for the `physics_material` importer and the cook checks and copies,
   and `combine_physics_values`, the combination itself);

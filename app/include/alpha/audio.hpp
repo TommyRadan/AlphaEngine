@@ -5,8 +5,9 @@
  * @file audio.hpp
  * @brief Sound: the @c core::audio mixer, its clips and buses (volume, mute, effects, ducking, snapshots), the
  *        audio settings, distance attenuation, how a spatial voice is placed (stereo panning or the head model),
- *        the audio source, listener, reverb zone and event components, and the audio middleware a plugin plays in
- *        place of the mixer (runtime/audio_middleware.hpp).
+ *        the audio source, listener, reverb zone and event components, sound containers and their player
+ *        (assets/sound_container.hpp, runtime/sound_player.hpp), and the audio middleware a plugin plays in place of
+ *        the mixer (runtime/audio_middleware.hpp).
  *
  * @par Stability
  * Unstable: may change in a minor release (app/CLAUDE.md).
@@ -22,6 +23,7 @@
 #error "<alpha/audio.hpp>: this build of the engine has no audio (ALPHAENGINE_WITH_AUDIO is off)"
 #endif
 
+#include <assets/sound_container.hpp>
 #include <core/audio/audio.hpp>
 #include <core/audio/audio_attenuation.hpp>
 #include <core/audio/audio_clip.hpp>
@@ -34,6 +36,7 @@
 #include <runtime/components/audio_listener_component.hpp>
 #include <runtime/components/audio_reverb_zone_component.hpp>
 #include <runtime/components/audio_source_component.hpp>
+#include <runtime/sound_player.hpp>
 
 namespace alpha
 {
@@ -59,6 +62,13 @@ namespace alpha
     using core::audio_voice_counts;
     using core::audio_voice_id;
     namespace audio_buses = core::audio_buses;
+    using assets::parse_sound_container;
+    using assets::sound_container;
+    using assets::sound_node;
+    using assets::sound_node_type;
+    using assets::sound_range;
+    using assets::sound_sequence_mode;
+    using assets::write_sound_container;
     using runtime::audio_3d_attributes;
     using runtime::audio_event_component;
     using runtime::audio_event_handle;
@@ -72,4 +82,8 @@ namespace alpha
     using runtime::reverb_preset;
     using runtime::reverb_settings;
     using runtime::reverb_zone_shape;
+    using runtime::sound_controls;
+    using runtime::sound_instance_id;
+    using runtime::sound_player;
+    using runtime::sound_selection;
 } // namespace alpha

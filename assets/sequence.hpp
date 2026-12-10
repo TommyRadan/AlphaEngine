@@ -43,7 +43,9 @@
  * - @c active keys set the target's active flag from their time on.
  * - @c animation keys play a clip, by name, on the target's animator, with
  *   a cross-fade of @c fade seconds, looping unless @c loop is false.
- * - @c audio keys play the target's audio source.
+ * - @c audio keys play the target's audio source, or, with a @c sound
+ *   (a sound container's path or GUID, assets/sound_container.hpp), that
+ *   sound as the source plays.
  * - @c event keys emit the event their @c event names to the scripts
  *   (as @c events.emit does) and to native code.
  *
@@ -101,7 +103,7 @@ namespace assets
         std::optional<core::math::vec3> position;
         std::optional<core::math::quat> rotation;
         std::optional<core::math::vec3> scale;
-        /** @brief A camera key's camera node, an animation key's clip, an event key's event. */
+        /** @brief A camera key's camera node, an animation key's clip, an audio key's sound, an event key's event. */
         std::string name;
         /** @brief An active key's flag; an animation key's loop. */
         bool flag{true};

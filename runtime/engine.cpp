@@ -21,6 +21,7 @@
 #include <assets/derived_data_cache.hpp>
 #include <assets/engine_content.hpp>
 #include <core/event_engine.hpp>
+#include <core/guid.hpp>
 #include <core/input.hpp>
 #include <core/job_pool.hpp>
 #include <core/log.hpp>
@@ -68,6 +69,7 @@
 #include <runtime/components/audio_listener_component.hpp>
 #include <runtime/components/audio_reverb_zone_component.hpp>
 #include <runtime/components/audio_source_component.hpp>
+#include <runtime/sound_player.hpp>
 #endif
 #if ALPHA_WITH_PHYSICS
 #include <assets/navmesh_data.hpp>
@@ -316,6 +318,21 @@ namespace runtime
             audio_output = std::make_unique<platform::sdl_audio_output>();
         }
         audio = std::make_unique<core::audio>(std::move(audio_output), std::make_unique<platform::sdl_audio_decoder>());
+        // A container or a clip it names may be referenced by its asset's
+        // GUID, which the asset database, once scanned, maps to its path.
+        sounds = std::make_unique<sound_player>(*audio,
+                                                [this](const std::string& reference) -> std::string
+                                                {
+                                                    if (asset_database != nullptr)
+                                                    {
+                                                        if (const std::optional<core::guid> id =
+                                                                core::guid::parse(reference))
+                                                        {
+                                                            return asset_database->path_of(*id).value_or(std::string{});
+                                                        }
+                                                    }
+                                                    return reference;
+                                                });
 #endif
         // Maps physical input to actions and axes from the same raw events the window will emit once it starts
         // pumping OS events; it only needs the bus, so it can be constructed here, ahead of the window.
@@ -405,6 +422,7 @@ namespace runtime
         // them.
 #if ALPHA_WITH_AUDIO
         m_services.audio = audio.get();
+        m_services.sounds = sounds.get();
 #endif
 #if ALPHA_WITH_PHYSICS
         m_services.physics = physics.get();
@@ -838,6 +856,7 @@ namespace runtime
             audio_middleware->quit();
             m_services.audio_middleware = nullptr;
         }
+        sounds->stop_all();
         audio->quit();
 #endif
         m_quit_subscription.reset();
@@ -1190,6 +1209,11 @@ namespace runtime
                 { update_audio_occlusion(*scenes, *physics, *audio, static_cast<float>(frame.unscaled_delta)); });
 #endif
         }
+        add(stage::audio,
+            "sound_containers",
+            order::sound_containers,
+            always,
+            [this](const frame_time& frame) { sounds->update(frame.unscaled_delta); });
         add(stage::audio,
             "audio_sync",
             order::audio_sync,
