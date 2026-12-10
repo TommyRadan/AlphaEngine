@@ -71,9 +71,9 @@
 #                             includes before its project() call, the
 #                             exported targets, alpha_add_game()
 #                             (AlphaEngineGame.cmake), alpha_package_game()
-#                             (packaging.cmake, with package_dlc.cmake and
-#                             package_patch.cmake, which it runs at
-#                             install time) and the
+#                             (packaging.cmake, with package_dlc.cmake,
+#                             package_patch.cmake and package_web.cmake,
+#                             which it runs at install time) and the
 #                             files they read:
 #                             the engine's manifest of shader variants
 #                             (variants.json), which alpha_shaderc
@@ -323,6 +323,7 @@ install(FILES
         "${PROJECT_SOURCE_DIR}/cmake/packaging.cmake"
         "${PROJECT_SOURCE_DIR}/cmake/package_dlc.cmake"
         "${PROJECT_SOURCE_DIR}/cmake/package_patch.cmake"
+        "${PROJECT_SOURCE_DIR}/cmake/package_web.cmake"
         "${PROJECT_SOURCE_DIR}/cmake/check_module_includes.cmake"
         "${PROJECT_SOURCE_DIR}/cmake/engine_version.cmake"
         "${PROJECT_SOURCE_DIR}/cmake/development_configuration.cmake"
