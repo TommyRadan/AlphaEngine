@@ -9,7 +9,9 @@
  *
  * @code
  * alpha_cook [--archive] [--frozen] [--engine-content <dir>] [--engine-asset engine:/<path>]...
+ *            [--ddc <dir>] [--ddc-shared <dir>] [--ddc-limit <MiB>] [--no-ddc]
  *            <project.json or its directory> <output directory>
+ * alpha_cook --ddc-trim [--ddc <dir>] [--ddc-limit <MiB>]
  * <game> --project <output directory>
  * @endcode
  *
@@ -21,6 +23,14 @@
  * fails, naming each file, where a source has no meta or a meta would be
  * rewritten (@c cook_options::frozen), as a build machine cooks.
  *
+ * The processors' output goes through the derived data cache
+ * (assets/derived_data_cache.hpp): its local store is @c --ddc, else
+ * @c ALPHAENGINE_DDC, else the user's cache directory; its shared store
+ * @c --ddc-shared, else @c ALPHAENGINE_DDC_SHARED, else none; the local
+ * store is trimmed to @c --ddc-limit MiB (10 GiB by default) after the
+ * cook. @c --no-ddc cooks everything with no cache, and @c --ddc-trim
+ * trims the local store and cooks nothing.
+ *
  * A tool of its own rather than a mode of the engine: it needs the CPU
  * importers and nothing else, so it starts no window, GPU device, audio
  * device or scripting, links none of them, and runs on a build machine
@@ -30,13 +40,18 @@
 
 #define LOG_CATEGORY "cook"
 
+#include <charconv>
+#include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <optional>
+#include <string>
 #include <string_view>
 #include <system_error>
 #include <vector>
 
 #include <assets/cook.hpp>
+#include <assets/derived_data_cache.hpp>
 #include <assets/engine_content.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
@@ -45,6 +60,7 @@ namespace
 {
     constexpr const char* k_usage =
         "usage: alpha_cook [--archive] [--frozen] [--engine-content <dir>] [--engine-asset engine:/<path>]...\n"
+        "                  [--ddc <dir>] [--ddc-shared <dir>] [--ddc-limit <MiB>] [--no-ddc]\n"
         "                  <project.json or its directory> <output directory>\n"
         "Cooks the project's content, with the engine assets it uses, into <output directory>/content\n"
         "and writes <output directory>/project.json, which a game's executable runs with\n"
@@ -53,7 +69,11 @@ namespace
         "--engine-content names the engine's content directory (by default the engine_content\n"
         "directory beside alpha_cook, else the engine's source tree's); --engine-asset keeps an\n"
         "engine asset the project's content does not name. --frozen writes no meta file: a source\n"
-        "without one, or a meta that would be rewritten, fails the cook and is named.\n";
+        "without one, or a meta that would be rewritten, fails the cook and is named.\n"
+        "The derived data cache keeps what the processors made by their inputs: --ddc <dir> is its\n"
+        "local store (else ALPHAENGINE_DDC, else the user's cache directory), --ddc-shared <dir> a\n"
+        "store shared with other machines (else ALPHAENGINE_DDC_SHARED), trimmed to --ddc-limit MiB\n"
+        "(10 GiB) after the cook; --no-ddc cooks without it. `alpha_cook --ddc-trim` only trims.\n";
 } // namespace
 
 int main(int argc, char** argv)
@@ -66,6 +86,11 @@ int main(int argc, char** argv)
     assets::cook_options options;
     std::vector<std::string_view> positional;
     bool engine_root_given = false;
+    bool use_cache = true;
+    bool trim_only = false;
+    std::filesystem::path cache_local;
+    std::filesystem::path cache_shared;
+    std::uint64_t cache_limit = assets::derived_data_cache::default_limit;
     for (int i = 1; i < argc; ++i)
     {
         const std::string_view argument{argv[i]};
@@ -76,6 +101,29 @@ int main(int argc, char** argv)
         else if (argument == "--frozen")
         {
             options.frozen = true;
+        }
+        else if (argument == "--no-ddc")
+        {
+            use_cache = false;
+        }
+        else if (argument == "--ddc-trim")
+        {
+            trim_only = true;
+        }
+        else if ((argument == "--ddc" || argument == "--ddc-shared") && i + 1 < argc)
+        {
+            (argument == "--ddc" ? cache_local : cache_shared) = core::os::utf8_path(argv[++i]);
+        }
+        else if (argument == "--ddc-limit" && i + 1 < argc)
+        {
+            const std::string_view value{argv[++i]};
+            std::uint64_t mebibytes = 0;
+            if (std::from_chars(value.data(), value.data() + value.size(), mebibytes).ec != std::errc{})
+            {
+                std::fputs(k_usage, stderr);
+                return 2;
+            }
+            cache_limit = mebibytes << 20;
         }
         else if ((argument == "--engine-content" || argument == "--engine-asset") && i + 1 < argc)
         {
@@ -100,12 +148,53 @@ int main(int argc, char** argv)
             positional.push_back(argument);
         }
     }
-    if (positional.size() != 2)
+    if (positional.size() != (trim_only ? 0u : 2u))
     {
         std::fputs(k_usage, stderr);
         return 2;
     }
     core::logging::init(argc, argv);
+    if (cache_local.empty())
+    {
+        cache_local = assets::derived_data_cache::default_local_directory();
+    }
+    if (cache_shared.empty())
+    {
+        if (const std::optional<std::string> shared = core::os::environment_variable("ALPHAENGINE_DDC_SHARED"))
+        {
+            cache_shared = core::os::utf8_path(*shared);
+        }
+    }
+    std::optional<assets::derived_data_cache> cache;
+    if (use_cache && (!cache_local.empty() || !cache_shared.empty()))
+    {
+        cache.emplace(cache_local, cache_shared, cache_limit);
+        options.cache = &*cache;
+        LOG_INF("cook: derived data cache in %s%s%s",
+                core::os::path_to_utf8(cache_local).c_str(),
+                cache_shared.empty() ? "" : ", shared ",
+                core::os::path_to_utf8(cache_shared).c_str());
+    }
+    const auto trim = [&]
+    {
+        if (cache.has_value())
+        {
+            const assets::derived_data_trim trimmed = cache->trim();
+            LOG_INF("cook: derived data cache trimmed: %zu entries removed, %llu MiB kept",
+                    trimmed.removed,
+                    static_cast<unsigned long long>(trimmed.kept_bytes >> 20));
+        }
+    };
+    if (trim_only)
+    {
+        if (!cache.has_value())
+        {
+            LOG_ERR("cook: no derived data cache to trim (no local store)");
+            return 1;
+        }
+        trim();
+        return 0;
+    }
     if (!engine_root_given)
     {
         std::error_code ec;
@@ -119,5 +208,6 @@ int main(int argc, char** argv)
     assets::cook_report report;
     const bool cooked =
         assets::cook_project(core::os::utf8_path(positional[0]), core::os::utf8_path(positional[1]), &report, options);
+    trim();
     return cooked ? 0 : 1;
 }

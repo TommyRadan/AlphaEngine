@@ -25,6 +25,8 @@ target_sources(alpha_assets PRIVATE
     cook.hpp
     cooked_model.cpp
     cooked_model.hpp
+    derived_data_cache.cpp
+    derived_data_cache.hpp
     engine_content.cpp
     engine_content.hpp
     foliage.cpp

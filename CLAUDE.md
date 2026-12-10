@@ -141,6 +141,9 @@ There is no `docs/` tree: reference material lives in doxygen comments next to t
   The cook is deterministic: the same sources and metas cooked by the same tool build on the same OS give the same bytes, wherever they lie;
   `alpha_cook --frozen`, what a build machine runs, writes no meta file and fails, naming the file, where a source has no meta or a meta would be rewritten;
   `scripts/compare_cook.py <a> <b>` lists the files two cooks differ in (inside an archive too).
+  The processors' output goes through the derived data cache (`assets/derived_data_cache.hpp`), keyed by the SHA-256 of everything it is made from:
+  a local store (`--ddc <dir>`, `ALPHAENGINE_DDC`, else the user's cache directory) trimmed to `--ddc-limit` MiB after each cook, and a store shared with other machines (`--ddc-shared <dir>`, `ALPHAENGINE_DDC_SHARED`);
+  `--no-ddc` cooks without it and `alpha_cook --ddc-trim` only trims.
   See `assets/cook.hpp`, which also names the processors whose output can differ across operating systems, and why.
 - **Installing and packaging:** a game is installed and packaged with `alpha_package_game(<game> [ARCHIVE] [PROJECT <project.json>] [PROJECTS <dir>])` (`cmake/packaging.cmake`): `cmake --install build --prefix <dir>` (`--component <game>` for one game of several) stages a folder that runs wherever it is moved: the executable,
   the `project.json` and the project's content cooked by `alpha_cook` at install time (`content/`, or `content.apak` with `ARCHIVE`),
