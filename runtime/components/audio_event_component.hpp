@@ -162,6 +162,7 @@ namespace runtime
         audio_middleware* m_middleware{nullptr};
         audio_event_handle m_instance{0};
         audio_3d_attributes m_attributes;
+        audio_velocity_tracker m_velocity;
         bool m_attached{false};
     };
 

@@ -613,6 +613,47 @@ namespace runtime
         }
     }
 
+    void
+    sound_player::set_motion(sound_instance_id id, const core::math::vec3& velocity, const core::math::vec3& direction)
+    {
+        if (instance* record = resolve(id))
+        {
+            record->params.velocity = velocity;
+            record->params.direction = direction;
+            for (const instance::voice_entry& entry : record->voices)
+            {
+                m_mixer->set_motion(entry.voice, velocity, direction);
+            }
+        }
+    }
+
+    void sound_player::set_shape(sound_instance_id id, const core::audio_spatial_shape& shape)
+    {
+        if (instance* record = resolve(id))
+        {
+            record->params.shape = shape;
+            for (const instance::voice_entry& entry : record->voices)
+            {
+                m_mixer->set_shape(entry.voice, shape);
+            }
+        }
+    }
+
+    float sound_player::doppler_rate(sound_instance_id id) const
+    {
+        if (const instance* record = resolve(id))
+        {
+            for (const instance::voice_entry& entry : record->voices)
+            {
+                if (m_mixer->is_playing(entry.voice))
+                {
+                    return m_mixer->doppler_rate(entry.voice);
+                }
+            }
+        }
+        return 1.0f;
+    }
+
     void sound_player::set_gain(sound_instance_id id, float gain)
     {
         if (instance* record = resolve(id))

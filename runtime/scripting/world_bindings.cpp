@@ -1614,6 +1614,28 @@ namespace
                           });
     }
 
+    // Binds the audio source's shaping field @p Field (its Doppler factor, cone, spread or air absorption) as the
+    // property @p name, which a script changes live.
+    template<auto Field>
+    void bind_shape_field(sol::usertype<audio_source_ref>& type, const char* name)
+    {
+        type[name] = sol::property([](const audio_source_ref& self) { return self.resolve().configuration().*Field; },
+                                   [](const audio_source_ref& self, float value)
+                                   {
+                                       runtime::audio_source_component& source = self.resolve();
+                                       runtime::audio_source_component::config settings = source.configuration();
+                                       settings.*Field = value;
+                                       source.set_doppler(settings.doppler);
+                                       source.set_cone(settings.cone_inner_angle,
+                                                       settings.cone_outer_angle,
+                                                       settings.cone_outer_gain,
+                                                       settings.cone_outer_cutoff);
+                                       source.set_spread(settings.spread);
+                                       source.set_air_absorption(settings.air_absorption_cutoff,
+                                                                 settings.air_absorption_distance);
+                                   });
+    }
+
     void bind_audio_source(sol::table& types)
     {
         sol::usertype<audio_source_ref> type =
@@ -1750,6 +1772,25 @@ namespace
         bind_occlusion_field<&config::occlusion_time>(type, "occlusion_time");
         type["occlusion_amount"] =
             sol::readonly_property([](const audio_source_ref& self) { return self.resolve().occlusion_amount(); });
+        bind_shape_field<&config::doppler>(type, "doppler");
+        bind_shape_field<&config::cone_inner_angle>(type, "cone_inner_angle");
+        bind_shape_field<&config::cone_outer_angle>(type, "cone_outer_angle");
+        bind_shape_field<&config::cone_outer_gain>(type, "cone_outer_gain");
+        bind_shape_field<&config::cone_outer_cutoff>(type, "cone_outer_cutoff");
+        bind_shape_field<&config::spread>(type, "spread");
+        bind_shape_field<&config::air_absorption_cutoff>(type, "air_absorption_cutoff");
+        bind_shape_field<&config::air_absorption_distance>(type, "air_absorption_distance");
+        type["doppler_rate"] =
+            sol::readonly_property([](const audio_source_ref& self) { return self.resolve().doppler_rate(); });
+        type["velocity"] =
+            sol::readonly_property([](const audio_source_ref& self) { return math::vec3{self.resolve().velocity()}; });
+        type["set_velocity"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const audio_source_ref& self, const math::vec3& velocity) { self.resolve().set_velocity(velocity); });
+        type["clear_velocity"] = runtime::scripting::function_member(
+            type.lua_state(), [](const audio_source_ref& self) { self.resolve().clear_velocity(); });
+        type["reset_velocity"] = runtime::scripting::function_member(
+            type.lua_state(), [](const audio_source_ref& self) { self.resolve().reset_velocity(); });
     }
 
     void bind_audio_event(sol::table& types)

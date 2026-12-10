@@ -1037,8 +1037,25 @@ function soft_body:particle_position(index) end
 ---@field occlusion_layers integer the mask of collision layers whose bodies occlude
 ---@field occlusion_time number seconds to ease most of the way to a new occlusion
 ---@field occlusion_amount number read only: how occluded the source is now, 0 (open) to 1
+---@field doppler number how strongly its and the listener's velocities shift a spatial source's pitch, 0 for none (the default), 1 as in air
+---@field cone_inner_angle number the full width, in degrees, of the cone around its forward axis heard at full gain
+---@field cone_outer_angle number the full width, in degrees, beyond which it is heard at cone_outer_gain
+---@field cone_outer_gain number its gain beyond the outer cone, 0 to 1
+---@field cone_outer_cutoff number its low-pass cutoff beyond the outer cone, in Hz (20000: open)
+---@field spread number its radius, in metres, within which it sounds all around the listener (0: a point)
+---@field air_absorption_cutoff number the air's low-pass cutoff at air_absorption_distance, in Hz (20000: none)
+---@field air_absorption_distance number the distance, in metres, the air's cutoff is reached at
+---@field doppler_rate number read only: the playback-rate ratio Doppler gives its voice now
+---@field velocity vec3 read only: the velocity its last pose gave, in metres a second
 local audio_source = {}
 function audio_source:play() end
+--- Reports velocity (metres a second) for Doppler from now on in place of the one measured from the node's movement.
+---@param velocity vec3
+function audio_source:set_velocity(velocity) end
+--- Measures the velocity from the node's movement again.
+function audio_source:clear_velocity() end
+--- Forgets the node's last position, so a teleport does not read as a burst of speed.
+function audio_source:reset_velocity() end
 function audio_source:stop() end
 --- Sets a blend parameter its sound reads, live while it plays.
 ---@param name string

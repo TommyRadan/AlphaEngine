@@ -21,6 +21,7 @@
 #include <vector>
 
 #include <core/audio/audio_attenuation.hpp>
+#include <core/audio/audio_spatial.hpp>
 #include <core/math/vec3.hpp>
 
 namespace core
@@ -221,6 +222,11 @@ namespace core
         float rolloff{1.0f};       // shapes the falloff curve between the two distances; 1 is linear
         audio_distance_curve curve{audio_distance_curve::linear}; // the falloff's shape
         std::vector<audio_curve_point> curve_points;              // a custom curve's, at most k_max_audio_curve_points
+        // A spatial voice's velocity, for Doppler, and its facing, for its cone (a unit vector; zero for none), both
+        // in the mix's frame, and how it is shaped besides its distance curve (core/audio/audio_spatial.hpp).
+        core::math::vec3 velocity{};
+        core::math::vec3 direction{};
+        audio_spatial_shape shape{};
 
         audio_bus_id bus{audio_buses::master}; // the bus the voice mixes into
 

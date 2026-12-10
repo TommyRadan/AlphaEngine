@@ -59,6 +59,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     core/audio/audio_effects.hpp
     core/audio/audio_hrtf.hpp
     core/audio/audio_settings.hpp
+    core/audio/audio_spatial.hpp
     core/audio/audio_types.hpp
     core/audio/ogg_audio.hpp
     core/audio/wav.hpp
@@ -243,6 +244,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/components/audio_listener_component.hpp
     runtime/components/audio_reverb_zone_component.hpp
     runtime/components/audio_source_component.hpp
+    runtime/components/audio_velocity.hpp
     runtime/components/behavior_component.hpp
     runtime/components/behavior_tree_component.hpp
     runtime/components/camera_component.hpp

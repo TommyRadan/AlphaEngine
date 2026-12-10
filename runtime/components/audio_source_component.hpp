@@ -18,6 +18,7 @@
 #include <core/export.hpp>
 #include <core/math/dvec3.hpp>
 #include <core/math/vec3.hpp>
+#include <runtime/components/audio_velocity.hpp>
 #include <runtime/sound_player.hpp>
 
 namespace core
@@ -108,6 +109,20 @@ namespace runtime
             // (core::audio::define_concurrency; empty for none).
             std::uint8_t priority{128};
             std::string concurrency;
+            // How a spatial source sounds besides its distance curve (core/audio/audio_spatial.hpp): how strongly its
+            // and the listener's velocities shift its pitch (0, the default: no Doppler; 1 as in air); its directivity,
+            // full within the inner cone around the node's forward axis (+X) and outer_gain and a low-pass at
+            // outer_cutoff beyond the outer one, the cones' full widths in degrees (360: all around); its size, a
+            // radius in metres within which it sounds all around the listener (0: a point); and the air's absorption, a
+            // low-pass falling to air_absorption_cutoff at air_absorption_distance metres (20000 Hz: none).
+            float doppler{0.0f};
+            float cone_inner_angle{360.0f};
+            float cone_outer_angle{360.0f};
+            float cone_outer_gain{1.0f};
+            float cone_outer_cutoff{20000.0f};
+            float spread{0.0f};
+            float air_absorption_cutoff{20000.0f};
+            float air_absorption_distance{100.0f};
         };
 
         /** @brief Empty component — plays nothing until @ref set_clip / a new @ref config is applied. */
@@ -118,8 +133,13 @@ namespace runtime
         /** @brief Records the node's starting position and, if @ref config::play_on_attach, starts playback. */
         void on_attach(node& owner);
 
-        /** @brief Tracks @p owner's world position for a spatial source's next mix. Run by the engine's audio stage. */
-        void sync(node& owner);
+        /**
+         * @brief Tracks @p owner's world position, facing and velocity (over the
+         *        @p delta_seconds of real time since the last sync; see
+         *        @ref audio_velocity_tracker) for a spatial source's next mix.
+         *        Run by the engine's audio stage.
+         */
+        void sync(node& owner, double delta_seconds = 0.0);
 
         /** @brief Stops playback. */
         void on_destroy();
@@ -289,6 +309,59 @@ namespace runtime
             return m_occlusion;
         }
 
+        /** @brief Sets how strongly velocities shift the source's pitch (0: no Doppler), live while it plays. */
+        void set_doppler(float factor);
+
+        /**
+         * @brief Sets the source's directivity: the inner and outer cones' full
+         *        widths in degrees around the node's forward axis, and the gain
+         *        and low-pass cutoff beyond the outer one, live while it plays.
+         */
+        void set_cone(float inner_degrees, float outer_degrees, float outer_gain, float outer_cutoff);
+
+        /** @brief Sets the source's radius, within which it sounds all around the listener, live while it plays. */
+        void set_spread(float radius);
+
+        /**
+         * @brief Sets the air's absorption of the source: the low-pass cutoff
+         *        reached at @p distance metres (20000 Hz for none), live while
+         *        it plays.
+         */
+        void set_air_absorption(float cutoff, float distance);
+
+        /** @brief How the source's voice is shaped besides its distance curve, as the mixer takes it. */
+        core::audio_spatial_shape spatial_shape() const;
+
+        /** @brief Reports @p velocity, in metres a second, for Doppler from now on in place of the measured one. */
+        void set_velocity(const core::math::vec3& velocity) noexcept
+        {
+            m_velocity.set_explicit(velocity);
+        }
+
+        /** @brief Measures the velocity again from the node's movement. */
+        void clear_velocity() noexcept
+        {
+            m_velocity.clear_explicit();
+        }
+
+        /** @brief Forgets the last position, so a teleport does not read as a burst of speed. */
+        void reset_velocity() noexcept
+        {
+            m_velocity.reset();
+        }
+
+        /** @brief The velocity the last @ref sync handed the voice. */
+        const core::math::vec3& velocity() const noexcept
+        {
+            return m_velocity.velocity();
+        }
+
+        /**
+         * @brief The playback-rate ratio Doppler gives the source's voice now
+         *        (@c core::audio::doppler_rate); 1 with nothing playing.
+         */
+        float doppler_rate() const;
+
         /** @brief The node's world position the last @ref sync took, which a spatial voice plays at. */
         const core::math::dvec3& position() const noexcept
         {
@@ -316,6 +389,11 @@ namespace runtime
         sound_instance_id m_instance;
         sound_controls m_controls;
         core::math::dvec3 m_position;
+        // The node's forward axis as the last sync found it, and its velocity.
+        core::math::vec3 m_direction{1.0f, 0.0f, 0.0f};
+        audio_velocity_tracker m_velocity;
+        // Hands a playing voice or sound the shape the settings give.
+        void post_shape();
         // The occlusion eased to so far, and the one last handed to the voice (-1 for none yet).
         float m_occlusion{0.0f};
         float m_posted_occlusion{-1.0f};

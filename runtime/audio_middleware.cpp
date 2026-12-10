@@ -56,19 +56,12 @@ void runtime::audio_middleware_driver::update(scene_manager& scenes,
     // attached enabled audio_listener_component.
     if (const node* listener = active_listener_node(scenes, mixer); listener != nullptr)
     {
-        const core::math::mat4 world = listener->world_matrix();
-        const core::math::vec3 position{world.m[12], world.m[13], world.m[14]};
-        const core::math::vec3 velocity =
-            m_has_listener && real_delta_seconds > 0.0
-                ? (position - m_listener_position) / static_cast<float>(real_delta_seconds)
-                : core::math::vec3{0.0f, 0.0f, 0.0f};
-        middleware.set_listener(audio_attributes_of(world, velocity));
-        m_listener_position = position;
-        m_has_listener = true;
+        middleware.set_listener(audio_attributes_of(
+            listener->world_matrix(), m_listener_velocity.measure(listener->world_position(), real_delta_seconds)));
     }
     else
     {
-        m_has_listener = false;
+        m_listener_velocity.reset();
     }
 
     for (std::size_t index = 0; index < scenes.scene_count(); ++index)

@@ -39,6 +39,7 @@ if(ALPHAENGINE_WITH_AUDIO)
         audio_attenuation_tests.cpp
         audio_effects_tests.cpp
         audio_hrtf_tests.cpp
+        audio_spatial_tests.cpp
         audio_stream_tests.cpp
         audio_tests.cpp
         ogg_audio_tests.cpp

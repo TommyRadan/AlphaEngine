@@ -13,6 +13,8 @@ target_sources(alpha_core PRIVATE
     audio_backend.hpp
     audio_settings.cpp
     audio_settings.hpp
+    audio_spatial.cpp
+    audio_spatial.hpp
     audio_clip.hpp
     audio_stream.cpp
     audio_stream.hpp

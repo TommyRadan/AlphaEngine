@@ -14,6 +14,8 @@
 #include <core/audio/audio.hpp>
 #include <core/audio/audio_clip.hpp>
 #include <core/log.hpp>
+#include <core/math/constants.hpp>
+#include <core/math/dmat4.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
 #include <runtime/sound_player.hpp>
@@ -31,6 +33,16 @@ namespace
         }
         return bus;
     }
+
+    // The node's forward axis (+X) in the world, of unit length; +X for a degenerate matrix.
+    core::math::vec3 forward_of(const runtime::node& owner)
+    {
+        const core::math::dmat4 world = owner.world_matrix();
+        const core::math::vec3 axis{
+            static_cast<float>(world.m[0]), static_cast<float>(world.m[1]), static_cast<float>(world.m[2])};
+        const float length = core::math::length(axis);
+        return length > 1.0e-6f ? axis / length : core::math::vec3{1.0f, 0.0f, 0.0f};
+    }
 } // namespace
 
 runtime::audio_source_component::audio_source_component(config cfg) : m_config{std::move(cfg)} {}
@@ -41,26 +53,104 @@ void runtime::audio_source_component::on_attach(node& owner)
     m_audio = services != nullptr ? services->audio : nullptr;
     m_sounds = services != nullptr ? services->sounds : nullptr;
     m_position = owner.world_position();
+    m_direction = forward_of(owner);
+    m_velocity.measure(m_position, 0.0);
     if (m_config.play_on_attach)
     {
         play();
     }
 }
 
-void runtime::audio_source_component::sync(node& owner)
+void runtime::audio_source_component::sync(node& owner, double delta_seconds)
 {
     m_position = owner.world_position();
+    m_direction = forward_of(owner);
+    const core::math::vec3 velocity = m_velocity.measure(m_position, delta_seconds);
     if (m_config.spatial && m_voice.valid())
     {
         if (core::audio* audio = m_audio)
         {
             audio->set_position(m_voice, audio->local_position(m_position));
+            audio->set_motion(m_voice, velocity, m_direction);
         }
     }
     if (m_config.spatial && m_instance.valid() && m_sounds != nullptr)
     {
         m_sounds->set_position(m_instance, m_position);
+        m_sounds->set_motion(m_instance, velocity, m_direction);
     }
+}
+
+core::audio_spatial_shape runtime::audio_source_component::spatial_shape() const
+{
+    constexpr float k_radians = core::math::pi / 180.0f;
+    core::audio_spatial_shape shape;
+    shape.doppler = m_config.doppler;
+    shape.cone.inner_angle = m_config.cone_inner_angle * k_radians;
+    shape.cone.outer_angle = m_config.cone_outer_angle * k_radians;
+    shape.cone.outer_gain = m_config.cone_outer_gain;
+    shape.cone.outer_cutoff = m_config.cone_outer_cutoff;
+    shape.spread = m_config.spread;
+    shape.air.cutoff = m_config.air_absorption_cutoff;
+    shape.air.curve.min_distance = 0.0f;
+    shape.air.curve.max_distance = std::max(m_config.air_absorption_distance, 0.001f);
+    return shape;
+}
+
+void runtime::audio_source_component::post_shape()
+{
+    if (m_voice.valid() && m_audio != nullptr)
+    {
+        m_audio->set_shape(m_voice, spatial_shape());
+    }
+    if (m_instance.valid() && m_sounds != nullptr)
+    {
+        m_sounds->set_shape(m_instance, spatial_shape());
+    }
+}
+
+void runtime::audio_source_component::set_doppler(float factor)
+{
+    m_config.doppler = factor;
+    post_shape();
+}
+
+void runtime::audio_source_component::set_cone(float inner_degrees,
+                                               float outer_degrees,
+                                               float outer_gain,
+                                               float outer_cutoff)
+{
+    m_config.cone_inner_angle = inner_degrees;
+    m_config.cone_outer_angle = outer_degrees;
+    m_config.cone_outer_gain = outer_gain;
+    m_config.cone_outer_cutoff = outer_cutoff;
+    post_shape();
+}
+
+void runtime::audio_source_component::set_spread(float radius)
+{
+    m_config.spread = radius;
+    post_shape();
+}
+
+void runtime::audio_source_component::set_air_absorption(float cutoff, float distance)
+{
+    m_config.air_absorption_cutoff = cutoff;
+    m_config.air_absorption_distance = distance;
+    post_shape();
+}
+
+float runtime::audio_source_component::doppler_rate() const
+{
+    if (m_voice.valid() && m_audio != nullptr)
+    {
+        return m_audio->doppler_rate(m_voice);
+    }
+    if (m_instance.valid() && m_sounds != nullptr)
+    {
+        return m_sounds->doppler_rate(m_instance);
+    }
+    return 1.0f;
 }
 
 void runtime::audio_source_component::on_destroy()
@@ -156,6 +246,9 @@ core::audio_play_params runtime::audio_source_component::play_params(const core:
     params.pan = m_config.pan;
     params.spatial = m_config.spatial;
     params.position = audio.local_position(m_position);
+    params.velocity = m_velocity.velocity();
+    params.direction = m_direction;
+    params.shape = spatial_shape();
     params.min_distance = m_config.min_distance;
     params.max_distance = m_config.max_distance;
     params.rolloff = m_config.rolloff;
