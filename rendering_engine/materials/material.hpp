@@ -86,7 +86,11 @@ namespace rendering_engine
         const std::shared_ptr<material_template>& get_template_handle() const;
 
         // The pipeline bound for the current params and keywords, with
-        // the engine's counter-clockwise front face.
+        // the engine's counter-clockwise front face: built (or found in the
+        // template's cache) at the first call after they change, so a
+        // material given several maps builds one variant, and builds it
+        // when a pass first draws it rather than where it was set up (a
+        // scene's load, a streamed cell's).
         gpu::pipeline pipeline() const;
 
         // The pipeline for a draw whose model matrix does (@p mirrored)
@@ -437,9 +441,9 @@ namespace rendering_engine
         // template draws by index.
         void write_declared_record();
 
-        // Recompute the key from params + keywords and refresh the bound
-        // pipeline; the mirrored and depth pre-pass twins are dropped and
-        // resolved lazily.
+        // Recompute the key from params + keywords; the bound pipeline, its
+        // mirrored and depth pre-pass twins are dropped and resolved lazily
+        // when a pass asks for them.
         void rebind_variant();
 
         // The bound key, with the front face flipped to clockwise for a
@@ -457,7 +461,9 @@ namespace rendering_engine
         std::vector<std::byte> m_record_bytes;
 
         pipeline_variant_key m_key{};
-        gpu::pipeline m_pipeline{};
+        // The pipeline of m_key, resolved by pipeline() when m_pipeline_due.
+        mutable gpu::pipeline m_pipeline{};
+        mutable bool m_pipeline_due{false};
         gpu::pipeline m_mirrored_pipeline{};
 
         // The depth pre-pass twins of the bound variant, indexed by
