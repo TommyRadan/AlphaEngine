@@ -11,6 +11,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include <assets/content_chunks.hpp>
+
 #include <assets/engine_content.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
@@ -35,6 +37,7 @@ namespace app
                                                 "modules",
                                                 "module_libraries",
                                                 "plugin_content",
+                                                "chunks",
                                                 "settings"};
 
         // The project file @p path names: the path itself, or the project file
@@ -216,6 +219,16 @@ namespace app
                 }
                 result.plugin_content.push_back(plugin_content_root{plugin, plugin_root.lexically_normal()});
             }
+        }
+
+        if (const auto chunks = document.find("chunks"); chunks != document.end())
+        {
+            std::string error;
+            if (!assets::parse_content_chunks(*chunks, error).has_value())
+            {
+                return fail(error);
+            }
+            result.chunks = chunks->dump();
         }
 
         if (const auto settings = document.find("settings"); settings != document.end())

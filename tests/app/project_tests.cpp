@@ -351,3 +351,22 @@ TEST_CASE("project: the settings layers are the content root, then the project's
     project.content_root.clear();
     CHECK(app::project_settings_layers(project) == std::vector<std::string>{project.settings});
 }
+
+TEST_CASE("project: chunks name the content's parts, and a chunk list that is not one refuses the project")
+{
+    tests::temporary_directory directory;
+    const std::filesystem::path file = directory.write_file("project.json", R"({
+        "format": "alphaengine.project", "version": 1, "name": "Chunks",
+        "chunks": [{"name": "bonus", "ships": false, "directories": ["bonus/"]}]})");
+    const app::project project = read_valid(file);
+    const nlohmann::json chunks = nlohmann::json::parse(project.chunks);
+    REQUIRE(chunks.size() == 1);
+    CHECK(chunks[0]["name"] == "bonus");
+    CHECK(read_valid(directory.write_file("plain.project.json",
+                                          R"({"format": "alphaengine.project", "version": 1, "name": "Plain"})"))
+              .chunks.empty());
+    CHECK(rejection(directory,
+                    R"({"format": "alphaengine.project", "version": 1, "name": "Bad",
+                        "chunks": [{"name": "base"}]})")
+              .find("name") != std::string::npos);
+}

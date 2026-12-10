@@ -86,6 +86,8 @@ It holds:
   which the cook ships in place of a split scene and scans for the engine assets it names);
 - the engine's built-in content (`engine_content.hpp`: the `engine_content/` directory of the engine's tree, staged beside an installed executable, which `find_engine_content` finds,
   read as `engine:/<path>`, and `default_font_path`, the font a label that names none draws with);
+- content chunks (`content_chunks.hpp`: the parts a project's `chunks` name besides the base, each requiring others and shipping or not, the rules that claim assets — by directory, by a meta's `labels`, by what a chunk's scenes reach — `assign_chunks`,
+  and `check_chunk_references`, which names each reference into a chunk the referencing asset's chunk does not require; the cook writes each chunk's assets into `content.<chunk>` beside the content root, or `content.<chunk>.apak`, `chunk_root`, each with its own manifest, `cook_options::chunks`);
 - the derived data cache (`derived_data_cache.hpp`: what a processor made, by the SHA-256 of its name, its version and every input, `derived_data_key`,
   in a local store kept under a size limit by trimming the entries used longest ago and an optional shared folder read on a local miss and written after a processor runs,
   each entry checked against its own digest as it is read; the cook takes every processed asset's output from it, `cook_options::cache`, and counts hits and misses,
