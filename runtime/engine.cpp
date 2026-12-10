@@ -65,6 +65,7 @@
 #include <runtime/shader_binary_cache.hpp>
 #include <runtime/tool.hpp>
 #include <runtime/ui_pointer.hpp>
+#include <runtime/ui_reload.hpp>
 #include <runtime/ui_screens.hpp>
 #include <runtime/world_streaming.hpp>
 
@@ -895,6 +896,7 @@ namespace runtime
         if (!archived)
         {
             assets->enable_hot_reload(content_root);
+            ui_reload = std::make_unique<runtime::ui_file_watcher>(content_root);
         }
 #endif
 #if ALPHA_WITH_PHYSICS
@@ -1327,6 +1329,28 @@ namespace runtime
             order::deferred_commands,
             always,
             [this](const frame_time&) { scenes->apply_deferred(); });
+#if defined(ALPHAENGINE_TOOLS)
+        // The UI documents and stylesheets live documents read, reloaded in place when their files change, once a
+        // second of real time, paused or not, so a tool's save shows in the running game.
+        add(stage::update,
+            "ui_reload",
+            order::ui_reload,
+            always,
+            [this](const frame_time& frame)
+            {
+                if (ui_reload == nullptr)
+                {
+                    return;
+                }
+                m_ui_reload_wait += frame.unscaled_delta;
+                if (m_ui_reload_wait < 1.0)
+                {
+                    return;
+                }
+                m_ui_reload_wait = 0.0;
+                ui_reload->poll(*scenes);
+            });
+#endif
 #if ALPHA_WITH_NETWORKING
         // Every server and client, in real time and paused or not, before
         // the scripts' updates read what arrived; what they send goes out at

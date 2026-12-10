@@ -672,7 +672,7 @@ The engine's systems (each named, with its order, in `runtime::engine_order`), s
    advances every animator by the step (on the job pool, one animator per job:
    its clips or its animation graph's evaluation; with the update LOD on, those due on this step) and then emits the transitions their graphs took and the clip events they crossed, then applies every scene's deferred commands and pending unloads (`scene_manager::apply_deferred`).
 3. **`update`** — interpolate the simulated nodes between the last two steps (`runtime::physics::world::interpolate`) so they move smoothly at the render rate;
-   in tools builds poll the scripts for hot reload and, when its port is set, serve the script debugger's client (`scripting.debugger_port`, the Debug Adapter Protocol,
+   in tools builds poll the scripts for hot reload, and once a second the files of the live UI documents and the stylesheets they cascade, restyling the documents in place when one changed (`ui_reload`, also while paused, `runtime/ui_reload.hpp`) and, when its port is set, serve the script debugger's client (`scripting.debugger_port`, the Debug Adapter Protocol,
    `runtime/scripting/script_debugger.hpp`);
    update every server and client the game opened (`network`, real time and also while paused, with the engine's networking: `runtime::network_hub::update`);
    spawn the glTF models pending in `instantiate_gltf_when_ready`;
