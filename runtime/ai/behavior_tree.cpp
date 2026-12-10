@@ -438,6 +438,28 @@ namespace runtime::ai
         return m_impl->conditions.contains(name);
     }
 
+    std::vector<std::string> leaf_registry::task_names() const
+    {
+        std::vector<std::string> names;
+        names.reserve(m_impl->tasks.size());
+        for (const auto& [name, factory] : m_impl->tasks)
+        {
+            names.push_back(name);
+        }
+        return names;
+    }
+
+    std::vector<std::string> leaf_registry::condition_names() const
+    {
+        std::vector<std::string> names;
+        names.reserve(m_impl->conditions.size());
+        for (const auto& [name, check] : m_impl->conditions)
+        {
+            names.push_back(name);
+        }
+        return names;
+    }
+
     std::unique_ptr<task> leaf_registry::make(const assets::behavior_tree_node& leaf) const
     {
         if (leaf.type == assets::behavior_node_type::condition)
@@ -516,6 +538,16 @@ namespace runtime::ai
     bool has_condition(std::string_view name)
     {
         return leaf_registry::instance().has_condition(name);
+    }
+
+    std::vector<std::string> task_names()
+    {
+        return leaf_registry::instance().task_names();
+    }
+
+    std::vector<std::string> condition_names()
+    {
+        return leaf_registry::instance().condition_names();
     }
 
     bool task_code_in_image(const task& made, const std::function<bool(const void* address)>& in_image)

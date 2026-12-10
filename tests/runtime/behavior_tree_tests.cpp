@@ -3,6 +3,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstring>
@@ -313,6 +314,37 @@ TEST_CASE("behavior tree: the built-in leaves set, clear and compare blackboard 
     CHECK(ai::has_task("set"));
     CHECK(ai::has_condition("compare"));
     CHECK_FALSE(ai::has_task("no_such_task"));
+}
+
+TEST_CASE("behavior tree: the registry names its tasks and conditions, the built-in ones included, in order")
+{
+    const auto contains = [](const std::vector<std::string>& names, std::string_view name)
+    { return std::find(names.begin(), names.end(), name) != names.end(); };
+    std::vector<std::string> tasks = ai::task_names();
+    std::vector<std::string> conditions = ai::condition_names();
+    for (const char* name : {"set", "clear", "log", "run_query"})
+    {
+        CHECK_MESSAGE(contains(tasks, name), name);
+    }
+    for (const char* name : {"is_set", "compare"})
+    {
+        CHECK_MESSAGE(contains(conditions, name), name);
+    }
+    CHECK(std::is_sorted(tasks.begin(), tasks.end()));
+    CHECK(std::is_sorted(conditions.begin(), conditions.end()));
+    CHECK_FALSE(contains(tasks, "is_set"));
+    CHECK_FALSE(contains(conditions, "set"));
+
+    ai::register_task("names_test_task",
+                      [](const assets::behavior_tree_node&) -> std::unique_ptr<ai::task> { return nullptr; });
+    ai::register_condition("names_test_condition", [](ai::task_context&) { return true; });
+    CHECK(contains(ai::task_names(), "names_test_task"));
+    CHECK(contains(ai::condition_names(), "names_test_condition"));
+    CHECK(ai::task_names().size() == tasks.size() + 1);
+    CHECK(ai::unregister_task("names_test_task"));
+    CHECK(ai::unregister_condition("names_test_condition"));
+    CHECK(ai::task_names() == tasks);
+    CHECK(ai::condition_names() == conditions);
 }
 
 TEST_CASE("behavior tree: a blackboard holds values by key, and a node it holds reads as gone once destroyed")
