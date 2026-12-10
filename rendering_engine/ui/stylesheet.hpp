@@ -51,6 +51,9 @@
  *   @c font-italic and @c font-bold-italic, the font files of its bold,
  *   italic and bold italic text, and @c icon-atlas, the icon atlas its
  *   icons come from;
+ * - @c nav-up, @c nav-down, @c nav-left and @c nav-right, a widget's name
+ *   as @c #name: where the focus moves that way from this widget
+ *   (runtime/ui_pointer.hpp), in place of the nearest widget that way;
  * - @c text-overflow, @c clip or @c ellipsis (a label's line too long for
  *   its box ends in an ellipsis);
  * - @c visibility, @c visible or @c hidden;
@@ -353,6 +356,14 @@ namespace rendering_engine::ui
         std::string font_bold;
         std::string font_italic;
         std::string font_bold_italic;
+        /**
+         * @brief The widgets the focus moves to by direction from this one
+         *        (@c nav-up: #quit), by name; empty for the nearest that way.
+         */
+        std::string nav_up;
+        std::string nav_down;
+        std::string nav_left;
+        std::string nav_right;
         /** @brief The icon atlas a rich label's icons come from (@c .icons.json, assets/icon_atlas.hpp); empty for
          * none. */
         std::string icon_atlas;

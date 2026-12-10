@@ -310,6 +310,7 @@ so the components reach it through `scene::world()` rather than a global.
   A **stylesheet** (`ui/stylesheet.hpp`, a `.uistyle` asset, importer `ui_style`) is a CSS subset: selectors of types, classes, names, the states `:hover`, `:pressed`, `:focus`, `:disabled` and `:selected`, descendants and children,
   decided by specificity and source order, the text properties inherited, the opacity multiplied down the tree and `:root` variables read with `var()`;
   `compute_styles` cascades sheets over a tree of `style_node`s into `computed_style`s, and a document (version 2) cascades its named styles (each read as class rules, `named_style_rules`), the stylesheets it lists, its own `rules`, a theme and each widget's inline declarations (`style_document`), which `place_document` places it with, a widget's padding insetting its children's rect.
+  A style's `nav-up`, `nav-down`, `nav-left` and `nav-right` (`#name`) send the focus to a widget by name when it moves that way (`runtime/ui_navigation.hpp`).
   A panel draws the style's look: a fill under its image (`set_background`), rounded corners (`set_corner_radius`) and a border (`set_border`), cut in `shaders/materials/ui.hlsl` from the distance to the shape a `ui_vertex` carries, so on every backend alike,
   and its image as a 9-slice (`set_slice`, nine quads clipped to the rounded shape, the border over them in a group of its own, `sprite_batch::add`'s `own_group`);
   any element can be hidden (`element::set_visible`).

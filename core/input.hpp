@@ -298,6 +298,9 @@ namespace core
         /** @copydoc bind_action(const std::string&, std::initializer_list<action_binding>) */
         void bind_action(const std::string& name, std::span<const action_binding> bindings);
 
+        /** @brief Whether an action named @p name is bound. */
+        bool has_action(std::string_view name) const;
+
         /** @brief Registers (or replaces) an analog axis for every player; see @ref bind_action. */
         void bind_axis(const std::string& name, std::initializer_list<axis_binding> bindings);
 

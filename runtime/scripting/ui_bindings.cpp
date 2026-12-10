@@ -47,6 +47,7 @@
 #include <runtime/localization.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
+#include <runtime/scene_manager.hpp>
 #include <runtime/ui_events.hpp>
 #include <runtime/ui_instance.hpp>
 #include <runtime/ui_pointer.hpp>
@@ -741,9 +742,11 @@ namespace
         type["focus"] = runtime::scripting::function_member(type.lua_state(),
                                                             [focus_pointer](const widget_ref& self)
                                                             {
-                                                                if (!text_field_of(self))
+                                                                const auto [document, entry] = document_of(self);
+                                                                if (!runtime::ui_pointer::is_focusable(*entry))
                                                                 {
-                                                                    raise("only a text field takes the keyboard");
+                                                                    raise("only a control that shows and is not "
+                                                                          "disabled takes the focus");
                                                                 }
                                                                 if (runtime::ui_pointer* pointer = focus_pointer(self))
                                                                 {
@@ -1091,6 +1094,63 @@ void runtime::scripting::bind_ui(script_host::state& host)
                             call_callback(*owner, *behavior, function, {}, "a widget's on_click");
                         });
         }));
+    // The UI's input from code: what the navigation actions, the keyboard and the pointer do.
+    sol::table ui_table = host.lua.create_named_table("ui");
+    const auto pointer_of = [owner]() -> runtime::ui_pointer&
+    {
+        if (owner->services == nullptr || owner->services->ui_pointer == nullptr || owner->services->scenes == nullptr)
+        {
+            raise("the UI's input needs a running engine");
+        }
+        return *owner->services->ui_pointer;
+    };
+    ui_table.set_function("navigate",
+                          [owner, pointer_of](const std::string& direction)
+                          {
+                              runtime::ui_pointer& pointer = pointer_of();
+                              runtime::scene_manager& scenes = *owner->services->scenes;
+                              if (direction == "next" || direction == "previous")
+                              {
+                                  return pointer.focus_next(scenes, direction == "next");
+                              }
+                              const core::math::vec2 step = direction == "up"      ? core::math::vec2{0.0f, -1.0f}
+                                                            : direction == "down"  ? core::math::vec2{0.0f, 1.0f}
+                                                            : direction == "left"  ? core::math::vec2{-1.0f, 0.0f}
+                                                            : direction == "right" ? core::math::vec2{1.0f, 0.0f}
+                                                                                   : core::math::vec2{0.0f, 0.0f};
+                              if (step.x == 0.0f && step.y == 0.0f)
+                              {
+                                  raise("ui.navigate takes \"up\", \"down\", \"left\", \"right\", \"next\" or "
+                                        "\"previous\"");
+                              }
+                              return pointer.navigate(scenes, step);
+                          });
+    ui_table.set_function("submit", [pointer_of]() { return pointer_of().submit(); });
+    ui_table.set_function("cancel", [owner, pointer_of]() { return pointer_of().cancel(*owner->services->scenes); });
+    ui_table.set_function("click",
+                          [owner, pointer_of](float x, float y)
+                          {
+                              runtime::ui_pointer& pointer = pointer_of();
+                              if (owner->services->window == nullptr || !owner->services->window->is_open())
+                              {
+                                  raise("ui.click needs a window");
+                              }
+                              const platform::window_extent pixels = owner->services->window->pixel_size();
+                              const core::math::vec2 drawable{static_cast<float>(pixels.width),
+                                                              static_cast<float>(pixels.height)};
+                              pointer.press(*owner->services->scenes, core::math::vec2{x, y}, drawable);
+                              pointer.release(*owner->services->scenes, core::math::vec2{x, y}, drawable);
+                          });
+    ui_table.set_function("focused",
+                          [pointer_of]() -> sol::optional<widget_ref>
+                          {
+                              runtime::node* target = pointer_of().focused().get();
+                              if (target == nullptr)
+                              {
+                                  return sol::nullopt;
+                              }
+                              return widget_ref{runtime::scripting::make_node_ref(*target)};
+                          });
     host.bus_subscriptions.push_back(host.events->subscribe<runtime::ui_input_dispatch>(
         [owner](const runtime::ui_input_dispatch& dispatched)
         {
