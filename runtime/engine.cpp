@@ -53,6 +53,7 @@
 #include <runtime/engine_settings.hpp>
 #include <runtime/frame_capture.hpp>
 #include <runtime/gameplay/game_framework.hpp>
+#include <runtime/gameplay/player_controller.hpp>
 #include <runtime/lighting_bake.hpp>
 #include <runtime/localization.hpp>
 #include <runtime/reflection.hpp>
@@ -445,6 +446,7 @@ namespace runtime
         smart_objects = std::make_unique<runtime::ai::smart_objects>();
         smart_objects->set_event_bus(events.get());
         crowds = std::make_unique<runtime::crowd::crowd_world>();
+        crowds->set_services(&m_services);
 #if ALPHAENGINE_TOOLS
         ai_recorder = std::make_unique<runtime::ai::ai_recorder>();
 #endif
@@ -1194,6 +1196,29 @@ namespace runtime
 #endif
     }
 
+    std::vector<core::math::dvec3> engine::crowd_viewers()
+    {
+        std::vector<core::math::dvec3> viewers;
+        for (std::size_t index = 0; index < gameplay->player_count(); ++index)
+        {
+            const runtime::gameplay::player_controller* player = gameplay->player(static_cast<int>(index));
+            if (player != nullptr && player->pawn() != nullptr)
+            {
+                viewers.push_back(player->pawn()->world_position());
+            }
+        }
+        if (viewers.empty())
+        {
+            const rendering_engine::render_world& view = renderer->world();
+            if (const rendering_engine::camera_proxy* camera = view.camera(view.active_camera()))
+            {
+                const float* m = camera->world.data();
+                viewers.push_back(view.render_origin() + core::math::dvec3{core::math::vec3{m[12], m[13], m[14]}});
+            }
+        }
+        return viewers;
+    }
+
     void engine::add_engine_systems()
     {
         namespace order = engine_order;
@@ -1398,6 +1423,11 @@ namespace runtime
             [this](const frame_time& frame)
             {
                 crowds->sync_lanes(*scenes);
+                if (crowds->lod().follow_players)
+                {
+                    crowds->set_viewers(crowd_viewers());
+                }
+                crowds->update_levels();
                 crowds->update(frame.delta, jobs.get());
             });
         // The crowds' lanes and flow fields, every frame, paused or not.

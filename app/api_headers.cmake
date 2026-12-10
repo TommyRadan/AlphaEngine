@@ -282,6 +282,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/components/camera_component.hpp
     runtime/components/character_controller_component.hpp
     runtime/components/collider_component.hpp
+    runtime/components/crowd_agent_component.hpp
     runtime/components/crowd_lane_component.hpp
     runtime/components/decal_component.hpp
     runtime/components/game_mode_component.hpp

@@ -1,20 +1,32 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2015-2026 Tomislav Radanovic
 
+#define LOG_CATEGORY "crowd"
+
 #include "runtime/crowd/crowd_world.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <utility>
 
+#include <alpha/config.hpp>
 #include <core/job_pool.hpp>
+#include <core/log.hpp>
 #include <core/math/dmat4.hpp>
 #include <rendering_engine/debug_draw/debug_draw.hpp>
+#include <runtime/ai/behavior_tree.hpp>
+#include <runtime/components/behavior_tree_component.hpp>
+#include <runtime/components/crowd_agent_component.hpp>
 #include <runtime/components/crowd_lane_component.hpp>
+#include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
 #include <runtime/node_handle.hpp>
 #include <runtime/scene.hpp>
 #include <runtime/scene_manager.hpp>
+#include <runtime/scene_serializer.hpp>
+#if ALPHA_WITH_PHYSICS
+#include <runtime/components/nav_agent_component.hpp>
+#endif
 
 namespace runtime::crowd
 {
@@ -79,6 +91,9 @@ namespace runtime::crowd
         std::vector<std::uint32_t> lane_hops;
         std::vector<flow_id> flows_of;
         std::vector<detail_level> levels;
+        std::vector<node_handle> promoted_nodes; // empty while it is a crowd agent
+        std::vector<std::uint64_t> step_counts;
+        std::vector<double> pending;           // the seconds since it last moved
         std::vector<std::uint32_t> owner_slot; // dense index -> slot
 
         // The slots: each slot's dense index (no_index when free) and generation.
@@ -90,6 +105,11 @@ namespace runtime::crowd
         std::vector<lane_source> lane_sources;
         std::vector<std::optional<flow_field>> flows;
         avoidance_settings avoidance;
+        lod_settings lod;
+        promotion_settings promotion;
+        std::vector<core::math::dvec3> viewers;
+        const engine_services* services{nullptr};
+        std::size_t promoted{0};
 
         // The update's scratch: the state the agents move to, and the hash.
         std::vector<core::math::dvec3> next_positions;
@@ -130,6 +150,9 @@ namespace runtime::crowd
             fn(lane_hops);
             fn(flows_of);
             fn(levels);
+            fn(promoted_nodes);
+            fn(step_counts);
+            fn(pending);
             fn(owner_slot);
         }
 
@@ -166,6 +189,9 @@ namespace runtime::crowd
             lane_hops.push_back(0);
             flows_of.push_back(no_flow);
             levels.push_back(detail_level::full);
+            promoted_nodes.emplace_back();
+            step_counts.push_back(0);
+            pending.push_back(0.0);
             owner_slot.push_back(slot);
             return agent_handle{slot, generation};
         }
@@ -213,7 +239,97 @@ namespace runtime::crowd
             out.lane_distance = lane_distances[dense];
             out.flow = flows_of[dense];
             out.level = levels[dense];
+            out.promoted = is_promoted(dense);
+            out.steps = step_counts[dense];
             return out;
+        }
+
+        bool is_promoted(std::uint32_t dense) const noexcept
+        {
+            return promoted_nodes[dense] != node_handle{};
+        }
+
+        // Whether the agent at dense moves on this update, by its level and its slot.
+        bool moves_now(std::uint32_t dense) const noexcept
+        {
+            if (is_promoted(dense))
+            {
+                return false;
+            }
+            int interval = 1;
+            switch (levels[dense])
+            {
+            case detail_level::full:
+                return true;
+            case detail_level::reduced:
+                interval = lod.reduced_interval;
+                break;
+            case detail_level::minimal:
+                interval = lod.minimal_interval;
+                break;
+            }
+            return (updates + owner_slot[dense]) % static_cast<std::uint64_t>(std::max(interval, 1)) == 0;
+        }
+
+        // The distance from point to the nearest viewer, or a negative number for no viewer.
+        double nearest_viewer(const core::math::dvec3& point) const noexcept
+        {
+            double nearest = -1.0;
+            for (const core::math::dvec3& viewer : viewers)
+            {
+                const double distance = core::math::distance(point, viewer);
+                nearest = nearest < 0.0 ? distance : std::min(nearest, distance);
+            }
+            return nearest;
+        }
+
+        // Where the agent at dense is going, for a promoted node to walk to.
+        std::optional<core::math::dvec3> destination_of(std::uint32_t dense) const
+        {
+            if (arrived[dense] != 0)
+            {
+                return std::nullopt;
+            }
+            switch (movements[dense])
+            {
+            case movement::goal:
+                return goals[dense];
+            case movement::lane:
+            {
+                const lane_id lane = lanes_of[dense];
+                return lanes.contains(lane) ? std::optional{lanes.point_at(lane, lanes.length(lane))} : std::nullopt;
+            }
+            case movement::flow:
+            {
+                const flow_field* field = flow(flows_of[dense]);
+                return field != nullptr ? std::optional{field->goal} : std::nullopt;
+            }
+            case movement::none:
+                break;
+            }
+            return std::nullopt;
+        }
+
+        // Takes the promoted agent at dense's place, velocity and progress from its node.
+        void follow_node(std::uint32_t dense, node& owner)
+        {
+            positions[dense] = owner.world_position();
+            velocities[dense] = zero;
+#if ALPHA_WITH_PHYSICS
+            if (const auto* agent = owner.get_component<nav_agent_component>())
+            {
+                velocities[dense] = agent->velocity();
+                if (agent->has_destination() && agent->arrived() && destination_of(dense).has_value() &&
+                    (movements[dense] != movement::lane || lanes.next(lanes_of[dense]).empty()))
+                {
+                    arrived[dense] = 1;
+                }
+            }
+#endif
+            if (movements[dense] == movement::lane && lanes.contains(lanes_of[dense]))
+            {
+                lane_distances[dense] = lanes.project(lanes_of[dense], positions[dense]);
+            }
         }
 
         const flow_field* flow(flow_id id) const noexcept
@@ -386,13 +502,29 @@ namespace runtime::crowd
 
         // Moves the agent at dense by dt into next_positions and next_velocities, reading every other agent's
         // state from before the update.
-        void step(std::uint32_t dense, double dt)
+        void step(std::uint32_t dense, double frame)
         {
+            pending[dense] += frame;
+            if (!moves_now(dense))
+            {
+                next_positions[dense] = positions[dense];
+                next_velocities[dense] = velocities[dense];
+                return;
+            }
+            const double dt = pending[dense];
+            pending[dense] = 0.0;
+            ++step_counts[dense];
+            if (levels[dense] == detail_level::minimal)
+            {
+                step_minimal(dense, dt);
+                return;
+            }
+
             const archetype& kind = archetypes[kinds[dense]];
             float speed_cap = kind.max_speed;
             core::math::vec3 desired = desired_velocity(dense, speed_cap);
 
-            if (avoidance.enabled)
+            if (avoidance.enabled && levels[dense] == detail_level::full)
             {
                 core::math::vec3 push = zero;
                 each_neighbour(dense,
@@ -439,6 +571,36 @@ namespace runtime::crowd
             next_velocities[dense] = velocity;
         }
 
+        // Moves a minimal agent at dense by dt: along its lane at its speed, on the spline at its place across it,
+        // through its junctions; off a lane it holds where it is.
+        void step_minimal(std::uint32_t dense, double dt)
+        {
+            next_positions[dense] = positions[dense];
+            next_velocities[dense] = zero;
+            const lane_id lane = lanes_of[dense];
+            if (movements[dense] != movement::lane || arrived[dense] != 0 || !lanes.contains(lane))
+            {
+                return;
+            }
+            const archetype& kind = archetypes[kinds[dense]];
+            const lane_desc& desc = *lanes.desc(lane);
+            const float speed = desc.speed_limit > 0.0f ? std::min(kind.max_speed, desc.speed_limit) : kind.max_speed;
+            const core::math::vec3 along = lanes.direction_at(lane, lane_distances[dense]);
+            advance_lane(dense, along * static_cast<float>(speed * dt));
+            const lane_id now = lanes_of[dense];
+            const double at = lane_distances[dense];
+            const core::math::vec3 heading = lanes.direction_at(now, at);
+            const core::math::vec3 across{-heading.y, heading.x, 0.0f};
+            const float width = lanes.desc(now)->width;
+            next_positions[dense] = lanes.point_at(now, at) + core::math::dvec3{across * (lane_offset(dense) * width)};
+            if (lanes.next(now).empty() && at >= lanes.length(now))
+            {
+                arrived[dense] = 1;
+                return;
+            }
+            next_velocities[dense] = heading * speed;
+        }
+
         // Carries the agent at dense along its lane by how far travel took it, and through a junction past its end.
         void advance_lane(std::uint32_t dense, const core::math::vec3& travel)
         {
@@ -464,6 +626,12 @@ namespace runtime::crowd
         // One pass moving each overlapping pair apart by half their overlap each, into next_positions.
         void separate(std::uint32_t dense)
         {
+            // Only the full agents avoid; the others stand in their way.
+            if (levels[dense] != detail_level::full || is_promoted(dense))
+            {
+                next_positions[dense] = positions[dense];
+                return;
+            }
             const float radius = archetypes[kinds[dense]].radius;
             core::math::vec3 shift = zero;
             each_neighbour(dense,
@@ -552,6 +720,15 @@ namespace runtime::crowd
         {
             return false;
         }
+        // Its node goes with it.
+        if (node* promoted = m_impl->promoted_nodes[dense].get())
+        {
+            promoted->scene()->destroy_node(*promoted);
+        }
+        if (m_impl->is_promoted(dense))
+        {
+            --m_impl->promoted;
+        }
         m_impl->remove(dense);
         return true;
     }
@@ -560,7 +737,7 @@ namespace runtime::crowd
     {
         while (!m_impl->positions.empty())
         {
-            m_impl->remove(static_cast<std::uint32_t>(m_impl->positions.size() - 1));
+            despawn(m_impl->handle_at(static_cast<std::uint32_t>(m_impl->positions.size() - 1)));
         }
     }
 
@@ -915,6 +1092,234 @@ namespace runtime::crowd
                 run([&self](std::uint32_t dense) { self.separate(dense); });
                 std::swap(self.positions, self.next_positions);
             }
+        }
+    }
+
+    void crowd_world::set_lod(const lod_settings& settings)
+    {
+        lod_settings& lod = m_impl->lod;
+        lod = settings;
+        lod.reduced_distance = std::max(settings.reduced_distance, 0.0f);
+        lod.minimal_distance = std::max(settings.minimal_distance, lod.reduced_distance);
+        lod.margin = std::max(settings.margin, 0.0f);
+        lod.reduced_interval = std::max(settings.reduced_interval, 1);
+        lod.minimal_interval = std::max(settings.minimal_interval, 1);
+    }
+
+    const lod_settings& crowd_world::lod() const noexcept
+    {
+        return m_impl->lod;
+    }
+
+    void crowd_world::set_viewers(std::vector<core::math::dvec3> viewers)
+    {
+        m_impl->viewers = std::move(viewers);
+    }
+
+    const std::vector<core::math::dvec3>& crowd_world::viewers() const noexcept
+    {
+        return m_impl->viewers;
+    }
+
+    void crowd_world::set_services(const engine_services* services) noexcept
+    {
+        m_impl->services = services;
+    }
+
+    void crowd_world::set_promotion(const promotion_settings& settings)
+    {
+        promotion_settings& promotion = m_impl->promotion;
+        promotion = settings;
+        promotion.promote_distance = std::max(settings.promote_distance, 0.0f);
+        promotion.demote_distance = std::max(settings.demote_distance, promotion.promote_distance);
+    }
+
+    const promotion_settings& crowd_world::promotion() const noexcept
+    {
+        return m_impl->promotion;
+    }
+
+    node* crowd_world::promote(agent_handle agent)
+    {
+        impl& self = *m_impl;
+        const std::uint32_t dense = self.dense_index(agent);
+        if (dense == no_index || self.is_promoted(dense) || self.services == nullptr ||
+            self.services->scenes == nullptr)
+        {
+            return nullptr;
+        }
+        scene& target = self.services->scenes->active_scene();
+        const archetype& kind = self.archetypes[self.kinds[dense]];
+        node* made = nullptr;
+        if (!kind.promoted_prefab.empty())
+        {
+            made = instantiate_prefab(kind.promoted_prefab, target.root);
+            if (made == nullptr)
+            {
+                LOG_WRN("crowd: the prefab '%s' of archetype '%s' did not load; its agent is promoted to a plain node",
+                        kind.promoted_prefab.c_str(),
+                        kind.name.c_str());
+            }
+        }
+        if (made == nullptr)
+        {
+            made = &target.create_node(core::string_id{"crowd_agent"});
+        }
+        made->set_world_position(self.positions[dense]);
+        made->add_component(crowd_agent_component{agent});
+        const std::optional<core::math::dvec3> destination = self.destination_of(dense);
+#if ALPHA_WITH_PHYSICS
+        nav_agent_component walker;
+        walker.set_radius(kind.radius);
+        walker.set_max_speed(kind.max_speed);
+        if (nav_agent_component* added = made->add_component(std::move(walker)); added != nullptr && destination)
+        {
+            added->set_destination(*destination);
+        }
+#endif
+        if (!kind.promoted_tree.empty())
+        {
+            std::string error;
+            std::shared_ptr<const assets::behavior_tree> tree =
+                ai::load_behavior_tree(kind.promoted_tree, self.services->asset_database, &error);
+            if (tree == nullptr)
+            {
+                LOG_WRN("crowd: the behaviour tree '%s' of archetype '%s' did not load: %s",
+                        kind.promoted_tree.c_str(),
+                        kind.name.c_str(),
+                        error.c_str());
+            }
+            else if (behavior_tree_component* runner = made->add_component(behavior_tree_component{std::move(tree)});
+                     runner != nullptr && runner->board() != nullptr && destination)
+            {
+                runner->board()->set("crowd_goal", core::math::vec3{*destination});
+            }
+        }
+        self.promoted_nodes[dense] = made->handle();
+        ++self.promoted;
+        return made;
+    }
+
+    bool crowd_world::demote(agent_handle agent)
+    {
+        impl& self = *m_impl;
+        const std::uint32_t dense = self.dense_index(agent);
+        if (dense == no_index || !self.is_promoted(dense))
+        {
+            return false;
+        }
+        if (node* owner = self.promoted_nodes[dense].get())
+        {
+            self.follow_node(dense, *owner);
+            owner->scene()->destroy_node(*owner);
+        }
+        self.promoted_nodes[dense] = node_handle{};
+        --self.promoted;
+        return true;
+    }
+
+    node* crowd_world::promoted_node(agent_handle agent) const
+    {
+        const std::uint32_t dense = m_impl->dense_index(agent);
+        return dense == no_index ? nullptr : m_impl->promoted_nodes[dense].get();
+    }
+
+    std::size_t crowd_world::promoted_count() const noexcept
+    {
+        return m_impl->promoted;
+    }
+
+    void crowd_world::update_levels()
+    {
+        impl& self = *m_impl;
+        const std::uint32_t count = static_cast<std::uint32_t>(self.positions.size());
+
+        // Promoted agents follow their nodes; one whose node went (its scene unloaded) is a crowd agent again
+        // where its node last stood.
+        for (std::uint32_t dense = 0; dense < count; ++dense)
+        {
+            if (!self.is_promoted(dense))
+            {
+                continue;
+            }
+            if (node* owner = self.promoted_nodes[dense].get())
+            {
+                self.follow_node(dense, *owner);
+            }
+            else
+            {
+                self.promoted_nodes[dense] = node_handle{};
+                --self.promoted;
+            }
+        }
+
+        if (self.lod.automatic)
+        {
+            const lod_settings& lod = self.lod;
+            const auto level_at = [&lod](double distance, double margin)
+            {
+                if (distance >= lod.minimal_distance + margin)
+                {
+                    return detail_level::minimal;
+                }
+                return distance >= lod.reduced_distance + margin ? detail_level::reduced : detail_level::full;
+            };
+            for (std::uint32_t dense = 0; dense < count; ++dense)
+            {
+                const double distance = self.nearest_viewer(self.positions[dense]);
+                if (distance < 0.0)
+                {
+                    self.levels[dense] = detail_level::full;
+                    continue;
+                }
+                // Farther only past the distance and the margin, nearer as soon as within the distance.
+                const detail_level farther = level_at(distance, lod.margin);
+                const detail_level nearer = level_at(distance, 0.0);
+                detail_level& level = self.levels[dense];
+                if (farther > level)
+                {
+                    level = farther;
+                }
+                else if (nearer < level)
+                {
+                    level = nearer;
+                }
+            }
+        }
+
+        if (!self.promotion.automatic || self.services == nullptr)
+        {
+            return;
+        }
+        std::vector<std::pair<double, agent_handle>> candidates;
+        std::vector<agent_handle> leaving;
+        for (std::uint32_t dense = 0; dense < count; ++dense)
+        {
+            const double distance = self.nearest_viewer(self.positions[dense]);
+            if (self.is_promoted(dense))
+            {
+                if (distance < 0.0 || distance > self.promotion.demote_distance)
+                {
+                    leaving.push_back(self.handle_at(dense));
+                }
+            }
+            else if (distance >= 0.0 && distance <= self.promotion.promote_distance)
+            {
+                candidates.emplace_back(distance, self.handle_at(dense));
+            }
+        }
+        for (const agent_handle agent : leaving)
+        {
+            demote(agent);
+        }
+        std::sort(candidates.begin(), candidates.end());
+        for (const auto& [distance, agent] : candidates)
+        {
+            if (self.promoted >= self.promotion.max_promoted)
+            {
+                break;
+            }
+            promote(agent);
         }
     }
 

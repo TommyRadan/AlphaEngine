@@ -40,11 +40,41 @@
  * moves each overlapping pair apart by half their overlap each, over a few
  * passes, so agents keep their radii apart, moving or standing.
  *
+ * **Levels of detail.** Each agent is simulated at a @ref detail_level,
+ * which the world sets from its distance to the nearest viewer
+ * (@ref crowd_world::set_viewers; the engine makes them the players' pawns,
+ * else the active camera) by the distances of @ref lod_settings, with a
+ * margin against flicker, or which game code sets itself with
+ * @c automatic off:
+ * - @c full: it moves every update and avoids its neighbours;
+ * - @c reduced: it moves every @c reduced_interval updates by the time they
+ *   let pass, without avoiding anyone (an obstacle to the full agents
+ *   still);
+ * - @c minimal: it moves every @c minimal_interval updates, and only along
+ *   a lane, put on its spline at its place across it, at its speed; off a
+ *   lane it holds where it is.
+ *
+ * The updates an agent of a level skips are spread by its slot, so a level's
+ * agents do not all move on the same update.
+ *
+ * **Promotion.** An agent near a viewer can become a full node of the
+ * active scene (@ref crowd_world::promote, or by the distances of
+ * @ref promotion_settings): its archetype's prefab, or a plain node, with a
+ * @c crowd_agent_component naming the agent, with the engine's physics a
+ * @c nav_agent_component of its radius and speed sent where the agent was
+ * going (its goal, its lane's end, its flow field's goal), and its
+ * archetype's behaviour tree, whose blackboard holds that place under
+ * @c crowd_goal. While promoted the agent follows its node, an obstacle to
+ * the others; demoted (@ref crowd_world::demote), the node goes and the
+ * agent takes up its node's place and velocity and goes on the way it went,
+ * along its lane from where the node left it. An agent whose node went
+ * another way (its scene unloaded) is a crowd agent again where the crowd
+ * last saw the node.
+ *
  * **The update.** The agents are updated in batches on the job pool, each
  * agent's new state made from the state every agent had before the update
  * (or the pass) alone, so the same agents, goals and steps give the same
- * state whatever the number of workers. The level of detail is state an
- * agent carries here.
+ * state whatever the number of workers.
  *
  * **Queries.** @ref crowd_world::agents_within finds the agents within a
  * radius of a point, in the order of their handles, so a query's answer
@@ -85,6 +115,7 @@ namespace rendering_engine
 }
 namespace runtime
 {
+    struct engine_services;
     struct node;
     struct scene_manager;
 } // namespace runtime
@@ -103,6 +134,10 @@ namespace runtime::crowd
         float max_acceleration{4.0f};
         /** @brief How near its goal it stops. */
         float arrival_radius{0.5f};
+        /** @brief The prefab a promoted agent is made from; empty for a plain node. */
+        std::string promoted_prefab;
+        /** @brief The behaviour tree a promoted agent runs; empty for none. */
+        std::string promoted_tree;
     };
 
     /** @brief An archetype's index in the world, in the order they were added. */
@@ -142,6 +177,38 @@ namespace runtime::crowd
         float strength{1.0f};
         /** @brief The passes that move overlapping agents apart after they move. */
         int iterations{4};
+    };
+
+    /** @brief How the world sets its agents' levels of detail, and how often each level moves. */
+    struct lod_settings
+    {
+        /** @brief Whether the world sets the levels from the viewers; off, game code sets them. */
+        bool automatic{true};
+        /** @brief Whether the engine makes the viewers the players' pawns, else the active camera, every frame. */
+        bool follow_players{true};
+        /** @brief Beyond this distance from every viewer an agent is reduced, in metres. */
+        float reduced_distance{40.0f};
+        /** @brief Beyond this distance from every viewer an agent is minimal, in metres. */
+        float minimal_distance{120.0f};
+        /** @brief How much farther than a distance an agent must be to go to the farther level. */
+        float margin{4.0f};
+        /** @brief A reduced agent moves every this many updates. */
+        int reduced_interval{4};
+        /** @brief A minimal agent moves every this many updates. */
+        int minimal_interval{16};
+    };
+
+    /** @brief When agents near a viewer become full nodes. */
+    struct promotion_settings
+    {
+        /** @brief Whether the world promotes and demotes agents by their distance to the viewers. */
+        bool automatic{false};
+        /** @brief An agent within this distance of a viewer is promoted, in metres. */
+        float promote_distance{12.0f};
+        /** @brief A promoted agent beyond this distance from every viewer is demoted. */
+        float demote_distance{16.0f};
+        /** @brief The most agents promoted at once; the nearest go first. */
+        std::size_t max_promoted{32};
     };
 
     /** @brief An agent: its slot and the generation the slot had when it was spawned. */
@@ -187,6 +254,10 @@ namespace runtime::crowd
         /** @brief The flow field it goes down; @ref no_flow for none. */
         flow_id flow{no_flow};
         detail_level level{detail_level::full};
+        /** @brief Whether it is a full node now (@ref crowd_world::promote). */
+        bool promoted{false};
+        /** @brief How many times it has moved: an update of its level that ran it. */
+        std::uint64_t steps{0};
     };
 
     /** @brief See the file notes. */
@@ -257,8 +328,56 @@ namespace runtime::crowd
          */
         bool set_flow(agent_handle agent, flow_id flow);
 
-        /** @brief Gives @p agent the level of detail @p level; false when it is gone. */
+        /**
+         * @brief Gives @p agent the level of detail @p level, which the
+         *        world's automatic levels set again at the next update;
+         *        false when it is gone.
+         */
         bool set_level(agent_handle agent, detail_level level);
+
+        /** @brief How the levels of detail are set, and how often each moves. */
+        void set_lod(const lod_settings& settings);
+        const lod_settings& lod() const noexcept;
+
+        /** @brief The places the levels of detail and the promotion measure from: the players, the camera. */
+        void set_viewers(std::vector<core::math::dvec3> viewers);
+        const std::vector<core::math::dvec3>& viewers() const noexcept;
+
+        /**
+         * @brief Hands the world the engine it promotes agents into: the
+         *        active scene of @p services' scenes, its asset database for
+         *        the behaviour trees. Null promotes nothing.
+         */
+        void set_services(const engine_services* services) noexcept;
+
+        /** @brief When agents are promoted and demoted by distance. */
+        void set_promotion(const promotion_settings& settings);
+        const promotion_settings& promotion() const noexcept;
+
+        /**
+         * @brief Makes @p agent a full node of the active scene (see the file
+         *        notes) and gives it, or @c nullptr when the agent is gone,
+         *        already promoted, or there is no scene to put it in.
+         */
+        node* promote(agent_handle agent);
+
+        /** @brief Hands @p agent back to the crowd from its node (see the file notes); false when it was not promoted.
+         */
+        bool demote(agent_handle agent);
+
+        /** @brief The node @p agent is promoted to, or @c nullptr. */
+        node* promoted_node(agent_handle agent) const;
+
+        /** @brief How many agents are promoted. */
+        std::size_t promoted_count() const noexcept;
+
+        /**
+         * @brief Sets the levels of detail from the viewers, promotes and
+         *        demotes agents by distance (each when automatic), and takes
+         *        each promoted agent's place from its node: the main-thread
+         *        part of the engine's @c crowd system, before @ref update.
+         */
+        void update_levels();
 
         /** @brief @p agent's state, or @c std::nullopt when it is gone. */
         std::optional<agent_view> get(agent_handle agent) const;

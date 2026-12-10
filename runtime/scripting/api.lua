@@ -1946,6 +1946,8 @@ function content.version() end
 ---@field max_speed? number the fastest it moves (1.4 m/s)
 ---@field max_acceleration? number the fastest it speeds up or slows down (4 m/s²)
 ---@field arrival_radius? number how near its goal it stops (0.5 m)
+---@field promoted_prefab? string the prefab a promoted agent is made from; a plain node without
+---@field promoted_tree? string the behaviour tree a promoted agent runs, its blackboard's crowd_goal where it was going
 
 ---@class crowd_agent_state
 ---@field archetype string its archetype's name
@@ -1958,6 +1960,8 @@ function content.version() end
 ---@field lane_distance? number how far along its lane it is
 ---@field flow? integer the flow field it goes down, when it goes down one
 ---@field level crowd_level its level of detail
+---@field promoted boolean whether it is a full node now
+---@field steps integer how many times it has moved
 
 ---@class crowd_lane_options
 ---@field width? number how wide it is: its agents spread across it (2 m)
@@ -1974,6 +1978,21 @@ function content.version() end
 ---@field cell_size? number the side of a cell (1 m)
 ---@field navigation? boolean whether the navigation mesh says which cells are walkable (with the engine's physics)
 ---@field blocked? crowd_box[] boxes whose cells are blocked
+
+---@class crowd_lod
+---@field automatic? boolean whether the levels follow the distance to the viewers; off, scripts set them
+---@field follow_players? boolean whether the engine makes the viewers the players' pawns, else the camera
+---@field reduced_distance? number beyond it an agent is reduced (40 m)
+---@field minimal_distance? number beyond it an agent is minimal (120 m)
+---@field margin? number how much farther an agent must be to go to the farther level (4 m)
+---@field reduced_interval? integer a reduced agent moves every this many updates (4)
+---@field minimal_interval? integer a minimal agent moves every this many updates, only along a lane (16)
+
+---@class crowd_promotion
+---@field automatic? boolean whether agents near a viewer are promoted and demoted by distance
+---@field promote_distance? number within it an agent is promoted (12 m)
+---@field demote_distance? number beyond it a promoted agent is demoted (16 m)
+---@field max_promoted? integer the most agents promoted at once, the nearest first (32)
 
 ---@class crowd_avoidance
 ---@field enabled? boolean
@@ -2109,6 +2128,43 @@ function crowd.avoidance() end
 function crowd.set_debug_draw(enabled) end
 ---@return boolean
 function crowd.debug_draw() end
+--- Sets how the levels of detail are set and how often each moves; the fields left out keep their values.
+---@param options crowd_lod
+function crowd.set_lod(options) end
+--- How the levels of detail are set.
+---@return crowd_lod
+function crowd.lod() end
+--- Sets where the levels and the promotion measure from (the engine sets them every frame while follow_players is on).
+---@param positions vec3[]
+function crowd.set_viewers(positions) end
+--- Where the levels and the promotion measure from.
+---@return vec3[]
+function crowd.viewers() end
+--- Sets when agents are promoted and demoted by distance; the fields left out keep their values.
+---@param options crowd_promotion
+function crowd.set_promotion(options) end
+--- When agents are promoted and demoted by distance.
+---@return crowd_promotion
+function crowd.promotion() end
+--- Makes the agent a full node of the active scene: the node, or nil when it is gone or already promoted.
+---@param agent crowd_agent
+---@return node?
+function crowd.promote(agent) end
+--- Hands the agent back to the crowd from its node, which goes; false when it was not promoted.
+---@param agent crowd_agent
+---@return boolean
+function crowd.demote(agent) end
+--- The node the agent is promoted to, or nil.
+---@param agent crowd_agent
+---@return node?
+function crowd.promoted_node(agent) end
+--- How many agents are promoted.
+---@return integer
+function crowd.promoted_count() end
+--- The agent a promoted node stands for, or nil.
+---@param node node
+---@return crowd_agent?
+function crowd.agent_of(node) end
 
 -------------------------------------------------------------------------------
 -- The streamed world.

@@ -215,6 +215,49 @@ TEST_CASE("navigation: a crowd's flow field over the mesh leads around the wall 
     CHECK(distance_2d(crowds.get(agent)->position, math::dvec3{5.0, 0.0, 0.0}) < 0.6);
 }
 
+TEST_CASE(
+    "navigation: a promoted crowd agent walks the mesh as a nav_agent to where it was going, and keeps it demoted")
+{
+    navigation_fixture fixture;
+    fixture.services.scenes = &fixture.scenes;
+    fixture.add_ground();
+    fixture.add_box(math::vec3{0.0f, 0.0f, 1.0f}, math::vec3{0.5f, 6.0f, 1.0f}, "wall");
+    fixture.build();
+
+    runtime::crowd::crowd_world crowds;
+    crowds.set_services(&fixture.services);
+    crowds.set_lod(runtime::crowd::lod_settings{.automatic = false});
+    const auto kind = crowds.add_archetype(runtime::crowd::archetype{.name = "walker", .max_speed = 2.0f});
+    const runtime::crowd::agent_handle agent = crowds.spawn(kind, math::dvec3{-5.0, 0.0, 0.0});
+    crowds.set_goal(agent, math::dvec3{5.0, 0.0, 0.0});
+    runtime::node* promoted = crowds.promote(agent);
+    REQUIRE(promoted != nullptr);
+    auto* walker = promoted->get_component<runtime::nav_agent_component>();
+    REQUIRE(walker != nullptr);
+    CHECK(walker->radius() == doctest::Approx(0.3f));
+    CHECK(walker->max_speed() == doctest::Approx(2.0f));
+    REQUIRE(walker->has_destination());
+    CHECK(distance_2d(walker->destination(), math::dvec3{5.0, 0.0, 0.0}) < 1.0e-6);
+
+    // The navigation walks the node around the wall; the agent follows it.
+    for (int i = 0; i < 600 && !crowds.get(agent)->arrived; ++i)
+    {
+        fixture.step(1);
+        crowds.update_levels();
+    }
+    CHECK(crowds.get(agent)->arrived);
+    CHECK(distance_2d(crowds.get(agent)->position, math::dvec3{5.0, 0.0, 0.0}) < 1.0);
+
+    // Demoted, it stays arrived where the node stopped.
+    const math::dvec3 stopped = promoted->world_position();
+    REQUIRE(crowds.demote(agent));
+    fixture.scenes.apply_deferred();
+    CHECK(crowds.get(agent)->arrived);
+    CHECK(crowds.get(agent)->position == stopped);
+    crowds.update(0.05);
+    CHECK(distance_2d(crowds.get(agent)->position, stopped) < 1.0e-6);
+}
+
 TEST_CASE("navigation: closing a door builds only the tiles it touches, and the path no longer goes through it")
 {
     navigation_fixture fixture;

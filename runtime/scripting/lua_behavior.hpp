@@ -982,7 +982,17 @@
  *   @c navigation, the navigation mesh's, with @c blocked boxes
  *   (@c {min, max}), returning its id, and @c remove_flow_field(field);
  *   @c set_avoidance{enabled, margin, strength, iterations} and
- *   @c avoidance(); and @c set_debug_draw(enabled) and @c debug_draw().
+ *   @c avoidance(); @c set_debug_draw(enabled) and @c debug_draw(); the
+ *   levels of detail, @c set_lod{automatic, follow_players,
+ *   reduced_distance, minimal_distance, margin, reduced_interval,
+ *   minimal_interval} and @c lod(), and where they measure from,
+ *   @c set_viewers(positions) and @c viewers(); and the promotion,
+ *   @c set_promotion{automatic, promote_distance, demote_distance,
+ *   max_promoted} and @c promotion(), @c promote(agent), the node it
+ *   became or nil, @c demote(agent), @c promoted_node(agent),
+ *   @c promoted_count() and @c agent_of(node), the agent a promoted node
+ *   stands for; an archetype's @c promoted_prefab and @c promoted_tree make
+ *   its promoted nodes.
  * - @c world — the streamed world (runtime/world_streaming.hpp):
  *   @c load(reference), which loads the world file a GUID or path names in
  *   place of any world, at the next update, and returns false (logged)
