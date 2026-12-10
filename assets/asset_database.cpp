@@ -258,6 +258,7 @@ namespace assets
             {".bank", "audio_bank"},
             {".bnk", "audio_bank"},
             {".wem", "audio_bank"},
+            {".uistyle", "ui_style"},
             {".ttf", "font"},
             {".otf", "font"},
             {".hlsl", "shader"},

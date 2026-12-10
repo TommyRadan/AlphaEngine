@@ -890,8 +890,8 @@ namespace assets
         // Whether assets of @p importer can name other assets in their bytes.
         bool can_reference(const std::string& importer)
         {
-            return importer == "scene" || importer == "prefab" || importer == "ui" || importer == "script" ||
-                   importer == "shader" || importer == "model" || importer == "world";
+            return importer == "scene" || importer == "prefab" || importer == "ui" || importer == "ui_style" ||
+                   importer == "script" || importer == "shader" || importer == "model" || importer == "world";
         }
 
         // Engine assets the engine loads on a game asset's behalf when its
