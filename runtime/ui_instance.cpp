@@ -5,6 +5,7 @@
 
 #include <runtime/ui_instance.hpp>
 
+#include <algorithm>
 #include <exception>
 #include <memory>
 
@@ -15,6 +16,7 @@
 #include <rendering_engine/resources/asset_cache.hpp>
 #include <rendering_engine/ui/label.hpp>
 #include <rendering_engine/ui/panel.hpp>
+#include <runtime/components/ui_document_component.hpp>
 #include <runtime/components/ui_element_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/localization.hpp>
@@ -46,7 +48,8 @@ namespace runtime
 
         std::unique_ptr<ui::element> make_label(const engine_services& services,
                                                 const ui::placed_widget& placed,
-                                                const ui_instantiate_options& options)
+                                                const ui_instantiate_options& options,
+                                                ui_document_state::widget_entry& entry)
         {
             const std::string& font = placed.font.empty() ? options.font : placed.font;
             if (font.empty())
@@ -75,6 +78,8 @@ namespace runtime
             const std::string& key = placed.source->text_key;
             const std::string text = !key.empty() && services.localization != nullptr ? services.localization->text(key)
                                                                                       : placed.source->text;
+            entry.font = face;
+            entry.font_path = font;
             auto label = std::make_unique<ui::label>(
                 std::move(face), &services.renderer->get_ui_text_material(), placed.font_size, text);
             label->set_anchor(placed.rect.anchor_min);
@@ -126,23 +131,114 @@ namespace runtime
         return doc;
     }
 
+    bool ui_instance::add_class(std::string_view name, const std::string& class_name) const
+    {
+        ui_document_state::widget_entry* entry = document != nullptr ? document->find(name) : nullptr;
+        return entry != nullptr && document->add_class(*entry, class_name);
+    }
+
+    bool ui_instance::remove_class(std::string_view name, std::string_view class_name) const
+    {
+        ui_document_state::widget_entry* entry = document != nullptr ? document->find(name) : nullptr;
+        return entry != nullptr && document->remove_class(*entry, class_name);
+    }
+
+    bool ui_instance::has_class(std::string_view name, std::string_view class_name) const
+    {
+        const ui_document_state::widget_entry* entry = document != nullptr ? document->find(name) : nullptr;
+        return entry != nullptr &&
+               std::find(entry->classes.begin(), entry->classes.end(), class_name) != entry->classes.end();
+    }
+
+    bool ui_instance::set_state(std::string_view name, ui::state_flags state, bool on) const
+    {
+        ui_document_state::widget_entry* entry = document != nullptr ? document->find(name) : nullptr;
+        if (entry == nullptr)
+        {
+            return false;
+        }
+        document->set_state(*entry, state, on);
+        return true;
+    }
+
+    ui::state_flags ui_instance::states(std::string_view name) const
+    {
+        const ui_document_state::widget_entry* entry = document != nullptr ? document->find(name) : nullptr;
+        return entry != nullptr ? entry->states : 0;
+    }
+
+    bool ui_instance::set_theme(const std::string& path, std::string& error) const
+    {
+        if (document == nullptr)
+        {
+            error = "the instance has no live document";
+            return false;
+        }
+        if (path.empty())
+        {
+            document->set_theme(nullptr, {});
+            return true;
+        }
+        std::shared_ptr<const ui::stylesheet> sheet = load_ui_stylesheet(path, error);
+        if (sheet == nullptr)
+        {
+            return false;
+        }
+        document->set_theme(std::move(sheet), path);
+        return true;
+    }
+
+    const ui::computed_style* ui_instance::style(std::string_view name) const
+    {
+        const ui_document_state::widget_entry* entry = document != nullptr ? document->find(name) : nullptr;
+        return entry != nullptr ? &entry->style : nullptr;
+    }
+
     ui_instance
     instantiate_ui(scene& target_scene, node* parent, const ui::document& doc, const ui_instantiate_options& options)
     {
         const engine_services* services = target_scene.services();
         const bool draw = can_draw(services);
-        const std::vector<ui::placed_widget> placed = ui::place_document(doc);
+
+        auto state = std::make_shared<ui_document_state>();
+        state->doc = doc;
+        state->default_font = options.font;
+        for (const std::string& path : doc.stylesheets)
+        {
+            std::string error;
+            std::shared_ptr<const ui::stylesheet> sheet = load_ui_stylesheet(path, error);
+            if (sheet == nullptr)
+            {
+                LOG_WRN("%s", error.c_str());
+            }
+            state->stylesheets.push_back(std::move(sheet));
+        }
+        for (const ui::widget* entry : ui::document_widgets(state->doc))
+        {
+            ui_document_state::widget_entry record;
+            record.name = entry->name;
+            record.kind = entry->kind;
+            record.classes = ui::widget_classes(*entry);
+            state->widgets.push_back(std::move(record));
+        }
+        const std::vector<ui::computed_style> styles = state->compute();
+        const std::vector<ui::placed_widget> placed = ui::place_document(state->doc, styles);
 
         ui_instance instance;
+        instance.document = state;
         instance.widgets.reserve(placed.size());
         std::vector<node*> nodes;
         nodes.reserve(placed.size());
-        for (const ui::placed_widget& entry : placed)
+        for (std::size_t index = 0; index < placed.size(); ++index)
         {
+            const ui::placed_widget& entry = placed[index];
+            ui_document_state::widget_entry& record = state->widgets[index];
             node* under = entry.parent == ui::placed_widget::npos ? parent : nodes[entry.parent];
             node& created = target_scene.create_node(core::string_id{entry.source->name}, under);
             nodes.push_back(&created);
             instance.widgets.emplace_back(entry.source->name, created.handle());
+            record.node = created.handle();
+            record.rect = entry.rect;
 
             std::unique_ptr<ui::element> element;
             if (draw && entry.source->kind == ui::widget_kind::panel)
@@ -151,10 +247,11 @@ namespace runtime
             }
             else if (draw && entry.source->kind == ui::widget_kind::label)
             {
-                element = make_label(*services, entry, options);
+                element = make_label(*services, entry, options, record);
             }
             if (element == nullptr)
             {
+                record.style = entry.style;
                 continue;
             }
             if (entry.clip)
@@ -162,6 +259,7 @@ namespace runtime
                 element->set_clip(*entry.clip);
             }
             ui_element_component* component = created.add_component(ui_element_component{std::move(element)});
+            apply_ui_style(record, entry.style, options.font, services);
             if (component != nullptr && !entry.source->text_key.empty())
             {
                 component->set_text_key(entry.source->text_key);
@@ -170,6 +268,18 @@ namespace runtime
                     apply_text_key(*component, *services->localization);
                 }
             }
+        }
+
+        node& holder = parent != nullptr ? *parent : target_scene.root;
+        if (auto* existing = holder.get_component<ui_document_component>())
+        {
+            existing->documents.push_back(state);
+        }
+        else
+        {
+            ui_document_component component;
+            component.documents.push_back(state);
+            holder.add_component(std::move(component));
         }
         return instance;
     }

@@ -16,6 +16,7 @@
 #include <runtime/components/renderable_component.hpp>
 #include <runtime/components/scatter_component.hpp>
 #include <runtime/components/terrain_component.hpp>
+#include <runtime/components/ui_document_component.hpp>
 #include <runtime/components/ui_element_component.hpp>
 #include <runtime/components/water_component.hpp>
 #include <runtime/node.hpp>
@@ -49,6 +50,9 @@ void runtime::extract_render_proxies(scene_manager& scenes)
         // After the cameras too, whose eye an ocean is drawn around.
         target.each<water_component>([](node& owner, water_component& water) { water.extract(owner); });
         target.each<renderable_component>([](node& owner, renderable_component& drawn) { drawn.extract(owner); });
+        // The documents whose classes, states or theme changed restyle their elements before the elements are read.
+        target.each<ui_document_component>([](node& owner, ui_document_component& documents)
+                                           { documents.restyle(owner); });
         target.each<ui_element_component>([](node& owner, ui_element_component& ui) { ui.extract(owner); });
     }
 }

@@ -17,10 +17,19 @@
  * native behaviour binds its callbacks and changes its widgets through it,
  * right after instantiating, before the new nodes are linked into the
  * walk.
+ *
+ * The document's stylesheets are read through the VFS as it is built, and
+ * the document lives on in a @ref ui_document_component on the node it is
+ * instantiated under (the scene's root when none is given), which keeps
+ * each widget's classes, states and computed style: a change of a class
+ * (@ref ui_instance::add_class), a state (@ref ui_instance::set_state) or
+ * the theme (@ref ui_instance::set_theme) restyles the widgets it reaches
+ * before the next render extraction.
  */
 
 #pragma once
 
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -40,6 +49,7 @@ namespace runtime
 {
     struct node;
     struct scene;
+    struct ui_document_state;
 
     /** @brief The widgets a UI document was built into, by name. */
     struct ALPHA_API ui_instance
@@ -63,6 +73,40 @@ namespace runtime
         {
             return dynamic_cast<E*>(element(name));
         }
+
+        /** @brief The live document the widgets belong to; null for an instance built without one. */
+        std::shared_ptr<ui_document_state> document;
+
+        /** @brief Adds the class @p class_name to the widget @p name; false for an unknown widget or one it has. */
+        bool add_class(std::string_view name, const std::string& class_name) const;
+
+        /** @brief Removes the class @p class_name from the widget @p name; false when it lacks it. */
+        bool remove_class(std::string_view name, std::string_view class_name) const;
+
+        /** @brief Whether the widget @p name has the class @p class_name. */
+        bool has_class(std::string_view name, std::string_view class_name) const;
+
+        /**
+         * @brief Sets (@p on) or clears the states @p state
+         *        (@c rendering_engine::ui::widget_state bits) of the widget
+         *        @p name; false for an unknown widget.
+         */
+        bool set_state(std::string_view name, rendering_engine::ui::state_flags state, bool on) const;
+
+        /** @brief The states of the widget @p name; none for an unknown widget. */
+        rendering_engine::ui::state_flags states(std::string_view name) const;
+
+        /**
+         * @brief Swaps the document's theme sheet for the stylesheet
+         *        @p path (read through the VFS), last in its cascade; an
+         *        empty path drops the theme.
+         * @return False, with @p error saying why, when the sheet does not
+         *         read; the theme is then left as it was.
+         */
+        bool set_theme(const std::string& path, std::string& error) const;
+
+        /** @brief The style the widget @p name was last given, or @c nullptr. */
+        const rendering_engine::ui::computed_style* style(std::string_view name) const;
     };
 
     /** @brief What @ref instantiate_ui needs besides the document. */

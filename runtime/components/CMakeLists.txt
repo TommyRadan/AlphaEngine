@@ -17,6 +17,7 @@ target_sources(alpha_world PRIVATE
     component_types_areas.hpp
     component_types_gameplay.cpp
     component_types_rendering.cpp
+    component_types_ui.cpp
     component_types_world.cpp
     decal_component.cpp
     decal_component.hpp
@@ -50,6 +51,8 @@ target_sources(alpha_world PRIVATE
     streaming_source_component.hpp
     terrain_component.cpp
     terrain_component.hpp
+    ui_document_component.cpp
+    ui_document_component.hpp
     ui_element_component.cpp
     ui_element_component.hpp
     water_component.cpp
