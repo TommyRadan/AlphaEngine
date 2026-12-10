@@ -74,6 +74,8 @@ namespace
                 panel->set_rect(entry.rect);
                 entry.node.get()->add_component(runtime::ui_element_component{std::move(panel)});
             }
+            // The styles reach the elements (a hidden part's visibility, say), as a running engine's restyle does.
+            instance.document->restyle(nullptr, true);
             for (const runtime::ui_document_state::widget_entry& entry : instance.document->widgets)
             {
                 const std::string& name = entry.name;
@@ -96,6 +98,12 @@ namespace
         ~fixture()
         {
             scenes.quit();
+        }
+
+        // What the engine does before the next frame: restyles and lays out what changed.
+        void frame()
+        {
+            instance.document->restyle(nullptr);
         }
 
         void click(const math::vec2& point)
@@ -304,4 +312,119 @@ TEST_CASE("ui pointer: a tab button selects its page")
     // Out of range, a page is held to the last.
     test.instance.set_value("menu", 7.0f);
     CHECK(test.instance.value("menu") == 1.0f);
+}
+
+namespace
+{
+    const char* const overlays_document = R"({
+        "format": "alphaengine.ui", "version": 2,
+        "widgets": [
+            { "name": "mode", "type": "dropdown", "value": 1, "position": [10, 10], "size": [150, 30],
+              "children": [ { "name": "easy", "type": "label", "text": "Easy" },
+                            { "name": "normal", "type": "label", "text": "Normal" },
+                            { "name": "hard", "type": "label", "text": "Hard" } ] },
+            { "name": "help", "type": "button", "text": "?", "tooltip": "Shows the help", "position": [300, 10],
+              "size": [40, 30] },
+            { "name": "behind", "type": "button", "position": [500, 300], "size": [100, 40] },
+            { "name": "confirm", "type": "dialog", "anchor_min": "top_left", "anchor_max": "bottom_right",
+              "size": [0, 0],
+              "children": [ { "name": "yes", "type": "button", "text": "Yes",
+                              "inline_style": "width: 80px; height: 30px" } ] }
+        ] })";
+
+    std::string inline_of(const runtime::ui_instance& instance, const char* name, const char* property)
+    {
+        const ui::widget* source = ui::find_widget(instance.document->doc, name);
+        REQUIRE(source != nullptr);
+        for (const ui::declaration& item : source->inline_style)
+        {
+            if (item.property == property)
+            {
+                return item.value;
+            }
+        }
+        return {};
+    }
+} // namespace
+
+TEST_CASE("ui pointer: a dropdown opens on a click, an option selects itself and closes it")
+{
+    fixture test{overlays_document};
+    // Closed, its options take nothing.
+    test.click({50.0f, 60.0f});
+    CHECK(test.events.empty());
+
+    test.click({50.0f, 25.0f});
+    CHECK(test.instance.document->find("mode")->open);
+    CHECK((test.states("mode") & ui::widget_state::selected) != 0);
+    CHECK(inline_of(test.instance, "mode/options", "visibility") == "visible");
+    // Open, its options paint over every widget after it.
+    const auto paint_order = [&test](const char* name)
+    {
+        const auto* component = test.instance.find(name)->get_component<runtime::ui_element_component>();
+        return test.world.ui_element_position(component->proxy());
+    };
+    CHECK(paint_order("mode/option_2") > paint_order("behind"));
+    CHECK(paint_order("mode/option_2") > paint_order("mode/options"));
+    test.frame();
+    // The options column under it: each option 8 points tall (its padding; its text measures nothing here).
+    const ui::rect hard = test.instance.document->find("mode/option_2")->rect.resolve(ui::drawable_rect(drawable));
+    test.click((hard.min + hard.max) * 0.5f);
+    CHECK(test.instance.value("mode") == 2.0f);
+    CHECK_FALSE(test.instance.document->find("mode")->open);
+    CHECK(test.events == std::vector<std::string>{"mode value_changed 2", "mode/option_2 click 0"});
+    CHECK(ui::find_widget(test.instance.document->doc, "mode/text")->text == "Hard");
+    CHECK((test.states("mode/option_2") & ui::widget_state::selected) != 0);
+
+    // A press anywhere else closes it.
+    CHECK(test.instance.set_open("mode", true));
+    test.frame();
+    test.click({900.0f, 600.0f});
+    CHECK_FALSE(test.instance.document->find("mode")->open);
+}
+
+TEST_CASE("ui pointer: a tooltip shows once the pointer rests on its widget, and hides when it leaves")
+{
+    fixture test{overlays_document};
+    test.pointer.move(test.scenes, {320.0f, 25.0f}, drawable);
+    CHECK(test.pointer.tooltip_owner() == test.instance.find("help")->handle());
+    test.pointer.update(test.scenes, 0.3f);
+    CHECK(inline_of(test.instance, "help/tooltip", "visibility") == "hidden");
+    test.pointer.update(test.scenes, 0.3f);
+    CHECK(inline_of(test.instance, "help/tooltip", "visibility") == "visible");
+    test.frame();
+    // Under the button's bottom-left corner.
+    const ui::rect tip = test.instance.document->find("help/tooltip")->rect.resolve(ui::drawable_rect(drawable));
+    CHECK(tip.min.x == doctest::Approx(300.0f));
+    CHECK(tip.min.y == doctest::Approx(44.0f));
+
+    test.pointer.move(test.scenes, {700.0f, 600.0f}, drawable);
+    CHECK(inline_of(test.instance, "help/tooltip", "visibility") == "hidden");
+    CHECK(test.pointer.tooltip_owner().get() == nullptr);
+}
+
+TEST_CASE("ui pointer: an open dialog's scrim holds the pointer from what is under it")
+{
+    fixture test{overlays_document};
+    test.click({550.0f, 320.0f});
+    CHECK(test.events == std::vector<std::string>{"behind click 0"});
+    test.events.clear();
+
+    CHECK(test.instance.set_open("confirm", true));
+    test.frame();
+    CHECK(test.events == std::vector<std::string>{"confirm value_changed 1"});
+    test.events.clear();
+    // Under the scrim the button takes nothing; the click is the dialog's own.
+    test.click({550.0f, 320.0f});
+    CHECK(test.events == std::vector<std::string>{"confirm click 1"});
+    // Its box, in the middle, takes the pointer.
+    test.events.clear();
+    test.click({640.0f, 360.0f});
+    CHECK(test.events == std::vector<std::string>{"yes click 0"});
+
+    test.instance.set_open("confirm", false);
+    test.frame();
+    test.events.clear();
+    test.click({550.0f, 320.0f});
+    CHECK(test.events == std::vector<std::string>{"behind click 0"});
 }

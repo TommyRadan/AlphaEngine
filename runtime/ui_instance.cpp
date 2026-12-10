@@ -217,6 +217,17 @@ namespace runtime
         return entry != nullptr && document->set_value(*entry, value);
     }
 
+    bool ui_instance::set_open(std::string_view name, bool open) const
+    {
+        ui_document_state::widget_entry* entry = document != nullptr ? document->find(name) : nullptr;
+        if (entry == nullptr || (entry->kind != ui::widget_kind::dropdown && entry->kind != ui::widget_kind::dialog))
+        {
+            return false;
+        }
+        document->set_open(*entry, open);
+        return true;
+    }
+
     bool ui_instance::scroll_to(std::string_view name, float offset) const
     {
         ui_document_state::widget_entry* entry = document != nullptr ? document->find(name) : nullptr;
@@ -278,6 +289,7 @@ namespace runtime
             record.name = entry->name;
             record.kind = entry->kind;
             record.classes = ui::widget_classes(*entry);
+            record.has_tooltip = !entry->tooltip.empty();
             if (entry->kind == ui::widget_kind::toggle && ui::widget_value(*entry) >= 0.5f)
             {
                 record.states |= ui::widget_state::selected;

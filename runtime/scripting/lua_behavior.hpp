@@ -745,7 +745,8 @@
  *   slider, progress bar or tab view) or @c "bind" (a list view's row,
  *   named @c widget, now shows item @c value, counted from 0) whether the
  *   pointer or code caused it, @c scroll, a scroll or list view's offset,
- *   @c items, a list view's count of items,
+ *   @c items, a list view's count of items, @c open() and @c close(),
+ *   which open and close a dropdown or a dialog, and @c is_open,
  *   @c click(), which clicks it as the pointer does, and @c value, a
  *   toggle's, slider's or progress bar's value, setting it firing
  *   @c "value_changed"; the pointer goes to the topmost such widget under

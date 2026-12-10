@@ -89,6 +89,13 @@ namespace runtime
             return dynamic_cast<E*>(m_element.get());
         }
 
+        /**
+         * @brief Makes the element paint over every UI element there is now:
+         *        its proxy is made again, last in its world. Nothing while
+         *        it has none.
+         */
+        void raise();
+
         /** @brief The element's proxy in its scene's world; invalid while it has none. */
         rendering_engine::ui_proxy_handle proxy() const noexcept
         {

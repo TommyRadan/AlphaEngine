@@ -124,6 +124,9 @@ namespace runtime
          */
         bool set_value(std::string_view name, float value) const;
 
+        /** @brief Opens (@p open) or closes the dropdown or dialog @p name; false for another widget. */
+        bool set_open(std::string_view name, bool open) const;
+
         /** @brief Scrolls the scroll or list view @p name to @p offset points; false for another widget. */
         bool scroll_to(std::string_view name, float offset) const;
 
