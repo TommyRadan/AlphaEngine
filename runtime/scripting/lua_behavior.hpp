@@ -847,7 +847,11 @@
  *   widget's node, both @c nil for an unknown name, @c names(), every
  *   name in paint order, so a script binds its callbacks by name, and
  *   @c set_theme(path), which swaps the document's theme for a stylesheet
- *   (a @c .uistyle file), last in its cascade, @c nil or @c "" dropping it.
+ *   (a @c .uistyle file), last in its cascade, @c nil or @c "" dropping it,
+ *   and @c set_view_model(model), which binds the document's widgets to a
+ *   view model @c ui.view_model{...} made (a table of the fields given,
+ *   whose writes, its nested tables' too, update the widgets bound to them
+ *   before the next frame; runtime/ui_binding.hpp), @c nil unbinding them.
  * - @c localization — the game's text in every locale its string tables
  *   hold (runtime/localization.hpp): @c text(key), the key's text in the
  *   current locale, else the default locale's, else the key itself;

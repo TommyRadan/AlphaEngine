@@ -185,13 +185,14 @@ namespace rendering_engine::ui
             {
                 fail(where, "expected an object");
             }
-            check_keys(
-                value,
-                {"name",          "type",    "anchor",       "anchor_min", "anchor_max", "pivot", "position",  "size",
-                 "rotation",      "style",   "color",        "text",       "text_key",   "font",  "font_size", "layout",
-                 "clip_children", "classes", "inline_style", "value",      "min",        "max",   "step",      "image",
-                 "items",         "tooltip", "placeholder",  "max_length", "password",   "rich",  "children"},
-                where);
+            check_keys(value,
+                       {"name",         "type",    "anchor",      "anchor_min", "anchor_max",    "pivot",
+                        "position",     "size",    "rotation",    "style",      "color",         "text",
+                        "text_key",     "font",    "font_size",   "layout",     "clip_children", "classes",
+                        "inline_style", "value",   "min",         "max",        "step",          "image",
+                        "items",        "tooltip", "placeholder", "max_length", "password",      "rich",
+                        "bind",         "children"},
+                       where);
             widget result;
             if (!value.contains("name"))
             {
@@ -323,6 +324,83 @@ namespace rendering_engine::ui
                     fail(at + ".max_length", "expected a count of characters");
                 }
                 result.max_length = value["max_length"].get<int>();
+            }
+            if (value.contains("bind"))
+            {
+                const json& binds = value["bind"];
+                if (!binds.is_object())
+                {
+                    fail(at + ".bind", "expected an object of bound properties");
+                }
+                for (const auto& [property, spec] : binds.items())
+                {
+                    std::string where_bound = at;
+                    where_bound += ".bind.";
+                    where_bound += property;
+                    if (property != "text" && property != "value" && property != "visible" && property != "disabled" &&
+                        property != "class")
+                    {
+                        fail(where_bound, "expected \"text\", \"value\", \"visible\", \"disabled\" or \"class\"");
+                    }
+                    widget_binding binding;
+                    binding.property = property;
+                    if (spec.is_string())
+                    {
+                        binding.path = spec.get<std::string>();
+                    }
+                    else if (spec.is_object())
+                    {
+                        check_keys(spec, {"path", "mode", "format", "text_key", "class", "invert"}, where_bound);
+                        if (!spec.contains("path") || !spec["path"].is_string())
+                        {
+                            fail(where_bound, "a binding names its path");
+                        }
+                        binding.path = spec["path"].get<std::string>();
+                        if (spec.contains("mode"))
+                        {
+                            const std::string mode = read_string(spec["mode"], where_bound + ".mode");
+                            if (mode != "one_way" && mode != "two_way")
+                            {
+                                fail(where_bound + ".mode", "expected \"one_way\" or \"two_way\"");
+                            }
+                            binding.two_way = mode == "two_way";
+                        }
+                        if (spec.contains("format"))
+                        {
+                            binding.format = read_string(spec["format"], where_bound + ".format");
+                        }
+                        for (const auto& [key, flag] :
+                             {std::pair<const char*, bool widget_binding::*>{"text_key", &widget_binding::text_key},
+                              {"invert", &widget_binding::invert}})
+                        {
+                            if (spec.contains(key))
+                            {
+                                if (!spec[key].is_boolean())
+                                {
+                                    fail(where_bound + "." + key, "expected true or false");
+                                }
+                                binding.*flag = spec[key].get<bool>();
+                            }
+                        }
+                        if (spec.contains("class"))
+                        {
+                            binding.class_name = read_string(spec["class"], where_bound + ".class");
+                        }
+                    }
+                    else
+                    {
+                        fail(where_bound, "expected a path, or an object with one");
+                    }
+                    if (binding.path.empty())
+                    {
+                        fail(where_bound, "a binding's path is not empty");
+                    }
+                    if (property == "class" && binding.class_name.empty())
+                    {
+                        fail(where_bound, "a class binding names its class");
+                    }
+                    result.bindings.push_back(std::move(binding));
+                }
             }
             if (value.contains("rich"))
             {
@@ -539,6 +617,43 @@ namespace rendering_engine::ui
             if (entry.rich)
             {
                 out["rich"] = true;
+            }
+            if (!entry.bindings.empty())
+            {
+                ordered_json binds = ordered_json::object();
+                for (const widget_binding& binding : entry.bindings)
+                {
+                    if (!binding.two_way && binding.format.empty() && !binding.text_key && binding.class_name.empty() &&
+                        !binding.invert)
+                    {
+                        binds[binding.property] = binding.path;
+                        continue;
+                    }
+                    ordered_json spec = ordered_json::object();
+                    spec["path"] = binding.path;
+                    if (binding.two_way)
+                    {
+                        spec["mode"] = "two_way";
+                    }
+                    if (!binding.format.empty())
+                    {
+                        spec["format"] = binding.format;
+                    }
+                    if (binding.text_key)
+                    {
+                        spec["text_key"] = true;
+                    }
+                    if (!binding.class_name.empty())
+                    {
+                        spec["class"] = binding.class_name;
+                    }
+                    if (binding.invert)
+                    {
+                        spec["invert"] = true;
+                    }
+                    binds[binding.property] = std::move(spec);
+                }
+                out["bind"] = std::move(binds);
             }
             if (!entry.classes.empty())
             {

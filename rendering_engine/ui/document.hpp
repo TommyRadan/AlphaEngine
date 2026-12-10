@@ -185,6 +185,39 @@ namespace rendering_engine::ui
         std::optional<float> font_size;
     };
 
+    /**
+     * @brief One property of a widget bound to a path of its document's view
+     *        model (runtime/ui_binding.hpp), written in a document as
+     *        @c "bind": {"text": "player.name"} or, with options,
+     *        @c "bind": {"value": {"path": "settings.volume", "mode": "two_way"}}.
+     *
+     * The property is @c text (a label's, or a button's, toggle's or text
+     * field's), @c value (a toggle's, slider's, progress bar's, tab view's or
+     * dropdown's), @c visible, @c disabled or @c class (a class added while
+     * the path is true, named by @ref class_name).
+     */
+    struct widget_binding
+    {
+        std::string property;
+        /** @brief The view model's field, by name, nested objects' with dots (@c "player.name"). */
+        std::string path;
+        /** @brief Whether the widget writes back: a slider moved, a toggle clicked, a text field typed in. */
+        bool two_way{false};
+        /**
+         * @brief Text made of the value, @c {} standing for it (@c "{:.0f}%"
+         *        with a printf-like precision); empty for the value as it is.
+         */
+        std::string format;
+        /** @brief Whether the value is a key of the game's string tables, shown in the current locale. */
+        bool text_key{false};
+        /** @brief The class a @c class binding adds while its value is true. */
+        std::string class_name;
+        /** @brief Whether the value turned false shows (a @c visible binding of a flag that hides). */
+        bool invert{false};
+
+        bool operator==(const widget_binding&) const = default;
+    };
+
     /** @brief One widget of a document, with its children in paint order. */
     struct widget
     {
@@ -235,6 +268,8 @@ namespace rendering_engine::ui
         /** @brief Whether a label's text is markup (rendering_engine/ui/rich_text.hpp): colour, bold, italic, size,
          * icons. */
         bool rich{false};
+        /** @brief The widget's properties bound to its document's view model (runtime/ui_binding.hpp), in order. */
+        std::vector<widget_binding> bindings;
         std::vector<widget> children;
     };
 
