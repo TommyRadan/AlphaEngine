@@ -1,0 +1,13 @@
+{
+    "model": "models/figure.gltf",
+    "sample_rate": 30,
+    "mirror": true,
+    "clips": [ { "animation": "walk", "tags": ["walk"] } ],
+    "features": [
+        { "type": "joint_position", "joint": "left_foot" },
+        { "type": "joint_position", "joint": "right_foot" },
+        { "type": "joint_velocity", "joint": "hips" },
+        { "type": "trajectory_position", "time": 0.5 },
+        { "type": "trajectory_facing", "time": 0.5 }
+    ]
+}

@@ -1,0 +1,148 @@
+{
+  "asset": {
+    "version": "2.0"
+  },
+  "scene": 0,
+  "scenes": [
+    {
+      "nodes": [
+        0
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "hips",
+      "translation": [
+        0,
+        1,
+        0
+      ],
+      "children": [
+        1,
+        2
+      ]
+    },
+    {
+      "name": "foot.L",
+      "translation": [
+        0.1,
+        -0.9,
+        0
+      ]
+    },
+    {
+      "name": "foot.R",
+      "translation": [
+        -0.1,
+        -0.9,
+        0
+      ]
+    }
+  ],
+  "animations": [
+    {
+      "name": "walk",
+      "samplers": [
+        {
+          "input": 0,
+          "output": 1,
+          "interpolation": "LINEAR"
+        },
+        {
+          "input": 0,
+          "output": 2,
+          "interpolation": "LINEAR"
+        },
+        {
+          "input": 0,
+          "output": 3,
+          "interpolation": "LINEAR"
+        }
+      ],
+      "channels": [
+        {
+          "sampler": 0,
+          "target": {
+            "node": 0,
+            "path": "translation"
+          }
+        },
+        {
+          "sampler": 1,
+          "target": {
+            "node": 1,
+            "path": "translation"
+          }
+        },
+        {
+          "sampler": 2,
+          "target": {
+            "node": 2,
+            "path": "translation"
+          }
+        }
+      ]
+    }
+  ],
+  "buffers": [
+    {
+      "byteLength": 680,
+      "uri": "data:application/octet-stream;base64,AAAAAAAAAD4AAIA+AADAPgAAAD8AACA/AABAPwAAYD8AAIA/AACQPwAAoD8AALA/AADAPwAA0D8AAOA/AADwPwAAAEAAAAAAAACAPwAAAABEv5w8AACAPwAAAD7D0BA9AACAPwAAgD7lNT09AACAPwAAwD7NzEw9AACAPwAAAD/lNT09AACAPwAAID/D0BA9AACAPwAAQD9Ev5w8AACAPwAAYD9P6OEiAACAPwAAgD9Ev5y8AACAPwAAkD/D0BC9AACAPwAAoD/lNT29AACAPwAAsD/NzEy9AACAPwAAwD/lNT29AACAPwAA0D/D0BC9AACAPwAA4D9Ev5y8AACAPwAA8D9P6GGjAACAPwAAAEDNzMw9ZmZmvwAAAADNzMw9ZmZmv+Ye6z3NzMw9ZmZmvyQ5WT7NzMw9ZmZmv2zojT7NzMw9ZmZmv5qZmT7NzMw9ZmZmv2zojT7NzMw9ZmZmvyQ5WT7NzMw9ZmZmv+Ye6z3NzMw9ZmZmvzxuKSTNzMw9ZmZmv+Ye673NzMw9ZmZmvyQ5Wb7NzMw9ZmZmv2zojb7NzMw9ZmZmv5qZmb7NzMw9ZmZmv2zojb7NzMw9ZmZmvyQ5Wb7NzMw9ZmZmv+Ye673NzMw9ZmZmvzxuqaTNzMy9ZmZmvwAAAIDNzMy9ZmZmv+Ye673NzMy9ZmZmvyQ5Wb7NzMy9ZmZmv2zojb7NzMy9ZmZmv5qZmb7NzMy9ZmZmv2zojb7NzMy9ZmZmvyQ5Wb7NzMy9ZmZmv+Ye673NzMy9ZmZmvzxuKaTNzMy9ZmZmv+Ye6z3NzMy9ZmZmvyQ5WT7NzMy9ZmZmv2zojT7NzMy9ZmZmv5qZmT7NzMy9ZmZmv2zojT7NzMy9ZmZmvyQ5WT7NzMy9ZmZmv+Ye6z3NzMy9ZmZmvzxuqSQ="
+    }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 0,
+      "byteOffset": 0,
+      "byteLength": 68
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 68,
+      "byteLength": 204
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 272,
+      "byteLength": 204
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 476,
+      "byteLength": 204
+    }
+  ],
+  "accessors": [
+    {
+      "bufferView": 0,
+      "componentType": 5126,
+      "count": 17,
+      "type": "SCALAR",
+      "min": [
+        0.0
+      ],
+      "max": [
+        2.0
+      ]
+    },
+    {
+      "bufferView": 1,
+      "componentType": 5126,
+      "count": 17,
+      "type": "VEC3"
+    },
+    {
+      "bufferView": 2,
+      "componentType": 5126,
+      "count": 17,
+      "type": "VEC3"
+    },
+    {
+      "bufferView": 3,
+      "componentType": 5126,
+      "count": 17,
+      "type": "VEC3"
+    }
+  ]
+}

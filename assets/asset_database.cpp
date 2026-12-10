@@ -202,6 +202,7 @@ namespace assets
             {".fracture.json", "fracture"},
             {".btree.json", "behavior_tree"},
             {".envquery.json", "env_query"},
+            {".motiondb.json", "motion_database"},
             {".sound.json", "sound"},
             {".statetree.json", "state_tree"},
             {".probe.ktx2", "reflection_capture"},
