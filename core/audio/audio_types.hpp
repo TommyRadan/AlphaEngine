@@ -234,5 +234,10 @@ namespace core
 
         // Where in the clip the voice starts, in seconds of the clip (a looping voice's taken modulo its length).
         double start_offset{0.0};
+
+        // The frame of the mix's clock (audio::mix_frame) the voice starts on, silent and holding its place until
+        // then (0, or a frame already passed: the next block the mix renders), and the one it ends on (0 for none).
+        std::uint64_t start_frame{0};
+        std::uint64_t stop_frame{0};
     };
 } // namespace core

@@ -10,9 +10,11 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <core/audio/audio.hpp>
+#include <core/audio/audio_backend.hpp>
 #include <core/audio/audio_clip.hpp>
 #include <core/audio/audio_stream.hpp>
 #include <core/audio/wav.hpp>
@@ -181,6 +183,60 @@ TEST_CASE(
         REQUIRE(stream.read(1000 + 5000, left, right));
         CHECK(left == sample_of(6000));
     }
+}
+
+TEST_CASE("audio stream: a streamed voice scheduled ahead plays its first frame on its start frame")
+{
+    // A device the test pulls the mix from.
+    struct pulled_output : core::audio_output
+    {
+        bool open(std::uint32_t, std::uint32_t, render_function render, std::string&) override
+        {
+            *m_render = std::move(render);
+            return true;
+        }
+        void close() override
+        {
+            *m_render = nullptr;
+        }
+        std::string name() const override
+        {
+            return "pulled";
+        }
+        std::shared_ptr<render_function> m_render = std::make_shared<render_function>();
+    };
+
+    const tests::temporary_directory directory;
+    // Two seconds at the mixer's rate, mono: a stream threshold of one second streams it.
+    const std::vector<std::byte> file = pcm16_wav(96000, 1, 48000);
+    const std::filesystem::path path = directory.path() / "music.wav";
+    REQUIRE(core::os::write_file(path, file.data(), file.size()));
+
+    auto output = std::make_unique<pulled_output>();
+    const std::shared_ptr<core::audio_output::render_function> render = output->m_render;
+    core::audio mixer{std::move(output), nullptr};
+    mixer.set_stream_threshold(1.0);
+    mixer.init();
+    const std::shared_ptr<core::audio_clip> clip = mixer.load_clip(path);
+    REQUIRE(clip != nullptr);
+    REQUIRE(clip->stream.has_value());
+
+    std::vector<float> block(256 * 2);
+    (*render)(block.data(), 256);
+    core::audio_play_params params;
+    params.clip = clip;
+    params.start_frame = mixer.mix_frame() + 1000;
+    mixer.play(params);
+    // The ring is filled before the start, so frame 1000 on from here is the file's first frames.
+    std::vector<float> mixed(1280 * 2);
+    for (std::size_t done = 0; done < 1280; done += 256)
+    {
+        (*render)(mixed.data() + done * 2, 256);
+    }
+    CHECK(mixed[999 * 2] == 0.0f);
+    CHECK(mixed[1005 * 2] == doctest::Approx(sample_of(5)));
+    CHECK(mixed[1200 * 2] == doctest::Approx(sample_of(200)));
+    mixer.quit();
 }
 
 TEST_CASE("audio stream: a long clip streams through the I/O thread and plays to its end without a device")

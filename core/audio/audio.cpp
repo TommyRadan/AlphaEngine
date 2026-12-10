@@ -147,6 +147,7 @@ namespace core
         m_mixer = mixer_state{};
         m_mixer.spatialization = m_spatialization;
         m_binaural_voices.store(0, std::memory_order_relaxed);
+        m_mix_frame.store(0, std::memory_order_relaxed);
         for (bus_record& bus : m_buses)
         {
             bus.blending = false;
@@ -630,6 +631,8 @@ namespace core
         change.stream = record.stream.get();
         change.cursor = record.stream != nullptr ? std::floor(record.cursor) : record.cursor;
         change.fade_in = fade_in;
+        change.start_frame = record.start_frame;
+        change.stop_frame = record.stop_frame;
         change.gain = record.gain;
         change.pitch = record.pitch;
         change.pan = record.pan;
@@ -792,6 +795,8 @@ namespace core
             return {};
         }
         incoming.cursor = cursor;
+        incoming.start_frame = params.start_frame;
+        incoming.stop_frame = params.stop_frame;
 
         const audio_clip* clip = params.clip.get();
         if (params.clip_limit > 0 &&
@@ -958,6 +963,23 @@ namespace core
         return counts;
     }
 
+    std::uint64_t audio::mix_frame() const noexcept
+    {
+        return m_mix_frame.load(std::memory_order_acquire);
+    }
+
+    void audio::set_stop_frame(audio_voice_id id, std::uint64_t frame)
+    {
+        if (voice_record* record = resolve(id))
+        {
+            record->stop_frame = frame;
+            command change;
+            change.kind = command_kind::set_stop_frame;
+            change.stop_frame = frame;
+            post_voice(*record, change);
+        }
+    }
+
     void audio::set_max_voices(std::size_t count) noexcept
     {
         m_max_real = std::clamp<std::size_t>(count, 1, k_max_voices);
@@ -1001,10 +1023,21 @@ namespace core
     void audio::advance_virtual_voices(double delta_seconds) noexcept
     {
         const double seconds = std::clamp(delta_seconds, 0.0, 1.0);
+        const std::uint64_t now = mix_frame();
         for (std::size_t index = 0; index < m_voices.size(); ++index)
         {
             voice_record& record = m_voices[index];
-            if (!record.active || record.slot != k_no_voice || record.paused)
+            if (!record.active || record.slot != k_no_voice)
+            {
+                continue;
+            }
+            // Past its stop frame it ends; before its start frame it holds its place.
+            if (record.stop_frame != 0 && now >= record.stop_frame)
+            {
+                free_voice(index);
+                continue;
+            }
+            if (record.paused || record.start_frame > now)
             {
                 continue;
             }
@@ -1884,6 +1917,8 @@ namespace core
             v.clip = change.clip;
             v.stream = change.stream;
             v.cursor = change.cursor;
+            v.start_frame = change.start_frame;
+            v.stop_frame = change.stop_frame;
             v.paused = change.paused;
             v.gain = change.gain;
             v.pitch = change.pitch;
@@ -1953,6 +1988,9 @@ namespace core
         case command_kind::fade_out:
             v.fading_out = true;
             break;
+        case command_kind::set_stop_frame:
+            v.stop_frame = change.stop_frame;
+            break;
         case command_kind::play:
         case command_kind::set_time_scale:
         case command_kind::set_listener:
@@ -2008,13 +2046,14 @@ namespace core
                            float right_gain,
                            bool binaural,
                            float* out,
-                           std::size_t frame_count) noexcept
+                           std::size_t begin,
+                           std::size_t end) noexcept
     {
         audio_stream& stream = *v.stream;
         // The file plays at its own rate, resampled to the mixer's.
         const double step = rate * static_cast<double>(stream.sample_rate()) / static_cast<double>(k_mixer_sample_rate);
         const std::uint64_t file_frames = stream.file_frames();
-        for (std::size_t i = 0; i < frame_count; ++i)
+        for (std::size_t i = begin; i < end; ++i)
         {
             const auto base = static_cast<std::uint64_t>(v.cursor);
             if (!stream.loop() && base >= file_frames)
@@ -2106,6 +2145,28 @@ namespace core
             }
             return;
         }
+        // The frames of this block the voice plays: from its start frame, if
+        // that falls in the block, to its stop frame, if that does. Before its
+        // start it is silent and holds its place.
+        const std::uint64_t block_start = m_mixer.frame;
+        const std::uint64_t block_end = block_start + frame_count;
+        if (v.start_frame >= block_end)
+        {
+            return;
+        }
+        const std::size_t begin =
+            v.start_frame > block_start ? static_cast<std::size_t>(v.start_frame - block_start) : 0;
+        std::size_t end = frame_count;
+        const bool stopping = v.stop_frame != 0 && v.stop_frame < block_end;
+        if (stopping)
+        {
+            if (v.stop_frame <= block_start + begin)
+            {
+                finish(v, index);
+                return;
+            }
+            end = static_cast<std::size_t>(v.stop_frame - block_start);
+        }
         float left_gain = 0.0f;
         float right_gain = 0.0f;
         // The head model's cues and gain for the voice in this block, should
@@ -2156,7 +2217,11 @@ namespace core
         }
         if (v.stream != nullptr)
         {
-            mix_stream(v, index, rate, left_gain, right_gain, binaural, out, frame_count);
+            mix_stream(v, index, rate, left_gain, right_gain, binaural, out, begin, end);
+            if (stopping && v.active)
+            {
+                finish(v, index);
+            }
             end_block(v, index);
             return;
         }
@@ -2166,7 +2231,7 @@ namespace core
         // The clip plays at its own rate, resampled to the mixer's.
         const double step = rate * static_cast<double>(v.clip->sample_rate) / static_cast<double>(k_mixer_sample_rate);
 
-        for (std::size_t i = 0; i < frame_count; ++i)
+        for (std::size_t i = begin; i < end; ++i)
         {
             const auto base = static_cast<std::size_t>(v.cursor);
             if (base >= clip_frames)
@@ -2203,6 +2268,10 @@ namespace core
                     break;
                 }
             }
+        }
+        if (stopping && v.active)
+        {
+            finish(v, index);
         }
         end_block(v, index);
     }
@@ -2296,6 +2365,9 @@ namespace core
             mix_voice(v, index, m_mixer.buses[target].buffer.data(), frame_count);
         }
         m_binaural_voices.store(m_mixer.binaural_voices, std::memory_order_relaxed);
+        // The clock moves past the block its voices just played.
+        m_mixer.frame += frame_count;
+        m_mix_frame.store(m_mixer.frame, std::memory_order_release);
 
         // A bus's id is above its parent's, so walking the ids down sums
         // every child into its parent before the parent is passed on.

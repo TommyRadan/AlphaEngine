@@ -1012,3 +1012,99 @@ TEST_CASE("audio settings: the most voices mixed at once is a setting, within th
     audio.mixer->set_max_voices(1000);
     CHECK(audio.mixer->max_voices() == core::audio::k_max_voices);
 }
+
+TEST_CASE("audio scheduling: a voice scheduled for a frame inside a block starts on that frame")
+{
+    fixture audio;
+    audio.pull(100);
+    CHECK(audio.mixer->mix_frame() == 100);
+    core::audio_play_params params = params_for(make_clip(4096), true);
+    params.start_frame = 300;
+    const core::audio_voice_id voice = audio.mixer->play(params);
+    CHECK(audio.mixer->is_playing(voice));
+
+    // The block of frames 100 to 355: silent to frame 299, playing from 300.
+    const std::vector<float> block = audio.pull(256);
+    CHECK(block[199 * 2] == 0.0f);
+    CHECK(block[200 * 2] == doctest::Approx(k_left));
+    CHECK(block[200 * 2 + 1] == doctest::Approx(k_right));
+    CHECK(audio.mixer->mix_frame() == 356);
+}
+
+TEST_CASE("audio scheduling: two voices scheduled for the same frame stay sample-aligned across their loops")
+{
+    // The same looping ramp twice, one of them inverted: in step, they cancel on every frame.
+    const std::shared_ptr<core::audio_clip> ramp = make_ramp(1000);
+    const auto residue = [&ramp](std::uint64_t second_start)
+    {
+        fixture audio;
+        audio.pull(37);
+        core::audio_play_params first = params_for(ramp, true);
+        first.start_frame = 141;
+        core::audio_play_params second = first;
+        second.gain = -1.0f;
+        second.start_frame = second_start;
+        audio.mixer->play(first);
+        audio.mixer->update(0.0);
+        audio.pull(53);
+        audio.mixer->play(second);
+        float largest = 0.0f;
+        for (int i = 0; i < 20; ++i)
+        {
+            for (const float sample : audio.pull(256))
+            {
+                largest = std::max(largest, std::abs(sample));
+            }
+        }
+        return largest;
+    };
+    CHECK(residue(141) == 0.0f);
+    CHECK(residue(142) > 0.0f);
+}
+
+TEST_CASE("audio scheduling: a stop frame ends a voice on that frame")
+{
+    fixture audio;
+    const core::audio_voice_id voice = audio.mixer->play(params_for(make_clip(4096), true));
+    audio.pull(256);
+    audio.mixer->set_stop_frame(voice, audio.mixer->mix_frame() + 50);
+    const std::vector<float> block = audio.pull(256);
+    CHECK(block[49 * 2] == doctest::Approx(k_left));
+    CHECK(block[50 * 2] == 0.0f);
+    CHECK_FALSE(audio.mixer->is_playing(voice));
+
+    // A stop frame given at play ends it there too, and a virtual voice ends past its own.
+    core::audio_play_params params = params_for(make_clip(4096), true);
+    params.stop_frame = audio.mixer->mix_frame() + 10;
+    const core::audio_voice_id short_voice = audio.mixer->play(params);
+    const std::vector<float> next = audio.pull(256);
+    CHECK(next[9 * 2] == doctest::Approx(k_left));
+    CHECK(next[10 * 2] == 0.0f);
+    CHECK_FALSE(audio.mixer->is_playing(short_voice));
+}
+
+TEST_CASE("audio scheduling: a virtual voice holds its place until its start frame")
+{
+    core::audio mixer{nullptr, nullptr};
+    mixer.init();
+    mixer.set_max_voices(1);
+    mixer.play(params_for(make_clip(48000), true));
+    core::audio_play_params quiet = params_for(make_clip(4800));
+    quiet.gain = 0.1f;
+    quiet.start_frame = 48000; // a second in
+    const core::audio_voice_id voice = mixer.play(quiet);
+    REQUIRE(mixer.is_virtual(voice));
+    // Half a second: not started, so its tenth of a second of clip has not played.
+    for (int i = 0; i < 10; ++i)
+    {
+        mixer.update(0.05);
+    }
+    CHECK(mixer.is_playing(voice));
+    // Past its start, it plays its tenth of a second and ends.
+    for (int i = 0; i < 14; ++i)
+    {
+        mixer.update(0.05);
+    }
+    CHECK_FALSE(mixer.is_playing(voice));
+    mixer.quit();
+}

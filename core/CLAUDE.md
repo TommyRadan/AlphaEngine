@@ -83,6 +83,8 @@ It holds:
   and the rest are virtual: silent, their place moving on by time, pitch and the time scale on the main thread, real again from there fading in over a block, a voice losing its slot fading out over one in it,
   and a streamed one giving up its ring while virtual and starting a new one at its place (`audio_stream::start_at`: a WAV by a range read, an Ogg by bisecting the file on its pages' granule positions, `find_ogg_page`, and `ogg_audio_decoder::seek`);
   `audio_play_params::start_offset` starts a voice part way into its clip;
+  the mix keeps a clock of the frames it has rendered (`mix_frame`), and a voice starts and ends on an exact frame of it (`audio_play_params::start_frame` and `stop_frame`, `set_stop_frame`),
+  silent and holding its place before its start, a streamed one's ring filled ahead of it, so voices scheduled for one frame stay sample-aligned and music lands on a beat;
   named concurrency groups (`define_concurrency`, `audio_play_params::concurrency`) and a clip's limit (`audio_play_params::clip_limit`) hold how many voices play at once by a rule (`audio_limit_rule`:
   stop the oldest, quietest, farthest or lowest-priority voice, which fades out over a block, or refuse the new one);
   `voice_counts` and `is_virtual` tell which voices are real, and a `--stats-out` line carries the counts as its `audio` object;
