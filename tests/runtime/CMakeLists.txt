@@ -38,6 +38,7 @@ target_sources(alpha_tests PRIVATE
     scene_tests.cpp
     scheduler_tests.cpp
     standard_material_description_tests.cpp
+    state_tree_tests.cpp
     terrain_component_tests.cpp
     tool_tests.cpp
     transform_hierarchy_tests.cpp

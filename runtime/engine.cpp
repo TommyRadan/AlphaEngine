@@ -43,6 +43,7 @@
 #include <runtime/components/behavior_tree_component.hpp>
 #include <runtime/components/particle_component.hpp>
 #include <runtime/components/sequence_player_component.hpp>
+#include <runtime/components/state_tree_component.hpp>
 #include <runtime/engine_settings.hpp>
 #include <runtime/frame_capture.hpp>
 #include <runtime/gameplay/game_framework.hpp>
@@ -1059,6 +1060,12 @@ namespace runtime
             order::behavior_trees,
             game,
             [this](const frame_time& frame) { tick_behavior_trees(*scenes, static_cast<float>(frame.delta)); });
+        // Every state tree, beside the behaviour trees, on game time.
+        add(stage::update,
+            "state_trees",
+            order::state_trees,
+            game,
+            [this](const frame_time& frame) { tick_state_trees(*scenes, static_cast<float>(frame.delta)); });
         // The environment queries, under their budget of tests, after the
         // trees that start them, on game time.
         add(stage::update, "env_queries", order::env_queries, game, [this](const frame_time&) { queries->update(); });

@@ -27,6 +27,7 @@
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/mesh_component.hpp>
 #include <runtime/components/renderable_component.hpp>
+#include <runtime/components/state_tree_component.hpp>
 #include <runtime/components/ui_element_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
@@ -415,6 +416,26 @@ namespace runtime
                     if (instance->holds_code(in_image))
                     {
                         left.push_back("a task of the behaviour tree of node '" + label_of(owner) + "'");
+                    }
+                });
+            current.each<state_tree_component>(
+                [&](node& owner, state_tree_component& tree)
+                {
+                    const void* releases = control_block_code(tree.tree());
+                    if (releases != nullptr && in_image(releases))
+                    {
+                        left.push_back("the state tree of node '" + label_of(owner) +
+                                       "' (a shared pointer its code made)");
+                    }
+                    ai::state_tree_instance* instance = tree.instance();
+                    if (instance == nullptr)
+                    {
+                        return;
+                    }
+                    instance->drop_tasks(owner, &services, in_image);
+                    if (instance->holds_code(in_image))
+                    {
+                        left.push_back("a task of the state tree of node '" + label_of(owner) + "'");
                     }
                 });
         }

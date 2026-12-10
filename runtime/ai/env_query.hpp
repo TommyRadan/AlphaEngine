@@ -12,7 +12,8 @@
  * querier): it resolves the query's contexts at once — the querier's
  * position and forward axis, and each other name from the contexts the
  * request names or else the key of that name on the blackboard it hands
- * (the querier's behaviour tree's by default), a vector or a node — and
+ * (the querier's behaviour tree's by default, or else its state tree's), a
+ * vector or a node — and
  * queues it. The engine's @c env_queries system (runtime/engine.hpp)
  * updates the queue every frame of game time, after the behaviour trees:
  * each query in the order they were started generates its candidates, then
@@ -133,7 +134,8 @@ namespace runtime::ai
         node* owner{nullptr};
         /**
          * @brief Where a context name finds its value when @ref contexts
-         *        lacks it; @c nullptr for the owner's behaviour tree's.
+         *        lacks it; @c nullptr for the owner's behaviour tree's, or
+         *        else its state tree's.
          */
         const blackboard* board{nullptr};
         /** @brief Contexts by name, ahead of the blackboard's keys. */

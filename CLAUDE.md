@@ -338,7 +338,7 @@ The engine defines no game of its own: `tests/consumer/` holds two minimal ones,
   with no GPU or renderer dependency.
   See `assets/CLAUDE.md`.
 - **`runtime`** (`alpha_world`)
-  — the composition root and world model: the engine, the scheduler and the frame, scenes, nodes, components and behaviours, render extraction, serialization and reflection, physics, navigation, behaviour trees, animation, the gameplay framework (game modes, players and their pawns, spawn points, the camera manager) and Lua scripting.
+  — the composition root and world model: the engine, the scheduler and the frame, scenes, nodes, components and behaviours, render extraction, serialization and reflection, physics, navigation, behaviour trees, state trees and environment queries, animation, the gameplay framework (game modes, players and their pawns, spawn points, the camera manager) and Lua scripting.
   See `runtime/CLAUDE.md`.
 - **`rendering_engine`** (`alpha_render`) — the renderer, the render world and its proxies,
   the pass list and resource store, materials, renderables, the asset cache, debug drawing, lighting, decals and cameras.

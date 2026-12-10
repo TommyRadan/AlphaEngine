@@ -18,6 +18,7 @@
 #include <rendering_engine/debug_draw/debug_draw.hpp>
 #include <runtime/components/behavior_tree_component.hpp>
 #include <runtime/components/perception_component.hpp>
+#include <runtime/components/state_tree_component.hpp>
 #include <runtime/node.hpp>
 #include <runtime/physics/physics_world.hpp>
 #include <runtime/scene.hpp>
@@ -255,9 +256,14 @@ namespace runtime::ai
             target = nullptr;
         }
 
-        // The node's behaviour tree hears of what changed.
+        // The node's behaviour tree hears of what changed, or else its state tree.
         behavior_tree_component* tree = owner.get_component<behavior_tree_component>();
         blackboard* board = tree != nullptr ? tree->board() : nullptr;
+        if (board == nullptr)
+        {
+            state_tree_component* states = owner.get_component<state_tree_component>();
+            board = states != nullptr ? states->board() : nullptr;
+        }
         if (board != perception.m_written_board)
         {
             // Another tree: nothing is written on its blackboard yet.

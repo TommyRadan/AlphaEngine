@@ -113,14 +113,15 @@ namespace runtime
      *   or from a @c std::unique_ptr) is released by that code, whatever
      *   type it points to, so a module takes shared materials from the
      *   engine (@c rendering_engine::material_library::create_shared_material);
-     * - the task objects of each behaviour tree component's instance, by
-     *   their type (or a condition's callable): those made from the image's
-     *   code are first stopped and dropped (@c ai::tree_instance::drop_tasks),
+     * - the task objects of each behaviour tree and state tree component's
+     *   instance, by their type (or a condition's callable): those made from
+     *   the image's code are first stopped and dropped
+     *   (@c ai::tree_instance::drop_tasks, @c ai::state_tree_instance::drop_tasks),
      *   to be made again from the next build's registrations, so only one
      *   whose tree is ticking is left;
-     * - the control block of the tree each behaviour tree component runs,
-     *   as for a shared material: a module shares a tree it builds through
-     *   the engine (@c ai::share_tree).
+     * - the control block of the tree each behaviour tree or state tree
+     *   component runs, as for a shared material: a module shares a tree it
+     *   builds through the engine (@c ai::share_tree, @c ai::share_state_tree).
      *
      * A mesh component's plain material pointer is not looked into: what it
      * points to may have gone with the objects taken out, and a module

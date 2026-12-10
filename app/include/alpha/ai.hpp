@@ -5,7 +5,7 @@
  * @file ai.hpp
  * @brief Behaviour trees: the tree asset, the component that runs one on a
  *        node, the blackboard, the tasks and conditions its leaves run and
- *        the live state a tool reads; environment queries.
+ *        the live state a tool reads; state trees; environment queries.
  *
  * A @c .btree.json asset (@c alpha::behavior_tree, read with
  * @c alpha::ai::load_behavior_tree) runs on a node through an
@@ -17,6 +17,13 @@
  * registers them as it loads (in a @c REFLECT_TYPES() block, which runs as
  * each build loads), and a reload brings the next build's; a tree it
  * builds in code it shares through the engine (@c alpha::ai::share_tree).
+ *
+ * A @c .statetree.json asset (@c alpha::state_tree, read with
+ * @c alpha::ai::load_state_tree) runs on a node through an
+ * @c alpha::state_tree_component: a hierarchy of states, each entered
+ * when its conditions hold, running its tasks (the behaviour trees'
+ * leaves) and leaving by its transitions on success, failure, a
+ * condition, an event (@c state_tree_component::send_event) or a delay.
  *
  * An environment query (@c alpha::env_query, a @c .envquery.json read with
  * @c alpha::ai::load_env_query) generates candidate points or nodes around
@@ -35,10 +42,13 @@
 
 #include <assets/behavior_tree.hpp>
 #include <assets/env_query.hpp>
+#include <assets/state_tree.hpp>
 #include <runtime/ai/behavior_tree.hpp>
 #include <runtime/ai/blackboard.hpp>
 #include <runtime/ai/env_query.hpp>
+#include <runtime/ai/state_tree.hpp>
 #include <runtime/components/behavior_tree_component.hpp>
+#include <runtime/components/state_tree_component.hpp>
 
 namespace alpha
 {
@@ -49,8 +59,14 @@ namespace alpha
     using assets::env_query;
     using assets::parse_behavior_tree;
     using assets::parse_env_query;
+    using assets::parse_state_tree;
+    using assets::state_transition;
+    using assets::state_transition_trigger;
+    using assets::state_tree;
+    using assets::state_tree_state;
     using runtime::behavior_tree_component;
+    using runtime::state_tree_component;
 
-    /// The behaviour tree runtime: tasks, conditions, the blackboard and the tree instance's live state.
+    /// The AI runtime: tasks, conditions, the blackboard, the tree instances' live state and the queries.
     namespace ai = runtime::ai;
 } // namespace alpha
