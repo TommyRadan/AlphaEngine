@@ -183,6 +183,11 @@ namespace core
                         std::vector<std::byte>& out,
                         std::string& error) const override;
         std::optional<std::uint64_t> file_size(const std::string& relative) const override;
+        /** @brief Fetches the entry's range through the archive's source, where it is not ready yet. */
+        bool fetch(const std::string& relative,
+                   std::uint64_t offset,
+                   std::optional<std::uint64_t> size,
+                   const std::function<void(bool ok, const std::string& error)>& done) const override;
         /** @brief Always empty: an archive's entries are no native files. */
         std::filesystem::path native_path(const std::string& relative) const override;
         /** @brief The archive's own modification time, for every entry, where its source tells it. */

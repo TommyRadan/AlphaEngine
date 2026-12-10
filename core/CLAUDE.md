@@ -108,13 +108,15 @@ It holds:
   is a loose directory (`directory_mount`, writable unless made read-only) or a packed archive (`core/vfs/archive.hpp`: the `.apak` format, `archive_writer`, which `alpha_cook --archive` writes through,
   and the read-only `archive_mount`,
   which reads its table once and then each entry or range with one read of its bytes through a `core::byte_source` (`core/vfs/byte_source.hpp`: a range of a blob read whole, from any thread at once
-  — a local file opened per read, so any thread reads with no lock, bytes in memory, or the web build's fetch by range);
+  — a local file opened per read, so any thread reads with no lock, bytes in memory, or the web build's fetch by range, `platform/web_content.hpp`;
+  a source whose range is not at hand yet (`ready`) can fetch it ahead without blocking, `byte_source::fetch`, which `vfs::fetch` reaches through the mount);
   an archive may list removed paths, a content patch's, and a mount that removes a path hides a lower mount's file there from reads, lookups and listings, `vfs_mount::removes`);
   the VFS shares a mount with whoever else holds it, as the asset database holds the content root's to read its manifest through;
   `list_directory` lists the files every mount holds in a directory and `remove_file` deletes a file where a read finds it) and `core::async_io` (`core/vfs/async_io.hpp`: the engine's I/O thread, `engine::io`, a thread of its own rather than a job-pool worker since a read blocks on the disk: whole-file and range reads,
   and whole-file writes (`async_io::write`, the bytes the request owns, written where `vfs::write_file` writes), through a VFS, served by priority and then in the order they came,
   re-prioritised or cancelled until they start, each returning an `io_ticket` to wait on or poll and an optional completion run on the I/O thread;
   in a build without threads (`ALPHA_WITH_THREADS` 0, the single-threaded web build) it has no thread: the engine serves the queue at the start of each frame (`serve_pending`), and a ticket's wait serves it on the waiting thread;
+  there a read whose bytes the mount has to fetch first (`vfs::fetch`) stays queued, behind the others, until they have arrived, and a wait on it fails, naming the path, rather than block the browser's main thread;
   the bytes of a finished read are charged to the `io` memory tag until taken, and a write's until it is written);
 - `core::os` (the OS services core itself needs, on the C++ standard library alone: file I/O, UTF-8 paths, reading the environment, local time, directory-watch polling;
   plus a TCP listener and connection, `core/os/tcp_socket.hpp`, on POSIX sockets or Winsock, which the script debugger serves its client through on the loopback interface and the derived data cache's server on every interface).

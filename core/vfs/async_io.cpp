@@ -9,6 +9,7 @@
 #include <utility>
 
 #include <core/log.hpp>
+#include <core/os/os.hpp>
 #include <core/profiler.hpp>
 #include <core/vfs/vfs.hpp>
 
@@ -203,10 +204,21 @@ namespace core
             {
                 return nullptr;
             }
-            // The highest priority first, the oldest among equals.
-            auto best = m_queue.begin();
-            for (auto it = std::next(best); it != m_queue.end(); ++it)
+            // The highest priority first, the oldest among equals; a read
+            // whose bytes are still being fetched waits.
+            using fetch_state = detail::io_state::fetch_state;
+            auto best = m_queue.end();
+            for (auto it = m_queue.begin(); it != m_queue.end(); ++it)
             {
+                if ((*it)->fetch.load(std::memory_order_acquire) == fetch_state::fetching)
+                {
+                    continue;
+                }
+                if (best == m_queue.end())
+                {
+                    best = it;
+                    continue;
+                }
                 const int priority = (*it)->priority.load(std::memory_order_relaxed);
                 const int best_priority = (*best)->priority.load(std::memory_order_relaxed);
                 if (priority > best_priority || (priority == best_priority && (*it)->sequence < (*best)->sequence))
@@ -214,7 +226,37 @@ namespace core
                     best = it;
                 }
             }
+            if (best == m_queue.end())
+            {
+                return nullptr;
+            }
             std::shared_ptr<detail::io_state> state = *best;
+            // Without an I/O thread, a read whose mount fetches its bytes
+            // first (the web build's archive over HTTP) is served once they
+            // have arrived, which the fetch's callback says between frames,
+            // so that serving it never waits.
+            if (!threaded() && !state->write && state->fetch.load(std::memory_order_acquire) == fetch_state::unasked)
+            {
+                state->fetch.store(fetch_state::fetching, std::memory_order_release);
+                const std::weak_ptr<detail::io_state> waiting = state;
+                const bool started =
+                    m_files.fetch(state->request.path,
+                                  state->request.offset,
+                                  state->request.size,
+                                  [waiting](bool /*ok*/, const std::string& /*error*/)
+                                  {
+                                      // A failed fetch is served all the same, and its read fails with the reason.
+                                      if (const std::shared_ptr<detail::io_state> fetched = waiting.lock())
+                                      {
+                                          fetched->fetch.store(fetch_state::ready, std::memory_order_release);
+                                      }
+                                  });
+                if (started)
+                {
+                    continue;
+                }
+                state->fetch.store(fetch_state::ready, std::memory_order_release);
+            }
             m_queue.erase(best);
             io_status expected = io_status::pending;
             if (state->status.compare_exchange_strong(expected, io_status::reading, std::memory_order_acq_rel))
@@ -352,12 +394,54 @@ namespace core
             {
                 std::lock_guard lock{m_mutex};
                 state = take_next();
+                if (state == nullptr)
+                {
+                    // What is left waits for bytes still on their way, which
+                    // only arrive once this frame ends: the read waited for
+                    // fails, naming the file, rather than wait for ever.
+                    const auto queued = std::find_if(m_queue.begin(),
+                                                     m_queue.end(),
+                                                     [&target](const std::shared_ptr<detail::io_state>& candidate)
+                                                     { return candidate.get() == &target; });
+                    if (queued == m_queue.end())
+                    {
+                        return;
+                    }
+                    state = *queued;
+                    m_queue.erase(queued);
+                    io_status expected = io_status::pending;
+                    if (!state->status.compare_exchange_strong(expected, io_status::reading, std::memory_order_acq_rel))
+                    {
+                        return;
+                    }
+                }
             }
-            if (state == nullptr)
+            if (state.get() == &target &&
+                state->fetch.load(std::memory_order_acquire) == detail::io_state::fetch_state::fetching)
             {
+                fail_unfetched(state);
                 return;
             }
             finish(state);
+        }
+    }
+
+    void async_io::fail_unfetched(const std::shared_ptr<detail::io_state>& state)
+    {
+        std::function<void(io_ticket&)> completion;
+        {
+            std::lock_guard state_lock{state->mutex};
+            state->error = core::os::path_to_utf8(state->request.path) +
+                           " has not been fetched yet, and a read waited for at once cannot wait for it";
+            completion = std::move(state->completion);
+            state->server = nullptr;
+            state->status.store(io_status::failed, std::memory_order_release);
+            state->finished.notify_all();
+        }
+        if (completion)
+        {
+            io_ticket ticket{state};
+            completion(ticket);
         }
     }
 } // namespace core

@@ -112,6 +112,17 @@ namespace core
             // it, when it has no I/O thread; null once it is served or
             // cancelled, and with an I/O thread.
             async_io* server{nullptr};
+            // Without an I/O thread, whether a read's bytes are fetched ahead
+            // of serving it (vfs::fetch): not asked yet, fetching, or ready
+            // to serve (fetched, or nothing to fetch). Set on the thread that
+            // serves the queue and by the fetch's callback on the same thread.
+            enum class fetch_state
+            {
+                unasked,
+                fetching,
+                ready,
+            };
+            std::atomic<fetch_state> fetch{fetch_state::unasked};
         };
     } // namespace detail
 
@@ -251,6 +262,8 @@ namespace core
         friend class io_ticket;
 
         void run();
+        // Fails @p state, a read waited for whose bytes are still being fetched.
+        void fail_unfetched(const std::shared_ptr<detail::io_state>& state);
         // Serves @p state, taken from the queue, and runs its completion;
         // called without m_mutex held.
         void finish(const std::shared_ptr<detail::io_state>& state);

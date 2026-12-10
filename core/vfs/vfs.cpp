@@ -259,6 +259,18 @@ namespace core
         return ok;
     }
 
+    bool vfs::fetch(const std::filesystem::path& path,
+                    std::uint64_t offset,
+                    std::optional<std::uint64_t> size,
+                    const std::function<void(bool ok, const std::string& error)>& done) const
+    {
+        return dispatch(
+            path,
+            [&](const vfs_mount& mount, const std::string& relative)
+            { return mount.fetch(relative, offset, size, done); },
+            [](const std::filesystem::path& /*native*/) { return false; });
+    }
+
     std::optional<std::uint64_t> vfs::file_size(const std::filesystem::path& path) const
     {
         return dispatch(
