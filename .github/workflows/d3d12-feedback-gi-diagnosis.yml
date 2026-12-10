@@ -1,0 +1,221 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2015-2026 Tomislav Radanovic
+
+# Temporary: AlphaSamples' virtual_texture and dynamic_gi projects on
+# Direct3D 12 / WARP with the debug layer, built against this engine commit,
+# with everything the runs say printed to the job log.
+name: D3D12 feedback and GI diagnosis
+
+on:
+  push:
+    branches: [ci/d3d12-feedback-gi-diagnosis]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  VULKAN_SDK_VERSION: "1.3.296.0"
+  SCCACHE_VERSION: "0.18.0"
+
+jobs:
+  warp:
+    name: samples on d3d12 warp
+    runs-on: windows-latest
+    timeout-minutes: 150
+    env:
+      SCCACHE_DIR: ${{ github.workspace }}\.sccache
+      SCCACHE_CACHE_SIZE: 1G
+      SDL_AUDIO_DRIVER: dummy
+    steps:
+      - name: Checkout the samples
+        uses: actions/checkout@v4
+        with:
+          repository: TommyRadan/AlphaSamples
+          ref: main
+          submodules: false
+
+      - name: Checkout the engine under test
+        uses: actions/checkout@v4
+        with:
+          path: alpha
+
+      - name: Install the Direct3D 12 debug layer (Graphics Tools)
+        shell: pwsh
+        run: |
+          $name = "Tools.Graphics.DirectX~~~~0.0.1.0"
+          $capability = Get-WindowsCapability -Online -Name $name
+          Write-Host "Graphics Tools: $($capability.State)"
+          if ($capability.State -ne "Installed")
+          {
+            Add-WindowsCapability -Online -Name $name | Out-Host
+          }
+          $layer = Join-Path $env:SystemRoot "System32\d3d12SDKLayers.dll"
+          if (-not (Test-Path $layer)) { throw "The Direct3D 12 debug layer is missing: $layer" }
+          Get-Item $layer | Format-List VersionInfo | Out-Host
+          Get-Item (Join-Path $env:SystemRoot "System32\d3d10warp.dll") | Format-List VersionInfo | Out-Host
+
+      - name: Install the Vulkan SDK
+        shell: pwsh
+        run: |
+          $version = "${env:VULKAN_SDK_VERSION}"
+          $url = "https://sdk.lunarg.com/sdk/download/$version/windows/VulkanSDK-$version-Installer.exe"
+          $maxAttempts = 4
+          for ($attempt = 1; $attempt -le $maxAttempts; $attempt++)
+          {
+            try
+            {
+              Invoke-WebRequest -Uri $url -OutFile VulkanSDK.exe -UseBasicParsing
+              break
+            }
+            catch
+            {
+              if ($attempt -eq $maxAttempts) { throw }
+              Start-Sleep -Seconds ([math]::Pow(2, $attempt))
+            }
+          }
+          Start-Process -FilePath .\VulkanSDK.exe `
+            -ArgumentList "--accept-licenses","--default-answer","--confirm-command","install" `
+            -Wait -NoNewWindow
+          $sdk = "C:\VulkanSDK\$version"
+          if (-not (Test-Path $sdk)) { throw "Vulkan SDK install failed: $sdk missing" }
+          "VULKAN_SDK=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "$sdk\Bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Install sccache
+        shell: pwsh
+        run: |
+          $version = "${env:SCCACHE_VERSION}"
+          $archive = "sccache-v$version-x86_64-pc-windows-msvc"
+          $url = "https://github.com/mozilla/sccache/releases/download/v$version/$archive.zip"
+          Invoke-WebRequest -Uri $url -OutFile sccache.zip -UseBasicParsing
+          Expand-Archive -Path sccache.zip -DestinationPath sccache-extracted
+          $sccacheDir = (Resolve-Path "sccache-extracted\$archive").Path
+          if (-not (Test-Path "$sccacheDir\sccache.exe")) { throw "sccache.exe missing after extraction" }
+          $sccacheDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Set up MSVC developer environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Cache FetchContent sources
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/_deps/*-src
+            build/_deps/*-subbuild
+          key: fetchcontent-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'alpha/CMakeLists.txt', 'alpha/cmake/*.cmake') }}
+          restore-keys: fetchcontent-${{ runner.os }}-
+
+      - name: Cache sccache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.SCCACHE_DIR }}
+          key: sccache-windows-msvc-d3d12-smoke-${{ github.sha }}
+          restore-keys: |
+            sccache-windows-msvc-d3d12-smoke-
+            sccache-windows-msvc-Debug-
+
+      - name: Configure (MSVC Debug)
+        shell: pwsh
+        run: |
+          cmake -S . -B build `
+            -G Ninja `
+            -DCMAKE_BUILD_TYPE=Debug `
+            -DCMAKE_C_COMPILER=cl `
+            -DCMAKE_CXX_COMPILER=cl `
+            -DCMAKE_C_COMPILER_LAUNCHER=sccache `
+            -DCMAKE_CXX_COMPILER_LAUNCHER=sccache `
+            -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded `
+            -DALPHAENGINE_WARNINGS_AS_ERRORS=ON `
+            "-DALPHAENGINE_DIR=${{ github.workspace }}/alpha"
+          if ($LASTEXITCODE -ne 0) { throw "cmake configure failed" }
+
+      - name: Build the runner
+        shell: pwsh
+        run: |
+          cmake --build build --target AlphaSamples
+          if ($LASTEXITCODE -ne 0) { throw "cmake build failed" }
+          sccache --show-stats
+
+      - name: Run the projects (d3d12, WARP)
+        timeout-minutes: 60
+        shell: bash
+        run: |
+          set +e
+          set -u
+          mkdir -p diag
+          : > diag/summary.txt
+          while IFS='|' read -r name project frames layer extra; do
+            [ -z "${name}" ] && continue
+            start=$(date +%s)
+            timeout 900 ./Binaries/AlphaSamples.exe --project "projects/${project}" --backend d3d12 \
+              --d3d12-adapter warp --d3d12-debug-layer "${layer}" --width 640 --height 360 \
+              --frames "${frames}" --fail-on-error ${extra} > "diag/${name}.log" 2>&1
+            code=$?
+            end=$(date +%s)
+            {
+              echo "===== ${name} [${project}, layer ${layer}, ${extra}] exit ${code} in $((end - start)) s"
+              grep -E "\[FTL\]|\[ERR\]|\[WRN\]|AlphaEngine: |Frame limit|adapter '|debug-layer messages" "diag/${name}.log" \
+                | grep -v "Ignoring InitialState" | sed -E 's/^[^|]*\| //' | cut -c1-600 | awk '!seen[$0]++' | head -n 40
+              echo "--- the last lines of the log"
+              grep -vE "Create ID3D12|Destroy ID3D12|Live ID3D12" "diag/${name}.log" | tail -n 25 \
+                | sed -E 's/^[^|]*\| //' | cut -c1-400
+            } 2>&1 | tee -a diag/summary.txt
+          done <<'VARIANTS'
+          virtual_texture|virtual_texture|120|on|
+          dynamic_gi|dynamic_gi|120|on|
+          dynamic_gi_no_layer|dynamic_gi|120|off|
+          dynamic_gi_gi_off|dynamic_gi|120|on|--dynamic-gi off
+          dynamic_gi_rt_shadows|dynamic_gi|120|on|--dynamic-gi off --ray-traced-shadows
+          showcase|showcase|120|on|
+          VARIANTS
+          exit 0
+
+      - name: Crash reports
+        if: always()
+        shell: pwsh
+        run: |
+          $crashes = Join-Path $env:APPDATA "AlphaEngine\AlphaEngine\crashes"
+          if (Test-Path $crashes)
+          {
+            Get-ChildItem $crashes -Filter *.txt | Sort-Object LastWriteTime | ForEach-Object {
+              Write-Host "===== $($_.Name)"
+              Get-Content $_.FullName | Where-Object { $_ -notmatch '(Create|Destroy|Live) ID3D12' } |
+                Select-Object -First 200 | Out-Host
+            }
+          }
+          else
+          {
+            Write-Host "No crash reports"
+          }
+
+      - name: Symbolized minidumps
+        if: always()
+        timeout-minutes: 30
+        shell: pwsh
+        run: |
+          $cdb = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe"
+          if (-not (Test-Path $cdb))
+          {
+            Write-Host "cdb.exe is missing: $cdb"
+            exit 0
+          }
+          $crashes = Join-Path $env:APPDATA "AlphaEngine\AlphaEngine\crashes"
+          $symbols = "srv*C:\symcache*https://msdl.microsoft.com/download/symbols"
+          $dumps = Get-ChildItem $crashes -Filter *.dmp -ErrorAction SilentlyContinue | Sort-Object LastWriteTime
+          foreach ($dump in $dumps)
+          {
+            Write-Host "===== $($dump.Name)"
+            $commands = ".symopt+ 0x40; .reload; .lastevent; .exr -1; .ecxr; kn 40; " +
+              "dps @`$exr_param1 L8; da @`$exr_param1; da @`$exr_param2; du @`$exr_param1; ~*kn 40; q"
+            & $cdb -z $dump.FullName -y $symbols -i "${{ github.workspace }}\Binaries" -c $commands 2>&1 `
+              | Where-Object { $_ -notmatch '^(\*\*\*|DBGHELP|SYMSRV|Symbol search|Executable search|Loading|\s*$)' } `
+              | Select-Object -First 500 | Out-Host
+          }
+
+      - name: Summary
+        if: always()
+        shell: bash
+        run: cat diag/summary.txt || true
