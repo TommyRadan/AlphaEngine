@@ -149,6 +149,12 @@ TEST_CASE("ui binding: a reflected view model reads and writes fields by name an
     CHECK_FALSE(model->get("audio.nowhere").has_value());
     CHECK_FALSE(model->get("volume.inner").has_value());
 
+    // Its fields, as a tool lists them to bind, and a nested object's.
+    CHECK(model->fields() == std::vector<std::string>{"volume", "muted", "difficulty", "player", "audio"});
+    CHECK(model->fields("audio") == std::vector<std::string>{"master"});
+    CHECK(model->fields("volume").empty());
+    CHECK(model->fields("nowhere").empty());
+
     const std::uint64_t before = model->revision();
     CHECK(model->set("difficulty", runtime::ui_value{2.6}));
     CHECK(data.difficulty == 3);
