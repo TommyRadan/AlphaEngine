@@ -143,7 +143,9 @@ a hook can spawn a projectile with `scene::create_node` and `add_component` / `a
 what a hook adds first runs on the next walk, and a node created during a walk is linked under its parent at the next drain.
 
 `runtime::scene_manager` loads, unloads, enables and updates every scene (the persistent one plus whatever else is loaded, tool scenes among them:
-a tool's own, or the scenes an editor edits while copies of them play, which a single load, a lookup by name, the active role and the save games pass by, `scene_manager::set_tool_scene`);
+a tool's own, or the scenes an editor edits while copies of them play, which a single load, a lookup by name, the active role and the save games pass by, `scene_manager::set_tool_scene`),
+and loads a scene file without blocking a frame (`load_async`, `runtime/scene_loading.cpp`: the file read on the I/O thread, parsed on the job pool, the asset files its text names read on the I/O thread, then instantiated on the main thread as `load_scene` does, by the engine's `scene_loads` system;
+the `runtime::scene_load` it returns reports the files read of the files to read and ends with the scene or the reason, naming the file; Lua's `scenes.load_async`);
 `runtime/scene_serializer.hpp` (`save_scene`, `load_scene`) saves and loads a scene or a subtree as JSON — scene files and prefabs, format version 4, reading versions 1 to 3 by migrating them;
 a scene file is whole or **split**, one object file per top-level node with its subtree (`<scene>.objects/<guid>.object.json`, `assets/scene_objects.hpp`), named by a GUID the node keeps (`node::object_id`) and placed among its siblings by a fractional order,
 so edits to different objects never touch the same file: `load_scene` joins the object files and remembers the form (`scene::source_split`), and `save_scene` writes the scene's form, rewriting only the object files whose text changed and deleting those of removed objects, or converts it (`save_scene(scene, path, scene_layout)`);
@@ -602,7 +604,7 @@ The engine's systems (each named, with its order, in `runtime::engine_order`), s
    and in tools builds draw the mesh (`navigation_debug`, also while paused);
    apply the deferred commands again;
    then stream the world's cells (`world_streaming`, also while paused:
-   `runtime::world_streamer::update`), run the scene loads scripts asked for (`scenes.load`, `script_scene_loads`, also while paused), finish the save games whose writes and reads are done
+   `runtime::world_streamer::update`), move the asynchronous scene loads along (`scene_loads`, also while paused: `scene_manager::pump_loads`), run the scene loads scripts asked for (`scenes.load`, `script_scene_loads`, also while paused), finish the save games whose writes and reads are done
    — a written save renamed over its slot, a read one loaded (`save_games`, also while paused) — and a step of the Lua collector (`script_garbage`, also while paused;
    `script_host::garbage_step_kib`), or, on the first running frame after a scene load, a full collection of the Lua state (`scripting.collect_after_load`).
 4. **`animation`** — every ragdoll that is limp, powered or blending back lays its bodies' pose over its animator's (`runtime::pose_ragdolls`),
