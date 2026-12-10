@@ -18,7 +18,12 @@
 #     build machine: from ALPHAENGINE_HOST_TOOLS, a directory holding them
 #     (a native build's Binaries/, or an installed sdk package's bin/), else
 #     built from the engine's sources by a native build of their own, run as
-#     an external project with the host's compilers.
+#     an external project with the host's compilers. With the WebGPU backend
+#     (on by default, the browser's WebGPU, cmake/webgpu.cmake) the shader
+#     table is WGSL, which only an alpha_shaderc built with the WebGPU backend
+#     (ALPHAENGINE_WITH_WEBGPU, native Dawn) writes: the external project
+#     builds one so, and a directory ALPHAENGINE_HOST_TOOLS names must hold
+#     one.
 #   - With ALPHAENGINE_WEB_THREADS (on by default) the engine and every
 #     library are compiled with WebAssembly threads (-pthread), and the
 #     engine's threads, the job pool's workers and the I/O thread, run on web
@@ -81,6 +86,8 @@ else()
             -DALPHAENGINE_INSTALL_PACKAGE=OFF
             -DALPHAENGINE_WITH_TOOLS=OFF
             -DALPHAENGINE_WITH_NETWORKING=OFF
+            # The table's WGSL, for the WebGPU backend, is Tint's, on native Dawn.
+            -DALPHAENGINE_WITH_WEBGPU=${ALPHAENGINE_WITH_WEBGPU}
             -DALPHAENGINE_PROFILER=off
         BUILD_COMMAND ${CMAKE_COMMAND} --build <BINARY_DIR> --target alpha_cook alpha_shaderc
         INSTALL_COMMAND ""

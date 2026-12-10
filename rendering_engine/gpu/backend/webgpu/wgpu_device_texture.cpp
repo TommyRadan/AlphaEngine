@@ -420,6 +420,20 @@ fn fs_main(in : varyings) -> @location(0) vec4f {
 
     bool wgpu_device::read_texture(texture texture_handle, const texture_copy_region& region, void* out, size_t size)
     {
+#if defined(__EMSCRIPTEN__)
+        // The browser cannot wait for the copy inside a frame.
+        static bool warned = false;
+        if (!warned)
+        {
+            warned = true;
+            LOG_WRN("webgpu: read_texture: the browser reads no texture back");
+        }
+        static_cast<void>(texture_handle);
+        static_cast<void>(region);
+        static_cast<void>(out);
+        static_cast<void>(size);
+        return false;
+#else
         texture_record* record = m_textures.lookup(texture_handle.id);
         if (record == nullptr || out == nullptr || record->descriptor.sample_count > 1 ||
             region.mip_level >= record->mip_levels)
@@ -493,6 +507,7 @@ fn fs_main(in : varyings) -> @location(0) vec4f {
         }
         staging.Unmap();
         return true;
+#endif
     }
 
     void wgpu_device::make_mipmap_pipeline()

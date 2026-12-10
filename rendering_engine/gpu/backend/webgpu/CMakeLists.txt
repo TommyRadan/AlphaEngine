@@ -11,10 +11,17 @@ target_sources(alpha_rhi PRIVATE
     wgpu_device_pipeline.cpp
     wgpu_device_texture.cpp
     wgpu_factory.cpp
-    wgpu_tint.cpp
     wgpu_translate.cpp
     wgpu_translate.hpp
 )
+
+# The web build runs on the browser's WebGPU through emdawnwebgpu, which has
+# no Tint: its shaders are the table's WGSL.
+if(EMSCRIPTEN)
+    return()
+endif()
+
+target_sources(alpha_rhi PRIVATE wgpu_tint.cpp)
 
 # Tint's API, which Dawn's library holds, for the translation of SPIR-V to
 # WGSL (its headers are on alpha_rhi's path, cmake/webgpu.cmake), compiled

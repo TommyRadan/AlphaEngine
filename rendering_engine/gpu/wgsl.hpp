@@ -123,7 +123,7 @@ namespace rendering_engine::gpu
      *        (@ref spirv_for_wgsl_translation), translated by Tint, with its push constants bound at
      *        @ref wgsl_push_constant_group and @ref wgsl_push_constant_binding (@ref bind_push_constants).
      * @return The WGSL; empty, with @p error set, when Tint rejects the module, its push constants cannot be
-     *         bound, or the build has no WebGPU backend (and so no Tint).
+     *         bound, or the build has no Tint: no WebGPU backend, or the web build's, on the browser's WebGPU.
      */
     std::optional<std::string> wgsl_from_spirv(std::span<const uint32_t> spirv, std::string& error);
 
