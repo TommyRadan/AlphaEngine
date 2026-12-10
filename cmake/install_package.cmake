@@ -139,7 +139,7 @@ if(TARGET jolt_link_only)
 endif()
 foreach(dependency IN ITEMS SDL3::SDL3-static SDL3::Headers glm::glm-header-only nlohmann_json::nlohmann_json
         GPUOpen::VulkanMemoryAllocator Jolt ktx_read astcenc-none-static astcenc-sse2-static astcenc-sse4.1-static
-        astcenc-avx2-static astcenc-neon-static meshoptimizer xatlas harfbuzz recastnavigation lua ogg vorbis opus yojimbo imgui d3d12ma
+        astcenc-avx2-static astcenc-neon-static meshoptimizer xatlas harfbuzz yogacore recastnavigation lua ogg vorbis opus yojimbo imgui d3d12ma
         spirv-cross-msl spirv-cross-glsl spirv-cross-core)
     if(NOT TARGET ${dependency})
         continue()
