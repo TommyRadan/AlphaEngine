@@ -6,6 +6,7 @@
 target_sources(alpha_tests PRIVATE
     async_io_tests.cpp
     dense_pool_tests.cpp
+    double_math_tests.cpp
     event_bus_tests.cpp
     guid_tests.cpp
     half_tests.cpp

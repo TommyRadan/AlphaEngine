@@ -71,6 +71,8 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     core/math/constants.hpp
     core/math/curve.hpp
     core/math/detail/glm.hpp
+    core/math/dmat4.hpp
+    core/math/dvec3.hpp
     core/math/easing.hpp
     core/math/frustum.hpp
     core/math/mat3.hpp
