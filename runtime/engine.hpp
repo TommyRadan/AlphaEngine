@@ -92,6 +92,7 @@ namespace runtime
     struct script_host;
     class network_hub;
     class localization;
+    struct ui_pointer;
     class world_streamer;
 } // namespace runtime
 namespace runtime::physics
@@ -367,6 +368,9 @@ namespace runtime
         // The game's string tables and the locale shown; its labels with a
         // text key follow a change of locale in every scene above.
         std::unique_ptr<runtime::localization> localization;
+        // The mouse pointer over the widgets of every scene's UI documents:
+        // hover, press, click and drag (runtime/ui_pointer.hpp).
+        std::unique_ptr<runtime::ui_pointer> ui_pointer;
         // The streamed world: its cells load and unload as additive scenes
         // above around the streaming sources (runtime/world_streaming.hpp).
         std::unique_ptr<runtime::world_streamer> world;

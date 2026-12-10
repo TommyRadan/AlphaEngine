@@ -1,0 +1,226 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+#include <runtime/ui_pointer.hpp>
+
+#include <cstddef>
+
+#include <core/event.hpp>
+#include <core/event_engine.hpp>
+#include <platform/window.hpp>
+#include <rendering_engine/render_world.hpp>
+#include <rendering_engine/ui/layout_rect.hpp>
+#include <rendering_engine/ui/panel.hpp>
+#include <rendering_engine/ui/widgets.hpp>
+#include <runtime/components/ui_element_component.hpp>
+#include <runtime/engine_services.hpp>
+#include <runtime/node.hpp>
+#include <runtime/scene.hpp>
+#include <runtime/scene_manager.hpp>
+
+namespace runtime
+{
+    namespace
+    {
+        namespace math = core::math;
+        namespace ui = rendering_engine::ui;
+
+        // The document and entry of the widget whose node @p handle names, while both live.
+        std::pair<ui_document_state*, ui_document_state::widget_entry*> resolve(const node_handle& handle)
+        {
+            node* target = handle.get();
+            ui_document_state* document = target != nullptr ? find_ui_document(*target) : nullptr;
+            return {document, document != nullptr ? document->find(*target) : nullptr};
+        }
+
+        const ui::panel* panel_of(const node_handle& handle)
+        {
+            node* target = handle.get();
+            const auto* component = target != nullptr ? target->get_component<ui_element_component>() : nullptr;
+            return component != nullptr ? component->get_as<ui::panel>() : nullptr;
+        }
+
+        void set_state(const node_handle& handle, ui::state_flags state, bool on)
+        {
+            auto [document, entry] = resolve(handle);
+            if (entry != nullptr)
+            {
+                document->set_state(*entry, state, on);
+            }
+        }
+    } // namespace
+
+    void ui_pointer::attach(const engine_services& services)
+    {
+        detach();
+        m_services = &services;
+        if (services.events == nullptr)
+        {
+            return;
+        }
+        m_subscriptions.push_back(services.events->subscribe<core::mouse_move>(
+            [this](const core::mouse_move& event)
+            {
+                math::vec2 drawable;
+                if (const std::optional<math::vec2> point = to_pixels(event.m_x, event.m_y, drawable))
+                {
+                    move(*m_services->scenes, *point, drawable);
+                }
+            }));
+        m_subscriptions.push_back(services.events->subscribe<core::mouse_key_down>(
+            [this](const core::mouse_key_down& event)
+            {
+                math::vec2 drawable;
+                const std::optional<math::vec2> point = to_pixels(event.m_x, event.m_y, drawable);
+                if (event.m_key_code == core::mouse_key_code::left && point)
+                {
+                    press(*m_services->scenes, *point, drawable);
+                }
+            }));
+        m_subscriptions.push_back(services.events->subscribe<core::mouse_key_up>(
+            [this](const core::mouse_key_up& event)
+            {
+                math::vec2 drawable;
+                const std::optional<math::vec2> point = to_pixels(event.m_x, event.m_y, drawable);
+                if (event.m_key_code == core::mouse_key_code::left && point)
+                {
+                    release(*m_services->scenes, *point, drawable);
+                }
+            }));
+    }
+
+    void ui_pointer::detach()
+    {
+        m_subscriptions.clear();
+        m_services = nullptr;
+    }
+
+    std::optional<math::vec2> ui_pointer::to_pixels(float x, float y, math::vec2& drawable) const
+    {
+        if (m_services == nullptr || m_services->scenes == nullptr || m_services->window == nullptr ||
+            !m_services->window->is_open())
+        {
+            return std::nullopt;
+        }
+        const platform::window_extent logical = m_services->window->size();
+        const platform::window_extent pixels = m_services->window->pixel_size();
+        drawable = math::vec2{static_cast<float>(pixels.width), static_cast<float>(pixels.height)};
+        return ui::window_to_pixels(math::vec2{x, y},
+                                    math::vec2{static_cast<float>(logical.width), static_cast<float>(logical.height)},
+                                    drawable);
+    }
+
+    node_handle ui_pointer::topmost(scene_manager& scenes, const math::vec2& point, const math::vec2& drawable) const
+    {
+        const ui::rect area = ui::drawable_rect(drawable);
+        node_handle found;
+        std::size_t found_order = 0;
+        std::size_t order = 0;
+        for (std::size_t index = 0; index < scenes.scene_count(); ++index)
+        {
+            scene& target = scenes.scene_at(index);
+            target.each<ui_document_component>(
+                [&](node&, ui_document_component& component)
+                {
+                    for (const std::shared_ptr<ui_document_state>& document : component.documents)
+                    {
+                        for (const ui_document_state::widget_entry& entry : document->widgets)
+                        {
+                            ++order;
+                            node* widget = entry.node.get();
+                            if (!ui::is_interactive(entry.kind) || (entry.states & ui::widget_state::disabled) != 0 ||
+                                widget == nullptr || !widget->is_effective_active())
+                            {
+                                continue;
+                            }
+                            const auto* element = widget->get_component<ui_element_component>();
+                            const auto* panel = element != nullptr ? element->get_as<ui::panel>() : nullptr;
+                            if (panel == nullptr || !panel->is_visible() || !panel->contains(area, point))
+                            {
+                                continue;
+                            }
+                            // The proxies' order is the order they paint in; without a world, the walk's.
+                            const std::size_t painted = target.world() != nullptr
+                                                            ? target.world()->ui_element_position(element->proxy())
+                                                            : order;
+                            const std::size_t rank = painted == static_cast<std::size_t>(-1) ? order : painted;
+                            if (found.get() == nullptr || rank >= found_order)
+                            {
+                                found = entry.node;
+                                found_order = rank;
+                            }
+                        }
+                    }
+                });
+        }
+        return found;
+    }
+
+    void ui_pointer::drag(const node_handle& slider, const math::vec2& point, const math::vec2& drawable)
+    {
+        auto [document, entry] = resolve(slider);
+        if (entry == nullptr || entry->kind != ui::widget_kind::slider)
+        {
+            return;
+        }
+        ui_document_state::widget_entry* track = document->find(ui::part_name(entry->name, "track"));
+        const ui::panel* panel = track != nullptr ? panel_of(track->node) : panel_of(slider);
+        const ui::widget* source = ui::find_widget(document->doc, entry->name);
+        if (panel == nullptr || source == nullptr)
+        {
+            return;
+        }
+        const ui::rect span = panel->get_rect().resolve(ui::drawable_rect(drawable));
+        const float width = span.size().x;
+        const float fraction = width > 0.0f ? (point.x - span.min.x) / width : 0.0f;
+        const ui::value_range range = ui::range_of(*source);
+        document->set_value(*entry, range.min + fraction * (range.max - range.min));
+    }
+
+    void ui_pointer::move(scene_manager& scenes, const math::vec2& point, const math::vec2& drawable)
+    {
+        const node_handle under = topmost(scenes, point, drawable);
+        if (under != m_hovered)
+        {
+            set_state(m_hovered, ui::widget_state::hover, false);
+            set_state(under, ui::widget_state::hover, true);
+            m_hovered = under;
+        }
+        if (m_pressed.get() != nullptr)
+        {
+            drag(m_pressed, point, drawable);
+        }
+    }
+
+    void ui_pointer::press(scene_manager& scenes, const math::vec2& point, const math::vec2& drawable)
+    {
+        move(scenes, point, drawable);
+        m_pressed = m_hovered;
+        if (m_pressed.get() == nullptr)
+        {
+            return;
+        }
+        set_state(m_pressed, ui::widget_state::pressed, true);
+        drag(m_pressed, point, drawable);
+    }
+
+    void ui_pointer::release(scene_manager& scenes, const math::vec2& point, const math::vec2& drawable)
+    {
+        move(scenes, point, drawable);
+        const node_handle pressed = m_pressed;
+        m_pressed = node_handle{};
+        if (pressed.get() == nullptr)
+        {
+            return;
+        }
+        set_state(pressed, ui::widget_state::pressed, false);
+        if (pressed == m_hovered)
+        {
+            auto [document, entry] = resolve(pressed);
+            if (entry != nullptr)
+            {
+                document->click(*entry);
+            }
+        }
+    }
+} // namespace runtime

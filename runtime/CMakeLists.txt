@@ -54,6 +54,8 @@ target_sources(alpha_world PRIVATE
     tool.hpp
     ui_instance.cpp
     ui_instance.hpp
+    ui_pointer.cpp
+    ui_pointer.hpp
     world_streaming.cpp
     world_streaming.hpp
 )

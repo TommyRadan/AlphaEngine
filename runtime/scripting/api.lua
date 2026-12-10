@@ -1057,6 +1057,7 @@ function audio_event:parameter(name) end
 ---@field font_size number a label's
 ---@field width number a label's, read only
 ---@field disabled boolean whether it is in the :disabled state of its document's stylesheets
+---@field value number a document toggle's (0 or 1), slider's or progress bar's value; setting it fires value_changed
 local widget = {}
 ---@return boolean
 function widget:valid() end
@@ -1083,6 +1084,13 @@ function widget:set_state(state, on) end
 ---@param state "hover"|"pressed"|"focus"|"disabled"|"selected"
 ---@return boolean
 function widget:has_state(state) end
+--- Calls callback(value) on each of a document widget's events: "click" (a button or toggle) or "value_changed".
+--- Belongs to the behaviour whose hook set it.
+---@param event "click"|"value_changed"
+---@param callback fun(value: number)
+function widget:on(event, callback) end
+--- Clicks a document widget as the pointer does: a toggle flips, and "click" fires.
+function widget:click() end
 
 --- The widgets node:load_ui built, by name.
 ---@class ui_document

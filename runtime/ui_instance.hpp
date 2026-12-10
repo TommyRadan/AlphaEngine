@@ -29,6 +29,7 @@
 
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -38,6 +39,7 @@
 
 #include <core/export.hpp>
 #include <rendering_engine/ui/document.hpp>
+#include <runtime/components/ui_document_component.hpp>
 #include <runtime/node_handle.hpp>
 
 namespace rendering_engine::ui
@@ -49,7 +51,6 @@ namespace runtime
 {
     struct node;
     struct scene;
-    struct ui_document_state;
 
     /** @brief The widgets a UI document was built into, by name. */
     struct ALPHA_API ui_instance
@@ -104,6 +105,27 @@ namespace runtime
          *         read; the theme is then left as it was.
          */
         bool set_theme(const std::string& path, std::string& error) const;
+
+        /**
+         * @brief Calls @p handler with every event of @p type of the widget
+         *        @p name (runtime/components/ui_document_component.hpp),
+         *        whether the pointer or code caused it; false for an unknown
+         *        widget.
+         */
+        bool on(std::string_view name, ui_event_type type, std::function<void(const ui_event&)> handler) const;
+
+        /** @brief Clicks the widget @p name as the pointer does; false for an unknown widget. */
+        bool click(std::string_view name) const;
+
+        /**
+         * @brief Sets the value of the toggle, slider or progress bar @p name
+         *        (held and stepped as its kind holds it), emitting its
+         *        value change; false when it did not change.
+         */
+        bool set_value(std::string_view name, float value) const;
+
+        /** @brief The value of the widget @p name; 0 for an unknown widget or one of no value. */
+        float value(std::string_view name) const;
 
         /** @brief The style the widget @p name was last given, or @c nullptr. */
         const rendering_engine::ui::computed_style* style(std::string_view name) const;

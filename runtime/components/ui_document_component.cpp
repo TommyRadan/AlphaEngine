@@ -12,6 +12,7 @@
 #include <utility>
 
 #include <assets/color.hpp>
+#include <core/event_engine.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
 #include <core/vfs/vfs.hpp>
@@ -20,6 +21,7 @@
 #include <rendering_engine/resources/texture_asset.hpp>
 #include <rendering_engine/ui/label.hpp>
 #include <rendering_engine/ui/panel.hpp>
+#include <rendering_engine/ui/widgets.hpp>
 #include <runtime/components/ui_element_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/engine_settings.hpp>
@@ -157,6 +159,86 @@ namespace runtime
             }
         }
     } // namespace
+
+    std::string_view ui_event_name(ui_event_type type)
+    {
+        return type == ui_event_type::click ? "click" : "value_changed";
+    }
+
+    std::optional<ui_event_type> ui_event_from_name(std::string_view name)
+    {
+        if (name == "click")
+        {
+            return ui_event_type::click;
+        }
+        if (name == "value_changed" || name == "change")
+        {
+            return ui_event_type::value_changed;
+        }
+        return std::nullopt;
+    }
+
+    float ui_document_state::value(const widget_entry& entry) const
+    {
+        const ui::widget* source = ui::find_widget(doc, entry.name);
+        return source != nullptr && source->value ? *source->value : 0.0f;
+    }
+
+    bool ui_document_state::set_value(widget_entry& entry, float value)
+    {
+        ui::widget* source = ui::find_widget(doc, entry.name);
+        if (source == nullptr || (entry.kind != ui::widget_kind::toggle && entry.kind != ui::widget_kind::slider &&
+                                  entry.kind != ui::widget_kind::progress_bar))
+        {
+            return false;
+        }
+        if (!ui::set_widget_value(*source, value))
+        {
+            return false;
+        }
+        // The parts' sizes moved with the value: the next restyle lays them out again.
+        dirty = true;
+        if (entry.kind == ui::widget_kind::toggle)
+        {
+            set_state(entry, ui::widget_state::selected, *source->value >= 0.5f);
+        }
+        emit(entry, ui_event_type::value_changed);
+        return true;
+    }
+
+    void ui_document_state::click(widget_entry& entry)
+    {
+        if ((entry.states & ui::widget_state::disabled) != 0)
+        {
+            return;
+        }
+        if (entry.kind == ui::widget_kind::toggle)
+        {
+            set_value(entry, value(entry) >= 0.5f ? 0.0f : 1.0f);
+        }
+        if (entry.kind == ui::widget_kind::button || entry.kind == ui::widget_kind::toggle)
+        {
+            emit(entry, ui_event_type::click);
+        }
+    }
+
+    void ui_document_state::emit(widget_entry& entry, ui_event_type type)
+    {
+        const ui_event event{type, entry.name, entry.node, value(entry)};
+        // A handler may add handlers: it runs over the list as it is now.
+        const std::vector<std::pair<ui_event_type, std::function<void(const ui_event&)>>> handlers = entry.handlers;
+        for (const auto& [wanted, handler] : handlers)
+        {
+            if (wanted == type && handler)
+            {
+                handler(event);
+            }
+        }
+        if (events != nullptr)
+        {
+            events->emit<ui_widget_event>(ui_widget_event{event});
+        }
+    }
 
     ui_document_state::widget_entry* ui_document_state::find(std::string_view name)
     {

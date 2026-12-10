@@ -255,6 +255,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/components/sequence_player_component.hpp
     runtime/components/soft_body_component.hpp
     runtime/components/spawn_point_component.hpp
+    runtime/components/ui_document_component.hpp
     runtime/components/ui_element_component.hpp
     runtime/components/vehicle_component.hpp
     runtime/engine_services.hpp

@@ -11,16 +11,23 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <core/export.hpp>
 #include <rendering_engine/ui/document.hpp>
 #include <rendering_engine/ui/stylesheet.hpp>
 #include <runtime/node_handle.hpp>
+
+namespace core
+{
+    struct event_bus;
+}
 
 namespace rendering_engine
 {
@@ -32,6 +39,43 @@ namespace runtime
 {
     struct engine_services;
     struct node;
+
+    /** @brief What happened to a widget of a UI document. */
+    enum class ui_event_type
+    {
+        /** @brief A button or toggle was clicked, by the pointer or from code. */
+        click,
+        /** @brief A toggle's, slider's or progress bar's value changed. */
+        value_changed,
+    };
+
+    /** @brief The name scripts give @p type: @c "click" or @c "value_changed". */
+    ALPHA_API std::string_view ui_event_name(ui_event_type type);
+
+    /** @brief The type @ref ui_event_name names @p name (also @c "change"), or nothing. */
+    ALPHA_API std::optional<ui_event_type> ui_event_from_name(std::string_view name);
+
+    /** @brief An event of a widget of a UI document, as its handlers get it. */
+    struct ui_event
+    {
+        ui_event_type type{ui_event_type::click};
+        /** @brief The widget's name in its document. */
+        std::string widget;
+        /** @brief The widget's node. */
+        node_handle node;
+        /** @brief The widget's value after the event. */
+        float value{0.0f};
+    };
+
+    /**
+     * @brief A @ref ui_event on the engine's event bus, which every widget's
+     *        event is emitted as after its C++ handlers ran: how scripts hear
+     *        them (Lua's @c widget:on).
+     */
+    struct ui_widget_event
+    {
+        ui_event event;
+    };
 
     /**
      * @brief One instantiated UI document as it lives on: the document, the
@@ -75,6 +119,8 @@ namespace runtime
             float scale{1.0f};
             /** @brief A label's content revision at the last layout. */
             std::uint64_t content_revision{0};
+            /** @brief The C++ handlers of its events, called in the order they were added. */
+            std::vector<std::pair<ui_event_type, std::function<void(const ui_event&)>>> handlers;
         };
 
         rendering_engine::ui::document doc;
@@ -87,6 +133,8 @@ namespace runtime
         /** @brief The font of a label whose style names none (the instantiation's). */
         std::string default_font;
         std::vector<widget_entry> widgets;
+        /** @brief The bus its widgets' events are emitted on (for scripts); none in a scene of no engine. */
+        core::event_bus* events{nullptr};
         /** @brief Whether a class, state or the theme changed since the last restyle. */
         bool dirty{false};
         /** @brief Whether it was laid out against @ref context at least once. */
@@ -108,6 +156,27 @@ namespace runtime
 
         /** @brief Sets (@p on) or clears @p state on @p entry. */
         void set_state(widget_entry& entry, rendering_engine::ui::state_flags state, bool on);
+
+        /** @brief @p entry's value: a toggle's 0 or 1, a slider's, a progress bar's; 0 for another kind. */
+        float value(const widget_entry& entry) const;
+
+        /**
+         * @brief Sets @p entry's value as its kind holds it (rendering_engine/ui/widgets.hpp),
+         *        places its value's parts for it, selects a toggle that is on,
+         *        and emits @ref ui_event_type::value_changed when it changed.
+         * @return Whether it changed.
+         */
+        bool set_value(widget_entry& entry, float value);
+
+        /**
+         * @brief Clicks @p entry as the pointer does: a toggle flips its
+         *        value, and a button or toggle emits
+         *        @ref ui_event_type::click. A disabled widget does nothing.
+         */
+        void click(widget_entry& entry);
+
+        /** @brief Calls @p entry's handlers of @p type, then emits the event on @ref events. */
+        void emit(widget_entry& entry, ui_event_type type);
 
         /**
          * @brief Swaps the theme sheet for @p sheet, read from @p path;

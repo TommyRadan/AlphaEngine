@@ -1,0 +1,89 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+/**
+ * @file ui_pointer.hpp
+ * @brief The mouse pointer over the widgets of UI documents: hover, press,
+ *        click and drag go to the topmost widget that takes them.
+ */
+
+#pragma once
+
+#include <optional>
+#include <vector>
+
+#include <core/export.hpp>
+#include <core/math/vec2.hpp>
+#include <core/subscription.hpp>
+#include <runtime/components/ui_document_component.hpp>
+#include <runtime/node_handle.hpp>
+
+namespace runtime
+{
+    struct engine_services;
+    struct scene_manager;
+
+    /**
+     * @brief Routes the pointer to the widgets of every UI document of every
+     *        loaded scene (rendering_engine/ui/widgets.hpp).
+     *
+     * The widget a pointer event goes to is the topmost one under it that
+     * takes the pointer: a button, toggle or slider that is not disabled,
+     * whose node is active and whose element is visible and contains the
+     * point (inside its clip), the one painted last winning. Others — a
+     * label over a button, the button's own parts — let it through. The
+     * widget under the pointer is in the @c :hover state; a press puts it in
+     * @c :pressed until the release, which clicks it (a toggle flips) when
+     * the pointer is still over it; a slider takes the value under the
+     * pointer along its track at the press and as it is dragged.
+     *
+     * Attached to an engine (@ref attach), it hears the mouse on the event
+     * bus and converts its window points to the drawable's pixels; the
+     * calls below take pixels directly, as a test drives it.
+     */
+    struct ALPHA_API ui_pointer
+    {
+        /** @brief Subscribes to the mouse events of @p services' bus, against its window and scenes. */
+        void attach(const engine_services& services);
+
+        /** @brief Drops the subscriptions. */
+        void detach();
+
+        /** @brief The pointer moved to @p point, in pixels of a drawable @p drawable pixels large. */
+        void move(scene_manager& scenes, const core::math::vec2& point, const core::math::vec2& drawable);
+
+        /** @brief The primary button went down at @p point. */
+        void press(scene_manager& scenes, const core::math::vec2& point, const core::math::vec2& drawable);
+
+        /** @brief The primary button went up at @p point. */
+        void release(scene_manager& scenes, const core::math::vec2& point, const core::math::vec2& drawable);
+
+        /** @brief The node of the widget under the pointer that takes it; empty for none. */
+        const node_handle& hovered() const noexcept
+        {
+            return m_hovered;
+        }
+
+        /** @brief The node of the widget pressed and not yet released; empty for none. */
+        const node_handle& pressed() const noexcept
+        {
+            return m_pressed;
+        }
+
+    private:
+        // The topmost widget at @p point that takes the pointer.
+        node_handle
+        topmost(scene_manager& scenes, const core::math::vec2& point, const core::math::vec2& drawable) const;
+
+        // Sets the slider whose node is @p slider to the value under @p point along its track.
+        static void drag(const node_handle& slider, const core::math::vec2& point, const core::math::vec2& drawable);
+
+        // Window points to drawable pixels, and the drawable's size, through the attached window.
+        std::optional<core::math::vec2> to_pixels(float x, float y, core::math::vec2& drawable) const;
+
+        const engine_services* m_services{nullptr};
+        std::vector<core::subscription> m_subscriptions;
+        node_handle m_hovered;
+        node_handle m_pressed;
+    };
+} // namespace runtime
