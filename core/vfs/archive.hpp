@@ -12,12 +12,12 @@
  * @code
  * header (40 bytes)
  *   char[4]  magic "APAK"
- *   u32      version (1)
+ *   u32      version (2)
  *   u32      entry count
- *   u32      reserved (0)
+ *   u32      removed path count (0 in version 1)
  *   u64      table offset
  *   u64      table size in bytes
- *   u64      reserved (0)
+ *   u64      removed table offset (0 in version 1)
  * data
  *   each entry's bytes, stored as they are, starting on a multiple of
  *   @ref archive_alignment
@@ -26,9 +26,18 @@
  *   char[]   path: UTF-8, relative, '/' separators, as the VFS normalises it
  *   u64      offset of the entry's bytes from the start of the file
  *   u64      size in bytes
+ * removed table, at the removed table offset to the end of the file, one
+ * record per removed path in path order
+ *   u32      path length in bytes
+ *   char[]   path, normalised as an entry's
  * @endcode
- * The table comes last so the writer streams every entry straight to disk
+ * The tables come last so the writer streams every entry straight to disk
  * and patches the header when it finishes. Entries are not compressed.
+ *
+ * A removed path is one a content patch takes away (assets/cook.hpp): the
+ * archive holds no entry there, and mounted above the content it patches it
+ * hides the file a lower mount holds at that path (@ref vfs_mount::removes).
+ * Version 1, without the removed table, still reads.
  */
 
 #pragma once
@@ -39,6 +48,7 @@
 #include <filesystem>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -87,7 +97,15 @@ namespace core
          */
         bool add(std::string_view relative, const void* data, std::size_t size, std::string& error);
 
-        /** @brief Writes the table and the header and closes the file. False with @p error set on failure. */
+        /**
+         * @brief Records @p relative (normalised like a VFS path) as removed:
+         *        the archive hides a lower mount's file there.
+         * @return false with @p error set when the path is empty, escapes the
+         *         root, or is already an entry or removed.
+         */
+        bool remove(std::string_view relative, std::string& error);
+
+        /** @brief Writes the tables and the header and closes the file. False with @p error set on failure. */
         bool finish(std::string& error);
 
         /** @brief The entries added so far, by path. */
@@ -96,10 +114,17 @@ namespace core
             return m_entries;
         }
 
+        /** @brief The paths removed so far. */
+        const std::set<std::string, std::less<>>& removed() const noexcept
+        {
+            return m_removed;
+        }
+
     private:
         std::FILE* m_file{nullptr};
         std::uint64_t m_end{0};
         std::map<std::string, archive_entry, std::less<>> m_entries;
+        std::set<std::string, std::less<>> m_removed;
     };
 
     /**
@@ -133,8 +158,15 @@ namespace core
             return m_entries;
         }
 
+        /** @brief Every path the archive removes. */
+        const std::set<std::string, std::less<>>& removed() const noexcept
+        {
+            return m_removed;
+        }
+
         std::string describe() const override;
         bool exists(const std::string& relative) const override;
+        bool removes(const std::string& relative) const override;
         bool read(const std::string& relative, std::vector<std::byte>& out, std::string& error) const override;
         bool read_range(const std::string& relative,
                         std::uint64_t offset,
@@ -154,6 +186,7 @@ namespace core
         std::filesystem::path m_archive;
         bool m_valid{false};
         std::map<std::string, archive_entry, std::less<>> m_entries;
+        std::set<std::string, std::less<>> m_removed;
     };
 
     /**
