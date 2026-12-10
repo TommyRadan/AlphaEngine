@@ -13,6 +13,7 @@ target_sources(alpha_tests PRIVATE
     animator_pose_tests.cpp
     behavior_tree_tests.cpp
     decal_component_tests.cpp
+    env_query_tests.cpp
     foliage_component_tests.cpp
     game_module_tests.cpp
     gameplay_tests.cpp
@@ -58,6 +59,7 @@ if(ALPHAENGINE_WITH_PHYSICS)
         buoyancy_tests.cpp
         character_controller_tests.cpp
         destruction_tests.cpp
+        env_query_world_tests.cpp
         foliage_collision_tests.cpp
         joint_tests.cpp
         large_world_physics_tests.cpp

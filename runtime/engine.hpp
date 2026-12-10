@@ -107,7 +107,8 @@ namespace runtime::navigation
 namespace runtime::ai
 {
     struct perception_world;
-}
+    struct query_system;
+} // namespace runtime::ai
 namespace runtime::gameplay
 {
     class game_framework;
@@ -354,6 +355,9 @@ namespace runtime
         // and budget.
         std::unique_ptr<runtime::debris_pool> debris;
 #endif
+        // The environment queries the AI runs. Outlives the scenes, so the
+        // behaviour tree tasks waiting on one cancel it as they go.
+        std::unique_ptr<runtime::ai::query_system> queries;
         // The Lua state scripted behaviours run in. Outlives the scenes, so
         // every scripted behaviour is gone before the state closes.
 #if ALPHA_WITH_SCRIPTING
