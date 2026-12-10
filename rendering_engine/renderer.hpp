@@ -924,6 +924,8 @@ namespace rendering_engine
         display_output_pass* m_display_output{nullptr};
         // Whether HDR output was on for the last frame.
         bool m_hdr_output{false};
+        // Whether the frame composes into the composition target: in HDR output, or for a UI backdrop.
+        bool m_composed{false};
 
         // The render scale fixed at init and the primary view's scene size it
         // gives (@ref render_width).

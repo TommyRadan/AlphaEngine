@@ -138,6 +138,15 @@ namespace rendering_engine::ui
         const style_shape& get_shape() const;
 
         /**
+         * @brief Blurs what lies behind the panel, the scene and the UI
+         *        drawn before it, by a Gaussian of @p blur pixels' deviation
+         *        and draws it in the panel's rounded rect under its fill
+         *        (rendering_engine/passes/ui_backdrop.hpp); 0 for none.
+         */
+        void set_backdrop_blur(float blur);
+        float get_backdrop_blur() const;
+
+        /**
          * @brief Draws the texture as a 9-slice: @p slice is the width of
          *        each border in pixels of both the image, which is
          *        @p image_size pixels large, and the panel; all zero draws
@@ -205,6 +214,7 @@ namespace rendering_engine::ui
         gpu::texture m_border_ramp{};
         std::vector<style_shadow> m_box_shadows;
         style_shape m_shape;
+        float m_backdrop_blur{0.0f};
         box_sides m_slice;
         core::math::vec2 m_image_size{0.0f, 0.0f};
         // Whether the batch's quad is out of date.

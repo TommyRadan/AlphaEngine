@@ -45,6 +45,27 @@ namespace rendering_engine
     ALPHA_API bool operator!=(const ui_clip& a, const ui_clip& b);
 
     /**
+     * @brief What lies behind a panel, blurred, drawn under it: the UI
+     *        pass copies the composition target behind @ref rect, blurs it
+     *        by a Gaussian of @ref blur pixels' deviation (a CSS
+     *        @c backdrop-filter: blur(...)) and draws it into the rounded
+     *        rect before the panel's quads (rendering_engine/passes/ui_backdrop.hpp).
+     */
+    struct ui_backdrop
+    {
+        ui_clip rect;
+        /** @brief The rounded rect's corner radius, in pixels. */
+        float radius{0.0f};
+        /** @brief The blur's standard deviation, in pixels. */
+        float blur{0.0f};
+
+        bool operator==(const ui_backdrop& other) const
+        {
+            return rect == other.rect && radius == other.radius && blur == other.blur;
+        }
+    };
+
+    /**
      * @brief A mask a UI element's pixels are cut to beyond its scissor: a
      *        rounded rect of the drawable, in a @ref ui_clip's affine form,
      *        and the alpha of an image stretched over it.

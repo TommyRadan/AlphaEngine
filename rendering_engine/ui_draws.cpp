@@ -80,6 +80,7 @@ namespace rendering_engine
                 draw.item.vertex_stride = sizeof(ui_vertex);
                 draw.clip = proxy.data.clip;
                 draw.mask = proxy.data.mask;
+                draw.backdrop = index == 0 ? proxy.data.backdrop : std::nullopt;
                 m_draws.push_back(draw);
             }
         }

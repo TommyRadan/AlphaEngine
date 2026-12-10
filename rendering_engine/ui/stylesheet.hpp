@@ -535,6 +535,8 @@ namespace rendering_engine::ui
         std::optional<style_gradient> border_gradient;
         /** @brief The gradient a label's text is drawn in (@c text-gradient), in place of its colour. */
         std::optional<style_gradient> text_gradient;
+        /** @brief The deviation, in points, of the blur of what lies behind a panel (@c backdrop-filter: blur(...)). */
+        float backdrop_blur{0.0f};
         /** @brief Whether the widget cuts itself and its subtree to its rounded shape (@c mask: shape). */
         bool mask{false};
         /** @brief The image whose alpha the widget cuts itself and its subtree to (@c mask-image: url(...)). */

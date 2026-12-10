@@ -915,11 +915,12 @@ void rendering_engine::renderer::init(const render_services& services)
     add_pass(std::move(debug), pass_placement::in(render_stage::overlay));
 #endif
     // The display output pass, which encodes the composition target into
-    // the swapchain, joins the list the first frame HDR output is on
-    // (update_display_output), so a run without HDR output runs the passes
-    // it always has.
+    // the swapchain, joins the list the first frame HDR output is on or a
+    // UI element asks for a backdrop (update_display_output), so a run with
+    // neither runs the passes it always has.
     m_display_output = nullptr;
     m_hdr_output = false;
+    m_composed = false;
     m_hdr_headroom = 1.0f;
     m_hdr_metadata_peak = 0.0f;
     m_logged_headroom = 0.0f;
@@ -1834,10 +1835,23 @@ void rendering_engine::renderer::update_display_output()
     gpu.request_display_encoding(requested_display_encoding(mode, capabilities));
 
     const bool hdr_output = mode != hdr_output_mode::off;
+    // A UI element that blurs what lies behind it reads the composition back, which a swapchain image may not
+    // allow (a WebGPU surface texture): the frame then composes into the composition target too, and the
+    // display output pass copies it to the swapchain in SDR.
+    bool backdrop = false;
+    for (const ui_proxy& proxy : m_world.ui_elements())
+    {
+        backdrop = backdrop || (proxy.data.backdrop.has_value() && !proxy.data.groups.empty());
+    }
+    const bool composed = hdr_output || backdrop;
     if (hdr_output != m_hdr_output)
     {
-        m_hdr_output = hdr_output;
-        if (hdr_output && m_display_output == nullptr)
+        LOG_INF("Rendering Engine: HDR output %s", hdr_output ? hdr_output_mode_name(mode) : "off");
+    }
+    if (composed != m_composed)
+    {
+        m_composed = composed;
+        if (composed && m_display_output == nullptr)
         {
             auto display_output = std::make_unique<display_output_pass>(gpu);
             m_display_output = display_output.get();
@@ -1845,11 +1859,16 @@ void rendering_engine::renderer::update_display_output()
         }
         else if (m_display_output != nullptr)
         {
-            set_pass_enabled(builtin_passes::display_output, hdr_output);
+            set_pass_enabled(builtin_passes::display_output, composed);
         }
-        LOG_INF("Rendering Engine: HDR output %s", hdr_output ? hdr_output_mode_name(mode) : "off");
+        if (!hdr_output)
+        {
+            LOG_DBG("Rendering Engine: the frame composes off the swapchain %s",
+                    composed ? "for a UI backdrop" : "no more");
+        }
     }
-    if (!hdr_output)
+    m_hdr_output = hdr_output;
+    if (!composed)
     {
         m_hdr_headroom = 1.0f;
         m_logged_headroom = 0.0f;
@@ -1876,6 +1895,13 @@ void rendering_engine::renderer::update_display_output()
         {
             gpu.destroy(old.target);
         }
+    }
+    if (!hdr_output)
+    {
+        // Composed for a backdrop alone: the display output pass copies the composition in SDR.
+        m_hdr_headroom = 1.0f;
+        m_logged_headroom = 0.0f;
+        return;
     }
     const float paper_white_setting = m_services.graphics != nullptr ? m_services.graphics->paper_white : 0.0f;
     const float paper_white = resolve_paper_white(paper_white_setting, capabilities);

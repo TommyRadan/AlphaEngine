@@ -46,6 +46,8 @@ namespace rendering_engine
         std::optional<ui_clip> clip;
         // The mask every group is cut to, beyond the scissor; none for no mask.
         std::optional<ui_mask> mask;
+        // What lies behind the element, blurred and drawn before its groups; none for no backdrop.
+        std::optional<ui_backdrop> backdrop;
     };
 
     /**
