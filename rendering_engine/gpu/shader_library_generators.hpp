@@ -57,4 +57,12 @@ namespace rendering_engine::gpu::shader_library
      * before going away. Main-thread only.
      */
     void register_generator(std::string_view shader_ending, std::string_view source_ending, shader_generator generate);
+
+    /**
+     * @brief The path, under @ref asset_directory, of the asset file an asset
+     *        shader's text comes from: @p path's own, or, for a path a
+     *        generator serves, the source it generates from. What a build
+     *        tool hands another machine for it to compile @p path as here.
+     */
+    std::string asset_source_file(std::string_view path);
 } // namespace rendering_engine::gpu::shader_library

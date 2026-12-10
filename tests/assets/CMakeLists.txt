@@ -60,11 +60,15 @@ target_sources(alpha_tests PRIVATE
     world_partition_tests.cpp
 )
 
-# The derived data cache's HTTP layer, which only the build tools link (assets/ddc_http.hpp), compiled in to be tested;
-# the web build has neither the tools nor the sockets its tests serve on.
+# The build tools' HTTP layer, which only they link (assets/build_http.hpp: the derived data cache's server and client,
+# assets/ddc_http.hpp, and the build coordinator, assets/build_coordinator.hpp), compiled in to be tested; the web build
+# has neither the tools nor the sockets its tests serve on.
 if(NOT EMSCRIPTEN)
     target_sources(alpha_tests PRIVATE
+        build_coordinator_tests.cpp
         ddc_http_tests.cpp
+        ${PROJECT_SOURCE_DIR}/assets/build_coordinator.cpp
+        ${PROJECT_SOURCE_DIR}/assets/build_http.cpp
         ${PROJECT_SOURCE_DIR}/assets/ddc_http.cpp
     )
 endif()

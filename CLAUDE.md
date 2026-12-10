@@ -220,6 +220,7 @@ There is no `docs/` tree: reference material lives in doxygen comments next to t
   where the build copies it and the install of a tools build stages it.
   Only a tools build (Debug, Development) compiles shaders at run time;
   every other configuration runs on the shader variants the build tool `alpha_shaderc` compiles for each game from the engine's `shaders/variants.json` and the game's own `variants.json` (see `shaders/CLAUDE.md`) and ships without DXC.
+  `alpha_shaderc --coordinator <url>` hands its variants to the workers of a build coordinator, `alpha_build_coordinator` (`assets/build_coordinator.hpp`, built and installed with `alpha_cook`), each an `alpha_shaderc --worker <url>` of the same engine version, build type and compiler, through a shared derived data cache, and the table is the same bytes as one compiled alone.
 - **Compiler warnings:** every first-party target builds with `-Wall -Wextra -Wformat=2 -Wnon-virtual-dtor -Woverloaded-virtual` on GCC / Clang (without `-Wmissing-field-initializers`,
   which flags designated initializers) and `/W4` on MSVC (`alpha_target_settings()` in `cmake/AlphaEngineGame.cmake`,
   which `alpha_add_game()` applies to a game's executable and a game or a tool calls on its other targets, from the engine's sources or an installed package);
@@ -543,6 +544,7 @@ its include check (`cmake/module_includes.cmake`) resolves every first-party hea
   and lists the files that differ in its summary without failing (`assets/cook.hpp` says which processors may differ across operating systems).
 - **`build-shared`** — builds a Debug engine as a shared library (`ALPHAENGINE_SHARED`) with the unit tests and runs them; its build fails on a symbol exported outside the engine's namespaces.
 - **`compiler-cache`** (Ubuntu) — builds `alpha_core` with the `debug-ccache` preset against a remote store in a folder and with `debug-sccache` against a Redis server on the runner (the pinned official sccache release), each twice from an empty local cache and build directory, and fails unless the second build of each takes every object from the remote store.
+- **`distributed-build`** (Ubuntu) — runs `alpha_build_coordinator` and two `alpha_shaderc --worker`s on one runner, one of them exiting part way through a unit, builds the engine's shader table through them and fails unless it is the same bytes as one built alone, the workers made some of it and the dead worker's unit was offered again.
 - **`build`** (Windows, matrix: Debug/Development/Release) — installs the Vulkan SDK, builds the default target and `alpha_tests` with MSVC and runs the unit tests.
 - **`build-macos`** (arm64 macOS, Apple Clang, matrix: Debug/Development/Release) — installs the LunarG Vulkan SDK (the Vulkan loader and MoltenVK),
   builds the default target and `alpha_tests` with ccache as the compiler cache and warnings as errors, and runs the unit tests.

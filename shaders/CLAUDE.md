@@ -76,6 +76,7 @@ Each game compiles a table of its own (`alpha_add_game()`, `cmake/AlphaEngineGam
 which lists those of its content's shaders, read from its content root, and any built-in variant the engine's lacks;
 a variant both list compiles once, and the step reruns when a manifest or a file under the content root's `shaders/` changes (a depfile `alpha_shaderc` writes).
 Each variant compiles for each target as a unit of its own, `alpha_shaderc --jobs <n>` of them at once (the hardware's threads by default), and the table, sorted by key, is the same bytes whatever the number.
+With `--coordinator <url> --ddc-shared <store>` the units go to a build coordinator's workers (`alpha_build_coordinator`, `alpha_shaderc --worker`; `assets/build_coordinator.hpp`), each unit carrying the text of the content files it reads, and come back through the shared derived data cache: the run then compiles every unit as it would alone, taking from the cache what the workers made, so a worker's failure or death costs time, never the output.
 The table holds each variant in the code of each of the build's backends, under its own key: SPIR-V for Vulkan and Metal, DXIL for Direct3D 12 and WGSL for WebGPU (`ALPHAENGINE_WITH_WEBGPU`), Tint's translation of the SPIR-V (`gpu::wgsl_from_spirv`).
 A variant that needs what WebGPU lacks (a bindless material, a mesh stage, ray queries, image atomics; `gpu::wgsl_unsupported_feature`) has no WGSL, since the WebGPU device never asks for one;
 any other variant Tint cannot translate fails the build, naming it.
