@@ -36,13 +36,14 @@ namespace assets
             std::string_view name;
         };
 
-        constexpr std::array<kind_name, 6> kind_names{{
+        constexpr std::array<kind_name, 7> kind_names{{
             {sequence_track_kind::transform, "transform"},
             {sequence_track_kind::camera, "camera"},
             {sequence_track_kind::active, "active"},
             {sequence_track_kind::animation, "animation"},
             {sequence_track_kind::audio, "audio"},
             {sequence_track_kind::event, "event"},
+            {sequence_track_kind::dialogue, "dialogue"},
         }};
 
         bool finite_number(const json& value)
@@ -91,6 +92,8 @@ namespace assets
                 return field == "sound";
             case sequence_track_kind::event:
                 return field == "event";
+            case sequence_track_kind::dialogue:
+                return field == "line";
             }
             return false;
         }
@@ -165,10 +168,12 @@ namespace assets
             case sequence_track_kind::camera:
             case sequence_track_kind::event:
             case sequence_track_kind::animation:
+            case sequence_track_kind::dialogue:
             {
-                const char* field = kind == sequence_track_kind::camera  ? "camera"
-                                    : kind == sequence_track_kind::event ? "event"
-                                                                         : "clip";
+                const char* field = kind == sequence_track_kind::camera     ? "camera"
+                                    : kind == sequence_track_kind::event    ? "event"
+                                    : kind == sequence_track_kind::dialogue ? "line"
+                                                                            : "clip";
                 const auto found = entry.find(field);
                 if (found == entry.end() || !found->is_string() || found->get<std::string>().empty())
                 {
@@ -371,13 +376,15 @@ namespace assets
             }
             sequence_track track;
             track.kind = *kind;
-            const bool targeted = *kind != sequence_track_kind::camera && *kind != sequence_track_kind::event;
+            const bool targeted = *kind != sequence_track_kind::camera && *kind != sequence_track_kind::event &&
+                                  *kind != sequence_track_kind::dialogue;
             track.target = entry.value("target", std::string{});
             if (targeted && track.target.empty())
             {
                 return fail(where + " has no target node");
             }
-            if (!targeted && entry.contains("target"))
+            // A dialogue track's target, the node its lines are spoken from, is optional.
+            if (!targeted && *kind != sequence_track_kind::dialogue && entry.contains("target"))
             {
                 return fail(where + " is a " + std::string{sequence_track_kind_name(*kind)} +
                             " track, which names what it acts on in its keys and takes no target");

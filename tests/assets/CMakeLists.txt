@@ -16,6 +16,7 @@ target_sources(alpha_tests PRIVATE
     cooked_model_material_tests.cpp
     cooked_model_sampler_tests.cpp
     derived_data_cache_tests.cpp
+    dialogue_tests.cpp
     env_query_tests.cpp
     foliage_tests.cpp
     fracture_tests.cpp

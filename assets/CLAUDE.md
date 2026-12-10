@@ -49,7 +49,7 @@ It holds:
   with each run of frames' bounding box, so `search_motion_database` skips whole runs a query cannot improve on and finds the frame `scan_motion_database` does;
   the cook builds the table through the derived data cache as `cooked/<guid>.amdb`, which `read_motion_database` reads);
 - sequences (`sequence.hpp`: `assets::sequence`, a cutscene's timeline of a length and tracks of keys bound to nodes by name — transforms interpolated linearly or eased, camera cuts,
-  shown and hidden nodes, animation clips, sounds and events — read from a `.sequence.json` file by `parse_sequence`,
+  shown and hidden nodes, animation clips, sounds, dialogue lines (`dialogue.hpp`) and events — read from a `.sequence.json` file by `parse_sequence`,
   which the asset database claims for the `sequence` importer and the cook checks and copies, with `sample_sequence_transform`, `sequence_key_at` and `sequence_keys_between` to pose and fire it;
   the player is `runtime/components/sequence_player_component.hpp`));
 - sound containers (`sound_container.hpp`: `assets::sound_container`, a sound as a tree whose leaves are clips, by path or GUID, and whose nodes play one child at random
@@ -62,6 +62,10 @@ It holds:
   read from a `.music.json` file by `parse_music`, which the asset database claims for the `music` importer and the cook checks and copies,
   with `next_music_boundary`, where a change lands on the grid;
   the player is `runtime/music_player.hpp`);
+- dialogue (`dialogue.hpp`: `assets::dialogue`, spoken lines, each an id, a speaker's and a text's string-table keys, a channel, a priority, whether it may be dropped and the pattern of its audio's path,
+  `{locale}` and `{id}` replaced and looked for in the locale shown, the locales it falls back to and the default's (`dialogue_audio_candidates`), a silent line lasting its duration or its text's time (`dialogue_text_seconds`),
+  read from a `.dialogue.json` file by `parse_dialogue`, which the asset database claims for the `dialogue` importer and the cook checks and copies;
+  the player is `runtime/dialogue.hpp`);
 - physics material assets (`physics_material.hpp`, with the engine's physics only: `assets::physics_material`, a surface's friction and restitution and how each combines with another surface's,
   `physics_combine`, read from a `.physmat.json` file by `parse_physics_material`, which the asset database claims for the `physics_material` importer and the cook checks and copies,
   and `combine_physics_values`, the combination itself);

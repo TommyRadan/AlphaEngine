@@ -94,7 +94,8 @@ TEST_CASE("sequence asset: every track kind reads, its keys in time order")
                                                    assets::sequence_track_kind::active,
                                                    assets::sequence_track_kind::animation,
                                                    assets::sequence_track_kind::audio,
-                                                   assets::sequence_track_kind::event})
+                                                   assets::sequence_track_kind::event,
+                                                   assets::sequence_track_kind::dialogue})
     {
         CHECK(assets::parse_sequence_track_kind(assets::sequence_track_kind_name(kind)) == kind);
     }
@@ -201,4 +202,21 @@ TEST_CASE("sequence asset: the asset database lists a sequence under its own imp
     const assets::asset_record* record = database.find("cutscenes/intro.sequence.json");
     REQUIRE(record != nullptr);
     CHECK(record->importer == "sequence");
+}
+
+TEST_CASE("sequence asset: a dialogue track says its keys' lines, from its target when it names one")
+{
+    const assets::sequence sequence = parsed(with_tracks(R"(
+        { "type": "dialogue", "target": "guard", "keys": [ { "time": 1.0, "line": "guard_hello" } ] },
+        { "type": "dialogue", "keys": [ { "time": 2.0, "line": "narrator_intro" } ] })"));
+    REQUIRE(sequence.tracks.size() == 2);
+    CHECK(sequence.tracks[0].kind == assets::sequence_track_kind::dialogue);
+    CHECK(sequence.tracks[0].target == "guard");
+    CHECK(sequence.tracks[0].keys[0].name == "guard_hello");
+    CHECK(sequence.tracks[1].target.empty());
+    CHECK_FALSE(assets::sequence_track_holds_state(assets::sequence_track_kind::dialogue));
+    CHECK(refusal(with_tracks(R"({ "type": "dialogue", "keys": [ { "time": 1 } ] })")).find("a key has no line") !=
+          std::string::npos);
+    CHECK(refusal(with_tracks(R"({ "type": "dialogue", "keys": [ { "time": 1, "line": "a", "clip": "b" } ] })"))
+              .find("the field 'clip'") != std::string::npos);
 }

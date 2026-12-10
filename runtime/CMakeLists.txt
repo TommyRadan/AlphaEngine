@@ -93,6 +93,8 @@ if(ALPHAENGINE_WITH_AUDIO)
     target_sources(alpha_world PRIVATE
         audio_middleware.cpp
         audio_middleware.hpp
+        dialogue.cpp
+        dialogue.hpp
         music_player.cpp
         music_player.hpp
         sound_player.cpp

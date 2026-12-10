@@ -7,7 +7,8 @@
  *        audio settings, distance attenuation, how a spatial voice is placed (stereo panning or the head model),
  *        the audio source, listener, reverb zone and event components, sound containers and their player
  *        (assets/sound_container.hpp, runtime/sound_player.hpp), interactive music and its player
- *        (assets/music.hpp, runtime/music_player.hpp), and the audio middleware a plugin plays in place of the
+ *        (assets/music.hpp, runtime/music_player.hpp), spoken dialogue (assets/dialogue.hpp, runtime/dialogue.hpp),
+ *        and the audio middleware a plugin plays in place of the
  *        mixer (runtime/audio_middleware.hpp).
  *
  * @par Stability
@@ -24,6 +25,7 @@
 #error "<alpha/audio.hpp>: this build of the engine has no audio (ALPHAENGINE_WITH_AUDIO is off)"
 #endif
 
+#include <assets/dialogue.hpp>
 #include <assets/music.hpp>
 #include <assets/sound_container.hpp>
 #include <core/audio/audio.hpp>
@@ -38,6 +40,7 @@
 #include <runtime/components/audio_listener_component.hpp>
 #include <runtime/components/audio_reverb_zone_component.hpp>
 #include <runtime/components/audio_source_component.hpp>
+#include <runtime/dialogue.hpp>
 #include <runtime/music_player.hpp>
 #include <runtime/sound_player.hpp>
 
@@ -65,8 +68,11 @@ namespace alpha
     using core::audio_voice_counts;
     using core::audio_voice_id;
     namespace audio_buses = core::audio_buses;
+    using assets::dialogue;
+    using assets::dialogue_line;
     using assets::music;
     using assets::music_boundary;
+    using assets::parse_dialogue;
     using assets::parse_music;
     using assets::parse_sound_container;
     using assets::sound_container;
@@ -85,6 +91,11 @@ namespace alpha
     using runtime::audio_middleware_factory;
     using runtime::audio_reverb_zone_component;
     using runtime::audio_source_component;
+    using runtime::dialogue_line_finished;
+    using runtime::dialogue_line_interrupted;
+    using runtime::dialogue_line_started;
+    using runtime::dialogue_say_options;
+    using runtime::dialogue_system;
     using runtime::music_bar;
     using runtime::music_beat;
     using runtime::music_player;

@@ -32,7 +32,8 @@
  *
  * @c length is the sequence's duration in seconds. A track has a @c type,
  * the node it drives by name (@c target; none for a @c camera or @c event
- * track, whose keys name what they act on) and its @c keys, each at a
+ * track, whose keys name what they act on; optional for a @c dialogue
+ * track) and its @c keys, each at a
  * @c time from 0 to @c length, which need not be in order:
  * - @c transform keys set a node's local @c position, @c rotation (a
  *   quaternion, w first) and @c scale, each optional; between two keys
@@ -48,9 +49,12 @@
  *   sound as the source plays.
  * - @c event keys emit the event their @c event names to the scripts
  *   (as @c events.emit does) and to native code.
+ * - @c dialogue keys say the dialogue line their @c line names
+ *   (assets/dialogue.hpp), spoken from the track's @c target when it names
+ *   one, else in no place.
  *
  * The first three hold a state at every time, which a player poses as it
- * plays or is moved to a time (a tool scrubbing it, say); the last three
+ * plays or is moved to a time (a tool scrubbing it, say); the last four
  * are triggers, fired when a playing sequence's time passes them. An
  * @c "editor" field, at the top level, in a track or in a key, is left for
  * the tools and never read here.
@@ -84,6 +88,7 @@ namespace assets
         animation,
         audio,
         event,
+        dialogue,
     };
 
     /** @brief The name a track's kind has in a file (@c "transform" ...). */
@@ -103,7 +108,10 @@ namespace assets
         std::optional<core::math::vec3> position;
         std::optional<core::math::quat> rotation;
         std::optional<core::math::vec3> scale;
-        /** @brief A camera key's camera node, an animation key's clip, an audio key's sound, an event key's event. */
+        /**
+         * @brief A camera key's camera node, an animation key's clip, an audio key's sound, an event key's event, a
+         *        dialogue key's line.
+         */
         std::string name;
         /** @brief An active key's flag; an animation key's loop. */
         bool flag{true};

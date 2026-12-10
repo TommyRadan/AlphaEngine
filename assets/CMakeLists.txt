@@ -31,6 +31,8 @@ target_sources(alpha_assets PRIVATE
     cooked_model.hpp
     derived_data_cache.cpp
     derived_data_cache.hpp
+    dialogue.cpp
+    dialogue.hpp
     engine_content.cpp
     engine_content.hpp
     env_query.cpp

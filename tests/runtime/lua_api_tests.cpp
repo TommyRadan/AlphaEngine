@@ -19,6 +19,7 @@
 #include <alpha/config.hpp>
 #include <assets/behavior_tree.hpp>
 #include <assets/content_chunks.hpp>
+#include <assets/dialogue.hpp>
 #include <assets/state_tree.hpp>
 #include <assets/string_table.hpp>
 #include <core/audio/audio.hpp>
@@ -57,6 +58,7 @@
 #include <runtime/components/state_tree_component.hpp>
 #include <runtime/components/ui_element_component.hpp>
 #include <runtime/content_chunks.hpp>
+#include <runtime/dialogue.hpp>
 #include <runtime/engine.hpp>
 #include <runtime/engine_settings.hpp>
 #include <runtime/gameplay/game_framework.hpp>
@@ -1853,7 +1855,8 @@ local checker = { properties = { problems = "" } }
 -- The global tables whose every entry the stub must declare.
 local plain_tables = { "input", "physics", "audio", "events", "engine", "render", "scenes", "saves", "navigation", "prefab",
                        "assets", "materials", "log", "localization", "content", "world", "perception", "gameplay", "net",
-                       "ai", "smart_objects", "ui", "music" }
+                       "ai", "smart_objects", "ui", "music",
+                       "dialogue" }
 
 function checker:on_start()
     local problems = {}
@@ -1863,7 +1866,8 @@ function checker:on_start()
                       render = render, log = log,
                       localization = localization, content = content, world = world, perception = perception,
                       gameplay = gameplay,
-                      net = net, ai = ai, smart_objects = smart_objects, ui = ui, music = music }
+                      net = net, ai = ai, smart_objects = smart_objects, ui = ui, music = music,
+                      dialogue = dialogue }
     local known = {}
     -- The net table exists with the engine's networking alone.
     local optional = { net = true }
@@ -3970,4 +3974,44 @@ return scorer
         CHECK(text(*scorer, "failed").find("is not a table with a name") != std::string::npos);
     }
     CHECK_FALSE(runtime::ai::has_utility_input("tiredness"));
+}
+
+TEST_CASE("lua: dialogue.say plays a line whose subtitle reaches the script, then its end")
+{
+    engine_fixture fixture;
+    std::string error;
+    const std::optional<assets::dialogue> lines = assets::parse_dialogue(R"({ "format": "alphaengine.dialogue",
+        "version": 1, "lines": [ { "id": "hello", "text_key": "line.hello", "audio": null, "duration": 1 },
+        { "id": "shout", "text_key": "line.shout", "audio": null, "duration": 1, "priority": 200 } ] })",
+                                                                         "test",
+                                                                         error);
+    REQUIRE_MESSAGE(lines.has_value(), error);
+    fixture.engine.dialogue->add(*lines, "test");
+    runtime::lua_behavior* listener = fixture.attach("listener", "listener.lua", R"(
+local listener = { properties = { heard = "", said = 0 } }
+function listener:on_start()
+    events.on("dialogue_line_started", function(event)
+        self.heard = self.heard .. "started " .. event.line .. " " .. event.text .. " " .. event.duration .. ";"
+    end)
+    events.on("dialogue_line_interrupted", function(event)
+        self.heard = self.heard .. "interrupted " .. event.line .. " by " .. event.by .. ";"
+    end)
+    events.on("dialogue_line_finished", function(event)
+        self.heard = self.heard .. "finished " .. event.line .. ";"
+    end)
+    self.said = dialogue.say("hello")
+    dialogue.say("shout", { channel = "main" })
+    self.current = dialogue.current()
+    self.queued = dialogue.queued("main")
+end
+return listener
+)");
+    REQUIRE(listener != nullptr);
+    fixture.frame();
+    fixture.engine.dialogue->update(1.5);
+    fixture.engine.events->flush();
+    fixture.frame();
+    CHECK_FALSE(listener->has_failed());
+    CHECK(text(*listener, "heard") ==
+          "started hello line.hello 1.0;interrupted hello by shout;started shout line.shout 1.0;finished shout;");
 }
