@@ -3,7 +3,8 @@
 
 # The UI module: the widgets a runtime::ui_element_component draws (panel,
 # label), the layout rect that places them and the sprite batch they queue
-# their quads on, and the UI documents a tree of widgets is saved as, all
+# their quads on, the UI documents a tree of widgets is saved as and the
+# stylesheets that style them, all
 # in namespace rendering_engine::ui.
 target_sources(alpha_render PRIVATE
     document.cpp
@@ -18,4 +19,6 @@ target_sources(alpha_render PRIVATE
     panel.hpp
     sprite_batch.cpp
     sprite_batch.hpp
+    stylesheet.cpp
+    stylesheet.hpp
 )

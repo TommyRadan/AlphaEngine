@@ -1,0 +1,1067 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+#include <rendering_engine/ui/stylesheet.hpp>
+
+#include <algorithm>
+#include <bit>
+#include <cctype>
+#include <cmath>
+#include <cstdlib>
+#include <functional>
+#include <tuple>
+#include <utility>
+
+namespace rendering_engine::ui
+{
+    namespace
+    {
+        /** @brief A stylesheet that does not parse; the message says where and why. */
+        struct parse_failure
+        {
+            std::string message;
+        };
+
+        [[noreturn]] void fail(const std::string& message)
+        {
+            throw parse_failure{message};
+        }
+
+        bool is_space(char c)
+        {
+            return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f';
+        }
+
+        std::string_view trim(std::string_view text)
+        {
+            while (!text.empty() && is_space(text.front()))
+            {
+                text.remove_prefix(1);
+            }
+            while (!text.empty() && is_space(text.back()))
+            {
+                text.remove_suffix(1);
+            }
+            return text;
+        }
+
+        bool is_ident_char(char c)
+        {
+            return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '-' || c == '_';
+        }
+
+        // @p text with every C-style comment replaced by a space, so a comment separates tokens as whitespace does.
+        std::string strip_comments(std::string_view text)
+        {
+            std::string out;
+            out.reserve(text.size());
+            for (std::size_t index = 0; index < text.size(); ++index)
+            {
+                if (text[index] == '/' && index + 1 < text.size() && text[index + 1] == '*')
+                {
+                    const std::size_t end = text.find("*/", index + 2);
+                    if (end == std::string_view::npos)
+                    {
+                        fail("a comment is not closed");
+                    }
+                    out.push_back(' ');
+                    index = end + 1;
+                    continue;
+                }
+                out.push_back(text[index]);
+            }
+            return out;
+        }
+
+        // Splits @p text at each @p separator outside parentheses and quotes.
+        std::vector<std::string_view> split_top_level(std::string_view text, char separator)
+        {
+            std::vector<std::string_view> parts;
+            int depth = 0;
+            char quote = 0;
+            std::size_t start = 0;
+            for (std::size_t index = 0; index < text.size(); ++index)
+            {
+                const char c = text[index];
+                if (quote != 0)
+                {
+                    quote = c == quote ? 0 : quote;
+                    continue;
+                }
+                if (c == '"' || c == '\'')
+                {
+                    quote = c;
+                }
+                else if (c == '(')
+                {
+                    ++depth;
+                }
+                else if (c == ')')
+                {
+                    --depth;
+                }
+                else if (c == separator && depth == 0)
+                {
+                    parts.push_back(text.substr(start, index - start));
+                    start = index + 1;
+                }
+            }
+            parts.push_back(text.substr(start));
+            return parts;
+        }
+
+        std::string lower(std::string_view text)
+        {
+            std::string out{text};
+            std::transform(out.begin(),
+                           out.end(),
+                           out.begin(),
+                           [](char c) { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); });
+            return out;
+        }
+
+        std::optional<float> parse_number(std::string_view text)
+        {
+            text = trim(text);
+            if (text.empty())
+            {
+                return std::nullopt;
+            }
+            // std::from_chars for float is not on every standard library the engine builds with; strtof on a copy is.
+            const std::string copy{text};
+            char* end = nullptr;
+            const float value = std::strtof(copy.c_str(), &end);
+            if (end != copy.c_str() + copy.size() || !std::isfinite(value))
+            {
+                return std::nullopt;
+            }
+            return value;
+        }
+
+        std::optional<float> parse_length(std::string_view text)
+        {
+            text = trim(text);
+            if (text.size() > 2 && lower(text.substr(text.size() - 2)) == "px")
+            {
+                text.remove_suffix(2);
+            }
+            return parse_number(text);
+        }
+
+        std::vector<std::string_view> split_spaces(std::string_view text)
+        {
+            std::vector<std::string_view> parts;
+            std::size_t index = 0;
+            while (index < text.size())
+            {
+                while (index < text.size() && is_space(text[index]))
+                {
+                    ++index;
+                }
+                const std::size_t start = index;
+                int depth = 0;
+                while (index < text.size() && (depth > 0 || !is_space(text[index])))
+                {
+                    depth += text[index] == '(' ? 1 : text[index] == ')' ? -1 : 0;
+                    ++index;
+                }
+                if (index > start)
+                {
+                    parts.push_back(text.substr(start, index - start));
+                }
+            }
+            return parts;
+        }
+
+        std::optional<box_sides> parse_sides(std::string_view text)
+        {
+            const std::vector<std::string_view> parts = split_spaces(text);
+            if (parts.empty() || parts.size() > 4)
+            {
+                return std::nullopt;
+            }
+            std::vector<float> values;
+            for (const std::string_view part : parts)
+            {
+                const std::optional<float> value = parse_length(part);
+                if (!value)
+                {
+                    return std::nullopt;
+                }
+                values.push_back(*value);
+            }
+            switch (values.size())
+            {
+            case 1:
+                return box_sides{values[0], values[0], values[0], values[0]};
+            case 2:
+                return box_sides{values[0], values[1], values[0], values[1]};
+            case 3:
+                return box_sides{values[0], values[1], values[2], values[1]};
+            default:
+                return box_sides{values[0], values[1], values[2], values[3]};
+            }
+        }
+
+        int hex_value(char c)
+        {
+            if (c >= '0' && c <= '9')
+            {
+                return c - '0';
+            }
+            if (c >= 'a' && c <= 'f')
+            {
+                return c - 'a' + 10;
+            }
+            if (c >= 'A' && c <= 'F')
+            {
+                return c - 'A' + 10;
+            }
+            return -1;
+        }
+
+        std::uint8_t channel_byte(float value)
+        {
+            return static_cast<std::uint8_t>(std::lround(std::clamp(value, 0.0f, 255.0f)));
+        }
+
+        std::optional<assets::color> parse_color(std::string_view text)
+        {
+            text = trim(text);
+            if (!text.empty() && text.front() == '#')
+            {
+                const std::string_view digits = text.substr(1);
+                std::vector<int> values;
+                for (const char c : digits)
+                {
+                    const int value = hex_value(c);
+                    if (value < 0)
+                    {
+                        return std::nullopt;
+                    }
+                    values.push_back(value);
+                }
+                std::array<std::uint8_t, 4> channels{0, 0, 0, 255};
+                if (values.size() == 3 || values.size() == 4)
+                {
+                    for (std::size_t index = 0; index < values.size(); ++index)
+                    {
+                        channels[index] = static_cast<std::uint8_t>(values[index] * 17);
+                    }
+                }
+                else if (values.size() == 6 || values.size() == 8)
+                {
+                    for (std::size_t index = 0; index * 2 < values.size(); ++index)
+                    {
+                        channels[index] = static_cast<std::uint8_t>(values[index * 2] * 16 + values[index * 2 + 1]);
+                    }
+                }
+                else
+                {
+                    return std::nullopt;
+                }
+                return assets::color{channels[0], channels[1], channels[2], channels[3]};
+            }
+            const std::string name = lower(text);
+            if (name.starts_with("rgb(") || name.starts_with("rgba("))
+            {
+                const std::size_t open = name.find('(');
+                if (name.back() != ')')
+                {
+                    return std::nullopt;
+                }
+                const std::vector<std::string_view> parts =
+                    split_top_level(std::string_view{name}.substr(open + 1, name.size() - open - 2), ',');
+                if (parts.size() != 3 && parts.size() != 4)
+                {
+                    return std::nullopt;
+                }
+                std::array<float, 4> values{0.0f, 0.0f, 0.0f, 1.0f};
+                for (std::size_t index = 0; index < parts.size(); ++index)
+                {
+                    const std::optional<float> value = parse_number(parts[index]);
+                    if (!value)
+                    {
+                        return std::nullopt;
+                    }
+                    values[index] = *value;
+                }
+                return assets::color{channel_byte(values[0]),
+                                     channel_byte(values[1]),
+                                     channel_byte(values[2]),
+                                     channel_byte(std::clamp(values[3], 0.0f, 1.0f) * 255.0f)};
+            }
+            static constexpr std::pair<std::string_view, assets::color> named[] = {
+                {"transparent", assets::color{0, 0, 0, 0}},
+                {"black", assets::color{0, 0, 0, 255}},
+                {"white", assets::color{255, 255, 255, 255}},
+                {"red", assets::color{255, 0, 0, 255}},
+                {"green", assets::color{0, 128, 0, 255}},
+                {"blue", assets::color{0, 0, 255, 255}},
+                {"yellow", assets::color{255, 255, 0, 255}},
+                {"gray", assets::color{128, 128, 128, 255}},
+                {"grey", assets::color{128, 128, 128, 255}},
+            };
+            for (const auto& [color_name, value] : named)
+            {
+                if (name == color_name)
+                {
+                    return value;
+                }
+            }
+            return std::nullopt;
+        }
+
+        std::string unquote(std::string_view text)
+        {
+            text = trim(text);
+            if (text.size() >= 2 && (text.front() == '"' || text.front() == '\'') && text.back() == text.front())
+            {
+                text = text.substr(1, text.size() - 2);
+            }
+            return std::string{text};
+        }
+
+        std::optional<std::string> parse_url(std::string_view text)
+        {
+            text = trim(text);
+            if (lower(text) == "none")
+            {
+                return std::string{};
+            }
+            if (lower(text.substr(0, 4)) != "url(" || text.back() != ')')
+            {
+                return std::nullopt;
+            }
+            std::string path = unquote(text.substr(4, text.size() - 5));
+            if (path.empty())
+            {
+                return std::nullopt;
+            }
+            return path;
+        }
+
+        // Applies @p value (variables resolved) to the property @p property of @p style; false when the property
+        // does not take it.
+        using property_setter = std::function<bool(computed_style&, std::string_view)>;
+
+        struct property_entry
+        {
+            std::string_view name;
+            property_setter set;
+        };
+
+        const std::vector<property_entry>& properties()
+        {
+            static const std::vector<property_entry> entries = {
+                {"background-color",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     const std::optional<assets::color> color = parse_color(value);
+                     style.background_color = color ? color : style.background_color;
+                     return color.has_value();
+                 }},
+                {"background-image",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     const std::optional<std::string> path = parse_url(value);
+                     style.background_image = path ? *path : style.background_image;
+                     return path.has_value();
+                 }},
+                {"background-slice",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     const std::optional<box_sides> sides = parse_sides(value);
+                     style.background_slice = sides ? *sides : style.background_slice;
+                     return sides.has_value();
+                 }},
+                {"background-tint",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     const std::optional<assets::color> color = parse_color(value);
+                     style.background_tint = color ? *color : style.background_tint;
+                     return color.has_value();
+                 }},
+                {"border-width",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     const std::optional<float> length = parse_length(value);
+                     style.border_width = length ? std::max(*length, 0.0f) : style.border_width;
+                     return length.has_value();
+                 }},
+                {"border-color",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     const std::optional<assets::color> color = parse_color(value);
+                     style.border_color = color ? color : style.border_color;
+                     return color.has_value();
+                 }},
+                {"border-radius",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     const std::optional<float> length = parse_length(value);
+                     style.border_radius = length ? std::max(*length, 0.0f) : style.border_radius;
+                     return length.has_value();
+                 }},
+                {"padding",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     const std::optional<box_sides> sides = parse_sides(value);
+                     style.padding = sides ? *sides : style.padding;
+                     return sides.has_value();
+                 }},
+                {"opacity",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     const std::optional<float> number = parse_number(value);
+                     style.opacity = number ? std::clamp(*number, 0.0f, 1.0f) : style.opacity;
+                     return number.has_value();
+                 }},
+                {"color",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     const std::optional<assets::color> color = parse_color(value);
+                     style.color = color ? *color : style.color;
+                     return color.has_value();
+                 }},
+                {"font",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     style.font = unquote(value);
+                     return true;
+                 }},
+                {"font-family",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     style.font = unquote(value);
+                     return true;
+                 }},
+                {"font-size",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     const std::optional<float> length = parse_length(value);
+                     const bool valid = length && *length > 0.0f;
+                     style.font_size = valid ? *length : style.font_size;
+                     return valid;
+                 }},
+                {"visibility",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     const std::string name = lower(trim(value));
+                     if (name != "visible" && name != "hidden")
+                     {
+                         return false;
+                     }
+                     style.visible = name == "visible";
+                     return true;
+                 }},
+            };
+            return entries;
+        }
+
+        const property_entry* find_property(std::string_view name)
+        {
+            for (const property_entry& entry : properties())
+            {
+                if (entry.name == name)
+                {
+                    return &entry;
+                }
+            }
+            return nullptr;
+        }
+
+        using variable_map = std::map<std::string, std::string>;
+
+        // @p value with every var() replaced by its variable's value (or the fallback); nothing when one has
+        // neither or the references nest too deep (a variable naming itself).
+        std::optional<std::string> resolve_variables(std::string_view value, const variable_map& variables, int depth)
+        {
+            if (depth > 16)
+            {
+                return std::nullopt;
+            }
+            std::string out;
+            std::size_t index = 0;
+            while (index < value.size())
+            {
+                const std::size_t found = value.find("var(", index);
+                if (found == std::string_view::npos)
+                {
+                    out.append(value.substr(index));
+                    break;
+                }
+                out.append(value.substr(index, found - index));
+                int level = 1;
+                std::size_t close = found + 4;
+                for (; close < value.size() && level > 0; ++close)
+                {
+                    level += value[close] == '(' ? 1 : value[close] == ')' ? -1 : 0;
+                }
+                if (level != 0)
+                {
+                    return std::nullopt;
+                }
+                const std::string_view inside = value.substr(found + 4, close - found - 5);
+                const std::size_t comma = inside.find(',');
+                const std::string name{trim(inside.substr(0, comma))};
+                std::optional<std::string> replaced;
+                if (const auto variable = variables.find(name); variable != variables.end())
+                {
+                    replaced = resolve_variables(variable->second, variables, depth + 1);
+                }
+                else if (comma != std::string_view::npos)
+                {
+                    replaced = resolve_variables(trim(inside.substr(comma + 1)), variables, depth + 1);
+                }
+                if (!replaced)
+                {
+                    return std::nullopt;
+                }
+                out.append(*replaced);
+                index = close;
+            }
+            return out;
+        }
+
+        void check_value(const std::string& property, const std::string& value, const std::string& where)
+        {
+            if (value.empty())
+            {
+                fail(where + ": '" + property + "' has no value");
+            }
+            if (property.starts_with("--") || value.find("var(") != std::string::npos)
+            {
+                return;
+            }
+            const property_entry* entry = find_property(property);
+            computed_style scratch;
+            if (entry == nullptr || !entry->set(scratch, value))
+            {
+                fail(where + ": '" + value + "' is not a value '" + property + "' takes");
+            }
+        }
+
+        std::vector<declaration> read_declarations(std::string_view block, const std::string& where)
+        {
+            std::vector<declaration> out;
+            for (const std::string_view part : split_top_level(block, ';'))
+            {
+                const std::string_view item = trim(part);
+                if (item.empty())
+                {
+                    continue;
+                }
+                const std::size_t colon = item.find(':');
+                if (colon == std::string_view::npos)
+                {
+                    fail(where + ": '" + std::string{item} + "' is not 'property: value'");
+                }
+                declaration entry;
+                entry.property = std::string{trim(item.substr(0, colon))};
+                entry.value = std::string{trim(item.substr(colon + 1))};
+                if (!entry.property.starts_with("--"))
+                {
+                    entry.property = lower(entry.property);
+                    if (!is_style_property(entry.property))
+                    {
+                        fail(where + ": unknown property '" + entry.property + "'");
+                    }
+                }
+                check_value(entry.property, entry.value, where);
+                out.push_back(std::move(entry));
+            }
+            return out;
+        }
+
+        compound_selector read_compound(std::string_view text, const std::string& where)
+        {
+            compound_selector out;
+            std::size_t index = 0;
+            const auto ident = [&]()
+            {
+                const std::size_t start = index;
+                while (index < text.size() && is_ident_char(text[index]))
+                {
+                    ++index;
+                }
+                if (index == start)
+                {
+                    fail(where + ": '" + std::string{text} + "' is not a selector");
+                }
+                return std::string{text.substr(start, index - start)};
+            };
+            if (index < text.size() && text[index] == '*')
+            {
+                ++index;
+            }
+            else if (index < text.size() && is_ident_char(text[index]))
+            {
+                out.type = ident();
+            }
+            while (index < text.size())
+            {
+                const char marker = text[index++];
+                if (marker == '.')
+                {
+                    out.classes.push_back(ident());
+                }
+                else if (marker == '#')
+                {
+                    if (!out.name.empty())
+                    {
+                        fail(where + ": '" + std::string{text} + "' names two widgets");
+                    }
+                    out.name = ident();
+                }
+                else if (marker == ':')
+                {
+                    const std::string state = ident();
+                    const std::optional<state_flags> flag = state_from_name(state);
+                    if (!flag)
+                    {
+                        std::string message = where;
+                        message += ": ':";
+                        message += state;
+                        message += "' is not a state (hover, pressed, focus, disabled, selected); ':root' stands alone";
+                        fail(message);
+                    }
+                    out.states |= *flag;
+                }
+                else
+                {
+                    fail(where + ": '" + std::string{text} + "' is not a selector");
+                }
+            }
+            return out;
+        }
+
+        selector read_selector(std::string_view text, const std::string& where)
+        {
+            selector out;
+            bool child = false;
+            std::size_t index = 0;
+            while (index < text.size())
+            {
+                if (is_space(text[index]))
+                {
+                    ++index;
+                    continue;
+                }
+                if (text[index] == '>')
+                {
+                    if (out.compounds.empty() || child)
+                    {
+                        fail(where + ": '>' joins two compound selectors");
+                    }
+                    child = true;
+                    ++index;
+                    continue;
+                }
+                const std::size_t start = index;
+                while (index < text.size() && !is_space(text[index]) && text[index] != '>')
+                {
+                    ++index;
+                }
+                compound_selector compound = read_compound(text.substr(start, index - start), where);
+                compound.child_of_previous = child;
+                child = false;
+                out.compounds.push_back(std::move(compound));
+            }
+            if (out.compounds.empty() || child)
+            {
+                fail(where + ": a selector is missing");
+            }
+            return out;
+        }
+
+        bool compound_matches(const compound_selector& compound, const style_node& node)
+        {
+            if (!compound.type.empty() && compound.type != node.type)
+            {
+                return false;
+            }
+            if (!compound.name.empty() && compound.name != node.name)
+            {
+                return false;
+            }
+            if ((node.states & compound.states) != compound.states)
+            {
+                return false;
+            }
+            for (const std::string& wanted : compound.classes)
+            {
+                if (std::find(node.classes.begin(), node.classes.end(), wanted) == node.classes.end())
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        // Whether compounds [0, @p count) match with compound @p count - 1 on @p nodes[@p index].
+        bool matches_from(const selector& sel, std::size_t count, std::span<const style_node> nodes, std::size_t index)
+        {
+            const compound_selector& last = sel.compounds[count - 1];
+            if (!compound_matches(last, nodes[index]))
+            {
+                return false;
+            }
+            if (count == 1)
+            {
+                return true;
+            }
+            std::size_t ancestor = nodes[index].parent;
+            while (ancestor != style_node::npos)
+            {
+                if (matches_from(sel, count - 1, nodes, ancestor))
+                {
+                    return true;
+                }
+                if (last.child_of_previous)
+                {
+                    return false;
+                }
+                ancestor = nodes[ancestor].parent;
+            }
+            return false;
+        }
+
+        std::string write_selector(const selector& sel)
+        {
+            std::string out;
+            for (const compound_selector& compound : sel.compounds)
+            {
+                if (!out.empty())
+                {
+                    out += compound.child_of_previous ? " > " : " ";
+                }
+                std::string part = compound.type;
+                if (!compound.name.empty())
+                {
+                    part += "#" + compound.name;
+                }
+                for (const std::string& name : compound.classes)
+                {
+                    part += "." + name;
+                }
+                for (const std::string_view state : {"hover", "pressed", "focus", "disabled", "selected"})
+                {
+                    if ((compound.states & *state_from_name(state)) != 0)
+                    {
+                        part += ":" + std::string{state};
+                    }
+                }
+                out += part.empty() ? "*" : part;
+            }
+            return out;
+        }
+    } // namespace
+
+    std::optional<state_flags> state_from_name(std::string_view name)
+    {
+        if (name == "hover")
+        {
+            return widget_state::hover;
+        }
+        if (name == "pressed" || name == "active")
+        {
+            return widget_state::pressed;
+        }
+        if (name == "focus")
+        {
+            return widget_state::focus;
+        }
+        if (name == "disabled")
+        {
+            return widget_state::disabled;
+        }
+        if (name == "selected" || name == "checked")
+        {
+            return widget_state::selected;
+        }
+        return std::nullopt;
+    }
+
+    std::array<int, 3> selector::specificity() const
+    {
+        std::array<int, 3> out{0, 0, 0};
+        for (const compound_selector& compound : compounds)
+        {
+            out[0] += compound.name.empty() ? 0 : 1;
+            out[1] += static_cast<int>(compound.classes.size()) + std::popcount(compound.states);
+            out[2] += compound.type.empty() ? 0 : 1;
+        }
+        return out;
+    }
+
+    bool operator==(const computed_style& a, const computed_style& b)
+    {
+        const auto same = [](const assets::color& x, const assets::color& y)
+        { return x.r == y.r && x.g == y.g && x.b == y.b && x.a == y.a; };
+        const auto same_optional = [&same](const std::optional<assets::color>& x, const std::optional<assets::color>& y)
+        { return x.has_value() == y.has_value() && (!x || same(*x, *y)); };
+        return same_optional(a.background_color, b.background_color) && a.background_image == b.background_image &&
+               a.background_slice == b.background_slice && same(a.background_tint, b.background_tint) &&
+               a.border_width == b.border_width && same_optional(a.border_color, b.border_color) &&
+               a.border_radius == b.border_radius && a.padding == b.padding && a.opacity == b.opacity &&
+               a.effective_opacity == b.effective_opacity && same(a.color, b.color) && a.font == b.font &&
+               a.font_size == b.font_size && a.visible == b.visible;
+    }
+
+    bool is_style_property(std::string_view property)
+    {
+        return find_property(property) != nullptr;
+    }
+
+    std::optional<stylesheet> parse_stylesheet(std::string_view text, std::string& error)
+    {
+        try
+        {
+            const std::string source = strip_comments(text);
+            const std::string_view view{source};
+            stylesheet out;
+            std::size_t index = 0;
+            int rule_number = 0;
+            while (true)
+            {
+                while (index < view.size() && is_space(view[index]))
+                {
+                    ++index;
+                }
+                if (index >= view.size())
+                {
+                    break;
+                }
+                ++rule_number;
+                const std::string where = "rule " + std::to_string(rule_number);
+                const std::size_t open = view.find('{', index);
+                if (open == std::string_view::npos)
+                {
+                    fail(where + ": '{' is missing");
+                }
+                const std::size_t close = view.find('}', open);
+                if (close == std::string_view::npos)
+                {
+                    fail(where + ": '}' is missing");
+                }
+                const std::string_view prelude = trim(view.substr(index, open - index));
+                const std::string_view block = view.substr(open + 1, close - open - 1);
+                index = close + 1;
+                if (prelude == ":root")
+                {
+                    for (declaration& entry : read_declarations(block, where))
+                    {
+                        if (!entry.property.starts_with("--"))
+                        {
+                            fail(where + ": ':root' declares variables (--name: value), not '" + entry.property + "'");
+                        }
+                        out.variables[entry.property] = std::move(entry.value);
+                    }
+                    continue;
+                }
+                style_rule rule;
+                for (const std::string_view part : split_top_level(prelude, ','))
+                {
+                    rule.selectors.push_back(read_selector(trim(part), where));
+                }
+                rule.declarations = read_declarations(block, where);
+                for (const declaration& entry : rule.declarations)
+                {
+                    if (entry.property.starts_with("--"))
+                    {
+                        fail(where + ": variables are declared in ':root', not beside a selector");
+                    }
+                }
+                out.rules.push_back(std::move(rule));
+            }
+            return out;
+        }
+        catch (const parse_failure& problem)
+        {
+            error = problem.message;
+            return std::nullopt;
+        }
+    }
+
+    std::optional<std::vector<declaration>> parse_declarations(std::string_view text, std::string& error)
+    {
+        try
+        {
+            std::vector<declaration> out = read_declarations(strip_comments(text), "inline style");
+            for (const declaration& entry : out)
+            {
+                if (entry.property.starts_with("--"))
+                {
+                    fail("inline style: variables are declared in ':root'");
+                }
+            }
+            return out;
+        }
+        catch (const parse_failure& problem)
+        {
+            error = problem.message;
+            return std::nullopt;
+        }
+    }
+
+    std::string serialize_declarations(const std::vector<declaration>& declarations)
+    {
+        std::string out;
+        for (const declaration& entry : declarations)
+        {
+            if (!out.empty())
+            {
+                out += "; ";
+            }
+            out += entry.property + ": " + entry.value;
+        }
+        return out;
+    }
+
+    std::string serialize_stylesheet(const stylesheet& sheet)
+    {
+        std::string out;
+        if (!sheet.variables.empty())
+        {
+            out += ":root\n{\n";
+            for (const auto& [name, value] : sheet.variables)
+            {
+                out.append("    ").append(name).append(": ").append(value).append(";\n");
+            }
+            out += "}\n";
+        }
+        for (const style_rule& rule : sheet.rules)
+        {
+            if (!out.empty())
+            {
+                out += "\n";
+            }
+            std::string selectors;
+            for (const selector& sel : rule.selectors)
+            {
+                selectors += (selectors.empty() ? "" : ", ") + write_selector(sel);
+            }
+            out += selectors + "\n{\n";
+            for (const declaration& entry : rule.declarations)
+            {
+                out.append("    ").append(entry.property).append(": ").append(entry.value).append(";\n");
+            }
+            out += "}\n";
+        }
+        return out;
+    }
+
+    bool matches(const selector& sel, std::span<const style_node> nodes, std::size_t index)
+    {
+        return !sel.compounds.empty() && index < nodes.size() && matches_from(sel, sel.compounds.size(), nodes, index);
+    }
+
+    std::vector<computed_style> compute_styles(std::span<const style_node> nodes,
+                                               std::span<const stylesheet* const> sheets)
+    {
+        variable_map variables;
+        for (const stylesheet* sheet : sheets)
+        {
+            if (sheet == nullptr)
+            {
+                continue;
+            }
+            for (const auto& [name, value] : sheet->variables)
+            {
+                variables[name] = value;
+            }
+        }
+
+        // A declaration that applies to a node, with what orders it in the cascade.
+        struct applied
+        {
+            std::array<int, 3> specificity;
+            std::size_t sheet;
+            std::size_t rule;
+            const style_rule* source;
+        };
+
+        std::vector<computed_style> out(nodes.size());
+        std::vector<applied> matched;
+        for (std::size_t index = 0; index < nodes.size(); ++index)
+        {
+            const style_node& node = nodes[index];
+            computed_style style;
+            const bool has_parent = node.parent != style_node::npos && node.parent < index;
+            if (has_parent)
+            {
+                const computed_style& parent = out[node.parent];
+                style.color = parent.color;
+                style.font = parent.font;
+                style.font_size = parent.font_size;
+                style.visible = parent.visible;
+            }
+
+            matched.clear();
+            for (std::size_t sheet_index = 0; sheet_index < sheets.size(); ++sheet_index)
+            {
+                const stylesheet* sheet = sheets[sheet_index];
+                if (sheet == nullptr)
+                {
+                    continue;
+                }
+                for (std::size_t rule_index = 0; rule_index < sheet->rules.size(); ++rule_index)
+                {
+                    const style_rule& rule = sheet->rules[rule_index];
+                    std::optional<std::array<int, 3>> best;
+                    for (const selector& sel : rule.selectors)
+                    {
+                        if (matches(sel, nodes, index))
+                        {
+                            const std::array<int, 3> specificity = sel.specificity();
+                            best = !best || specificity > *best ? specificity : *best;
+                        }
+                    }
+                    if (best)
+                    {
+                        matched.push_back(applied{*best, sheet_index, rule_index, &rule});
+                    }
+                }
+            }
+            std::stable_sort(
+                matched.begin(),
+                matched.end(),
+                [](const applied& a, const applied& b)
+                { return std::tie(a.specificity, a.sheet, a.rule) < std::tie(b.specificity, b.sheet, b.rule); });
+
+            const auto apply = [&](const declaration& entry)
+            {
+                const property_entry* property = find_property(entry.property);
+                if (property == nullptr)
+                {
+                    return;
+                }
+                const std::optional<std::string> value = resolve_variables(entry.value, variables, 0);
+                if (!value)
+                {
+                    return;
+                }
+                computed_style attempt = style;
+                if (property->set(attempt, *value))
+                {
+                    style = std::move(attempt);
+                }
+            };
+            for (const applied& entry : matched)
+            {
+                for (const declaration& item : entry.source->declarations)
+                {
+                    apply(item);
+                }
+            }
+            for (const declaration& item : node.inline_declarations)
+            {
+                apply(item);
+            }
+            style.effective_opacity = style.opacity * (has_parent ? out[node.parent].effective_opacity : 1.0f);
+            out[index] = std::move(style);
+        }
+        return out;
+    }
+} // namespace rendering_engine::ui
