@@ -2413,7 +2413,9 @@ jobs:
   # cross-origin-isolated page and the single-threaded one on a page without
   # the headers; then the web input game is driven with a click, a key, a
   # touch, the pointer lock left and the tab hidden and shown, and its log
-  # checked (--input).
+  # checked (--input); then the games are packaged (alpha_package_game()),
+  # unpacked and each run 60 frames from its folder through
+  # scripts/serve_web.py, with the headers its _headers file names.
   # ---------------------------------------------------------------------------
   web:
     name: web (${{ matrix.threads == 'ON' && 'threaded' || 'single-threaded' }})
@@ -2517,6 +2519,27 @@ jobs:
           node scripts/run_web_game.mjs "${bin}/web_input/alpha_consumer_web_input.html" "${isolated[@]}" \
             --input tests/consumer/web_input/input.json -- --backend webgpu --fail-on-error
           echo "::endgroup::"
+
+      - name: Package the consumer games and run them from their packages
+        run: |
+          set -euo pipefail
+          # The install of each game (alpha_package_game(), cmake/package_web.cmake) fails on a folder that lacks
+          # the page, its files or content.apak, or that carries a shader compiler or a native library.
+          cmake --build "${RUNNER_TEMP}/consumer" --target package
+          unpacked="${RUNNER_TEMP}/web-packages"
+          rm -rf "${unpacked}"
+          for zip in "${RUNNER_TEMP}/consumer/packages/"*.zip; do
+            unzip -q "${zip}" -d "${unpacked}/$(basename "${zip}" .zip)"
+          done
+          # Each package served as a host serves it, with the headers its _headers names
+          # (scripts/serve_web.py): the threaded build cross-origin isolated, the single-threaded one not.
+          mapfile -t folders < <(find "${unpacked}" -name index.html -printf '%h\n' | sort)
+          if [ "${#folders[@]}" -eq 0 ]; then echo "no web package was unpacked"; exit 1; fi
+          for folder in "${folders[@]}"; do
+            echo "::group::${folder#"${unpacked}"/}"
+            node scripts/run_web_game.mjs "${folder}" -- --backend webgpu --frames 60 --fail-on-error
+            echo "::endgroup::"
+          done
 
   # ---------------------------------------------------------------------------
   # samples: the sample games of the AlphaSamples repository (its main),

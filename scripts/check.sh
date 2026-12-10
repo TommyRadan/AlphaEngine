@@ -28,6 +28,16 @@
 # checkout is `git clone https://github.com/TommyRadan/AlphaSamples`; its
 # own submodule is not needed.
 #
+# --web builds the engine with Emscripten, threaded and single-threaded, in
+# build-web-threaded/ and build-web-single-threaded/ beside the host tools'
+# native build (build-web-host/), and runs what CI's web job runs: the unit
+# tests under Node, the consumer games in headless Chromium on the null
+# backend and on WebGPU (scripts/run_web_game.mjs), the web input game
+# driven (tests/consumer/web_input/input.json), and the games packaged
+# (alpha_package_game()) and run from their unpacked packages through
+# scripts/serve_web.py. It needs an activated emsdk (EMSDK set, emcmake on
+# PATH; CI pins the release) and Playwright with its Chromium.
+#
 # --game checks a game built on the engine instead (a game repository runs
 # the script from its engine checkout): it smoke-runs the game's
 # executable on the game's project, with validation and with
@@ -48,6 +58,10 @@
 #   --capture <dir>  with --samples or --game, also write a reproducible capture into <dir>: a
 #                    screenshot and the per-frame statistics of each project run, at a fixed
 #                    1/60 s frame time; compare two with scripts/compare_capture.py dir <a> <b>
+#   --web            also build the engine and the consumer games for the web, threaded and single-threaded,
+#                    as CI's web job does: the unit tests under Node, each game 60 frames in headless
+#                    Chromium, the web input game driven, and each game packaged and run from its package
+#                    through scripts/serve_web.py (needs an activated emsdk and Playwright)
 #   --game <dir>     check the game whose project.json is in <dir> instead of the engine: smoke-run
 #                    --game-binary on it and check its shader variants, skipping every other step
 #   --game-binary <file>  the game's built executable, which --game runs
@@ -78,6 +92,7 @@ demos=0
 release=0
 capture_dir=""
 samples_dir=""
+web=0
 game_dir=""
 game_binary=""
 run_tidy=1
@@ -96,6 +111,7 @@ while [ $# -gt 0 ]; do
         --release) release=1 ;;
         --capture) capture_dir=$2; shift ;;
         --samples) samples_dir=$2; shift ;;
+        --web) web=1 ;;
         --game) game_dir=$2; shift ;;
         --game-binary) game_binary=$2; shift ;;
         --no-tidy) run_tidy=0 ;;
@@ -122,6 +138,7 @@ if [ -n "$game_dir" ]; then
     release=0
     demos=0
     samples_dir=""
+    web=0
 fi
 case $samples_dir in
     "" | /*) ;;
@@ -482,6 +499,87 @@ if [ -z "$game_dir" ]; then
         record "run-time files" pass
     else
         record "run-time files" FAIL "see ${log_dir#"$repo_root"/}/runtime-files.log"
+    fi
+fi
+
+# ---- web ----------------------------------------------------------------
+# CI's web job, both legs: the host tools, then per leg the engine and its unit tests under Node, the consumer games
+# in headless Chromium, the web input game driven, and the games run from their packages.
+web_leg() { # threads(ON|OFF) leg-name host-tools-dir
+    local threads=$1 leg=$2 host=$3
+    local dir="$repo_root/build-web-$leg" log="$log_dir/web-$leg.log"
+    local isolated=()
+    [ "$threads" = ON ] && isolated=(--isolated)
+    : > "$log"
+    if ! { cmake --preset web -B "$dir" -DALPHAENGINE_WARNINGS_AS_ERRORS=ON -DALPHAENGINE_WEB_THREADS="$threads" \
+            -DALPHAENGINE_HOST_TOOLS="$host" -DALPHAENGINE_BINARIES_DIR="$dir/bin" &&
+            cmake --build "$dir" --target all alpha_tests; } >> "$log" 2>&1; then
+        record "web $leg: build" FAIL "see ${log#"$repo_root"/}"
+        return
+    fi
+    if node "$dir/bin/alpha_tests.js" >> "$log" 2>&1; then
+        record "web $leg: unit tests" pass
+    else
+        record "web $leg: unit tests" FAIL "see ${log#"$repo_root"/}"
+    fi
+    if ! { emcmake cmake -S tests/consumer -B "$dir/consumer" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DALPHAENGINE_WARNINGS_AS_ERRORS=ON -DALPHAENGINE_WEB_THREADS="$threads" -DALPHAENGINE_HOST_TOOLS="$host" &&
+            cmake --build "$dir/consumer"; } >> "$log" 2>&1; then
+        record "web $leg: consumer games" FAIL "see ${log#"$repo_root"/}"
+        return
+    fi
+    local runs=0 failures=0 page backend folder
+    for page in lua_game/alpha_consumer_lua.html native_game/alpha_consumer_native.html \
+                module_game/alpha_consumer_runner.html; do
+        for backend in null webgpu; do
+            runs=$((runs + 1))
+            node scripts/run_web_game.mjs "$dir/consumer/bin/$page" "${isolated[@]}" -- --backend "$backend" \
+                --frames 60 --fail-on-error >> "$log" 2>&1 || failures=$((failures + 1))
+        done
+    done
+    runs=$((runs + 1))
+    node scripts/run_web_game.mjs "$dir/consumer/bin/web_input/alpha_consumer_web_input.html" "${isolated[@]}" \
+        --input tests/consumer/web_input/input.json -- --backend webgpu --fail-on-error >> "$log" 2>&1 ||
+        failures=$((failures + 1))
+    local unpacked="$dir/web-packages"
+    rm -rf "$unpacked"
+    if cmake --build "$dir/consumer" --target package >> "$log" 2>&1; then
+        local zip
+        for zip in "$dir/consumer/packages/"*.zip; do
+            unzip -q "$zip" -d "$unpacked/$(basename "$zip" .zip)"
+        done
+        while read -r folder; do
+            runs=$((runs + 1))
+            node scripts/run_web_game.mjs "$folder" -- --backend webgpu --frames 60 --fail-on-error >> "$log" 2>&1 ||
+                failures=$((failures + 1))
+        done < <(find "$unpacked" -name index.html -printf '%h\n' 2>/dev/null | sort)
+    else
+        failures=$((failures + 1))
+    fi
+    if [ "$failures" = 0 ]; then
+        record "web $leg: runs" pass "$runs runs"
+    else
+        record "web $leg: runs" FAIL "$failures of $runs failed; see ${log#"$repo_root"/}"
+    fi
+}
+if [ "$web" = 1 ]; then
+    section "web"
+    if [ -z "${EMSDK:-}" ] || ! command -v emcmake > /dev/null; then
+        record "web" FAIL "--web needs an activated emsdk (EMSDK set, emcmake on PATH)"
+    elif ! node -e "require('playwright')" > /dev/null 2>&1; then
+        record "web" FAIL "--web needs Playwright (npm install playwright, npx playwright install chromium)"
+    else
+        web_host="$repo_root/build-web-host"
+        if cmake -S . -B "$web_host" -G Ninja -DCMAKE_BUILD_TYPE=Release -DALPHAENGINE_BINARIES_DIR="$web_host/bin" \
+                -DALPHAENGINE_BUILD_TESTS=OFF -DALPHAENGINE_LTO=OFF -DALPHAENGINE_WITH_TOOLS=OFF \
+                -DALPHAENGINE_WITH_NETWORKING=OFF -DALPHAENGINE_WITH_WEBGPU=ON > "$log_dir/web-host.log" 2>&1 &&
+            cmake --build "$web_host" --target alpha_cook alpha_shaderc >> "$log_dir/web-host.log" 2>&1; then
+            record "web: host tools" pass
+            web_leg ON threaded "$web_host/bin"
+            web_leg OFF single-threaded "$web_host/bin"
+        else
+            record "web: host tools" FAIL "see ${log_dir#"$repo_root"/}/web-host.log"
+        fi
     fi
 fi
 

@@ -277,6 +277,7 @@ There is no `docs/` tree: reference material lives in doxygen comments next to t
   with `--samples`, `--demos` adds every sample project with validation and synchronization validation and the cooked `crate` (loose and archived), `streaming` and `lod` projects,
   `--release` the Release build of the samples and its runs without the validation layer, failing a run that loads the shader compiler, and `--capture <dir>` a capture of every project run.
   `--game <dir> --game-binary <executable>` checks a game built on the engine instead (smoke runs of its executable on its project with validation and synchronization validation, and its shader variants held to the engine's manifest and the game's; the engine's own steps skipped),
+  `--web` (given an activated emsdk and Playwright) runs CI's `web` job, both legs: the engine and its unit tests under Node, the consumer games in headless Chromium, the web input game driven, and each game packaged and run from its package through `scripts/serve_web.py`.
   `--fix` reformats instead of failing, and `--help` lists the rest.
   Logs go to `build-logs/` (the samples' to their checkout's).
   Besides the build packages it needs `clang-format-18`, `clang-tidy-18`, `libc++-18-dev`, `libc++abi-18-dev`, `python3`, `xvfb`, `mesa-vulkan-drivers` and `vulkan-validationlayers`.
@@ -585,6 +586,7 @@ its include check (`cmake/module_includes.cmake`) resolves every first-party hea
 - **`web`** (Linux, the pinned emsdk; matrix: threaded, single-threaded) — builds the host tools natively (`alpha_shaderc` with the WebGPU backend on native Dawn), the engine and its unit tests with Emscripten (the `web` preset, warnings as errors) and runs the tests under Node,
   then builds `tests/consumer/` for the web with the same host tools, and runs each game 60 frames in headless Chromium, on the null backend and on WebGPU over SwiftShader, with `--fail-on-error` (`scripts/run_web_game.mjs`),
   and drives the web input game (`tests/consumer/web_input/`) with a click, a key, a touch, the pointer lock left and the tab hidden and shown, checking its script's log,
+  then packages the games (`alpha_package_game()`, which fails on a package carrying a shader compiler), unpacks them and runs each 60 frames from its folder through `scripts/serve_web.py`, with the headers its `_headers` file names,
   the threaded build on a cross-origin-isolated page and the single-threaded one on a page without the headers.
 - **`samples`**
   — AlphaSamples' own workflow (`TommyRadan/AlphaSamples/.github/workflows/ci.yml@main`, called with `workflow_call`), run on its `main` with this engine commit in place of the engine its submodule pins: its runner built with GCC, Clang + libc++, MSVC and Apple Clang in each configuration,
