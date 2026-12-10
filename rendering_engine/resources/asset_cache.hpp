@@ -557,6 +557,16 @@ namespace rendering_engine
         void set_distance_fields(bool enabled) noexcept;
 
         /**
+         * @brief Whether a mesh that arrives without surface cards has them
+         *        placed, on the worker pool, and set on its asset by
+         *        @ref pump: the renderer turns it on while its dynamic global
+         *        illumination runs (@c graphics_settings::global_illumination).
+         *        The same geometry gets them as gets a distance field
+         *        (@c assets::build_mesh_surface_cards).
+         */
+        void set_surface_cards(bool enabled) noexcept;
+
+        /**
          * @brief The path, relative to the content root, of the asset @p id
          *        names in the installed database, or @c std::nullopt (no
          *        database, or a GUID it does not know).
@@ -609,10 +619,14 @@ namespace rendering_engine
         const assets::asset_database* m_database{nullptr};
         assets::derived_data_cache* m_derived_data{nullptr};
         std::atomic<bool> m_distance_fields{false};
+        std::atomic<bool> m_surface_cards{false};
 
         // Builds @p geometry's distance field on the worker pool and sets it
         // on @p asset in pump().
-        void queue_distance_field(const std::shared_ptr<mesh_asset>& asset, assets::mesh_data geometry);
+        void queue_surface_data(const std::shared_ptr<mesh_asset>& asset,
+                                assets::mesh_data geometry,
+                                bool distance_field,
+                                bool surface_cards);
 
         // One piece of asynchronous work. `run` executes on a worker (or
         // inline without a pool) and touches only the state its closure

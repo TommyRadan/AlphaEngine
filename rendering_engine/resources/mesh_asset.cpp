@@ -112,6 +112,10 @@ namespace rendering_engine
         {
             asset->distance_field = std::make_shared<const assets::mesh_distance_field>(*data.distance_field);
         }
+        if (!data.surface_cards.empty())
+        {
+            asset->surface_cards = std::make_shared<const std::vector<assets::surface_card>>(data.surface_cards);
+        }
 
         // Object-space bounds for frustum culling: trust the builder's box
         // when it supplied one (an importer's record may not lead with the

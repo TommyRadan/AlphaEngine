@@ -109,6 +109,20 @@ namespace rendering_engine
             return std::nullopt;
         }
 
+        std::optional<global_illumination_mode> parse_global_illumination_mode(std::string_view text)
+        {
+            text = core::trim(text);
+            for (const global_illumination_mode mode :
+                 {global_illumination_mode::baked, global_illumination_mode::dynamic})
+            {
+                if (core::equals_ignoring_case(text, global_illumination_mode_name(mode)))
+                {
+                    return mode;
+                }
+            }
+            return std::nullopt;
+        }
+
         std::optional<d3d12_adapter> parse_d3d12_adapter(std::string_view text)
         {
             text = core::trim(text);
@@ -441,6 +455,37 @@ namespace rendering_engine
             .with_cli("--dynamic-gi-probe-budget")
             .with_help("  --dynamic-gi-probe-budget <n>\n"
                        "                           most dynamic irradiance probes updated a frame\n");
+        graphics_section
+            .add_choice(
+                "global_illumination",
+                [](std::string_view s) { return parse_global_illumination_mode(s).has_value(); },
+                [](graphics_settings& s, std::string_view text)
+                { s.global_illumination = *parse_global_illumination_mode(text); },
+                [](const graphics_settings& s) -> std::string
+                { return global_illumination_mode_name(s.global_illumination); },
+                "baked or dynamic")
+            .with_env("ALPHAENGINE_GLOBAL_ILLUMINATION")
+            .with_cli("--global-illumination")
+            .with_help("  --global-illumination <m> diffuse indirect light: baked (lightmaps and volumes) or\n"
+                       "                           dynamic (the surface cache)\n");
+        graphics_section
+            .add_count("surface_cache_resolution",
+                       &graphics_settings::surface_cache_resolution,
+                       graphics_settings::min_surface_cache_resolution,
+                       graphics_settings::max_surface_cache_resolution)
+            .with_env("ALPHAENGINE_SURFACE_CACHE_RESOLUTION")
+            .with_cli("--surface-cache-resolution")
+            .with_help("  --surface-cache-resolution <n>\n"
+                       "                           edge of the surface cache's atlas in texels\n");
+        graphics_section
+            .add_count("surface_cache_capture_budget",
+                       &graphics_settings::surface_cache_capture_budget,
+                       1,
+                       graphics_settings::max_surface_cache_capture_budget)
+            .with_env("ALPHAENGINE_SURFACE_CACHE_CAPTURE_BUDGET")
+            .with_cli("--surface-cache-capture-budget")
+            .with_help("  --surface-cache-capture-budget <n>\n"
+                       "                           most surface cards captured a frame\n");
         graphics_section.add_count("anisotropy", &graphics_settings::anisotropy, 1, graphics_settings::max_anisotropy)
             .with_env("ALPHAENGINE_ANISOTROPY")
             .with_cli("--anisotropy")

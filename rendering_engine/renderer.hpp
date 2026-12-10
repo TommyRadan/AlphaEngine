@@ -56,6 +56,7 @@ namespace rendering_engine
     class light_function_atlas;
     class light_profile_atlas;
     class global_distance_field_volume;
+    struct surface_cache;
     class ray_tracing_scene;
     class reflection_probe_atlas;
     struct particle_system;
@@ -437,6 +438,12 @@ namespace rendering_engine
         const global_distance_field_volume* global_distance_field() const noexcept;
 
         /**
+         * @brief The surface cache, while @c graphics_settings::global_illumination was @c dynamic at init and the
+         *        device keeps it; null otherwise.
+         */
+        const rendering_engine::surface_cache* surface_cache() const noexcept;
+
+        /**
          * @brief Whether the dynamic irradiance volumes update their probes: @c graphics_settings::dynamic_gi was
          *        on at @ref init and the device has ray queries (see @ref dynamic_irradiance_pass).
          */
@@ -722,6 +729,8 @@ namespace rendering_engine
         std::unique_ptr<ray_tracing_scene> m_ray_tracing;
         // The global distance field (graphics_settings::distance_fields).
         std::unique_ptr<global_distance_field_volume> m_global_distance_field;
+        // The surface cache (graphics_settings::global_illumination dynamic).
+        std::unique_ptr<rendering_engine::surface_cache> m_surface_cache;
 
         // Whether the frame has a dynamic irradiance volume to update.
         bool dynamic_irradiance_runs() const noexcept;

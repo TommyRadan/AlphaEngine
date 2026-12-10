@@ -157,6 +157,14 @@ namespace rendering_engine
         // @ref depth_prepassed_compare. Cached like the other twins.
         gpu::pipeline depth_prepassed_pipeline(bool mirrored);
 
+        // The surface cache's capture twin of @ref pipeline(bool)
+        // (@ref surface_capture_variant), which draws a surface card into
+        // the cache's atlas, or an invalid handle where the instance is not
+        // captured: its template writes no capture
+        // (@c material_template_descriptor::surface_capture), or it is
+        // transparent, skinned or instanced. Cached like the other twins.
+        gpu::pipeline surface_capture_pipeline();
+
         // Whether the instance draws the clusters the GPU culling keeps
         // through its template's mesh variants
         // (@ref material_template::mesh_variants): the template builds
@@ -457,6 +465,7 @@ namespace rendering_engine
         // invalid until first asked for.
         std::array<gpu::pipeline, 2> m_depth_prepass_pipelines{};
         std::array<gpu::pipeline, 2> m_surface_prepass_pipelines{};
+        gpu::pipeline m_surface_capture_pipeline{};
         std::array<gpu::pipeline, 2> m_depth_prepassed_pipelines{};
 
         // The mesh twins, at mesh_variant * 2 + mirroring.

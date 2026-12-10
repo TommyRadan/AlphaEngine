@@ -98,6 +98,18 @@ ae_fragment_output ps_main(vertex_output input, bool front_facing : SV_IsFrontFa
 #endif
     return surface_target_texel(front_facing ? surface.normal : -surface.normal, surface.roughness);
 #endif
+#ifdef AE_SURFACE_CAPTURE
+    // The surface cache's capture of a card: the base colour, the shading
+    // normal and the emission, no lighting (include/order_independent.hlsli).
+#ifdef ALPHA_TEST
+    if (cutOut)
+    {
+        discard;
+    }
+#endif
+    return ae_surface_capture_result(
+        surface.base_color, front_facing ? surface.normal : -surface.normal, surface.emissive, input.position);
+#endif
 
     lit_surface lit;
     lit.albedo = surface.base_color;

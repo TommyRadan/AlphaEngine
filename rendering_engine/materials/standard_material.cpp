@@ -189,6 +189,8 @@ namespace rendering_engine
         // Its fragment stage writes the depth pre-pass's surface target
         // (AE_SURFACE_PREPASS), as every material graph's does.
         descriptor.surface_prepass = true;
+        // And the surface cache's capture of a card (AE_SURFACE_CAPTURE).
+        descriptor.surface_capture = true;
 
         // Position+uv+normal+tangent stream; the layout helper bakes the
         // attribute offsets that match vertex_position_uv_normal_tangent.

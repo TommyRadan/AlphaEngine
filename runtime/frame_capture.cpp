@@ -17,6 +17,7 @@
 #include <rendering_engine/gpu/shader_compiler.hpp>
 #include <rendering_engine/gpu/texture.hpp>
 #include <rendering_engine/lighting/global_distance_field_volume.hpp>
+#include <rendering_engine/lighting/surface_cache.hpp>
 #include <rendering_engine/renderer.hpp>
 #include <rendering_engine/resources/texture_streamer.hpp>
 #include <rendering_engine/resources/virtual_texture.hpp>
@@ -175,6 +176,20 @@ void runtime::frame_capture::after_frame(unsigned int frame_number,
                 {"pending_chunks", field->plan().pending_chunks()},
                 {"missing_chunks", field->plan().missing_chunks()},
                 {"ready_levels", ready},
+            };
+        }
+        // The surface cache of dynamic global illumination, while it runs.
+        if (const rendering_engine::surface_cache* cache = renderer.surface_cache())
+        {
+            const rendering_engine::surface_cache_counts counts = cache->plan().counts();
+            line["surface_cache"] = {
+                {"memory_bytes", cache->memory_bytes()},
+                {"instances", counts.instances},
+                {"cards", counts.cards},
+                {"texels", counts.texels},
+                {"pending_cards", counts.pending},
+                {"captured", cache->captured()},
+                {"without_room", counts.without_room},
             };
         }
 

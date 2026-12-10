@@ -58,6 +58,7 @@ namespace rendering_engine
         inline constexpr const char* light_clusters = "light_clusters";
         inline constexpr const char* particle_simulation = "particle_simulation";
         inline constexpr const char* particle_field_collision = "particle_field_collision";
+        inline constexpr const char* surface_cache_capture = "surface_cache_capture";
         inline constexpr const char* depth_prepass = "depth_prepass";
         inline constexpr const char* ambient_occlusion = "ambient_occlusion";
         inline constexpr const char* ray_traced_shadows = "ray_traced_shadows";

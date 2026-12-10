@@ -236,6 +236,14 @@ namespace rendering_engine
         // leaving no surface where it covers.
         bool surface_prepass{false};
 
+        // Whether the template's fragment stage, compiled with
+        // @c AE_SURFACE_CAPTURE, writes a surface card's capture into the
+        // surface cache (lighting/surface_cache.hpp: albedo, normal, depth
+        // and emission; @c pipeline_variant_key::capture): @c standard and
+        // the material graphs. A template without one is left out of the
+        // cache.
+        bool surface_capture{false};
+
         // Whether the depth pre-pass may lay this template's opaque
         // surfaces down through their vertex stage alone (see
         // @ref material::draws_in_depth_prepass). Clear it for a template
@@ -549,6 +557,9 @@ namespace rendering_engine
             // The fragment stage compiled with AE_SURFACE_PREPASS, made the
             // first time a surface pre-pass variant asks.
             gpu::shader_module surface{};
+            // The fragment stage compiled with AE_SURFACE_CAPTURE, made the
+            // first time a capture variant asks.
+            gpu::shader_module capture{};
         };
 
         // Compile (or fetch) the stage pair for @p keywords.

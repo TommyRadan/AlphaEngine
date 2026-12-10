@@ -44,12 +44,18 @@ namespace rendering_engine
         // write, [59, 62) depth compare, [62] depth only, [63] mesh. Every
         // field fits its width. A depth-only key blends nothing (its
         // blending is always none, @ref depth_prepass_variant), so its
-        // blending bits hold the surface flag instead.
+        // blending bits hold the surface flag instead; a capture key blends
+        // nothing either (@ref surface_capture_variant), and its blending
+        // bits hold 7, which no blend mode takes.
         static_assert(static_cast<uint64_t>(gpu::compare_function::always) < 8, "depth compare packs into 3 bits");
         constexpr uint32_t keyword_bits = first_template_keyword_bit + max_template_keywords;
         static_assert(keyword_bits == 49, "the engine's and a template's keywords fill the low 49 bits");
         uint64_t packed = keywords;
-        packed |= (depth_only ? static_cast<uint64_t>(surface ? 1u : 0u) : static_cast<uint64_t>(blending)) << 49;
+        static_assert(static_cast<uint64_t>(blend_mode::multiply) < 7, "blend modes leave 7 to the capture flag");
+        const uint64_t blend_bits = depth_only ? static_cast<uint64_t>(surface ? 1u : 0u)
+                                    : capture  ? 7u
+                                               : static_cast<uint64_t>(blending);
+        packed |= blend_bits << 49;
         packed |= static_cast<uint64_t>(cull) << 52;
         packed |= static_cast<uint64_t>(front) << 54;
         packed |= static_cast<uint64_t>(polygon) << 55;
@@ -136,6 +142,33 @@ namespace rendering_engine
         pipeline_variant_key prepass = depth_prepass_variant(key);
         prepass.surface = true;
         return prepass;
+    }
+
+    pipeline_variant_key surface_capture_variant(const pipeline_variant_key& key)
+    {
+        pipeline_variant_key capture = key;
+        capture.blending = blend_mode::none;
+        capture.cull = gpu::cull_mode::none;
+        capture.depth_test = true;
+        capture.depth_write = true;
+        capture.depth_compare = gpu::compare_function::less;
+        capture.depth_only = false;
+        capture.surface = false;
+        capture.mesh = false;
+        capture.capture = true;
+        return capture;
+    }
+
+    gpu::attachment_formats surface_capture_attachments()
+    {
+        gpu::attachment_formats formats{};
+        formats.color[0] = gpu::texture_format::rgba8_unorm;
+        formats.color[1] = gpu::texture_format::rgba16_float;
+        formats.color[2] = gpu::texture_format::rgba16_float;
+        formats.color_count = 3;
+        formats.has_depth = true;
+        formats.depth = gpu::texture_format::depth24;
+        return formats;
     }
 
     pipeline_variant_key depth_prepassed_variant(const pipeline_variant_key& key)

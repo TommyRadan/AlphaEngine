@@ -23,6 +23,18 @@ namespace rendering_engine
         return "unknown";
     }
 
+    const char* global_illumination_mode_name(global_illumination_mode mode) noexcept
+    {
+        switch (mode)
+        {
+        case global_illumination_mode::baked:
+            return "baked";
+        case global_illumination_mode::dynamic:
+            return "dynamic";
+        }
+        return "unknown";
+    }
+
     const char* hdr_output_mode_name(hdr_output_mode mode) noexcept
     {
         switch (mode)

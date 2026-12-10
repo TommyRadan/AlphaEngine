@@ -34,6 +34,7 @@
 #include <rendering_engine/lighting/light_profiles.hpp>
 #include <rendering_engine/lighting/ray_tracing_scene.hpp>
 #include <rendering_engine/lighting/reflection_probe_atlas.hpp>
+#include <rendering_engine/lighting/surface_cache.hpp>
 #include <rendering_engine/materials/grid_material.hpp>
 #include <rendering_engine/materials/standard_material.hpp>
 #include <rendering_engine/particles/particle_passes.hpp>
@@ -73,6 +74,7 @@
 #include <rendering_engine/passes/shadow_settings.hpp>
 #include <rendering_engine/passes/skybox_pass.hpp>
 #include <rendering_engine/passes/subsurface_scattering_pass.hpp>
+#include <rendering_engine/passes/surface_cache_capture_pass.hpp>
 #include <rendering_engine/passes/ui_pass.hpp>
 #include <rendering_engine/passes/virtual_shadow_pass.hpp>
 #include <rendering_engine/passes/virtual_texture_feedback_pass.hpp>
@@ -547,6 +549,35 @@ void rendering_engine::renderer::init(const render_services& services)
             LOG_WRN("renderer: distance fields asked for, but the device cannot compose them; they stay off");
         }
     }
+    // The surface cache of dynamic global illumination, on a device with
+    // compute; the asset cache then places the cards of the rigid meshes
+    // that arrive without them.
+    if (graphics.global_illumination == global_illumination_mode::dynamic)
+    {
+        if (device.features().compute)
+        {
+            m_surface_cache = std::make_unique<rendering_engine::surface_cache>(
+                device, graphics.surface_cache_resolution, graphics.surface_cache_capture_budget);
+            if (!m_surface_cache->supported())
+            {
+                m_surface_cache.reset();
+            }
+        }
+        if (m_surface_cache != nullptr)
+        {
+            LOG_INF("renderer: dynamic global illumination keeps a surface cache of %u texels a side",
+                    m_surface_cache->plan().atlas_size());
+            if (m_services.assets != nullptr)
+            {
+                m_services.assets->set_surface_cards(true);
+            }
+        }
+        else
+        {
+            LOG_WRN("renderer: dynamic global illumination asked for, but the device cannot keep a surface cache; "
+                    "the lighting stays baked");
+        }
+    }
     m_split_submit = graphics.split_submit;
     // The passes that can run on the async compute queue run there when
     // the device has one of its own (auto) or always (on), as work on the
@@ -731,6 +762,10 @@ void rendering_engine::renderer::init(const render_services& services)
     // post_settings::screen_space_reflections enables them.
     add_pass(std::make_unique<screen_space_reflection_pass>(device), pass_placement::in(render_stage::scene));
     add_pass(std::move(scene), pass_placement::in(render_stage::scene));
+    // The surface cache's cards, captured in the primary view with the
+    // scene pass's per-frame group; it records nothing without a cache or
+    // a card to capture.
+    add_pass(std::make_unique<surface_cache_capture_pass>(), pass_placement::in(render_stage::scene));
     // The screen-space subsurface diffusion blurs, in place, the diffuse
     // light the scattering materials hand it apart, before the sky and
     // the particles draw over the scene; it records nothing on a frame
@@ -835,6 +870,7 @@ void rendering_engine::renderer::init(const render_services& services)
     m_passes.import_external(frame_resources::grading_lut.name);
     m_passes.import_external(frame_resources::reflection_probes.name);
     m_passes.import_external(frame_resources::particles.name);
+    m_passes.import_external(frame_resources::surface_cache.name);
     m_passes.import_external(frame_resources::decal_atlas.name);
     m_passes.import_external(frame_resources::baked_lighting.name);
     m_passes.import_external(frame_resources::light_profiles.name);
@@ -908,9 +944,11 @@ void rendering_engine::renderer::quit()
     m_light_functions.reset();
     m_ray_tracing.reset();
     m_global_distance_field.reset();
+    m_surface_cache.reset();
     if (m_services.assets != nullptr)
     {
         m_services.assets->set_distance_fields(false);
+        m_services.assets->set_surface_cards(false);
     }
     m_pass_list_changed = false;
     m_overlay = nullptr;
@@ -1203,6 +1241,13 @@ void rendering_engine::renderer::render()
     {
         const core::math::mat4& eye = m_frame_views[primary].proxy->world;
         m_global_distance_field->update(m_world, core::math::vec3{eye.m[12], eye.m[13], eye.m[14]}, *encoder);
+    }
+    // The surface cache's tiles and this frame's cards to capture, around
+    // the same camera; the capture pass draws them in the primary view.
+    if (m_surface_cache != nullptr && primary < m_frame_views.size() && m_frame_views[primary].proxy != nullptr)
+    {
+        const core::math::mat4& eye = m_frame_views[primary].proxy->world;
+        m_surface_cache->update(m_world, core::math::vec3{eye.m[12], eye.m[13], eye.m[14]});
     }
     // The particle effects take their places in the particle buffer and
     // the frame's emitter tables are uploaded before any view simulates or
@@ -1539,6 +1584,10 @@ void rendering_engine::renderer::begin_view(frame_context& ctx,
         store.publish(frame_resources::global_distance_field, m_global_distance_field->data());
     }
     store.publish(frame_resources::particles, particle_data{m_particles.get()});
+    if (m_surface_cache != nullptr)
+    {
+        store.publish(frame_resources::surface_cache, surface_cache_data{m_surface_cache.get()});
+    }
     // The top level, for the ray-traced shadows, whose pass runs while it
     // is published, and with the surfaces for the ray-traced reflections.
     if (const gpu::acceleration_structure scene =
@@ -2120,6 +2169,11 @@ bool rendering_engine::renderer::ray_traced_shadows_active() const noexcept
 bool rendering_engine::renderer::ray_traced_reflections_active() const noexcept
 {
     return m_ray_traced_reflections;
+}
+
+const rendering_engine::surface_cache* rendering_engine::renderer::surface_cache() const noexcept
+{
+    return m_surface_cache.get();
 }
 
 const rendering_engine::global_distance_field_volume* rendering_engine::renderer::global_distance_field() const noexcept

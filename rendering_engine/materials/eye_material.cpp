@@ -310,6 +310,7 @@ namespace rendering_engine
         descriptor.fragment_shader = gpu::shader_variant{occlusion_shader};
         descriptor.mesh_stage = false;
         descriptor.surface_prepass = false;
+        descriptor.surface_capture = false;
         descriptor.material_layout = {};
         descriptor.material_record_size = 0;
         descriptor.shadow_caster = {};
