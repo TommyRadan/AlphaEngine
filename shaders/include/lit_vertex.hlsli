@@ -290,6 +290,20 @@ void ms_main(uint3 group : SV_GroupID,
     uint task = group.x + group.y * AE_MESH_LAUNCH_ROW;
     // A launch spans whole rows; the workgroups past the batch's tasks
     // draw nothing.
+#if defined(AE_DIAG_MS) && AE_DIAG_MS == 1
+    // diag: no buffer reads, no output (the writes below never run, but
+    // the validator wants every output written somewhere).
+    uint never = batchIndex == 0xffffffffu ? 1u : 0u;
+    SetMeshOutputCounts(never * 3u, never);
+    if (never != 0u && lane < 3u)
+    {
+        verts[lane] = (vertex_output)0;
+        if (lane == 0u)
+        {
+            triangles[0] = uint3(0u, 1u, 2u);
+        }
+    }
+#else
     MeshBatch batch = u_mesh_batches[batchIndex];
     MeshMember member = (MeshMember)0;
     uint geometry = 0u;
@@ -304,6 +318,26 @@ void ms_main(uint3 group : SV_GroupID,
         geometry = asuint(u_mesh_clusters[cluster + 3u].w);
         vertexCount = u_mesh_cluster_geometry[geometry];
     }
+#if defined(AE_DIAG_MS) && AE_DIAG_MS == 2
+    // diag: the task's reads, no output (unless they read an impossible
+    // value, which keeps them from being compiled away).
+    uint impossible = (vertexCount == 0xdeadbeefu && triangleCount == 0xdeadu && geometry == 1u) ? 1u : 0u;
+    SetMeshOutputCounts(impossible * 3u, impossible);
+    if (impossible != 0u && lane < 3u)
+    {
+        verts[lane] = (vertex_output)0;
+        if (lane == 0u)
+        {
+            triangles[0] = uint3(0u, 1u, 2u);
+        }
+    }
+    return;
+#endif
+#if defined(AE_DIAG_MS) && AE_DIAG_MS == 3
+    // diag: counts and corners held to the declared outputs.
+    vertexCount = min(vertexCount, (uint)AE_MESH_MAX_VERTICES);
+    triangleCount = min(triangleCount, (uint)AE_MESH_MAX_TRIANGLES);
+#endif
     // Once per workgroup, before any output is written.
     SetMeshOutputCounts(vertexCount, triangleCount);
 
@@ -323,13 +357,37 @@ void ms_main(uint3 group : SV_GroupID,
 #else
         input.ae_vertex_id = vertex;
 #endif
+#if defined(AE_DIAG_MS) && AE_DIAG_MS == 4
+        // diag: the vertex placed by the member's rows alone, no draw record,
+        // frame block or baked lighting read.
+        vertex_output plain = (vertex_output)0;
+        float4 localPoint = float4(input.position, 1.0);
+        float3 placed = float3(dot(member.worldRows[0], localPoint), dot(member.worldRows[1], localPoint), dot(member.worldRows[2], localPoint));
+        plain.position = float4(placed.xy * 0.01, 0.5, 1.0);
+        plain.worldPosition = placed;
+        plain.worldNormal = input.normal;
+        plain.texCoord = input.uv;
+        verts[lane] = plain;
+#elif defined(AE_DIAG_MS) && AE_DIAG_MS == 5
+        // diag: no vertex record read either.
+        vertex_output plain = (vertex_output)0;
+        plain.position = float4(float(lane) * 0.01, 0.0, 0.5, 1.0);
+        verts[lane] = plain;
+#else
         verts[lane] = lit_vertex(input);
+#endif
     }
     for (uint t = lane; t < triangleCount; t += AE_MESH_MAX_VERTICES)
     {
         uint corners = u_mesh_cluster_geometry[geometry + 1u + vertexCount + t];
+#if defined(AE_DIAG_MS) && AE_DIAG_MS == 3
+        triangles[t] = min(uint3(corners & 0xffu, (corners >> 8) & 0xffu, (corners >> 16) & 0xffu),
+                           uint3(vertexCount - 1u, vertexCount - 1u, vertexCount - 1u));
+#else
         triangles[t] = uint3(corners & 0xffu, (corners >> 8) & 0xffu, (corners >> 16) & 0xffu);
+#endif
     }
+#endif
 }
 #endif // AE_MESH_SHADER
 

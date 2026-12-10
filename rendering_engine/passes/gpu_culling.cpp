@@ -7,6 +7,7 @@
 #include <array>
 #include <bit>
 #include <cmath>
+#include <cstdlib>
 #include <vector>
 
 #include <core/log.hpp>
@@ -584,6 +585,42 @@ namespace rendering_engine
 
     void gpu_culling::draw_meshes(gpu::render_pass_encoder& encoder, uint32_t batch, uint32_t record_set) const
     {
+        // diag: 1 skips the launch, 2 launches a workgroup per record slot
+        // directly instead of through the indirect arguments.
+        static const int mode = []
+        {
+            const char* value = std::getenv("ALPHAENGINE_DIAG_MESH_LAUNCH");
+            return value != nullptr ? std::atoi(value) : 0;
+        }();
+        static int logged = 0;
+        const gpu_cull_batch& entry = m_frame_batches[batch];
+        if (logged < 40)
+        {
+            ++logged;
+            LOG_WRN("diag: %s mesh launch: batch %u of %zu, set %u, members %u+%u, records %u+%u, vertex words %u, "
+                    "members %u, slots %u, mode %d",
+                    m_name,
+                    batch,
+                    m_frame_batches.size(),
+                    record_set,
+                    entry.first_member,
+                    entry.member_count,
+                    entry.first_record,
+                    entry.record_count,
+                    entry.vertex_words,
+                    m_member_count,
+                    m_slot_count,
+                    mode);
+        }
+        if (mode == 1)
+        {
+            return;
+        }
+        if (mode == 2)
+        {
+            encoder.draw_mesh_tasks(std::max<uint32_t>(entry.record_count, 1), 1, 1);
+            return;
+        }
         encoder.draw_mesh_tasks_indirect(
             m_launches[record_set], static_cast<std::size_t>(batch) * mesh_launch_stride, 1, mesh_launch_stride);
     }

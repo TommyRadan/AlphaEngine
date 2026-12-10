@@ -612,10 +612,16 @@ namespace rendering_engine::gpu
         const std::string entry_point =
             std::string{options.entry_point.empty() ? default_entry_point(stage) : options.entry_point};
 
+        // diag: an experiment's switch for the mesh stage.
+        shader_defines defines = options.defines;
+        if (const char* diag = std::getenv("ALPHAENGINE_DIAG_MS"); diag != nullptr && target == shader_target::dxil)
+        {
+            defines.emplace_back("AE_DIAG_MS", diag);
+        }
         // The configuration the key hashes: the target, the entry point,
         // then each definition as DXC is handed it.
         std::string configuration = std::string{shader_target_name(target)} + "\n" + entry_point + "\n";
-        for (const auto& [define, value] : options.defines)
+        for (const auto& [define, value] : defines)
         {
             configuration += define;
             configuration += '=';
@@ -631,7 +637,7 @@ namespace rendering_engine::gpu
             [&]
             {
                 detail::dxc_output output =
-                    detail::compile_with_dxc(source, stage, options.defines, name, entry_point, target);
+                    detail::compile_with_dxc(source, stage, defines, name, entry_point, target);
                 if (output.code.empty())
                 {
                     fail(name, stage, "failed to compile", output.diagnostics.c_str());

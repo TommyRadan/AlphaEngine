@@ -248,6 +248,28 @@ namespace rendering_engine
             std::memcpy(&records[i * m_clusters.unit_words], &packed, sizeof(packed));
         }
         placed.clusters = place_words(m_clusters, records);
+        {
+            // diag: what the mesh stage will read of this mesh.
+            uint32_t most_vertices = 0;
+            uint32_t most_triangles = 0;
+            for (std::size_t i = 0; i < offsets.size(); ++i)
+            {
+                most_vertices = std::max(most_vertices, geometry[offsets[i]]);
+                most_triangles = std::max(most_triangles, clusters[i].index_count / 3);
+            }
+            LOG_WRN("diag: mesh arena: page %u, %zu clusters at record %llu (%llu records held), geometry %u "
+                    "(%zu words, %llu words held), at most %u vertices and %u triangles a cluster, %llu indices",
+                    placed.page,
+                    clusters.size(),
+                    static_cast<unsigned long long>(placed.clusters.offset),
+                    static_cast<unsigned long long>(m_clusters.allocator.capacity()),
+                    geometry_base,
+                    geometry.size(),
+                    static_cast<unsigned long long>(m_geometry.allocator.capacity()),
+                    most_vertices,
+                    most_triangles,
+                    static_cast<unsigned long long>(indices.size()));
+        }
         if (placed.clusters.size == 0 && placed.cluster_geometry.size != 0)
         {
             m_geometry.allocator.free(placed.cluster_geometry);

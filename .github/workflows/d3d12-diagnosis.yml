@@ -148,9 +148,10 @@ jobs:
                 "diag/${name}.log" | sed -E 's/^[^|]*\| //' | cut -c1-400 | head -n 40
               if grep -q "diag: " "diag/${name}.log"; then
                 echo "--- diagnostic lines: mesh pipelines and removals"
-                grep "diag: " "diag/${name}.log" | sed -E 's/^[^|]*\| //' | grep -E "mesh|REMOVED|removed" | head -n 60
+                grep "diag: " "diag/${name}.log" | sed -E 's/^[^|]*\| //' | grep -vE "mesh pipeline|recording pass|submission [0-9]+ .*finished" \
+                  | grep -E "mesh|REMOVED|removed|quit|waiting" | head -n 60
                 echo "--- the last diagnostic lines"
-                grep "diag: " "diag/${name}.log" | sed -E 's/^[^|]*\| //' | tail -n 25
+                grep "diag: " "diag/${name}.log" | sed -E 's/^[^|]*\| //' | grep -v "mesh pipeline" | tail -n 25
               fi
               if grep -qE "REMOVED|RemoveDevice" "diag/${name}.log"; then
                 echo "--- the log before the first removal"
@@ -160,18 +161,17 @@ jobs:
               fi
             } 2>&1 | tee -a diag/summary.txt
           done <<'VARIANTS'
-          base|native|60|on|
-          mesh_off|native|60|on|ALPHAENGINE_MESH_SHADERS=off
-          shader_cache_off|native|60|on|ALPHAENGINE_SHADER_CACHE=off
-          base_again|native|60|on|
-          gpu_culling_off|native|60|on|ALPHAENGINE_GPU_CULLING=off
-          cluster_off|native|60|on|ALPHAENGINE_CLUSTER_CULLING=off
-          no_debug_layer|native|60|off|
-          lua|lua|60|on|
-          dynamic_gi_off|native|60|on|ALPHAENGINE_DYNAMIC_GI=off
-          probes_off|native|60|on|ALPHAENGINE_REFLECTION_PROBE_BUDGET=1
-          sync_passes|native|20|on|ALPHAENGINE_DIAG_SYNC_PASSES=1
-          gpu_validation|native|10|gpu|
+          base|native|20|on|
+          ms1_no_reads|native|20|on|ALPHAENGINE_DIAG_MS=1 ALPHAENGINE_SHADER_CACHE=off
+          ms2_task_reads|native|20|on|ALPHAENGINE_DIAG_MS=2 ALPHAENGINE_SHADER_CACHE=off
+          ms3_clamped|native|20|on|ALPHAENGINE_DIAG_MS=3 ALPHAENGINE_SHADER_CACHE=off
+          ms4_no_lit_vertex|native|20|on|ALPHAENGINE_DIAG_MS=4 ALPHAENGINE_SHADER_CACHE=off
+          ms5_no_vertex_reads|native|20|on|ALPHAENGINE_DIAG_MS=5 ALPHAENGINE_SHADER_CACHE=off
+          launch_skipped|native|20|on|ALPHAENGINE_DIAG_MESH_LAUNCH=1
+          launch_direct|native|20|on|ALPHAENGINE_DIAG_MESH_LAUNCH=2
+          quit_wait|native|20|on|ALPHAENGINE_DIAG_QUIT_SLEEP=5000
+          sync_passes|native|5|on|ALPHAENGINE_DIAG_SYNC_PASSES=1
+          gpu_validation|native|5|gpu|
           VARIANTS
           exit 0
 
@@ -202,6 +202,30 @@ jobs:
           else
           {
             Write-Host "No crash reports"
+          }
+
+      - name: Symbolized minidumps
+        if: always()
+        timeout-minutes: 30
+        shell: pwsh
+        run: |
+          $cdb = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe"
+          if (-not (Test-Path $cdb))
+          {
+            Write-Host "cdb.exe is missing: $cdb"
+            Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10" -ErrorAction SilentlyContinue | Out-Host
+            exit 0
+          }
+          $crashes = Join-Path $env:APPDATA "AlphaEngine\AlphaEngine\crashes"
+          $symbols = "srv*C:\symcache*https://msdl.microsoft.com/download/symbols"
+          $dumps = Get-ChildItem $crashes -Filter *.dmp -ErrorAction SilentlyContinue | Sort-Object LastWriteTime
+          foreach ($dump in $dumps)
+          {
+            Write-Host "===== $($dump.Name)"
+            $commands = ".symopt+ 0x40; .reload; .lastevent; .ecxr; kn 30; ~*kn 40; q"
+            & $cdb -z $dump.FullName -y $symbols -i "${{ github.workspace }}\build-consumer\bin\native_game" -c $commands 2>&1 `
+              | Where-Object { $_ -notmatch '^(\*\*\*|DBGHELP|SYMSRV|Symbol search|Executable search|Loading|\s*$)' } `
+              | Select-Object -First 400 | Out-Host
           }
 
       - name: Summary

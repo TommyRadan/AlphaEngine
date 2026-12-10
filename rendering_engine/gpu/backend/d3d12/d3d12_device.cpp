@@ -375,6 +375,13 @@ namespace rendering_engine::gpu::backend::d3d12
             return;
         }
         LOG_INF("Quit gpu::backend::d3d12::d3d12_device");
+        const auto diag_step = [this](const char* step)
+        {
+            if (m_removed)
+            {
+                LOG_WRN("diag: quit of a removed device: %s", step);
+            }
+        };
         if (m_removed)
         {
             // A removed device's fences read as passed whatever its queue
@@ -391,7 +398,9 @@ namespace rendering_engine::gpu::backend::d3d12
             m_transfer.flush();
             m_frame.wait_idle();
         }
+        diag_step("transfer");
         m_transfer.destroy();
+        diag_step("resources");
         // Nothing executes any more: every resource goes now, before the
         // allocator its memory came from.
         destroy_acceleration_structures();
@@ -427,6 +436,7 @@ namespace rendering_engine::gpu::backend::d3d12
                     record.allocation->Release();
                 }
             });
+        diag_step("records");
         m_buffers.clear();
         m_textures.clear();
         m_samplers.clear();
@@ -439,6 +449,7 @@ namespace rendering_engine::gpu::backend::d3d12
         m_render_targets.clear();
         m_draw_signatures.clear();
         m_mesh_signatures.clear();
+        diag_step("pipeline cache");
         m_pipeline_cache.destroy();
         m_sampler_tables.clear();
         m_mip_sources.clear();
@@ -446,10 +457,13 @@ namespace rendering_engine::gpu::backend::d3d12
         m_upload_buffer = {};
         m_upload_data = nullptr;
         m_instance_index_buffer = {};
+        diag_step("swapchain");
         m_swapchain.destroy();
         // The deferred releases run as the frame goes, while the heaps
         // and the allocator they return to are still there.
+        diag_step("frame");
         m_frame.destroy();
+        diag_step("pools");
         if (m_host_pool != nullptr)
         {
             m_host_pool->Release();
@@ -465,18 +479,23 @@ namespace rendering_engine::gpu::backend::d3d12
             m_allocator->Release();
             m_allocator = nullptr;
         }
+        diag_step("heaps");
         m_view_heap.destroy();
         m_sampler_heap.destroy();
         m_view_cpu_heap.destroy();
         m_sampler_cpu_heap.destroy();
         m_rtv_heap.destroy();
         m_dsv_heap.destroy();
+        diag_step("messages");
         m_messages.detach();
+        diag_step("queue");
         m_queue.Reset();
+        diag_step("device");
         m_device5.Reset();
         m_device.Reset();
         m_adapter.Reset();
         m_factory.Reset();
+        diag_step("done");
         m_initialised = false;
     }
 
