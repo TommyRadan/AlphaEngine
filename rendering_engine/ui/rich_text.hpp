@@ -15,6 +15,10 @@
  * - @c [size=24] ... @c [/size], a size in points;
  * - @c [icon=coin], the icon of that name from the style's @c icon-atlas
  *   (assets/icon_atlas.hpp), drawn inline as tall as the text around it;
+ * - @c [action=jump], a prompt: the icon of the control the player uses
+ *   for that input action, which the label's prompt resolver names
+ *   (@ref label::set_prompt_resolver; the runtime's follows the device the
+ *   player used last and the action's bindings);
  * - @c [[ for a literal @c [.
  *
  * Tags nest; a closing tag ends the innermost open tag of its name and any
@@ -26,6 +30,7 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -55,8 +60,15 @@ namespace rendering_engine::ui
     /** @brief Whether @p a and @p b are the same run in the same style. */
     ALPHA_API bool operator==(const rich_run& a, const rich_run& b);
 
-    /** @brief @p markup as runs in order (see the file comment), adjacent text of one style joined. */
-    ALPHA_API std::vector<rich_run> parse_markup(std::string_view markup);
+    /** @brief The icon a prompt for an input action shows, by the action's name; empty for none. */
+    using prompt_resolver = std::function<std::string(std::string_view action)>;
+
+    /**
+     * @brief @p markup as runs in order (see the file comment), adjacent text
+     *        of one style joined, each @c [action=...] the icon @p prompts
+     *        names (left out without one, or when it names none).
+     */
+    ALPHA_API std::vector<rich_run> parse_markup(std::string_view markup, const prompt_resolver& prompts = {});
 
     /** @brief The text @p markup shows, without its tags (an icon shows nothing). */
     ALPHA_API std::string strip_markup(std::string_view markup);

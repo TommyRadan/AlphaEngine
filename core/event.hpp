@@ -439,6 +439,15 @@ namespace core
     };
 
     /** @brief A gamepad was connected. @ref m_id identifies it in later events. */
+    /** @brief The family of a gamepad, whose buttons a prompt draws: its maker's layout and labels. */
+    enum class gamepad_family
+    {
+        unknown,
+        xbox,
+        playstation,
+        nintendo,
+    };
+
     struct gamepad_connected
     {
         std::uint32_t m_id; /**< Platform joystick instance id, unique for the session. */
@@ -448,6 +457,7 @@ namespace core
          * its serial number when the device reports one. Empty when unknown.
          */
         std::string m_device_key{};
+        gamepad_family m_family{gamepad_family::unknown}; /**< Whose buttons the pad has, as the platform knows it. */
     };
 
     /** @brief The gamepad with id @ref m_id was disconnected. */

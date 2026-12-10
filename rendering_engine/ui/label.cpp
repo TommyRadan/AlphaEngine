@@ -502,6 +502,20 @@ void rendering_engine::ui::label::set_icons(std::shared_ptr<const assets::icon_a
     }
 }
 
+void rendering_engine::ui::label::set_prompt_resolver(prompt_resolver prompts)
+{
+    m_prompts = std::move(prompts);
+    refresh_prompts();
+}
+
+void rendering_engine::ui::label::refresh_prompts()
+{
+    if (m_rich && m_text.find("[action=") != std::string::npos)
+    {
+        layout();
+    }
+}
+
 void rendering_engine::ui::label::set_point_scale(float scale)
 {
     const float wanted = scale > 0.0f ? scale : 1.0f;
@@ -576,7 +590,7 @@ core::math::vec2 rendering_engine::ui::label::layout_rich(float wrap_width, std:
     constexpr float synthetic_slant = 0.2f;
 
     const assets::sdf_font& base = m_font->face();
-    const std::vector<rich_run> runs = parse_markup(m_text);
+    const std::vector<rich_run> runs = parse_markup(m_text, m_prompts);
 
     // The runs cut into pieces at line breaks and, to wrap, after each word's spaces.
     struct piece

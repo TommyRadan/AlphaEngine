@@ -17,6 +17,7 @@
 #include <core/math/vec2.hpp>
 #include <rendering_engine/ui/element.hpp>
 #include <rendering_engine/ui/layout_rect.hpp>
+#include <rendering_engine/ui/rich_text.hpp>
 #include <rendering_engine/ui/sprite_batch.hpp>
 
 namespace assets
@@ -140,6 +141,15 @@ namespace rendering_engine::ui
 
         /** @brief The atlas rich text's icons come from and its texture, held while drawn; null for none. */
         void set_icons(std::shared_ptr<const assets::icon_atlas> atlas, std::shared_ptr<texture_asset> texture);
+
+        /**
+         * @brief What names the icons of rich text's @c [action=...] prompts
+         *        (rendering_engine/ui/rich_text.hpp); none leaves them out.
+         */
+        void set_prompt_resolver(prompt_resolver prompts);
+
+        /** @brief Lays rich text holding a prompt out again, for a prompt that may show another icon now. */
+        void refresh_prompts();
 
         /** @brief Pixels per point of rich text's @c [size] (the UI's scale). */
         void set_point_scale(float scale);
@@ -273,5 +283,6 @@ namespace rendering_engine::ui
         std::shared_ptr<texture_asset> m_icon_texture;
         float m_point_scale{1.0f};
         float m_ellipsis_width{0.0f};
+        prompt_resolver m_prompts;
     };
 } // namespace rendering_engine::ui
