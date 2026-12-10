@@ -1528,6 +1528,24 @@ jobs:
           shadow --screenshot area-shadow-on.png 2>&1 | tee area-shadow-on.log
           shadow --shadowed-area-lights 0 --screenshot area-shadow-off.png 2>&1 | tee area-shadow-off.log
           python3 tests/fixtures/area_shadow/check_shadow.py area-shadow-on.png area-shadow-off.png
+      # The path tracer's white furnace (tests/fixtures/path_tracer_furnace):
+      # a white, lossless sphere in a uniform sky, path traced twice;
+      # check_furnace.py fails unless the sphere is as bright as the sky
+      # within its tolerance and the rerun is the same bytes.
+      - name: Check the path tracer's white furnace
+        if: matrix.name == 'linux-gcc-tools'
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          game="build-consumer/bin/native_game/${{ matrix.configuration_dir }}alpha_consumer_native"
+          furnace() {
+            ${{ matrix.launcher }} "${game}" --project tests/fixtures/path_tracer_furnace --width 320 --height 180 \
+              --frames 20 --frame-time 0.0166667 --path-trace 16 --fail-on-error "$@"
+          }
+          furnace --screenshot furnace-1.png 2>&1 | tee furnace-1.log
+          furnace --screenshot furnace-2.png 2>&1 | tee furnace-2.log
+          python3 tests/fixtures/path_tracer_furnace/check_furnace.py furnace-1.png furnace-2.png
       # Double-precision positions (tests/fixtures/far_crate): a camera
       # following a spinning crate 100 km out, and the same scene at the
       # origin. The renderer draws the far one relative to a render origin

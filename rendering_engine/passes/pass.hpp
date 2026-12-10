@@ -92,6 +92,9 @@ namespace rendering_engine
         inline constexpr const char* surface_cache_debug = "surface_cache_debug";
         // The tools' overlay of the variable shading rates (tools builds).
         inline constexpr const char* variable_rate_shading_overlay = "variable_rate_shading_overlay";
+        // The reference path tracer over the scene colour, at the end of the
+        // scene stage, while graphics.path_tracer asks for it.
+        inline constexpr const char* path_tracer = "path_tracer";
         inline constexpr const char* taa = "taa";
         // The editor's ground grid after the temporal-AA resolve (tools builds).
         inline constexpr const char* editor_grid = "editor_grid";

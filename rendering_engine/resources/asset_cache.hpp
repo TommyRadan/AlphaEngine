@@ -585,6 +585,16 @@ namespace rendering_engine
         void set_surface_cards(bool enabled) noexcept;
 
         /**
+         * @brief Whether a mesh keeps the triangles of its full level on the
+         *        CPU's side (@c mesh_asset::trace_triangles) as it uploads,
+         *        for the path tracer's bounding volume hierarchy: the
+         *        renderer turns it on while its path tracer runs
+         *        (@c graphics_settings::path_tracer). Only indexed, rigid
+         *        geometry whose records lead with a position keeps them.
+         */
+        void set_trace_geometry(bool enabled) noexcept;
+
+        /**
          * @brief The path, relative to the content root, of the asset @p id
          *        names in the installed database, or @c std::nullopt (no
          *        database, or a GUID it does not know).
@@ -638,6 +648,7 @@ namespace rendering_engine
         assets::derived_data_cache* m_derived_data{nullptr};
         std::atomic<bool> m_distance_fields{false};
         std::atomic<bool> m_surface_cards{false};
+        std::atomic<bool> m_trace_geometry{false};
 
         // Builds @p geometry's distance field on the worker pool and sets it
         // on @p asset in pump().

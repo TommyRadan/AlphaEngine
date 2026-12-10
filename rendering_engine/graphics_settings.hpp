@@ -451,6 +451,20 @@ namespace rendering_engine
          */
         uint32_t surface_cache_lighting_budget{64};
 
+        /** @brief The most paths a pixel of @ref path_tracer accumulates. */
+        static constexpr unsigned int max_path_tracer_samples = 1u << 20;
+
+        /**
+         * @brief The paths each pixel of the reference path tracer accumulates, 0 (the default) for none.
+         *
+         * Above 0, on a device with compute, the view's scene colour is path traced from its camera through the
+         * world's placed, rigid meshes (@c rendering_engine::path_tracer_pass), a path a pixel a frame until each
+         * holds this many, restarted whenever the scene, the lights, the sky or the camera change, and the post
+         * chain tonemaps it as usual, so @c --screenshot captures the reference. The asset cache keeps each mesh's
+         * triangles on the CPU's side while it runs. Read once during rendering-engine init.
+         */
+        unsigned int path_tracer{0};
+
         /** @brief Upper bound of @ref local_light_budget. */
         static constexpr unsigned int max_local_light_budget = 65536;
 

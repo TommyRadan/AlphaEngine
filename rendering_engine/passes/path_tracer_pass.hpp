@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+#pragma once
+
+#include <cstdint>
+#include <vector>
+
+#include <rendering_engine/gpu/handle.hpp>
+#include <rendering_engine/lighting/path_tracing_scene.hpp>
+#include <rendering_engine/lighting/traced_lights.hpp>
+#include <rendering_engine/passes/frame_resources.hpp>
+#include <rendering_engine/passes/pass.hpp>
+
+namespace rendering_engine
+{
+    struct render_world;
+
+    /** @brief How the reference path tracer traces. */
+    struct path_tracer_settings
+    {
+        /** @brief The paths each pixel accumulates before the image stops changing. */
+        uint32_t samples{256};
+        /** @brief The paths each pixel adds a frame. */
+        uint32_t samples_per_frame{1};
+        /** @brief The surfaces a path may bounce off after the first it meets. */
+        uint32_t bounces{8};
+        /** @brief The seed of every path's random numbers: the same seed traces the same image. */
+        uint32_t seed{1};
+        /** @brief How far off a surface a ray starts, in world units. */
+        float ray_bias{0.001f};
+    };
+
+    /**
+     * @brief The reference path tracer: the view's scene colour path traced
+     *        from its camera through the world's meshes, accumulated over
+     *        frames (@c shaders/passes/path_trace.hlsl).
+     *
+     * Registered at the end of the scene stage while
+     * @c graphics_settings::path_tracer asks for samples, on a device with
+     * compute. Each frame it gathers the world's placed, rigid meshes whose
+     * geometry kept its triangles (@ref path_tracing_instance_of, the asset
+     * cache keeping them while the tracer runs) and, when their signature
+     * changed, builds their hierarchy again on the CPU and uploads it
+     * (@ref build_path_tracing_scene). Every view keeps its own sum of
+     * paths per pixel, which restarts when the scene, the lights, the
+     * sky, the camera or the view's size changes, and adds
+     * @ref path_tracer_settings::samples_per_frame paths a pixel a frame
+     * until it holds @ref path_tracer_settings::samples, then holds still;
+     * a fullscreen draw writes each pixel's average over the scene colour
+     * (@c shaders/passes/path_trace_resolve.hlsl), which the post chain
+     * tonemaps as usual, so @c --screenshot captures it.
+     *
+     * It runs on every backend with compute: five storage buffers, no ray
+     * queries, atomics or bindless textures.
+     */
+    class path_tracer_pass final : public pass
+    {
+    public:
+        path_tracer_pass(gpu::device& device, const render_world& world, const path_tracer_settings& settings);
+        ~path_tracer_pass() override;
+
+        path_tracer_pass(const path_tracer_pass&) = delete;
+        path_tracer_pass& operator=(const path_tracer_pass&) = delete;
+
+        void prepare(const frame_context& ctx) override;
+        void record(gpu::command_encoder& encoder, const frame_context& ctx) override;
+
+        const char* name() const override
+        {
+            return builtin_passes::path_tracer;
+        }
+
+        void declare_io(pass_io_builder& io) const override
+        {
+            io.read(frame_resources::scene_color);
+            io.write(frame_resources::scene_color);
+        }
+
+        /** @brief Whether the device and the pass can trace: compute and both pipelines. */
+        bool supported() const noexcept
+        {
+            return m_supported;
+        }
+
+        /** @brief The paths each pixel of the view @p ctx renders holds, for a tool or a test. */
+        uint32_t samples(const frame_context& ctx) const;
+
+        /** @brief The meshes the scene last left out for being skinned or morphed. */
+        uint32_t skipped_meshes() const noexcept
+        {
+            return m_skipped;
+        }
+
+    private:
+        struct view_state;
+
+        void update_scene();
+        void update_lights(const frame_context& ctx);
+        gpu::buffer storage_buffer(const void* data, size_t size, const char* debug_name);
+        void replace(gpu::buffer& held, gpu::buffer next);
+
+        gpu::device* m_device{nullptr};
+        const render_world* m_world{nullptr};
+        path_tracer_settings m_settings{};
+        bool m_supported{false};
+
+        gpu::shader_module m_trace_shader{};
+        gpu::bind_group_layout m_trace_layout{};
+        gpu::pipeline m_trace_pipeline{};
+        gpu::shader_module m_resolve_vertex{};
+        gpu::shader_module m_resolve_fragment{};
+        gpu::buffer m_resolve_vertices{};
+        gpu::bind_group_layout m_resolve_layout{};
+        gpu::pipeline m_resolve_pipeline{};
+
+        // The scene as last uploaded, and what it was built from.
+        std::vector<path_tracing_instance> m_instances;
+        uint64_t m_scene_signature{0};
+        bool m_scene_built{false};
+        uint32_t m_node_count{0};
+        uint32_t m_skipped{0};
+        gpu::buffer m_triangles{};
+        gpu::buffer m_nodes{};
+        gpu::buffer m_materials{};
+        // A version that moves with every upload, so the views rebuild their groups.
+        uint64_t m_scene_version{0};
+
+        // The lights as last uploaded, and their signature.
+        std::vector<traced_light> m_light_records;
+        uint64_t m_light_signature{0};
+        gpu::buffer m_lights{};
+        uint32_t m_light_count{0};
+
+        // What prepare() picked for record().
+        view_state* m_state{nullptr};
+        gpu::render_target m_target{};
+        uint32_t m_trace_offset{0};
+        uint32_t m_resolve_offset{0};
+        bool m_restart{false};
+        bool m_trace{false};
+        bool m_runs{false};
+    };
+} // namespace rendering_engine

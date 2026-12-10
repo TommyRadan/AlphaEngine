@@ -29,6 +29,11 @@ namespace assets
     struct mesh_data;
 }
 
+namespace assets
+{
+    struct bvh_triangle;
+} // namespace assets
+
 namespace rendering_engine
 {
     class cluster_streaming;
@@ -116,6 +121,13 @@ namespace rendering_engine
         // global illumination runs); null for geometry without them. Set
         // and read on the main thread only.
         std::shared_ptr<const std::vector<assets::surface_card>> surface_cards;
+
+        // The triangles of the full level in the geometry's own space, kept
+        // while the renderer's path tracer runs (@c asset_cache::set_trace_geometry)
+        // for the bounding volume hierarchy it traces on the CPU's side;
+        // null for geometry without them. Set and read on the main thread
+        // only.
+        std::shared_ptr<const std::vector<assets::bvh_triangle>> trace_triangles;
         // Where the clusters sit in the arena's cluster buffer
         // (@ref mesh_arena::cluster_buffer), for the GPU culling, and how
         // many: the whole @ref cluster_hierarchy where the geometry has one,
