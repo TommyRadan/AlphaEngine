@@ -1,6 +1,9 @@
 {
     "ready": "web input: ready",
     "steps": [
+        { "wait_for": "web input: save written" },
+        { "wait": 1500 },
+        { "reload": true },
         { "click": [640, 270] },
         { "wait": 300 },
         { "key": "KeyA" },
@@ -20,6 +23,7 @@
         "web input: pointer_lock_lost",
         "web input: touch",
         "web input: app_suspended",
-        "web input: app_resumed"
+        "web input: app_resumed",
+        "web input: save found"
     ]
 }

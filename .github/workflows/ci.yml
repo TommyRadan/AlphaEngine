@@ -319,7 +319,8 @@ jobs:
   # manifest (tests/cmake/plugin_manifest_tests.cmake, in CMake's script
   # mode), the packaging of a game's downloadable chunks and content
   # patches (tests/cmake/package_dlc_tests.cmake and
-  # package_patch_tests.cmake, likewise) and the copies of the run-time files beside executables, each
+  # package_patch_tests.cmake, likewise), the web package server
+  # (tests/scripts/serve_web_tests.py) and the copies of the run-time files beside executables, each
   # reaching a directory several executables share through one build
   # command (tests/cmake/runtime_files_tests.cmake, a project of stub
   # executables it builds with Ninja). The sanitizer entry's leak check
@@ -455,6 +456,10 @@ jobs:
       - name: Content patch packaging
         if: matrix.name == 'plain'
         run: cmake -DWORK_DIR="${RUNNER_TEMP}/package-patch" -P tests/cmake/package_patch_tests.cmake
+
+      - name: Web package server
+        if: matrix.name == 'plain'
+        run: python3 tests/scripts/serve_web_tests.py
 
       - name: Run-time file copies
         if: matrix.name == 'plain'

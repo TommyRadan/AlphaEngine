@@ -176,7 +176,10 @@
 # - compare_capture.py compares two captures of the game (--screenshot,
 #   --stats-out);
 # - compare_cook.py lists the files that differ between two cooks of the
-#   game's content (alpha_cook), a cook being deterministic.
+#   game's content (alpha_cook), a cook being deterministic;
+# - serve_web.py serves a web game's package folder with the headers its
+#   _headers file names and with range requests, and run_web_game.mjs runs
+#   the package in headless Chromium through it.
 #
 # The contract for tools. A tool — an editor such as AlphaEditor
 # (github.com/TommyRadan/AlphaEditor) — builds on the engine as a game
