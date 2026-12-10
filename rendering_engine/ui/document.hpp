@@ -152,6 +152,11 @@ namespace rendering_engine::ui
         dialog,
         /** @brief One line of editable @c text, with a caret, a selection and a @c placeholder shown while empty. */
         text_field,
+        /**
+         * @brief A shape its style names (rendering_engine/ui/shape.hpp), drawn as a panel; its @c value, 0 to 1,
+         *        is the share of an arc's sweep it draws: a progress ring.
+         */
+        shape,
     };
 
     /** @brief The axis a widget's @ref widget_layout arranges its children along. */

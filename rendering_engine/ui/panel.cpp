@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <memory>
 #include <vector>
@@ -13,6 +14,7 @@
 #include <rendering_engine/resources/texture_formats.hpp>
 #include <rendering_engine/ui/gradient.hpp>
 #include <rendering_engine/ui/shadow.hpp>
+#include <rendering_engine/ui/shape.hpp>
 
 rendering_engine::ui::panel::panel(gpu::device& device, ui_material* mat, const core::math::vec2& size)
     : m_device{&device}, m_batch{mat},
@@ -93,6 +95,22 @@ void rendering_engine::ui::panel::set_box_shadows(std::vector<style_shadow> shad
 const std::vector<rendering_engine::ui::style_shadow>& rendering_engine::ui::panel::get_box_shadows() const
 {
     return m_box_shadows;
+}
+
+void rendering_engine::ui::panel::set_shape(const style_shape& shape)
+{
+    if (shape == m_shape)
+    {
+        return;
+    }
+    m_shape = shape;
+    m_dirty = true;
+    changed();
+}
+
+const rendering_engine::ui::style_shape& rendering_engine::ui::panel::get_shape() const
+{
+    return m_shape;
 }
 
 void rendering_engine::ui::panel::release_owned_texture()
@@ -277,6 +295,12 @@ rendering_engine::ui_element_data rendering_engine::ui::panel::capture_quads()
         m_batch.clear();
         sprite_quad base = sprite_batch::quad_for(m_rect);
         base.corner_radius = m_corner_radius;
+        if (m_shape.kind != style_shape::shape_kind::none)
+        {
+            add_shape(base);
+            m_dirty = false;
+            return m_batch.capture();
+        }
         const bool border_gradient = m_border_ramp.valid() && m_border_width > 0.0f;
         add_shadows(base, false);
         if (!m_texture.valid())
@@ -372,6 +396,42 @@ void rendering_engine::ui::panel::add_shadows(const sprite_quad& base, bool inse
         // Inset shadows draw over the fill in a group of their own.
         m_batch.add(gpu::texture{}, quad, inset && first);
         first = false;
+    }
+}
+
+void rendering_engine::ui::panel::add_shape(const sprite_quad& base)
+{
+    // Tessellated at the panel's pixel size; on an axis that stretches with the drawable each vertex keeps its
+    // share of the box, so the shape stretches with it.
+    const core::math::vec2 size{std::max(m_rect.size.x, 1.0f), std::max(m_rect.size.y, 1.0f)};
+    shape_paint paint;
+    paint.fill = m_color;
+    paint.stroke = m_border_color;
+    paint.stroke_width = m_border_width;
+    paint.corner_radius = m_corner_radius;
+    const shape_mesh mesh = tessellate_shape(m_shape, size, paint);
+    const core::math::vec2 span = m_rect.anchor_max - m_rect.anchor_min;
+    const core::math::vec2 rotation{std::cos(m_rect.rotation), std::sin(m_rect.rotation)};
+    const auto vertex_of = [&](const shape_vertex& source)
+    {
+        const core::math::vec2 share = source.position / size;
+        ui_vertex vertex{};
+        vertex.pivot_anchor = base.pivot_anchor;
+        vertex.pivot_offset = base.pivot_offset;
+        vertex.corner_anchor = (share - m_rect.pivot) * span;
+        vertex.corner_offset = (share - m_rect.pivot) * m_rect.size;
+        vertex.rotation = rotation;
+        vertex.uv = core::math::vec2{0.5f, 0.5f};
+        vertex.color = source.color;
+        return vertex;
+    };
+    for (std::size_t index = 0; index + 2 < mesh.indices.size(); index += 3)
+    {
+        const ui_vertex a = vertex_of(mesh.vertices[mesh.indices[index]]);
+        const ui_vertex b = vertex_of(mesh.vertices[mesh.indices[index + 1]]);
+        const ui_vertex c = vertex_of(mesh.vertices[mesh.indices[index + 2]]);
+        // A triangle as a quad whose last corner repeats its third: the second half of the quad has no area.
+        m_batch.add_vertices(gpu::texture{}, {a, b, c, c});
     }
 }
 

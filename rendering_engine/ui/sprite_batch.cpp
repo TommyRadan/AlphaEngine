@@ -77,6 +77,18 @@ namespace rendering_engine::ui
         changed();
     }
 
+    void sprite_batch::add_vertices(gpu::texture texture, const std::array<ui_vertex, 4>& vertices, bool own_group)
+    {
+        if (!texture.valid() && m_material != nullptr)
+        {
+            texture = m_material->white_texture();
+        }
+        ui_quad_group& group = group_for(texture, own_group);
+        group.vertices.insert(group.vertices.end(), vertices.begin(), vertices.end());
+        ++m_quad_count;
+        changed();
+    }
+
     sprite_quad sprite_batch::quad_for(const layout_rect& rect)
     {
         // Each corner of a layout_rect sits (t - pivot) * resolved size

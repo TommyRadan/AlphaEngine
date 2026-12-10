@@ -98,6 +98,7 @@
 #include <assets/color.hpp>
 #include <core/export.hpp>
 #include <core/math/easing.hpp>
+#include <core/math/vec2.hpp>
 
 namespace rendering_engine::ui
 {
@@ -314,6 +315,51 @@ namespace rendering_engine::ui
         }
     };
 
+    /**
+     * @brief The shape a panel draws in place of its box (rendering_engine/ui/shape.hpp):
+     *        a style's @c shape, @c shape-points, @c arc-start, @c arc-sweep,
+     *        @c shape-value and @c stroke-linecap. It is filled with the
+     *        background colour and stroked with the border's colour and width.
+     */
+    struct style_shape
+    {
+        enum class shape_kind : std::uint8_t
+        {
+            /** @brief No shape: the panel draws its box. */
+            none,
+            rect,
+            ellipse,
+            /** @brief Part of the ellipse the box holds, from @ref arc_start through @ref arc_sweep times @ref value.
+             */
+            arc,
+            /** @brief An open line through @ref points. */
+            line,
+            /** @brief A closed polygon through @ref points. */
+            polygon,
+        };
+
+        /** @brief How the ends of an open stroke are cut. */
+        enum class line_cap : std::uint8_t
+        {
+            butt,
+            round,
+            square,
+        };
+
+        shape_kind kind{shape_kind::none};
+        /** @brief A line's or polygon's points, as fractions of the box, (0, 0) its top-left corner. */
+        std::vector<core::math::vec2> points;
+        /** @brief Where an arc starts, in radians clockwise from up. */
+        float arc_start{0.0f};
+        /** @brief How far a whole arc turns, in radians clockwise (negative: anticlockwise). */
+        float arc_sweep{6.28318530717959f};
+        /** @brief The share of the sweep the arc draws, 0 to 1: a progress ring's value. */
+        float value{1.0f};
+        line_cap cap{line_cap::butt};
+
+        bool operator==(const style_shape&) const = default;
+    };
+
     /** @brief A layout length: unset, @c auto, points or a percentage of the parent's. */
     struct style_length
     {
@@ -489,6 +535,8 @@ namespace rendering_engine::ui
         std::optional<style_gradient> border_gradient;
         /** @brief The gradient a label's text is drawn in (@c text-gradient), in place of its colour. */
         std::optional<style_gradient> text_gradient;
+        /** @brief The shape a panel draws in place of its box. */
+        style_shape shape;
         /** @brief The shadows a panel casts (@c box-shadow), drawn in list order, the first on top. */
         std::vector<style_shadow> box_shadows;
         /** @brief The shadows a label's text casts (@c text-shadow), inherited, the first on top. */

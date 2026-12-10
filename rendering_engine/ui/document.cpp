@@ -212,7 +212,7 @@ namespace rendering_engine::ui
                 fail(at + ".type",
                      "expected \"group\", \"panel\", \"label\", \"button\", \"toggle\", \"slider\", "
                      "\"progress_bar\", \"image\", \"scroll_view\", \"list_view\", \"tab_view\", \"dropdown\", "
-                     "\"dialog\" or \"text_field\"");
+                     "\"dialog\", \"text_field\" or \"shape\"");
             }
             result.kind = *kind;
 
@@ -1359,6 +1359,8 @@ namespace rendering_engine::ui
             return "dialog";
         case widget_kind::text_field:
             return "text_field";
+        case widget_kind::shape:
+            return "shape";
         }
         return "panel";
     }
@@ -1378,7 +1380,8 @@ namespace rendering_engine::ui
                                        widget_kind::tab_view,
                                        widget_kind::dropdown,
                                        widget_kind::dialog,
-                                       widget_kind::text_field})
+                                       widget_kind::text_field,
+                                       widget_kind::shape})
         {
             if (kind_name(kind) == name)
             {

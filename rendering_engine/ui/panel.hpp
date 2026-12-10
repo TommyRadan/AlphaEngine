@@ -128,6 +128,16 @@ namespace rendering_engine::ui
         const std::vector<style_shadow>& get_box_shadows() const;
 
         /**
+         * @brief Draws @p shape (rendering_engine/ui/shape.hpp) in place of
+         *        the panel's box, tessellated at its size: filled with the
+         *        panel's colour and stroked with its border's colour and
+         *        width, its corner radius a rect's. A shape of kind @c none
+         *        draws the box as before.
+         */
+        void set_shape(const style_shape& shape);
+        const style_shape& get_shape() const;
+
+        /**
          * @brief Draws the texture as a 9-slice: @p slice is the width of
          *        each border in pixels of both the image, which is
          *        @p image_size pixels large, and the panel; all zero draws
@@ -170,6 +180,8 @@ namespace rendering_engine::ui
         void add_image(const sprite_quad& base);
         // Queues a quad of each shadow, outer or inset as @p inset says, the last of the list first.
         void add_shadows(const sprite_quad& base, bool inset);
+        // Queues the shape's triangles.
+        void add_shape(const sprite_quad& base);
 
         // The device the texture @ref set_image uploads is created on and
         // released through; it outlives the panel.
@@ -192,6 +204,7 @@ namespace rendering_engine::ui
         gpu::texture m_background_ramp{};
         gpu::texture m_border_ramp{};
         std::vector<style_shadow> m_box_shadows;
+        style_shape m_shape;
         box_sides m_slice;
         core::math::vec2 m_image_size{0.0f, 0.0f};
         // Whether the batch's quad is out of date.

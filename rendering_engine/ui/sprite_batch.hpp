@@ -137,6 +137,12 @@ namespace rendering_engine::ui
                  const core::math::vec2& uv_min = core::math::vec2{0.0f, 0.0f},
                  const core::math::vec2& uv_max = core::math::vec2{1.0f, 1.0f});
 
+        /**
+         * @brief Queues a quad of four vertices already resolved (a triangle
+         *        repeats its last), sampling @p texture as @ref add does.
+         */
+        void add_vertices(gpu::texture texture, const std::array<ui_vertex, 4>& vertices, bool own_group = false);
+
         /** @brief Quads queued, over every texture. */
         std::size_t quad_count() const;
 

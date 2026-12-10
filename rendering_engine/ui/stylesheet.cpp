@@ -706,6 +706,44 @@ namespace rendering_engine::ui
             return true;
         }
 
+        // A fraction of a box: a number, or a percentage of it.
+        std::optional<float> parse_fraction_of_box(std::string_view text)
+        {
+            text = trim(text);
+            if (!text.empty() && text.back() == '%')
+            {
+                const std::optional<float> percent = parse_number(text.substr(0, text.size() - 1));
+                return percent ? std::optional<float>{*percent / 100.0f} : std::nullopt;
+            }
+            return parse_number(text);
+        }
+
+        // A shape's points: "x y, x y, ...", each a fraction of the box.
+        std::optional<std::vector<core::math::vec2>> parse_shape_points(std::string_view text)
+        {
+            std::vector<core::math::vec2> points;
+            if (lower(trim(text)) == "none")
+            {
+                return points;
+            }
+            for (const std::string_view item : split_top_level(text, ','))
+            {
+                const std::vector<std::string_view> parts = split_spaces(item);
+                if (parts.size() != 2)
+                {
+                    return std::nullopt;
+                }
+                const std::optional<float> x = parse_fraction_of_box(parts[0]);
+                const std::optional<float> y = parse_fraction_of_box(parts[1]);
+                if (!x || !y)
+                {
+                    return std::nullopt;
+                }
+                points.push_back(core::math::vec2{*x, *y});
+            }
+            return points;
+        }
+
         // A box-shadow or text-shadow list, or none (an empty list); @p box allows inset and a spread.
         std::optional<std::vector<style_shadow>> parse_shadows(std::string_view text, bool box)
         {
@@ -815,6 +853,60 @@ namespace rendering_engine::ui
                      const bool read = gradient.has_value();
                      style.text_gradient = read ? std::move(gradient) : style.text_gradient;
                      return read;
+                 }},
+                {"shape",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     using kind = style_shape::shape_kind;
+                     static constexpr std::array<std::pair<std::string_view, kind>, 6> names = {
+                         std::pair{"none", kind::none},
+                         std::pair{"rect", kind::rect},
+                         std::pair{"ellipse", kind::ellipse},
+                         std::pair{"arc", kind::arc},
+                         std::pair{"line", kind::line},
+                         std::pair{"polygon", kind::polygon}};
+                     const std::string name = lower(trim(value));
+                     for (const auto& [text, shape] : names)
+                     {
+                         if (name == text)
+                         {
+                             style.shape.kind = shape;
+                             return true;
+                         }
+                     }
+                     return false;
+                 }},
+                {"shape-points",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     std::optional<std::vector<core::math::vec2>> points = parse_shape_points(value);
+                     style.shape.points = points ? std::move(*points) : style.shape.points;
+                     return points.has_value();
+                 }},
+                {"arc-start",
+                 [](computed_style& style, std::string_view value)
+                 { return set_field(style.shape.arc_start, value, parse_angle); }},
+                {"arc-sweep",
+                 [](computed_style& style, std::string_view value)
+                 { return set_field(style.shape.arc_sweep, value, parse_angle); }},
+                {"shape-value",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     const std::optional<float> number = parse_fraction_of_box(value);
+                     style.shape.value = number ? std::clamp(*number, 0.0f, 1.0f) : style.shape.value;
+                     return number.has_value();
+                 }},
+                {"stroke-linecap",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     const std::string name = lower(trim(value));
+                     using cap = style_shape::line_cap;
+                     const std::optional<cap> read = name == "butt"     ? std::optional<cap>{cap::butt}
+                                                     : name == "round"  ? std::optional<cap>{cap::round}
+                                                     : name == "square" ? std::optional<cap>{cap::square}
+                                                                        : std::nullopt;
+                     style.shape.cap = read.value_or(style.shape.cap);
+                     return read.has_value();
                  }},
                 {"box-shadow",
                  [](computed_style& style, std::string_view value)
@@ -1684,7 +1776,7 @@ namespace rendering_engine::ui
                a.translate_x == b.translate_x && a.translate_y == b.translate_y && a.scale_x == b.scale_x &&
                a.scale_y == b.scale_y && a.rotate == b.rotate && a.transitions == b.transitions &&
                a.background_gradient == b.background_gradient && a.border_gradient == b.border_gradient &&
-               a.text_gradient == b.text_gradient && a.box_shadows == b.box_shadows &&
+               a.text_gradient == b.text_gradient && a.box_shadows == b.box_shadows && a.shape == b.shape &&
                a.text_shadows == b.text_shadows && a.text_outline_width == b.text_outline_width &&
                same(a.text_outline_color, b.text_outline_color);
     }
