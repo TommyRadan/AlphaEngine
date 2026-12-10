@@ -135,7 +135,8 @@ There is no `docs/` tree: reference material lives in doxygen comments next to t
   the preference directory, with the save games, the settings and the input bindings, persists in the browser's IndexedDB (`cmake/web/preferences.js`), without the shader cache or the `engine.log` mirror.
   The host tools run on the build machine: `ALPHAENGINE_HOST_TOOLS` names a directory holding a native `alpha_cook` and `alpha_shaderc` (with WebGPU, one built with `ALPHAENGINE_WITH_WEBGPU`),
   else a native build of them runs as an external project (`ALPHAENGINE_HOST_C_COMPILER`, `ALPHAENGINE_HOST_CXX_COMPILER`).
-  `alpha_add_game()` writes `<game>.html`, `.js`, `.wasm` and `.data`, the last the project's content cooked into Emscripten's preloaded file package, mounted at `/` where the page's executable finds its `project.json`;
+  `alpha_add_game()` writes `<game>.html`, `.js`, `.wasm` and `.data`, the last Emscripten's preloaded file package holding the cooked `project.json`, mounted at `/` where the page's executable finds it,
+  and beside them the project's content cooked into one archive, `content.apak`, which the engine reads by range over HTTP (`platform/web_content.hpp`): the page fetches what the engine reads at once before `main()` runs (`cmake/web/content.js`), a worker fetches a range as it reads it and the main thread's reads are fetched ahead (`core::byte_source::fetch`);
   the page's URL query is the command line (`<game>.html?--frames=60&--backend=null`), and `SERVER` is refused.
   `node scripts/run_web_game.mjs <game>.html [--isolated] -- <options>` runs a game in headless Chromium, with WebGPU on SwiftShader, and exits with its exit code;
   the unit tests run under Node (`node Binaries/alpha_tests.js`; threaded, `main` on a worker of its own, `PROXY_TO_PTHREAD`).

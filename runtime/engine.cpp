@@ -65,6 +65,10 @@
 #include <runtime/ui_screens.hpp>
 #include <runtime/world_streaming.hpp>
 
+#if defined(__EMSCRIPTEN__)
+#include <platform/web_content.hpp>
+#endif
+
 #if ALPHA_WITH_AUDIO
 #include <core/audio/audio.hpp>
 #include <core/audio/audio_settings.hpp>
@@ -626,13 +630,25 @@ namespace runtime
                                                        : core::os::utf8_path(settings->content.root);
         LOG_INF("Content root: %s", core::os::path_to_utf8(content_root).c_str());
         std::error_code root_kind;
-        const bool archived = std::filesystem::is_regular_file(content_root, root_kind);
+        bool archived = std::filesystem::is_regular_file(content_root, root_kind);
         std::shared_ptr<core::archive_mount> content_archive;
         if (archived)
         {
             content_archive = std::make_shared<core::archive_mount>(content_root);
             core::default_vfs().mount(content_archive);
         }
+#if defined(__EMSCRIPTEN__)
+        // The web build's archive is no local file: the page serves it beside
+        // itself, read by range over HTTP (platform/web_content.hpp), at the
+        // path the preloaded project names it by under the page's directory.
+        else if (content_root.extension() == core::archive_extension)
+        {
+            archived = true;
+            content_archive = std::make_shared<core::archive_mount>(
+                platform::http_byte_source(core::os::generic_path_to_utf8(content_root.relative_path())));
+            core::default_vfs().mount(content_archive);
+        }
+#endif
         else
         {
             core::default_vfs().mount_directory(content_root);
