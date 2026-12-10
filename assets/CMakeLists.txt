@@ -29,6 +29,8 @@ target_sources(alpha_assets PRIVATE
     derived_data_cache.hpp
     engine_content.cpp
     engine_content.hpp
+    env_query.cpp
+    env_query.hpp
     foliage.cpp
     foliage.hpp
     foliage_layer.cpp
