@@ -273,6 +273,36 @@ namespace platform
 #endif
     }
 
+    void* window::native_display() const noexcept
+    {
+        if (m_window == nullptr)
+        {
+            return nullptr;
+        }
+        return SDL_GetPointerProperty(
+            SDL_GetWindowProperties(m_window.get()), SDL_PROP_WINDOW_X11_DISPLAY_POINTER, nullptr);
+    }
+
+    uint64_t window::native_window_id() const noexcept
+    {
+        if (m_window == nullptr)
+        {
+            return 0;
+        }
+        return static_cast<uint64_t>(
+            SDL_GetNumberProperty(SDL_GetWindowProperties(m_window.get()), SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0));
+    }
+
+    void* window::native_instance() const noexcept
+    {
+        if (m_window == nullptr)
+        {
+            return nullptr;
+        }
+        return SDL_GetPointerProperty(
+            SDL_GetWindowProperties(m_window.get()), SDL_PROP_WINDOW_WIN32_INSTANCE_POINTER, nullptr);
+    }
+
     bool window::create_vulkan_surface(void* native_window, void* instance, void* surface)
     {
         if (!SDL_Vulkan_CreateSurface(static_cast<SDL_Window*>(native_window),

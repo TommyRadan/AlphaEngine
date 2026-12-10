@@ -15,6 +15,8 @@ namespace rendering_engine
             return "d3d12";
         case graphics_backend::metal:
             return "metal";
+        case graphics_backend::webgpu:
+            return "webgpu";
         case graphics_backend::null:
             return "null";
         }

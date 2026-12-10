@@ -55,6 +55,7 @@ namespace rendering_engine::gpu
         // headless engine (a dedicated server) runs on
         // (backend/null/null_device.hpp).
         null,
+        webgpu,
     };
 
     // What the caller chooses about a device before it comes up, read by

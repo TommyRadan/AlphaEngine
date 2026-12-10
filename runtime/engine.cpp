@@ -107,6 +107,8 @@ namespace runtime
                 return rendering_engine::gpu::backend_type::d3d12;
             case rendering_engine::graphics_backend::metal:
                 return rendering_engine::gpu::backend_type::metal;
+            case rendering_engine::graphics_backend::webgpu:
+                return rendering_engine::gpu::backend_type::webgpu;
             case rendering_engine::graphics_backend::null:
                 return rendering_engine::gpu::backend_type::null;
             }
@@ -150,6 +152,9 @@ namespace runtime
             rendering_engine::gpu::surface_desc surface{};
             surface.native_window = window.sdl_window();
             surface.native_handle = window.native_handle();
+            surface.native_display = window.native_display();
+            surface.native_window_id = window.native_window_id();
+            surface.native_instance = window.native_instance();
             surface.create_vulkan_surface = &platform::window::create_vulkan_surface;
             surface.destroy_vulkan_surface = &platform::window::destroy_vulkan_surface;
             surface.create_metal_view = &platform::window::create_metal_view;
@@ -321,6 +326,12 @@ namespace runtime
         // window's native handle.
         settings->window.vulkan_surface = backend == rendering_engine::gpu::backend_type::vulkan;
         settings->window.metal_view = backend == rendering_engine::gpu::backend_type::metal;
+#if defined(__APPLE__)
+        // WebGPU on Apple platforms presents through Dawn's Metal backend, to
+        // the same layer.
+        settings->window.metal_view =
+            settings->window.metal_view || backend == rendering_engine::gpu::backend_type::webgpu;
+#endif
         // The asset cache hands out GPU-resource-backed handles, so it is
         // constructed after the device; its loaders are only usable once the
         // device is brought up in init().

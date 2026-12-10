@@ -9,7 +9,7 @@
  * function in its own translation unit (@c vk_factory.cpp,
  * @c d3d12_factory.cpp, @c mtl_factory.cpp), built when the build has the
  * backend (@c ALPHA_WITH_VULKAN, @c ALPHA_WITH_D3D12 on Windows,
- * @c ALPHA_WITH_METAL on Apple platforms; cmake/features.cmake), and
+ * @c ALPHA_WITH_METAL on Apple platforms, @c ALPHA_WITH_WEBGPU, @c wgpu_factory.cpp; cmake/features.cmake), and
  * the null backend (@c backend/null/null_factory.cpp) in every build. The
  * engine picks the backend from
  * @c rendering_engine::graphics_settings::backend at construction time.
@@ -41,6 +41,13 @@ namespace rendering_engine::gpu::backend::metal
 {
     std::unique_ptr<device> make_mtl_device();
 } // namespace rendering_engine::gpu::backend::metal
+#endif
+
+#if ALPHA_WITH_WEBGPU
+namespace rendering_engine::gpu::backend::webgpu
+{
+    std::unique_ptr<device> make_wgpu_device(const device_options& options);
+} // namespace rendering_engine::gpu::backend::webgpu
 #endif
 
 namespace rendering_engine::gpu::backend::null
@@ -81,6 +88,12 @@ namespace rendering_engine::gpu
 #else
             not_built("metal");
 #endif
+        case backend_type::webgpu:
+#if ALPHA_WITH_WEBGPU
+            return backend::webgpu::make_wgpu_device(options);
+#else
+            not_built("webgpu");
+#endif
         case backend_type::null:
             return backend::null::make_null_device();
         }
@@ -100,6 +113,8 @@ namespace rendering_engine::gpu
             return alpha::config::d3d12;
         case backend_type::metal:
             return alpha::config::metal;
+        case backend_type::webgpu:
+            return alpha::config::webgpu;
         case backend_type::null:
             return true;
         }
