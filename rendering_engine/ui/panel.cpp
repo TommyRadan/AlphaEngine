@@ -3,6 +3,7 @@
 
 #include <rendering_engine/ui/panel.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <memory>
@@ -11,6 +12,7 @@
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/resources/texture_formats.hpp>
 #include <rendering_engine/ui/gradient.hpp>
+#include <rendering_engine/ui/shadow.hpp>
 
 rendering_engine::ui::panel::panel(gpu::device& device, ui_material* mat, const core::math::vec2& size)
     : m_device{&device}, m_batch{mat},
@@ -75,6 +77,22 @@ void rendering_engine::ui::panel::set_background_gradient(const std::optional<st
 void rendering_engine::ui::panel::set_border_gradient(const std::optional<style_gradient>& gradient)
 {
     set_ramp(m_border_ramp, m_border_gradient, gradient);
+}
+
+void rendering_engine::ui::panel::set_box_shadows(std::vector<style_shadow> shadows)
+{
+    if (shadows == m_box_shadows)
+    {
+        return;
+    }
+    m_box_shadows = std::move(shadows);
+    m_dirty = true;
+    changed();
+}
+
+const std::vector<rendering_engine::ui::style_shadow>& rendering_engine::ui::panel::get_box_shadows() const
+{
+    return m_box_shadows;
 }
 
 void rendering_engine::ui::panel::release_owned_texture()
@@ -260,6 +278,7 @@ rendering_engine::ui_element_data rendering_engine::ui::panel::capture_quads()
         sprite_quad base = sprite_batch::quad_for(m_rect);
         base.corner_radius = m_corner_radius;
         const bool border_gradient = m_border_ramp.valid() && m_border_width > 0.0f;
+        add_shadows(base, false);
         if (!m_texture.valid())
         {
             // A gradient fill draws over the background colour, if the panel has one.
@@ -285,6 +304,7 @@ rendering_engine::ui_element_data rendering_engine::ui::panel::capture_quads()
             {
                 m_batch.add(gpu::texture{}, fill);
             }
+            add_shadows(base, true);
         }
         else
         {
@@ -295,6 +315,7 @@ rendering_engine::ui_element_data rendering_engine::ui::panel::capture_quads()
                 m_batch.add(gpu::texture{}, fill);
             }
             add_image(base);
+            add_shadows(base, true);
             if (m_border_width > 0.0f && !border_gradient)
             {
                 // The border over the image: a transparent quad of the panel's shape, in a group drawn last.
@@ -318,6 +339,40 @@ rendering_engine::ui_element_data rendering_engine::ui::panel::capture_quads()
         m_dirty = false;
     }
     return m_batch.capture();
+}
+
+void rendering_engine::ui::panel::add_shadows(const sprite_quad& base, bool inset)
+{
+    bool first = true;
+    for (auto shadow = m_box_shadows.rbegin(); shadow != m_box_shadows.rend(); ++shadow)
+    {
+        if (shadow->inset != inset || shadow->color.a == 0)
+        {
+            continue;
+        }
+        sprite_quad quad = base;
+        quad.color = shadow->color;
+        quad.border_width = shadow->spread;
+        quad.gradient = shadow_vertex_parameters(*shadow);
+        if (inset)
+        {
+            // Cut to the padding box, inside the border.
+            const float border = std::min(m_border_width, std::min(m_rect.size.x, m_rect.size.y) * 0.5f);
+            quad.shape_min_offset += core::math::vec2{border, border};
+            quad.shape_max_offset -= core::math::vec2{border, border};
+            quad.corner_radius = std::max(m_corner_radius - border, 0.0f);
+        }
+        else
+        {
+            // The quad reaches as far as the blurred shadow does past the box.
+            const float reach = shadow_reach(*shadow);
+            quad.corner_min_offset -= core::math::vec2{reach, reach};
+            quad.corner_max_offset += core::math::vec2{reach, reach};
+        }
+        // Inset shadows draw over the fill in a group of their own.
+        m_batch.add(gpu::texture{}, quad, inset && first);
+        first = false;
+    }
 }
 
 void rendering_engine::ui::panel::add_image(const sprite_quad& base)

@@ -706,6 +706,52 @@ namespace rendering_engine::ui
             return true;
         }
 
+        // A box-shadow or text-shadow list, or none (an empty list); @p box allows inset and a spread.
+        std::optional<std::vector<style_shadow>> parse_shadows(std::string_view text, bool box)
+        {
+            std::vector<style_shadow> shadows;
+            if (lower(trim(text)) == "none")
+            {
+                return shadows;
+            }
+            for (const std::string_view item : split_top_level(text, ','))
+            {
+                style_shadow shadow;
+                std::vector<float> lengths;
+                bool colored = false;
+                for (const std::string_view part : split_spaces(item))
+                {
+                    if (box && lower(part) == "inset" && !shadow.inset)
+                    {
+                        shadow.inset = true;
+                    }
+                    else if (const std::optional<float> length = parse_length(part))
+                    {
+                        lengths.push_back(*length);
+                    }
+                    else if (const std::optional<assets::color> color = parse_color(part); color && !colored)
+                    {
+                        shadow.color = *color;
+                        colored = true;
+                    }
+                    else
+                    {
+                        return std::nullopt;
+                    }
+                }
+                if (lengths.size() < 2 || lengths.size() > (box ? 4u : 3u) || (lengths.size() > 2 && lengths[2] < 0.0f))
+                {
+                    return std::nullopt;
+                }
+                shadow.offset_x = lengths[0];
+                shadow.offset_y = lengths[1];
+                shadow.blur = lengths.size() > 2 ? lengths[2] : 0.0f;
+                shadow.spread = lengths.size() > 3 ? lengths[3] : 0.0f;
+                shadows.push_back(shadow);
+            }
+            return shadows;
+        }
+
         // Applies @p value (variables resolved) to the property @p property of @p style; false when the property
         // does not take it.
         using property_setter = std::function<bool(computed_style&, std::string_view)>;
@@ -769,6 +815,46 @@ namespace rendering_engine::ui
                      const bool read = gradient.has_value();
                      style.text_gradient = read ? std::move(gradient) : style.text_gradient;
                      return read;
+                 }},
+                {"box-shadow",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     std::optional<std::vector<style_shadow>> shadows = parse_shadows(value, true);
+                     style.box_shadows = shadows ? std::move(*shadows) : style.box_shadows;
+                     return shadows.has_value();
+                 }},
+                {"text-shadow",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     std::optional<std::vector<style_shadow>> shadows = parse_shadows(value, false);
+                     style.text_shadows = shadows ? std::move(*shadows) : style.text_shadows;
+                     return shadows.has_value();
+                 }},
+                {"text-outline",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     // <width> [<color>], or none.
+                     if (lower(trim(value)) == "none")
+                     {
+                         style.text_outline_width = 0.0f;
+                         return true;
+                     }
+                     const std::vector<std::string_view> parts = split_spaces(value);
+                     if (parts.empty() || parts.size() > 2)
+                     {
+                         return false;
+                     }
+                     const std::optional<float> width = parse_length(parts[0]);
+                     const std::optional<assets::color> color =
+                         parts.size() > 1 ? parse_color(parts[1])
+                                          : std::optional<assets::color>{style.text_outline_color};
+                     if (!width || *width < 0.0f || !color)
+                     {
+                         return false;
+                     }
+                     style.text_outline_width = *width;
+                     style.text_outline_color = *color;
+                     return true;
                  }},
                 {"background-slice",
                  [](computed_style& style, std::string_view value)
@@ -1598,7 +1684,9 @@ namespace rendering_engine::ui
                a.translate_x == b.translate_x && a.translate_y == b.translate_y && a.scale_x == b.scale_x &&
                a.scale_y == b.scale_y && a.rotate == b.rotate && a.transitions == b.transitions &&
                a.background_gradient == b.background_gradient && a.border_gradient == b.border_gradient &&
-               a.text_gradient == b.text_gradient;
+               a.text_gradient == b.text_gradient && a.box_shadows == b.box_shadows &&
+               a.text_shadows == b.text_shadows && a.text_outline_width == b.text_outline_width &&
+               same(a.text_outline_color, b.text_outline_color);
     }
 
     std::span<const std::string_view> transitioned_properties()
@@ -1815,6 +1903,9 @@ namespace rendering_engine::ui
                 style.font_bold_italic = parent.font_bold_italic;
                 style.icon_atlas = parent.icon_atlas;
                 style.visible = parent.visible;
+                style.text_shadows = parent.text_shadows;
+                style.text_outline_width = parent.text_outline_width;
+                style.text_outline_color = parent.text_outline_color;
             }
 
             matched.clear();

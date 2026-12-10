@@ -38,6 +38,19 @@
 // ramp times the vertex colour is its fill (modes 1 and 2, linear and
 // radial), or the ramp times the border colour its border over a flat fill
 // of the vertex colour (modes 3 and 4).
+//
+// A box shadow's quad (mode 5, outer, or 6, inset) carries the standard
+// deviation of its blur and its offset in the rest of its gradient, its
+// spread as its border width and the box as its shape: the shadow is the
+// box moved by the offset and grown by the spread (an inset one's hole
+// shrunk by it), blurred analytically by rounded_box_shadow, the twin of
+// the one in rendering_engine/ui/shadow.hpp, and cut away under the box
+// (outer) or kept inside it (inset); its colour is the vertex colour.
+//
+// A glyph quad of a text shadow or outline (mode 7, distance field) carries
+// how much of the field's range a texel spans, how far its outline moves
+// out and its blur, the last two in pixels, turned into the field's range
+// through the texels a screen pixel covers.
 
 #include "include/bindings.hlsli"
 
@@ -137,6 +150,47 @@ float gradient_coordinate(float4 gradient, float2 local, float2 half_size)
     return length(offset / max(far_corner * 1.41421356, 1e-4));
 }
 
+// The shader's error function: Abramowitz and Stegun's 7.1.27.
+float2 erf_approx(float2 x)
+{
+    float2 s = sign(x);
+    float2 a = abs(x);
+    float2 t = 1.0 + (0.278393 + (0.230389 + 0.078108 * (a * a)) * a) * a;
+    t *= t;
+    return s - s / (t * t);
+}
+
+float gaussian(float x, float sigma)
+{
+    return exp(-(x * x) / (2.0 * sigma * sigma)) / (2.50662827 * sigma);
+}
+
+// The coverage of a rounded rect half_size to each side of the origin with
+// corners of radius, blurred by a Gaussian of deviation sigma, at point:
+// integrated exactly across each row the box has there, sampled at eight
+// rows along it (shadow_samples in rendering_engine/ui/shadow.hpp).
+float rounded_box_shadow(float2 p, float2 half_size, float radius, float sigma)
+{
+    radius = min(radius, min(half_size.x, half_size.y));
+    float low = p.y - half_size.y;
+    float high = p.y + half_size.y;
+    float start = clamp(-3.0 * sigma, low, high);
+    float end = clamp(3.0 * sigma, low, high);
+    float step = (end - start) / 8.0;
+    float y = start + step * 0.5;
+    float value = 0.0;
+    [unroll] for (int i = 0; i < 8; ++i)
+    {
+        float row = p.y - y;
+        float delta = min(half_size.y - radius - abs(row), 0.0);
+        float curved = half_size.x - radius + sqrt(max(0.0, radius * radius - delta * delta));
+        float2 integral = 0.5 + 0.5 * erf_approx((p.x + float2(-curved, curved)) * (0.70710678 / sigma));
+        value += (integral.y - integral.x) * gaussian(y, sigma) * step;
+        y += step;
+    }
+    return value;
+}
+
 float4 ps_main(vertex_output input) : SV_Target0
 {
 #ifdef UI_DISTANCE_FIELD
@@ -147,6 +201,18 @@ float4 ps_main(vertex_output input) : SV_Target0
     // out by its weight (the shape's border width, 0 for regular text).
     float width = max(fwidth(field), 1e-4) * 0.5;
     float outline = 0.5 - input.shape.y;
+    // A shadow's or outline's glyph: its outline moved out and softened by
+    // pixels of the screen, through the field's range one of them spans.
+    float2 texels;
+    tex.GetDimensions(texels.x, texels.y);
+    float2 across = ddx(input.texCoord * texels);
+    float2 down = ddy(input.texCoord * texels);
+    float field_per_pixel = input.gradient.y * sqrt(0.5 * (dot(across, across) + dot(down, down)));
+    if (input.gradient.x > 6.5)
+    {
+        outline = max(outline - input.gradient.z * field_per_pixel, 0.02);
+        width = max(width, 0.5 * input.gradient.w * field_per_pixel);
+    }
     float coverage = smoothstep(outline - width, outline + width, field);
     // A quad whose border colour has alpha is an icon among the text: its
     // texture is an image, drawn as it is under the tint.
@@ -154,7 +220,7 @@ float4 ps_main(vertex_output input) : SV_Target0
 #else
     float4 color = tex.Sample(tex_sampler, input.texCoord) * input.tint;
     float4 borderColor = input.borderColor;
-    if (input.gradient.x > 0.5)
+    if (input.gradient.x > 0.5 && input.gradient.x < 4.5)
     {
         // The ramp at the fragment's place along the gradient, its texels' centres from the first to the last.
         float t = saturate(gradient_coordinate(input.gradient, input.shapeLocal, input.shapeHalf));
@@ -180,6 +246,19 @@ float4 ps_main(vertex_output input) : SV_Target0
     float width = max(fwidth(distance), 1e-4);
     float coverage = saturate(0.5 - distance / width);
     float border = input.shape.y > 0.0 ? saturate(0.5 + (distance + input.shape.y) / width) : 0.0;
+
+    if (input.gradient.x > 4.5)
+    {
+        // A box shadow: the box (its shape) moved and grown, blurred, then cut by the box itself.
+        bool inset = input.gradient.x > 5.5;
+        float grow = inset ? -input.shape.y : input.shape.y;
+        float2 shadow_half = max(input.shapeHalf + grow, 0.0);
+        float shadow_radius = input.shape.x > 0.0 ? max(input.shape.x + grow, 0.0) : 0.0;
+        float shadow = rounded_box_shadow(input.shapeLocal - input.gradient.zw, shadow_half, shadow_radius,
+                                          max(input.gradient.y, 0.5));
+        float alpha = inset ? (1.0 - shadow) * coverage : shadow * (1.0 - coverage);
+        return float4(input.tint.rgb, input.tint.a * alpha);
+    }
 
     float4 shaped = lerp(color, borderColor, border);
     shaped.a *= coverage;

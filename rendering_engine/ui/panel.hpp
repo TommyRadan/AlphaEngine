@@ -119,6 +119,15 @@ namespace rendering_engine::ui
         void set_border_gradient(const std::optional<style_gradient>& gradient);
 
         /**
+         * @brief Casts @p shadows (rendering_engine/ui/shadow.hpp), their
+         *        lengths in pixels, the first on top: an outer one under
+         *        the panel and cut away under it, an inset one inside its
+         *        border, over its fill and image.
+         */
+        void set_box_shadows(std::vector<style_shadow> shadows);
+        const std::vector<style_shadow>& get_box_shadows() const;
+
+        /**
          * @brief Draws the texture as a 9-slice: @p slice is the width of
          *        each border in pixels of both the image, which is
          *        @p image_size pixels large, and the panel; all zero draws
@@ -159,6 +168,8 @@ namespace rendering_engine::ui
                       const std::optional<style_gradient>& gradient);
         // Queues the image's quads: one stretched over the panel, or nine of a 9-slice.
         void add_image(const sprite_quad& base);
+        // Queues a quad of each shadow, outer or inset as @p inset says, the last of the list first.
+        void add_shadows(const sprite_quad& base, bool inset);
 
         // The device the texture @ref set_image uploads is created on and
         // released through; it outlives the panel.
@@ -180,6 +191,7 @@ namespace rendering_engine::ui
         // The gradients' ramps, uploaded and freed here.
         gpu::texture m_background_ramp{};
         gpu::texture m_border_ramp{};
+        std::vector<style_shadow> m_box_shadows;
         box_sides m_slice;
         core::math::vec2 m_image_size{0.0f, 0.0f};
         // Whether the batch's quad is out of date.

@@ -24,6 +24,8 @@ target_sources(alpha_render PRIVATE
     panel.hpp
     rich_text.cpp
     rich_text.hpp
+    shadow.cpp
+    shadow.hpp
     sprite_batch.cpp
     sprite_batch.hpp
     stylesheet.cpp

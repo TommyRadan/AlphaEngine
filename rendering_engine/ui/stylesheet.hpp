@@ -287,6 +287,33 @@ namespace rendering_engine::ui
         bool operator==(const style_gradient&) const = default;
     };
 
+    /**
+     * @brief One shadow of a @c box-shadow or @c text-shadow list:
+     *        @c [inset] <x> <y> [<blur> [<spread>]] [<color>], as CSS reads it.
+     *
+     * The offset moves the shadow right and down, in points; the blur is the
+     * CSS blur radius, twice the standard deviation of the Gaussian the shape
+     * is blurred by; the spread grows the shape (shrinks it, negative) before
+     * the blur. An inset shadow falls inside the box, cast by its edges.
+     * A text shadow has no spread and is never inset.
+     */
+    struct style_shadow
+    {
+        float offset_x{0.0f};
+        float offset_y{0.0f};
+        float blur{0.0f};
+        float spread{0.0f};
+        assets::color color{0, 0, 0, 255};
+        bool inset{false};
+
+        bool operator==(const style_shadow& other) const
+        {
+            return offset_x == other.offset_x && offset_y == other.offset_y && blur == other.blur &&
+                   spread == other.spread && color.r == other.color.r && color.g == other.color.g &&
+                   color.b == other.color.b && color.a == other.color.a && inset == other.inset;
+        }
+    };
+
     /** @brief A layout length: unset, @c auto, points or a percentage of the parent's. */
     struct style_length
     {
@@ -462,6 +489,14 @@ namespace rendering_engine::ui
         std::optional<style_gradient> border_gradient;
         /** @brief The gradient a label's text is drawn in (@c text-gradient), in place of its colour. */
         std::optional<style_gradient> text_gradient;
+        /** @brief The shadows a panel casts (@c box-shadow), drawn in list order, the first on top. */
+        std::vector<style_shadow> box_shadows;
+        /** @brief The shadows a label's text casts (@c text-shadow), inherited, the first on top. */
+        std::vector<style_shadow> text_shadows;
+        /** @brief The width of the outline around a label's glyphs (@c text-outline), inherited; 0 for none. */
+        float text_outline_width{0.0f};
+        /** @brief The outline's colour. */
+        assets::color text_outline_color{0, 0, 0, 255};
         /** @brief The transitions of its properties (@c transition), each property's last one winning. */
         std::vector<style_transition> transitions;
     };
