@@ -707,6 +707,8 @@ namespace rendering_engine::gpu::backend::metal
         // The pipeline cache: a binary archive in the shader cache directory.
         MTL::BinaryArchive* m_archive{nullptr};
         std::string m_archive_path;
+        // The key the archive is shared under: the device and the OS version, which its pipelines are only good for.
+        std::string m_archive_key;
         bool m_archive_dirty{false};
         std::vector<attachment_formats> m_prewarm;
         pipeline_compile_stats m_compile_stats{};

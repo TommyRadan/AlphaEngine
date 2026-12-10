@@ -270,6 +270,13 @@ namespace rendering_engine::gpu
     ALPHA_API void set_shader_binary_store(shader_binary_store* store);
 
     /**
+     * @brief The store @ref set_shader_binary_store installed, or null; the
+     *        backends share their pipeline caches through it too
+     *        (gpu/pipeline_cache_sharing.hpp).
+     */
+    ALPHA_API shader_binary_store* shader_binary_store_in_use() noexcept;
+
+    /**
      * @brief The key a compile is stored under in the binary store: the
      *        hex SHA-256 of the compiler with its version and arguments,
      *        @p stage, @p configuration (the entry point and the

@@ -68,6 +68,7 @@ target_sources(alpha_tests PRIVATE
     particle_system_tests.cpp
     particle_tests.cpp
     pass_view_state_tests.cpp
+    pipeline_cache_sharing_tests.cpp
     pipeline_variant_tests.cpp
     procedural_sky_tests.cpp
     range_allocator_tests.cpp
@@ -130,6 +131,7 @@ if(ALPHAENGINE_WITH_VULKAN)
     target_sources(alpha_tests PRIVATE
         pipeline_formats_tests.cpp
         vulkan_negotiate_tests.cpp
+        vulkan_pipeline_cache_tests.cpp
         vulkan_translate_tests.cpp
     )
 endif()

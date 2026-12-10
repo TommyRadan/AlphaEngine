@@ -68,7 +68,7 @@ The backend-agnostic RHI:
 There `vk_device` is a facade over one component per responsibility, each with its own header:
 `vk_instance` (instance, debug messenger, surface),
 `vk_physical_device` and `vk_logical_device` (GPU selection, feature and format negotiation, the queues, the allocator, device loss),
-`vk_pipeline_cache`,
+`vk_pipeline_cache` (seeded from its file in the shader cache directory, with the copy other machines on the same GPU and driver shared merged in, `pipeline_cache_identity`, and shared again at quit: `gpu/pipeline_cache_sharing.hpp`, through the binary store the engine installs),
 `vk_transfer` (transfer batches and the staging ring),
 `vk_frame` (frames in flight, the timeline semaphore that tracks them, a frame's queue submissions,
 per-frame command pools and secondary-recording lanes, and the deferred-destroy queue gated on submission serials),
@@ -168,7 +168,8 @@ The device reports compute, indirect and draw-count indirect draws (`ExecuteIndi
 (a query heap resolved into a read-back buffer in the list that writes it) and debug labels (PIX events);
 it reports no bindless tier yet, so the renderer takes the paths that need none.
 Compiled pipeline states are kept on disk between launches (`d3d12_pipeline_cache`: an `ID3D12PipelineLibrary` in `d3d12_pipelines.bin` beside the compiled shaders,
-each state named by a digest of its description, its shaders and its serialised root signature), and a pipeline that names no formats compiles for the pre-warm list as on Vulkan.
+each state named by a digest of its description, its shaders and its serialised root signature;
+where the directory has none, the library and its index another machine with the same adapter and driver shared are fetched first, and what it writes back is shared, `gpu/pipeline_cache_sharing.hpp`), and a pipeline that names no formats compiles for the pre-warm list as on Vulkan.
 Its overlay renderer, `d3d12_overlay_renderer.cpp`,
 owns every `ImGui_ImplDX12_*` call: ImGui's textures and the engine textures an editor shows take their views from the shader-visible CBV/SRV/UAV heap every pass list binds,
 and the overlay records into the debug pass's list, built for the swapchain's format without depth.
@@ -198,7 +199,7 @@ which pads every argument buffer to its full layout so one buffer serves every s
 the Vulkan SDK's SPIRV-Cross where it translates mesh stages, or a fetched one, `cmake/metal.cmake`),
 compiles the MSL at run time and builds a pipeline state per set of attachment formats like the Vulkan backend's variants,
 its vertex descriptor declaring the attributes the vertex stage's SPIR-V reads (`vertex_input.hpp`),
-against a binary archive in the shader cache directory that serves as its pipeline cache;
+against a binary archive in the shader cache directory that serves as its pipeline cache (fetched, where the directory has none, from the copy another machine with the same device and OS shared, and shared again when written, `gpu/pipeline_cache_sharing.hpp`);
 in tools builds `reload_shader_modules` rebuilds the functions of every pipeline a reloaded module feeds and every variant it had compiled, all or nothing.
 Every buffer but a `stream_data` one and every texture is in private memory,
 written through a staging copy and a blit in a transfer batch the device commits ahead of its next command buffer;

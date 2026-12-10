@@ -49,6 +49,7 @@
 #include <core/log.hpp>
 #include <core/profiler.hpp>
 #include <rendering_engine/gpu/backend/metal/mtl_translate.hpp>
+#include <rendering_engine/gpu/pipeline_cache_sharing.hpp>
 #include <rendering_engine/gpu/shader_compiler.hpp>
 #include <rendering_engine/gpu/spirv_reflection.hpp>
 #include <rendering_engine/gpu/vertex_input.hpp>
@@ -1154,6 +1155,16 @@ namespace rendering_engine::gpu::backend::metal
         const std::filesystem::path file = directory / "metal_pipelines.bin";
         m_archive_path = file.string();
         NS::AutoreleasePool* const pool = NS::AutoreleasePool::alloc()->init();
+        // A teammate's archive for this device and OS, where this machine has none; one the device cannot read is
+        // started over below.
+        m_archive_key =
+            shared_pipeline_cache_key("metal",
+                                      std::string{"metal:"} + m_device->name()->utf8String() + ":" +
+                                          NS::ProcessInfo::processInfo()->operatingSystemVersionString()->utf8String());
+        if (fetch_shared_pipeline_cache_file(file, m_archive_key))
+        {
+            LOG_INF("metal: the pipeline archive starts from the shared copy");
+        }
         MTL::BinaryArchiveDescriptor* const description = MTL::BinaryArchiveDescriptor::alloc()->init();
         const bool exists = std::filesystem::exists(file, ignored);
         if (exists)
@@ -1192,6 +1203,10 @@ namespace rendering_engine::gpu::backend::metal
             if (!m_archive->serializeToURL(NS::URL::fileURLWithPath(ns_string(m_archive_path)), &error))
             {
                 LOG_WRN("metal: the pipeline archive was not written: %s", error_text(error));
+            }
+            else
+            {
+                share_pipeline_cache_file(m_archive_path, m_archive_key);
             }
             pool->release();
         }
