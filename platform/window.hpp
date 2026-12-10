@@ -232,6 +232,14 @@ namespace platform
          */
         void set_text_input(bool enabled);
 
+        /**
+         * @brief Tells the input method where the text being edited is, in
+         *        window coordinates (logical points, as the mouse's): the
+         *        field's rect and the caret's offset from its left edge, so
+         *        its candidate window opens beside the text.
+         */
+        void set_text_input_area(float x, float y, float width, float height, float cursor);
+
         /** @brief Whether text input is currently enabled. */
         bool text_input_active() const noexcept;
 

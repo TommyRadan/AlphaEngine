@@ -2,6 +2,8 @@
 # Copyright (c) 2015-2026 Tomislav Radanovic
 
 target_sources(alpha_core PRIVATE
+    clipboard.cpp
+    clipboard.hpp
     dense_pool.hpp
     deprecated.hpp
     event.hpp
