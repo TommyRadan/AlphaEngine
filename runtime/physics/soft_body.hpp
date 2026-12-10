@@ -22,6 +22,8 @@
 #include <vector>
 
 #include <core/export.hpp>
+#include <core/math/dmat4.hpp>
+#include <core/math/dvec3.hpp>
 #include <core/math/mat4.hpp>
 #include <core/math/vec3.hpp>
 
@@ -226,7 +228,7 @@ namespace runtime::physics
          *        that joint puts it in the world this step. A skinned body is
          *        built once there is one for every joint its mesh names.
          */
-        std::vector<core::math::mat4> joint_matrices;
+        std::vector<core::math::dmat4> joint_matrices;
 
         // Applied to every particle that is not pinned and cleared at the
         // next step.
@@ -235,13 +237,17 @@ namespace runtime::physics
 
         // Reported by the world after every step: whether the body is in
         // the simulation, whether it sleeps, and every particle's position
-        // in world space after the previous step and after the latest one
-        // (index-aligned with the mesh's positions; empty while it is not
-        // built).
+        // after the previous step and after the latest one (index-aligned
+        // with the mesh's positions; empty while it is not built), each
+        // relative to a world position in doubles, @ref previous_origin and
+        // @ref origin, so a body far from the world's origin keeps its
+        // shape to the float's precision near it.
         bool simulated{false};
         bool sleeping{false};
         std::vector<core::math::vec3> previous;
         std::vector<core::math::vec3> current;
+        core::math::dvec3 previous_origin{};
+        core::math::dvec3 origin{};
         /** @brief Advances with every step that wrote @ref current. */
         std::uint64_t steps{0};
 

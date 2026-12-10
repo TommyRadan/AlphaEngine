@@ -43,6 +43,8 @@
 #include <vector>
 
 #include <core/export.hpp>
+#include <core/math/dmat4.hpp>
+#include <core/math/dvec3.hpp>
 #include <core/math/mat4.hpp>
 #include <core/math/vec3.hpp>
 
@@ -76,10 +78,10 @@ namespace runtime::physics
     /** @brief The body a floating box stands for, as the physics world last left it. */
     struct buoyancy_body
     {
-        /** @brief Its world transform, which places the box. */
-        core::math::mat4 world{1.0f};
+        /** @brief Its world transform, which places the box, in doubles. */
+        core::math::dmat4 world{1.0};
         /** @brief Its centre of mass in the world, which it spins about. */
-        core::math::vec3 center_of_mass{0.0f, 0.0f, 0.0f};
+        core::math::dvec3 center_of_mass{0.0, 0.0, 0.0};
         core::math::vec3 linear_velocity{0.0f, 0.0f, 0.0f};
         /** @brief Its spin in radians per second about the world's axes. */
         core::math::vec3 angular_velocity{0.0f, 0.0f, 0.0f};
@@ -99,11 +101,11 @@ namespace runtime::physics
     struct buoyancy_force
     {
         core::math::vec3 force{0.0f, 0.0f, 0.0f};
-        core::math::vec3 point{0.0f, 0.0f, 0.0f};
+        core::math::dvec3 point{0.0, 0.0, 0.0};
     };
 
     /** @brief The water over the world point (x, y), or nothing where there is none. */
-    using buoyancy_surface = std::function<std::optional<buoyancy_water>(float x, float y)>;
+    using buoyancy_surface = std::function<std::optional<buoyancy_water>(double x, double y)>;
 
     /**
      * @brief Writes to @p forces the force on each cell of the box of

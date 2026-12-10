@@ -45,7 +45,8 @@ namespace runtime::physics
                           std::vector<buoyancy_force>& forces)
     {
         forces.clear();
-        const float* m = body.world.data();
+        const core::math::mat4 axes_matrix{body.world};
+        const float* m = axes_matrix.data();
         const core::math::vec3 axes[3] = {core::math::vec3{m[0], m[1], m[2]},
                                           core::math::vec3{m[4], m[5], m[6]},
                                           core::math::vec3{m[8], m[9], m[10]}};
@@ -62,8 +63,7 @@ namespace runtime::physics
         float submerged = 0.0f;
         for (const buoyancy_point& cell : buoyancy_box_points(center, size))
         {
-            const core::math::vec4 placed = body.world * core::math::vec4{cell.position, 1.0f};
-            const core::math::vec3 point{placed.x, placed.y, placed.z};
+            const core::math::dvec3 point = core::math::transform_point(body.world, cell.position);
             const float volume = cell.volume * volume_scale;
             total += volume;
             const std::optional<buoyancy_water> water = surface ? surface(point.x, point.y) : std::nullopt;
@@ -71,14 +71,15 @@ namespace runtime::physics
             {
                 continue;
             }
-            const float share = buoyancy_submerged(point.z, cell_height, water->height);
+            const float share = buoyancy_submerged(static_cast<float>(point.z), cell_height, water->height);
             if (!(share > 0.0f))
             {
                 continue;
             }
             submerged += volume * share;
             const core::math::vec3 velocity =
-                body.linear_velocity + core::math::cross(body.angular_velocity, point - body.center_of_mass);
+                body.linear_velocity +
+                core::math::cross(body.angular_velocity, core::math::vec3{point - body.center_of_mass});
             const core::math::vec3 force =
                 gravity * (-water->density * volume * share) - velocity * (drag * point_mass * share);
             forces.push_back({force, point});

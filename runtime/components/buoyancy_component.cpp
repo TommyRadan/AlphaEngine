@@ -61,19 +61,20 @@ void runtime::buoyancy_component::on_fixed_update(node& owner)
     }
 
     // The box goes where the last step left the body, at the node's scale.
-    const math::mat4 node_world = owner.world_matrix();
-    const float* m = node_world.data();
+    const math::dmat4 node_world = owner.world_matrix();
+    const math::mat4 node_axes{node_world};
+    const float* m = node_axes.data();
     const math::vec3 scale{math::length(math::vec3{m[0], m[1], m[2]}),
                            math::length(math::vec3{m[4], m[5], m[6]}),
                            math::length(math::vec3{m[8], m[9], m[10]})};
-    const math::vec3 node_position{m[12], m[13], m[14]};
+    const math::dvec3 node_position = math::get_translation(node_world);
     // A node further from where the last step left its body than the box is
     // across was moved there by game code since, which takes the body there
     // at the next step.
     const float across = math::length(math::vec3{size.x * scale.x, size.y * scale.y, size.z * scale.z});
     const std::optional<physics::simulated_pose> pose = body->simulated_pose();
     physics::buoyancy_body placed;
-    if (pose.has_value() && math::length(pose->position - node_position) <= across)
+    if (pose.has_value() && math::length(pose->position - node_position) <= static_cast<double>(across))
     {
         placed.world = math::translate(pose->position) * math::to_mat4(pose->rotation) * math::scale(scale);
         placed.center_of_mass = pose->center_of_mass;
@@ -88,8 +89,8 @@ void runtime::buoyancy_component::on_fixed_update(node& owner)
     placed.mass = body->mass();
 
     const double time = water_component::clock_of(owner);
-    const physics::buoyancy_surface surface = [&waters, time](float x,
-                                                              float y) -> std::optional<physics::buoyancy_water>
+    const physics::buoyancy_surface surface = [&waters, time](double x,
+                                                              double y) -> std::optional<physics::buoyancy_water>
     {
         std::optional<physics::buoyancy_water> highest;
         for (const water_entry& entry : waters)

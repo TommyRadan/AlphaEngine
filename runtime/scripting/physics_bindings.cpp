@@ -127,7 +127,7 @@ void runtime::scripting::bind_physics(script_host::state& host)
     script_host::state* owner = &host;
     sol::table physics = lua.create_named_table("physics");
     physics["all_layers"] = runtime::physics::world::all_layers;
-    physics["raycast"] = [owner](const math::vec3& origin,
+    physics["raycast"] = [owner](const math::dvec3& origin,
                                  const math::vec3& direction,
                                  double max_distance,
                                  sol::optional<double> layer_mask,
@@ -140,12 +140,12 @@ void runtime::scripting::bind_physics(script_host::state& host)
             return sol::make_object(state, sol::lua_nil);
         }
         return hit_object(state,
-                          world->raycast(math::ray{origin, direction},
+                          world->raycast(math::dray{origin, direction},
                                          static_cast<float>(max_distance),
                                          include_triggers.value_or(false),
                                          layer_mask_of(layer_mask)));
     };
-    physics["sphere_cast"] = [owner](const math::vec3& center,
+    physics["sphere_cast"] = [owner](const math::dvec3& center,
                                      double radius,
                                      const math::vec3& direction,
                                      double max_distance,
@@ -166,7 +166,7 @@ void runtime::scripting::bind_physics(script_host::state& host)
                                              include_triggers.value_or(false),
                                              layer_mask_of(layer_mask)));
     };
-    physics["box_cast"] = [owner](const math::vec3& center,
+    physics["box_cast"] = [owner](const math::dvec3& center,
                                   const math::vec3& half_extents,
                                   sol::optional<math::quat> rotation,
                                   const math::vec3& direction,
@@ -189,7 +189,7 @@ void runtime::scripting::bind_physics(script_host::state& host)
                                           include_triggers.value_or(false),
                                           layer_mask_of(layer_mask)));
     };
-    physics["capsule_cast"] = [owner](const math::vec3& center,
+    physics["capsule_cast"] = [owner](const math::dvec3& center,
                                       double radius,
                                       double half_height,
                                       sol::optional<math::quat> rotation,
@@ -214,7 +214,7 @@ void runtime::scripting::bind_physics(script_host::state& host)
                                               include_triggers.value_or(false),
                                               layer_mask_of(layer_mask)));
     };
-    physics["overlap_sphere"] = [owner](const math::vec3& center,
+    physics["overlap_sphere"] = [owner](const math::dvec3& center,
                                         double radius,
                                         sol::optional<double> layer_mask,
                                         sol::optional<bool> include_triggers,
@@ -229,7 +229,7 @@ void runtime::scripting::bind_physics(script_host::state& host)
         }
         return nodes_table(state, nodes);
     };
-    physics["overlap_box"] = [owner](const math::vec3& center,
+    physics["overlap_box"] = [owner](const math::dvec3& center,
                                      const math::vec3& half_extents,
                                      sol::optional<math::quat> rotation,
                                      sol::optional<double> layer_mask,
@@ -248,7 +248,7 @@ void runtime::scripting::bind_physics(script_host::state& host)
         }
         return nodes_table(state, nodes);
     };
-    physics["overlap_capsule"] = [owner](const math::vec3& center,
+    physics["overlap_capsule"] = [owner](const math::dvec3& center,
                                          double radius,
                                          double half_height,
                                          sol::optional<math::quat> rotation,

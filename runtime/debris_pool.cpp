@@ -43,7 +43,7 @@ namespace runtime
         struct pending_break
         {
             node_handle target;
-            math::vec3 point;
+            math::dvec3 point;
             math::vec3 impulse;
         };
 
@@ -147,7 +147,11 @@ namespace runtime
                 return;
             }
             const destructible_settings& settings = destructible.settings();
-            const math::trs pose = math::to_trs(target.world_matrix());
+            // The node's place in doubles, and the pieces about it in floats.
+            const math::dmat4 world = target.world_matrix();
+            const math::dvec3 origin = math::get_translation(world);
+            const math::trs pose = math::to_trs(math::relative_to(world, origin));
+            const math::vec3 blow_point = math::relative_to(blow.point, origin);
             const float scaled = volume_scale(pose.scale);
 
             // What the node was moving with, and what it is drawn and collides with.
@@ -177,7 +181,7 @@ namespace runtime
             for (const assets::fracture_piece& piece : pieces)
             {
                 centers.push_back(pose.translation + pose.rotation * (pose.scale * piece.center));
-                reach = std::max(reach, math::distance(centers.back(), blow.point));
+                reach = std::max(reach, math::distance(centers.back(), blow_point));
             }
             reach = std::max(reach, 1.0e-3f);
             // The blow's momentum goes to the pieces near it, each weighted
@@ -187,7 +191,7 @@ namespace runtime
             for (std::size_t index = 0; index < pieces.size(); ++index)
             {
                 const float nearness =
-                    std::clamp(1.0f - math::distance(centers[index], blow.point) / reach, 0.0f, 1.0f);
+                    std::clamp(1.0f - math::distance(centers[index], blow_point) / reach, 0.0f, 1.0f);
                 weights[index] = nearness * nearness;
                 weighted_mass += weights[index] * piece_mass(pieces[index], scaled, settings.density);
             }
@@ -202,7 +206,8 @@ namespace runtime
                 {
                     debris = &owner->create_node(core::string_id{"debris"});
                 }
-                debris->transform.set_trs(math::trs{centers[index], pose.rotation, pose.scale});
+                debris->transform.set_trs(math::trs{math::vec3{}, pose.rotation, pose.scale});
+                debris->transform.set_position(origin + centers[index]);
                 const float mass = piece_mass(piece, scaled, settings.density);
                 if (fresh)
                 {
@@ -236,7 +241,7 @@ namespace runtime
                 if (rigidbody_component* body = debris->get_component<rigidbody_component>())
                 {
                     body->set_mass(mass);
-                    const math::vec3 away = centers[index] - blow.point;
+                    const math::vec3 away = centers[index] - blow_point;
                     const float apart = math::length(away);
                     math::vec3 velocity = carried + push * weights[index];
                     if (apart > 1.0e-6f)
@@ -297,7 +302,7 @@ namespace runtime
         m_impl->breaks = 0;
     }
 
-    bool debris_pool::request_break(node& target, const core::math::vec3& point, const core::math::vec3& impulse)
+    bool debris_pool::request_break(node& target, const core::math::dvec3& point, const core::math::vec3& impulse)
     {
         destructible_component* destructible = target.get_component<destructible_component>();
         if (destructible == nullptr || destructible->is_broken() || destructible->fracture() == nullptr ||

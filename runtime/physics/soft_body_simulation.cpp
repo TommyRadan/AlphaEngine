@@ -53,20 +53,9 @@ namespace runtime::physics
             return JPH::Vec3{v.x, v.y, v.z};
         }
 
-        math::vec3 from_jolt_position(JPH::RVec3Arg v)
+        math::dvec3 from_jolt_position(JPH::RVec3Arg v)
         {
-            return math::vec3{static_cast<float>(v.GetX()), static_cast<float>(v.GetY()), static_cast<float>(v.GetZ())};
-        }
-
-        math::vec3 transform_point(const math::mat4& m, const math::vec3& p)
-        {
-            const math::vec4 r = m * math::vec4{p.x, p.y, p.z, 1.0f};
-            return math::vec3{r.x, r.y, r.z};
-        }
-
-        math::vec3 translation_of(const math::mat4& m)
-        {
-            return transform_point(m, math::vec3{});
+            return math::dvec3{v.GetX(), v.GetY(), v.GetZ()};
         }
 
         // The settings a body is built with; a change to any of them builds
@@ -143,10 +132,10 @@ namespace runtime::physics
 
         // Where skinning puts particle @p particle of @p state's skinned mesh
         // in the world.
-        math::vec3 skinned_position(const soft_body_state& state, std::size_t particle)
+        math::dvec3 skinned_position(const soft_body_state& state, std::size_t particle)
         {
             const soft_body_mesh& mesh = *state.mesh;
-            math::vec3 position{};
+            math::dvec3 position{};
             for (std::size_t k = 0; k < 4; ++k)
             {
                 const float weight = mesh.skin_weights[particle][k];
@@ -154,9 +143,9 @@ namespace runtime::physics
                 {
                     break;
                 }
-                position +=
-                    transform_point(state.joint_matrices[mesh.skin_joints[particle][k]], mesh.positions[particle]) *
-                    weight;
+                position += math::transform_point(state.joint_matrices[mesh.skin_joints[particle][k]],
+                                                  mesh.positions[particle]) *
+                            weight;
             }
             return position;
         }
@@ -164,9 +153,9 @@ namespace runtime::physics
         // Where the body is anchored this step, to tell a teleport from a
         // move: the owner's origin, or where skinning puts the first
         // particle.
-        math::vec3 anchor_of(const soft_body_state& state, const math::mat4& placed)
+        math::dvec3 anchor_of(const soft_body_state& state, const math::dmat4& placed)
         {
-            return state.mesh->skinned() ? skinned_position(state, 0) : translation_of(placed);
+            return state.mesh->skinned() ? skinned_position(state, 0) : math::get_translation(placed);
         }
 
         JPH::Mat44 to_jolt(const math::mat4& m)
@@ -194,10 +183,10 @@ namespace runtime::physics
             baked_settings built{};
             // The owner's world matrix at the previous step, which the
             // pinned particles were driven to.
-            math::mat4 placed{};
+            math::dmat4 placed{};
             // Where the body was anchored at the previous step (see
             // anchor_of).
-            math::vec3 anchor{};
+            math::dvec3 anchor{};
             // Seconds simulated since it was built: the phase of the gusts.
             float time{0.0f};
             // Scratch of the joint matrices handed to the skinning, relative
@@ -253,7 +242,7 @@ namespace runtime::physics
 
         bool build(JPH::PhysicsSystem& system,
                    record& entry,
-                   const math::mat4& placed,
+                   const math::dmat4& placed,
                    soft_body_simulation::object_layer_fn object_layer,
                    JPH::TempAllocator& temp)
         {
@@ -275,15 +264,15 @@ namespace runtime::physics
             // skinning puts them once the body is made, around the middle of
             // the skinned particles.
             const bool skinned = mesh->skinned();
-            std::vector<math::vec3> world_positions(particles);
-            math::vec3 origin = translation_of(placed);
+            std::vector<math::dvec3> world_positions(particles);
+            math::dvec3 origin = math::get_translation(placed);
             if (skinned)
             {
-                origin = math::vec3{};
+                origin = math::dvec3{};
                 for (std::size_t i = 0; i < particles; ++i)
                 {
                     world_positions[i] = skinned_position(state, i);
-                    origin += world_positions[i] / static_cast<float>(particles);
+                    origin += world_positions[i] / static_cast<double>(particles);
                 }
             }
             JPH::Ref<JPH::SoftBodySharedSettings> shared = new JPH::SoftBodySharedSettings();
@@ -293,8 +282,8 @@ namespace runtime::physics
                 math::vec3 local = mesh->positions[i];
                 if (!skinned)
                 {
-                    world_positions[i] = transform_point(placed, mesh->positions[i]);
-                    local = world_positions[i] - origin;
+                    world_positions[i] = math::transform_point(placed, mesh->positions[i]);
+                    local = math::relative_to(world_positions[i], origin);
                 }
                 JPH::SoftBodySharedSettings::Vertex vertex;
                 vertex.mPosition = JPH::Float3{local.x, local.y, local.z};
@@ -395,8 +384,14 @@ namespace runtime::physics
             entry.anchor = anchor_of(state, placed);
             entry.time = 0.0f;
             entry.warned = false;
-            state.previous = world_positions;
-            state.current = std::move(world_positions);
+            state.origin = origin;
+            state.previous_origin = origin;
+            state.current.resize(particles);
+            for (std::size_t i = 0; i < particles; ++i)
+            {
+                state.current[i] = math::relative_to(world_positions[i], origin);
+            }
+            state.previous = state.current;
             state.simulated = true;
             state.sleeping = false;
             state.rebuild_requested = false;
@@ -425,12 +420,11 @@ namespace runtime::physics
         {
             const soft_body_state& state = *entry.state;
             const JPH::RMat44 to_world = body.GetCenterOfMassTransform();
-            const math::vec3 origin = from_jolt_position(to_world.GetTranslation());
-            const math::mat4 to_body = math::translate(-origin);
+            const math::dvec3 origin = from_jolt_position(to_world.GetTranslation());
             entry.joints.clear();
-            for (const math::mat4& joint : state.joint_matrices)
+            for (const math::dmat4& joint : state.joint_matrices)
             {
-                entry.joints.push_back(to_jolt(to_body * joint));
+                entry.joints.push_back(to_jolt(math::relative_to(joint, origin)));
             }
             auto& motion = *static_cast<JPH::SoftBodyMotionProperties*>(body.GetMotionProperties());
             motion.SkinVertices(to_world, entry.joints.data(), static_cast<JPH::uint>(entry.joints.size()), hard, temp);
@@ -446,7 +440,7 @@ namespace runtime::physics
         // the others by the wind and the pending velocity change. Returns
         // whether the body has to be woken.
         static bool
-        drive(JPH::Body& body, record& entry, const math::mat4& placed, float delta_seconds, JPH::TempAllocator& temp)
+        drive(JPH::Body& body, record& entry, const math::dmat4& placed, float delta_seconds, JPH::TempAllocator& temp)
         {
             soft_body_state& state = *entry.state;
             const soft_body_settings& settings = state.settings;
@@ -489,7 +483,7 @@ namespace runtime::physics
                 {
                     continue;
                 }
-                const math::vec3 target = transform_point(placed, mesh.positions[i]);
+                const math::dvec3 target = math::transform_point(placed, mesh.positions[i]);
                 const JPH::Vec3 local{to_body * JPH::RVec3{target.x, target.y, target.z}};
                 vertices[i].mVelocity = (local - vertices[i].mPosition) / delta_seconds;
             }
@@ -635,7 +629,7 @@ namespace runtime::physics
                 state.clear_pending();
                 continue;
             }
-            const math::mat4 placed = entry.owner->world_matrix();
+            const math::dmat4 placed = entry.owner->world_matrix();
             if (!entry.body.IsInvalid())
             {
                 const bool stale = state.rebuild_requested || entry.built_mesh != state.mesh ||
@@ -693,14 +687,18 @@ namespace runtime::physics
             const JPH::RMat44 to_world = body.GetCenterOfMassTransform();
             const JPH::Array<JPH::SoftBodyVertex>& vertices = motion.GetVertices();
             std::swap(state.previous, state.current);
+            state.previous_origin = state.origin;
+            state.origin = from_jolt_position(to_world.GetTranslation());
             state.current.resize(vertices.size());
             for (std::size_t i = 0; i < vertices.size(); ++i)
             {
-                state.current[i] = from_jolt_position(to_world * vertices[i].mPosition);
+                state.current[i] =
+                    math::relative_to(from_jolt_position(to_world * vertices[i].mPosition), state.origin);
             }
             if (state.previous.size() != state.current.size())
             {
                 state.previous = state.current;
+                state.previous_origin = state.origin;
             }
             state.sleeping = !body.IsActive();
             state.simulated = true;
@@ -761,8 +759,8 @@ namespace runtime::physics
                     {
                         continue;
                     }
-                    positions.push_back(state.current[from]);
-                    positions.push_back(state.current[to]);
+                    positions.push_back(state.origin + state.current[from]);
+                    positions.push_back(state.origin + state.current[to]);
                     colors.push_back(color);
                     colors.push_back(color);
                 }

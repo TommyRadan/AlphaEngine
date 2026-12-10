@@ -65,23 +65,21 @@ namespace runtime
             return std::isfinite(scale) && scale > 0.0f ? scale : 1.0f;
         }
 
-        math::vec3 translation_of(const math::mat4& matrix) noexcept
+        // The world pose of @p model (a joint's model-space matrix) under @p model_to_world, without its scale:
+        // the position in doubles, the rotation from the matrix about it.
+        physics::ragdoll_part_pose world_pose(const math::dmat4& model_to_world, const math::mat4& model)
         {
-            return math::vec3{matrix.m[12], matrix.m[13], matrix.m[14]};
-        }
-
-        // The world pose of @p model (a joint's model-space matrix) under @p model_to_world, without its scale.
-        physics::ragdoll_part_pose world_pose(const math::mat4& model_to_world, const math::mat4& model)
-        {
-            const math::trs pose = math::to_trs(model_to_world * model);
-            return physics::ragdoll_part_pose{pose.translation, math::normalize(pose.rotation)};
+            const math::dmat4 world = model_to_world * model;
+            const math::dvec3 position = math::get_translation(world);
+            const math::trs pose = math::to_trs(math::relative_to(world, position));
+            return physics::ragdoll_part_pose{position, math::normalize(pose.rotation)};
         }
 
         // The model-space pose under @p world_to_model of a body at @p pose.
-        math::trs model_pose(const math::mat4& world_to_model, const physics::ragdoll_part_pose& pose)
+        math::trs model_pose(const math::dmat4& world_to_model, const physics::ragdoll_part_pose& pose)
         {
-            const math::mat4 world = math::translate(pose.position) * math::to_mat4(pose.rotation);
-            math::trs local = math::to_trs(world_to_model * world);
+            const math::dmat4 world = math::translate(pose.position) * math::to_mat4(pose.rotation);
+            math::trs local = math::to_trs(math::mat4{world_to_model * world});
             local.rotation = math::normalize(local.rotation);
             return local;
         }
@@ -89,7 +87,7 @@ namespace runtime
         physics::ragdoll_part_pose
         mix_poses(const physics::ragdoll_part_pose& from, const physics::ragdoll_part_pose& to, float t)
         {
-            return physics::ragdoll_part_pose{math::lerp(from.position, to.position, t),
+            return physics::ragdoll_part_pose{math::lerp(from.position, to.position, static_cast<double>(t)),
                                               math::nlerp(from.rotation, to.rotation, t)};
         }
 
@@ -318,7 +316,7 @@ namespace runtime
         state().state.impulses.push_back(physics::ragdoll_impulse{impulse, {}, false});
     }
 
-    void ragdoll_component::add_impulse_at(const core::math::vec3& impulse, const core::math::vec3& point)
+    void ragdoll_component::add_impulse_at(const core::math::vec3& impulse, const core::math::dvec3& point)
     {
         state().state.impulses.push_back(physics::ragdoll_impulse{impulse, point, true});
     }
@@ -392,18 +390,18 @@ namespace runtime
         const math::quat standing = basis_rotation(forward, up, facing, world_up);
 
         // On the ground under the root part, its bind position over it.
-        const math::mat4 model_to_world = animator->model_to_world(root.joint);
-        const float scale = scale_of(model_to_world);
+        const math::dmat4 model_to_world = animator->model_to_world(root.joint);
+        const float scale = scale_of(math::mat4{model_to_world});
         const math::vec3 bind_offset = standing * (root.bind_position * scale);
-        math::vec3 origin = lying.position - bind_offset;
-        origin.z = translation_of(model_to_world).z;
+        math::dvec3 origin = lying.position - bind_offset;
+        origin.z = math::get_translation(model_to_world).z;
         const engine_services* services = services_of(*owner);
         if (const physics::world* world = services != nullptr ? services->physics : nullptr; world != nullptr)
         {
             const runtime::node* ignore[] = {owner, frame};
             const float reach = 3.0f * scale;
             const std::optional<physics::raycast_hit> ground =
-                world->raycast(math::ray{lying.position + world_up * (0.5f * scale), -world_up},
+                world->raycast(math::dray{lying.position + world_up * (0.5f * scale), -world_up},
                                reach,
                                false,
                                physics::world::all_layers,
@@ -416,17 +414,17 @@ namespace runtime
 
         // The frame node's new world matrix, keeping what lies between it
         // and the model's frame (a binding's turn of the up axis).
-        const math::mat4 frame_world = frame->world_matrix();
-        const math::mat4 between = math::inverse(frame_world) * model_to_world;
-        const math::mat4 wanted =
+        const math::dmat4 frame_world = frame->world_matrix();
+        const math::dmat4 between = math::inverse(frame_world) * model_to_world;
+        const math::dmat4 wanted =
             math::translate(origin) * math::to_mat4(standing) * math::scale(math::vec3{scale, scale, scale});
-        const math::mat4 frame_wanted = wanted * math::inverse(between);
+        const math::dmat4 frame_wanted = wanted * math::inverse(between);
         const node* frame_parent = frame->parent();
-        const math::mat4 local = frame_parent != nullptr
-                                     ? math::mat4{math::inverse(frame_parent->world_matrix()) * frame_wanted}
-                                     : frame_wanted;
-        const math::trs placed = math::to_trs(local);
-        frame->transform.set_position(placed.translation);
+        const math::dmat4 local =
+            frame_parent != nullptr ? math::inverse(frame_parent->world_matrix()) * frame_wanted : frame_wanted;
+        const math::dvec3 placed_position = math::get_translation(local);
+        const math::trs placed = math::to_trs(math::relative_to(local, placed_position));
+        frame->transform.set_position(placed_position);
         frame->transform.set_quaternion(math::normalize(placed.rotation));
 
         set_mode(physics::ragdoll_mode::kinematic, blend_seconds);
@@ -471,7 +469,7 @@ namespace runtime
         return current->weight;
     }
 
-    std::optional<core::math::vec3> ragdoll_component::part_position(std::string_view joint) const
+    std::optional<core::math::dvec3> ragdoll_component::part_position(std::string_view joint) const
     {
         const impl* current = state_or_null();
         if (current == nullptr || !current->has_bodies())
@@ -556,8 +554,8 @@ namespace runtime
             ragdoll.targets.clear();
             return;
         }
-        const math::mat4 model_to_world = animator->model_to_world(definition.parts.front().joint);
-        ragdoll.scale = scale_of(model_to_world);
+        const math::dmat4 model_to_world = animator->model_to_world(definition.parts.front().joint);
+        ragdoll.scale = scale_of(math::mat4{model_to_world});
 
         // The blend back to the animation runs on game time, one step at a time.
         current.previous_weight = current.weight;
@@ -607,7 +605,7 @@ namespace runtime
             return;
         }
         const std::size_t count = definition->parts.size();
-        const math::mat4 world_to_model = math::inverse(animator->model_to_world(definition->parts.front().joint));
+        const math::dmat4 world_to_model = math::inverse(animator->model_to_world(definition->parts.front().joint));
         current->joints.resize(count);
         current->poses.resize(count);
         const float t = std::clamp(alpha, 0.0f, 1.0f);

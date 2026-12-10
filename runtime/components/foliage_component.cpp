@@ -344,25 +344,24 @@ std::size_t runtime::foliage_component::paint(node& owner, const core::math::vec
     else if (const engine_services* services = services_of(owner); services != nullptr && services->physics != nullptr)
     {
         const physics::world* world = services->physics;
-        const core::math::mat4 to_world = owner.world_matrix();
-        const core::math::mat4 to_local = core::math::inverse(to_world);
+        const core::math::dmat4 to_world = owner.world_matrix();
+        const core::math::dmat4 to_local = core::math::inverse(to_world);
         const runtime::node* self = &owner;
         surface = [world, to_world, to_local, self](float x, float y, assets::foliage_ground& ground)
         {
-            const core::math::vec4 point = to_world * core::math::vec4{x, y, 0.0f, 1.0f};
+            const core::math::dvec3 point = core::math::transform_point(to_world, core::math::vec3{x, y, 0.0f});
             constexpr float reach = 10000.0f;
-            const std::optional<physics::raycast_hit> hit =
-                world->raycast(core::math::ray{core::math::vec3{point.x, point.y, point.z + reach},
-                                               core::math::vec3{0.0f, 0.0f, -1.0f}},
-                               2.0f * reach,
-                               false,
-                               physics::world::all_layers,
-                               std::span<const runtime::node* const>{&self, 1});
+            const std::optional<physics::raycast_hit> hit = world->raycast(
+                core::math::dray{point + core::math::vec3{0.0f, 0.0f, reach}, core::math::vec3{0.0f, 0.0f, -1.0f}},
+                2.0f * reach,
+                false,
+                physics::world::all_layers,
+                std::span<const runtime::node* const>{&self, 1});
             if (!hit.has_value())
             {
                 return false;
             }
-            const core::math::vec4 local = to_local * core::math::vec4{hit->point.x, hit->point.y, hit->point.z, 1.0f};
+            const core::math::vec3 local = core::math::transform_point(to_local, hit->point);
             const core::math::vec4 normal =
                 to_local * core::math::vec4{hit->normal.x, hit->normal.y, hit->normal.z, 0.0f};
             ground.height = local.z;

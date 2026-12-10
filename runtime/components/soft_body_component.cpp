@@ -72,12 +72,6 @@ namespace runtime
             return shape;
         }
 
-        math::vec3 transform_point(const math::mat4& m, const math::vec3& p)
-        {
-            const math::vec4 r = m * math::vec4{p.x, p.y, p.z, 1.0f};
-            return math::vec3{r.x, r.y, r.z};
-        }
-
         float axis_value(const math::vec3& v, physics::soft_body_pin pin)
         {
             switch (pin)
@@ -174,8 +168,8 @@ namespace runtime
         float skin_reach{0.5f};
         bool skin_bound{false};
         bool skin_warned{false};
-        math::mat4 joint_at_bind_inverse{};
-        math::mat4 owner_at_bind{};
+        math::dmat4 joint_at_bind_inverse{};
+        math::dmat4 owner_at_bind{};
         std::vector<math::mat4> pose;
 
         // The step and blend last drawn, to skip a sleeping body.
@@ -282,7 +276,7 @@ namespace runtime
             {
                 return;
             }
-            const math::mat4 joint_world = animator->model_to_world(joint) * pose[joint];
+            const math::dmat4 joint_world = animator->model_to_world(joint) * pose[joint];
             if (!skin_bound)
             {
                 joint_at_bind_inverse = math::inverse(joint_world);
@@ -515,12 +509,16 @@ namespace runtime
         const float alpha = services->time != nullptr
                                 ? std::clamp(static_cast<float>(services->time->interpolation_alpha()), 0.0f, 1.0f)
                                 : 1.0f;
-        const math::mat4 to_local = math::inverse(owner.world_matrix());
+        // The particles relative to the latest step's origin, the previous
+        // step's moved by the step between the two origins, then into the
+        // node's frame in doubles.
+        const math::dmat4 to_local = math::inverse(owner.world_matrix());
+        const math::vec3 origin_step = math::relative_to(body.previous_origin, body.origin);
         std::vector<math::vec3> local(body.current.size());
         for (std::size_t i = 0; i < local.size(); ++i)
         {
-            const math::vec3 from = i < body.previous.size() ? body.previous[i] : body.current[i];
-            local[i] = transform_point(to_local, math::lerp(from, body.current[i], alpha));
+            const math::vec3 from = i < body.previous.size() ? body.previous[i] + origin_step : body.current[i];
+            local[i] = math::transform_point(to_local, body.origin + math::lerp(from, body.current[i], alpha));
         }
         component->set_deformed_mesh(*services->gpu, self.deformed(local, body.settings.double_sided));
         self.drawn = true;
@@ -668,14 +666,14 @@ namespace runtime
         return current != nullptr && current->state.mesh != nullptr ? current->state.mesh->positions.size() : 0;
     }
 
-    core::math::vec3 soft_body_component::particle_position(std::size_t index) const
+    core::math::dvec3 soft_body_component::particle_position(std::size_t index) const
     {
         const impl* current = state_or_null();
         if (current == nullptr || index >= current->state.current.size())
         {
-            return core::math::vec3{};
+            return core::math::dvec3{};
         }
-        return current->state.current[index];
+        return current->state.origin + current->state.current[index];
     }
 
     std::shared_ptr<const physics::soft_body_mesh> soft_body_component::mesh() const

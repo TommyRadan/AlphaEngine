@@ -669,13 +669,13 @@ namespace
         sol::table rigidbody = lua.create_table();
         rigidbody["add_force"] = [](const component_ref& self, const math::vec3& force)
         { resolve_as<runtime::rigidbody_component>(self).add_force(force); };
-        rigidbody["add_force_at"] = [](const component_ref& self, const math::vec3& force, const math::vec3& point)
+        rigidbody["add_force_at"] = [](const component_ref& self, const math::vec3& force, const math::dvec3& point)
         { resolve_as<runtime::rigidbody_component>(self).add_force_at(force, point); };
         rigidbody["add_torque"] = [](const component_ref& self, const math::vec3& torque)
         { resolve_as<runtime::rigidbody_component>(self).add_torque(torque); };
         rigidbody["add_impulse"] = [](const component_ref& self, const math::vec3& impulse)
         { resolve_as<runtime::rigidbody_component>(self).add_impulse(impulse); };
-        rigidbody["add_impulse_at"] = [](const component_ref& self, const math::vec3& impulse, const math::vec3& point)
+        rigidbody["add_impulse_at"] = [](const component_ref& self, const math::vec3& impulse, const math::dvec3& point)
         { resolve_as<runtime::rigidbody_component>(self).add_impulse_at(impulse, point); };
         rigidbody["add_angular_impulse"] = [](const component_ref& self, const math::vec3& impulse)
         { resolve_as<runtime::rigidbody_component>(self).add_angular_impulse(impulse); };

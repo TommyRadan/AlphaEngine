@@ -147,7 +147,7 @@ void runtime::destructible_component::set_burst_speed(float speed)
 }
 
 bool runtime::destructible_component::break_apart(node& owner,
-                                                  const core::math::vec3& point,
+                                                  const core::math::dvec3& point,
                                                   const core::math::vec3& impulse)
 {
     if (m_broken || m_fracture == nullptr || m_fracture->mesh.pieces.empty())

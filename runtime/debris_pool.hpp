@@ -17,6 +17,7 @@
 #include <vector>
 
 #include <core/export.hpp>
+#include <core/math/dvec3.hpp>
 #include <core/math/vec3.hpp>
 
 namespace core
@@ -91,7 +92,7 @@ namespace runtime
          *        marks the component broken. False, and nothing happens,
          *        for any other node.
          */
-        bool request_break(node& target, const core::math::vec3& point, const core::math::vec3& impulse);
+        bool request_break(node& target, const core::math::dvec3& point, const core::math::vec3& impulse);
 
         /**
          * @brief Breaks the nodes asked for, then ages every piece by

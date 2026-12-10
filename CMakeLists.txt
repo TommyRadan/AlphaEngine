@@ -882,6 +882,10 @@ if(ALPHAENGINE_WITH_PHYSICS)
     set(TARGET_VIEWER OFF CACHE BOOL "" FORCE)
     set(ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
     set(JPH_BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+    # Positions in doubles (JPH::RVec3 is a double vector), so a body far from
+    # the world's origin keeps its place; Jolt adds JPH_DOUBLE_PRECISION to
+    # its usage requirements, which reach the physics units below.
+    set(DOUBLE_PRECISION ON CACHE BOOL "" FORCE)
     set(ENABLE_ALL_WARNINGS OFF CACHE BOOL "" FORCE)
     set(INTERPROCEDURAL_OPTIMIZATION OFF CACHE BOOL "" FORCE)
     set(OVERRIDE_CXX_FLAGS OFF CACHE BOOL "" FORCE)
