@@ -27,7 +27,7 @@ Where the engine talks to the OS through SDL3, in namespace `platform`; it depen
   The window also supplies what the GPU device needs to present — its native handle, a Vulkan surface factory and the instance extensions,
   and a Metal view factory whose view holds the window's `CAMetalLayer` — which the engine hands to the device as a `gpu::surface_desc`.
 - `platform/audio_device.hpp` implements `core::audio`'s playback device and WAV decoder over SDL's audio streams (the stream's get callback, on SDL's audio device thread,
-  pulls the mix through the render function the mixer hands `open`);
+  pulls the mix through the render function the mixer hands `open`, at the channel count the mixer asks for, and `device_channels` reports the default device's own, which a mix of more channels is folded into);
 - `platform/platform.hpp` provides the executable and per-user preference directories (`base_path`, `pref_path`; in the web build the preference directory lives in IndexedDB, mounted and read by the page before `main` and written back every second, when the page is hidden and when `sync_preferences` asks, after a save game is written and as the engine quits, `cmake/web/preferences.js`), setting an environment variable, and `install_log_sinks`,
   which adds the `engine.log` mirror in the directory it is handed (the engine passes the pref path) and routes SDL's own diagnostics into the log under the `sdl` category;
 - `platform/platform.hpp`'s `install_clipboard` backs `core/clipboard.hpp` with SDL's clipboard, which the engine installs once the window is up and removes before it goes;

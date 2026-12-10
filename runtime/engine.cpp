@@ -587,6 +587,8 @@ namespace runtime
         // An audio middleware plays in place of the mixer, which then opens
         // no device; it comes up below, once the content it reads its banks
         // from is mounted.
+        // The speakers first, so the device opens with their channels.
+        audio->set_speakers(settings->audio.speakers);
         if (audio_middleware == nullptr)
         {
             audio->init();

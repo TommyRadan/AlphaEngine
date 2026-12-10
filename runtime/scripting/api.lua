@@ -1046,6 +1046,7 @@ function graph_voice:set_gain(gain) end
 ---@field playing boolean read only
 ---@field gain number
 ---@field pitch number
+---@field lfe_send number the share sent to the low-frequency channel of a 5.1 or 7.1 layout, 0 to 1
 ---@field priority integer how much it matters, 0 to 255 (128 by default), when the mixer chooses the real voices
 ---@field concurrency string the concurrency group it plays in from its next play, by name; empty for none
 ---@field virtual boolean read only: whether its voice plays virtually, silent while more important ones play
@@ -1463,6 +1464,15 @@ function audio.spatialization() end
 --- another name.
 ---@param mode string
 function audio.set_spatialization(mode) end
+--- The speakers the mix plays to (the audio.speakers setting): "stereo", "headphones", "quad", "5.1" or "7.1".
+---@return string
+function audio.speakers() end
+--- The channels the mix runs at: its speakers'.
+---@return integer
+function audio.channels() end
+--- The channels the device was opened with: the mix's, or fewer the mix is folded into; 0 with no device.
+---@return integer
+function audio.output_channels() end
 --- How many voices the last mixed block placed through the head model.
 ---@return integer
 function audio.binaural_voices() end

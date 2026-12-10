@@ -14,6 +14,7 @@
 #include <nlohmann/json.hpp>
 
 #include <core/audio/audio_hrtf.hpp>
+#include <core/audio/audio_speakers.hpp>
 #include <core/export.hpp>
 
 namespace core
@@ -51,6 +52,13 @@ namespace core
         audio_spatialization spatialization{audio_spatialization::panning};
         /** @brief The most voices the mix plays at once; the rest are virtual (@c audio::set_max_voices). */
         unsigned int max_voices{32};
+        /**
+         * @brief The speakers the mix plays to, `audio.speakers`
+         *        (`ALPHAENGINE_AUDIO_SPEAKERS`, `--audio-speakers`): stereo, the
+         *        default, headphones (through the head model), quad, 5.1 or
+         *        7.1 (@c audio::set_speakers).
+         */
+        audio_speakers speakers{audio_speakers::stereo};
         /** @brief The speed of sound, in metres a second, Doppler shifts by (@c audio::set_doppler). */
         float speed_of_sound{343.0f};
         /** @brief How strongly every voice's velocity counts for Doppler: 0 for none, 1 as in air. */

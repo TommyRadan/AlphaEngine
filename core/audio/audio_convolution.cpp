@@ -130,13 +130,19 @@ namespace core
         return response->frames() > 0 ? response : nullptr;
     }
 
-    audio_convolver::audio_convolver(std::uint32_t sample_rate) : m_sample_rate{sample_rate}, m_fft{k_block * 2}
+    audio_convolver::audio_convolver(std::uint32_t sample_rate, std::uint32_t channels, std::uint32_t lfe_channel)
+        : m_sample_rate{sample_rate}, m_channels{std::clamp<std::uint32_t>(channels, 1, k_max_audio_channels)},
+          m_lfe_channel{lfe_channel}, m_fft{k_block * 2}
     {
         const auto longest =
             static_cast<std::size_t>(audio_impulse_response::k_max_seconds * static_cast<float>(sample_rate));
         m_capacity = std::max<std::size_t>(1, (longest + k_block - 1) / k_block);
-        for (std::size_t channel = 0; channel < 2; ++channel)
+        for (std::size_t channel = 0; channel < m_channels; ++channel)
         {
+            if (channel == m_lfe_channel)
+            {
+                continue;
+            }
             m_history[channel].assign(m_capacity * k_bins, {});
             m_blocks[channel].assign(k_block * 2, 0.0f);
             for (std::size_t slot = 0; slot < 2; ++slot)
@@ -146,10 +152,17 @@ namespace core
             }
         }
         const auto pre_delay = static_cast<std::size_t>(k_max_pre_delay_seconds * static_cast<float>(sample_rate));
-        m_pre_delay_line.assign((pre_delay + 1) * 2, 0.0f);
+        m_pre_delay_capacity = pre_delay + 1;
+        m_pre_delay_line.assign(m_pre_delay_capacity * m_channels, 0.0f);
+        m_delayed.assign(m_channels, 0.0f);
         m_spectrum.assign(k_bins, {});
         m_time.assign(k_block * 2, 0.0f);
         m_glide = 1.0f - std::exp(-1.0f / (k_glide_seconds * static_cast<float>(sample_rate)));
+    }
+
+    bool audio_convolver::wet_channel(std::size_t channel) const noexcept
+    {
+        return channel < m_channels && channel != m_lfe_channel;
     }
 
     void audio_convolver::set_response(std::size_t slot, const audio_impulse_response* response) noexcept
@@ -166,7 +179,7 @@ namespace core
     {
         m_dry_target = dry;
         m_wet_target = {first_wet, second_wet};
-        const std::size_t line_frames = m_pre_delay_line.size() / 2;
+        const std::size_t line_frames = m_pre_delay_capacity;
         const float seconds = std::isfinite(pre_delay_seconds) ? std::max(pre_delay_seconds, 0.0f) : 0.0f;
         m_pre_delay_frames = std::min(
             static_cast<std::size_t>(std::lround(seconds * static_cast<float>(m_sample_rate))), line_frames - 1);
@@ -174,7 +187,7 @@ namespace core
 
     void audio_convolver::reset() noexcept
     {
-        for (std::size_t channel = 0; channel < 2; ++channel)
+        for (std::size_t channel = 0; channel < m_channels; ++channel)
         {
             std::fill(m_history[channel].begin(), m_history[channel].end(), std::complex<float>{});
             std::fill(m_blocks[channel].begin(), m_blocks[channel].end(), 0.0f);
@@ -198,16 +211,20 @@ namespace core
     {
         m_newest = (m_newest + 1) % m_capacity;
         m_count = std::min(m_count + 1, m_capacity);
-        for (std::size_t channel = 0; channel < 2; ++channel)
+        for (std::size_t channel = 0; channel < m_channels; ++channel)
         {
-            m_fft.forward(m_blocks[channel].data(), history(channel, 0));
+            if (wet_channel(channel))
+            {
+                m_fft.forward(m_blocks[channel].data(), history(channel, 0));
+            }
         }
     }
 
     void audio_convolver::wet_block(std::size_t slot, std::size_t channel, std::size_t first, float* out) noexcept
     {
         const audio_impulse_response& response = *m_responses[slot];
-        const auto response_channel = static_cast<std::uint32_t>(channel);
+        // Each channel plays through its side's response: the even channels the left, the odd ones the right.
+        const auto response_channel = static_cast<std::uint32_t>(channel % 2);
         const std::size_t partitions = std::min(response.partitions(), m_capacity);
         std::fill(m_spectrum.begin(), m_spectrum.end(), std::complex<float>{});
         bool any = false;
@@ -238,7 +255,7 @@ namespace core
 
     float audio_convolver::head(std::size_t slot, std::size_t channel) const noexcept
     {
-        const std::vector<float>& taps = m_responses[slot]->samples(static_cast<std::uint32_t>(channel));
+        const std::vector<float>& taps = m_responses[slot]->samples(static_cast<std::uint32_t>(channel % 2));
         const std::size_t count = std::min(k_block, taps.size());
         const float* input = m_blocks[channel].data() + k_block + m_position;
         float sum = 0.0f;
@@ -249,14 +266,14 @@ namespace core
         return sum;
     }
 
-    std::array<float, 2> audio_convolver::delayed(const float* frame) noexcept
+    void audio_convolver::delay_frame(const float* frame) noexcept
     {
-        const std::size_t line_frames = m_pre_delay_line.size() / 2;
-        m_pre_delay_line[m_pre_delay_at * 2 + 0] = frame[0];
-        m_pre_delay_line[m_pre_delay_at * 2 + 1] = frame[1];
+        const std::size_t line_frames = m_pre_delay_capacity;
+        float* written = m_pre_delay_line.data() + m_pre_delay_at * m_channels;
+        std::copy_n(frame, m_channels, written);
         const std::size_t read = (m_pre_delay_at + line_frames - m_pre_delay_frames) % line_frames;
+        std::copy_n(m_pre_delay_line.data() + read * m_channels, m_channels, m_delayed.data());
         m_pre_delay_at = (m_pre_delay_at + 1) % line_frames;
-        return {m_pre_delay_line[read * 2 + 0], m_pre_delay_line[read * 2 + 1]};
     }
 
     void audio_convolver::glide() noexcept
@@ -266,13 +283,32 @@ namespace core
         m_wet[1] += (m_wet_target[1] - m_wet[1]) * m_glide;
     }
 
+    void audio_convolver::shift_blocks() noexcept
+    {
+        for (std::size_t channel = 0; channel < m_channels; ++channel)
+        {
+            if (wet_channel(channel))
+            {
+                std::copy_n(m_blocks[channel].begin() + static_cast<std::ptrdiff_t>(k_block),
+                            k_block,
+                            m_blocks[channel].begin());
+            }
+        }
+        m_tails_ready = false;
+    }
+
     void audio_convolver::process_block(float* samples) noexcept
     {
         for (std::size_t frame = 0; frame < k_block; ++frame)
         {
-            const std::array<float, 2> input = delayed(samples + frame * 2);
-            m_blocks[0][k_block + frame] = input[0];
-            m_blocks[1][k_block + frame] = input[1];
+            delay_frame(samples + frame * m_channels);
+            for (std::size_t channel = 0; channel < m_channels; ++channel)
+            {
+                if (wet_channel(channel))
+                {
+                    m_blocks[channel][k_block + frame] = m_delayed[channel];
+                }
+            }
         }
         push_spectra();
         for (std::size_t slot = 0; slot < 2; ++slot)
@@ -281,16 +317,23 @@ namespace core
             {
                 continue;
             }
-            for (std::size_t channel = 0; channel < 2; ++channel)
+            for (std::size_t channel = 0; channel < m_channels; ++channel)
             {
-                wet_block(slot, channel, 0, m_wet_out[slot][channel].data());
+                if (wet_channel(channel))
+                {
+                    wet_block(slot, channel, 0, m_wet_out[slot][channel].data());
+                }
             }
         }
         for (std::size_t frame = 0; frame < k_block; ++frame)
         {
             glide();
-            for (std::size_t channel = 0; channel < 2; ++channel)
+            for (std::size_t channel = 0; channel < m_channels; ++channel)
             {
+                if (!wet_channel(channel))
+                {
+                    continue;
+                }
                 float wet = 0.0f;
                 for (std::size_t slot = 0; slot < 2; ++slot)
                 {
@@ -299,23 +342,23 @@ namespace core
                         wet += m_wet[slot] * m_wet_out[slot][channel][frame];
                     }
                 }
-                float& sample = samples[frame * 2 + channel];
+                float& sample = samples[frame * m_channels + channel];
                 sample = m_dry * sample + wet;
             }
         }
-        for (std::size_t channel = 0; channel < 2; ++channel)
-        {
-            std::copy_n(
-                m_blocks[channel].begin() + static_cast<std::ptrdiff_t>(k_block), k_block, m_blocks[channel].begin());
-        }
-        m_tails_ready = false;
+        shift_blocks();
     }
 
     void audio_convolver::process_frame(float* frame) noexcept
     {
-        const std::array<float, 2> input = delayed(frame);
-        m_blocks[0][k_block + m_position] = input[0];
-        m_blocks[1][k_block + m_position] = input[1];
+        delay_frame(frame);
+        for (std::size_t channel = 0; channel < m_channels; ++channel)
+        {
+            if (wet_channel(channel))
+            {
+                m_blocks[channel][k_block + m_position] = m_delayed[channel];
+            }
+        }
         if (!m_tails_ready)
         {
             // The partitions after the first, over this block, from the
@@ -326,16 +369,23 @@ namespace core
                 {
                     continue;
                 }
-                for (std::size_t channel = 0; channel < 2; ++channel)
+                for (std::size_t channel = 0; channel < m_channels; ++channel)
                 {
-                    wet_block(slot, channel, 1, m_tails[slot][channel].data());
+                    if (wet_channel(channel))
+                    {
+                        wet_block(slot, channel, 1, m_tails[slot][channel].data());
+                    }
                 }
             }
             m_tails_ready = true;
         }
         glide();
-        for (std::size_t channel = 0; channel < 2; ++channel)
+        for (std::size_t channel = 0; channel < m_channels; ++channel)
         {
+            if (!wet_channel(channel))
+            {
+                continue;
+            }
             float wet = 0.0f;
             for (std::size_t slot = 0; slot < 2; ++slot)
             {
@@ -349,14 +399,8 @@ namespace core
         if (++m_position == k_block)
         {
             push_spectra();
-            for (std::size_t channel = 0; channel < 2; ++channel)
-            {
-                std::copy_n(m_blocks[channel].begin() + static_cast<std::ptrdiff_t>(k_block),
-                            k_block,
-                            m_blocks[channel].begin());
-            }
+            shift_blocks();
             m_position = 0;
-            m_tails_ready = false;
         }
     }
 
@@ -367,12 +411,12 @@ namespace core
         {
             if (m_position == 0 && frame_count - done >= k_block)
             {
-                process_block(samples + done * 2);
+                process_block(samples + done * m_channels);
                 done += k_block;
             }
             else
             {
-                process_frame(samples + done * 2);
+                process_frame(samples + done * m_channels);
                 ++done;
             }
         }

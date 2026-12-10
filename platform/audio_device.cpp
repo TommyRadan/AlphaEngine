@@ -104,6 +104,18 @@ namespace platform
         SDL_QuitSubSystem(SDL_INIT_AUDIO);
     }
 
+    std::uint32_t sdl_audio_output::device_channels()
+    {
+        if (!SDL_InitSubSystem(SDL_INIT_AUDIO))
+        {
+            return 0;
+        }
+        SDL_AudioSpec spec{};
+        const bool known = SDL_GetAudioDeviceFormat(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr);
+        SDL_QuitSubSystem(SDL_INIT_AUDIO);
+        return known && spec.channels > 0 ? static_cast<std::uint32_t>(spec.channels) : 0;
+    }
+
     std::string sdl_audio_output::name() const
     {
         const char* name = m_device != 0 ? SDL_GetAudioDeviceName(m_device) : nullptr;

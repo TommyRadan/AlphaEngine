@@ -126,20 +126,26 @@ namespace core
         return out;
     }
 
-    audio_effect::audio_effect(const audio_effect_params& params, std::uint32_t sample_rate)
-        : m_params{sanitize(params, sample_rate)}, m_sample_rate{sample_rate}
+    audio_effect::audio_effect(const audio_effect_params& params,
+                               std::uint32_t sample_rate,
+                               std::uint32_t channels,
+                               std::uint32_t lfe_channel)
+        : m_params{sanitize(params, sample_rate)}, m_sample_rate{sample_rate},
+          m_channels{std::clamp<std::uint32_t>(channels, 1, k_max_audio_channels)},
+          m_lfe_channel{lfe_channel < m_channels ? lfe_channel : k_no_audio_channel}
     {
         if (m_params.type == audio_effect_type::delay)
         {
             const auto frames =
                 static_cast<std::size_t>(std::ceil(k_max_delay_seconds * static_cast<float>(sample_rate)));
-            m_delay_line.assign((frames + 2) * 2, 0.0f);
+            m_delay_line.assign((frames + 2) * m_channels, 0.0f);
         }
         else if (m_params.type == audio_effect_type::reverb)
         {
-            for (std::size_t channel = 0; channel < 2; ++channel)
+            for (std::size_t channel = 0; channel < m_channels; ++channel)
             {
-                const std::size_t spread = channel == 0 ? 0 : k_stereo_spread;
+                // Each channel's lines a little longer than the one before's, so the tails come out apart.
+                const std::size_t spread = channel * k_stereo_spread;
                 for (std::size_t index = 0; index < k_combs; ++index)
                 {
                     m_combs[channel][index].line.assign(scaled_frames(k_comb_frames[index] + spread, sample_rate),
@@ -154,7 +160,7 @@ namespace core
         }
         else if (m_params.type == audio_effect_type::convolution)
         {
-            m_convolver = std::make_unique<audio_convolver>(sample_rate);
+            m_convolver = std::make_unique<audio_convolver>(sample_rate, m_channels, m_lfe_channel);
             m_convolver->set_response(0, m_params.response.get());
             m_convolver->set_response(1, m_params.second_response.get());
         }
@@ -217,7 +223,7 @@ namespace core
         std::fill(m_delay_line.begin(), m_delay_line.end(), 0.0f);
         m_delay_at = 0;
         m_delay_frames = m_params.time * static_cast<float>(m_sample_rate);
-        for (std::size_t channel = 0; channel < 2; ++channel)
+        for (std::size_t channel = 0; channel < k_max_audio_channels; ++channel)
         {
             for (comb& line : m_combs[channel])
             {
@@ -316,12 +322,12 @@ namespace core
     void audio_effect::process_biquad(float* samples, std::size_t frame_count) noexcept
     {
         const biquad& c = m_biquad;
-        for (std::size_t channel = 0; channel < 2; ++channel)
+        for (std::size_t channel = 0; channel < m_channels; ++channel)
         {
             biquad_state& state = m_biquad_state[channel];
             for (std::size_t frame = 0; frame < frame_count; ++frame)
             {
-                float& sample = samples[frame * 2 + channel];
+                float& sample = samples[frame * m_channels + channel];
                 const float x = sample;
                 const float y = c.b0 * x + state.z1;
                 state.z1 = c.b1 * x - c.a1 * y + state.z2;
@@ -339,30 +345,34 @@ namespace core
         const float ceiling = db_to_gain(m_params.threshold_db);
         for (std::size_t frame = 0; frame < frame_count; ++frame)
         {
-            float& left = samples[frame * 2 + 0];
-            float& right = samples[frame * 2 + 1];
-            // One gain for both channels, from the louder, so the image holds.
-            const float level = std::max({std::abs(left), std::abs(right), k_dynamics_floor});
+            float* channels = samples + frame * m_channels;
+            // One gain for every channel, from the loudest, so the image holds.
+            float level = k_dynamics_floor;
+            for (std::size_t channel = 0; channel < m_channels; ++channel)
+            {
+                level = std::max(level, std::abs(channels[channel]));
+            }
             const float over_db = 20.0f * std::log10(level) - m_params.threshold_db;
             const float target_db = over_db > 0.0f ? over_db * slope : 0.0f;
             const float coefficient = target_db > m_reduction_db ? m_attack_coefficient : m_release_coefficient;
             m_reduction_db += (target_db - m_reduction_db) * coefficient;
             const float gain = db_to_gain(makeup_db - m_reduction_db);
-            left *= gain;
-            right *= gain;
-            if (limiter)
+            for (std::size_t channel = 0; channel < m_channels; ++channel)
             {
-                // The gain brings the peak to the ceiling; rounding may
-                // leave it a hair above.
-                left = std::clamp(left, -ceiling, ceiling);
-                right = std::clamp(right, -ceiling, ceiling);
+                channels[channel] *= gain;
+                if (limiter)
+                {
+                    // The gain brings the peak to the ceiling; rounding may
+                    // leave it a hair above.
+                    channels[channel] = std::clamp(channels[channel], -ceiling, ceiling);
+                }
             }
         }
     }
 
     void audio_effect::process_delay(float* samples, std::size_t frame_count) noexcept
     {
-        const std::size_t line_frames = m_delay_line.size() / 2;
+        const std::size_t line_frames = m_delay_line.size() / m_channels;
         const float target_frames = m_params.time * static_cast<float>(m_sample_rate);
         const float glide = one_pole(k_delay_glide_seconds, m_sample_rate);
         const float wet = m_params.mix;
@@ -376,13 +386,13 @@ namespace core
             const float fraction = back - static_cast<float>(whole);
             const std::size_t first = (m_delay_at + line_frames - whole) % line_frames;
             const std::size_t second = (first + line_frames - 1) % line_frames;
-            for (std::size_t channel = 0; channel < 2; ++channel)
+            for (std::size_t channel = 0; channel < m_channels; ++channel)
             {
-                float& sample = samples[frame * 2 + channel];
-                const float newer = m_delay_line[first * 2 + channel];
-                const float older = m_delay_line[second * 2 + channel];
+                float& sample = samples[frame * m_channels + channel];
+                const float newer = m_delay_line[first * m_channels + channel];
+                const float older = m_delay_line[second * m_channels + channel];
                 const float echo = newer + (older - newer) * fraction;
-                m_delay_line[m_delay_at * 2 + channel] = sample + echo * m_params.feedback;
+                m_delay_line[m_delay_at * m_channels + channel] = sample + echo * m_params.feedback;
                 sample = sample * dry + echo * wet;
             }
             m_delay_at = (m_delay_at + 1) % line_frames;
@@ -395,11 +405,25 @@ namespace core
         const float damping = m_params.damping * 0.4f;
         const float wet = m_params.mix * k_reverb_wet_gain;
         const float dry = 1.0f - m_params.mix;
+        // Every channel but the LFE feeds the rooms, scaled so a stereo pair's
+        // sum feeds them as it always has.
+        const std::size_t fed = m_channels - (m_lfe_channel != k_no_audio_channel ? 1 : 0);
+        const float input_gain = k_reverb_input_gain * 2.0f / static_cast<float>(std::max<std::size_t>(fed, 1));
         for (std::size_t frame = 0; frame < frame_count; ++frame)
         {
-            const float input = (samples[frame * 2 + 0] + samples[frame * 2 + 1]) * k_reverb_input_gain;
-            for (std::size_t channel = 0; channel < 2; ++channel)
+            float* channels = samples + frame * m_channels;
+            float sum = 0.0f;
+            for (std::size_t channel = 0; channel < m_channels; ++channel)
             {
+                sum += channel != m_lfe_channel ? channels[channel] : 0.0f;
+            }
+            const float input = sum * input_gain;
+            for (std::size_t channel = 0; channel < m_channels; ++channel)
+            {
+                if (channel == m_lfe_channel)
+                {
+                    continue;
+                }
                 float out = 0.0f;
                 for (comb& line : m_combs[channel])
                 {
@@ -416,7 +440,7 @@ namespace core
                     line.at = (line.at + 1) % line.line.size();
                     out = delayed - out;
                 }
-                float& sample = samples[frame * 2 + channel];
+                float& sample = channels[channel];
                 sample = sample * dry + out * wet;
             }
         }

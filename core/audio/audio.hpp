@@ -26,6 +26,7 @@
 #include <core/audio/audio_backend.hpp>
 #include <core/audio/audio_effects.hpp>
 #include <core/audio/audio_hrtf.hpp>
+#include <core/audio/audio_speakers.hpp>
 #include <core/audio/audio_types.hpp>
 #include <core/export.hpp>
 #include <core/math/dvec3.hpp>
@@ -601,6 +602,45 @@ namespace core
         audio_spatialization spatialization() const noexcept;
 
         /**
+         * @brief Plays the mix to @p speakers (the `audio.speakers` setting):
+         *        the mix runs at the layout's channel count (@ref channels),
+         *        every bus and effect with it, a spatial voice placed over the
+         *        speakers by vector-base amplitude panning (stereo keeps its
+         *        pan, and headphones the head model, whatever
+         *        @ref set_spatialization says) and a non-spatial one on the
+         *        front pair. The device opens with the layout's channels, or,
+         *        when it plays fewer (@c audio_output::device_channels), with
+         *        the most it plays among 8, 6, 4 and 2, the mix folded into
+         *        them by the standard downmix (@c downmix_matrix). A change
+         *        while the device is open closes and opens it again, and
+         *        makes every effect anew for the new count. In the web build,
+         *        where a browser offers two channels, a layout of more falls
+         *        back to stereo with a warning.
+         */
+        void set_speakers(audio_speakers speakers);
+
+        /** @brief The layout set through @ref set_speakers. */
+        audio_speakers speakers() const noexcept
+        {
+            return m_speakers;
+        }
+
+        /** @brief The channels the mix runs at: the layout's. */
+        std::uint32_t channels() const noexcept
+        {
+            return channel_count(m_speakers);
+        }
+
+        /** @brief The channels the device was opened with: the mix's, or fewer it is folded into; 0 with no device. */
+        std::uint32_t output_channels() const noexcept
+        {
+            return m_available ? m_output_channels : 0;
+        }
+
+        /** @brief Sends @p send (0 to 1) of voice @p id to the low-frequency channel of a layout that has one. */
+        void set_lfe_send(audio_voice_id id, float send);
+
+        /**
          * @brief How many voices the last block the mix rendered placed
          *        through the head model: spatial voices of a mono clip, with
          *        a listener, while the spatialization is
@@ -627,7 +667,8 @@ namespace core
 
         /** @brief Fixed sample rate every clip is converted to and the mixer runs at. */
         static constexpr std::uint32_t k_mixer_sample_rate = 48000;
-        /** @brief Fixed channel count (stereo) every clip is converted to and the mixer runs at. */
+        /** @brief Fixed channel count (stereo) every clip is converted to; the mix runs at the speakers' (@ref
+         * channels). */
         static constexpr std::uint32_t k_mixer_channels = 2;
         /** @brief The mix's slots: the most voices @ref set_max_voices lets be real at once. */
         static constexpr std::size_t k_max_voices = 64;
@@ -662,6 +703,7 @@ namespace core
             set_gain,
             set_pitch,
             set_pan,
+            set_lfe_send,
             set_position,
             set_attenuation,
             set_occlusion,
@@ -707,6 +749,7 @@ namespace core
             float gain{1.0f};                     // play, set_gain
             float pitch{1.0f};                    // play, set_pitch
             float pan{0.0f};                      // play, set_pan
+            float lfe_send{0.0f};                 // play, set_lfe_send
             audio_attenuation attenuation{};      // play, set_attenuation
             float occlusion_gain{1.0f};           // set_occlusion
             float occlusion_cutoff{0.0f};         // set_occlusion
@@ -773,6 +816,7 @@ namespace core
             float gain{1.0f};
             float pitch{1.0f};
             float pan{0.0f};
+            float lfe_send{0.0f};
             bool loop{false};
             bool spatial{false};
             bool paused{false};
@@ -860,6 +904,12 @@ namespace core
             float gain{1.0f};
             float pitch{1.0f};
             float pan{0.0f};
+            float lfe_send{0.0f};
+            // In a layout of more than two channels, this block's gain of the
+            // voice on each speaker (a spatial voice's) and on the LFE.
+            std::array<float, k_max_audio_channels> speaker_gains{};
+            bool surround_placed{false};
+            float lfe_gain{0.0f};
             bool loop{false};
             bool spatial{false};
             core::math::vec3 position{};
@@ -979,7 +1029,7 @@ namespace core
             float duck_gain{1.0f};
             // The effects it runs on its sum, in order, null past the last.
             std::array<audio_effect*, k_max_bus_effects> effects{};
-            std::array<float, k_block_frames * k_mixer_channels> buffer{};
+            std::array<float, k_block_frames * k_max_audio_channels> buffer{};
         };
 
         // One ducking rule as the mix sees it, with how far it is ducked now
@@ -1002,6 +1052,15 @@ namespace core
             float time_scale{1.0f};
             audio_doppler doppler{};
             audio_spatialization spatialization{audio_spatialization::panning};
+            // The layout the mix plays to, its channels and LFE channel, and
+            // the channels it is written out in, folded by the downmix when
+            // fewer; the mix's own block before it is folded.
+            audio_speakers speakers{audio_speakers::stereo};
+            std::uint32_t channels{2};
+            std::uint32_t lfe{k_no_audio_channel};
+            std::uint32_t output_channels{2};
+            std::array<std::array<float, k_max_audio_channels>, k_max_audio_channels> downmix{};
+            std::array<float, k_block_frames * k_max_audio_channels> unfolded{};
             // The voices the block being mixed places through the head model.
             std::size_t binaural_voices{0};
             std::vector<float> scratch; // the device-less advance's mix buffer
@@ -1113,6 +1172,26 @@ namespace core
         // Main thread: posts bus @p bus's volume or mute as its record holds it.
         void post_bus_volume(audio_bus_id bus);
         void post_bus_muted(audio_bus_id bus);
+        // Opens the device for the layout the mix plays to: the output's
+        // channels and the downmix into them; false (logged) with none.
+        bool open_output();
+        // Sets the mix's layout, with no device running: its channels and the
+        // effects made anew for them.
+        void configure_speakers(audio_speakers speakers);
+        // An effect of @p params for the mix's channels, playing its
+        // convolution's responses without holding them.
+        std::unique_ptr<audio_effect> make_effect(const audio_effect_params& params) const;
+        // Writes frame @p frame of this block's (@p left, @p right) of voice
+        // @p v into @p out, by the placement the block worked out.
+        void emit(voice& v,
+                  float left,
+                  float right,
+                  std::size_t frame,
+                  float left_gain,
+                  float right_gain,
+                  float centre_gain,
+                  bool binaural,
+                  float* out) const noexcept;
         // Main thread: posts bus @p bus's effect chain as its record holds it.
         void post_bus_effects(audio_bus_id bus);
         // Main thread: the record of effect @p id, or null.
@@ -1195,6 +1274,8 @@ namespace core
         listener_pose m_posted_listener;
         float m_time_scale{1.0f};
         audio_spatialization m_spatialization{audio_spatialization::panning};
+        audio_speakers m_speakers{audio_speakers::stereo};
+        std::uint32_t m_output_channels{2};
         audio_doppler m_doppler{};
         std::uint64_t m_commands_posted{0};
         std::vector<command> m_overflow; // posted while the queue was full, oldest first

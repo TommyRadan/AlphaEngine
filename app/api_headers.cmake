@@ -69,6 +69,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     core/audio/audio_hrtf.hpp
     core/audio/audio_settings.hpp
     core/audio/audio_spatial.hpp
+    core/audio/audio_speakers.hpp
     core/audio/audio_types.hpp
     core/audio/ogg_audio.hpp
     core/audio/wav.hpp

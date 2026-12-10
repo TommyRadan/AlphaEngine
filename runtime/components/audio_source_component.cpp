@@ -288,6 +288,7 @@ core::audio_play_params runtime::audio_source_component::play_params(const core:
     params.pitch = m_config.pitch;
     params.loop = m_config.loop;
     params.pan = m_config.pan;
+    params.lfe_send = m_config.lfe_send;
     params.spatial = m_config.spatial;
     params.position = audio.local_position(m_position);
     params.velocity = m_velocity.velocity();
@@ -413,6 +414,28 @@ void runtime::audio_source_component::set_pan(float pan)
         if (core::audio* audio = m_audio)
         {
             audio->set_pan(m_voice, pan);
+        }
+    }
+}
+
+void runtime::audio_source_component::set_lfe_send(float send)
+{
+    m_config.lfe_send = send;
+    if (m_instance.valid() && m_sounds != nullptr)
+    {
+        for (const core::audio_voice_id voice : m_sounds->voices(m_instance))
+        {
+            if (core::audio* audio = m_audio)
+            {
+                audio->set_lfe_send(voice, send);
+            }
+        }
+    }
+    if (m_voice.valid())
+    {
+        if (core::audio* audio = m_audio)
+        {
+            audio->set_lfe_send(m_voice, send);
         }
     }
 }

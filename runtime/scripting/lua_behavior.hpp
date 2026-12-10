@@ -200,7 +200,10 @@
  *   model, core/audio/audio_hrtf.hpp), @c set_spatialization(name) changes
  *   it (an unknown name is an error), crossfading each voice into the new
  *   placement, and @c binaural_voices() counts the voices the last mixed
- *   block placed through the head model; @c define_concurrency(name,
+ *   block placed through the head model; @c speakers() names the speakers
+ *   the mix plays to (@c "stereo", @c "headphones", @c "quad", @c "5.1" or
+ *   @c "7.1", core/audio/audio_speakers.hpp), @c channels() counts its
+ *   channels and @c output_channels() the device's; @c define_concurrency(name,
  *   max_voices, [rule]) defines a concurrency group (@c "oldest",
  *   @c "quietest", @c "farthest", @c "lowest_priority" or @c "refuse"),
  *   @c voice_counts() gives the voices playing as @c {real, virtual}, and
