@@ -41,6 +41,15 @@ namespace platform
      */
     ALPHA_API std::filesystem::path pref_path(const char* organization, const char* application);
 
+    /**
+     * @brief Persists the preference directory where the platform keeps it
+     *        apart from the file system: in the web build, whose file system
+     *        is in memory, the page copies it to IndexedDB (cmake/web/
+     *        preferences.js), as it also does every second and when the page
+     *        is hidden. A no-op elsewhere, where a write is on disk already.
+     */
+    void sync_preferences();
+
     // -- Environment ---------------------------------------------------------
 
     /**

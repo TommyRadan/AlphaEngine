@@ -235,8 +235,14 @@ namespace app
             m_settings = std::make_unique<game_settings>(std::move(names));
         }
         // The engine.log mirror, in the per-user preference directory, and
-        // SDL's own diagnostics join the log before its first line.
+        // SDL's own diagnostics join the log before its first line. The web
+        // build has the page's console, and keeps its preferences, which
+        // persist in IndexedDB, small.
+#if defined(__EMSCRIPTEN__)
+        platform::install_log_sinks({});
+#else
         platform::install_log_sinks(platform::pref_path("AlphaEngine", "AlphaEngine"));
+#endif
         LOG_INIT(argc, argv);
         // From here on a crash leaves a report in the preference directory.
         platform::install_crash_handler(
