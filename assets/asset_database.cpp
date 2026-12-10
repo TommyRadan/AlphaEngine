@@ -209,6 +209,7 @@ namespace assets
             {".dialogue.json", "dialogue"},
             {".audiograph.json", "audio_graph"},
             {".face.json", "face"},
+            {".visemes.json", "visemes"},
             {".statetree.json", "state_tree"},
             {".probe.ktx2", "reflection_capture"},
             {".lightmap.ktx2", "lightmap"},

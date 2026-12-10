@@ -147,6 +147,8 @@ namespace assets
      * @c dialogue (.dialogue.json, spoken lines, assets/dialogue.hpp),
      * @c audio_graph (.audiograph.json, a procedural sound, assets/audio_graph.hpp),
      * @c face (.face.json, a face's expressions, assets/face_asset.hpp),
+     * @c visemes (.visemes.json, a spoken line's viseme track,
+     * assets/viseme_track.hpp),
      * @c state_tree (.statetree.json, assets/state_tree.hpp),
      * @c animation_graph (.animgraph.json,
      * runtime/animation/animation_graph.hpp), @c rig_graph (.rig.json,

@@ -12,6 +12,41 @@ namespace assets
 {
     using json = nlohmann::json;
 
+    namespace
+    {
+        // A pose's object of shapes' weights into @p out; false with the reason, led by @p where, in @p error.
+        bool read_pose(const json& shapes, const std::string& where, face_pose& out, std::string& error)
+        {
+            if (!shapes.is_object())
+            {
+                error = where + " is not an object of shapes' weights";
+                return false;
+            }
+            for (const auto& [shape_name, weight] : shapes.items())
+            {
+                const std::optional<face_shape> shape = find_face_shape(shape_name);
+                if (!shape.has_value())
+                {
+                    error = std::string{where}
+                                .append(" names '")
+                                .append(shape_name)
+                                .append("', which is no shape of the face rig");
+                    return false;
+                }
+                if (!weight.is_number() || !(weight.get<double>() >= 0.0 && weight.get<double>() <= 1.0))
+                {
+                    error = std::string{where}
+                                .append(" gives '")
+                                .append(shape_name)
+                                .append("' a weight that is not a number from 0 to 1");
+                    return false;
+                }
+                out.emplace_back(*shape, weight.get<float>());
+            }
+            return true;
+        }
+    } // namespace
+
     bool is_face_path(std::string_view path) noexcept
     {
         if (path.size() < face_extension.size())
@@ -24,6 +59,12 @@ namespace assets
                           face_extension.begin(),
                           [](char a, char b)
                           { return std::tolower(static_cast<unsigned char>(a)) == static_cast<unsigned char>(b); });
+    }
+
+    const face_pose& face_asset::viseme_pose(viseme v) const
+    {
+        const std::optional<face_pose>& own = visemes[std::min(static_cast<std::size_t>(v), viseme_count - 1)];
+        return own.has_value() ? *own : default_viseme_pose(v);
     }
 
     const face_expression* face_asset::find_expression(std::string_view name) const noexcept
@@ -56,48 +97,53 @@ namespace assets
         }
         face_asset face;
         const auto expressions = document.find("expressions");
-        if (expressions == document.end())
-        {
-            return face;
-        }
-        if (!expressions->is_object())
+        if (expressions != document.end() && !expressions->is_object())
         {
             error = name + ": \"expressions\" is not an object of expressions";
             return std::nullopt;
         }
-        for (const auto& [expression_name, shapes] : expressions->items())
+        if (expressions != document.end())
         {
-            const std::string where =
-                std::string{name}.append(": the expression '").append(expression_name).append("'");
-            if (!shapes.is_object())
+            for (const auto& [expression_name, shapes] : expressions->items())
             {
-                error = where + " is not an object of shapes' weights";
-                return std::nullopt;
-            }
-            face_expression expression;
-            expression.name = expression_name;
-            for (const auto& [shape_name, weight] : shapes.items())
-            {
-                const std::optional<face_shape> shape = find_face_shape(shape_name);
-                if (!shape.has_value())
+                face_expression expression;
+                expression.name = expression_name;
+                if (!read_pose(shapes,
+                               std::string{name}.append(": the expression '").append(expression_name).append("'"),
+                               expression.weights,
+                               error))
                 {
-                    error = std::string{where}
-                                .append(" names '")
-                                .append(shape_name)
-                                .append("', which is no shape of the face rig");
                     return std::nullopt;
                 }
-                if (!weight.is_number() || !(weight.get<double>() >= 0.0 && weight.get<double>() <= 1.0))
+                face.expressions.push_back(std::move(expression));
+            }
+        }
+        const auto visemes = document.find("visemes");
+        if (visemes != document.end() && !visemes->is_object())
+        {
+            error = name + ": \"visemes\" is not an object of visemes' poses";
+            return std::nullopt;
+        }
+        if (visemes != document.end())
+        {
+            for (const auto& [viseme_name, shapes] : visemes->items())
+            {
+                const std::optional<viseme> v = find_viseme(viseme_name);
+                if (!v.has_value())
                 {
-                    error = std::string{where}
-                                .append(" gives '")
-                                .append(shape_name)
-                                .append("' a weight that is not a number from 0 to 1");
+                    error = std::string{name}.append(": '").append(viseme_name).append("' is no viseme");
                     return std::nullopt;
                 }
-                expression.weights.emplace_back(*shape, weight.get<float>());
+                face_pose pose;
+                if (!read_pose(shapes,
+                               std::string{name}.append(": the viseme '").append(viseme_name).append("'"),
+                               pose,
+                               error))
+                {
+                    return std::nullopt;
+                }
+                face.visemes[static_cast<std::size_t>(*v)] = std::move(pose);
             }
-            face.expressions.push_back(std::move(expression));
         }
         return face;
     }

@@ -76,6 +76,10 @@ It holds:
   read from its meta's `animation.face` (`model_animation.hpp`, `apply_face_rig`) and carried by the cooked model, and `resolve_face_targets`, the target each shape is on one mesh, by the map's name, else by ARKit's)
   and face assets (`face_asset.hpp`: a face's expressions, each a set of weights over the shapes, read from a `.face.json` file by `parse_face_asset`,
   which the asset database claims for the `face` importer and the cook checks and copies; the runtime is `runtime/animation/face.hpp`);
+- visemes (`visemes.hpp`: the 15 mouth shapes of speech, `viseme`, each a pose over the face rig, `default_viseme_pose` unless a face asset's `visemes` gives one, the 39 phonemes of ARPAbet and the viseme each shows,
+  and English text read as phonemes, `word_phonemes`, by letter-to-sound rules in the manner of the Naval Research Laboratory's and a pronunciation list of the words they read wrongly)
+  and viseme tracks (`viseme_track.hpp`: a spoken line's visemes timed to its audio, made by `make_viseme_track` from the audio and its transcript, the speech found by energy and a fricative's zero crossings, `find_speech_segments`, and the words spread over it by their phonemes' ordinary lengths, `align_visemes`,
+  kept in a `.visemes.json` file at the audio's path with its extension replaced, which the asset database claims for the `visemes` importer and the cook writes for each dialogue line's audio and transcript or checks and copies);
 - physics material assets (`physics_material.hpp`, with the engine's physics only: `assets::physics_material`, a surface's friction and restitution and how each combines with another surface's,
   `physics_combine`, read from a `.physmat.json` file by `parse_physics_material`, which the asset database claims for the `physics_material` importer and the cook checks and copies,
   and `combine_physics_values`, the combination itself);
@@ -179,6 +183,7 @@ It holds:
     and written as Ogg Vorbis at the meta's `quality` or Ogg Opus at its `bitrate`, byte for byte the same for the same input),
     as `cooked/<guid>.ogg` or `.opus`, which the engine's mixer reads, and streams when long, for the source's path
     (an ambisonic clip, `"ambisonic": true` in its meta, four channels, is `source` or `vorbis`, Opus encoding taking two channels at most),
+  - with the engine's audio, a viseme track for each dialogue line's audio in each locale whose string tables hold its text, `<audio path without its extension>.visemes.json` (`viseme_track.hpp`), unless the content has one there,
   - the rest copied,
   - the engine's built-in assets the game uses — named by path or GUID in its content, implied by a script that makes a label (the default font),
     or asked for by name (`cook_options::engine_assets`, `alpha_cook --engine-asset`) — cooked with it, the copied ones under `engine/<path>`,
