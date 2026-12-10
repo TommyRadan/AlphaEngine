@@ -14,6 +14,7 @@
 #include <core/audio/audio.hpp>
 #include <core/audio/audio_clip.hpp>
 #include <core/log.hpp>
+#include <core/math/math.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
 #include <runtime/sound_player.hpp>
@@ -31,6 +32,15 @@ namespace
         }
         return bus;
     }
+
+    // The node's forward axis (+X) in the world, of unit length; +X for a node scaled to nothing.
+    core::math::vec3 forward_axis(const runtime::node& owner)
+    {
+        const core::math::mat4 world = owner.world_matrix();
+        const core::math::vec3 axis{world.m[0], world.m[1], world.m[2]};
+        const float length = core::math::length(axis);
+        return length > 1e-6f ? axis / length : core::math::world_forward;
+    }
 } // namespace
 
 runtime::audio_source_component::audio_source_component(config cfg) : m_config{std::move(cfg)} {}
@@ -41,26 +51,64 @@ void runtime::audio_source_component::on_attach(node& owner)
     m_audio = services != nullptr ? services->audio : nullptr;
     m_sounds = services != nullptr ? services->sounds : nullptr;
     m_position = owner.world_position();
+    m_forward = forward_axis(owner);
+    m_motion.measure(m_position, 0.0);
     if (m_config.play_on_attach)
     {
         play();
     }
 }
 
-void runtime::audio_source_component::sync(node& owner)
+void runtime::audio_source_component::sync(node& owner, double real_delta_seconds)
 {
     m_position = owner.world_position();
+    m_forward = forward_axis(owner);
+    const core::math::vec3 velocity = m_motion.measure(m_position, real_delta_seconds);
     if (m_config.spatial && m_voice.valid())
     {
         if (core::audio* audio = m_audio)
         {
             audio->set_position(m_voice, audio->local_position(m_position));
+            audio->set_velocity(m_voice, velocity);
+            audio->set_forward(m_voice, m_forward);
         }
     }
     if (m_config.spatial && m_instance.valid() && m_sounds != nullptr)
     {
         m_sounds->set_position(m_instance, m_position);
+        m_sounds->set_motion(m_instance, velocity, m_forward);
     }
+}
+
+void runtime::audio_source_component::set_emitter(const core::audio_emitter& emitter)
+{
+    m_config.emitter = core::sanitize(emitter);
+    if (m_instance.valid() && m_sounds != nullptr)
+    {
+        m_sounds->set_emitter(m_instance, m_config.emitter);
+    }
+    if (m_voice.valid())
+    {
+        if (core::audio* audio = m_audio)
+        {
+            audio->set_emitter(m_voice, m_config.emitter);
+        }
+    }
+}
+
+float runtime::audio_source_component::doppler_rate() const
+{
+    const core::audio* audio = m_audio;
+    if (audio == nullptr)
+    {
+        return 1.0f;
+    }
+    if (m_instance.valid() && m_sounds != nullptr)
+    {
+        const std::vector<core::audio_voice_id> voices = m_sounds->voices(m_instance);
+        return voices.empty() ? 1.0f : audio->doppler_rate(voices.front());
+    }
+    return audio->doppler_rate(m_voice);
 }
 
 void runtime::audio_source_component::on_destroy()
@@ -161,6 +209,9 @@ core::audio_play_params runtime::audio_source_component::play_params(const core:
     params.rolloff = m_config.rolloff;
     params.curve = m_config.curve;
     params.curve_points = m_config.curve_points;
+    params.velocity = m_motion.velocity();
+    params.forward = m_forward;
+    params.emitter = m_config.emitter;
     params.bus = bus_of(audio, m_config.bus);
     params.priority = m_config.priority;
     if (!m_config.concurrency.empty())

@@ -11,6 +11,7 @@
 #include <cstdint>
 
 #include <core/export.hpp>
+#include <runtime/audio_velocity.hpp>
 
 namespace core
 {
@@ -49,9 +50,26 @@ namespace runtime
 
         /**
          * @brief Pushes @p owner's world-space position, right axis and up
-         *        axis to the audio subsystem. Run by the engine's audio stage.
+         *        axis to the audio subsystem, with its velocity, measured over
+         *        @p real_delta_seconds since the last sync (@ref motion), for
+         *        the Doppler shift. Run by the engine's audio stage.
          */
-        void sync(node& owner);
+        void sync(node& owner, double real_delta_seconds = 0.0);
+
+        /**
+         * @brief How the node's velocity is measured for the Doppler shift:
+         *        @c audio_velocity::set gives it an explicit one,
+         *        @c audio_velocity::measure_again goes back to measuring and
+         *        @c audio_velocity::reset starts afresh after a teleport.
+         */
+        audio_velocity& motion() noexcept
+        {
+            return m_motion;
+        }
+        const audio_velocity& motion() const noexcept
+        {
+            return m_motion;
+        }
 
         /** @brief Unregisters the listener. */
         void on_destroy();
@@ -81,6 +99,7 @@ namespace runtime
         // on_attach; null before that, or without one.
         core::audio* m_audio{nullptr};
         std::uint32_t m_token{0}; // a core::audio::listener_token; 0 names none
+        audio_velocity m_motion;
     };
 
     /**
@@ -89,7 +108,10 @@ namespace runtime
      *        frame. The mix's origin moves to the active listener first
      *        (@c core::audio::set_origin), and every position is handed over
      *        relative to it, so a listener far from the world's origin hears
-     *        the same gains and pans as one at it.
+     *        the same gains and pans as one at it. Each listener's and
+     *        spatial source's velocity is measured over
+     *        @p real_delta_seconds since the previous call
+     *        (@c audio_velocity), for the Doppler shift.
      */
-    ALPHA_API void sync_audio_poses(scene_manager& scenes, core::audio& mixer);
+    ALPHA_API void sync_audio_poses(scene_manager& scenes, core::audio& mixer, double real_delta_seconds = 0.0);
 } // namespace runtime

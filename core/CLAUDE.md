@@ -64,6 +64,11 @@ It holds:
   — and the mix plays from at the file's rate, as silence where a read has not landed yet, so music and ambience cost the ring rather than the decoded clip;
   a spatial voice is turned down by its distance from the listener along its curve (`core::audio_attenuation`, `core/audio/audio_attenuation.hpp`: linear, the default, falling to silence at the maximum distance, inverse or exponential, which hold their gain past it, or up to eight custom points),
   which the mix evaluates per block, and muffled by its occlusion (`set_occlusion`: a gain and a one-pole low-pass, which the mix eases to over `k_occlusion_ease_seconds`, the cutoff evenly in octaves);
+  a spatial voice is shaped further by its emitter (`core::audio_emitter`, `core/audio/audio_spatial.hpp`, `audio_play_params::emitter`, `set_emitter`):
+  its pitch shifted by the Doppler effect of its velocity and the active listener's (`set_velocity`, `set_listener_velocity`; `core::doppler_rate`, against the speed of sound and scale `set_doppler` takes from the `audio.speed_of_sound` and `audio.doppler_scale` settings, times the voice's own factor, clamped, and glided across each block; `doppler_rate` reads a voice's),
+  turned down and low-passed outside the inner and outer cones around its forward axis (`set_forward`, `core::audio_cone`),
+  widened from a point towards all around the listener inside its spread radius (its pan, or its share through the head model, narrowed to both ears alike),
+  and low-passed by the air along a distance curve (`core::audio_air_absorption`), the cones' and the air's cutoffs sharing the occlusion's low-pass;
   a spatial voice is placed against the active listener's head as `audio.spatialization` says (`core::audio_spatialization`, `core/audio/audio_hrtf.hpp`, `set_spatialization`):
   `panning`, the default, pans it in stereo by how far to the listener's side it is,
   and `hrtf` renders a voice of a mono clip (`audio_clip::source_channels`) binaurally, for headphones, through a structural model of the head after Brown and Duda that needs no measured data

@@ -613,6 +613,33 @@ namespace runtime
         }
     }
 
+    void
+    sound_player::set_motion(sound_instance_id id, const core::math::vec3& velocity, const core::math::vec3& forward)
+    {
+        if (instance* record = resolve(id))
+        {
+            record->params.velocity = velocity;
+            record->params.forward = forward;
+            for (const instance::voice_entry& entry : record->voices)
+            {
+                m_mixer->set_velocity(entry.voice, velocity);
+                m_mixer->set_forward(entry.voice, forward);
+            }
+        }
+    }
+
+    void sound_player::set_emitter(sound_instance_id id, const core::audio_emitter& emitter)
+    {
+        if (instance* record = resolve(id))
+        {
+            record->params.emitter = emitter;
+            for (const instance::voice_entry& entry : record->voices)
+            {
+                m_mixer->set_emitter(entry.voice, emitter);
+            }
+        }
+    }
+
     void sound_player::set_gain(sound_instance_id id, float gain)
     {
         if (instance* record = resolve(id))

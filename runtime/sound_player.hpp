@@ -202,6 +202,18 @@ namespace runtime
          */
         void set_position(sound_instance_id id, const core::math::dvec3& position);
 
+        /**
+         * @brief Gives @p id's voices, and those it starts later, the velocity
+         *        @p velocity (the Doppler shift's, @c core::audio::set_velocity)
+         *        and the forward axis @p forward (their directivity's,
+         *        @c core::audio::set_forward).
+         */
+        void set_motion(sound_instance_id id, const core::math::vec3& velocity, const core::math::vec3& forward);
+
+        /** @brief Gives @p id's voices, and those it starts later, the Doppler factor, cones, spread and air absorption
+         * of @p emitter. */
+        void set_emitter(sound_instance_id id, const core::audio_emitter& emitter);
+
         /** @brief Gives @p id the gain @p gain in place of the one it was played with, under what its tree gives. */
         void set_gain(sound_instance_id id, float gain);
 

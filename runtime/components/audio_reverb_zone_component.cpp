@@ -133,10 +133,10 @@ float runtime::audio_reverb_zone_component::weight(const math::mat4& world, cons
     return std::clamp(1.0f - outside / blend, 0.0f, 1.0f);
 }
 
-const runtime::node* runtime::active_listener_node(scene_manager& scenes, const core::audio& mixer)
+runtime::node* runtime::active_listener_node(scene_manager& scenes, const core::audio& mixer)
 {
     const std::uint32_t active = mixer.active_listener_token();
-    const node* listener = nullptr;
+    node* listener = nullptr;
     if (active == 0)
     {
         return listener;

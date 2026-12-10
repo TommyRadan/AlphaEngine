@@ -121,6 +121,20 @@ namespace
                              settings.occlusion_time);
     }
 
+    bool has_air_absorption(const audio_source_component& source)
+    {
+        return source.is_spatial() && source.configuration().emitter.air.enabled;
+    }
+
+    // Sets @p source's emitter to its own with @p edit applied.
+    template<typename Edit>
+    void edit_emitter(audio_source_component& source, Edit edit)
+    {
+        core::audio_emitter emitter = source.configuration().emitter;
+        edit(emitter);
+        source.set_emitter(emitter);
+    }
+
     std::vector<core::math::vec3> curve_points_of(const audio_source_component& source)
     {
         std::vector<core::math::vec3> points;
@@ -224,6 +238,106 @@ namespace
             .field("curve_points", curve_points_of, set_curve_points)
             .when([](const audio_source_component& source)
                   { return source.is_spatial() && source.configuration().curve == core::audio_distance_curve::custom; })
+            .field(
+                "doppler",
+                [](const audio_source_component& source)
+                {
+                    const core::audio_emitter& e = source.configuration().emitter;
+                    return e.doppler;
+                },
+                [](audio_source_component& source, float value)
+                { edit_emitter(source, [value](core::audio_emitter& e) { e.doppler = value; }); })
+            .when(is_spatial)
+            .field(
+                "cone_inner_angle",
+                [](const audio_source_component& source)
+                {
+                    const core::audio_emitter& e = source.configuration().emitter;
+                    return e.cone.inner_angle;
+                },
+                [](audio_source_component& source, float value)
+                { edit_emitter(source, [value](core::audio_emitter& e) { e.cone.inner_angle = value; }); })
+            .when(is_spatial)
+            .field(
+                "cone_outer_angle",
+                [](const audio_source_component& source)
+                {
+                    const core::audio_emitter& e = source.configuration().emitter;
+                    return e.cone.outer_angle;
+                },
+                [](audio_source_component& source, float value)
+                { edit_emitter(source, [value](core::audio_emitter& e) { e.cone.outer_angle = value; }); })
+            .when(is_spatial)
+            .field(
+                "cone_outer_gain",
+                [](const audio_source_component& source)
+                {
+                    const core::audio_emitter& e = source.configuration().emitter;
+                    return e.cone.outer_gain;
+                },
+                [](audio_source_component& source, float value)
+                { edit_emitter(source, [value](core::audio_emitter& e) { e.cone.outer_gain = value; }); })
+            .when(is_spatial)
+            .field(
+                "cone_outer_cutoff",
+                [](const audio_source_component& source)
+                {
+                    const core::audio_emitter& e = source.configuration().emitter;
+                    return e.cone.outer_cutoff;
+                },
+                [](audio_source_component& source, float value)
+                { edit_emitter(source, [value](core::audio_emitter& e) { e.cone.outer_cutoff = value; }); })
+            .when(is_spatial)
+            .field(
+                "spread",
+                [](const audio_source_component& source)
+                {
+                    const core::audio_emitter& e = source.configuration().emitter;
+                    return e.spread;
+                },
+                [](audio_source_component& source, float value)
+                { edit_emitter(source, [value](core::audio_emitter& e) { e.spread = value; }); })
+            .when(is_spatial)
+            .field(
+                "air_absorption",
+                [](const audio_source_component& source)
+                {
+                    const core::audio_emitter& e = source.configuration().emitter;
+                    return e.air.enabled;
+                },
+                [](audio_source_component& source, bool value)
+                { edit_emitter(source, [value](core::audio_emitter& e) { e.air.enabled = value; }); })
+            .when(is_spatial)
+            .field(
+                "air_absorption_min_distance",
+                [](const audio_source_component& source)
+                {
+                    const core::audio_emitter& e = source.configuration().emitter;
+                    return e.air.curve.min_distance;
+                },
+                [](audio_source_component& source, float value)
+                { edit_emitter(source, [value](core::audio_emitter& e) { e.air.curve.min_distance = value; }); })
+            .when(has_air_absorption)
+            .field(
+                "air_absorption_max_distance",
+                [](const audio_source_component& source)
+                {
+                    const core::audio_emitter& e = source.configuration().emitter;
+                    return e.air.curve.max_distance;
+                },
+                [](audio_source_component& source, float value)
+                { edit_emitter(source, [value](core::audio_emitter& e) { e.air.curve.max_distance = value; }); })
+            .when(has_air_absorption)
+            .field(
+                "air_absorption_cutoff",
+                [](const audio_source_component& source)
+                {
+                    const core::audio_emitter& e = source.configuration().emitter;
+                    return e.air.cutoff;
+                },
+                [](audio_source_component& source, float value)
+                { edit_emitter(source, [value](core::audio_emitter& e) { e.air.cutoff = value; }); })
+            .when(has_air_absorption)
             .field(
                 "occlusion",
                 [](const audio_source_component& source) { return source.configuration().occlusion; },

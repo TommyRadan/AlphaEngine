@@ -324,6 +324,46 @@ namespace core
         void set_occlusion(audio_voice_id id, float gain, float cutoff_hz);
 
         /**
+         * @brief Gives voice @p id the velocity @p velocity, in metres a
+         *        second in the mix's frame, which with the active listener's
+         *        (@ref set_listener_velocity) shifts its pitch by the Doppler
+         *        effect (@ref doppler_rate). A voice starts at
+         *        @c audio_play_params::velocity.
+         */
+        void set_velocity(audio_voice_id id, const core::math::vec3& velocity);
+
+        /** @brief Turns voice @p id's directivity cones (@c audio_emitter::cone) around @p forward. */
+        void set_forward(audio_voice_id id, const core::math::vec3& forward);
+
+        /** @brief Gives voice @p id the Doppler factor, cones, spread and air absorption of @p emitter, made usable by
+         * @ref sanitize. */
+        void set_emitter(audio_voice_id id, const audio_emitter& emitter);
+
+        /**
+         * @brief The playback rate the Doppler shift gives voice @p id now,
+         *        from the latest positions and velocities of the voice and
+         *        the active listener (@c core::doppler_rate), which the mix
+         *        glides to across a block: above 1 while they close in,
+         *        below while they part. 1 for a non-spatial voice, with no
+         *        listener, and for an invalid or stale handle.
+         */
+        float doppler_rate(audio_voice_id id) const noexcept;
+
+        /**
+         * @brief Sets the speed of sound and the scale every voice's Doppler
+         *        shift is taken with (the `audio.speed_of_sound` and
+         *        `audio.doppler_scale` settings); a speed of 0 or less, or a
+         *        scale of 0, turns the shift off.
+         */
+        void set_doppler(const audio_doppler& doppler);
+
+        /** @brief The Doppler settings @ref set_doppler set. */
+        const audio_doppler& doppler() const noexcept
+        {
+            return m_doppler;
+        }
+
+        /**
          * @brief Sets the game time scale every voice plays at (see the class
          *        notes): 1 plays voices as they are, 0 pauses every one of
          *        them. A negative scale is taken as 0.
@@ -495,6 +535,13 @@ namespace core
         void
         set_listener_transform(listener_token token, const core::math::vec3& position, const core::math::vec3& right);
 
+        /**
+         * @brief Gives the listener named by @p token the velocity @p velocity,
+         *        in metres a second in the mix's frame, which the Doppler
+         *        shift of every spatial voice it hears takes. No-op if unknown.
+         */
+        void set_listener_velocity(listener_token token, const core::math::vec3& velocity);
+
         // --- The mix's frame ----------------------------------------------
         //
         // The voices' and listeners' positions are floats, which hold about
@@ -616,6 +663,10 @@ namespace core
             set_effect_params,
             fade_out,
             set_stop_frame,
+            set_velocity,
+            set_forward,
+            set_emitter,
+            set_doppler,
         };
 
         // One change for the mix to apply. A voice command names the voice
@@ -631,6 +682,10 @@ namespace core
             core::math::vec3 position{};                                        // play, set_position, set_listener
             core::math::vec3 right{};                                           // set_listener
             core::math::vec3 up{};                                              // set_listener
+            core::math::vec3 velocity{};                                        // play, set_velocity, set_listener
+            core::math::vec3 forward{1.0f, 0.0f, 0.0f};                         // play, set_forward
+            audio_emitter emitter{};                                            // play, set_emitter
+            audio_doppler doppler{};                                            // set_doppler
             float gain{1.0f};                                                   // play, set_gain
             float pitch{1.0f};                                                  // play, set_pitch
             float pan{0.0f};                                                    // play, set_pan
@@ -698,6 +753,9 @@ namespace core
             bool spatial{false};
             bool paused{false};
             core::math::vec3 position{};
+            core::math::vec3 velocity{};
+            core::math::vec3 forward{1.0f, 0.0f, 0.0f};
+            audio_emitter emitter{};
             audio_attenuation attenuation{};
             audio_bus_id bus{0};
             float occlusion_gain{1.0f};
@@ -744,6 +802,7 @@ namespace core
             core::math::vec3 position{};
             core::math::vec3 right{};
             core::math::vec3 up{0.0f, 0.0f, 1.0f};
+            core::math::vec3 velocity{};
             bool enabled{true};
         };
 
@@ -757,6 +816,7 @@ namespace core
             core::math::vec3 position{};
             core::math::vec3 right{};
             core::math::vec3 up{0.0f, 0.0f, 1.0f};
+            core::math::vec3 velocity{};
             core::math::vec3 head_right{0.0f, -1.0f, 0.0f};
             core::math::vec3 head_up{0.0f, 0.0f, 1.0f};
             core::math::vec3 head_forward{1.0f, 0.0f, 0.0f};
@@ -778,8 +838,20 @@ namespace core
             bool loop{false};
             bool spatial{false};
             core::math::vec3 position{};
+            core::math::vec3 velocity{};
+            core::math::vec3 forward{1.0f, 0.0f, 0.0f};
+            audio_emitter emitter{};
             audio_attenuation attenuation{};
             audio_bus_id bus{0};
+            // The Doppler rate of the block before (1 for the first) and of
+            // this one, which the playback rate glides between across it.
+            float doppler_from{1.0f};
+            float doppler_to{1.0f};
+            bool doppler_primed{false};
+            // This block's share of the voice spread all around the listener
+            // (audio_emitter::spread), which goes to both ears alike, at the
+            // gain of each channel.
+            float diffuse_gain{0.0f};
             // The occlusion the main thread asked for, the gain and cutoff
             // (its natural log) the mix has eased to so far, and the low-pass
             // filter's state per channel.
@@ -787,6 +859,9 @@ namespace core
             float occlusion_cutoff_target{k_open_cutoff};
             float occlusion_gain{1.0f};
             float occlusion_log_cutoff{9.9034876f}; // ln(k_open_cutoff)
+            // The directivity's and the air's cutoff for this block, which the
+            // occlusion's low-pass takes when lower than its own.
+            float shape_cutoff{k_open_cutoff};
             std::array<float, 2> filter_state{};
             // This block's shaping: the gain ramps from one to the other
             // across its frames, and the filter's coefficient (1: open).
@@ -814,6 +889,14 @@ namespace core
             bool binaural_fed{false};
             float binaural_share{0.0f};
 
+            // The Doppler rate at frame @p frame of this block, glided from
+            // the block before's to this one's.
+            float doppler_at(std::size_t frame) const noexcept
+            {
+                const float along = static_cast<float>(frame + 1) / static_cast<float>(shaping_frames);
+                return doppler_from + (doppler_to - doppler_from) * along;
+            }
+
             // Low-passes and scales frame @p frame of this block's (@p left,
             // @p right) of the voice by its occlusion.
             void shape(float& left, float& right, std::size_t frame) noexcept
@@ -828,9 +911,10 @@ namespace core
             }
 
             // Adds frame @p frame of this block's (@p left, @p right) of the
-            // voice to @p out: its mono sum through the head model by the
-            // voice's share of it, and panned by @p left_gain and
-            // @p right_gain for the rest.
+            // voice to @p out: its mono sum through the head model, with its
+            // spread part (diffuse_gain) to both ears alike, by the voice's
+            // share of it, and panned by @p left_gain and @p right_gain for
+            // the rest.
             void place_binaurally(
                 float left, float right, std::size_t frame, float left_gain, float right_gain, float* out) noexcept
             {
@@ -849,8 +933,8 @@ namespace core
                     binaural_share = std::min(binaural_share + k_step, 1.0f);
                 }
                 const float panned = 1.0f - binaural_share;
-                out[0] += ears[0] * binaural_share + left * left_gain * panned;
-                out[1] += ears[1] * binaural_share + right * right_gain * panned;
+                out[0] += (ears[0] + left * diffuse_gain) * binaural_share + left * left_gain * panned;
+                out[1] += (ears[1] + right * diffuse_gain) * binaural_share + right * right_gain * panned;
             }
         };
 
@@ -891,6 +975,7 @@ namespace core
             std::array<duck_mix, k_max_ducks> ducks;
             listener_pose listener;
             float time_scale{1.0f};
+            audio_doppler doppler{};
             audio_spatialization spatialization{audio_spatialization::panning};
             // The voices the block being mixed places through the head model.
             std::size_t binaural_voices{0};
@@ -1064,6 +1149,7 @@ namespace core
         listener_token m_next_listener_token{1};
         listener_pose m_posted_listener;
         float m_time_scale{1.0f};
+        audio_doppler m_doppler{};
         audio_spatialization m_spatialization{audio_spatialization::panning};
         std::uint64_t m_commands_posted{0};
         std::vector<command> m_overflow; // posted while the queue was full, oldest first

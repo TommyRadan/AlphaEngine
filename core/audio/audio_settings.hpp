@@ -31,7 +31,11 @@ namespace core
      *        (`panning` or `hrtf`), `ALPHAENGINE_AUDIO_SPATIALIZATION` and
      *        `--audio-spatialization`; and how many voices are real at once,
      *        `audio.max_voices` (1 to @c audio::k_max_voices),
-     *        `ALPHAENGINE_AUDIO_MAX_VOICES` and `--audio-max-voices`.
+     *        `ALPHAENGINE_AUDIO_MAX_VOICES` and `--audio-max-voices`; and
+     *        the Doppler shift's speed of sound, `audio.speed_of_sound`
+     *        (`ALPHAENGINE_AUDIO_SPEED_OF_SOUND`, `--audio-speed-of-sound`),
+     *        and scale, `audio.doppler_scale` (`ALPHAENGINE_AUDIO_DOPPLER_SCALE`,
+     *        `--audio-doppler-scale`), which @c audio::set_doppler takes.
      */
     struct audio_settings
     {
@@ -47,6 +51,10 @@ namespace core
         audio_spatialization spatialization{audio_spatialization::panning};
         /** @brief The most voices the mix plays at once; the rest are virtual (@c audio::set_max_voices). */
         unsigned int max_voices{32};
+        /** @brief The speed of sound, in metres a second, the Doppler shift is measured against. */
+        float speed_of_sound{343.0f};
+        /** @brief A scale on every voice's Doppler shift: 0 turns it off, above 1 exaggerates it. */
+        float doppler_scale{1.0f};
     };
 
     /** @brief Registers @ref audio_settings as the `audio` section of @p registry, backed by @p out. */

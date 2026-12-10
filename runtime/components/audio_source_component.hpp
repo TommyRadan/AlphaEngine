@@ -18,6 +18,7 @@
 #include <core/export.hpp>
 #include <core/math/dvec3.hpp>
 #include <core/math/vec3.hpp>
+#include <runtime/audio_velocity.hpp>
 #include <runtime/sound_player.hpp>
 
 namespace core
@@ -60,8 +61,11 @@ namespace runtime
      * per frame after the transforms have settled, tracks the node's world
      * position, which a @ref config::spatial source's voice is mixed against
      * (distance attenuation and stereo panning from the active listener, see
-     * @c audio_listener_component); a non-spatial source ignores the node's
-     * position and plays at a fixed 2D @ref config::pan instead.
+     * @c audio_listener_component), its velocity, which shifts the voice's
+     * pitch by the Doppler effect (@ref motion), and its forward axis (+X),
+     * which the directivity's cones are around (@ref config::emitter); a
+     * non-spatial source ignores the node's position and plays at a fixed
+     * 2D @ref config::pan instead.
      *
      * The voice handle needs no heap indirection for address stability (it
      * is a plain value, like @c core::pool_handle), so unlike
@@ -91,6 +95,9 @@ namespace runtime
             // the falloff's shape (core::audio_attenuation)
             core::audio_distance_curve curve{core::audio_distance_curve::linear};
             std::vector<core::audio_curve_point> curve_points; // a custom curve's, by distance
+            // The Doppler factor, the directivity's cones around the node's forward axis (+X), the spread and the
+            // air absorption of a spatial source (core::audio_emitter).
+            core::audio_emitter emitter{};
 
             // Occlusion (runtime/components/audio_occlusion.hpp), in a build with physics: how far the bodies
             // between the listener and a spatial source muffle it.
@@ -118,8 +125,42 @@ namespace runtime
         /** @brief Records the node's starting position and, if @ref config::play_on_attach, starts playback. */
         void on_attach(node& owner);
 
-        /** @brief Tracks @p owner's world position for a spatial source's next mix. Run by the engine's audio stage. */
-        void sync(node& owner);
+        /**
+         * @brief Tracks @p owner's world position, its velocity over
+         *        @p real_delta_seconds since the last sync (@ref motion) and its
+         *        forward axis for a spatial source's next mix. Run by the
+         *        engine's audio stage.
+         */
+        void sync(node& owner, double real_delta_seconds = 0.0);
+
+        /**
+         * @brief How the node's velocity is measured for the Doppler shift:
+         *        @c audio_velocity::set gives it an explicit one,
+         *        @c audio_velocity::measure_again goes back to measuring and
+         *        @c audio_velocity::reset starts afresh after a teleport.
+         */
+        audio_velocity& motion() noexcept
+        {
+            return m_motion;
+        }
+        const audio_velocity& motion() const noexcept
+        {
+            return m_motion;
+        }
+
+        /**
+         * @brief Changes the Doppler factor, the directivity, the spread and
+         *        the air absorption (@ref config::emitter), live if a voice or
+         *        a sound is playing.
+         */
+        void set_emitter(const core::audio_emitter& emitter);
+
+        /**
+         * @brief The playback rate the Doppler shift gives the source's voice
+         *        now (@c core::audio::doppler_rate), the first voice of its
+         *        sound's while it plays one; 1 while nothing plays.
+         */
+        float doppler_rate() const;
 
         /** @brief Stops playback. */
         void on_destroy();
@@ -316,6 +357,9 @@ namespace runtime
         sound_instance_id m_instance;
         sound_controls m_controls;
         core::math::dvec3 m_position;
+        // The node's forward axis as the last sync took it, and its velocity.
+        core::math::vec3 m_forward{1.0f, 0.0f, 0.0f};
+        audio_velocity m_motion;
         // The occlusion eased to so far, and the one last handed to the voice (-1 for none yet).
         float m_occlusion{0.0f};
         float m_posted_occlusion{-1.0f};

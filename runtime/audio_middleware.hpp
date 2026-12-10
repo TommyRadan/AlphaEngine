@@ -61,6 +61,7 @@
 #include <core/export.hpp>
 #include <core/math/mat4.hpp>
 #include <core/math/vec3.hpp>
+#include <runtime/audio_velocity.hpp>
 
 namespace core
 {
@@ -203,9 +204,12 @@ namespace runtime
      *        The engine runs one in its @c audio_middleware system; a test runs
      *        one over scenes of its own.
      *
-     * Velocities are the distance a node moved since the previous update
-     * over the real time between them, so a node that jumps (a teleport, a
-     * respawn) reads as fast for one frame.
+     * Velocities are measured as the engine's mixer measures them
+     * (@ref audio_velocity): the distance a node moved since the previous
+     * update over the real time between them, unless the listener's or the
+     * event's component holds an explicit velocity, so a node that jumps (a
+     * teleport, a respawn) reads as fast for one frame unless its component
+     * resets its velocity.
      */
     class ALPHA_API audio_middleware_driver
     {
@@ -218,10 +222,14 @@ namespace runtime
                     double time_scale);
 
     private:
-        // The listener's position at the previous update, for its velocity;
-        // none before the first update that found a listener.
-        core::math::vec3 m_listener_position{0.0f, 0.0f, 0.0f};
+        // The active listener's velocity, measured here since the mixer's
+        // audio_poses system measures the component's own; an explicit
+        // velocity or a reset of the component's carries over. Whether the
+        // previous update found a listener, and the component's resets it
+        // had seen: a listener found afresh, or reset, starts at rest.
+        audio_velocity m_listener;
         bool m_has_listener{false};
+        std::uint32_t m_listener_resets{0};
     };
 
     /**

@@ -1036,9 +1036,25 @@ function soft_body:particle_position(index) end
 ---@field occlusion_layers integer the mask of collision layers whose bodies occlude
 ---@field occlusion_time number seconds to ease most of the way to a new occlusion
 ---@field occlusion_amount number read only: how occluded the source is now, 0 (open) to 1
+---@field doppler number its Doppler factor, times the audio.doppler_scale setting; 0 for no shift (1 by default)
+---@field cone_inner_angle number the full angle, in degrees, of the cone around its node's +X it is at full gain in
+---@field cone_outer_angle number the full angle, in degrees, of the cone outside which it is at its outer gain
+---@field cone_outer_gain number its gain outside the outer cone, 0 to 1
+---@field cone_outer_cutoff number its low-pass cutoff outside the outer cone, in Hz
+---@field spread number the radius, in metres, inside which it widens from a point to all around the listener
+---@field air_absorption boolean whether the air low-passes it by distance
+---@field air_absorption_min_distance number where the air starts to low-pass it, in metres
+---@field air_absorption_max_distance number where the air's low-pass reaches its cutoff, in metres
+---@field air_absorption_cutoff number the air's low-pass cutoff at its maximum distance, in Hz
+---@field doppler_rate number read only: the playback rate the Doppler shift gives its voice now; 1 when none
+---@field velocity vec3 the velocity its Doppler shift takes, measured from its node's movement; setting one holds it
 local audio_source = {}
 function audio_source:play() end
 function audio_source:stop() end
+--- Goes back to measuring its velocity from its node's movement, after a velocity was set.
+function audio_source:measure_velocity() end
+--- Measures its velocity afresh from the next frame, at rest, as after a teleport.
+function audio_source:reset_velocity() end
 --- Sets a blend parameter its sound reads, live while it plays.
 ---@param name string
 ---@param value number

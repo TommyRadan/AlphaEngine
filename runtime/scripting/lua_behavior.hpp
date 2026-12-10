@@ -572,7 +572,13 @@
  *   distance and a gain); @c occlusion, @c occlusion_gain_db,
  *   @c occlusion_cutoff, @c occlusion_radius, @c occlusion_layers,
  *   @c occlusion_time and the read-only @c occlusion_amount (0 open to 1,
- *   from the physics rays); an audio event (the middleware's,
+ *   from the physics rays); @c doppler, @c cone_inner_angle,
+ *   @c cone_outer_angle, @c cone_outer_gain, @c cone_outer_cutoff,
+ *   @c spread, @c air_absorption, @c air_absorption_min_distance,
+ *   @c air_absorption_max_distance and @c air_absorption_cutoff (its
+ *   @c core::audio_emitter), the read-only @c doppler_rate, and
+ *   @c velocity (measured from its node, held once set), with
+ *   @c measure_velocity() and @c reset_velocity(); an audio event (the middleware's,
  *   runtime/components/audio_event_component.hpp): @c play(), @c stop(),
  *   @c set_parameter(name, value), @c parameter(name) (@c nil when it holds
  *   none), the read-only @c playing, @c event and @c volume.

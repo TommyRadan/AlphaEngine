@@ -10,6 +10,7 @@
 #include <core/audio/audio.hpp>
 #include <core/math/math.hpp>
 #include <runtime/components/audio_event_component.hpp>
+#include <runtime/components/audio_listener_component.hpp>
 #include <runtime/components/audio_reverb_zone_component.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
@@ -54,16 +55,25 @@ void runtime::audio_middleware_driver::update(scene_manager& scenes,
 {
     // The listener the engine's arbitration chose: the most recently
     // attached enabled audio_listener_component.
-    if (const node* listener = active_listener_node(scenes, mixer); listener != nullptr)
+    if (node* listener = active_listener_node(scenes, mixer); listener != nullptr)
     {
         const core::math::mat4 world = listener->world_matrix();
-        const core::math::vec3 position{world.m[12], world.m[13], world.m[14]};
-        const core::math::vec3 velocity =
-            m_has_listener && real_delta_seconds > 0.0
-                ? (position - m_listener_position) / static_cast<float>(real_delta_seconds)
-                : core::math::vec3{0.0f, 0.0f, 0.0f};
+        const audio_velocity* own = nullptr;
+        if (const auto* component = listener->get_component<audio_listener_component>())
+        {
+            own = &component->motion();
+        }
+        if (!m_has_listener || (own != nullptr && own->resets() != m_listener_resets))
+        {
+            m_listener.reset();
+        }
+        m_listener_resets = own != nullptr ? own->resets() : 0;
+        core::math::vec3 velocity = m_listener.measure(listener->world_position(), real_delta_seconds);
+        if (own != nullptr && own->is_explicit())
+        {
+            velocity = own->velocity();
+        }
         middleware.set_listener(audio_attributes_of(world, velocity));
-        m_listener_position = position;
         m_has_listener = true;
     }
     else

@@ -61,9 +61,10 @@ void runtime::audio_listener_component::on_attach(node& owner)
     }
     m_token = m_audio->attach_listener();
     push_transform(*m_audio, m_token, owner);
+    m_audio->set_listener_velocity(m_token, m_motion.measure(owner.world_position(), 0.0));
 }
 
-void runtime::audio_listener_component::sync(node& owner)
+void runtime::audio_listener_component::sync(node& owner, double real_delta_seconds)
 {
     if (m_token == 0)
     {
@@ -72,6 +73,7 @@ void runtime::audio_listener_component::sync(node& owner)
     if (core::audio* audio = m_audio)
     {
         push_transform(*audio, m_token, owner);
+        audio->set_listener_velocity(m_token, m_motion.measure(owner.world_position(), real_delta_seconds));
     }
 }
 
@@ -101,7 +103,7 @@ void runtime::audio_listener_component::on_active_changed(node& owner, bool acti
     }
 }
 
-void runtime::sync_audio_poses(scene_manager& scenes, core::audio& mixer)
+void runtime::sync_audio_poses(scene_manager& scenes, core::audio& mixer, double real_delta_seconds)
 {
     if (const node* listener = active_listener_node(scenes, mixer); listener != nullptr)
     {
@@ -110,11 +112,13 @@ void runtime::sync_audio_poses(scene_manager& scenes, core::audio& mixer)
     for (std::size_t index = 0; index < scenes.scene_count(); ++index)
     {
         scenes.scene_at(index).each_visited<audio_listener_component>(
-            [](node& owner, audio_listener_component& listener) { listener.sync(owner); });
+            [real_delta_seconds](node& owner, audio_listener_component& listener)
+            { listener.sync(owner, real_delta_seconds); });
     }
     for (std::size_t index = 0; index < scenes.scene_count(); ++index)
     {
-        scenes.scene_at(index).each_visited<audio_source_component>([](node& owner, audio_source_component& source)
-                                                                    { source.sync(owner); });
+        scenes.scene_at(index).each_visited<audio_source_component>(
+            [real_delta_seconds](node& owner, audio_source_component& source)
+            { source.sync(owner, real_delta_seconds); });
     }
 }

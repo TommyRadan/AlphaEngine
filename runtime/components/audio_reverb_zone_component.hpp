@@ -125,7 +125,7 @@ namespace runtime
     };
 
     /** @brief The node of @p mixer's active listener among @p scenes' listener components; null for none. */
-    ALPHA_API const node* active_listener_node(scene_manager& scenes, const core::audio& mixer);
+    ALPHA_API node* active_listener_node(scene_manager& scenes, const core::audio& mixer);
 
     /**
      * @brief What drives the buses' reverbs from the reverb zones: one reverb

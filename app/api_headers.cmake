@@ -58,6 +58,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     core/audio/audio_effects.hpp
     core/audio/audio_hrtf.hpp
     core/audio/audio_settings.hpp
+    core/audio/audio_spatial.hpp
     core/audio/audio_types.hpp
     core/audio/ogg_audio.hpp
     core/audio/wav.hpp
@@ -231,6 +232,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/animation/skeleton.hpp
     runtime/animation/update_lod.hpp
     runtime/audio_middleware.hpp
+    runtime/audio_velocity.hpp
     runtime/behavior.hpp
     runtime/component.hpp
     runtime/components/animator_component.hpp

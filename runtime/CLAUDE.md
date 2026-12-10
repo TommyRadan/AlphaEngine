@@ -584,6 +584,7 @@ The engine's systems (each named, with its order, in `runtime::engine_order`), s
 5. **`transform_propagation`** — every scene settles its world matrices (`scene_manager::propagate_transforms`),
    then the camera manager places the gameplay camera at its view, blended between camera nodes (`gameplay::game_framework::update_camera`).
 6. **`audio`** — hand the listeners' and sources' settled poses to the mixer (`audio_poses`, `runtime::sync_audio_poses`), relative to the active listener, which the mix's origin follows (`core::audio::set_origin`), so its gains and pans keep their precision far from the world's origin,
+   with each one's velocity for the Doppler shift, measured over real time from its node's movement (`runtime::audio_velocity`, which the middleware driver shares; a component's `motion()` holds an explicit velocity or resets it after a teleport) and each source's forward axis for its directivity,
    start the sound containers' delayed and chained voices and set their blended voices' gains (`sound_containers`, `runtime::sound_player::update`),
    then, with the engine's physics, muffle each playing spatial source by the bodies between it and the active listener (`audio_occlusion`, `runtime/components/audio_occlusion.hpp`:
    five rays, the direct one and four aimed off the source, on the source's occlusion layers and passing through the listener's and the source's own bodies and their parents',

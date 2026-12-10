@@ -75,18 +75,30 @@ namespace core
             .with_cli("--audio-max-voices")
             .with_help("  --audio-max-voices <n>   the most voices mixed at once, 1 to 64 (default 32);\n"
                        "                           the rest play on virtually, silent\n");
+        section.add_number("speed_of_sound", &audio_settings::speed_of_sound, 1.0f, 10000.0f)
+            .with_env("ALPHAENGINE_AUDIO_SPEED_OF_SOUND")
+            .with_cli("--audio-speed-of-sound")
+            .with_help("  --audio-speed-of-sound <m/s>\n"
+                       "                           the speed of sound the Doppler shift takes (default 343)\n");
+        section.add_number("doppler_scale", &audio_settings::doppler_scale, 0.0f, 10.0f)
+            .with_env("ALPHAENGINE_AUDIO_DOPPLER_SCALE")
+            .with_cli("--audio-doppler-scale")
+            .with_help("  --audio-doppler-scale <s>\n"
+                       "                           a scale on every Doppler shift, 0 to 10; 0 turns it off\n");
         section.set_log_resolved(
             [](const audio_settings& settings)
             {
                 LOG_INF("Audio: bus volumes master %.2f, music %.2f, effects %.2f, voice %.2f, ui %.2f; "
-                        "spatialization %s; %u voices",
+                        "spatialization %s; %u voices; speed of sound %.0f m/s, Doppler scale %.2f",
                         settings.master_volume,
                         settings.music_volume,
                         settings.effects_volume,
                         settings.voice_volume,
                         settings.ui_volume,
                         std::string{to_string(settings.spatialization)}.c_str(),
-                        settings.max_voices);
+                        settings.max_voices,
+                        settings.speed_of_sound,
+                        settings.doppler_scale);
             });
     }
 
@@ -98,6 +110,7 @@ namespace core
         }
         mixer.set_spatialization(settings.spatialization);
         mixer.set_max_voices(settings.max_voices);
+        mixer.set_doppler({settings.speed_of_sound, settings.doppler_scale});
     }
 
     audio_settings capture_settings(const audio& mixer)
@@ -109,6 +122,8 @@ namespace core
         }
         settings.spatialization = mixer.spatialization();
         settings.max_voices = static_cast<unsigned int>(mixer.max_voices());
+        settings.speed_of_sound = mixer.doppler().speed_of_sound;
+        settings.doppler_scale = mixer.doppler().scale;
         return settings;
     }
 
@@ -121,6 +136,8 @@ namespace core
         }
         values["spatialization"] = std::string{to_string(settings.spatialization)};
         values["max_voices"] = settings.max_voices;
+        values["speed_of_sound"] = settings.speed_of_sound;
+        values["doppler_scale"] = settings.doppler_scale;
         return values;
     }
 } // namespace core

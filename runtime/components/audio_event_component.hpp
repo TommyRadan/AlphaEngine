@@ -16,6 +16,7 @@
 #include <core/export.hpp>
 #include <core/math/vec3.hpp>
 #include <runtime/audio_middleware.hpp>
+#include <runtime/audio_velocity.hpp>
 
 namespace runtime
 {
@@ -130,6 +131,16 @@ namespace runtime
             return m_attributes;
         }
 
+        /**
+         * @brief How the node's velocity is measured for the event's Doppler
+         *        shift: @c audio_velocity::set gives it an explicit one,
+         *        @c audio_velocity::reset starts afresh after a teleport.
+         */
+        audio_velocity& motion() noexcept
+        {
+            return m_motion;
+        }
+
         /** @brief The instance, while there is one; 0 otherwise. */
         audio_event_handle instance() const noexcept
         {
@@ -162,6 +173,7 @@ namespace runtime
         audio_middleware* m_middleware{nullptr};
         audio_event_handle m_instance{0};
         audio_3d_attributes m_attributes;
+        audio_velocity m_motion;
         bool m_attached{false};
     };
 

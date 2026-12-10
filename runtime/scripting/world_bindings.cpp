@@ -1614,6 +1614,25 @@ namespace
                           });
     }
 
+    // Binds the emitter setting @p Access reaches of an audio source as the property @p name of @p type.
+    template<typename Value, typename Access>
+    void bind_emitter_field(sol::usertype<audio_source_ref>& type, const char* name, Access access)
+    {
+        type[name] = sol::property(
+            [access](const audio_source_ref& self)
+            {
+                core::audio_emitter emitter = self.resolve().configuration().emitter;
+                return static_cast<Value>(access(emitter));
+            },
+            [access](const audio_source_ref& self, Value value)
+            {
+                runtime::audio_source_component& source = self.resolve();
+                core::audio_emitter emitter = source.configuration().emitter;
+                access(emitter) = value;
+                source.set_emitter(emitter);
+            });
+    }
+
     void bind_audio_source(sol::table& types)
     {
         sol::usertype<audio_source_ref> type =
@@ -1750,6 +1769,34 @@ namespace
         bind_occlusion_field<&config::occlusion_time>(type, "occlusion_time");
         type["occlusion_amount"] =
             sol::readonly_property([](const audio_source_ref& self) { return self.resolve().occlusion_amount(); });
+        bind_emitter_field<float>(type, "doppler", [](core::audio_emitter& e) -> float& { return e.doppler; });
+        bind_emitter_field<float>(
+            type, "cone_inner_angle", [](core::audio_emitter& e) -> float& { return e.cone.inner_angle; });
+        bind_emitter_field<float>(
+            type, "cone_outer_angle", [](core::audio_emitter& e) -> float& { return e.cone.outer_angle; });
+        bind_emitter_field<float>(
+            type, "cone_outer_gain", [](core::audio_emitter& e) -> float& { return e.cone.outer_gain; });
+        bind_emitter_field<float>(
+            type, "cone_outer_cutoff", [](core::audio_emitter& e) -> float& { return e.cone.outer_cutoff; });
+        bind_emitter_field<float>(type, "spread", [](core::audio_emitter& e) -> float& { return e.spread; });
+        bind_emitter_field<bool>(type, "air_absorption", [](core::audio_emitter& e) -> bool& { return e.air.enabled; });
+        bind_emitter_field<float>(type,
+                                  "air_absorption_min_distance",
+                                  [](core::audio_emitter& e) -> float& { return e.air.curve.min_distance; });
+        bind_emitter_field<float>(type,
+                                  "air_absorption_max_distance",
+                                  [](core::audio_emitter& e) -> float& { return e.air.curve.max_distance; });
+        bind_emitter_field<float>(
+            type, "air_absorption_cutoff", [](core::audio_emitter& e) -> float& { return e.air.cutoff; });
+        type["doppler_rate"] =
+            sol::readonly_property([](const audio_source_ref& self) { return self.resolve().doppler_rate(); });
+        type["velocity"] = sol::property(
+            [](const audio_source_ref& self) { return self.resolve().motion().velocity(); },
+            [](const audio_source_ref& self, const math::vec3& velocity) { self.resolve().motion().set(velocity); });
+        type["measure_velocity"] = runtime::scripting::function_member(
+            type.lua_state(), [](const audio_source_ref& self) { self.resolve().motion().measure_again(); });
+        type["reset_velocity"] = runtime::scripting::function_member(
+            type.lua_state(), [](const audio_source_ref& self) { self.resolve().motion().reset(); });
     }
 
     void bind_audio_event(sol::table& types)
