@@ -55,6 +55,10 @@
  * - @c chunks names the content's parts besides the base one, which the cook
  *   writes one content root each and the engine mounts as they are installed
  *   (assets/content_chunks.hpp has the form); none when left out.
+ * - @c content_version names the version of the content (letters, digits,
+ *   @c . , @c _ and @c -), which the cook records in its release manifest
+ *   (assets/release_manifest.hpp) and a content patch is named by; none
+ *   when left out.
  * - @c settings holds default settings in the shape of @c settings.json.
  *   They sit between the compiled defaults and the user's settings file, so
  *   the settings file, the environment and the command line still override
@@ -120,6 +124,9 @@ namespace app
          *        none.
          */
         std::string chunks;
+
+        /** @brief The project's content version (assets/release_manifest.hpp); empty for none. */
+        std::string content_version;
     };
 
     /**

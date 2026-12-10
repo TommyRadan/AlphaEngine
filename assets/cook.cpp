@@ -53,6 +53,7 @@
 #include <assets/motion_database.hpp>
 #include <assets/particle_effect.hpp>
 #include <assets/reflection_capture.hpp>
+#include <assets/release_manifest.hpp>
 #include <assets/scatter.hpp>
 #include <assets/scene_objects.hpp>
 #include <assets/sequence.hpp>
@@ -1917,20 +1918,52 @@ namespace assets
             project_options.chunks = std::move(*parsed);
         }
 
+        // The project's content version, which the release manifest records and a patch is named by.
+        release_manifest release;
+        if (const auto version = document.find("content_version"); version != document.end())
+        {
+            if (!version->is_string() || !valid_content_version(version->get<std::string>()))
+            {
+                LOG_ERR("cook: %s: content_version is not a content version (letters, digits, '.', '_' and '-')",
+                        label.c_str());
+                return false;
+            }
+            release.content_version = version->get<std::string>();
+        }
+
         const cook_report cooked = cook_content(source_root, output_directory / "content", project_options);
         if (report != nullptr)
         {
             *report = cooked;
         }
+        std::vector<std::string> chunks{std::string{base_chunk}};
+        for (const content_chunk& chunk : project_options.chunks)
+        {
+            chunks.push_back(chunk.name);
+        }
+        // What this cook released, taken from each chunk's content root before it is packed.
+        bool listed = true;
+        for (const std::string& chunk : chunks)
+        {
+            std::optional<std::map<std::string, release_entry>> entries =
+                release_entries_of(chunk_root(output_directory / "content", chunk));
+            if (!entries.has_value())
+            {
+                LOG_ERR("cook: could not read the cooked files of the chunk '%s' for the release manifest",
+                        chunk.c_str());
+                listed = false;
+                continue;
+            }
+            release.chunks[chunk] = std::move(*entries);
+        }
+        const std::string release_text = to_json_text(release);
+        listed = listed && write_bytes(output_directory / std::string{release_manifest_file_name},
+                                       release_text.data(),
+                                       release_text.size());
         bool packed = true;
         document["content_root"] = "content";
         if (project_options.archive)
         {
-            std::vector<std::string> chunks{std::string{base_chunk}};
-            for (const content_chunk& chunk : project_options.chunks)
-            {
-                chunks.push_back(chunk.name);
-            }
             for (const std::string& chunk : chunks)
             {
                 const std::filesystem::path directory = chunk_root(output_directory / "content", chunk);
@@ -1958,6 +1991,6 @@ namespace assets
         }
         const std::string written = document.dump(4) + "\n";
         const bool project_written = write_bytes(output_directory / "project.json", written.data(), written.size());
-        return project_written && packed && cooked.ok();
+        return project_written && listed && packed && cooked.ok();
     }
 } // namespace assets

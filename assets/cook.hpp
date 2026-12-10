@@ -137,6 +137,10 @@
  *
  * @ref cook_project can pack the cooked content root into one archive
  * (core/vfs/archive.hpp), which the engine mounts in place of a directory.
+ * It writes a release manifest beside its output (@c release_manifest.json,
+ * assets/release_manifest.hpp): the project's @c content_version and every
+ * file of each chunk's content root with its size and SHA-256, the record a
+ * content patch is cooked against.
  *
  * **Determinism.** The same sources and metas cooked by the same build of
  * the tool on the same operating system give the same bytes, wherever the

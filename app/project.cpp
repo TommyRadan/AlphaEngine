@@ -12,6 +12,7 @@
 #include <nlohmann/json.hpp>
 
 #include <assets/content_chunks.hpp>
+#include <assets/release_manifest.hpp>
 
 #include <assets/engine_content.hpp>
 #include <core/log.hpp>
@@ -38,6 +39,7 @@ namespace app
                                                 "module_libraries",
                                                 "plugin_content",
                                                 "chunks",
+                                                "content_version",
                                                 "settings"};
 
         // The project file @p path names: the path itself, or the project file
@@ -229,6 +231,15 @@ namespace app
                 return fail(error);
             }
             result.chunks = chunks->dump();
+        }
+
+        if (const auto version = document.find("content_version"); version != document.end())
+        {
+            if (!version->is_string() || !assets::valid_content_version(version->get<std::string>()))
+            {
+                return fail("\"content_version\" is not a content version (letters, digits, '.', '_' and '-')");
+            }
+            result.content_version = version->get<std::string>();
         }
 
         if (const auto settings = document.find("settings"); settings != document.end())
