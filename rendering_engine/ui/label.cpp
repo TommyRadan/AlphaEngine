@@ -18,6 +18,7 @@
 #include <rendering_engine/resources/texture_asset.hpp>
 #include <rendering_engine/ui/gradient.hpp>
 #include <rendering_engine/ui/rich_text.hpp>
+#include <rendering_engine/ui/shadow.hpp>
 
 namespace
 {
@@ -210,6 +211,36 @@ void rendering_engine::ui::label::set_text_gradient(const std::optional<style_gr
         return;
     }
     m_text_gradient = gradient;
+    m_dirty = true;
+    changed();
+}
+
+void rendering_engine::ui::label::set_text_shadows(std::vector<style_shadow> shadows)
+{
+    if (m_text_shadows == shadows)
+    {
+        return;
+    }
+    m_text_shadows = std::move(shadows);
+    m_dirty = true;
+    changed();
+}
+
+const std::vector<rendering_engine::ui::style_shadow>& rendering_engine::ui::label::get_text_shadows() const
+{
+    return m_text_shadows;
+}
+
+void rendering_engine::ui::label::set_text_outline(float width, const assets::color& color)
+{
+    width = std::max(width, 0.0f);
+    if (m_outline_width == width && m_outline_color.r == color.r && m_outline_color.g == color.g &&
+        m_outline_color.b == color.b && m_outline_color.a == color.a)
+    {
+        return;
+    }
+    m_outline_width = width;
+    m_outline_color = color;
     m_dirty = true;
     changed();
 }
@@ -957,6 +988,62 @@ rendering_engine::ui_element_data rendering_engine::ui::label::capture_quads()
         }
         const core::math::vec2 text_center = (text_min + text_max) * 0.5f;
         const core::math::vec2 text_half = (text_max - text_min) * 0.5f;
+        // The shadows, then the outline, under the glyphs: each layer's first quad of a page starts a group of its
+        // own, so a layer draws over the one before it whatever pages its glyphs are on.
+        const bool outlined = m_outline_width > 0.0f && m_outline_color.a > 0;
+        const bool layered = outlined || !m_text_shadows.empty();
+        const float spread = m_font->face().spread();
+        std::vector<gpu::texture> layer_pages;
+        const auto add_layer_quad = [&](gpu::texture texture, const sprite_quad& quad)
+        {
+            const bool first = std::find(layer_pages.begin(), layer_pages.end(), texture) == layer_pages.end();
+            if (first)
+            {
+                layer_pages.push_back(texture);
+            }
+            m_batch.add(texture, quad, layered && first);
+        };
+        const auto add_effect = [&](const core::math::vec2& offset, const assets::color& color, float widen, float blur)
+        {
+            layer_pages.clear();
+            assets::color faded = color;
+            faded.a = static_cast<std::uint8_t>((static_cast<unsigned>(color.a) * m_color.a + 127) / 255);
+            for (const glyph_quad& glyph : m_glyphs)
+            {
+                if (glyph.glyph == nullptr)
+                {
+                    continue;
+                }
+                sprite_quad quad{};
+                quad.pivot_anchor = m_rect.anchor_min;
+                quad.pivot_offset = m_rect.position;
+                quad.corner_min_offset = glyph.min - origin + offset;
+                quad.corner_max_offset = glyph.max - origin + offset;
+                quad.rotation = m_rect.rotation;
+                quad.skew = glyph.skew;
+                quad.uv_min = glyph.glyph->uv_min;
+                quad.uv_max = glyph.glyph->uv_max;
+                quad.color = faded;
+                quad.border_width = glyph.weight;
+                quad.gradient = text_effect_parameters(spread, widen, blur);
+                add_layer_quad(glyph.glyph->texture, quad);
+            }
+        };
+        for (auto shadow = m_text_shadows.rbegin(); shadow != m_text_shadows.rend(); ++shadow)
+        {
+            if (shadow->color.a > 0)
+            {
+                add_effect(core::math::vec2{shadow->offset_x, shadow->offset_y},
+                           shadow->color,
+                           outlined ? m_outline_width : 0.0f,
+                           shadow->blur);
+            }
+        }
+        if (outlined)
+        {
+            add_effect(core::math::vec2{0.0f, 0.0f}, m_outline_color, m_outline_width, 0.0f);
+        }
+        layer_pages.clear();
         for (const glyph_quad& glyph : m_glyphs)
         {
             sprite_quad quad{};
@@ -994,7 +1081,7 @@ rendering_engine::ui_element_data rendering_engine::ui::label::capture_quads()
                     }
                     quad.corner_colors = true;
                 }
-                m_batch.add(glyph.glyph->texture, quad);
+                add_layer_quad(glyph.glyph->texture, quad);
                 continue;
             }
             // An icon: its texture drawn as an image, at the label's opacity.

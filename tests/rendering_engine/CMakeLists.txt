@@ -115,6 +115,7 @@ target_sources(alpha_tests PRIVATE
     ui_layout_tests.cpp
     ui_paint_order_tests.cpp
     ui_rich_text_tests.cpp
+    ui_shadow_tests.cpp
     ui_stylesheet_tests.cpp
     ui_text_edit_tests.cpp
     ui_transitions_tests.cpp

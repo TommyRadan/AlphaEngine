@@ -132,6 +132,16 @@ namespace runtime
             entry.image = std::move(image);
             panel.set_corner_radius(style.border_radius * scale);
             panel.set_border_gradient(style.border_gradient);
+            std::vector<ui::style_shadow> shadows = style.box_shadows;
+            for (ui::style_shadow& shadow : shadows)
+            {
+                shadow.offset_x *= scale;
+                shadow.offset_y *= scale;
+                shadow.blur *= scale;
+                shadow.spread *= scale;
+                shadow.color = faded(shadow.color, opacity);
+            }
+            panel.set_box_shadows(std::move(shadows));
             panel.set_border(style.border_width * scale,
                              faded(style.border_gradient ? assets::color{255, 255, 255, 255}
                                                          : style.border_color.value_or(style.color),
@@ -216,6 +226,17 @@ namespace runtime
         {
             label.set_color(faded(style.color, style.effective_opacity));
             label.set_text_gradient(style.text_gradient);
+            // The shadows and the outline in pixels, at the text's scale; their opacity is the text colour's.
+            const float text_pixels = scale * entry.text_scale;
+            std::vector<ui::style_shadow> text_shadows = style.text_shadows;
+            for (ui::style_shadow& shadow : text_shadows)
+            {
+                shadow.offset_x *= text_pixels;
+                shadow.offset_y *= text_pixels;
+                shadow.blur *= text_pixels;
+            }
+            label.set_text_shadows(std::move(text_shadows));
+            label.set_text_outline(style.text_outline_width * text_pixels, style.text_outline_color);
             label.set_font_size(style.font_size * scale * entry.text_scale);
             label.set_point_scale(scale * entry.text_scale);
             if (label.is_rich())

@@ -193,6 +193,24 @@ namespace rendering_engine::ui
          */
         void set_text_gradient(const std::optional<style_gradient>& gradient);
 
+        /**
+         * @brief Casts @p shadows of the text (rendering_engine/ui/shadow.hpp),
+         *        their lengths in pixels, the first on top, under its
+         *        outline and glyphs: copies of the glyphs moved by each
+         *        one's offset, widened by the outline and softened by its
+         *        blur through the distance field, at the text colour's
+         *        opacity. Icons cast none.
+         */
+        void set_text_shadows(std::vector<style_shadow> shadows);
+        const std::vector<style_shadow>& get_text_shadows() const;
+
+        /**
+         * @brief Draws an outline @p width pixels wide in @p color around the
+         *        glyphs, under them (0: none), as far as the font's
+         *        distance field reaches past them.
+         */
+        void set_text_outline(float width, const assets::color& color);
+
         // Placement; see @ref layout_rect. @ref set_anchor pins both
         // anchors to @p anchor (text does not stretch).
         void set_position(const core::math::vec2& position);
@@ -280,6 +298,9 @@ namespace rendering_engine::ui
         layout_rect m_rect;
         assets::color m_color{255, 255, 255, 255};
         std::optional<style_gradient> m_text_gradient;
+        std::vector<style_shadow> m_text_shadows;
+        float m_outline_width{0.0f};
+        assets::color m_outline_color{0, 0, 0, 255};
         std::vector<glyph_quad> m_glyphs;
         // Whether the batch's quads are out of date.
         bool m_dirty{true};
