@@ -61,6 +61,24 @@
             }
         },
         {
+            "name": "ccache",
+            "hidden": true,
+            "displayName": "ccache as the compiler launcher, its remote store from CCACHE_REMOTE_STORAGE",
+            "cacheVariables": {
+                "CMAKE_C_COMPILER_LAUNCHER": "ccache",
+                "CMAKE_CXX_COMPILER_LAUNCHER": "ccache"
+            }
+        },
+        {
+            "name": "sccache",
+            "hidden": true,
+            "displayName": "sccache as the compiler launcher, its store from SCCACHE_* (Redis, S3, WebDAV, ...)",
+            "cacheVariables": {
+                "CMAKE_C_COMPILER_LAUNCHER": "sccache",
+                "CMAKE_CXX_COMPILER_LAUNCHER": "sccache"
+            }
+        },
+        {
             "name": "debug",
             "inherits": ["linux", "features-full"],
             "displayName": "Debug, GCC (build/)",
@@ -70,6 +88,18 @@
                 "CMAKE_C_COMPILER": "gcc",
                 "CMAKE_CXX_COMPILER": "g++"
             }
+        },
+        {
+            "name": "debug-ccache",
+            "inherits": ["debug", "ccache"],
+            "displayName": "Debug, GCC, through ccache (build-debug-ccache/)",
+            "binaryDir": "${sourceDir}/build-debug-ccache"
+        },
+        {
+            "name": "debug-sccache",
+            "inherits": ["debug", "sccache"],
+            "displayName": "Debug, GCC, through sccache (build-debug-sccache/)",
+            "binaryDir": "${sourceDir}/build-debug-sccache"
         },
         {
             "name": "debug-clang",
@@ -198,6 +228,16 @@
         {
             "name": "debug",
             "configurePreset": "debug",
+            "targets": ["all", "alpha_tests"]
+        },
+        {
+            "name": "debug-ccache",
+            "configurePreset": "debug-ccache",
+            "targets": ["all", "alpha_tests"]
+        },
+        {
+            "name": "debug-sccache",
+            "configurePreset": "debug-sccache",
             "targets": ["all", "alpha_tests"]
         },
         {

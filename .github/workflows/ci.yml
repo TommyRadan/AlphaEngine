@@ -528,6 +528,98 @@ jobs:
         run: ./Binaries/alpha_tests
 
   # ---------------------------------------------------------------------------
+  # compiler-cache: the debug-ccache and debug-sccache presets
+  # (CMakePresets.json) against remote stores on the runner, each read from
+  # the environment as a team's would be: ccache's CCACHE_REMOTE_STORAGE
+  # names a folder, sccache's SCCACHE_REDIS_ENDPOINT a Redis server, through
+  # the pinned official sccache release (Ubuntu's package has no remote
+  # backend). Each builds alpha_core twice, the second time from an empty
+  # local cache and build directory, and the job fails unless the second
+  # build takes every object from the remote store.
+  # ---------------------------------------------------------------------------
+  compiler-cache:
+    name: compiler cache (linux)
+    runs-on: ubuntu-24.04
+    env:
+      SCCACHE_VERSION: "0.18.0"
+      SCCACHE_LINUX_SHA256: 45f1447fbe231e3037bde351ef70677dd212216c8d62ae7ca409fecc4d6acc89
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install toolchain, dev headers, ccache and Redis
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ${LINUX_DEV_PACKAGES} ccache g++ redis-server
+          ccache --version | head -1
+
+      - name: Install sccache
+        run: |
+          set -euo pipefail
+          archive="sccache-v${SCCACHE_VERSION}-x86_64-unknown-linux-musl"
+          url="https://github.com/mozilla/sccache/releases/download/v${SCCACHE_VERSION}/${archive}.tar.gz"
+          for attempt in 1 2 3 4; do
+            curl -sSfL -o sccache.tar.gz "${url}" && break
+            if [ "${attempt}" -eq 4 ]; then exit 1; fi
+            sleep $((2 ** attempt))
+          done
+          echo "${SCCACHE_LINUX_SHA256}  sccache.tar.gz" | sha256sum --check
+          mkdir -p "${RUNNER_TEMP}/sccache"
+          tar -xzf sccache.tar.gz -C "${RUNNER_TEMP}/sccache" --strip-components=1
+          echo "${RUNNER_TEMP}/sccache" >> "${GITHUB_PATH}"
+          "${RUNNER_TEMP}/sccache/sccache" --version
+
+      - name: Cache FetchContent sources
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/_deps/*-src
+            build/_deps/*-subbuild
+          key: fetchcontent-${{ runner.os }}-${{ hashFiles('CMakeLists.txt') }}
+          restore-keys: fetchcontent-${{ runner.os }}-
+
+      - name: ccache against a remote store in a folder
+        env:
+          CCACHE_REMOTE_STORAGE: file:${{ runner.temp }}/ccache-remote
+        run: |
+          set -euo pipefail
+          cmake --preset debug-ccache "-DFETCHCONTENT_BASE_DIR=${PWD}/build/_deps"
+          for run in first second; do
+            export CCACHE_DIR="${RUNNER_TEMP}/ccache-local-${run}"
+            cmake --build build-debug-ccache --target clean
+            cmake --build build-debug-ccache --target alpha_core
+            ccache --print-stats | grep -E "^(cache_miss|remote_storage_hit|remote_storage_miss)\s"
+          done
+          test "$(ccache --print-stats | awk '$1 == "cache_miss" {print $2}')" -eq 0
+          test "$(ccache --print-stats | awk '$1 == "remote_storage_hit" {print $2}')" -gt 0
+
+      - name: sccache against a Redis server
+        env:
+          SCCACHE_REDIS_ENDPOINT: redis://127.0.0.1:6380
+          SCCACHE_DIR: ${{ runner.temp }}/sccache-local
+        run: |
+          set -euo pipefail
+          redis-server --port 6380 --save "" --daemonize yes
+          cmake --preset debug-sccache "-DFETCHCONTENT_BASE_DIR=${PWD}/build/_deps"
+          for run in first second; do
+            sccache --stop-server > /dev/null 2>&1 || true
+            sccache --start-server
+            cmake --build build-debug-sccache --target clean
+            cmake --build build-debug-sccache --target alpha_core
+            sccache --show-stats --stats-format json > "${RUNNER_TEMP}/sccache-${run}.json"
+          done
+          sccache --stop-server
+          python3 - "${RUNNER_TEMP}/sccache-second.json" <<'PY'
+          import json, sys
+          stats = json.load(open(sys.argv[1]))["stats"]
+          hits = sum(stats["cache_hits"]["counts"].values())
+          misses = sum(stats["cache_misses"]["counts"].values())
+          print(f"second build: {hits} hits, {misses} misses")
+          sys.exit(0 if hits > 0 and misses == 0 else 1)
+          PY
+
+  # ---------------------------------------------------------------------------
   # build: Windows MSVC build matrix (Debug, Development, Release), building
   # the default target (every module library, alpha_cook and
   # alpha_shaderc), then the unit tests (alpha_tests), which the default

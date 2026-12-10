@@ -320,6 +320,7 @@ There is no `docs/` tree: reference material lives in doxygen comments next to t
   without them they compile to nothing.
 - **Presets:** `CMakePresets.json` names the Linux configurations: `debug` (GCC, in `build/`),
   `debug-clang` (Clang + libc++),
+  `debug-ccache` and `debug-sccache` (`debug` through ccache or sccache as the compiler launcher),
   `tidy` (the clang-tidy database, in `build-tidy/`),
   `asan` (ASan + UBSan),
   `development`,
@@ -327,6 +328,9 @@ There is no `docs/` tree: reference material lives in doxygen comments next to t
   every one with every engine feature,
   and three feature sets: `no-physics` and `no-scripting` (Debug, GCC) and `release-minimal` (Release, GCC, without physics, audio or scripting); every preset but `debug` builds in `build-<preset>/`.
   All of them write to the same `Binaries/`, so the last build wins.
+  The compiler caches take their remote store from the environment, as each reads it itself: ccache from `CCACHE_REMOTE_STORAGE` (a folder, `file:/mnt/share/ccache`, an HTTP server, `http://host/ccache`, or Redis, `redis://host`; `CCACHE_REMOTE_ONLY` skips the local cache),
+  sccache from its own variables (`SCCACHE_REDIS_ENDPOINT`, `SCCACHE_WEBDAV_ENDPOINT`, or `SCCACHE_BUCKET` with `SCCACHE_REGION` for S3; the official releases have every backend, Ubuntu's package none of the remote ones),
+  so a team shares one store across machines and CI with no change to the presets.
 - **Reproducible captures:**
   - `--frame-time <seconds>` makes the clock advance by a fixed step per frame instead of real time;
   - `--screenshot <file.png>` writes the tonemapped image at the output resolution (after the temporal upscaler, before FXAA and before the UI and debug overlays) of the last frame of `--frames`,
@@ -537,6 +541,7 @@ its include check (`cmake/module_includes.cmake`) resolves every first-party hea
 - **`cook-across-systems`** — compares the Release cooks of `tests/fixtures/cook_determinism` the GCC leg of `build-linux`, `build` and `build-macos` upload, Linux against Windows and macOS (`scripts/compare_cook.py --report-only`),
   and lists the files that differ in its summary without failing (`assets/cook.hpp` says which processors may differ across operating systems).
 - **`build-shared`** — builds a Debug engine as a shared library (`ALPHAENGINE_SHARED`) with the unit tests and runs them; its build fails on a symbol exported outside the engine's namespaces.
+- **`compiler-cache`** (Ubuntu) — builds `alpha_core` with the `debug-ccache` preset against a remote store in a folder and with `debug-sccache` against a Redis server on the runner (the pinned official sccache release), each twice from an empty local cache and build directory, and fails unless the second build of each takes every object from the remote store.
 - **`build`** (Windows, matrix: Debug/Development/Release) — installs the Vulkan SDK, builds the default target and `alpha_tests` with MSVC and runs the unit tests.
 - **`build-macos`** (arm64 macOS, Apple Clang, matrix: Debug/Development/Release) — installs the LunarG Vulkan SDK (the Vulkan loader and MoltenVK),
   builds the default target and `alpha_tests` with ccache as the compiler cache and warnings as errors, and runs the unit tests.
