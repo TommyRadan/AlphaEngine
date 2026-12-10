@@ -787,6 +787,33 @@ TEST_CASE("material library: a light function graph registers a fullscreen templ
     CHECK(fixture.device.pipeline_errors().empty());
 }
 
+TEST_CASE("material library: the surface pre-pass twins write the surface target where the template has one")
+{
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+    library_fixture fixture;
+
+    // The standard material and every material graph write it through
+    // their fragment stage compiled for it.
+    std::unique_ptr<rendering_engine::material> standard = fixture.library.create_material("standard");
+    REQUIRE(standard != nullptr);
+    CHECK(standard->get_template().descriptor().surface_prepass);
+    CHECK(standard->surface_prepass_pipeline(false).valid());
+    CHECK(standard->surface_prepass_pipeline(true).valid());
+    CHECK(standard->surface_prepass_pipeline(false) != standard->depth_prepass_pipeline(false));
+    REQUIRE(fixture.library.register_graph(foliage_path) != nullptr);
+    std::unique_ptr<rendering_engine::material> leaf = fixture.library.create_material("foliage");
+    REQUIRE(leaf != nullptr);
+    CHECK(leaf->get_template().descriptor().surface_prepass);
+    CHECK(leaf->surface_prepass_pipeline(false).valid());
+
+    // A template without one draws its twin depth-only.
+    std::unique_ptr<rendering_engine::material> phong = fixture.library.create_material("phong");
+    REQUIRE(phong != nullptr);
+    CHECK_FALSE(phong->get_template().descriptor().surface_prepass);
+    CHECK(phong->surface_prepass_pipeline(false).valid());
+    CHECK(fixture.device.pipeline_errors().empty());
+}
+
 TEST_CASE("material library: an order-independent transparent material draws into the order-independent targets")
 {
     namespace re = rendering_engine;

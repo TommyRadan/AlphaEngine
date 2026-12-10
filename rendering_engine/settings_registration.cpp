@@ -383,6 +383,10 @@ namespace rendering_engine
             .with_env("ALPHAENGINE_RAY_TRACED_SHADOWS")
             .with_cli("--ray-traced-shadows", core::settings_cli_style::presence)
             .with_help("  --ray-traced-shadows     ray trace the sun's shadow where the device has ray queries\n");
+        graphics_section.add_flag("surface_target", &graphics_settings::surface_target)
+            .with_env("ALPHAENGINE_SURFACE_TARGET")
+            .with_cli("--surface-target", core::settings_cli_style::presence)
+            .with_help("  --surface-target         draw the depth pre-pass's surface target on every view\n");
         graphics_section.add_flag("dynamic_gi", &graphics_settings::dynamic_gi)
             .with_env("ALPHAENGINE_DYNAMIC_GI")
             .with_cli("--dynamic-gi")

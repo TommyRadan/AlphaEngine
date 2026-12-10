@@ -144,6 +144,13 @@ namespace rendering_engine
         // like the mirrored variant.
         gpu::pipeline depth_prepass_pipeline(bool mirrored);
 
+        // The surface pre-pass twin of @ref depth_prepass_pipeline, which
+        // also draws the surface target (@ref surface_prepass_variant):
+        // through the template's fragment stage compiled for it where the
+        // template writes the target, else depth-only with no colour
+        // written. Cached like the other twins.
+        gpu::pipeline surface_prepass_pipeline(bool mirrored);
+
         // The twin of @ref pipeline(bool) the scene pass draws this
         // instance with once the depth pre-pass has laid it down
         // (@ref depth_prepassed_variant): depth writes off, compared with
@@ -165,6 +172,8 @@ namespace rendering_engine
             depth_prepass,
             // Of @ref depth_prepassed_pipeline.
             depth_prepassed,
+            // Of @ref surface_prepass_pipeline.
+            surface_prepass,
         };
 
         // The mesh twin of the pipeline @p variant names for a draw that
@@ -447,9 +456,10 @@ namespace rendering_engine
         // mirroring (0 counter-clockwise, 1 clockwise front face);
         // invalid until first asked for.
         std::array<gpu::pipeline, 2> m_depth_prepass_pipelines{};
+        std::array<gpu::pipeline, 2> m_surface_prepass_pipelines{};
         std::array<gpu::pipeline, 2> m_depth_prepassed_pipelines{};
 
         // The mesh twins, at mesh_variant * 2 + mirroring.
-        std::array<gpu::pipeline, 6> m_mesh_pipelines{};
+        std::array<gpu::pipeline, 8> m_mesh_pipelines{};
     };
 } // namespace rendering_engine

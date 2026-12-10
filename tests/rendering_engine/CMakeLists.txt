@@ -90,6 +90,7 @@ target_sources(alpha_tests PRIVATE
     standard_material_tests.cpp
     subsurface_scattering_tests.cpp
     subsurface_tests.cpp
+    surface_target_tests.cpp
     taa_resolve_math_tests.cpp
     temporal_upscaler_tests.cpp
     terrain_tests.cpp

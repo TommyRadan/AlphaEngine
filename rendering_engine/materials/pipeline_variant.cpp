@@ -42,12 +42,14 @@ namespace rendering_engine
         // Bit layout: [0, 49) keywords, [49, 52) blending, [52, 54) cull,
         // [54] front face, [55, 57) polygon, [57] depth test, [58] depth
         // write, [59, 62) depth compare, [62] depth only, [63] mesh. Every
-        // field fits its width.
+        // field fits its width. A depth-only key blends nothing (its
+        // blending is always none, @ref depth_prepass_variant), so its
+        // blending bits hold the surface flag instead.
         static_assert(static_cast<uint64_t>(gpu::compare_function::always) < 8, "depth compare packs into 3 bits");
         constexpr uint32_t keyword_bits = first_template_keyword_bit + max_template_keywords;
         static_assert(keyword_bits == 49, "the engine's and a template's keywords fill the low 49 bits");
         uint64_t packed = keywords;
-        packed |= static_cast<uint64_t>(blending) << 49;
+        packed |= (depth_only ? static_cast<uint64_t>(surface ? 1u : 0u) : static_cast<uint64_t>(blending)) << 49;
         packed |= static_cast<uint64_t>(cull) << 52;
         packed |= static_cast<uint64_t>(front) << 54;
         packed |= static_cast<uint64_t>(polygon) << 55;
@@ -126,6 +128,13 @@ namespace rendering_engine
         prepass.depth_write = true;
         prepass.depth_compare = gpu::compare_function::less;
         prepass.depth_only = true;
+        return prepass;
+    }
+
+    pipeline_variant_key surface_prepass_variant(const pipeline_variant_key& key)
+    {
+        pipeline_variant_key prepass = depth_prepass_variant(key);
+        prepass.surface = true;
         return prepass;
     }
 

@@ -299,6 +299,7 @@ MATERIAL_MAP(Texture2D, brdfLut, BINDING_MATERIAL_BRDF_LUT);
 // The maps above are the environment's lit_shading reads (irradianceMap,
 // prefilteredMap, brdfLut), so it comes after them.
 #include "include/lit_shading.hlsli"
+#include "include/surface_target.hlsli"
 
 float3 shading_normal(vertex_output input, bool front_facing)
 {
@@ -373,6 +374,17 @@ ae_fragment_output ps_main(vertex_output input, bool front_facing : SV_IsFrontFa
     // Occlusion strength (glTF occlusionTexture.strength): 0 ignores
     // the map, 1 applies it fully. Only the ambient term is occluded.
     occlusion = lerp(1.0, occlusion, u_material.params.w);
+#ifdef AE_SURFACE_PREPASS
+    // The depth pre-pass's surface target: the shading normal and the
+    // roughness alone, no lighting (include/surface_target.hlsli).
+#ifdef ALPHA_TEST
+    if (cutOut)
+    {
+        discard;
+    }
+#endif
+    return surface_target_texel(shading_normal(input, front_facing), roughness);
+#endif
 
     lit_surface surface;
     surface.albedo = albedo;

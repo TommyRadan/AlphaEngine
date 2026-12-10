@@ -87,6 +87,17 @@ ae_fragment_output ps_main(vertex_output input, bool front_facing : SV_IsFrontFa
 #endif
     return ae_fragment_result(float4(surface.base_color, surface.opacity), input.position);
 #endif
+#ifdef AE_SURFACE_PREPASS
+    // The depth pre-pass's surface target: the shading normal and the
+    // roughness alone, no lighting (include/surface_target.hlsli).
+#ifdef ALPHA_TEST
+    if (cutOut)
+    {
+        discard;
+    }
+#endif
+    return surface_target_texel(front_facing ? surface.normal : -surface.normal, surface.roughness);
+#endif
 
     lit_surface lit;
     lit.albedo = surface.base_color;

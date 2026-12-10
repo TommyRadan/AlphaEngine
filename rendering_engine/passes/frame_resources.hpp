@@ -575,6 +575,12 @@ namespace rendering_engine
         // and the frame graph moves it there before the pass records.
         inline constexpr resource_key<gpu::texture> scene_depth{"scene_depth"};
 
+        // The view's surface target (passes/surface_target.hpp): each
+        // pixel's normal and roughness, which the depth pre-pass draws
+        // beside the depth while a pass asks for it
+        // (frame_context::surface_target).
+        inline constexpr resource_key<gpu::texture> surface{"surface"};
+
         // The off-screen rgba8 LDR target tonemap resolves into; TAA and
         // FXAA sample it, since the swapchain cannot be sampled.
         inline constexpr resource_key<color_target> ldr_color{"ldr_color"};

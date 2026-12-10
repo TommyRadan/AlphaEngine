@@ -227,6 +227,15 @@ namespace rendering_engine
         // see @ref draws_by_index.
         std::size_t material_record_size{0};
 
+        // Whether the template's fragment stage, compiled with
+        // @c AE_SURFACE_PREPASS, writes the surface target
+        // (passes/surface_target.hpp: its normal and roughness) for its
+        // depth pre-pass twin while the pre-pass draws that target
+        // (@c pipeline_variant_key::surface): @c standard and the material
+        // graphs. A template without one is drawn depth-only there,
+        // leaving no surface where it covers.
+        bool surface_prepass{false};
+
         // Whether the depth pre-pass may lay this template's opaque
         // surfaces down through their vertex stage alone (see
         // @ref material::draws_in_depth_prepass). Clear it for a template
@@ -537,6 +546,9 @@ namespace rendering_engine
             gpu::shader_module fragment{};
             // The mesh stage, made the first time a mesh variant asks.
             gpu::shader_module mesh{};
+            // The fragment stage compiled with AE_SURFACE_PREPASS, made the
+            // first time a surface pre-pass variant asks.
+            gpu::shader_module surface{};
         };
 
         // Compile (or fetch) the stage pair for @p keywords.
