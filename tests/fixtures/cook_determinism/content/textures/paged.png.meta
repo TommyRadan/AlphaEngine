@@ -1,0 +1,12 @@
+{
+    "format": "alphaengine.meta",
+    "version": 1,
+    "guid": "7e3c1108d28ef842fe93927f17389be2",
+    "importer": "texture",
+    "settings": {
+        "page_border": 2,
+        "page_size": 32,
+        "virtual": true
+    },
+    "source_hash": "ebd78a2e23c86115"
+}

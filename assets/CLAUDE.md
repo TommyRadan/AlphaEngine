@@ -62,6 +62,7 @@ It holds:
   and moving an orphaned meta beside a meta-less file with the same hash, so a rename or move keeps the GUID, and remembering the paths its assets had at earlier scans,
   so `guid_of` still answers a renamed asset's GUID for its old path and a live reference made before the rename saves with it;
   `set_import_settings` rewrites an asset's import settings in its meta;
+  a frozen database (`set_frozen`) writes nothing and its scan lists every meta a writable scan would write or rewrite, which a frozen cook fails on;
   a read-only database, the shipped builds', writes nothing;
   `add_root` adds another root, the engine's built-in content, whose assets it lists under their `engine:/` paths with GUIDs unique across the roots; the file comment has the format and the rules);
 - string tables (`string_table.hpp`: one locale's text by key, read from a `.strings.json` source, whose nested keys flatten with dots, or from the cooked binary form the cook writes,

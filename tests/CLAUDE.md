@@ -123,6 +123,11 @@ its own helpers the same way (`<tests/support/test_support.hpp>`), and nothing f
 - `dynamic_gi` is the window-lit room of `baked_room` with a dynamic irradiance volume around its inner faces and nothing baked, whose sun a script turns from behind the solid wall to the window half a second in;
   the same job runs it to a frame before the turn, 30 frames after it and long after it, and `check_dynamic_gi.py` fails unless the far wall and the sphere, lit by the probes alone,
   are brighter after the turn by a margin and near their settled light, printing each one's means and the dynamic irradiance pass's GPU time.
+- `cook_determinism` is a project whose content gives every kind of output the cook writes, with a meta beside every asset:
+  textures (one cut into a virtual texture's pages), the crate model with lightmap UVs and a dense sphere that cooks into clusters, their hierarchy and pages,
+  a Vorbis and a looping Opus clip, a string table, a fracture, a baked navigation mesh, a world whose cell gets an HLOD, a scene and a script;
+  the cook tests cook it frozen from two copies at different paths, loose and archived, and compare every file byte for byte (and break it to see a frozen cook fail),
+  `scripts/check.sh` and CI's `tests` job do the same with `alpha_cook`, and CI's `cook-across-systems` job compares its cooks from Linux, Windows and macOS.
 - `sample_content/` holds copies of the few files of the sample games' content the unit tests read as real-world input: the crate model, its buffer,
   its texture and its scene (the cook tests) and two UI documents (the UI document tests);
   every scene file under `tests/fixtures/` is one a save writes byte for byte.

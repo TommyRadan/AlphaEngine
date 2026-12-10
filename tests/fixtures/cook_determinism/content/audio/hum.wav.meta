@@ -1,0 +1,10 @@
+{
+    "format": "alphaengine.meta",
+    "version": 1,
+    "guid": "39804564cd9bd0a2b1a03c500daa69ee",
+    "importer": "audio",
+    "settings": {
+        "format": "vorbis"
+    },
+    "source_hash": "df21bcfab7ad4224"
+}

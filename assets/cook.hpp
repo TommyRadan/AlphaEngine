@@ -8,8 +8,8 @@
  *        or image file in it.
  *
  * The cook scans the source content root with an asset database (writing
- * any missing meta file, as a tools build does) and writes, under the
- * output content root:
+ * any missing meta file, as a tools build does, unless frozen,
+ * @ref cook_options::frozen) and writes, under the output content root:
  * - every **texture** as a KTX2 file, @c cooked/<guid>.ktx2: RGBA8 in the
  *   colour space its meta's @c color_space names (@c "srgb" or
  *   @c "linear"), with its mip chain when @c mipmaps is set
@@ -128,6 +128,36 @@
  *
  * @ref cook_project can pack the cooked content root into one archive
  * (core/vfs/archive.hpp), which the engine mounts in place of a directory.
+ *
+ * **Determinism.** The same sources and metas cooked by the same build of
+ * the tool on the same operating system give the same bytes, wherever the
+ * project and the output lie: nothing written depends on an absolute path,
+ * the time or the machine; the manifest's records and an archive's entries
+ * are in path order; the processors iterate no unordered container into
+ * their output and run on the calling thread (the UV unwrapper without its
+ * task scheduler); a GUID the cook makes is made from names (an HLOD's);
+ * and the Ogg encoders write a fixed stream serial. A source without a meta
+ * gets a random GUID, so a build machine cooks with
+ * @ref cook_options::frozen, which fails there instead. The unit tests,
+ * @c scripts/check.sh and CI cook @c tests/fixtures/cook_determinism twice
+ * from two paths and compare every file (@c scripts/compare_cook.py).
+ *
+ * Across operating systems the processors compute in IEEE single and
+ * double precision with no fused multiply-add (the assets module and the
+ * libraries the cook runs build with @c -ffp-contract=off; MSVC does not
+ * contract), so arithmetic alone rounds the same everywhere. What can still
+ * differ is a function the platform's C library computes, which each may
+ * round differently in the last place; CI's @c cook-across-systems job
+ * lists the files that differ without failing. Those processors are:
+ * - **audio** (assets/audio_encode.hpp): the resampler's windowed sinc
+ *   (@c std::sin) and libvorbis' and libopus' transforms and psychoacoustic
+ *   models (@c sin, @c cos, @c exp, @c log), so an encoded clip may differ;
+ * - **lightmap UVs** (assets/lightmap_uv.hpp): xatlas measures chart angles
+ *   with @c acosf, @c atan2f, @c sinf and @c cosf, so a model whose meta
+ *   sets @c lightmap may be charted and packed differently;
+ * - a world cell's **HLOD** colour, whose sRGB decode is @c std::pow;
+ * - a **fracture**'s pieces, whose faces' corners are ordered by
+ *   @c std::atan2, which can swap two corners at almost the same angle.
  */
 
 #pragma once
@@ -220,6 +250,17 @@ namespace assets
          *        @c plugin_content names (app/project.hpp).
          */
         std::vector<cook_plugin_root> plugin_roots;
+
+        /**
+         * @brief Cook from the meta files as they are: where a source has no
+         *        meta, or a meta would be written or rewritten (a stale
+         *        @c source_hash, a GUID two assets share, no importer) or does
+         *        not read as one, the cook writes nothing, fails and names
+         *        each such file (assets/asset_database.hpp, @c set_frozen).
+         *        What a build machine cooks with, so a missing meta never
+         *        gets a GUID made up on it.
+         */
+        bool frozen{false};
     };
 
     /**

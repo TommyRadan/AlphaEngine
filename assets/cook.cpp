@@ -1046,7 +1046,22 @@ namespace assets
             database.add_root(plugin.name, root, false);
             added_roots.push_back(added_root{plugin.name, root, plugin.name + ":/", false});
         }
-        database.scan();
+        database.set_frozen(options.frozen);
+        const scan_report scanned = database.scan();
+        if (options.frozen && (!scanned.stale.empty() || !scanned.invalid.empty()))
+        {
+            for (const std::string& stale : scanned.stale)
+            {
+                LOG_ERR("cook: frozen, and %s", stale.c_str());
+                report.failed.push_back(stale.substr(0, stale.find(": ")));
+            }
+            for (const std::string& invalid : scanned.invalid)
+            {
+                LOG_ERR("cook: frozen, and %s is not a valid meta file", invalid.c_str());
+                report.failed.push_back(invalid);
+            }
+            return report;
+        }
         if (database.cooked())
         {
             LOG_WRN("cook: %s is cooked content already; its assets are copied as they are",

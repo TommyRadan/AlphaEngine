@@ -1,0 +1,12 @@
+{
+    "format": "alphaengine.meta",
+    "version": 1,
+    "guid": "497b6a684fcf34615501127370f01d12",
+    "importer": "audio",
+    "settings": {
+        "bitrate": 48,
+        "format": "opus",
+        "loop": true
+    },
+    "source_hash": "242b15b598fc420e"
+}

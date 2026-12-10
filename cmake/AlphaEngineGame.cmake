@@ -174,7 +174,9 @@
 #   neither manifest lists (--check), reading the engine's manifest from
 #   the source tree or the package it is in;
 # - compare_capture.py compares two captures of the game (--screenshot,
-#   --stats-out).
+#   --stats-out);
+# - compare_cook.py lists the files that differ between two cooks of the
+#   game's content (alpha_cook), a cook being deterministic.
 #
 # The contract for tools. A tool — an editor such as AlphaEditor
 # (github.com/TommyRadan/AlphaEditor) — builds on the engine as a game

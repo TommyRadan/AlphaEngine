@@ -50,7 +50,7 @@ There is no `docs/` tree: reference material lives in doxygen comments next to t
   The scripts a game's checks run are part of the contract as well,
   in the directory `ALPHAENGINE_SCRIPTS_DIR` names (the source tree's `scripts/`, the package's `lib/cmake/AlphaEngine/scripts/`): `record_shader_variants.py`,
   which keeps the game's `variants.json` in step with its runs and checks it (`--check --game`),
-  reading the engine's manifest from the tree or the package it is in, and `compare_capture.py`, each stating its stability tier in its description (unstable).
+  reading the engine's manifest from the tree or the package it is in, `compare_capture.py` and `compare_cook.py`, each stating its stability tier in its description (unstable).
   The API's names are in namespace `alpha` and each `<alpha/...>` header states its stability tier (see `app/CLAUDE.md`);
   the engine's version is the root `project()`'s, which `<alpha/version.hpp>` carries to code and `ALPHAENGINE_VERSION` to the game's build, and `alpha_add_game(... MIN_VERSION <min>)`,
   or `alpha_require_engine_version(<min>)` after `add_subdirectory`, fails the game's configure on an older engine.
@@ -138,7 +138,10 @@ There is no `docs/` tree: reference material lives in doxygen comments next to t
   and an asset manifest in place of the `.meta` files — and writes a `project.json` beside it,
   so the game's executable runs the cooked build with `--project <output dir>` with no source model or image present;
   `alpha_cook --archive` packs the cooked content into one archive, `<output dir>/content.apak`, which the engine mounts as its content root.
-  See `assets/cook.hpp`.
+  The cook is deterministic: the same sources and metas cooked by the same tool build on the same OS give the same bytes, wherever they lie;
+  `alpha_cook --frozen`, what a build machine runs, writes no meta file and fails, naming the file, where a source has no meta or a meta would be rewritten;
+  `scripts/compare_cook.py <a> <b>` lists the files two cooks differ in (inside an archive too).
+  See `assets/cook.hpp`, which also names the processors whose output can differ across operating systems, and why.
 - **Installing and packaging:** a game is installed and packaged with `alpha_package_game(<game> [ARCHIVE] [PROJECT <project.json>] [PROJECTS <dir>])` (`cmake/packaging.cmake`): `cmake --install build --prefix <dir>` (`--component <game>` for one game of several) stages a folder that runs wherever it is moved: the executable,
   the `project.json` and the project's content cooked by `alpha_cook` at install time (`content/`, or `content.apak` with `ARCHIVE`),
   the engine content the game uses among it (under `engine/`, so the game needs no engine content directory),
@@ -229,8 +232,9 @@ There is no `docs/` tree: reference material lives in doxygen comments next to t
   and `--project <dir>` to run another project than the one beside the executable.
   A smoke run checks the whole engine at run time; the unit tests check the logic that runs without a window or GPU.
 - **One command for the CI checks on Linux:** `scripts/check.sh` runs the SPDX, clang-format and clang-tidy checks on the files that differ from `origin/master` (`--all` for every file),
-  builds the `debug` preset with the unit tests, runs them, and cooks the minimal game fixture (`tests/fixtures/minimal_game`),
+  builds the `debug` preset with the unit tests, runs them, and cooks the minimal game fixture (`tests/fixtures/minimal_game`) frozen,
   checking that it carries the engine's default font and nothing else of the engine's content,
+  cooks it and `tests/fixtures/cook_determinism` twice, frozen, from copies at two paths, loose and archived, and compares the cooks byte for byte (`scripts/compare_cook.py`),
   checks the rules of a plugin's manifest (`tests/cmake/plugin_manifest_tests.cmake`) and checks that each run-time file `alpha_add_game()` copies reaches a directory several executables share through one build command (`tests/cmake/runtime_files_tests.cmake`);
   `--samples <dir>` then builds an AlphaSamples checkout (`git clone https://github.com/TommyRadan/AlphaSamples`) against this tree and runs the samples' own check (their `scripts/check.sh --engine <this tree>`): the showcases' runner smoke-run on its default project with validation,
   synchronization validation and the async compute passes forced to run as async work, and the shader variants the runs compiled held to the engine's manifest and the runner's;
@@ -494,9 +498,12 @@ its include check (`cmake/module_includes.cmake`) resolves every first-party hea
   — configures (with warnings as errors, like every build job) and builds the default target and `alpha_tests` on both Linux toolchains and runs the unit tests,
   the GCC leg's from an optimised build with link-time optimisation (the one such run on Linux; `tests` runs them from a GCC Debug build).
 - **`tests`** (matrix: plain, ASan+UBSan) — builds Debug and runs the unit tests (under the sanitizers in the second entry),
-  and (plain entry) cooks the minimal game fixture and checks that it carries the engine's default font and nothing else of the engine's content,
+  and (plain entry) cooks the minimal game fixture frozen and checks that it carries the engine's default font and nothing else of the engine's content,
+  cooks it and the determinism fixture twice, frozen, from copies at two paths, loose and archived, and fails unless the cooks are the same bytes (`scripts/compare_cook.py`),
   checks the rules of a plugin's manifest in CMake's script mode,
   and checks that each run-time file `alpha_add_game()` copies reaches a directory several executables share through one build command (`tests/cmake/runtime_files_tests.cmake`).
+- **`cook-across-systems`** — compares the Release cooks of `tests/fixtures/cook_determinism` the GCC leg of `build-linux`, `build` and `build-macos` upload, Linux against Windows and macOS (`scripts/compare_cook.py --report-only`),
+  and lists the files that differ in its summary without failing (`assets/cook.hpp` says which processors may differ across operating systems).
 - **`build-shared`** — builds a Debug engine as a shared library (`ALPHAENGINE_SHARED`) with the unit tests and runs them; its build fails on a symbol exported outside the engine's namespaces.
 - **`build`** (Windows, matrix: Debug/Development/Release) — installs the Vulkan SDK, builds the default target and `alpha_tests` with MSVC and runs the unit tests.
 - **`build-macos`** (arm64 macOS, Apple Clang, matrix: Debug/Development/Release) — installs the LunarG Vulkan SDK (the Vulkan loader and MoltenVK),

@@ -358,12 +358,13 @@ include(AlphaEngineGame)
 include(plugins)
 # The scripts a game's checks run, part of the contract as alpha_add_game()
 # is: record_shader_variants.py, which keeps a game's manifest of shader
-# variants in step with its runs, and compare_capture.py, which compares
-# two captures of a game. An installed package carries them too
+# variants in step with its runs, compare_capture.py, which compares two
+# captures of a game, and compare_cook.py, which lists the files two cooks
+# of a game's content differ in. An installed package carries them too
 # (cmake/install_package.cmake), and a game's build finds them in this
 # directory either way.
 set(ALPHAENGINE_SCRIPTS_DIR "${PROJECT_SOURCE_DIR}/scripts" CACHE INTERNAL
-    "The engine's scripts a game runs (record_shader_variants.py, compare_capture.py)")
+    "The engine's scripts a game runs (record_shader_variants.py, compare_capture.py, compare_cook.py)")
 
 # Writes to <out_var> the compile options that put each of the given
 # directories on the include path as a system directory (-isystem,
@@ -1088,6 +1089,26 @@ endif()
 # step encodes (see cmake/audio_codecs.cmake), only for the engine's audio.
 if(ALPHAENGINE_WITH_AUDIO)
     include(audio_codecs)
+endif()
+
+# The cook's processors compute in floating point, and a compiler that fuses
+# a multiply and an add into one instruction (Clang's default on arm64, GCC
+# and Clang wherever FMA is enabled) rounds differently from one that does
+# not, so the same sources would cook to different bytes on different
+# targets. The assets module and the libraries the cook runs (the mesh
+# optimiser, the UV unwrapper and the audio encoders) are built without that
+# contraction; MSVC contracts only under /fp:contract, which nothing sets. A
+# library a game supplies as an installed package keeps its own flags.
+if(NOT MSVC)
+    foreach(contracted alpha_assets meshoptimizer xatlas vorbis opus)
+        if(TARGET ${contracted})
+            get_target_property(contracted_imported ${contracted} IMPORTED)
+            get_target_property(contracted_alias ${contracted} ALIASED_TARGET)
+            if(NOT contracted_imported AND NOT contracted_alias)
+                target_compile_options(${contracted} PRIVATE -ffp-contract=off)
+            endif()
+        endif()
+    endforeach()
 endif()
 
 # yojimbo — the UDP transport behind core/net (see cmake/networking.cmake),
