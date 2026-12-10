@@ -94,6 +94,27 @@ void runtime::scripting::bind_world_streaming(script_host::state& host)
     };
     // world.remove_source(id): takes a node-less source away; false for an id that names none.
     table["remove_source"] = [owner](runtime::streaming_source_id id) { return streamer_of(*owner).remove_source(id); };
+    // world.set_layer(name, state): sets a data layer of the world loaded or asked for to "unloaded", "loaded" or
+    // "activated"; false for a layer it has not; an error for another state.
+    table["set_layer"] = [owner](const std::string& name, const std::string& layer_state)
+    {
+        const std::optional<assets::data_layer_state> parsed = assets::parse_data_layer_state(layer_state);
+        if (!parsed)
+        {
+            throw sol::error{"world.set_layer: '" + layer_state + R"(' is not "unloaded", "loaded" or "activated")"};
+        }
+        return streamer_of(*owner).set_layer_state(name, *parsed);
+    };
+    // world.layer(name): a data layer's state, "unloaded", "loaded" or "activated"; nil for a layer the world has not.
+    table["layer"] = [owner](const std::string& name) -> std::optional<std::string>
+    {
+        const std::optional<assets::data_layer_state> found = streamer_of(*owner).layer_state(name);
+        if (!found)
+        {
+            return std::nullopt;
+        }
+        return std::string{assets::to_string(*found)};
+    };
     // world.cells(): every cell of the loaded world, in its order, as { name, grid, scene, state, activated, hlod,
     // gap, priority, min, max }: state reads "loaded" for a cell instantiated, activated or not.
     table["cells"] = [owner](sol::this_state state)
@@ -127,13 +148,13 @@ void runtime::scripting::bind_world_streaming(script_host::state& host)
         return out;
     };
     // world.stats(): what the streamer did, as { ms, peak_ms, loaded, activated, pending, hlods, peak_hlods,
-    // peak_loaded, cells_loaded, cells_unloaded, sources, grids }, grids holding each grid's { name, ms, peak_ms,
-    // loaded, activated, pending, peak_loaded } in the world's order.
+    // peak_loaded, cells_loaded, cells_unloaded, sources, parts, parts_activated, grids }, grids holding each grid's {
+    // name, ms, peak_ms, loaded, activated, pending, peak_loaded } in the world's order.
     table["stats"] = [owner](sol::this_state state)
     {
         const runtime::world_streaming_stats& stats = streamer_of(*owner).stats();
         sol::state_view lua{state};
-        sol::table out = lua.create_table(0, 12);
+        sol::table out = lua.create_table(0, 14);
         out["ms"] = stats.last_ms;
         out["peak_ms"] = stats.peak_ms;
         out["loaded"] = stats.loaded;
@@ -145,6 +166,8 @@ void runtime::scripting::bind_world_streaming(script_host::state& host)
         out["cells_loaded"] = stats.cells_loaded;
         out["cells_unloaded"] = stats.cells_unloaded;
         out["sources"] = stats.sources;
+        out["parts"] = stats.parts;
+        out["parts_activated"] = stats.parts_activated;
         sol::table grids = lua.create_table(static_cast<int>(stats.grids.size()), 0);
         for (std::size_t index = 0; index < stats.grids.size(); ++index)
         {

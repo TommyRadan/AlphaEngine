@@ -46,6 +46,19 @@
  * again as it cooks the world. A world without @c objects is written cell by
  * cell.
  *
+ * A world of version 2 may hold **data layers**, named sets of objects
+ * across its cells that a game switches at run time, each with its initial
+ * state (@c "unloaded", @c "loaded": in but disabled, or @c "activated")
+ * and whether it is for editing alone:
+ * @code{.json}
+ * "data_layers": [ { "name": "night", "initial_state": "unloaded" },
+ *                  { "name": "blockout", "initial_state": "activated", "editor_only": true } ]
+ * @endcode
+ * A cell's objects of a set of layers are a part of the cell, a scene file
+ * of their own that streams with it while every layer of the set is loaded
+ * or activated: @c "parts": [ { "layers": "night", "scene": "..." } ]. A
+ * cell of parts alone names no @c scene.
+ *
  * Version 1 has no @c grids: its cells stream on one grid, named @c main,
  * with the world's @c cell_size, @c max_loaded_cells and @c budget_ms and
  * the sources' radii as its range, which is how it reads.
@@ -66,16 +79,57 @@
 
 namespace assets
 {
+    /** @brief Where a data layer's objects stand: out, in but disabled, or in and running. */
+    enum class data_layer_state : std::uint8_t
+    {
+        unloaded,  ///< its objects are not loaded
+        loaded,    ///< its objects are loaded in the cells in reach, disabled: they neither update nor draw
+        activated, ///< its objects are loaded and run, as its cell does
+    };
+
+    /** @brief The name of @p state as a world file and a script write it ("unloaded", ...). */
+    ALPHA_API std::string_view to_string(data_layer_state state) noexcept;
+
+    /** @brief The state named @p name; @c std::nullopt for none. */
+    ALPHA_API std::optional<data_layer_state> parse_data_layer_state(std::string_view name) noexcept;
+
+    /**
+     * @brief A data layer: a named set of a world's objects, across its
+     *        cells, that a game switches at run time (a night's lamps, a
+     *        quest's broken bridge, an event's decorations).
+     */
+    struct world_data_layer
+    {
+        std::string name; ///< unique within the world; no path separator, '.', ':', '+' or ','
+        /** @brief Its state as the world loads, until a game sets another. */
+        data_layer_state initial_state{data_layer_state::activated};
+        /** @brief Whether it is for editing alone (a blockout, notes): the cook leaves its objects out. */
+        bool editor_only{false};
+    };
+
+    /** @brief The objects of one cell that belong to one set of data layers: a scene file of their own. */
+    struct world_cell_part
+    {
+        /** @brief The data layers, by name, joined by '+' in their order in the world (@ref layer_set_names). */
+        std::string layers;
+        std::string scene; ///< the part's scene file, by GUID or path
+    };
+
+    /** @brief The names of the data layers in @p set, a part's @c layers. */
+    ALPHA_API std::vector<std::string> layer_set_names(std::string_view set);
+
     /** @brief One cell of a world: a scene file, the grid it streams on and the box it covers. */
     struct world_cell
     {
         std::string name;  ///< unique within the world; no path separator or ':' (it names a scene)
-        std::string scene; ///< the cell's scene file, by GUID or path
+        std::string scene; ///< the cell's scene file, by GUID or path; empty for a cell of layered parts alone
         std::string grid;  ///< the grid it streams on, by name; empty for the world's first
         /** @brief The box it covers, in world space; doubles, so a cell far from the origin keeps its box. */
         core::math::dvec3 min{};
         core::math::dvec3 max{};
         std::string hlod; ///< the scene drawing the cell's HLOD, by path; empty for none (an uncooked world)
+        /** @brief Its objects that belong to data layers, a part per set of layers, each streaming with the cell. */
+        std::vector<world_cell_part> parts;
     };
 
     /** @brief How a world streams its cells. */
@@ -146,6 +200,8 @@ namespace assets
         world_streaming_settings streaming{};
         /** @brief The grids, in order; empty for one grid, @ref k_main_grid, of the world's settings. */
         std::vector<world_grid> grids;
+        /** @brief The data layers, in order. */
+        std::vector<world_data_layer> data_layers;
         std::vector<world_cell> cells;
     };
 
@@ -179,4 +235,11 @@ namespace assets
 
     /** @brief @p layout as a world file's text of version 2, indented and ending in a newline. */
     ALPHA_API std::string to_json(const world_layout& layout);
+
+    /**
+     * @brief Drops @p layout's editor-only data layers, every cell part of
+     *        a set holding one, and the cells left with neither a scene nor
+     *        a part: the world as a shipped build streams it.
+     */
+    ALPHA_API void strip_editor_only_layers(world_layout& layout);
 } // namespace assets

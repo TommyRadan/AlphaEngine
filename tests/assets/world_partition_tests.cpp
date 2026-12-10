@@ -202,3 +202,88 @@ TEST_CASE("world partition: a world file is partitioned into split cell scenes a
     REQUIRE(assets::partition_world_file(directory.path(), "world/main.world.json", {}, &error));
     CHECK(tests::read_file(directory.path() / "world/main.world.json") == text);
 }
+
+namespace
+{
+    // The file of object @p index on the props grid, of the data layers @p layers (comma-separated).
+    assets::scene_object_source layered(int index, const std::string& name, double x, const std::string& layers)
+    {
+        assets::scene_object_source made = object(index, name, {x, 5.0, 0.0}, "props");
+        const std::string grid = R"("grid": "props")";
+        made.text.replace(made.text.find(grid), grid.size(), grid + R"(, "data_layers": ")" + layers + "\"");
+        return made;
+    }
+
+    assets::world_layout layered_world()
+    {
+        assets::world_layout layout = two_grids();
+        layout.data_layers = {{.name = "night"}, {.name = "quest"}, {.name = "blockout", .editor_only = true}};
+        return layout;
+    }
+} // namespace
+
+TEST_CASE("world partition: an object of data layers goes to its cell's part of that set, in the world's order")
+{
+    const std::vector<assets::scene_object_source> objects = {
+        object(0, "barrel", {5.0, 5.0, 0.0}, "props"),
+        layered(1, "lamp", 6.0, "night"),
+        layered(2, "bridge", 7.0, " quest , night "),
+        layered(3, "post", 15.0, "night"),
+    };
+    std::string error;
+    const std::optional<assets::world_partition> partition =
+        assets::partition_world(layered_world(), objects, {}, &error);
+    REQUIRE_MESSAGE(partition.has_value(), error);
+    const assets::partitioned_cell* first = find_cell(*partition, "props_0_0");
+    REQUIRE(first != nullptr);
+    CHECK(first->objects == std::vector<std::size_t>{0});
+    REQUIRE(first->parts.size() == 2);
+    CHECK(first->parts[0].layers == "night");
+    CHECK(first->parts[0].objects == std::vector<std::size_t>{1});
+    CHECK(first->parts[1].layers == "night+quest");
+    CHECK(first->parts[1].objects == std::vector<std::size_t>{2});
+    // A cell holding layered objects alone has no objects of its own.
+    const assets::partitioned_cell* second = find_cell(*partition, "props_1_0");
+    REQUIRE(second != nullptr);
+    CHECK(second->objects.empty());
+    REQUIRE(second->parts.size() == 1);
+
+    CHECK_FALSE(assets::partition_world(layered_world(), {layered(0, "ghost", 1.0, "day")}, {}, &error).has_value());
+    CHECK(error.find("day") != std::string::npos);
+    assets::scene_object_source sky = object(0, "sky", {0.0, 0.0, 0.0}, "*");
+    const std::string always = R"("always_loaded": true)";
+    sky.text.replace(sky.text.find(always), always.size(), always + R"(, "data_layers": "night")");
+    CHECK_FALSE(assets::partition_world(layered_world(), {sky}, {}, &error).has_value());
+}
+
+TEST_CASE("world partition: a world file's layered parts are written as scenes of their own beside their cells")
+{
+    tests::temporary_directory directory;
+    directory.write_file("world/objects.scene.json",
+                         R"({"format": "alphaengine.scene", "version": 4, "layout": "split"})");
+    for (const assets::scene_object_source& each : {layered(0, "lamp", 6.0, "night"),
+                                                    layered(1, "post", 15.0, "night"),
+                                                    object(2, "barrel", {15.0, 5.0, 0.0}, "props")})
+    {
+        directory.write_file("world/objects.objects/" + each.name, each.text);
+    }
+    directory.write_file("world/main.world.json", assets::to_json(layered_world()));
+    std::string error;
+    REQUIRE_MESSAGE(assets::partition_world_file(directory.path(), "world/main.world.json", {}, &error), error);
+
+    const std::optional<assets::world_layout> layout =
+        assets::parse_world_layout(tests::read_file(directory.path() / "world/main.world.json"), &error);
+    REQUIRE_MESSAGE(layout.has_value(), error);
+    REQUIRE(layout->cells.size() == 2);
+    CHECK(layout->cells[0].name == "props_0_0");
+    CHECK(layout->cells[0].scene.empty());
+    REQUIRE(layout->cells[0].parts.size() == 1);
+    CHECK(layout->cells[0].parts[0].scene == "world/main.cells/props_0_0__night.scene.json");
+    CHECK(layout->cells[1].scene == "world/main.cells/props_1_0.scene.json");
+    CHECK(layout->cells[1].parts[0].scene == "world/main.cells/props_1_0__night.scene.json");
+    const std::optional<std::string> lamp =
+        assets::read_scene_source(directory.path() / "world/main.cells/props_0_0__night.scene.json", &error);
+    REQUIRE_MESSAGE(lamp.has_value(), error);
+    CHECK(lamp->find("lamp") != std::string::npos);
+    CHECK_FALSE(std::filesystem::exists(directory.path() / "world/main.cells/props_0_0.scene.json"));
+}

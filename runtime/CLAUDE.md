@@ -533,11 +533,15 @@ and loads again with it applied (`apply_scene_state`), so what a player changed 
 a save game holds the loaded world (its file, or its layout, with the difference of its persistent level and of every cell that has one, each with the game data version it was written in,
 `world_streamer::capture_state`) in place of its persistent level and cells as levels, and a restore reads that world before it changes anything (`prepare_restore`),
 then streams it again with those differences (`restore`).
+A world's data layers each have a state, their initial one until `world_streamer::set_layer_state` (Lua's `world.set_layer`) sets another:
+a cell's part of a set of layers streams with the cell as `world:<cell>:<layers>`, in while every layer of the set is `loaded` or `activated`, enabled while the cell is activated and every layer is `activated`,
+unloaded, keeping what it holds as a cell does, with the cell or once a layer is `unloaded`;
+once a layer set anew has settled, `runtime::data_layer_streamed` goes on the event bus (Lua's `"data_layer_streamed"`), and a save game holds every layer's state.
 That main-thread work runs in the `"world_streaming"` profiler zone,
 whose time and cell counts, in all and grid by grid, `world_streamer::stats` holds and a `--stats-out` line carries as its `world` object while a world is loaded;
 it streams from loose content or a cooked archive alike.
 Tools read the layout and every cell's state (`world_streamer::layout`, `cells`), and Lua does through the `world` table.
-A world is edited as one scene when it names its `objects` (`assets/world_partition.hpp`): each object's root carries a `world_object_component` (`"world_object"`: its `grid`, or `always_loaded`),
+A world is edited as one scene when it names its `objects` (`assets/world_partition.hpp`): each object's root carries a `world_object_component` (`"world_object"`: its `grid`, or `always_loaded`, and the `data_layers` it belongs to),
 and a partition — an editor's save, Lua's `world.partition(path)`, and the cook again — sorts the objects into the cells of their grids and the persistent level, which then stream as cells written one by one.
 
 `runtime::instantiate_ui` (`runtime/ui_instance.hpp`) builds a UI document's widgets (`rendering_engine/ui/document.hpp`, read with `load_ui_document`) as nodes under a node,

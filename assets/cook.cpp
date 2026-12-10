@@ -827,6 +827,18 @@ namespace assets
                 return std::nullopt;
             }
             cooked_world cooked;
+            // The editor-only data layers ship with no part: what a partition below makes of them is dropped too.
+            std::set<std::string> editor_only;
+            for (const world_data_layer& layer : layout->data_layers)
+            {
+                if (layer.editor_only)
+                {
+                    editor_only.insert(layer.name);
+                }
+            }
+            // The partition reads every layer the objects name, editor-only ones included.
+            const world_layout edited = *layout;
+            strip_editor_only_layers(*layout);
             if (layout->streaming.hlod_distance <= 0.0f && layout->objects.empty())
             {
                 LOG_INF("cook: %s has no HLOD distance, so its cells get no HLOD", label.c_str());
@@ -919,7 +931,7 @@ namespace assets
                 const std::filesystem::path objects_scene = source_of(layout->objects);
                 const std::vector<scene_object_source> objects = read_scene_object_files(objects_scene);
                 std::optional<world_partition> partition =
-                    partition_world(*layout, objects, mesh_object_bounds(load_mesh), &error);
+                    partition_world(edited, objects, mesh_object_bounds(load_mesh), &error);
                 if (!partition)
                 {
                     LOG_ERR("cook: %s cannot be partitioned: %s", label.c_str(), error.c_str());
@@ -965,12 +977,34 @@ namespace assets
                 layout->cells.clear();
                 for (partitioned_cell& made : partition->cells)
                 {
-                    made.cell.scene = directory + made.cell.name + ".scene.json";
-                    if (!write_scene(made.cell.scene, made.objects))
+                    if (!made.objects.empty())
                     {
-                        return give_up();
+                        made.cell.scene = directory + made.cell.name + ".scene.json";
+                        if (!write_scene(made.cell.scene, made.objects))
+                        {
+                            return give_up();
+                        }
                     }
-                    layout->cells.push_back(std::move(made.cell));
+                    for (const partitioned_part& part : made.parts)
+                    {
+                        const std::vector<std::string> names = layer_set_names(part.layers);
+                        if (std::any_of(names.begin(),
+                                        names.end(),
+                                        [&editor_only](const std::string& name) { return editor_only.contains(name); }))
+                        {
+                            continue;
+                        }
+                        made.cell.parts.push_back(world_cell_part{
+                            part.layers, directory + world_cell_part_scene_name(made.cell.name, part.layers)});
+                        if (!write_scene(made.cell.parts.back().scene, part.objects))
+                        {
+                            return give_up();
+                        }
+                    }
+                    if (!made.cell.scene.empty() || !made.cell.parts.empty())
+                    {
+                        layout->cells.push_back(std::move(made.cell));
+                    }
                 }
                 layout->persistent_level.clear();
                 if (!partition->persistent.empty())
@@ -995,6 +1029,11 @@ namespace assets
 
             for (world_cell& cell : layout->cells)
             {
+                // A cell of layered parts alone has nothing of its own to draw from afar.
+                if (cell.scene.empty())
+                {
+                    continue;
+                }
                 const std::string scene = current_path(cell.scene, cell.scene);
                 std::optional<std::string> scene_text;
                 if (const auto made = partitioned.find(cell.scene); made != partitioned.end())

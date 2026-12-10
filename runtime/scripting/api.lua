@@ -1836,6 +1836,8 @@ function content.version() end
 ---@field cells_loaded integer cells instantiated since the world loaded
 ---@field cells_unloaded integer cells unloaded since the world loaded
 ---@field sources integer the sources the last update streamed around: nodes, node-less ones and the camera
+---@field parts integer cells' parts of data layers loaded now, activated or not
+---@field parts_activated integer cells' parts of data layers activated now
 ---@field grids world_grid_stats[] each grid's part, in the world's order of grids
 
 ---@class world_grid_stats
@@ -1890,6 +1892,17 @@ function world.remove_source(id) end
 --- What the streamer did.
 ---@return world_stats
 function world.stats() end
+--- Sets a data layer of the world loaded or asked for to "unloaded", "loaded" (in, disabled) or "activated"; its
+--- parts in the loaded cells follow from the next update, then "data_layer_streamed" ({name, state}) is emitted.
+--- False for a layer the world has not.
+---@param name string
+---@param state "unloaded"|"loaded"|"activated"
+---@return boolean
+function world.set_layer(name, state) end
+--- A data layer's state, or nil for a layer the world has not.
+---@param name string
+---@return "unloaded"|"loaded"|"activated"|nil
+function world.layer(name) end
 
 -------------------------------------------------------------------------------
 -- Navigation.
@@ -2208,10 +2221,11 @@ function ai.unregister_input(name) end
 
 events = {}
 --- Subscribes from a hook; the subscription belongs to that behaviour. Engine events: "quit", "key_down",
---- "key_up", "mouse_down", "mouse_up", "scene_loaded", "locale_changed", "chunk_mounted", "music_beat" and "music_bar"
---- (state, bar, beat (music_beat only) and the mix frame they land on), "dialogue_line_started" (id, line, channel,
---- speaker, text, duration, elapsed, relocalized), "dialogue_line_finished" (id, line, channel) and
---- "dialogue_line_interrupted" (id, line, channel and by, the line that interrupted it or empty for a stop).
+--- "key_up", "mouse_down", "mouse_up", "scene_loaded", "locale_changed", "chunk_mounted", "data_layer_streamed"
+--- (name, state), "music_beat" and "music_bar" (state, bar, beat (music_beat only) and the mix frame they land
+--- on), "dialogue_line_started" (id, line, channel, speaker, text, duration, elapsed, relocalized),
+--- "dialogue_line_finished" (id, line, channel) and "dialogue_line_interrupted" (id, line, channel and by, the
+--- line that interrupted it or empty for a stop).
 ---@param name string
 ---@param listener fun(payload: any)
 ---@return integer id

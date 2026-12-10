@@ -52,6 +52,33 @@ namespace assets
             std::string grid;
             bool always_loaded{false};
             core::math::dvec3 position{};
+            std::vector<std::string> data_layers; ///< as the component names them
+        };
+
+        // The names in @p list, separated by commas, with the spaces around each trimmed.
+        std::vector<std::string> comma_separated(std::string_view list)
+        {
+            std::vector<std::string> names;
+            std::size_t start = 0;
+            while (start <= list.size())
+            {
+                const std::size_t comma = std::min(list.find(',', start), list.size());
+                std::string_view name = list.substr(start, comma - start);
+                while (!name.empty() && name.front() == ' ')
+                {
+                    name.remove_prefix(1);
+                }
+                while (!name.empty() && name.back() == ' ')
+                {
+                    name.remove_suffix(1);
+                }
+                if (!name.empty())
+                {
+                    names.emplace_back(name);
+                }
+                start = comma + 1;
+            }
+            return names;
         };
 
         // The root of the object file @p text: its position and its "world_object" component's fields.
@@ -117,6 +144,15 @@ namespace assets
                         return std::nullopt;
                     }
                     where.always_loaded = always->get<bool>();
+                }
+                if (const auto layers = fields->find("data_layers"); layers != fields->end())
+                {
+                    if (!layers->is_string())
+                    {
+                        error = "the object file " + name + " names data layers that are not a string";
+                        return std::nullopt;
+                    }
+                    where.data_layers = comma_separated(layers->get<std::string>());
                 }
                 break;
             }
@@ -272,6 +308,34 @@ namespace assets
                 fail(error, reason);
                 return std::nullopt;
             }
+            // The object's set of layers, in the world's order of them.
+            std::string set;
+            for (const std::string& named : where->data_layers)
+            {
+                if (std::none_of(layout.data_layers.begin(),
+                                 layout.data_layers.end(),
+                                 [&named](const world_data_layer& layer) { return layer.name == named; }))
+                {
+                    fail(error,
+                         "the object file " + object.name + " names the data layer '" + named +
+                             "', which the world has not");
+                    return std::nullopt;
+                }
+            }
+            for (const world_data_layer& layer : layout.data_layers)
+            {
+                if (std::find(where->data_layers.begin(), where->data_layers.end(), layer.name) !=
+                    where->data_layers.end())
+                {
+                    set += set.empty() ? "" : "+";
+                    set += layer.name;
+                }
+            }
+            if (where->always_loaded && !set.empty())
+            {
+                fail(error, "the object file " + object.name + " is always loaded and of a data layer, which streams");
+                return std::nullopt;
+            }
             if (where->always_loaded)
             {
                 partition.persistent.push_back(index);
@@ -318,13 +382,39 @@ namespace assets
             widen(cell_box, box);
             entry->second.cell.min = cell_box.min;
             entry->second.cell.max = cell_box.max;
-            entry->second.objects.push_back(index);
+            if (set.empty())
+            {
+                entry->second.objects.push_back(index);
+                continue;
+            }
+            std::vector<partitioned_part>& parts = entry->second.parts;
+            auto part = std::find_if(
+                parts.begin(), parts.end(), [&set](const partitioned_part& each) { return each.layers == set; });
+            if (part == parts.end())
+            {
+                part = parts.insert(std::lower_bound(parts.begin(),
+                                                     parts.end(),
+                                                     set,
+                                                     [](const partitioned_part& each, const std::string& name)
+                                                     { return each.layers < name; }),
+                                    partitioned_part{set, {}});
+            }
+            part->objects.push_back(index);
         }
         for (auto& [key, cell] : cells)
         {
             partition.cells.push_back(std::move(cell));
         }
         return partition;
+    }
+
+    std::string world_cell_part_scene_name(std::string_view cell, std::string_view layers)
+    {
+        std::string name{cell};
+        name += "__";
+        name += layers;
+        name += ".scene.json";
+        return name;
     }
 
     std::string world_cells_directory(std::string_view world_path)
@@ -435,14 +525,31 @@ namespace assets
         layout->cells.clear();
         for (partitioned_cell& made : partition->cells)
         {
-            const std::string name = made.cell.name + ".scene.json";
-            if (!write_scene(name, made.objects))
+            if (!made.objects.empty())
             {
-                return fail(error, "the cell " + made.cell.name + " cannot be written: " + reason);
+                const std::string name = made.cell.name + ".scene.json";
+                if (!write_scene(name, made.objects))
+                {
+                    return fail(error, "the cell " + made.cell.name + " cannot be written: " + reason);
+                }
+                made.cell.scene = cells_directory;
+                made.cell.scene += '/';
+                made.cell.scene += name;
             }
-            made.cell.scene = cells_directory;
-            made.cell.scene += '/';
-            made.cell.scene += name;
+            for (const partitioned_part& part : made.parts)
+            {
+                const std::string name = world_cell_part_scene_name(made.cell.name, part.layers);
+                if (!write_scene(name, part.objects))
+                {
+                    return fail(error,
+                                "the cell " + made.cell.name + "'s part " + part.layers +
+                                    " cannot be written: " + reason);
+                }
+                std::string scene = cells_directory;
+                scene += '/';
+                scene += name;
+                made.cell.parts.push_back(world_cell_part{part.layers, std::move(scene)});
+            }
             layout->cells.push_back(std::move(made.cell));
         }
         layout->persistent_level.clear();

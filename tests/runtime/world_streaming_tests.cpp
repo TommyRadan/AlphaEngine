@@ -22,6 +22,7 @@
 #include <assets/asset_database.hpp>
 #include <assets/world_layout.hpp>
 #include <assets/world_partition.hpp>
+#include <core/event_engine.hpp>
 #include <core/math/dvec3.hpp>
 #include <core/math/vec3.hpp>
 #include <core/vfs/archive.hpp>
@@ -1902,4 +1903,183 @@ TEST_CASE("world streaming: a world edited as one and partitioned streams as one
     runtime::scene* level = fixture.engine.scenes->find(core::string_id{"persistent_level"});
     REQUIRE(level != nullptr);
     CHECK(level->root.find(core::string_id{"sky"}) != nullptr);
+}
+
+namespace
+{
+    // A scene of one node named @p name, marked for save games.
+    std::string single_node_scene(const std::string& name)
+    {
+        return R"({"format": "alphaengine.scene", "version": 3, "nodes": [{"id": 1, "name": ")" + name +
+               R"(", "parent": null, "active": true,
+            "transform": {"position": [0, 0, 0], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]},
+            "components": [{"type": "save", "fields": {}}]}]})";
+    }
+
+    // The row with two data layers, "night" (unloaded as the world starts) and "quest" (activated): every cell has
+    // a part of "night" holding a lamp; cell 1 is of parts alone, its "quest" part holding a bridge.
+    void write_layered_row(const tests::temporary_directory& directory)
+    {
+        write_row(directory);
+        assets::world_layout layout = row_layout(cell_path);
+        layout.persistent_level = "world/level.scene.json";
+        layout.data_layers = {{.name = "night", .initial_state = assets::data_layer_state::unloaded},
+                              {.name = "quest", .initial_state = assets::data_layer_state::activated}};
+        for (int index = 0; index < 4; ++index)
+        {
+            const std::string lamp = "world/cell_" + std::to_string(index) + "__night.scene.json";
+            directory.write_file(lamp, single_node_scene("lamp_" + std::to_string(index)));
+            layout.cells[static_cast<std::size_t>(index)].parts.push_back({"night", lamp});
+        }
+        layout.cells[1].scene.clear();
+        directory.write_file("world/cell_1__quest.scene.json", single_node_scene("bridge"));
+        layout.cells[1].parts.push_back({"quest", "world/cell_1__quest.scene.json"});
+        directory.write_file("world/row.world.json", assets::to_json(layout));
+    }
+
+    runtime::scene* part_scene(streaming_fixture& fixture, int index, const std::string& layers)
+    {
+        return fixture.engine.scenes->find(core::string_id{"world:c" + std::to_string(index) + ":" + layers});
+    }
+
+    // Runs frames until @p done holds, a bounded wait on the I/O thread and the job pool.
+    void wait_until(streaming_fixture& fixture, const std::function<bool()>& done)
+    {
+        for (int frame = 0; frame < 2000 && !done(); ++frame)
+        {
+            fixture.frame();
+            std::this_thread::sleep_for(std::chrono::milliseconds{1});
+        }
+        REQUIRE(done());
+    }
+} // namespace
+
+TEST_CASE("world streaming: a data layer's parts stay out while it is unloaded and stream in, in reach, when activated")
+{
+    tests::temporary_directory directory;
+    write_layered_row(directory);
+    streaming_fixture fixture;
+    core::default_vfs().mount_directory(directory.path(), {}, false);
+    std::vector<runtime::data_layer_streamed> seen;
+    const core::subscription subscription = fixture.engine.events->subscribe<runtime::data_layer_streamed>(
+        [&seen](const runtime::data_layer_streamed& event) { seen.push_back(event); });
+
+    REQUIRE(fixture.world().load_world("world/row.world.json"));
+    wait_for(fixture, 0, cell_state::activated);
+    fixture.settle();
+    CHECK(fixture.world().layer_state("night") == assets::data_layer_state::unloaded);
+    CHECK(part_scene(fixture, 0, "night") == nullptr);
+    CHECK_FALSE(fixture.world().layer_state("day").has_value());
+    CHECK_FALSE(fixture.world().set_layer_state("day", assets::data_layer_state::activated));
+
+    REQUIRE(fixture.world().set_layer_state("night", assets::data_layer_state::activated));
+    wait_until(fixture, [&seen] { return !seen.empty(); });
+    runtime::scene* lamp = part_scene(fixture, 0, "night");
+    REQUIRE(lamp != nullptr);
+    CHECK(lamp->find(core::string_id{"lamp_0"}) != nullptr);
+    CHECK(fixture.engine.scenes->is_enabled(*lamp));
+    CHECK(fixture.world().owns(*lamp));
+    // Only the cells within reach: the far cells' lamps stay out.
+    CHECK(part_scene(fixture, 2, "night") == nullptr);
+    CHECK(part_scene(fixture, 3, "night") == nullptr);
+    REQUIRE(seen.size() == 1);
+    CHECK(seen[0].name == "night");
+    CHECK(seen[0].state == assets::data_layer_state::activated);
+    CHECK(fixture.world().stats().parts_activated >= 1);
+
+    // Loaded: in, but disabled.
+    REQUIRE(fixture.world().set_layer_state("night", assets::data_layer_state::loaded));
+    wait_until(fixture, [&seen] { return seen.size() == 2; });
+    lamp = part_scene(fixture, 0, "night");
+    REQUIRE(lamp != nullptr);
+    CHECK_FALSE(fixture.engine.scenes->is_enabled(*lamp));
+    CHECK(seen[1].state == assets::data_layer_state::loaded);
+
+    // Unloaded: out again.
+    REQUIRE(fixture.world().set_layer_state("night", assets::data_layer_state::unloaded));
+    wait_until(fixture, [&seen] { return seen.size() == 3; });
+    CHECK(part_scene(fixture, 0, "night") == nullptr);
+    CHECK(fixture.world().stats().parts == 0);
+}
+
+TEST_CASE("world streaming: a cell of parts alone streams as any cell, its parts following it in and out")
+{
+    tests::temporary_directory directory;
+    write_layered_row(directory);
+    streaming_fixture fixture;
+    core::default_vfs().mount_directory(directory.path(), {}, false);
+    REQUIRE(fixture.world().load_world("world/row.world.json"));
+    fixture.settle();
+    CHECK(part_scene(fixture, 1, "quest") == nullptr);
+
+    fixture.move_to(core::math::vec3{15.0f, 5.0f, 5.0f});
+    wait_for(fixture, 1, cell_state::activated);
+    wait_until(fixture, [&fixture] { return part_scene(fixture, 1, "quest") != nullptr; });
+    runtime::scene* bridge = part_scene(fixture, 1, "quest");
+    CHECK(bridge->find(core::string_id{"bridge"}) != nullptr);
+    CHECK(fixture.engine.scenes->is_enabled(*bridge));
+    // The cell's own scene is empty.
+    runtime::scene* own = cell_scene_of(fixture, 1);
+    REQUIRE(own != nullptr);
+    CHECK(own->source_path().empty());
+
+    fixture.move_to(core::math::vec3{100.0f, 5.0f, 5.0f});
+    wait_for(fixture, 1, cell_state::unloaded);
+    fixture.frame();
+    CHECK(part_scene(fixture, 1, "quest") == nullptr);
+}
+
+TEST_CASE("world streaming: a loaded cell's parts wait disabled while the cell does, whatever their layers' state")
+{
+    tests::temporary_directory directory;
+    write_layered_row(directory);
+    assets::world_layout layout =
+        *assets::parse_world_layout(tests::read_file(directory.path() / "world/row.world.json"));
+    layout.grids = {{.name = "main", .cell_size = 10.0f, .loading_range = 20.0f, .activation_range = 1.0f}};
+    directory.write_file("world/row.world.json", assets::to_json(layout));
+    streaming_fixture fixture;
+    core::default_vfs().mount_directory(directory.path(), {}, false);
+    REQUIRE(fixture.world().load_world("world/row.world.json"));
+    REQUIRE(fixture.world().set_layer_state("night", assets::data_layer_state::activated));
+    wait_for(fixture, 0, cell_state::activated);
+    wait_for(fixture, 2, cell_state::loaded);
+    wait_until(fixture,
+               [&fixture]
+               { return part_scene(fixture, 0, "night") != nullptr && part_scene(fixture, 2, "night") != nullptr; });
+    CHECK(fixture.engine.scenes->is_enabled(*part_scene(fixture, 0, "night")));
+    CHECK_FALSE(fixture.engine.scenes->is_enabled(*part_scene(fixture, 2, "night")));
+}
+
+TEST_CASE("world streaming: a save keeps each data layer's state and what a part holds, which a restore brings back")
+{
+    tests::temporary_directory directory;
+    write_layered_row(directory);
+    streaming_fixture fixture;
+    core::default_vfs().mount_directory(directory.path(), {}, false);
+    fixture.engine.saves->init(fixture.engine.services(), directory.path() / "saves");
+    REQUIRE(fixture.world().load_world("world/row.world.json"));
+    REQUIRE(fixture.world().set_layer_state("night", assets::data_layer_state::activated));
+    REQUIRE(fixture.world().set_layer_state("quest", assets::data_layer_state::unloaded));
+    wait_until(fixture, [&fixture] { return part_scene(fixture, 0, "night") != nullptr; });
+    runtime::scene* lamp = part_scene(fixture, 0, "night");
+    lamp->find(core::string_id{"lamp_0"})->transform.set_position(core::math::vec3{0.0f, 0.0f, 7.0f});
+    fixture.frame();
+
+    const std::optional<runtime::save_document> save = fixture.engine.saves->capture();
+    REQUIRE(save.has_value());
+    REQUIRE(save->world().has_value());
+    const nlohmann::json section = nlohmann::json::parse(*save->world());
+    CHECK(section["layers"]["night"] == "activated");
+    CHECK(section["layers"]["quest"] == "unloaded");
+    CHECK(section["cells"].contains("c0:night"));
+
+    fixture.world().unload_world();
+    fixture.frame();
+    REQUIRE(fixture.engine.saves->restore(*save));
+    CHECK(fixture.world().layer_state("night") == assets::data_layer_state::activated);
+    wait_until(fixture, [&fixture] { return part_scene(fixture, 0, "night") != nullptr; });
+    CHECK(fixture.world().layer_state("quest") == assets::data_layer_state::unloaded);
+    lamp = part_scene(fixture, 0, "night");
+    CHECK(lamp->find(core::string_id{"lamp_0"})->transform.get_position().z == doctest::Approx(7.0f));
+    fixture.engine.saves->quit();
 }
