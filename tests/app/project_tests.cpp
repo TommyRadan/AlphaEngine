@@ -370,3 +370,22 @@ TEST_CASE("project: chunks name the content's parts, and a chunk list that is no
                         "chunks": [{"name": "base"}]})")
               .find("name") != std::string::npos);
 }
+
+TEST_CASE("project: content_version names the content's version, and one that cannot stand in a file name refuses it")
+{
+    tests::temporary_directory directory;
+    CHECK(read_valid(directory.write_file("project.json", R"({
+        "format": "alphaengine.project", "version": 1, "name": "Versioned", "content_version": "1.2.0-rc_1"})"))
+              .content_version == "1.2.0-rc_1");
+    CHECK(read_valid(directory.write_file("plain.project.json",
+                                          R"({"format": "alphaengine.project", "version": 1, "name": "Plain"})"))
+              .content_version.empty());
+    for (const char* bad : {R"("1/2")", R"("")", R"(3)", R"("a b")"})
+    {
+        CAPTURE(bad);
+        const std::string text =
+            std::string{R"({"format": "alphaengine.project", "version": 1, "name": "Bad", "content_version": )"} + bad +
+            "}";
+        CHECK(rejection(directory, text.c_str()).find("content_version") != std::string::npos);
+    }
+}

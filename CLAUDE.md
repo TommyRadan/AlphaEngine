@@ -149,6 +149,7 @@ There is no `docs/` tree: reference material lives in doxygen comments next to t
   the engine's built-in assets the project uses (`--engine-content <dir>` names the engine's content, by default the one beside `alpha_cook` or in the source tree;
   `--engine-asset engine:/<path>` keeps one a native module loads),
   and an asset manifest in place of the `.meta` files — and writes a `project.json` beside it,
+  and a release manifest, `release_manifest.json` (`assets/release_manifest.hpp`: the project's `content_version` and every cooked file of each chunk with its size and SHA-256),
   so the game's executable runs the cooked build with `--project <output dir>` with no source model or image present;
   `alpha_cook --archive` packs the cooked content into one archive, `<output dir>/content.apak`, which the engine mounts as its content root;
   a project's `chunks` (`assets/content_chunks.hpp`) cook each into a content root of its own beside it, `content.<chunk>` or `content.<chunk>.apak`, and a reference into a chunk the referencing asset's chunk does not require fails the cook, naming both, unless a script makes it (a script asks whether the chunk is mounted before it loads from it).

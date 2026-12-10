@@ -87,6 +87,8 @@ target_sources(alpha_assets PRIVATE
     png_encode.hpp
     reflection_capture.cpp
     reflection_capture.hpp
+    release_manifest.cpp
+    release_manifest.hpp
     scatter.cpp
     scatter.hpp
     scene_objects.cpp

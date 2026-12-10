@@ -36,6 +36,7 @@ target_sources(alpha_tests PRIVATE
     particle_effect_tests.cpp
     png_encode_tests.cpp
     reflection_capture_tests.cpp
+    release_manifest_tests.cpp
     scatter_tests.cpp
     sequence_tests.cpp
     skin_bounds_tests.cpp
