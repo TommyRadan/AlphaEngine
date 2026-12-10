@@ -14,6 +14,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include <rendering_engine/ui/widgets.hpp>
+
 namespace rendering_engine::ui
 {
     namespace
@@ -186,7 +188,8 @@ namespace rendering_engine::ui
             check_keys(value,
                        {"name",      "type",     "anchor",        "anchor_min", "anchor_max",   "pivot",    "position",
                         "size",      "rotation", "style",         "color",      "text",         "text_key", "font",
-                        "font_size", "layout",   "clip_children", "classes",    "inline_style", "children"},
+                        "font_size", "layout",   "clip_children", "classes",    "inline_style", "value",    "min",
+                        "max",       "step",     "image",         "children"},
                        where);
             widget result;
             if (!value.contains("name"))
@@ -201,22 +204,14 @@ namespace rendering_engine::ui
             const std::string at = where + " '" + result.name + "'";
 
             const std::string type = value.contains("type") ? read_string(value["type"], at + ".type") : "";
-            if (type == "group")
+            const std::optional<widget_kind> kind = kind_from_name(type);
+            if (!kind)
             {
-                result.kind = widget_kind::group;
+                fail(at + ".type",
+                     "expected \"group\", \"panel\", \"label\", \"button\", \"toggle\", \"slider\", "
+                     "\"progress_bar\" or \"image\"");
             }
-            else if (type == "panel")
-            {
-                result.kind = widget_kind::panel;
-            }
-            else if (type == "label")
-            {
-                result.kind = widget_kind::label;
-            }
-            else
-            {
-                fail(at + ".type", "expected \"group\", \"panel\" or \"label\"");
-            }
+            result.kind = *kind;
 
             if (value.contains("anchor") && (value.contains("anchor_min") || value.contains("anchor_max")))
             {
@@ -295,6 +290,21 @@ namespace rendering_engine::ui
                     fail(at + ".clip_children", "expected true or false");
                 }
                 result.clip_children = value["clip_children"].get<bool>();
+            }
+            for (const auto& [key, field] :
+                 {std::pair<const char*, std::optional<float> widget::*>{"value", &widget::value},
+                  {"min", &widget::min},
+                  {"max", &widget::max},
+                  {"step", &widget::step}})
+            {
+                if (value.contains(key))
+                {
+                    result.*field = read_float(value[key], at + "." + key);
+                }
+            }
+            if (value.contains("image"))
+            {
+                result.image = read_string(value["image"], at + ".image");
             }
             if (value.contains("classes"))
             {
@@ -448,6 +458,21 @@ namespace rendering_engine::ui
             if (entry.clip_children)
             {
                 out["clip_children"] = true;
+            }
+            for (const auto& [key, field] :
+                 {std::pair<const char*, std::optional<float> widget::*>{"value", &widget::value},
+                  {"min", &widget::min},
+                  {"max", &widget::max},
+                  {"step", &widget::step}})
+            {
+                if (entry.*field)
+                {
+                    out[key] = *(entry.*field);
+                }
+            }
+            if (!entry.image.empty())
+            {
+                out["image"] = entry.image;
             }
             if (!entry.classes.empty())
             {
@@ -1051,6 +1076,7 @@ namespace rendering_engine::ui
 
         const stylesheet named = named_style_rules(doc);
         std::vector<const stylesheet*> cascade;
+        cascade.push_back(&default_widget_stylesheet());
         cascade.push_back(&named);
         cascade.insert(cascade.end(), sources.stylesheets.begin(), sources.stylesheets.end());
         cascade.push_back(&doc.rules);
@@ -1061,6 +1087,11 @@ namespace rendering_engine::ui
     const widget* find_widget(const document& doc, std::string_view name)
     {
         return find_in(doc.widgets, name);
+    }
+
+    widget* find_widget(document& doc, std::string_view name)
+    {
+        return const_cast<widget*>(find_in(doc.widgets, name));
     }
 
     widget* widget_at(document& doc, const std::vector<std::size_t>& path)
@@ -1094,8 +1125,37 @@ namespace rendering_engine::ui
             return "panel";
         case widget_kind::label:
             return "label";
+        case widget_kind::button:
+            return "button";
+        case widget_kind::toggle:
+            return "toggle";
+        case widget_kind::slider:
+            return "slider";
+        case widget_kind::progress_bar:
+            return "progress_bar";
+        case widget_kind::image:
+            return "image";
         }
         return "panel";
+    }
+
+    std::optional<widget_kind> kind_from_name(std::string_view name)
+    {
+        for (const widget_kind kind : {widget_kind::group,
+                                       widget_kind::panel,
+                                       widget_kind::label,
+                                       widget_kind::button,
+                                       widget_kind::toggle,
+                                       widget_kind::slider,
+                                       widget_kind::progress_bar,
+                                       widget_kind::image})
+        {
+            if (kind_name(kind) == name)
+            {
+                return kind;
+            }
+        }
+        return std::nullopt;
     }
 
     std::string color_to_hex(const assets::color& value)

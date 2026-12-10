@@ -20,6 +20,7 @@
 #include <rendering_engine/ui/label.hpp>
 #include <rendering_engine/ui/layout_rect.hpp>
 #include <rendering_engine/ui/panel.hpp>
+#include <rendering_engine/ui/widgets.hpp>
 #include <runtime/ui_instance.hpp>
 
 namespace alpha

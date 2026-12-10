@@ -282,6 +282,17 @@ namespace rendering_engine
             return m_ui_elements.values();
         }
 
+        /**
+         * @brief Where the proxy @p element names stands in @ref ui_elements,
+         *        its paint order; @c npos for a stale handle.
+         */
+        std::size_t ui_element_position(ui_proxy_handle element) const noexcept
+        {
+            const ui_proxy* proxy = m_ui_elements.get(element);
+            return proxy != nullptr ? static_cast<std::size_t>(proxy - m_ui_elements.values().data())
+                                    : static_cast<std::size_t>(-1);
+        }
+
         /** @brief The handle of the proxy at @p position of @ref ui_elements. */
         ui_proxy_handle ui_element_at(std::size_t position) const noexcept
         {
