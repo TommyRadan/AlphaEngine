@@ -384,11 +384,12 @@ jobs:
       - name: Build engine and unit tests
         run: cmake --build build --target alpha_tests alpha_cook
 
-      # The slowest passing run, under the sanitizers, takes about a minute and
-      # a half, so a hang fails the step in minutes; the last [case] line of its
-      # log names the case.
+      # The slowest passing run, under the sanitizers, takes about ten minutes,
+      # most of it in the cases that compile shaders with DXC, so a hang fails
+      # the step within half an hour; the last [case] line of its log names the
+      # case.
       - name: Unit tests
-        timeout-minutes: 10
+        timeout-minutes: 30
         env:
           ALPHAENGINE_TESTS_TRACE_CASES: 1
         run: ./Binaries/alpha_tests
