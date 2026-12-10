@@ -78,7 +78,11 @@
  *   its pieces, as @c cooked/<guid>.afrac, so cooked content breaks
  *   without fracturing anything;
  * - every **world** of the game's (@c .world.json, assets/world_layout.hpp)
- *   at its own path, once it parses, and, when it gives an HLOD distance,
+ *   at its own path, once it parses; a world edited as one (its
+ *   @c objects, assets/world_partition.hpp) partitioned again first by what
+ *   its objects draw, its cells and persistent level written whole as
+ *   @c <world>.partition/<name>.scene.json in place of those it lists;
+ *   and, when it gives an HLOD distance,
  *   with each cell given an HLOD (assets/hlod_build.hpp) built from its
  *   scene's static meshes: the merged, simplified mesh as a cooked model,
  *   @c cooked/<guid>.amodel, which the manifest lists for the source path

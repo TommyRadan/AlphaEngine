@@ -97,6 +97,14 @@ namespace assets
             }
             layout.persistent_level = level->get<std::string>();
         }
+        if (const auto objects = document.find("objects"); objects != document.end())
+        {
+            if (read_version < 2 || !objects->is_string() || objects->get<std::string>().empty())
+            {
+                return fail("\"objects\" is not a scene file's path of a world of version 2");
+            }
+            layout.objects = objects->get<std::string>();
+        }
         const std::optional<double> cell_size = number_or(document, "cell_size", 0.0);
         if (!cell_size || *cell_size < 0.0)
         {
@@ -268,6 +276,10 @@ namespace assets
         if (!layout.persistent_level.empty())
         {
             document["persistent_level"] = layout.persistent_level;
+        }
+        if (!layout.objects.empty())
+        {
+            document["objects"] = layout.objects;
         }
         document["streaming"] = {{"unload_margin", layout.streaming.unload_margin},
                                  {"max_loaded_cells", layout.streaming.max_loaded_cells},

@@ -511,6 +511,8 @@ That main-thread work runs in the `"world_streaming"` profiler zone,
 whose time and cell counts, in all and grid by grid, `world_streamer::stats` holds and a `--stats-out` line carries as its `world` object while a world is loaded;
 it streams from loose content or a cooked archive alike.
 Tools read the layout and every cell's state (`world_streamer::layout`, `cells`), and Lua does through the `world` table.
+A world is edited as one scene when it names its `objects` (`assets/world_partition.hpp`): each object's root carries a `world_object_component` (`"world_object"`: its `grid`, or `always_loaded`),
+and a partition — an editor's save, Lua's `world.partition(path)`, and the cook again — sorts the objects into the cells of their grids and the persistent level, which then stream as cells written one by one.
 
 `runtime::instantiate_ui` (`runtime/ui_instance.hpp`) builds a UI document's widgets (`rendering_engine/ui/document.hpp`, read with `load_ui_document`) as nodes under a node,
 one per widget with its panel or label, and returns them by name (`ui_instance::find`, `element`), so a behaviour binds its callbacks to them right after;

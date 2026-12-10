@@ -39,6 +39,13 @@
  * (assets/hlod_build.hpp), is what the cook writes into the world it cooks;
  * a source world names none.
  *
+ * A world to edit as one names its objects' scene file, @c "objects": a
+ * scene, split one file per object, whose objects @c assets::partition_world
+ * (assets/world_partition.hpp) sorts into the cells of their grids and the
+ * persistent level, writing the cells and the @c cells list; the cook does so
+ * again as it cooks the world. A world without @c objects is written cell by
+ * cell.
+ *
  * Version 1 has no @c grids: its cells stream on one grid, named @c main,
  * with the world's @c cell_size, @c max_loaded_cells and @c budget_ms and
  * the sources' radii as its range, which is how it reads.
@@ -127,6 +134,13 @@ namespace assets
     struct world_layout
     {
         std::string persistent_level; ///< a scene file by GUID or path; empty for none
+        /**
+         * @brief The scene file, by path, holding the world's objects as one
+         *        world to edit, which @c assets::partition_world sorts into
+         *        the cells and the persistent level (assets/world_partition.hpp);
+         *        empty for a world written cell by cell.
+         */
+        std::string objects;
         /** @brief The size of the first grid's cells, as version 1 gives it; @ref grids holds each grid's own. */
         float cell_size{0.0f};
         world_streaming_settings streaming{};

@@ -1730,6 +1730,10 @@ world = {}
 ---@param reference string
 ---@return boolean
 function world.load(reference) end
+--- Sorts the objects of a world edited as one, the world file at path under the loose content root, into its cells
+--- and persistent level, and writes them and the world; an error when there is no loose content or it fails.
+---@param path string
+function world.partition(path) end
 --- Unloads the world's cells and persistent level at the next update.
 function world.unload() end
 --- Whether a world is loaded or asked for.

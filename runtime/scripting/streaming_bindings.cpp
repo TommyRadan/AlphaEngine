@@ -14,7 +14,9 @@
 #include <span>
 #include <string>
 
+#include <assets/asset_database.hpp>
 #include <assets/world_layout.hpp>
+#include <assets/world_partition.hpp>
 #include <core/math/dvec3.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/world_streaming.hpp>
@@ -41,6 +43,22 @@ void runtime::scripting::bind_world_streaming(script_host::state& host)
     // world.load(reference): loads the world file a GUID or path names, in place of any world, at the next update;
     // false, with an error logged, when it cannot be read or parsed.
     table["load"] = [owner](const std::string& reference) { return streamer_of(*owner).load_world(reference); };
+    // world.partition(path): sorts the objects of the world file at path, under the loose content root, into its
+    // cells and persistent level and writes them and the world (assets/world_partition.hpp); an error when there
+    // is no loose content or it fails.
+    table["partition"] = [owner](const std::string& path)
+    {
+        const assets::asset_database* database = owner->services != nullptr ? owner->services->asset_database : nullptr;
+        if (database == nullptr || database->cooked())
+        {
+            raise("world.partition: there is no loose content to partition a world in");
+        }
+        std::string error;
+        if (!assets::partition_world_file(database->root(), path, {}, &error))
+        {
+            raise("world.partition: " + error);
+        }
+    };
     // world.unload(): unloads the world's cells and persistent level at the next update.
     table["unload"] = [owner]() { streamer_of(*owner).unload_world(); };
     // world.loaded(): whether a world is loaded or asked for.

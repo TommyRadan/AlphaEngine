@@ -111,6 +111,8 @@ target_sources(alpha_assets PRIVATE
     string_table.hpp
     world_layout.cpp
     world_layout.hpp
+    world_partition.cpp
+    world_partition.hpp
     tangent.cpp
     tangent.hpp
     terrain.cpp
