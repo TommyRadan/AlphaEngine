@@ -87,7 +87,8 @@ void runtime::audio_event_component::on_attach(node& owner)
 {
     const engine_services* services = services_of(owner);
     m_middleware = services != nullptr ? services->audio_middleware : nullptr;
-    m_attributes = audio_attributes_of(owner.world_matrix(), core::math::vec3{0.0f, 0.0f, 0.0f});
+    // The velocity is measured from here on.
+    m_attributes = audio_attributes_of(owner.world_matrix(), m_velocity.measure(owner.world_position(), 0.0));
     m_attached = true;
     if (m_config.play_on_attach)
     {
@@ -97,12 +98,7 @@ void runtime::audio_event_component::on_attach(node& owner)
 
 void runtime::audio_event_component::sync(node& owner, double delta_seconds)
 {
-    const core::math::vec3 previous = m_attributes.position;
-    const core::math::mat4 world = owner.world_matrix();
-    const core::math::vec3 position{world.m[12], world.m[13], world.m[14]};
-    const core::math::vec3 velocity =
-        delta_seconds > 0.0 ? (position - previous) / static_cast<float>(delta_seconds) : core::math::vec3{};
-    m_attributes = audio_attributes_of(world, velocity);
+    m_attributes = audio_attributes_of(owner.world_matrix(), m_velocity.measure(owner.world_position(), delta_seconds));
     if (m_middleware != nullptr && m_instance != 0 && m_config.spatial)
     {
         m_middleware->set_event_3d_attributes(m_instance, m_attributes);

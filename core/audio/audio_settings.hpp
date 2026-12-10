@@ -31,7 +31,11 @@ namespace core
      *        (`panning` or `hrtf`), `ALPHAENGINE_AUDIO_SPATIALIZATION` and
      *        `--audio-spatialization`; and how many voices are real at once,
      *        `audio.max_voices` (1 to @c audio::k_max_voices),
-     *        `ALPHAENGINE_AUDIO_MAX_VOICES` and `--audio-max-voices`.
+     *        `ALPHAENGINE_AUDIO_MAX_VOICES` and `--audio-max-voices`; and the
+     *        world's Doppler (@c audio_doppler), `audio.speed_of_sound` in
+     *        metres a second and `audio.doppler_scale` (0 for none),
+     *        `ALPHAENGINE_AUDIO_SPEED_OF_SOUND`, `--audio-speed-of-sound`,
+     *        `ALPHAENGINE_AUDIO_DOPPLER_SCALE` and `--audio-doppler-scale`.
      */
     struct audio_settings
     {
@@ -47,16 +51,22 @@ namespace core
         audio_spatialization spatialization{audio_spatialization::panning};
         /** @brief The most voices the mix plays at once; the rest are virtual (@c audio::set_max_voices). */
         unsigned int max_voices{32};
+        /** @brief The speed of sound, in metres a second, Doppler shifts by (@c audio::set_doppler). */
+        float speed_of_sound{343.0f};
+        /** @brief How strongly every voice's velocity counts for Doppler: 0 for none, 1 as in air. */
+        float doppler_scale{1.0f};
     };
 
     /** @brief Registers @ref audio_settings as the `audio` section of @p registry, backed by @p out. */
     ALPHA_API void register_settings(settings_registry& registry, audio_settings& out);
 
-    /** @brief Sets the built-in buses of @p mixer to the volumes @p settings holds, its spatialization and its voices.
+    /**
+     * @brief Sets the built-in buses of @p mixer to the volumes @p settings holds, its spatialization, its voices and
+     *        its Doppler.
      */
     ALPHA_API void apply_settings(audio& mixer, const audio_settings& settings);
 
-    /** @brief The volumes the built-in buses of @p mixer have now, its spatialization and its voices. */
+    /** @brief The volumes the built-in buses of @p mixer have now, its spatialization, its voices and its Doppler. */
     ALPHA_API audio_settings capture_settings(const audio& mixer);
 
     /** @brief @p settings as the `audio` object of `settings.json` holds them. */

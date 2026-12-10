@@ -202,6 +202,18 @@ namespace runtime
          */
         void set_position(sound_instance_id id, const core::math::dvec3& position);
 
+        /**
+         * @brief Gives @p id's voices, and those it starts later, the velocity
+         *        and facing @p velocity and @p direction (@c core::audio::set_motion).
+         */
+        void set_motion(sound_instance_id id, const core::math::vec3& velocity, const core::math::vec3& direction);
+
+        /** @brief Gives @p id's voices, and those it starts later, @p shape (@c core::audio::set_shape). */
+        void set_shape(sound_instance_id id, const core::audio_spatial_shape& shape);
+
+        /** @brief The Doppler ratio of @p id's first voice playing (@c core::audio::doppler_rate); 1 for none. */
+        float doppler_rate(sound_instance_id id) const;
+
         /** @brief Gives @p id the gain @p gain in place of the one it was played with, under what its tree gives. */
         void set_gain(sound_instance_id id, float gain);
 

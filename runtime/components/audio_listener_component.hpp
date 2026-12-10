@@ -11,6 +11,8 @@
 #include <cstdint>
 
 #include <core/export.hpp>
+#include <core/math/vec3.hpp>
+#include <runtime/components/audio_velocity.hpp>
 
 namespace core
 {
@@ -49,9 +51,36 @@ namespace runtime
 
         /**
          * @brief Pushes @p owner's world-space position, right axis and up
-         *        axis to the audio subsystem. Run by the engine's audio stage.
+         *        axis to the audio subsystem, and its velocity over the
+         *        @p delta_seconds of real time since the last sync (for
+         *        Doppler; see @ref audio_velocity_tracker). Run by the
+         *        engine's audio stage.
          */
-        void sync(node& owner);
+        void sync(node& owner, double delta_seconds = 0.0);
+
+        /** @brief Reports @p velocity, in metres a second, from now on in place of the measured one. */
+        void set_velocity(const core::math::vec3& velocity) noexcept
+        {
+            m_velocity.set_explicit(velocity);
+        }
+
+        /** @brief Measures the velocity again from the node's movement. */
+        void clear_velocity() noexcept
+        {
+            m_velocity.clear_explicit();
+        }
+
+        /** @brief Forgets the last position, so a teleport does not read as a burst of speed. */
+        void reset_velocity() noexcept
+        {
+            m_velocity.reset();
+        }
+
+        /** @brief The velocity the last sync handed the mixer. */
+        const core::math::vec3& velocity() const noexcept
+        {
+            return m_velocity.velocity();
+        }
 
         /** @brief Unregisters the listener. */
         void on_destroy();
@@ -81,6 +110,7 @@ namespace runtime
         // on_attach; null before that, or without one.
         core::audio* m_audio{nullptr};
         std::uint32_t m_token{0}; // a core::audio::listener_token; 0 names none
+        audio_velocity_tracker m_velocity;
     };
 
     /**
@@ -89,7 +119,9 @@ namespace runtime
      *        frame. The mix's origin moves to the active listener first
      *        (@c core::audio::set_origin), and every position is handed over
      *        relative to it, so a listener far from the world's origin hears
-     *        the same gains and pans as one at it.
+     *        the same gains and pans as one at it. The listeners' and the
+     *        spatial sources' velocities, for Doppler, are measured over
+     *        @p real_delta_seconds (zero for none).
      */
-    ALPHA_API void sync_audio_poses(scene_manager& scenes, core::audio& mixer);
+    ALPHA_API void sync_audio_poses(scene_manager& scenes, core::audio& mixer, double real_delta_seconds = 0.0);
 } // namespace runtime

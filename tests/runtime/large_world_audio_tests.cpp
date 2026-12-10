@@ -256,3 +256,57 @@ TEST_CASE("large world audio: a reverb zone 100 km from the origin weighs the li
     REQUIRE(near < 1.0f);
     CHECK(far == doctest::Approx(near).epsilon(1e-5));
 }
+
+TEST_CASE("large world audio: a source's and the listener's velocities come from their movement, far from the origin")
+{
+    audio_scene audio;
+    const math::dvec3 far{100000.0, 0.0, 0.0};
+    runtime::node& ears = audio.scene().create_node(core::string_id{"ears"});
+    ears.transform.set_position(far);
+    ears.add_component(runtime::audio_listener_component{});
+    runtime::audio_source_component::config settings;
+    settings.clip = constant_clip();
+    settings.loop = true;
+    settings.spatial = true;
+    settings.play_on_attach = true;
+    settings.doppler = 1.0f;
+    runtime::node& drone = audio.scene().create_node(core::string_id{"drone"});
+    drone.transform.set_position(far + math::dvec3{0.0, 50.0, 0.0});
+    drone.add_component(runtime::audio_source_component{settings});
+    const auto step = [&audio](double seconds)
+    {
+        audio.scenes.apply_deferred();
+        audio.scenes.propagate_transforms();
+        runtime::sync_audio_poses(audio.scenes, *audio.mixer, seconds);
+        audio.mixer->update(0.0);
+    };
+    step(0.1);
+    runtime::audio_source_component* source = drone.get_component<runtime::audio_source_component>();
+    REQUIRE(source != nullptr);
+    CHECK(source->doppler_rate() == 1.0f);
+
+    // A tenth of the speed of sound towards the listener: a tenth of a second, 3.43 m.
+    drone.transform.set_position(far + math::dvec3{0.0, 50.0 - 3.43, 0.0});
+    step(0.1);
+    CHECK(source->velocity().y == doctest::Approx(-34.3f).epsilon(0.001));
+    CHECK(source->doppler_rate() == doctest::Approx(343.0f / (343.0f - 34.3f)).epsilon(0.001));
+
+    // A teleport reads as still, not as a burst of speed.
+    source->reset_velocity();
+    drone.transform.set_position(far + math::dvec3{0.0, 500.0, 0.0});
+    step(0.1);
+    CHECK(source->velocity().y == 0.0f);
+    CHECK(source->doppler_rate() == 1.0f);
+
+    // An explicit velocity holds until cleared; the listener's own movement counts too.
+    source->set_velocity({0.0f, 34.3f, 0.0f});
+    step(0.1);
+    CHECK(source->doppler_rate() == doctest::Approx(343.0f / (343.0f + 34.3f)).epsilon(0.001));
+    source->clear_velocity();
+    step(0.1);
+    ears.transform.set_position(far + math::dvec3{0.0, 3.43, 0.0});
+    step(0.1);
+    CHECK(ears.get_component<runtime::audio_listener_component>()->velocity().y ==
+          doctest::Approx(34.3f).epsilon(0.001));
+    CHECK(source->doppler_rate() == doctest::Approx((343.0f + 34.3f) / 343.0f).epsilon(0.001));
+}

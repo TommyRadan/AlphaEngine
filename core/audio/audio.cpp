@@ -47,6 +47,45 @@ namespace core
             return pitch > 0.0f ? pitch : 1.0f;
         }
 
+        core::math::vec3 finite_or_zero(const core::math::vec3& value) noexcept
+        {
+            return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z) ? value
+                                                                                              : core::math::vec3{};
+        }
+
+        float finite_or(float value, float fallback) noexcept
+        {
+            return std::isfinite(value) ? value : fallback;
+        }
+
+        // @p shape with its values made usable: no negative or non-finite factor, radius or gain, the cones within a
+        // full turn, the outer one no narrower than the inner, and the air's curve sanitized.
+        audio_spatial_shape sanitized_shape(const audio_spatial_shape& shape) noexcept
+        {
+            audio_spatial_shape sane = shape;
+            sane.doppler = std::max(finite_or(shape.doppler, 1.0f), 0.0f);
+            sane.spread = std::max(finite_or(shape.spread, 0.0f), 0.0f);
+            sane.cone.inner_angle =
+                std::clamp(finite_or(shape.cone.inner_angle, core::math::two_pi), 0.0f, core::math::two_pi);
+            sane.cone.outer_angle = std::clamp(
+                finite_or(shape.cone.outer_angle, core::math::two_pi), sane.cone.inner_angle, core::math::two_pi);
+            sane.cone.outer_gain = std::clamp(finite_or(shape.cone.outer_gain, 1.0f), 0.0f, 1.0f);
+            sane.cone.outer_cutoff =
+                std::clamp(finite_or(shape.cone.outer_cutoff, k_audio_open_cutoff), 10.0f, k_audio_open_cutoff);
+            sane.air.cutoff = std::clamp(finite_or(shape.air.cutoff, k_audio_open_cutoff), 10.0f, k_audio_open_cutoff);
+            sane.air.curve = sanitize(shape.air.curve);
+            return sane;
+        }
+
+        // The Doppler ratio of frame @p frame of a block of @p frames of a
+        // voice, ramping from its block's start to its end.
+        template<typename Voice>
+        double doppler_at(const Voice& v, std::size_t frame, std::size_t frames) noexcept
+        {
+            const float along = static_cast<float>(frame + 1) / static_cast<float>(std::max<std::size_t>(frames, 1));
+            return static_cast<double>(v.doppler_from + (v.doppler_to - v.doppler_from) * along);
+        }
+
         bool same_pose(const core::math::vec3& a, const core::math::vec3& b) noexcept
         {
             return a.x == b.x && a.y == b.y && a.z == b.z;
@@ -580,6 +619,8 @@ namespace core
                 return 0.0f;
             }
             gain *= attenuation_gain(record.attenuation, distance_of(record)) * record.occlusion_gain;
+            gain *=
+                cone_filtering(record.shape.cone, record.direction, active_listener()->position - record.position).gain;
         }
         // The buses it passes through on the way to the device.
         for (audio_bus_id bus = record.bus; bus < m_buses.size(); bus = m_buses[bus].parent)
@@ -640,6 +681,9 @@ namespace core
         change.spatial = record.spatial;
         change.paused = record.paused;
         change.position = record.position;
+        change.velocity = record.velocity;
+        change.direction = record.direction;
+        change.shape = record.shape;
         change.attenuation = record.attenuation;
         change.occlusion_gain = record.occlusion_gain;
         change.occlusion_cutoff = record.occlusion_cutoff;
@@ -767,6 +811,9 @@ namespace core
         incoming.loop = params.loop;
         incoming.spatial = params.spatial;
         incoming.position = params.position;
+        incoming.velocity = finite_or_zero(params.velocity);
+        incoming.direction = finite_or_zero(params.direction);
+        incoming.shape = sanitized_shape(params.shape);
         audio_attenuation attenuation;
         attenuation.curve = params.curve;
         attenuation.min_distance = params.min_distance;
@@ -1166,6 +1213,61 @@ namespace core
             change.position = position;
             post_voice(*record, change);
         }
+    }
+
+    void audio::set_motion(audio_voice_id id, const core::math::vec3& velocity, const core::math::vec3& direction)
+    {
+        if (voice_record* record = resolve(id))
+        {
+            record->velocity = finite_or_zero(velocity);
+            record->direction = finite_or_zero(direction);
+            command change;
+            change.kind = command_kind::set_motion;
+            change.velocity = record->velocity;
+            change.direction = record->direction;
+            post_voice(*record, change);
+        }
+    }
+
+    void audio::set_shape(audio_voice_id id, const audio_spatial_shape& shape)
+    {
+        if (voice_record* record = resolve(id))
+        {
+            record->shape = sanitized_shape(shape);
+            command change;
+            change.kind = command_kind::set_shape;
+            change.shape = record->shape;
+            post_voice(*record, change);
+        }
+    }
+
+    float audio::doppler_rate(audio_voice_id id) const
+    {
+        const voice_record* record = resolve(id);
+        const listener_record* listener = active_listener();
+        if (record == nullptr || !record->spatial || listener == nullptr)
+        {
+            return 1.0f;
+        }
+        return doppler_ratio(record->position,
+                             record->velocity,
+                             listener->position,
+                             listener->velocity,
+                             record->shape.doppler,
+                             m_doppler);
+    }
+
+    void audio::set_doppler(const audio_doppler& doppler)
+    {
+        audio_doppler sane;
+        sane.speed_of_sound =
+            std::isfinite(doppler.speed_of_sound) && doppler.speed_of_sound > 1.0f ? doppler.speed_of_sound : 343.0f;
+        sane.scale = std::isfinite(doppler.scale) ? std::max(doppler.scale, 0.0f) : 0.0f;
+        m_doppler = sane;
+        command change;
+        change.kind = command_kind::set_doppler;
+        change.doppler = sane;
+        post(change);
     }
 
     void audio::set_attenuation(audio_voice_id id, float min_distance, float max_distance, float rolloff)
@@ -1705,6 +1807,18 @@ namespace core
         set_listener_transform(token, position, right, core::math::world_up);
     }
 
+    void audio::set_listener_velocity(listener_token token, const core::math::vec3& velocity)
+    {
+        for (listener_record& r : m_listeners)
+        {
+            if (r.token == token)
+            {
+                r.velocity = finite_or_zero(velocity);
+                return;
+            }
+        }
+    }
+
     void audio::set_spatialization(audio_spatialization mode)
     {
         if (mode == m_spatialization)
@@ -1756,11 +1870,13 @@ namespace core
         {
             pose.present = true;
             pose.position = listener->position;
+            pose.velocity = listener->velocity;
             pose.right = listener->right;
             pose.up = listener->up;
         }
         if (pose.present == m_posted_listener.present && same_pose(pose.position, m_posted_listener.position) &&
-            same_pose(pose.right, m_posted_listener.right) && same_pose(pose.up, m_posted_listener.up))
+            same_pose(pose.velocity, m_posted_listener.velocity) && same_pose(pose.right, m_posted_listener.right) &&
+            same_pose(pose.up, m_posted_listener.up))
         {
             return;
         }
@@ -1769,6 +1885,7 @@ namespace core
         change.kind = command_kind::set_listener;
         change.has_listener = pose.present;
         change.position = pose.position;
+        change.velocity = pose.velocity;
         change.right = pose.right;
         change.up = pose.up;
         post(change);
@@ -1835,6 +1952,7 @@ namespace core
             listener_pose& listener = m_mixer.listener;
             listener.present = change.has_listener;
             listener.position = change.position;
+            listener.velocity = change.velocity;
             listener.right = change.right;
             listener.up = change.up;
             // The head model's frame: the right axis as it is, the up axis
@@ -1853,6 +1971,11 @@ namespace core
         if (change.kind == command_kind::set_spatialization)
         {
             m_mixer.spatialization = change.spatialization;
+            return;
+        }
+        if (change.kind == command_kind::set_doppler)
+        {
+            m_mixer.doppler = change.doppler;
             return;
         }
         if (change.kind == command_kind::set_duck)
@@ -1926,6 +2049,16 @@ namespace core
             v.loop = change.loop;
             v.spatial = change.spatial;
             v.position = change.position;
+            v.velocity = change.velocity;
+            v.direction = change.direction;
+            v.spatial_shape = change.shape;
+            v.spatial_gain = 1.0f;
+            v.spatial_cutoff = k_open_cutoff;
+            v.shaping_fresh = true;
+            v.doppler = 1.0f;
+            v.doppler_from = 1.0f;
+            v.doppler_to = 1.0f;
+            v.spread = 0.0f;
             v.attenuation = change.attenuation;
             v.bus = change.bus;
             v.occlusion_gain_target = change.occlusion_gain;
@@ -1991,7 +2124,15 @@ namespace core
         case command_kind::set_stop_frame:
             v.stop_frame = change.stop_frame;
             break;
+        case command_kind::set_motion:
+            v.velocity = change.velocity;
+            v.direction = change.direction;
+            break;
+        case command_kind::set_shape:
+            v.spatial_shape = change.shape;
+            break;
         case command_kind::play:
+        case command_kind::set_doppler:
         case command_kind::set_time_scale:
         case command_kind::set_listener:
         case command_kind::set_spatialization:
@@ -2045,16 +2186,19 @@ namespace core
                            float left_gain,
                            float right_gain,
                            bool binaural,
+                           float centre_gain,
                            float* out,
                            std::size_t begin,
                            std::size_t end) noexcept
     {
         audio_stream& stream = *v.stream;
-        // The file plays at its own rate, resampled to the mixer's.
-        const double step = rate * static_cast<double>(stream.sample_rate()) / static_cast<double>(k_mixer_sample_rate);
+        // The file plays at its own rate, resampled to the mixer's, and shifted by Doppler.
+        const double file_step =
+            rate * static_cast<double>(stream.sample_rate()) / static_cast<double>(k_mixer_sample_rate);
         const std::uint64_t file_frames = stream.file_frames();
         for (std::size_t i = begin; i < end; ++i)
         {
+            const double step = file_step * doppler_at(v, i, v.shaping_frames);
             const auto base = static_cast<std::uint64_t>(v.cursor);
             if (!stream.loop() && base >= file_frames)
             {
@@ -2086,7 +2230,7 @@ namespace core
             v.shape(left, right, i);
             if (binaural)
             {
-                v.place_binaurally(left, right, i, left_gain, right_gain, out + i * 2);
+                v.place_binaurally(left, right, i, left_gain, right_gain, centre_gain, out + i * 2);
             }
             else
             {
@@ -2102,12 +2246,23 @@ namespace core
     {
         const float block_seconds = static_cast<float>(frame_count) / static_cast<float>(k_mixer_sample_rate);
         const float step = 1.0f - std::exp(-block_seconds / k_occlusion_ease_seconds);
+        // The occlusion's gain and cutoff with the cone's and the air's: the
+        // gains multiplied, the lowest cutoff; a voice's first block takes
+        // them at once.
+        const float gain_target = v.occlusion_gain_target * v.spatial_gain;
+        const float cutoff_target = std::min(v.occlusion_cutoff_target, v.spatial_cutoff);
+        if (v.shaping_fresh)
+        {
+            v.occlusion_gain = gain_target;
+            v.occlusion_log_cutoff = std::log(cutoff_target);
+            v.shaping_fresh = false;
+        }
         v.shaping_from = v.occlusion_gain;
-        v.occlusion_gain += (v.occlusion_gain_target - v.occlusion_gain) * step;
+        v.occlusion_gain += (gain_target - v.occlusion_gain) * step;
         v.shaping_to = v.occlusion_gain;
         v.shaping_frames = std::max<std::size_t>(frame_count, 1);
         // The cutoff eases evenly in octaves, through its logarithm.
-        v.occlusion_log_cutoff += (std::log(v.occlusion_cutoff_target) - v.occlusion_log_cutoff) * step;
+        v.occlusion_log_cutoff += (std::log(cutoff_target) - v.occlusion_log_cutoff) * step;
         const float cutoff = std::exp(v.occlusion_log_cutoff);
         // A one-pole low-pass, -3 dB at the cutoff; open at and above k_open_cutoff.
         v.filter_coefficient =
@@ -2170,9 +2325,15 @@ namespace core
         float left_gain = 0.0f;
         float right_gain = 0.0f;
         // The head model's cues and gain for the voice in this block, should
-        // it place the voice: straight ahead and silent without a listener.
+        // it place the voice: straight ahead and silent without a listener;
+        // and the gain of what of a spread voice plays around the head.
         hrtf_direction direction;
         float binaural_gain = 0.0f;
+        float centre_gain = 0.0f;
+        float doppler_target = 1.0f;
+        v.spatial_gain = 1.0f;
+        v.spatial_cutoff = k_open_cutoff;
+        v.spread = 0.0f;
         if (v.spatial)
         {
             // No listener: keep the voice advancing (see the class docs
@@ -2192,9 +2353,22 @@ namespace core
                                  core::math::dot(unit, listener.head_forward)};
                 }
 
+                // Its cone and the air filter it with its occlusion; its size
+                // widens it from a point towards all around the listener.
+                const audio_filtering cone = cone_filtering(v.spatial_shape.cone, v.direction, -offset);
+                v.spatial_gain = cone.gain;
+                v.spatial_cutoff = std::min(cone.cutoff, air_cutoff(v.spatial_shape.air, distance));
+                v.spread = spread_width(v.spatial_shape.spread, distance);
                 const float attenuation = attenuation_gain(v.attenuation, distance);
-                pan_gains(v.gain * attenuation, pan, left_gain, right_gain);
-                binaural_gain = v.gain * attenuation;
+                pan_gains(v.gain * attenuation, pan * (1.0f - v.spread), left_gain, right_gain);
+                binaural_gain = v.gain * attenuation * (1.0f - v.spread);
+                centre_gain = v.gain * attenuation * v.spread;
+                doppler_target = doppler_ratio(v.position,
+                                               v.velocity,
+                                               listener.position,
+                                               listener.velocity,
+                                               v.spatial_shape.doppler,
+                                               m_mixer.doppler);
             }
         }
         else
@@ -2202,6 +2376,14 @@ namespace core
             pan_gains(v.gain, v.pan, left_gain, right_gain);
         }
 
+        // Doppler eases as the occlusion does, the block's rate ramping
+        // across it, so a change of speed glides rather than clicks; a voice's
+        // first block starts at its ratio.
+        const float block_seconds = static_cast<float>(frame_count) / static_cast<float>(k_mixer_sample_rate);
+        v.doppler_from = v.shaping_fresh ? doppler_target : v.doppler;
+        v.doppler = v.doppler_from +
+                    (doppler_target - v.doppler_from) * (1.0f - std::exp(-block_seconds / k_occlusion_ease_seconds));
+        v.doppler_to = v.doppler;
         ease_occlusion(v, frame_count);
         // The fade of voice management: in or out across this block, by a
         // block's worth.
@@ -2217,7 +2399,7 @@ namespace core
         }
         if (v.stream != nullptr)
         {
-            mix_stream(v, index, rate, left_gain, right_gain, binaural, out, begin, end);
+            mix_stream(v, index, rate, left_gain, right_gain, binaural, centre_gain, out, begin, end);
             if (stopping && v.active)
             {
                 finish(v, index);
@@ -2228,11 +2410,14 @@ namespace core
 
         const std::vector<float>& samples = v.clip->samples;
         const std::size_t clip_frames = v.clip->frame_count;
-        // The clip plays at its own rate, resampled to the mixer's.
-        const double step = rate * static_cast<double>(v.clip->sample_rate) / static_cast<double>(k_mixer_sample_rate);
+        // The clip plays at its own rate, resampled to the mixer's, and
+        // shifted by Doppler.
+        const double clip_step =
+            rate * static_cast<double>(v.clip->sample_rate) / static_cast<double>(k_mixer_sample_rate);
 
         for (std::size_t i = begin; i < end; ++i)
         {
+            const double step = clip_step * doppler_at(v, i, v.shaping_frames);
             const auto base = static_cast<std::size_t>(v.cursor);
             if (base >= clip_frames)
             {
@@ -2247,7 +2432,7 @@ namespace core
 
             if (binaural)
             {
-                v.place_binaurally(l, r, i, left_gain, right_gain, out + i * 2);
+                v.place_binaurally(l, r, i, left_gain, right_gain, centre_gain, out + i * 2);
             }
             else
             {

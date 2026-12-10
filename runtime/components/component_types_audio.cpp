@@ -121,6 +121,16 @@ namespace
                              settings.occlusion_time);
     }
 
+    // Sets @p source's cone to its settings with @p edit applied.
+    template<typename Edit>
+    void edit_cone(audio_source_component& source, Edit edit)
+    {
+        source_config settings = source.configuration();
+        edit(settings);
+        source.set_cone(
+            settings.cone_inner_angle, settings.cone_outer_angle, settings.cone_outer_gain, settings.cone_outer_cutoff);
+    }
+
     std::vector<core::math::vec3> curve_points_of(const audio_source_component& source)
     {
         std::vector<core::math::vec3> points;
@@ -263,6 +273,52 @@ namespace
                 [](audio_source_component& source, float value)
                 { edit_occlusion(source, [value](source_config& c) { c.occlusion_time = value; }); })
             .when(is_occluded)
+            .field(
+                "doppler",
+                [](const audio_source_component& source) { return source.configuration().doppler; },
+                [](audio_source_component& source, float value) { source.set_doppler(value); })
+            .when(is_spatial)
+            .field(
+                "cone_inner_angle",
+                [](const audio_source_component& source) { return source.configuration().cone_inner_angle; },
+                [](audio_source_component& source, float value)
+                { edit_cone(source, [value](source_config& c) { c.cone_inner_angle = value; }); })
+            .when(is_spatial)
+            .field(
+                "cone_outer_angle",
+                [](const audio_source_component& source) { return source.configuration().cone_outer_angle; },
+                [](audio_source_component& source, float value)
+                { edit_cone(source, [value](source_config& c) { c.cone_outer_angle = value; }); })
+            .when(is_spatial)
+            .field(
+                "cone_outer_gain",
+                [](const audio_source_component& source) { return source.configuration().cone_outer_gain; },
+                [](audio_source_component& source, float value)
+                { edit_cone(source, [value](source_config& c) { c.cone_outer_gain = value; }); })
+            .when(is_spatial)
+            .field(
+                "cone_outer_cutoff",
+                [](const audio_source_component& source) { return source.configuration().cone_outer_cutoff; },
+                [](audio_source_component& source, float value)
+                { edit_cone(source, [value](source_config& c) { c.cone_outer_cutoff = value; }); })
+            .when(is_spatial)
+            .field(
+                "spread",
+                [](const audio_source_component& source) { return source.configuration().spread; },
+                [](audio_source_component& source, float value) { source.set_spread(value); })
+            .when(is_spatial)
+            .field(
+                "air_absorption_cutoff",
+                [](const audio_source_component& source) { return source.configuration().air_absorption_cutoff; },
+                [](audio_source_component& source, float value)
+                { source.set_air_absorption(value, source.configuration().air_absorption_distance); })
+            .when(is_spatial)
+            .field(
+                "air_absorption_distance",
+                [](const audio_source_component& source) { return source.configuration().air_absorption_distance; },
+                [](audio_source_component& source, float value)
+                { source.set_air_absorption(source.configuration().air_absorption_cutoff, value); })
+            .when(is_spatial)
             .placeholder_reason(
                 [](const audio_source_component& source) -> std::string
                 {

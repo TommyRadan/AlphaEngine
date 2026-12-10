@@ -61,6 +61,7 @@
 #include <core/export.hpp>
 #include <core/math/mat4.hpp>
 #include <core/math/vec3.hpp>
+#include <runtime/components/audio_velocity.hpp>
 
 namespace core
 {
@@ -204,8 +205,8 @@ namespace runtime
      *        one over scenes of its own.
      *
      * Velocities are the distance a node moved since the previous update
-     * over the real time between them, so a node that jumps (a teleport, a
-     * respawn) reads as fast for one frame.
+     * over the real time between them (@ref audio_velocity_tracker, as the
+     * engine's own mixer measures them for its Doppler).
      */
     class ALPHA_API audio_middleware_driver
     {
@@ -218,10 +219,9 @@ namespace runtime
                     double time_scale);
 
     private:
-        // The listener's position at the previous update, for its velocity;
-        // none before the first update that found a listener.
-        core::math::vec3 m_listener_position{0.0f, 0.0f, 0.0f};
-        bool m_has_listener{false};
+        // The listener's velocity, from its movement since the previous
+        // update that found it.
+        audio_velocity_tracker m_listener_velocity;
     };
 
     /**
