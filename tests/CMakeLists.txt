@@ -43,6 +43,11 @@ if(EMSCRIPTEN)
         -sALLOW_MEMORY_GROWTH=1
         -sSTACK_SIZE=8388608
         -sEXIT_RUNTIME=1)
+    # Threaded, main() runs on a worker of its own, so Node's main thread is
+    # free to start the threads a test makes beyond the pool.
+    if(ALPHAENGINE_WEB_THREADS)
+        target_link_options(alpha_tests PRIVATE -sPROXY_TO_PTHREAD=1)
+    endif()
 endif()
 
 # The test modules (tests/module/): shared libraries that tests load

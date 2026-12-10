@@ -131,10 +131,27 @@ foreach(feature IN LISTS ALPHAENGINE_FEATURE_NAMES)
     endif()
 endforeach()
 # Whether the engine starts threads of its own (the job pool's workers and
-# the I/O thread): everywhere but the single-threaded web build, which
-# runs jobs inline and serves I/O between frames.
+# the I/O thread): everywhere but a web build without WebAssembly threads,
+# which runs jobs inline and serves I/O between frames. A threaded web build
+# runs its threads on a pool of web workers made as the page loads
+# (cmake/web.cmake), since a thread made later starts only once the browser's
+# main thread yields; the engine starts no more threads than the pool holds
+# (ALPHA_THREAD_LIMIT).
+set(ALPHA_THREAD_LIMIT 0)
 if(EMSCRIPTEN)
-    set(ALPHA_WITH_THREADS 0)
+    option(ALPHAENGINE_WEB_THREADS
+        "Build for the web with WebAssembly threads, for a cross-origin-isolated page (OFF: single-threaded)" ON)
+    set(ALPHAENGINE_WEB_THREAD_POOL 8 CACHE STRING
+        "The web workers a threaded web build makes as its page loads, for the engine's threads")
+    if(NOT ALPHAENGINE_WEB_THREAD_POOL MATCHES "^[0-9]+$" OR ALPHAENGINE_WEB_THREAD_POOL LESS 2)
+        message(FATAL_ERROR "ALPHAENGINE_WEB_THREAD_POOL: at least 2 (the I/O thread and a job worker)")
+    endif()
+    if(ALPHAENGINE_WEB_THREADS)
+        set(ALPHA_WITH_THREADS 1)
+        set(ALPHA_THREAD_LIMIT ${ALPHAENGINE_WEB_THREAD_POOL})
+    else()
+        set(ALPHA_WITH_THREADS 0)
+    endif()
 else()
     set(ALPHA_WITH_THREADS 1)
 endif()

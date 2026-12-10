@@ -45,6 +45,8 @@
 #define ALPHA_WITH_TOOLS @ALPHA_WITH_TOOLS@
 /** @brief 1 when the engine starts threads of its own, 0 in the single-threaded web build. */
 #define ALPHA_WITH_THREADS @ALPHA_WITH_THREADS@
+/** @brief The most threads the engine starts, 0 for no limit: the threaded web build's pool of web workers. */
+#define ALPHA_THREAD_LIMIT @ALPHA_THREAD_LIMIT@
 
 namespace alpha::config
 {
@@ -72,4 +74,10 @@ namespace alpha::config
      *        build, which runs jobs inline and serves I/O between frames.
      */
     inline constexpr bool threads = ALPHA_WITH_THREADS != 0;
+    /**
+     * @brief The most threads the engine starts, the I/O thread and the job
+     *        pool's workers together, or 0 for no limit: in the threaded web
+     *        build, the web workers its page makes as it loads.
+     */
+    inline constexpr unsigned int thread_limit = ALPHA_THREAD_LIMIT;
 } // namespace alpha::config

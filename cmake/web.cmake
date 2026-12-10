@@ -19,9 +19,19 @@
 #     (a native build's Binaries/, or an installed sdk package's bin/), else
 #     built from the engine's sources by a native build of their own, run as
 #     an external project with the host's compilers.
-#   - The engine starts no thread of its own (ALPHA_WITH_THREADS is 0): the
-#     job pool runs every job inline and the I/O requests are served between
-#     frames, so a page needs no cross-origin isolation.
+#   - With ALPHAENGINE_WEB_THREADS (on by default) the engine and every
+#     library are compiled with WebAssembly threads (-pthread), and the
+#     engine's threads, the job pool's workers and the I/O thread, run on web
+#     workers the page makes as it loads (ALPHAENGINE_WEB_THREAD_POOL of
+#     them, the most the engine starts, cmake/features.cmake): a worker made
+#     later would start only once the browser's main thread, which waits on
+#     the jobs it hands out, yields. Shared memory needs a cross-origin-
+#     isolated page, served with Cross-Origin-Opener-Policy: same-origin and
+#     Cross-Origin-Embedder-Policy: require-corp
+#     (scripts/run_web_game.mjs --isolated).
+#   - Without it the engine starts no thread of its own (ALPHA_WITH_THREADS
+#     is 0): the job pool runs every job inline and the I/O requests are
+#     served between frames, so a page needs no cross-origin isolation.
 
 if(ALPHAENGINE_SHARED)
     message(FATAL_ERROR "ALPHAENGINE_SHARED: the web build links the engine statically")
@@ -29,6 +39,13 @@ endif()
 
 add_compile_options(-fwasm-exceptions)
 add_link_options(-fwasm-exceptions)
+if(ALPHAENGINE_WEB_THREADS)
+    add_compile_options(-pthread)
+    add_link_options(-pthread "-sPTHREAD_POOL_SIZE=${ALPHAENGINE_WEB_THREAD_POOL}")
+    message(STATUS "Web build: WebAssembly threads, ${ALPHAENGINE_WEB_THREAD_POOL} web workers")
+else()
+    message(STATUS "Web build: single-threaded")
+endif()
 
 set(ALPHAENGINE_HOST_TOOLS "" CACHE PATH
     "A directory holding alpha_cook and alpha_shaderc built for the build machine; empty builds them")

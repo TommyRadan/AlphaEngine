@@ -30,7 +30,7 @@ It holds:
 - `core::event_bus`, a process-wide synchronous typed publish/subscribe hub (`subscribe<E>`, `emit<E>`, `enqueue<E>`, `flush`; reentrant, main-thread-only;
   each event type has its own channel of listeners and its own typed queue, so neither emitting nor enqueuing type-erases or allocates per event, and a listener id names a slot-map entry,
   so unsubscribing is constant-time, its tombstone compacted after the dispatch);
-- `core::job_pool`, the engine's one worker pool (`hardware_concurrency() - 1` workers, shared by every parallel workload, Jolt's jobs included) and a thread-safe subsystem;
+- `core::job_pool`, the engine's one worker pool (`hardware_concurrency() - 1` workers, within `alpha::config::thread_limit` less the I/O thread's in the threaded web build, none without threads, shared by every parallel workload, Jolt's jobs included) and a thread-safe subsystem;
 - the CPU profiler (`core/profiler.hpp`: `PROFILE_SCOPE("name")` times the enclosing scope as a zone on the calling thread, `PROFILE_FRAME()` marks a frame,
   `PROFILE_THREAD(name)` names the thread's timeline, `PROFILE_COUNTER(name, value)` records a sample of a counter, kept in a ring of its own per counter and exported as a counter track;
   each thread records into a ring of its own, which `core::profiler::snapshot` copies and `write_chrome_trace` exports as Chrome trace JSON for `chrome://tracing` or Perfetto;
