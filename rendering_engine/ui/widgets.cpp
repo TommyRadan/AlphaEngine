@@ -15,8 +15,8 @@ namespace rendering_engine::ui
 {
     namespace
     {
-        // The built-in look of the widget kinds; every rule names a widget kind, so a document of groups, panels and
-        // labels alone is styled as it would be without it.
+        // The built-in look of the widget kinds; every rule names a widget kind or a part's class, so a document of
+        // groups, panels and labels alone is styled as it would be without it.
         constexpr std::string_view default_sheet_text = R"(
 button { display: flex; justify-content: center; align-items: center; padding: 4px 12px;
          background-color: #3c4250; border-radius: 4px; }
@@ -56,6 +56,21 @@ tab_view .tabs { display: flex; column-gap: 2px; height: auto; }
 tab_view .tab { border-radius: 0; background-color: #2a2f39; }
 tab_view .tab:selected { background-color: #3c4250; }
 tab_view .pages { display: flex; flex-grow: 1; }
+dropdown { display: flex; align-items: center; padding: 4px 10px; background-color: #3c4250; border-radius: 4px; }
+dropdown:hover { background-color: #4a5263; }
+dropdown:disabled { opacity: 0.5; }
+dropdown .options { position: absolute; left: 0; right: 0; top: 100%; margin: 2px 0 0 0; display: flex;
+                    flex-direction: column; padding: 2px; background-color: #2a2f39; border-radius: 4px;
+                    border-width: 1px; border-color: #ffffff20; }
+dropdown .option { justify-content: flex-start; padding: 4px 8px; background-color: transparent; border-radius: 3px; }
+dropdown .option:hover { background-color: #3c4250; }
+dropdown .option:selected { background-color: #3080ff; }
+dialog { display: flex; justify-content: center; align-items: center; background-color: #00000099; }
+dialog .box { display: flex; flex-direction: column; row-gap: 12px; padding: 20px; background-color: #2a2f39;
+              border-radius: 8px; }
+.tooltip { display: flex; position: absolute; left: 0; top: 100%; margin: 4px 0 0 0; padding: 4px 8px; width: auto;
+           height: auto; background-color: #101216f0; border-radius: 4px; }
+.tooltip_text { color: #e8ecf4; font-size: 14px; }
 )";
 
         widget make_part(const widget& owner, std::string_view part, widget_kind kind)
@@ -154,6 +169,20 @@ tab_view .pages { display: flex; flex-grow: 1; }
                 {
                     set_inline(*fill, "width", share);
                 }
+            }
+            else if (entry.kind == widget_kind::dropdown)
+            {
+                if (widget* text = find_part(entry, part_name(entry.name, "text")))
+                {
+                    const int selected = static_cast<int>(widget_value(entry));
+                    const widget* option =
+                        find_part(entry, part_name(entry.name, "option_" + std::to_string(selected)));
+                    text->text = option != nullptr ? option->text : std::string{};
+                }
+            }
+            else if (entry.kind == widget_kind::dialog)
+            {
+                set_inline(entry, "visibility", widget_value(entry) >= 0.5f ? "visible" : "hidden");
             }
             else if (entry.kind == widget_kind::tab_view)
             {
@@ -274,6 +303,33 @@ tab_view .pages { display: flex; flex-grow: 1; }
                     parts.push_back(std::move(pages));
                     break;
                 }
+                case widget_kind::dropdown:
+                {
+                    widget options = make_part(entry, "options", widget_kind::panel);
+                    for (std::size_t index = 0; index < entry.children.size(); ++index)
+                    {
+                        const widget& source = entry.children[index];
+                        widget option = make_part(entry, "option_" + std::to_string(index), widget_kind::button);
+                        option.classes = {"option"};
+                        option.text = source.text.empty() ? source.name : source.text;
+                        options.children.push_back(std::move(option));
+                    }
+                    entry.children.clear();
+                    expand(options.children);
+                    options.inline_style.push_back(declaration{"visibility", "hidden"});
+                    widget text = make_part(entry, "text", widget_kind::label);
+                    parts.push_back(std::move(text));
+                    parts.push_back(std::move(options));
+                    break;
+                }
+                case widget_kind::dialog:
+                {
+                    widget box = make_part(entry, "box", widget_kind::panel);
+                    box.children = std::move(entry.children);
+                    entry.children.clear();
+                    parts.push_back(std::move(box));
+                    break;
+                }
                 case widget_kind::image:
                     if (!entry.image.empty())
                     {
@@ -290,8 +346,22 @@ tab_view .pages { display: flex; flex-grow: 1; }
                                           std::make_move_iterator(parts.begin()),
                                           std::make_move_iterator(parts.end()));
                 }
+                if (!entry.tooltip.empty())
+                {
+                    // Below the widget: pinned under its bottom-left corner when it is placed by its own rect, at
+                    // the top of its box's bottom edge when its layout places it.
+                    widget tooltip = make_part(entry, "tooltip", widget_kind::panel);
+                    tooltip.rect =
+                        layout_rect::anchored(anchor::bottom_left, anchor::top_left, {0.0f, 4.0f}, {0.0f, 0.0f});
+                    tooltip.inline_style.push_back(declaration{"visibility", "hidden"});
+                    widget text = make_part(entry, "tooltip_text", widget_kind::label);
+                    text.text = entry.tooltip;
+                    tooltip.children.push_back(std::move(text));
+                    entry.children.push_back(std::move(tooltip));
+                }
                 if (entry.kind == widget_kind::slider || entry.kind == widget_kind::progress_bar ||
-                    entry.kind == widget_kind::toggle || entry.kind == widget_kind::tab_view)
+                    entry.kind == widget_kind::toggle || entry.kind == widget_kind::tab_view ||
+                    entry.kind == widget_kind::dropdown || entry.kind == widget_kind::dialog)
                 {
                     entry.value = widget_value(entry);
                     place_value_parts(entry);
@@ -315,6 +385,39 @@ tab_view .pages { display: flex; flex-grow: 1; }
             }
         }
     } // namespace
+
+    bool is_modal(widget_kind kind)
+    {
+        return kind == widget_kind::dialog;
+    }
+
+    int option_count(const widget& dropdown)
+    {
+        for (const widget& child : dropdown.children)
+        {
+            if (child.name == part_name(dropdown.name, "options"))
+            {
+                return static_cast<int>(child.children.size());
+            }
+        }
+        return static_cast<int>(dropdown.children.size());
+    }
+
+    void set_dropdown_open(widget& dropdown, bool open)
+    {
+        if (widget* options = find_part(dropdown, part_name(dropdown.name, "options")))
+        {
+            set_inline(*options, "visibility", open ? "visible" : "hidden");
+        }
+    }
+
+    void set_tooltip_shown(widget& entry, bool shown)
+    {
+        if (widget* tooltip = find_part(entry, part_name(entry.name, "tooltip")))
+        {
+            set_inline(*tooltip, "visibility", shown ? "visible" : "hidden");
+        }
+    }
 
     bool is_scrollable(widget_kind kind)
     {
@@ -437,7 +540,8 @@ tab_view .pages { display: flex; flex-grow: 1; }
 
     bool is_interactive(widget_kind kind)
     {
-        return kind == widget_kind::button || kind == widget_kind::toggle || kind == widget_kind::slider;
+        return kind == widget_kind::button || kind == widget_kind::toggle || kind == widget_kind::slider ||
+               kind == widget_kind::dropdown;
     }
 
     std::string part_name(std::string_view widget, std::string_view part)
@@ -498,6 +602,10 @@ tab_view .pages { display: flex; flex-grow: 1; }
             return std::clamp(value, 0.0f, 1.0f);
         case widget_kind::tab_view:
             return std::clamp(std::round(value), 0.0f, static_cast<float>(std::max(page_count(entry) - 1, 0)));
+        case widget_kind::dropdown:
+            return std::clamp(std::round(value), 0.0f, static_cast<float>(std::max(option_count(entry) - 1, 0)));
+        case widget_kind::dialog:
+            return value >= 0.5f ? 1.0f : 0.0f;
         default:
             return value;
         }

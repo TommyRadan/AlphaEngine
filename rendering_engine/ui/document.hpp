@@ -43,9 +43,10 @@
  * A widget is a @c group (a rect that only places its children), a
  * @c panel (a flat rectangle), a @c label (text), or a @c button,
  * @c toggle, @c slider, @c progress_bar, @c image, @c scroll_view,
- * @c list_view or @c tab_view, which draw as panels and are built of parts
- * (rendering_engine/ui/widgets.hpp), with their @c value, @c min, @c max,
- * @c step, @c image and @c items. Its rect is a
+ * @c list_view, @c tab_view, @c dropdown or @c dialog, which draw as
+ * panels and are built of parts (rendering_engine/ui/widgets.hpp), with
+ * their @c value, @c min, @c max, @c step, @c image and @c items. Any
+ * widget may have a @c tooltip. Its rect is a
  * @ref layout_rect inside its parent's: @c anchor (a point: a name such as
  * @c "top_left" or @c [x, y] fractions), or @c anchor_min and @c anchor_max
  * (stretched with the parent between them), @c pivot, @c position, @c size
@@ -141,6 +142,10 @@ namespace rendering_engine::ui
         list_view,
         /** @brief Its children as pages, the one its @c value selects shown, with a tab button each. */
         tab_view,
+        /** @brief A button showing the option its @c value selects, opening a list of its children as options. */
+        dropdown,
+        /** @brief A modal box of its children over a scrim it fills, shown while its @c value is 1. */
+        dialog,
     };
 
     /** @brief The axis a widget's @ref widget_layout arranges its children along. */
@@ -214,6 +219,8 @@ namespace rendering_engine::ui
         std::string image;
         /** @brief A list view's number of items. */
         std::optional<int> items;
+        /** @brief Text shown beside the widget while the pointer rests on it; empty for none. */
+        std::string tooltip;
         std::vector<widget> children;
     };
 

@@ -31,12 +31,25 @@
  *   list scrolls (@ref visible_rows), and its @c scrollbar;
  * - a @c tab_view's @c tabs, a button (@c tab) per page titled by its
  *   page's @c text or name, and its @c pages, the view's own children laid
- *   over each other, only the one its @c value selects shown.
+ *   over each other, only the one its @c value selects shown;
+ * - a @c dropdown's @c text, the text of the option its @c value selects,
+ *   and its @c options, shown while it is open below it, a button
+ *   (@c option, @c "<dropdown>/option_<n>") per child of the dropdown,
+ *   titled by its @c text or name;
+ * - a @c dialog's @c box, holding the dialog's own children, in the middle
+ *   of the dialog, which is the scrim it shows over, shown while its
+ *   @c value is 1;
+ * - any widget with a @c tooltip, its @c tooltip part, holding a
+ *   @c tooltip_text label, below it and shown while the pointer rests on
+ *   it (@ref set_tooltip_shown).
  *
  * The built-in stylesheet (@ref default_widget_stylesheet) comes first in
  * every document's cascade and gives them a plain dark look, the
  * @c :hover, @c :pressed, @c :disabled and @c :selected states included;
- * a game's sheets restyle any of it.
+ * a game's sheets restyle any of it. A part paints over the widget it
+ * belongs to and its children, but under the widgets after it; the
+ * runtime raises a dropdown's options as it opens, a dialog as it opens
+ * and a tooltip as it shows over everything.
  */
 
 #pragma once
@@ -51,8 +64,20 @@
 
 namespace rendering_engine::ui
 {
-    /** @brief Whether a widget of @p kind takes pointer input: a button, a toggle or a slider. */
+    /** @brief Whether a widget of @p kind takes pointer input: a button, a toggle, a slider or a dropdown. */
     ALPHA_API bool is_interactive(widget_kind kind);
+
+    /** @brief Whether a widget of @p kind holds the pointer from the widgets under it while shown: a dialog. */
+    ALPHA_API bool is_modal(widget_kind kind);
+
+    /** @brief How many options a dropdown has: its children, or once expanded, its @c options part's. */
+    ALPHA_API int option_count(const widget& dropdown);
+
+    /** @brief Shows (@p open) or hides a dropdown's @c options. */
+    ALPHA_API void set_dropdown_open(widget& dropdown, bool open);
+
+    /** @brief Shows or hides the @c tooltip part of @p entry, which has a tooltip. */
+    ALPHA_API void set_tooltip_shown(widget& entry, bool shown);
 
     /** @brief Whether a widget of @p kind scrolls: a scroll view or a list view. */
     ALPHA_API bool is_scrollable(widget_kind kind);
@@ -132,7 +157,8 @@ namespace rendering_engine::ui
     /**
      * @brief A widget's value as its kind reads it: a slider's snapped, a
      *        toggle's 0 or 1, a progress bar's [0, 1], a tab view's selected
-     *        page, a whole number of its pages.
+     *        page or a dropdown's selected option, a whole number of them,
+     *        a dialog's 1 while it is open, else 0.
      */
     ALPHA_API float widget_value(const widget& entry);
 
