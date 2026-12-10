@@ -61,6 +61,7 @@
  *   - shaders
  *
  *   a behaviour tree only once it reads as one (assets/behavior_tree.hpp),
+ *   an environment query only once it reads as one (assets/env_query.hpp),
  *   a material graph only once it generates its shader
  *   (assets/material_graph.hpp), a particle effect only once it reads as
  *   one (assets/particle_effect.hpp), and a physics material or a ragdoll

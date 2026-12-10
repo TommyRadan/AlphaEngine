@@ -201,6 +201,7 @@ namespace assets
             {".particles.json", "particle_effect"},
             {".fracture.json", "fracture"},
             {".btree.json", "behavior_tree"},
+            {".envquery.json", "env_query"},
             {".probe.ktx2", "reflection_capture"},
             {".lightmap.ktx2", "lightmap"},
             {".irradiance.ktx2", "irradiance_volume"},

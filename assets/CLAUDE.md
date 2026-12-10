@@ -29,6 +29,8 @@ It holds:
 - behaviour tree assets (`behavior_tree.hpp`: `assets::behavior_tree`, a tree of composites, decorators and leaves that name registered or Lua tasks and conditions with arguments,
   and its blackboard's defaults, read from a `.btree.json` file by `parse_behavior_tree`,
   which the asset database claims for the `behavior_tree` importer and the cook checks and copies; the runtime is `runtime/ai/`);
+- environment query assets (`env_query.hpp`: `assets::env_query`, a generator of candidate points or nodes around a context and the tests that filter and score them,
+  read from a `.envquery.json` file by `parse_env_query`, which the asset database claims for the `env_query` importer and the cook checks and copies; the runtime is `runtime/ai/env_query.hpp`);
 - sequences (`sequence.hpp`: `assets::sequence`, a cutscene's timeline of a length and tracks of keys bound to nodes by name — transforms interpolated linearly or eased, camera cuts,
   shown and hidden nodes, animation clips, sounds and events — read from a `.sequence.json` file by `parse_sequence`,
   which the asset database claims for the `sequence` importer and the cook checks and copies, with `sample_sequence_transform`, `sequence_key_at` and `sequence_keys_between` to pose and fire it;
