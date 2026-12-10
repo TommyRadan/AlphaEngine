@@ -163,8 +163,9 @@ namespace assets
      * @c splatmap (.splatmap.png, a terrain's splat map, assets/terrain.hpp),
      * @c scatter_mask (.mask.png, a placement rule's mask), @c scatter
      * (.scatter, baked placements, assets/scatter.hpp), @c foliage_layer
-     * (.foliage.json, a foliage layer's description, assets/foliage_layer.hpp)
-     * and @c foliage (.foliage, a foliage layer's plants, assets/foliage.hpp);
+     * (.foliage.json, a foliage layer's description, assets/foliage_layer.hpp),
+     * @c foliage (.foliage, a foliage layer's plants, assets/foliage.hpp)
+     * and @c volume (.nvdb, NanoVDB grids, assets/volume_grid.hpp);
      * no @c texture claims any of the reflection capture, lightmap, heightmap,
      * splat map or mask.
      */

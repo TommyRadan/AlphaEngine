@@ -136,6 +136,8 @@ its own helpers the same way (`<tests/support/test_support.hpp>`), and nothing f
 - `sample_content/` holds copies of the few files of the sample games' content the unit tests read as real-world input: the crate model, its buffer,
   its texture and its scene (the cook tests) and two UI documents (the UI document tests);
   every scene file under `tests/fixtures/` is one a save writes byte for byte.
+- `volumes/ball.nvdb` is a NanoVDB file the volume reader tests read, made with NanoVDB's own writer (v12.0.0's header-only `nanovdb::tools::build::Grid<float>`, `createNanoGrid` and `io::writeGrids`, uncompressed) rather than the engine's, so the reader is checked against another implementation:
+  a grid `density` over voxels `(i, j, k)` of `[0, 24)³` holding `1 - r / 10` where `r`, the distance from voxel `(12, 12, 12)`, is under 10, and a grid `temperature` holding `1500 - 100 r` where `r` is under 5, each with a voxel size of 0.25 (`setTransform(0.25)`).
 - `audio/` holds two half-second sine tones the Ogg decoder tests read,
   made with ffmpeg rather than the engine's own encoders so that the decoder is checked against another implementation: `sine_441hz_mono_44k.ogg`, 441 Hz, mono, 44.1 kHz Vorbis (`ffmpeg -f lavfi -i "sine=frequency=441:sample_rate=44100:duration=0.5" -ac 1 -c:a libvorbis -q:a 2 -map_metadata -1 -fflags +bitexact -flags:a +bitexact`), and `sine_480hz_stereo.opus`, 480 Hz, stereo with the right channel at half the left's amplitude,
   48 kbit/s Opus (`-i "sine=frequency=480:sample_rate=48000:duration=0.5" -filter_complex "[0]asplit[a][b];[b]volume=0.5[c];[a][c]amerge=inputs=2" -c:a libopus -b:a 48k`, with the same metadata and bit-exact flags).

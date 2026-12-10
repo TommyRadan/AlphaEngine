@@ -90,6 +90,9 @@ It holds:
   `ies_profile::candela_at` expands the symmetry the file's horizontal angles state and interpolates between its angles,
   `bake_ies_table` samples it on a grid of 64 horizontal by 128 vertical angles over its peak, `sample_ies_table` is the CPU twin of the shader's bilinear lookup and `ies_angles` maps a direction to the angles in a light's frame;
   the cook writes the table as `cooked/<guid>.aies`, which `read_cooked_ies_table` reads, and `runtime::load_ies_profile` loads either form);
+- sparse volumes (`volume_grid.hpp`: the grids of a NanoVDB file, `.nvdb`, which the asset database claims for the `volume` importer and the cook checks and ships as it is; `read_volume` reads an uncompressed file of NanoVDB's major version 32 and grids of 32-bit floats, refusing any other with the reason (an OpenVDB `.vdb` file is converted with NanoVDB's `nanovdb_convert`),
+  each grid's buffer kept as NanoVDB wrote it, in 32-bit words, which PNanoVDB (`vendor/pnanovdb/`, Apache-2.0) reads on the CPU here and in the shaders alike;
+  `volume_value` reads a voxel and `sample_volume_index` and `sample_volume_world` blend the eight around a point trilinearly, the CPU twins of the shaders' sampling);
 - material graphs (`material_graph.hpp`: a lit material as nodes — the fragment's inputs, constants, parameters, textures, math and keyword switches
   — read from a `.matgraph.json` file under a content root's `shaders/`, which the asset database claims for the `material_graph` importer and the cook checks and copies;
   `generate_material_graph` checks the graph and writes the HLSL of its material template and its declarations,

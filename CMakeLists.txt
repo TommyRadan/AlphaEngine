@@ -698,8 +698,10 @@ FetchContent_MakeAvailable(json)
 target_link_libraries(alpha_core PUBLIC nlohmann_json::nlohmann_json)
 
 # stb and cgltf — vendored single-header libraries behind the CPU asset
-# module's image, font and glTF decoders.
-target_include_directories(alpha_assets SYSTEM PRIVATE ${VENDOR_ROOT}stb/ ${VENDOR_ROOT}cgltf/)
+# module's image, font and glTF decoders — and PNanoVDB (v12.0.0,
+# Apache-2.0, vendor/pnanovdb/LICENSE.txt), unmodified, the portable reader
+# of NanoVDB grids the volume reader and the shaders share.
+target_include_directories(alpha_assets SYSTEM PRIVATE ${VENDOR_ROOT}stb/ ${VENDOR_ROOT}cgltf/ ${VENDOR_ROOT}pnanovdb/)
 
 # Vulkan — the GPU backend at rendering_engine/gpu/backend/vulkan/
 # links against the loader from the system Vulkan SDK.

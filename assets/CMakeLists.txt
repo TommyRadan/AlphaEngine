@@ -140,6 +140,8 @@ target_sources(alpha_assets PRIVATE
     vertex.hpp
     visual_script.cpp
     visual_script.hpp
+    volume_grid.cpp
+    volume_grid.hpp
 )
 
 # The navigation mesh and volume builders, with the engine's physics, whose colliders a
