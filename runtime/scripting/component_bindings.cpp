@@ -41,6 +41,7 @@
 #include <runtime/animation/animation_graph.hpp>
 #include <runtime/animation/face.hpp>
 #include <runtime/animation/graph_instance.hpp>
+#include <runtime/animation/lip_sync.hpp>
 #include <runtime/components/animator_component.hpp>
 #include <runtime/components/behavior_tree_component.hpp>
 #include <runtime/components/mesh_component.hpp>
@@ -337,6 +338,30 @@ namespace
                 raise("the face rig has no shape named '" + name + "' (it names ARKit's 52, such as 'jawOpen')");
             }
             return resolve_as<runtime::animator_component>(self).face_shape(*shape);
+        };
+        animator["play_line"] = [](const component_ref& self, const std::string& path)
+        {
+            std::string error;
+            std::shared_ptr<const assets::viseme_track> track = runtime::animation::load_viseme_track(path, &error);
+            if (track == nullptr)
+            {
+                raise("cannot play the line " + error);
+            }
+            resolve_as<runtime::animator_component>(self).play_line(std::move(track));
+        };
+        animator["stop_line"] = [](const component_ref& self)
+        { resolve_as<runtime::animator_component>(self).stop_line(); };
+        animator["speaking"] = [](const component_ref& self)
+        { return resolve_as<runtime::animator_component>(self).speaking(); };
+        animator["viseme"] = [](const component_ref& self, const std::string& name)
+        {
+            const std::optional<assets::viseme> v = assets::find_viseme(name);
+            if (!v.has_value())
+            {
+                raise("there is no viseme named '" + name +
+                      "' (sil, PP, FF, TH, DD, kk, CH, SS, nn, RR, aa, E, ih, oh, ou)");
+            }
+            return resolve_as<runtime::animator_component>(self).viseme_weight(*v);
         };
         animator["has_graph"] = [](const component_ref& self)
         { return resolve_as<runtime::animator_component>(self).graph() != nullptr; };

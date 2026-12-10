@@ -176,6 +176,22 @@ TEST_CASE("audio: a voice that plays to its end is no longer playing, and its sl
     CHECK_FALSE(audio.mixer->is_playing(first));
 }
 
+TEST_CASE("audio: a voice's playback position is where the mix's last block left it, in seconds of its clip")
+{
+    fixture audio;
+    const core::audio_voice_id voice = audio.mixer->play(params_for(make_clip(48000)));
+    CHECK(audio.mixer->playback_position(voice) == 0.0);
+    audio.pull(4800);
+    CHECK(audio.mixer->playback_position(voice) == doctest::Approx(0.1));
+    audio.pull(2400);
+    CHECK(audio.mixer->playback_position(voice) == doctest::Approx(0.15));
+
+    // A voice that is not playing has no place.
+    audio.mixer->stop(voice);
+    CHECK(audio.mixer->playback_position(voice) == 0.0);
+    CHECK(audio.mixer->playback_position(core::audio_voice_id{}) == 0.0);
+}
+
 TEST_CASE("audio: a stopped voice keeps its clip alive until the mix has applied the stop")
 {
     fixture audio;

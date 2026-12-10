@@ -456,7 +456,8 @@ in a fixed number of passes, and a full-body foot that stands on the ground take
 
 **Faces** (`face.hpp`): a model whose meta maps the face rig (`assets/face_rig.hpp`: ARKit's 52 shapes onto its morph targets, its jaw and eyes onto its joints) gives its skeleton the map, and `animator_component::set_face` gives the animator a face asset's expressions (`assets/face_asset.hpp`, `load_face_asset`; Lua's animator `set_face`),
 a `face_state` easing each one to the weight `set_expression` asks over the seconds it asks, at the fixed step (Lua's `set_expression(name, weight, seconds)`);
-`apply` blends the shapes' weights between the last two steps, adds them over the weights the clips or the graph give each bound mesh's morph targets, through the targets the mesh's names resolve the face rig to, and turns the jaw and eyes over the pose by them (`face_joint_turn`).
+`apply` blends the shapes' weights between the last two steps, adds them over the weights the clips or the graph give each bound mesh's morph targets, through the targets the mesh's names resolve the face rig to, and turns the jaw and eyes over the pose by them (`face_joint_turn`);
+a spoken line adds its visemes' poses over the expressions (`lip_sync.hpp`: `play_line` with a viseme track, `play_line_estimated` with a line's audio, `set_line_time` to follow its voice, each viseme rising and falling over a few hundredths of a second, so the sounds blend into one another).
 
 **Animation textures** (`animation_textures.hpp`): `load_animation_texture` loads a `.animtex.json` source's baked texture (`assets/animation_texture.hpp`: a model's clips as its joint palette, or its skinned vertices, a row a frame, for the vertex stage of a GPU-animated crowd), the cooked file in cooked content, else baked from the model it names as it loads, shared while held.
 
@@ -627,6 +628,9 @@ a line of a higher priority interrupts the channel's line, which fades out, one 
 a line's audio is the first file of its pattern for the locale shown, the locales it falls back to and the default locale's that the asset database or the VFS holds, and a line with none is silent for its duration or its text's time;
 each line that starts, ends or is cut short goes onto the event bus as a `dialogue_line_started` (its speaker's name and its text in the locale shown, sent again when the locale changes), `dialogue_line_finished` or `dialogue_line_interrupted`, which a subtitle shows and the scripts hear by those names;
 Lua says one with `dialogue.say(id, {node = ...})`, and a sequence's `dialogue` track says its keys' lines.
+**Lip sync** (`runtime/lip_sync.hpp`, with the engine's audio): `runtime::lip_sync_system`, owned as `engine::lip_sync`, hears each line start from a speaker node (the event carries the node, the audio's path, the voice and the clip) and has the first animator at or under that node play it on its face (`animator_component::play_line`, `runtime/animation/lip_sync.hpp`): the viseme track the cook wrote at the audio's path, `.visemes.json` in place of its extension (`assets/viseme_track.hpp`), else visemes estimated from the clip's samples, each eased in and out so neighbouring sounds blend;
+each frame, in its `lip_sync` system after the dialogue, it hands the face the voice's place in the mixer (`core::audio::playback_position`), and the mouth eases back to rest when the line finishes or is cut short;
+Lua plays a track on a face directly with the animator's `play_line(path)`.
 
 **Rooms and portals** (`runtime/components/audio_room_component.hpp`, with the engine's audio): an `audio_room_component` (`"audio_room"`) makes its node a box of a room, a reverb zone of its box as well with its `reverb` on, and an `audio_portal_component` (`"audio_portal"`) a rectangle facing along its node's X axis joining the room in front of it to the room behind it, `open` from 0 (shut) to 1, which a door's script sets;
 the audio stage's propagation sends a source in one room to the listener in another through them (above), and Lua reads where a source seems to come from (`apparent_position`, `propagated`, `propagation_weight`).
@@ -690,6 +694,7 @@ The engine's systems (each named, with its order, in `runtime::engine_order`), s
    start the sound containers' delayed and chained voices and set their blended voices' gains (`sound_containers`, `runtime::sound_player::update`),
    schedule the music's next segments, set its stems' gains and emit the beats and bars the mix reached (`music`, `runtime::music_player::update`),
    end the spoken lines whose audio or time is done, start the next of each channel's queue and move the lines with their speakers (`dialogue`, `runtime::dialogue_system::update`, on real time),
+   hand each speaking face its voice's place (`lip_sync`, `runtime::lip_sync_system::update`),
    then, with the engine's physics, muffle each playing spatial source by the bodies between it and the active listener (`audio_occlusion`, `runtime/components/audio_occlusion.hpp`:
    five rays, the direct one and four aimed off the source, on the source's occlusion layers and passing through the listener's and the source's own bodies and their parents',
    whose blocked share the source eases to and hands its voice as a gain and a low-pass cutoff, on real time),

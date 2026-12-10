@@ -270,6 +270,67 @@ namespace assets
         return align_visemes(find_speech_segments(mono, sample_rate), words, duration);
     }
 
+    viseme_weights estimate_visemes(std::span<const float> samples,
+                                    std::uint32_t channels,
+                                    std::uint32_t sample_rate,
+                                    float time) noexcept
+    {
+        viseme_weights weights{};
+        const std::size_t stride = std::max<std::uint32_t>(channels, 1);
+        const std::size_t frames = samples.size() / stride;
+        if (sample_rate == 0 || frames == 0 || !std::isfinite(time))
+        {
+            return weights;
+        }
+        const auto half = static_cast<std::ptrdiff_t>(0.015f * static_cast<float>(sample_rate));
+        const auto centre = static_cast<std::ptrdiff_t>(std::lround(time * static_cast<float>(sample_rate)));
+        const std::ptrdiff_t first = std::max<std::ptrdiff_t>(centre - half, 0);
+        const std::ptrdiff_t last = std::min<std::ptrdiff_t>(centre + half, static_cast<std::ptrdiff_t>(frames));
+        if (last - first < 2)
+        {
+            return weights;
+        }
+        // The level and the brightness: the energy of the first difference
+        // against the signal's, which a tone's low pitch keeps near 0 and a
+        // fricative's noise lifts towards 2.
+        double energy = 0.0;
+        double change = 0.0;
+        float previous = 0.0f;
+        for (std::ptrdiff_t f = first; f < last; ++f)
+        {
+            float value = 0.0f;
+            for (std::size_t c = 0; c < stride; ++c)
+            {
+                value += samples[static_cast<std::size_t>(f) * stride + c];
+            }
+            value /= static_cast<float>(stride);
+            energy += static_cast<double>(value) * value;
+            if (f > first)
+            {
+                change += static_cast<double>(value - previous) * (value - previous);
+            }
+            previous = value;
+        }
+        const double count = static_cast<double>(last - first);
+        const auto level = static_cast<float>(10.0 * std::log10(energy / count + 1e-12));
+        const float open = std::clamp((level + 45.0f) / 30.0f, 0.0f, 1.0f);
+        if (open <= 0.0f)
+        {
+            return weights;
+        }
+        const auto bright = static_cast<float>(energy > 0.0 ? change / energy : 0.0);
+        if (bright > 0.5f)
+        {
+            weights[static_cast<std::size_t>(viseme::ss)] = std::min(open * 2.0f, 1.0f);
+            return weights;
+        }
+        const float front = std::clamp(bright / 0.05f, 0.0f, 1.0f);
+        weights[static_cast<std::size_t>(viseme::aa)] = open * (1.0f - front);
+        weights[static_cast<std::size_t>(viseme::e)] = open * front * 0.6f;
+        weights[static_cast<std::size_t>(viseme::ih)] = open * front * 0.4f;
+        return weights;
+    }
+
     viseme viseme_at(const viseme_track& track, float time) noexcept
     {
         const auto after = std::upper_bound(

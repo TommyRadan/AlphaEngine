@@ -82,6 +82,7 @@
 #include <runtime/components/audio_reverb_zone_component.hpp>
 #include <runtime/components/audio_source_component.hpp>
 #include <runtime/dialogue.hpp>
+#include <runtime/lip_sync.hpp>
 #include <runtime/music_player.hpp>
 #include <runtime/sound_player.hpp>
 #endif
@@ -520,6 +521,8 @@ namespace runtime
                        core::default_vfs().exists(core::os::utf8_path(path));
             });
         m_services.dialogue = dialogue.get();
+        // The speakers' faces move with the lines the dialogue plays.
+        lip_sync = std::make_unique<runtime::lip_sync_system>(audio.get(), events.get());
 #endif
         ui_pointer = std::make_unique<runtime::ui_pointer>();
         m_services.ui_pointer = ui_pointer.get();
@@ -550,6 +553,7 @@ namespace runtime
         m_services.ui_pointer = nullptr;
         ui_pointer.reset();
 #if ALPHA_WITH_AUDIO
+        lip_sync.reset();
         // The dialogue reads the localization's text.
         m_services.dialogue = nullptr;
         dialogue.reset();
@@ -1511,6 +1515,7 @@ namespace runtime
             order::dialogue,
             always,
             [this](const frame_time& frame) { dialogue->update(frame.unscaled_delta); });
+        add(stage::audio, "lip_sync", order::lip_sync, always, [this](const frame_time&) { lip_sync->update(); });
         add(stage::audio,
             "audio_sync",
             order::audio_sync,

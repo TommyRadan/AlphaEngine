@@ -11,6 +11,7 @@ target_sources(alpha_tests PRIVATE
     animation_graph_tests.cpp
     animation_distance_matching_tests.cpp
     animation_inertialization_tests.cpp
+    animation_lip_sync_tests.cpp
     animation_motion_matching_tests.cpp
     animation_retarget_tests.cpp
     animation_rig_graph_tests.cpp
@@ -76,6 +77,7 @@ if(ALPHAENGINE_WITH_AUDIO)
         audio_reverb_zone_tests.cpp
         dialogue_tests.cpp
         large_world_audio_tests.cpp
+        lip_sync_tests.cpp
         music_player_tests.cpp
         sound_player_tests.cpp
     )

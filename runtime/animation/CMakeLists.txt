@@ -20,6 +20,8 @@ target_sources(alpha_world PRIVATE
     ik.hpp
     inertialization.cpp
     inertialization.hpp
+    lip_sync.cpp
+    lip_sync.hpp
     motion_matching.cpp
     motion_matching.hpp
     retarget.cpp

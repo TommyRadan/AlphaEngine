@@ -1214,6 +1214,30 @@ namespace core
         return record != nullptr && record->slot == k_no_voice;
     }
 
+    double audio::playback_position(audio_voice_id id) const
+    {
+        const voice_record* record = resolve(id);
+        if (record == nullptr || record->clip == nullptr || record->clip->sample_rate == 0)
+        {
+            return 0.0;
+        }
+        // A real voice's place as of the mix's last block, once the mix has
+        // rendered it; a virtual one's, or one not rendered yet, as the main
+        // thread holds it.
+        double cursor = record->cursor;
+        if (record->slot != k_no_voice &&
+            m_cursor_generations[record->slot].load(std::memory_order_acquire) == m_slots[record->slot].generation)
+        {
+            cursor = m_cursors[record->slot].load(std::memory_order_relaxed);
+        }
+        const auto frames = static_cast<double>(record->clip->frame_count);
+        if (record->loop && frames > 0.0)
+        {
+            cursor = std::fmod(cursor, frames);
+        }
+        return std::max(cursor, 0.0) / static_cast<double>(record->clip->sample_rate);
+    }
+
     void audio::set_priority(audio_voice_id id, std::uint8_t priority)
     {
         if (voice_record* record = resolve(id))

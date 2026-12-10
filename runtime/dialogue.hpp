@@ -67,6 +67,14 @@ namespace runtime
         double elapsed{0.0};
         /** @brief Sent again for a change of locale while the line plays. */
         bool relocalized{false};
+        /** @brief The node the line is spoken from; empty for a line in no place. */
+        node_handle speaker_node;
+        /** @brief The path of the audio that speaks it (a VFS path); empty for a silent line. */
+        std::string audio;
+        /** @brief The mixer's voice that speaks it; not valid for a silent line. */
+        core::audio_voice_id voice;
+        /** @brief The clip of that audio; null for a silent line. */
+        std::shared_ptr<const core::audio_clip> clip;
     };
 
     /** @brief A line played to its end (@c "dialogue_line_finished"). */
@@ -199,7 +207,7 @@ namespace runtime
         void interrupt(channel_state& channel, const std::string& by);
         void emit_started(const play& playing, bool relocalized) const;
         std::string text_of(const std::string& key) const;
-        std::shared_ptr<core::audio_clip> audio_of(const assets::dialogue_line& line);
+        std::shared_ptr<core::audio_clip> audio_of(const assets::dialogue_line& line, std::string& path);
         void relocalize();
 
         core::audio* m_mixer{nullptr};
