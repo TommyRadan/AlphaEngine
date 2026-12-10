@@ -203,7 +203,7 @@ TEST_CASE("ui document: a malformed document says what is wrong")
     CHECK(parse_error(R"({"format": "other", "version": 1})").find("format") != std::string::npos);
     CHECK(parse_error("{" + header + R"(, "widgets": [ { "name": "a", "type": "panel", "colour": "#fff" } ] })")
               .find("unknown key 'colour'") != std::string::npos);
-    CHECK(parse_error("{" + header + R"(, "widgets": [ { "name": "a", "type": "button" } ] })").find("type") !=
+    CHECK(parse_error("{" + header + R"(, "widgets": [ { "name": "a", "type": "knob" } ] })").find("type") !=
           std::string::npos);
     CHECK(parse_error("{" + header +
                       R"(, "widgets": [ { "name": "a", "type": "panel" }, { "name": "a", "type": "group" } ] })")

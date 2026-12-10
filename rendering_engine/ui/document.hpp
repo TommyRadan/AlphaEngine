@@ -41,7 +41,10 @@
  * @endcode
  *
  * A widget is a @c group (a rect that only places its children), a
- * @c panel (a flat rectangle) or a @c label (text). Its rect is a
+ * @c panel (a flat rectangle), a @c label (text), or a @c button,
+ * @c toggle, @c slider, @c progress_bar or @c image, which draw as panels
+ * and are built of parts (rendering_engine/ui/widgets.hpp), with their
+ * @c value, @c min, @c max, @c step and @c image. Its rect is a
  * @ref layout_rect inside its parent's: @c anchor (a point: a name such as
  * @c "top_left" or @c [x, y] fractions), or @c anchor_min and @c anchor_max
  * (stretched with the parent between them), @c pivot, @c position, @c size
@@ -120,6 +123,17 @@ namespace rendering_engine::ui
         panel,
         /** @brief Text (@ref label). */
         label,
+        /** @brief A panel clicked by the pointer or from code, with a @c text part (rendering_engine/ui/widgets.hpp).
+         */
+        button,
+        /** @brief A checkbox or switch: a @c box part holding a @c check part, and a @c text part. */
+        toggle,
+        /** @brief A value between @c min and @c max in @c step steps: a @c track holding a @c fill and a @c thumb. */
+        slider,
+        /** @brief A value from 0 to 1 shown as a @c fill part. */
+        progress_bar,
+        /** @brief A texture asset (@c image), drawn at its aspect. */
+        image,
     };
 
     /** @brief The axis a widget's @ref widget_layout arranges its children along. */
@@ -183,6 +197,14 @@ namespace rendering_engine::ui
         std::optional<float> font_size;
         widget_layout layout;
         bool clip_children{false};
+        /** @brief A toggle's (0 or 1), a slider's or a progress bar's value. */
+        std::optional<float> value;
+        /** @brief A slider's least and greatest value and its step (0 or unset: none). */
+        std::optional<float> min;
+        std::optional<float> max;
+        std::optional<float> step;
+        /** @brief An image's texture, a path; empty for none. */
+        std::string image;
         std::vector<widget> children;
     };
 
@@ -342,6 +364,9 @@ namespace rendering_engine::ui
     /** @brief The widget of @p doc named @p name, or @c nullptr. */
     ALPHA_API const widget* find_widget(const document& doc, std::string_view name);
 
+    /** @copydoc find_widget */
+    ALPHA_API widget* find_widget(document& doc, std::string_view name);
+
     /** @brief The widget at @p path (indices from the top-level list down), or @c nullptr. */
     ALPHA_API widget* widget_at(document& doc, const std::vector<std::size_t>& path);
 
@@ -350,6 +375,9 @@ namespace rendering_engine::ui
 
     /** @brief The document's name for @p kind (@c "group", @c "panel", @c "label"), the type selectors match. */
     ALPHA_API std::string_view kind_name(widget_kind kind);
+
+    /** @brief The kind @ref kind_name names @p name, or nothing. */
+    ALPHA_API std::optional<widget_kind> kind_from_name(std::string_view name);
 
     /** @brief Formats @p value as @c "#rrggbbaa". */
     ALPHA_API std::string color_to_hex(const assets::color& value);

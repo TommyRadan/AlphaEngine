@@ -25,4 +25,6 @@ target_sources(alpha_render PRIVATE
     stylesheet.cpp
     stylesheet.hpp
     ui_settings.hpp
+    widgets.cpp
+    widgets.hpp
 )
