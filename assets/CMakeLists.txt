@@ -77,6 +77,8 @@ target_sources(alpha_assets PRIVATE
     mesh_optimize.hpp
     model_animation.cpp
     model_animation.hpp
+    motion_database.cpp
+    motion_database.hpp
     morph_targets.cpp
     morph_targets.hpp
     particle_effect.cpp

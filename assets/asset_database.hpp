@@ -132,6 +132,7 @@ namespace assets
      * @c particle_effect (.particles.json, assets/particle_effect.hpp),
      * @c behavior_tree (.btree.json, assets/behavior_tree.hpp),
      * @c env_query (.envquery.json, assets/env_query.hpp),
+     * @c motion_database (.motiondb.json, assets/motion_database.hpp),
      * @c sound (.sound.json, a sound container, assets/sound_container.hpp),
      * @c state_tree (.statetree.json, assets/state_tree.hpp),
      * @c animation_graph (.animgraph.json,

@@ -32,6 +32,7 @@
 #include <assets/image.hpp>
 #include <assets/ktx2_writer.hpp>
 #include <assets/mesh_generators.hpp>
+#include <assets/motion_database.hpp>
 #include <assets/scene_objects.hpp>
 #include <assets/texture_decode.hpp>
 #include <assets/virtual_texture.hpp>
@@ -1159,8 +1160,9 @@ TEST_CASE("cook: two copies of a project at different paths cook to the same byt
             REQUIRE(report.ok());
             // Every kind of output the cook writes is among them.
             CHECK(report.textures == 2);
-            CHECK(report.models == 2);
+            CHECK(report.models == 3);
             CHECK(report.string_tables == 1);
+            CHECK(report.motion_databases == 1);
             CHECK(report.fractures == 1);
             CHECK(report.hlods == 1);
             CHECK(report.copied > 0);
@@ -1183,6 +1185,17 @@ TEST_CASE("cook: two copies of a project at different paths cook to the same byt
             const std::optional<uint64_t> pages = assets::cooked_model_page_section(bytes);
             REQUIRE(pages.has_value());
             CHECK(*pages < bytes.size());
+
+            // The motion database cooked into the table its model builds, mirrored.
+            const std::optional<std::string> motion = database.cooked_path_of("animation/figure.motiondb.json");
+            REQUIRE(motion.has_value());
+            REQUIRE(core::os::read_file(outputs.path() / "a" / "content" / *motion, bytes));
+            std::string error;
+            const std::optional<assets::motion_database> table = assets::read_motion_database(bytes, &error);
+            INFO(error);
+            REQUIRE(table.has_value());
+            CHECK(table->clips.size() == 2);
+            CHECK(table->frame_count() > 0);
         }
         CHECK(cooked[0].contains("project.json"));
         CHECK(cooked[0].contains(archive ? "content.apak" : "content/asset_manifest.json"));

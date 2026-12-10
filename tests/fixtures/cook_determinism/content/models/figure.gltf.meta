@@ -1,0 +1,16 @@
+{
+    "format": "alphaengine.meta",
+    "version": 1,
+    "guid": "17aa4074f61612ec00e22767885c2908",
+    "importer": "model",
+    "settings": {
+        "animation": {
+            "humanoid": {
+                "hips": "hips",
+                "left_foot": "foot.L",
+                "right_foot": "foot.R"
+            }
+        }
+    },
+    "source_hash": "2368835045a66422"
+}

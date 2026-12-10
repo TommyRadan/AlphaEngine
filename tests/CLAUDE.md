@@ -125,7 +125,8 @@ its own helpers the same way (`<tests/support/test_support.hpp>`), and nothing f
   are brighter after the turn by a margin and near their settled light, printing each one's means and the dynamic irradiance pass's GPU time.
 - `cook_determinism` is a project whose content gives every kind of output the cook writes, with a meta beside every asset:
   textures (one cut into a virtual texture's pages), the crate model with lightmap UVs and a dense sphere that cooks into clusters, their hierarchy and pages,
-  a Vorbis and a looping Opus clip, a string table, a fracture, a baked navigation mesh, a world whose cell gets an HLOD, a scene and a script;
+  a Vorbis and a looping Opus clip, a string table, a fracture, a baked navigation mesh, a world whose cell gets an HLOD, a scene and a script,
+  and a small walking figure (`models/figure.gltf`, its meta mapping its humanoid bones) with a motion database of its walk (`animation/figure.motiondb.json`);
   the cook tests cook it frozen from two copies at different paths, loose and archived, and compare every file byte for byte (and break it to see a frozen cook fail),
   `scripts/check.sh` and CI's `tests` job do the same with `alpha_cook`, and CI's `cook-across-systems` job compares its cooks from Linux, Windows and macOS.
 - `sample_content/` holds copies of the few files of the sample games' content the unit tests read as real-world input: the crate model, its buffer,

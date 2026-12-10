@@ -34,6 +34,11 @@ It holds:
   which the asset database claims for the `state_tree` importer and the cook checks and copies; the runtime is `runtime/ai/state_tree.hpp`);
 - environment query assets (`env_query.hpp`: `assets::env_query`, a generator of candidate points or nodes around a context and the tests that filter and score them,
   read from a `.envquery.json` file by `parse_env_query`, which the asset database claims for the `env_query` importer and the cook checks and copies; the runtime is `runtime/ai/env_query.hpp`);
+- motion databases (`motion_database.hpp`: a `.motiondb.json` source, which the asset database claims for the `motion_database` importer, names a model, its clips with their tags and the features to match
+  — bone positions and velocities in the character's frame, the root's future positions and facings —
+  and `build_motion_database` samples them at its rate into a table of every frame's features, normalised per feature and weighted, mirrored when asked through the humanoid rig's counterpart bones,
+  with each run of frames' bounding box, so `search_motion_database` skips whole runs a query cannot improve on and finds the frame `scan_motion_database` does;
+  the cook builds the table through the derived data cache as `cooked/<guid>.amdb`, which `read_motion_database` reads);
 - sequences (`sequence.hpp`: `assets::sequence`, a cutscene's timeline of a length and tracks of keys bound to nodes by name — transforms interpolated linearly or eased, camera cuts,
   shown and hidden nodes, animation clips, sounds and events — read from a `.sequence.json` file by `parse_sequence`,
   which the asset database claims for the `sequence` importer and the cook checks and copies, with `sample_sequence_transform`, `sequence_key_at` and `sequence_keys_between` to pose and fire it;

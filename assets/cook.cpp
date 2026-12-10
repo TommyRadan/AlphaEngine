@@ -50,6 +50,7 @@
 #include <assets/mesh_generators.hpp>
 #include <assets/mesh_optimize.hpp>
 #include <assets/model_animation.hpp>
+#include <assets/motion_database.hpp>
 #include <assets/particle_effect.hpp>
 #include <assets/reflection_capture.hpp>
 #include <assets/scatter.hpp>
@@ -358,6 +359,87 @@ namespace assets
                     format.c_str());
             return std::nullopt;
 #endif
+        }
+
+        // The model a motion database's source names: its record, by GUID or
+        // by path under the content root, and where its file is; null when
+        // the database lacks it or it is no model.
+        struct motion_model
+        {
+            const asset_record* record{nullptr};
+            std::filesystem::path file;
+        };
+
+        motion_model find_motion_model(const std::string& reference,
+                                       const asset_database& database,
+                                       const std::filesystem::path& source_root)
+        {
+            motion_model found;
+            if (const std::optional<core::guid> id = core::guid::parse(reference); id.has_value())
+            {
+                found.record = database.find(*id);
+            }
+            else
+            {
+                found.record = database.find(std::string_view{reference});
+            }
+            if (found.record == nullptr || found.record->importer != "model")
+            {
+                found.record = nullptr;
+                return found;
+            }
+            found.file = database.source_path(found.record->path)
+                             .value_or(source_root / core::os::utf8_path(found.record->path));
+            return found;
+        }
+
+        // The motion database whose source is @p file, built from the model it
+        // names, in its binary form; empty on failure.
+        std::vector<std::byte> cook_motion_database(const std::filesystem::path& file,
+                                                    const std::string& label,
+                                                    const asset_database& database,
+                                                    const std::filesystem::path& source_root)
+        {
+            std::string text;
+            if (!core::os::read_text_file(file, text))
+            {
+                LOG_ERR("cook: could not read %s", label.c_str());
+                return {};
+            }
+            std::string error;
+            const std::optional<motion_database_source> source = parse_motion_database_source(text, label, &error);
+            if (!source)
+            {
+                LOG_ERR("cook: %s is not a motion database: %s", label.c_str(), error.c_str());
+                return {};
+            }
+            const motion_model model = find_motion_model(source->model, database, source_root);
+            if (model.record == nullptr)
+            {
+                LOG_ERR("cook: %s names the model '%s', which is not a model of the content",
+                        label.c_str(),
+                        source->model.c_str());
+                return {};
+            }
+            gltf_document document = import_gltf(model.file);
+            const std::optional<model_animation_settings> settings =
+                read_model_animation_settings(model.record->settings, error);
+            if (!settings)
+            {
+                LOG_ERR("cook: %s: the animation settings of %s are malformed: %s",
+                        label.c_str(),
+                        model.record->path.c_str(),
+                        error.c_str());
+                return {};
+            }
+            apply_humanoid_rig(document, *settings);
+            const std::optional<motion_database> built = build_motion_database(*source, document, &error);
+            if (!built)
+            {
+                LOG_ERR("cook: %s could not be built: %s", label.c_str(), error.c_str());
+                return {};
+            }
+            return write_motion_database(*built);
         }
 
         // The string table at @p source in its cooked form; empty on failure.
@@ -958,6 +1040,7 @@ namespace assets
                 {"ies_profile", 1},
                 {"navmesh", 1},
                 {"audio", 1},
+                {"motion_database", 1},
             };
             for (const versioned& entry : versions)
             {
@@ -985,7 +1068,8 @@ namespace assets
         std::string derived_key(std::string_view processor,
                                 const asset_record& record,
                                 const std::filesystem::path& file,
-                                const std::string& prefix)
+                                const std::string& prefix,
+                                const std::function<void(derived_data_key&)>& extra = {})
         {
             derived_data_key key{processor, processor_version(processor)};
             key.add("path", record.path);
@@ -1008,6 +1092,10 @@ namespace assets
             else
             {
                 key.add_file("source", file);
+            }
+            if (extra)
+            {
+                extra(key);
             }
             return key.finish();
         }
@@ -1448,7 +1536,8 @@ namespace assets
                 if (record.importer == "texture" || record.importer == "model" || record.importer == "strings" ||
                     record.importer == "reflection_capture" || record.importer == "lightmap" ||
                     record.importer == "irradiance_volume" || record.importer == "fracture" ||
-                    record.importer == "ies_profile" || (alpha::config::physics && record.importer == "navmesh"))
+                    record.importer == "ies_profile" || record.importer == "motion_database" ||
+                    (alpha::config::physics && record.importer == "navmesh"))
                 {
                     std::string_view processor = record.importer;
                     std::string_view extension;
@@ -1517,6 +1606,12 @@ namespace assets
                         extension = ".aies";
                         count = &report.ies_profiles;
                     }
+                    else if (record.importer == "motion_database")
+                    {
+                        make = [&] { return cook_motion_database(file, label, database, source_root); };
+                        extension = ".amdb";
+                        count = &report.motion_databases;
+                    }
                     else
                     {
                         make = [&]
@@ -1534,7 +1629,30 @@ namespace assets
                         options.cache,
                         report,
                         options.cache != nullptr
-                            ? derived_key(processor, record, file, from != nullptr ? from->prefix : std::string{})
+                            ? derived_key(processor,
+                                          record,
+                                          file,
+                                          from != nullptr ? from->prefix : std::string{},
+                                          [&](derived_data_key& key)
+                                          {
+                                              // A database is made from its model too: its files and its meta.
+                                              if (record.importer != "motion_database")
+                                              {
+                                                  return;
+                                              }
+                                              std::string text;
+                                              core::os::read_text_file(file, text);
+                                              const std::optional<motion_database_source> source =
+                                                  parse_motion_database_source(text);
+                                              const motion_model model =
+                                                  source ? find_motion_model(source->model, database, source_root)
+                                                         : motion_model{};
+                                              if (model.record != nullptr)
+                                              {
+                                                  key.add("model_settings", model.record->settings.dump());
+                                                  add_gltf_files(key, model.file);
+                                              }
+                                          })
                             : std::string{},
                         record.importer == "model",
                         make);
@@ -1681,7 +1799,8 @@ namespace assets
             }
         }
         LOG_INF("cook: %zu textures, %zu models, %zu encoded audio clips, %zu string tables, %zu navigation meshes, "
-                "%zu fractures, %zu IES profiles, %zu reflection probe captures, %zu world cell HLODs, %zu lightmaps, "
+                "%zu fractures, %zu IES profiles, %zu motion databases, %zu reflection probe captures, "
+                "%zu world cell HLODs, %zu lightmaps, "
                 "%zu irradiance volumes and %zu other assets "
                 "(%zu of them the engine's, %zu the plugins') from %s into %s%s",
                 report.textures,
@@ -1691,6 +1810,7 @@ namespace assets
                 report.navmeshes,
                 report.fractures,
                 report.ies_profiles,
+                report.motion_databases,
                 report.reflection_captures,
                 report.hlods,
                 report.lightmaps,
