@@ -1819,6 +1819,12 @@ namespace
             type.lua_state(), [](const audio_source_ref& self) { self.resolve().clear_velocity(); });
         type["reset_velocity"] = runtime::scripting::function_member(
             type.lua_state(), [](const audio_source_ref& self) { self.resolve().reset_velocity(); });
+        type["apparent_position"] =
+            sol::readonly_property([](const audio_source_ref& self) { return self.resolve().apparent_position(); });
+        type["propagated"] =
+            sol::readonly_property([](const audio_source_ref& self) { return self.resolve().is_propagated(); });
+        type["propagation_weight"] =
+            sol::readonly_property([](const audio_source_ref& self) { return self.resolve().propagation_weight(); });
     }
 
     void bind_audio_event(sol::table& types)

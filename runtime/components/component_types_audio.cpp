@@ -29,6 +29,7 @@
 #include <runtime/components/audio_event_component.hpp>
 #include <runtime/components/audio_listener_component.hpp>
 #include <runtime/components/audio_reverb_zone_component.hpp>
+#include <runtime/components/audio_room_component.hpp>
 #include <runtime/components/audio_source_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/reflection.hpp>
@@ -464,6 +465,68 @@ namespace
                 [](const zone& z) { return z.configuration().wet_gain; },
                 [](zone& z, float value) { z.configuration().wet_gain = value; })
             .when([](const zone& z) { return z.configuration().impulse_response != nullptr; });
+
+        using room = runtime::audio_room_component;
+        const auto has_reverb = [](const room& r) { return r.configuration().reverb; };
+        const auto room_custom = [](const room& r)
+        { return r.configuration().reverb && r.configuration().preset == reverb_preset::custom; };
+        registry.register_component<room>("audio_room")
+            .field(
+                "half_extents",
+                [](const room& r) { return r.configuration().half_extents; },
+                [](room& r, const core::math::vec3& value) { r.configuration().half_extents = value; })
+            .field(
+                "reverb",
+                [](const room& r) { return r.configuration().reverb; },
+                [](room& r, bool value) { r.configuration().reverb = value; })
+            .field(
+                "preset",
+                [](const room& r) { return r.configuration().preset; },
+                [](room& r, reverb_preset value) { r.configuration().preset = value; })
+            .enumerators({{"room", static_cast<int64_t>(reverb_preset::room)},
+                          {"hall", static_cast<int64_t>(reverb_preset::hall)},
+                          {"cave", static_cast<int64_t>(reverb_preset::cave)},
+                          {"arena", static_cast<int64_t>(reverb_preset::arena)},
+                          {"bathroom", static_cast<int64_t>(reverb_preset::bathroom)},
+                          {"custom", static_cast<int64_t>(reverb_preset::custom)}})
+            .when(has_reverb)
+            .field(
+                "room_size",
+                [](const room& r) { return r.configuration().custom.room_size; },
+                [](room& r, float value) { r.configuration().custom.room_size = value; })
+            .when(room_custom)
+            .field(
+                "damping",
+                [](const room& r) { return r.configuration().custom.damping; },
+                [](room& r, float value) { r.configuration().custom.damping = value; })
+            .when(room_custom)
+            .field(
+                "mix",
+                [](const room& r) { return r.configuration().custom.mix; },
+                [](room& r, float value) { r.configuration().custom.mix = value; })
+            .when(room_custom)
+            .field(
+                "blend_distance",
+                [](const room& r) { return r.configuration().blend_distance; },
+                [](room& r, float value) { r.configuration().blend_distance = value; })
+            .when(has_reverb)
+            .field(
+                "bus",
+                [](const room& r) { return r.configuration().bus; },
+                [](room& r, const std::string& value) { r.configuration().bus = value; })
+            .when(has_reverb);
+
+        using portal = runtime::audio_portal_component;
+        registry.register_component<portal>("audio_portal")
+            .field(
+                "width",
+                [](const portal& p) { return p.configuration().width; },
+                [](portal& p, float value) { p.configuration().width = value; })
+            .field(
+                "height",
+                [](const portal& p) { return p.configuration().height; },
+                [](portal& p, float value) { p.configuration().height = value; })
+            .field("open", [](const portal& p) { return p.open(); }, [](portal& p, float value) { p.set_open(value); });
 
         using runtime::audio_event_component;
         registry.register_component<audio_event_component>("audio_event")

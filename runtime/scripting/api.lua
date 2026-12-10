@@ -1073,6 +1073,9 @@ function graph_voice:set_gain(gain) end
 ---@field air_absorption_distance number the distance, in metres, the air's cutoff is reached at
 ---@field doppler_rate number read only: the playback-rate ratio Doppler gives its voice now
 ---@field velocity vec3 read only: the velocity its last pose gave, in metres a second
+---@field apparent_position vec3 read only: where it seems to come from: its path's point on the portal on the listener's side while it plays in another room, else its node
+---@field propagated boolean read only: whether it plays in another room than the listener, placed by its path through portals
+---@field propagation_weight number read only: how much of it comes through portals rather than the wall, 0 to 1
 ---@field graph string the audio graph it plays in place of its clip and sound, by path; empty for none
 local audio_source = {}
 function audio_source:play() end

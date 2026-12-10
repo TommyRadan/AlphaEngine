@@ -262,7 +262,9 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/components/animator_component.hpp
     runtime/components/audio_event_component.hpp
     runtime/components/audio_listener_component.hpp
+    runtime/components/audio_propagation.hpp
     runtime/components/audio_reverb_zone_component.hpp
+    runtime/components/audio_room_component.hpp
     runtime/components/audio_source_component.hpp
     runtime/components/audio_velocity.hpp
     runtime/components/behavior_component.hpp

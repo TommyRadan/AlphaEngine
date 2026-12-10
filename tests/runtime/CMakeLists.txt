@@ -67,6 +67,7 @@ target_sources(alpha_tests PRIVATE
 if(ALPHAENGINE_WITH_AUDIO)
     target_sources(alpha_tests PRIVATE
         audio_middleware_tests.cpp
+        audio_propagation_tests.cpp
         audio_reverb_zone_tests.cpp
         dialogue_tests.cpp
         large_world_audio_tests.cpp
