@@ -63,6 +63,8 @@ target_sources(alpha_render PRIVATE
     spot_light.hpp
     surface_cache.cpp
     surface_cache.hpp
+    surface_cache_lighting.cpp
+    surface_cache_lighting.hpp
     surface_cache_plan.cpp
     surface_cache_plan.hpp
     subsurface.cpp

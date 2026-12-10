@@ -111,6 +111,13 @@ namespace rendering_engine
         /** @brief The tiles of the instance @p key, one per card, or empty when it holds none. */
         std::span<const shadow_atlas_tile> tiles(uint64_t key) const noexcept;
 
+        /**
+         * @brief How many of the instance @p key's cards, in order, have
+         *        been listed for capture since it took its tiles (0 when it
+         *        holds none).
+         */
+        uint32_t captured(uint64_t key) const noexcept;
+
         surface_cache_counts counts() const noexcept;
 
         uint32_t atlas_size() const noexcept

@@ -167,6 +167,8 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/subsurface_blur.hlsl
     passes/subsurface_composite.hlsl
     passes/surface_cache_clear.hlsl
+    passes/surface_cache_debug.hlsl
+    passes/surface_cache_lighting.hlsl
     passes/taa_resolve.hlsl
     passes/tonemap.hlsl
     passes/variable_rate_shading.hlsl

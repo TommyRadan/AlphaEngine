@@ -3,8 +3,11 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <memory>
+#include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <assets/mesh_generators.hpp>
@@ -14,10 +17,12 @@
 #include <core/math/vec4.hpp>
 #include <rendering_engine/gpu/backend/null/null_device.hpp>
 #include <rendering_engine/lighting/surface_cache.hpp>
+#include <rendering_engine/lighting/surface_cache_lighting.hpp>
 #include <rendering_engine/lighting/surface_cache_plan.hpp>
 #include <rendering_engine/material_library.hpp>
 #include <rendering_engine/materials/material.hpp>
 #include <rendering_engine/mesh_proxy.hpp>
+#include <rendering_engine/passes/post/surface_cache_debug_pass.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <rendering_engine/resources/mesh_asset.hpp>
 #include <tests/support/material_fixture.hpp>
@@ -162,9 +167,12 @@ TEST_CASE("surface cache: the atlas and the capture twin are made against their 
     tests::material_layouts layouts{device};
     re::material_library library;
     layouts.init(library);
-    re::surface_cache cache{device, 512, 4};
+    re::surface_cache cache{device, layouts.scene_frame_layout(), 512, 4, 8};
     REQUIRE(cache.supported());
-    CHECK(cache.memory_bytes() == 512u * 512u * 24u);
+    // The tools' view of the radiance atlas is made against its layout too.
+    const re::surface_cache_debug_pass debug{device};
+    CHECK(cache.memory_bytes() == 512u * 512u * 32u);
+    CHECK(cache.radiance_texture().valid());
     for (uint32_t i = 0; i < 3; ++i)
     {
         CHECK(cache.atlas_texture(i).valid());
@@ -208,5 +216,75 @@ TEST_CASE("surface cache: the atlas and the capture twin are made against their 
     CHECK(cache.plan().counts().instances == 1);
     CHECK(cache.plan().counts().cards == assets::surface_card_faces);
     CHECK(cache.plan().captures().size() == 4);
+    // The cards captured this frame are the ones lit first.
+    REQUIRE(cache.lighting().lit().size() == 4);
+    CHECK(cache.lighting().lit()[0].card == 0);
     CHECK(device.pipeline_errors().empty());
+}
+
+TEST_CASE("surface cache lighting: cards never lit come first, then a moved instance's, then the oldest")
+{
+    re::surface_cache_lighting_schedule schedule;
+    schedule.configure(2);
+    std::vector<re::surface_cache_lighting_instance> instances = {{1, 2, 5.0f, false}, {2, 2, 1.0f, false}};
+
+    // Nothing lit yet: the nearest instance's cards first.
+    schedule.update(instances);
+    REQUIRE(schedule.lit().size() == 2);
+    CHECK(schedule.lit()[0] == re::surface_cache_lit_card{2, 0});
+    CHECK(schedule.lit()[1] == re::surface_cache_lit_card{2, 1});
+    schedule.update(instances);
+    CHECK(schedule.lit()[0] == re::surface_cache_lit_card{1, 0});
+    CHECK(schedule.lit()[1] == re::surface_cache_lit_card{1, 1});
+
+    // Settled: the oldest first, so the nearer instance's cards come round again.
+    schedule.update(instances);
+    CHECK(schedule.lit()[0].key == 2);
+    CHECK(schedule.lit()[1].key == 2);
+
+    // A moved instance's cards go before the oldest.
+    instances[0].changed = true;
+    schedule.update(instances);
+    CHECK(schedule.lit()[0].key == 1);
+    CHECK(schedule.lit()[1].key == 1);
+
+    // A card captured since is lit before the moved ones.
+    instances[0].changed = false;
+    instances[1].captured = 3;
+    schedule.update(instances);
+    CHECK(schedule.lit()[0] == re::surface_cache_lit_card{2, 2});
+}
+
+TEST_CASE("surface cache lighting: with nothing changing every card is lit within ceil(cards / budget) frames")
+{
+    re::surface_cache_lighting_schedule schedule;
+    schedule.configure(3);
+    const std::vector<re::surface_cache_lighting_instance> instances = {
+        {1, 4, 2.0f, false}, {2, 3, 8.0f, false}, {3, 3, 4.0f, false}};
+    // Settle: every card lit once.
+    for (int frame = 0; frame < 4; ++frame)
+    {
+        schedule.update(instances);
+    }
+    std::vector<std::pair<uint64_t, uint32_t>> seen;
+    for (int frame = 0; frame < 4; ++frame)
+    {
+        schedule.update(instances);
+        CHECK(schedule.lit().size() == 3);
+        for (const re::surface_cache_lit_card& card : schedule.lit())
+        {
+            seen.emplace_back(card.key, card.card);
+        }
+    }
+    std::sort(seen.begin(), seen.end());
+    seen.erase(std::unique(seen.begin(), seen.end()), seen.end());
+    CHECK(seen.size() == 10);
+
+    // An instance that goes is forgotten; the budget is never exceeded.
+    schedule.update(std::span<const re::surface_cache_lighting_instance>{instances.data(), 1});
+    CHECK(schedule.lit().size() == 3);
+    for (const re::surface_cache_lit_card& card : schedule.lit())
+    {
+        CHECK(card.key == 1);
+    }
 }

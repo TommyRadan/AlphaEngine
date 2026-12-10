@@ -189,6 +189,7 @@ void runtime::frame_capture::after_frame(unsigned int frame_number,
                 {"texels", counts.texels},
                 {"pending_cards", counts.pending},
                 {"captured", cache->captured()},
+                {"lit", cache->lit()},
                 {"without_room", counts.without_room},
             };
         }

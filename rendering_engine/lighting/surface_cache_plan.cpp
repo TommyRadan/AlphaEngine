@@ -167,6 +167,12 @@ namespace rendering_engine
         return it->second.tiles;
     }
 
+    uint32_t surface_cache_plan::captured(uint64_t key) const noexcept
+    {
+        const auto it = m_entries.find(key);
+        return it != m_entries.end() ? it->second.captured : 0u;
+    }
+
     surface_cache_counts surface_cache_plan::counts() const noexcept
     {
         surface_cache_counts counts{};

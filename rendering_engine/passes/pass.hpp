@@ -59,6 +59,7 @@ namespace rendering_engine
         inline constexpr const char* particle_simulation = "particle_simulation";
         inline constexpr const char* particle_field_collision = "particle_field_collision";
         inline constexpr const char* surface_cache_capture = "surface_cache_capture";
+        inline constexpr const char* surface_cache_lighting = "surface_cache_lighting";
         inline constexpr const char* depth_prepass = "depth_prepass";
         inline constexpr const char* ambient_occlusion = "ambient_occlusion";
         inline constexpr const char* ray_traced_shadows = "ray_traced_shadows";
@@ -87,6 +88,7 @@ namespace rendering_engine
         inline constexpr const char* light_cluster_heatmap = "light_cluster_heatmap";
         // The global distance field's debug view after the tonemap (tools builds).
         inline constexpr const char* distance_field_debug = "distance_field_debug";
+        inline constexpr const char* surface_cache_debug = "surface_cache_debug";
         // The tools' overlay of the variable shading rates (tools builds).
         inline constexpr const char* variable_rate_shading_overlay = "variable_rate_shading_overlay";
         inline constexpr const char* taa = "taa";
