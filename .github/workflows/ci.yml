@@ -1795,6 +1795,67 @@ jobs:
           done
 
   # ---------------------------------------------------------------------------
+  # webgpu: the WebGPU backend on native Dawn (ALPHAENGINE_WITH_WEBGPU,
+  # cmake/webgpu.cmake) on Linux, where Dawn renders through Vulkan on
+  # lavapipe: tests/consumer/ built with the backend in Debug (shaders
+  # compiled at run time, translated to WGSL by Tint) and in Release (from
+  # the precompiled table), each game run 300 frames with --backend webgpu
+  # and --fail-on-error, which fails on a Dawn validation error.
+  # ---------------------------------------------------------------------------
+  webgpu:
+    name: webgpu (linux ${{ matrix.configuration }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        configuration: [Debug, Release]
+    env:
+      VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.json
+      SDL_AUDIO_DRIVER: dummy
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 2G
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install toolchain and dev headers
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          # Dawn's X11 surface includes Xlib-xcb.
+          sudo apt-get install -y --no-install-recommends ${LINUX_DEV_PACKAGES} libx11-xcb-dev g++ ccache \
+            mesa-vulkan-drivers xvfb
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-linux-webgpu-${{ matrix.configuration }}-${{ github.sha }}
+          restore-keys: ccache-linux-webgpu-${{ matrix.configuration }}-
+
+      - name: Configure
+        run: |
+          cmake -S tests/consumer -B "${RUNNER_TEMP}/consumer" -G Ninja \
+            -DCMAKE_BUILD_TYPE=${{ matrix.configuration }} \
+            -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DALPHAENGINE_WARNINGS_AS_ERRORS=ON \
+            -DALPHAENGINE_WITH_WEBGPU=ON
+
+      - name: Build
+        run: cmake --build "${RUNNER_TEMP}/consumer"
+
+      - name: Run the consumer games on WebGPU
+        run: |
+          set -euo pipefail
+          bin="${RUNNER_TEMP}/consumer/bin"
+          for game in lua_game/alpha_consumer_lua native_game/alpha_consumer_native module_game/alpha_consumer_runner; do
+            echo "::group::${game}"
+            xvfb-run -a "${bin}/${game}" --backend webgpu --width 640 --height 360 --frames 300 --fail-on-error
+            echo "::endgroup::"
+          done
+
+  # ---------------------------------------------------------------------------
   # package: the engine as an installed package (cmake/install_package.cmake)
   # and a game built against it with no engine sources present, per OS and
   # configuration. It builds the engine alone (no unit tests) without
