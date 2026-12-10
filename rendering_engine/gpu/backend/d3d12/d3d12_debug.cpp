@@ -5,7 +5,9 @@
 
 #include <rendering_engine/gpu/backend/d3d12/d3d12_debug.hpp>
 
+#include <algorithm>
 #include <cstdlib>
+#include <iterator>
 #include <string>
 #include <utility>
 #include <vector>
@@ -264,6 +266,16 @@ namespace rendering_engine::gpu::backend::d3d12
             filter.DenyList.NumIDs = static_cast<UINT>(std::size(deny));
             filter.DenyList.pIDList = deny;
             m_queue->PushStorageFilter(&filter);
+#if defined(__ID3D12InfoQueue1_INTERFACE_DEFINED__)
+            com_ptr<ID3D12InfoQueue1> queue1;
+            if (SUCCEEDED(m_queue.As(&queue1)) &&
+                SUCCEEDED(queue1->RegisterMessageCallback(
+                    &d3d12_message_pump::on_message, D3D12_MESSAGE_CALLBACK_FLAG_NONE, this, &m_callback_cookie)))
+            {
+                m_callback_queue = queue1;
+                LOG_DBG("d3d12: debug-layer messages are logged as they are raised");
+            }
+#endif
         }
         if (FAILED(DXGIGetDebugInterface1(0, IID_PPV_ARGS(&m_dxgi_queue))))
         {
@@ -274,14 +286,65 @@ namespace rendering_engine::gpu::backend::d3d12
     void d3d12_message_pump::detach()
     {
         drain();
+#if defined(__ID3D12InfoQueue1_INTERFACE_DEFINED__)
+        com_ptr<ID3D12InfoQueue1> queue1;
+        if (m_callback_queue && SUCCEEDED(m_callback_queue.As(&queue1)))
+        {
+            queue1->UnregisterMessageCallback(m_callback_cookie);
+        }
+#endif
+        m_callback_queue.Reset();
+        m_callback_cookie = 0;
         m_queue.Reset();
         m_dxgi_queue.Reset();
+    }
+
+    void d3d12_message_pump::log_message(D3D12_MESSAGE_CATEGORY category,
+                                         D3D12_MESSAGE_SEVERITY severity,
+                                         D3D12_MESSAGE_ID id,
+                                         const char* description)
+    {
+        if (std::find(std::begin(muted_messages), std::end(muted_messages), id) != std::end(muted_messages))
+        {
+            return;
+        }
+        const char* name = d3d12_category_name(category);
+        const int number = static_cast<int>(id);
+        const char* text = description != nullptr ? description : "";
+        switch (severity)
+        {
+        case D3D12_MESSAGE_SEVERITY_CORRUPTION:
+        case D3D12_MESSAGE_SEVERITY_ERROR:
+            m_errors.fetch_add(1, std::memory_order_relaxed);
+            LOG_ERR("d3d12 debug layer [%s #%d]: %s", name, number, text);
+            break;
+        case D3D12_MESSAGE_SEVERITY_WARNING:
+            LOG_WRN("d3d12 debug layer [%s #%d]: %s", name, number, text);
+            break;
+        default:
+            LOG_DBG("d3d12 debug layer [%s #%d]: %s", name, number, text);
+            break;
+        }
+    }
+
+    void __stdcall d3d12_message_pump::on_message(D3D12_MESSAGE_CATEGORY category,
+                                                  D3D12_MESSAGE_SEVERITY severity,
+                                                  D3D12_MESSAGE_ID id,
+                                                  LPCSTR description,
+                                                  void* context)
+    {
+        static_cast<d3d12_message_pump*>(context)->log_message(category, severity, id, description);
     }
 
     void d3d12_message_pump::drain()
     {
         std::vector<unsigned char> storage;
-        if (m_queue)
+        if (m_queue && m_callback_queue)
+        {
+            // The callback logged them as they were raised.
+            m_queue->ClearStoredMessages();
+        }
+        else if (m_queue)
         {
             const UINT64 count = m_queue->GetNumStoredMessages();
             for (UINT64 i = 0; i < count; ++i)
@@ -297,22 +360,7 @@ namespace rendering_engine::gpu::backend::d3d12
                 {
                     continue;
                 }
-                const char* category = d3d12_category_name(message->Category);
-                const int id = static_cast<int>(message->ID);
-                switch (message->Severity)
-                {
-                case D3D12_MESSAGE_SEVERITY_CORRUPTION:
-                case D3D12_MESSAGE_SEVERITY_ERROR:
-                    ++m_errors;
-                    LOG_ERR("d3d12 debug layer [%s #%d]: %s", category, id, message->pDescription);
-                    break;
-                case D3D12_MESSAGE_SEVERITY_WARNING:
-                    LOG_WRN("d3d12 debug layer [%s #%d]: %s", category, id, message->pDescription);
-                    break;
-                default:
-                    LOG_DBG("d3d12 debug layer [%s #%d]: %s", category, id, message->pDescription);
-                    break;
-                }
+                log_message(message->Category, message->Severity, message->ID, message->pDescription);
             }
             m_queue->ClearStoredMessages();
         }
@@ -336,7 +384,7 @@ namespace rendering_engine::gpu::backend::d3d12
                 {
                 case DXGI_INFO_QUEUE_MESSAGE_SEVERITY_CORRUPTION:
                 case DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR:
-                    ++m_errors;
+                    m_errors.fetch_add(1, std::memory_order_relaxed);
                     LOG_ERR("dxgi debug layer [#%d]: %s", static_cast<int>(message->ID), message->pDescription);
                     break;
                 case DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING:
