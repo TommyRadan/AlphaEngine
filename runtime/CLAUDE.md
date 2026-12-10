@@ -340,6 +340,14 @@ its tasks, conditions and evaluators are the behaviour trees' leaves, registered
 its live state, the active path, the time in the leaf state and the blackboard, is what a tool reads;
 Lua reaches it through its component's methods (`send_event`, `state`, `blackboard`, ...).
 
+**Utility AI** (`runtime/ai/utility.hpp`): an option carries a `utility` object (`assets/utility.hpp`: a weight and considerations, each an input
+— a blackboard number, the distance to a blackboard node or position, a perception value, or a function registered with `ai::register_utility_input`
+— normalised over a range and mapped through a response curve, an easing or a keyed curve),
+scored as the product of its considerations' answers, compensated for how many there are, times its weight (`ai::score_option`);
+a behaviour tree's `utility_selector` runs its best child and a state tree state with `"selection": "utility"` selects its best child state, again on every tick,
+both choosing through a `ai::utility_selection`, which keeps the choice until a rival leads it by more than the hysteresis and not within the cooldown;
+each scored node's or state's last score is in its tree's live state (`node_state::score`, `state_tree_instance::state_scores`), for a tool.
+
 **Environment queries** (`runtime/ai/env_query.hpp`): an `.envquery.json` asset (`assets/env_query.hpp`, read with `ai::load_env_query`, shared while held) generates candidates around a context
 — a grid, rings, points of the navigation mesh (`navigation::world::sample_points`), the nodes carrying a component or the offered slots of smart objects
 — and its tests (distance, path length and reachability, direction, a physics line of sight, overlap) filter them and score them by weight and normalisation;

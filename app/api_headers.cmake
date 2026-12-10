@@ -51,6 +51,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     assets/tangent.hpp
     assets/texture_decode.hpp
     assets/texture_sampler.hpp
+    assets/utility.hpp
     assets/vertex.hpp
     assets/virtual_texture.hpp
     core/audio/audio.hpp
@@ -228,6 +229,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/ai/env_query.hpp
     runtime/ai/smart_objects.hpp
     runtime/ai/state_tree.hpp
+    runtime/ai/utility.hpp
     runtime/ai/perception.hpp
     runtime/animation/animation_clip.hpp
     runtime/animation/animation_graph.hpp

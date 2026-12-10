@@ -15,6 +15,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <assets/utility_json.hpp>
 #include <core/log.hpp>
 
 namespace assets
@@ -27,11 +28,12 @@ namespace assets
             behavior_node_type type;
         };
 
-        constexpr std::array<named_type, 12> k_types = {{
+        constexpr std::array<named_type, 13> k_types = {{
             {"sequence", behavior_node_type::sequence},
             {"reactive_sequence", behavior_node_type::reactive_sequence},
             {"selector", behavior_node_type::selector},
             {"parallel", behavior_node_type::parallel},
+            {"utility_selector", behavior_node_type::utility_selector},
             {"inverter", behavior_node_type::inverter},
             {"succeeder", behavior_node_type::succeeder},
             {"repeat", behavior_node_type::repeat},
@@ -61,11 +63,12 @@ namespace assets
             void warn_unknown(const nlohmann::json& object,
                               std::initializer_list<std::string_view> known,
                               const std::string& where,
-                              std::string_view also = {}) const
+                              std::string_view also = {},
+                              std::string_view more = {}) const
             {
                 for (const auto& [key, value] : object.items())
                 {
-                    bool listed = !also.empty() && key == also;
+                    bool listed = (!also.empty() && key == also) || (!more.empty() && key == more);
                     for (const std::string_view name : known)
                     {
                         listed = listed || key == name;
@@ -160,6 +163,22 @@ namespace assets
                 return true;
             }
 
+            // Reads the number @p key of @p json, 0 or more, into @p out when it is there.
+            bool read_optional_number(const nlohmann::json& json, const char* key, const std::string& where, float& out)
+            {
+                const auto it = json.find(key);
+                if (it == json.end())
+                {
+                    return true;
+                }
+                if (!in_float_range(*it) || it->get<double>() < 0.0)
+                {
+                    return fail(where + " '" + key + "' is not a number 0 or more that a float holds");
+                }
+                out = static_cast<float>(it->get<double>());
+                return true;
+            }
+
             // Reads @p json, a node at @p depth, appending it and then its
             // children to the tree.
             bool read_node(const nlohmann::json& json, int depth, const std::string& where)
@@ -205,13 +224,24 @@ namespace assets
                     node.name = name->get<std::string>();
                 }
                 const std::string here = node.name.empty() ? where : where + " ('" + node.name + "')";
+                if (const auto utility = json.find("utility"); utility != json.end())
+                {
+                    if (!read_utility_option(*utility, here + " 'utility'", label, node.utility, error))
+                    {
+                        return false;
+                    }
+                }
 
                 if (is_composite(node.type))
                 {
+                    const bool utility = node.type == behavior_node_type::utility_selector;
                     warn_unknown(json,
-                                 {"type", "name", "children"},
+                                 {"type", "name", "children", "utility"},
                                  here,
-                                 node.type == behavior_node_type::parallel ? "success" : std::string_view{});
+                                 node.type == behavior_node_type::parallel ? "success"
+                                 : utility                                 ? "hysteresis"
+                                                                           : std::string_view{},
+                                 utility ? "cooldown" : std::string_view{});
                     const auto children = json.find("children");
                     if (children == json.end() || !children->is_array() || children->empty())
                     {
@@ -227,6 +257,11 @@ namespace assets
                             }
                             node.parallel_all = *success == "all";
                         }
+                    }
+                    if (utility && (!read_optional_number(json, "hysteresis", here, node.hysteresis) ||
+                                    !read_optional_number(json, "cooldown", here, node.seconds)))
+                    {
+                        return false;
                     }
                     tree.nodes[index] = node;
                     for (std::size_t i = 0; i < children->size(); ++i)
@@ -246,7 +281,7 @@ namespace assets
                     const bool timed =
                         node.type == behavior_node_type::cooldown || node.type == behavior_node_type::timeout;
                     warn_unknown(json,
-                                 {"type", "name", "child"},
+                                 {"type", "name", "child", "utility"},
                                  here,
                                  node.type == behavior_node_type::repeat ? std::string_view{"count"}
                                  : timed                                 ? std::string_view{"seconds"}
@@ -284,7 +319,7 @@ namespace assets
 
                 if (node.type == behavior_node_type::wait)
                 {
-                    warn_unknown(json, {"type", "name", "seconds"}, here);
+                    warn_unknown(json, {"type", "name", "seconds", "utility"}, here);
                     if (!read_seconds(json, here, node.seconds))
                     {
                         return false;
@@ -295,7 +330,7 @@ namespace assets
 
                 // A task or a condition.
                 const char* const kind = node.type == behavior_node_type::task ? "task" : "condition";
-                warn_unknown(json, {"type", "name", kind, "script", "args"}, here);
+                warn_unknown(json, {"type", "name", kind, "script", "args", "utility"}, here);
                 const auto leaf = json.find(kind);
                 const auto script = json.find("script");
                 if ((leaf == json.end()) == (script == json.end()))

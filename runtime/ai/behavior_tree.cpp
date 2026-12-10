@@ -356,6 +356,7 @@ namespace runtime::ai
     {
         std::map<std::string, task_factory, std::less<>> tasks;
         std::map<std::string, condition_function, std::less<>> conditions;
+        std::map<std::string, utility_input_function, std::less<>> inputs;
         std::uint64_t generation{0};
     };
 
@@ -460,6 +461,35 @@ namespace runtime::ai
         return names;
     }
 
+    void leaf_registry::add_input(std::string name, utility_input_function function)
+    {
+        m_impl->inputs[std::move(name)] = std::move(function);
+        ++m_impl->generation;
+    }
+
+    bool leaf_registry::remove_input(std::string_view name)
+    {
+        const auto it = m_impl->inputs.find(name);
+        if (it == m_impl->inputs.end())
+        {
+            return false;
+        }
+        m_impl->inputs.erase(it);
+        ++m_impl->generation;
+        return true;
+    }
+
+    bool leaf_registry::has_input(std::string_view name) const
+    {
+        return m_impl->inputs.contains(name);
+    }
+
+    const utility_input_function* leaf_registry::find_input(std::string_view name) const
+    {
+        const auto it = m_impl->inputs.find(name);
+        return it != m_impl->inputs.end() ? &it->second : nullptr;
+    }
+
     std::unique_ptr<task> leaf_registry::make(const assets::behavior_tree_node& leaf) const
     {
         if (leaf.type == assets::behavior_node_type::condition)
@@ -482,11 +512,13 @@ namespace runtime::ai
             std::erase_if(m_impl->tasks, [&](const auto& entry) { return function_in_image(entry.second, in_image); });
         const std::size_t conditions = std::erase_if(
             m_impl->conditions, [&](const auto& entry) { return function_in_image(entry.second, in_image); });
-        if (tasks + conditions > 0)
+        const std::size_t inputs =
+            std::erase_if(m_impl->inputs, [&](const auto& entry) { return function_in_image(entry.second, in_image); });
+        if (tasks + conditions + inputs > 0)
         {
             ++m_impl->generation;
         }
-        return tasks + conditions;
+        return tasks + conditions + inputs;
     }
 
     std::uint64_t leaf_registry::generation() const noexcept
@@ -507,6 +539,10 @@ namespace runtime::ai
         for (const auto& [name, check] : m_impl->conditions)
         {
             visit_function(check, "behaviour tree condition '" + name + "'", visit);
+        }
+        for (const auto& [name, function] : m_impl->inputs)
+        {
+            visit_function(function, "utility input '" + name + "'", visit);
         }
     }
 
@@ -579,6 +615,9 @@ namespace runtime::ai
             double ready_at{0.0};
             // A parallel's finished children's answers.
             std::vector<status> finished;
+            // A utility selector's choice, and its children's scores.
+            utility_selection selection;
+            std::vector<float> scores;
             // A leaf's task, made the first time it runs.
             std::unique_ptr<task> leaf_task;
             bool leaf_made{false};
@@ -661,6 +700,7 @@ namespace runtime::ai
             runtime.count = 0;
             runtime.started_at = -1.0;
             runtime.finished.clear();
+            runtime.selection.reset();
             runtime.state.running = false;
             for (const std::uint32_t child : tree->nodes[index].children)
             {
@@ -694,6 +734,48 @@ namespace runtime::ai
             }
             const status answer = runtime.leaf_task->update(context);
             runtime.leaf_started = answer == status::running;
+            return answer;
+        }
+
+        // Scores a utility selector's children, then runs the one it chooses (see the file notes).
+        status run_utility_selector(std::uint32_t index)
+        {
+            const assets::behavior_tree_node& node = tree->nodes[index];
+            node_runtime& runtime = nodes[index];
+            const utility_context context{*owner, board, services};
+            runtime.scores.resize(node.children.size());
+            for (std::size_t c = 0; c < node.children.size(); ++c)
+            {
+                runtime.scores[c] = score_option(tree->nodes[node.children[c]].utility, context);
+                nodes[node.children[c]].state.score = runtime.scores[c];
+            }
+            const std::size_t before = runtime.selection.chosen();
+            const std::size_t chosen = runtime.selection.choose(runtime.scores, node.hysteresis, node.seconds, elapsed);
+            for (std::size_t c = 0; c < node.children.size(); ++c)
+            {
+                const std::uint32_t child = node.children[c];
+                if (c != chosen && (nodes[child].state.running || nodes[child].leaf_started))
+                {
+                    halt(child);
+                }
+            }
+            if (chosen == utility_selection::none)
+            {
+                return status::failure;
+            }
+            if (before != chosen)
+            {
+                LOG_TRC("behaviour tree of '%s': the utility selector %u chose child %zu (%.3f)",
+                        owner->name().c_str(),
+                        index,
+                        chosen + 1,
+                        static_cast<double>(runtime.scores[chosen]));
+            }
+            const status answer = run(node.children[chosen]);
+            if (answer != status::running)
+            {
+                runtime.selection.reset();
+            }
             return answer;
         }
 
@@ -797,6 +879,8 @@ namespace runtime::ai
                 runtime.finished.clear();
                 return *outcome;
             }
+            case type::utility_selector:
+                return run_utility_selector(index);
             case type::inverter:
             {
                 const status answer = run(children.front());

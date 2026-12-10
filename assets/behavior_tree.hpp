@@ -36,7 +36,13 @@
  *   fail, on every tick, so a higher-priority child that starts to succeed
  *   or run stops the lower one) and @c parallel (ticks every child; with
  *   @c "success": @c "all", the default, it succeeds once every child has
- *   and fails once one has, with @c "one" the other way round);
+ *   and fails once one has, with @c "one" the other way round) and
+ *   @c utility_selector (scores its children by the @c "utility" object
+ *   each carries, assets/utility.hpp, on every tick and runs the best one
+ *   that scores above 0, failing when none does; a rival takes the running
+ *   child's place only once it leads by more than its @c hysteresis, 0 by
+ *   default, and not within @c cooldown seconds, 0 by default, of the
+ *   running child's choice; it answers what the child it runs answers);
  * - decorators hold one @c child: @c inverter (swaps success and
  *   failure), @c succeeder (turns failure into success), @c repeat (runs its
  *   child @c count times, 0 for ever, failing when it fails), @c cooldown
@@ -45,6 +51,9 @@
  * - leaves: @c wait (runs for @c seconds), @c task and @c condition, each
  *   naming a registered C++ task or condition (@c "task" / @c "condition")
  *   or a Lua script (@c "script"), with @c args.
+ *
+ * Any node may carry a @c "utility" object; only a @c utility_selector's
+ * children are scored by it (one without scores its weight, 1).
  *
  * **Values.** A blackboard default and an argument is a boolean, a number,
  * a string or an array of three numbers (a vector). A key the format does
@@ -69,6 +78,7 @@
 #include <variant>
 #include <vector>
 
+#include <assets/utility.hpp>
 #include <core/export.hpp>
 #include <core/math/vec3.hpp>
 
@@ -96,6 +106,7 @@ namespace assets
         reactive_sequence,
         selector,
         parallel,
+        utility_selector,
         inverter,
         succeeder,
         repeat,
@@ -112,7 +123,7 @@ namespace assets
     /** @brief Whether nodes of @p type hold children (a composite). */
     inline bool is_composite(behavior_node_type type) noexcept
     {
-        return type <= behavior_node_type::parallel;
+        return type <= behavior_node_type::utility_selector;
     }
 
     /** @brief Whether nodes of @p type hold one child (a decorator). */
@@ -137,10 +148,14 @@ namespace assets
         std::vector<std::uint32_t> children;
         /** @brief A @c repeat's count, 0 for ever. */
         int count{0};
-        /** @brief A @c wait's, @c cooldown's or @c timeout's seconds. */
+        /** @brief A @c wait's, @c cooldown's or @c timeout's seconds, or a @c utility_selector's cooldown. */
         float seconds{0.0f};
         /** @brief Whether a @c parallel succeeds once every child has (else once one has). */
         bool parallel_all{true};
+        /** @brief How far a rival must lead a @c utility_selector's running child to take its place. */
+        float hysteresis{0.0f};
+        /** @brief What scores the node as a child of a @c utility_selector (assets/utility.hpp). */
+        utility_option utility;
     };
 
     /** @brief A behaviour tree: its nodes, the root first, and its blackboard's defaults. */

@@ -39,6 +39,14 @@
  * Lua script (@c "script"), with @c args; the tasks and conditions are the
  * behaviour trees' (runtime/ai/behavior_tree.hpp).
  *
+ * **Utility.** A state with @c "selection": @c "utility" (else
+ * @c "order", the first child that can be selected) scores its children
+ * by the @c "utility" object each carries (assets/utility.hpp) and selects
+ * the best that scores above 0 and can be selected, keeping the active
+ * child until a rival leads it by more than its @c hysteresis (0 by
+ * default) and not within @c cooldown seconds (0 by default) of its choice
+ * (runtime/ai/state_tree.hpp).
+ *
  * **Transitions.** Each is an object with @c on, what fires it, and @c to,
  * the name of the state it goes to: @c "success" (every task of its state
  * succeeded), @c "failure" (a task of its state failed), @c "condition"
@@ -74,6 +82,7 @@
 #include <vector>
 
 #include <assets/behavior_tree.hpp>
+#include <assets/utility.hpp>
 #include <core/export.hpp>
 
 namespace assets
@@ -134,6 +143,14 @@ namespace assets
         std::vector<behavior_tree_node> tasks;
         /** @brief Its transitions, in the order they are checked. */
         std::vector<state_transition> transitions;
+        /** @brief Whether it selects among its children by utility, else the first that can be selected. */
+        bool utility_selection{false};
+        /** @brief How far a rival child must lead the active one to take its place, selecting by utility. */
+        float hysteresis{0.0f};
+        /** @brief The seconds a child chosen by utility is held. */
+        float cooldown{0.0f};
+        /** @brief What scores it as the child of a state that selects by utility (assets/utility.hpp). */
+        utility_option utility;
     };
 
     /** @brief A state tree: its states, the root first, its evaluators and its blackboard's defaults. */

@@ -5,7 +5,8 @@
 # conditions its leaves run; environment queries, whose physics and
 # navigation tests pass every candidate without the engine's physics;
 # state trees, whose leaves are the behaviour trees'; smart objects, whose
-# use walks with a navigation agent only with the engine's physics.
+# use walks with a navigation agent only with the engine's physics; utility
+# scoring, whose perception inputs read nothing without the engine's physics.
 target_sources(alpha_world PRIVATE
     behavior_tree.cpp
     behavior_tree.hpp
@@ -17,6 +18,8 @@ target_sources(alpha_world PRIVATE
     smart_objects.hpp
     state_tree.cpp
     state_tree.hpp
+    utility.cpp
+    utility.hpp
 )
 
 # Perception, whose lines of sight are the physics world's raycasts: with

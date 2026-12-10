@@ -44,6 +44,8 @@ namespace runtime::ai
             // One per transition: a condition transition's condition.
             std::vector<leaf_slot> transitions;
             double entered_at{0.0};
+            // The child chosen by utility, for a state that selects by it.
+            utility_selection selection;
         };
 
         // The state trees loaded, by canonical key, while held.
@@ -59,6 +61,8 @@ namespace runtime::ai
         std::shared_ptr<const assets::state_tree> tree;
         blackboard board;
         std::vector<state_runtime> states;
+        // Each state's score, as the child of a state that selects by utility; negative for never.
+        std::vector<float> scores;
         std::vector<leaf_slot> evaluators;
         std::vector<std::uint32_t> path;
         std::vector<std::string> pending_events;
@@ -212,6 +216,15 @@ namespace runtime::ai
             {
                 return true;
             }
+            if (asset.utility_selection)
+            {
+                if (select_by_utility(index, out))
+                {
+                    return true;
+                }
+                out.pop_back();
+                return false;
+            }
             for (const std::uint32_t child : asset.children)
             {
                 if (select(child, out))
@@ -220,6 +233,98 @@ namespace runtime::ai
                 }
             }
             out.pop_back();
+            return false;
+        }
+
+        // Scores the children of @p index, keeping each score for the live state.
+        std::vector<float> score_children(std::uint32_t index)
+        {
+            const assets::state_tree_state& asset = tree->states[index];
+            const utility_context context{*owner, board, services};
+            std::vector<float> result(asset.children.size());
+            for (std::size_t c = 0; c < asset.children.size(); ++c)
+            {
+                result[c] = score_option(tree->states[asset.children[c]].utility, context);
+                scores[asset.children[c]] = result[c];
+            }
+            return result;
+        }
+
+        // Selects the child of @p index that utility chooses and a leaf under
+        // it, or else the next best that can be selected, appending them to @p out.
+        bool select_by_utility(std::uint32_t index, std::vector<std::uint32_t>& out)
+        {
+            const assets::state_tree_state& asset = tree->states[index];
+            utility_selection& selection = states[index].selection;
+            // A state not active chooses afresh.
+            if (std::find(path.begin(), path.end(), index) == path.end())
+            {
+                selection.reset();
+            }
+            const std::vector<float> scored = score_children(index);
+            const std::size_t choice = selection.choose(scored, asset.hysteresis, asset.cooldown, elapsed);
+            std::vector<std::size_t> order;
+            for (std::size_t c = 0; c < scored.size(); ++c)
+            {
+                if (c != choice && scored[c] > 0.0f)
+                {
+                    order.push_back(c);
+                }
+            }
+            std::stable_sort(
+                order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return scored[a] > scored[b]; });
+            if (choice != utility_selection::none)
+            {
+                order.insert(order.begin(), choice);
+            }
+            for (const std::size_t c : order)
+            {
+                if (select(asset.children[c], out))
+                {
+                    if (c != choice)
+                    {
+                        selection.hold(c, elapsed);
+                    }
+                    return true;
+                }
+            }
+            selection.reset();
+            return false;
+        }
+
+        // Moves to the child a state on the active path that selects by
+        // utility now chooses, the topmost such state first; whether it did.
+        bool reselect_by_utility()
+        {
+            for (std::size_t depth = 0; depth + 1 < path.size(); ++depth)
+            {
+                const std::uint32_t index = path[depth];
+                const assets::state_tree_state& asset = tree->states[index];
+                if (!asset.utility_selection)
+                {
+                    continue;
+                }
+                const std::uint32_t active = path[depth + 1];
+                const auto found = std::find(asset.children.begin(), asset.children.end(), active);
+                const auto active_child = static_cast<std::size_t>(found - asset.children.begin());
+                utility_selection& selection = states[index].selection;
+                if (selection.chosen() != active_child)
+                {
+                    selection.hold(active_child, states[active].entered_at);
+                }
+                const std::vector<float> scored = score_children(index);
+                const std::size_t choice = selection.choose(scored, asset.hysteresis, asset.cooldown, elapsed);
+                if (choice == utility_selection::none || choice == active_child)
+                {
+                    selection.hold(active_child, states[active].entered_at);
+                    continue;
+                }
+                if (transition_to(asset.children[choice]))
+                {
+                    return true;
+                }
+                selection.hold(active_child, states[active].entered_at);
+            }
             return false;
         }
 
@@ -353,6 +458,7 @@ namespace runtime::ai
                     }
                 }
             }
+            reselect_by_utility();
             events.clear();
         }
 
@@ -421,6 +527,7 @@ namespace runtime::ai
         self.self = this;
         self.tree = std::move(tree);
         self.states.resize(self.tree->states.size());
+        self.scores.assign(self.tree->states.size(), -1.0f);
         for (std::size_t index = 0; index < self.states.size(); ++index)
         {
             const assets::state_tree_state& asset = self.tree->states[index];
@@ -528,6 +635,11 @@ namespace runtime::ai
     std::span<const std::uint32_t> state_tree_instance::active_path() const noexcept
     {
         return m_impl->path;
+    }
+
+    std::span<const float> state_tree_instance::state_scores() const noexcept
+    {
+        return m_impl->scores;
     }
 
     std::string_view state_tree_instance::active_state() const noexcept

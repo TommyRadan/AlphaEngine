@@ -44,8 +44,16 @@
  * arguments are missing, or a @c move_to on a node without an agent,
  * fails, warning once per leaf of each instance.
  *
+ * **Utility.** A @c utility_selector scores each of its children on every
+ * tick it is reached (runtime/ai/utility.hpp), chooses with a
+ * @ref utility_selection (its hysteresis and cooldown), stops the child it
+ * ran before when it chooses another, and runs the one it chose; it fails,
+ * stopping a running child, when none scores above 0. Once the child it
+ * runs finishes, its next choice is made afresh.
+ *
  * **Live state.** @ref tree_instance::node_states gives each node's last
- * status, whether it is running and the tick it was last reached on;
+ * status, whether it is running, the tick it was last reached on and, for a
+ * utility selector's children, the score it gave them;
  * @ref tree_instance::active_path the running nodes from the root down; and
  * @ref tree_instance::board the blackboard: what a tool (AlphaEditor's
  * behaviour tree view) reads to show the tree as it runs.
@@ -66,6 +74,7 @@
 #include <assets/behavior_tree.hpp>
 #include <core/export.hpp>
 #include <runtime/ai/blackboard.hpp>
+#include <runtime/ai/utility.hpp>
 
 namespace assets
 {
@@ -153,7 +162,8 @@ namespace runtime::ai
 
     /**
      * @brief The tasks and conditions leaves name, the built-in ones
-     *        included: one per process, in the engine binary
+     *        included, and the utility input functions considerations name:
+     *        one per process, in the engine binary
      *        (@ref leaf_registry::instance).
      *
      * A game module library's registrations are its code: the application
@@ -187,6 +197,17 @@ namespace runtime::ai
 
         /** @brief The names of the registered conditions, the built-in ones included, in order. */
         std::vector<std::string> condition_names() const;
+
+        /** @brief Registers the utility input function @p name (runtime/ai/utility.hpp), replacing one of that name. */
+        void add_input(std::string name, utility_input_function function);
+
+        /** @brief Removes the utility input function @p name; false when there is none. */
+        bool remove_input(std::string_view name);
+
+        bool has_input(std::string_view name) const;
+
+        /** @brief The utility input function @p name, or @c nullptr. */
+        const utility_input_function* find_input(std::string_view name) const;
 
         /**
          * @brief A task for @p leaf, a @c task or a @c condition leaf, from
@@ -265,6 +286,12 @@ namespace runtime::ai
         bool running{false};
         /** @brief The tick it was last reached on (@ref tree_instance::ticks), 0 for never. */
         std::uint64_t last_tick{0};
+        /**
+         * @brief The score its @c utility_selector gave it the last time it
+         *        scored its children (runtime/ai/utility.hpp); negative for
+         *        never, or a node no utility selector holds.
+         */
+        float score{-1.0f};
     };
 
     /** @brief See the file notes. */

@@ -126,6 +126,9 @@ target_sources(alpha_assets PRIVATE
     texture_decode.cpp
     texture_decode.hpp
     texture_sampler.hpp
+    utility.cpp
+    utility.hpp
+    utility_json.hpp
     vertex.hpp
     visual_script.cpp
     visual_script.hpp
