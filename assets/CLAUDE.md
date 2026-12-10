@@ -52,7 +52,8 @@ It holds:
   the cook builds the table through the derived data cache as `cooked/<guid>.amdb`, which `read_motion_database` reads);
 - animation textures (`animation_texture.hpp`: a `.animtex.json` source, which the asset database claims for the `animation_texture` importer, names a skinned model, the node drawing its mesh, its clips and a frame rate,
   and `bake_animation_texture` samples each clip at that rate into a texture a vertex stage reads, a row a frame: the mesh's joint palette as the CPU animator gives it (a palette texture) or, for a small mesh, every vertex skinned by it (a vertex texture),
-  with each clip's bounds; `sample_animation_palette` and `sample_animation_vertex` are the CPU twins of the vertex stage's lookup;
+  with each clip's bounds, or `in_place`, the skin's root joint held on the spot without its clip's drift across the ground, for a crowd whose code moves its copies;
+  `sample_animation_palette` and `sample_animation_vertex` are the CPU twins of the vertex stage's lookup;
   the cook bakes it through the derived data cache as `cooked/<guid>.aanimtex`, a vertex texture's vertices in the order the cooked model draws them, which `read_animation_texture` reads, `runtime::animation::load_animation_texture` loads either form and `rendering_engine::asset_cache::load_animation_texture` uploads it as an RGBA32F texture, which GPU-animated instances are posed from, `rendering_engine/animated_instances.hpp`);
 - sequences (`sequence.hpp`: `assets::sequence`, a cutscene's timeline of a length and tracks of keys bound to nodes by name — transforms interpolated linearly or eased, camera cuts,
   shown and hidden nodes, animation clips, sounds, dialogue lines (`dialogue.hpp`) and events — read from a `.sequence.json` file by `parse_sequence`,
