@@ -359,6 +359,7 @@ namespace runtime
         gameplay::register_settings(registry, out.gameplay);
 #if ALPHA_WITH_PHYSICS
         physics::register_settings(registry, out.physics);
+        navigation::register_settings(registry, out.navigation);
 #endif
         // Registered last: post-processing's many options print as their own trailing --help block, after
         // every other section, matching the historical command-line layout (see register_post_settings).

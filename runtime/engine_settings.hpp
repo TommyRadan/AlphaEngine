@@ -32,6 +32,7 @@
 #include <core/audio/audio_settings.hpp>
 #endif
 #if ALPHA_WITH_PHYSICS
+#include <runtime/navigation/navigation_settings.hpp>
 #include <runtime/physics/physics_settings.hpp>
 #endif
 
@@ -389,6 +390,7 @@ namespace runtime
         gameplay::gameplay_settings gameplay;
 #if ALPHA_WITH_PHYSICS
         physics::physics_settings physics;
+        navigation::navigation_settings navigation;
 #endif
 
         /**

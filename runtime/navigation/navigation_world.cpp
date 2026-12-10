@@ -32,6 +32,7 @@
 #include <runtime/components/collider_component.hpp>
 #include <runtime/components/drawn_bounds.hpp>
 #include <runtime/components/nav_agent_component.hpp>
+#include <runtime/components/nav_area_component.hpp>
 #include <runtime/components/nav_link_component.hpp>
 #include <runtime/components/rigidbody_component.hpp>
 #include <runtime/node.hpp>
@@ -260,52 +261,294 @@ namespace runtime::navigation
         }
     } // namespace
 
+    namespace
+    {
+        // The outline @p points cast on the ground plane, as a convex
+        // polygon counter-clockwise (Andrew's monotone chain); their heights
+        // are kept but unused.
+        std::vector<math::vec3> ground_outline(std::vector<math::vec3> points)
+        {
+            std::sort(points.begin(),
+                      points.end(),
+                      [](const math::vec3& a, const math::vec3& b) { return a.x < b.x || (a.x == b.x && a.y < b.y); });
+            const auto turn = [](const math::vec3& o, const math::vec3& a, const math::vec3& b)
+            { return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x); };
+            std::vector<math::vec3> hull(points.size() * 2);
+            std::size_t count = 0;
+            for (const math::vec3& point : points)
+            {
+                while (count >= 2 && turn(hull[count - 2], hull[count - 1], point) <= 0.0f)
+                {
+                    --count;
+                }
+                hull[count++] = point;
+            }
+            const std::size_t lower = count + 1;
+            for (std::size_t i = points.size(); i-- > 0;)
+            {
+                while (count >= lower && turn(hull[count - 2], hull[count - 1], points[i]) <= 0.0f)
+                {
+                    --count;
+                }
+                hull[count++] = points[i];
+            }
+            hull.resize(count > 1 ? count - 1 : count);
+            return hull;
+        }
+
+        // The volume @p area's box marks, in @p matrix's space.
+        assets::navmesh::area_volume
+        volume_of(const nav_area_component& area, const math::mat4& matrix, std::uint8_t id)
+        {
+            std::vector<math::vec3> corners;
+            corners.reserve(8);
+            assets::navmesh::area_volume volume;
+            volume.area = id;
+            for (int i = 0; i < 8; ++i)
+            {
+                const math::vec3 sign{
+                    (i & 1) != 0 ? 1.0f : -1.0f, (i & 2) != 0 ? 1.0f : -1.0f, (i & 4) != 0 ? 1.0f : -1.0f};
+                const math::vec3 corner = transform_point(matrix,
+                                                          area.center + math::vec3{sign.x * area.half_extents.x,
+                                                                                   sign.y * area.half_extents.y,
+                                                                                   sign.z * area.half_extents.z});
+                volume.min_z = i == 0 ? corner.z : std::min(volume.min_z, corner.z);
+                volume.max_z = i == 0 ? corner.z : std::max(volume.max_z, corner.z);
+                corners.push_back(corner);
+            }
+            volume.footprint = ground_outline(std::move(corners));
+            return volume;
+        }
+
+        // A mesh's settings for the agent type @p type over the mesh component's @p base.
+        assets::navmesh::build_settings settings_for(const assets::navmesh::build_settings& base,
+                                                     const agent_type& type)
+        {
+            assets::navmesh::build_settings settings = base;
+            settings.agent_radius = type.radius.value_or(base.agent_radius);
+            settings.agent_height = type.height.value_or(base.agent_height);
+            settings.agent_max_climb = type.max_climb.value_or(base.agent_max_climb);
+            settings.agent_max_slope = type.max_slope.value_or(base.agent_max_slope);
+            return settings;
+        }
+
+        // The colour the debug drawing gives an area's polygon edges.
+        math::vec3 area_color(std::uint8_t area)
+        {
+            if (area == assets::navmesh::default_area)
+            {
+                return math::vec3{0.1f, 0.8f, 0.3f};
+            }
+            // Spread over the hues by the golden angle, so neighbouring ids differ.
+            const float hue = std::fmod(static_cast<float>(area) * 0.618034f, 1.0f) * 6.0f;
+            const float x = 1.0f - std::fabs(std::fmod(hue, 2.0f) - 1.0f);
+            const int sector = static_cast<int>(hue);
+            const std::array<math::vec3, 6> colors = {math::vec3{1.0f, x, 0.0f},
+                                                      math::vec3{x, 1.0f, 0.0f},
+                                                      math::vec3{0.0f, 1.0f, x},
+                                                      math::vec3{0.0f, x, 1.0f},
+                                                      math::vec3{x, 0.0f, 1.0f},
+                                                      math::vec3{1.0f, 0.0f, x}};
+            return colors[static_cast<std::size_t>(std::clamp(sector, 0, 5))];
+        }
+
+        // One mesh: the mesh component's agent's, or an agent type's.
+        struct mesh_layer
+        {
+            // The agent type's name; empty for the mesh component's agent.
+            std::string name;
+            assets::navmesh::build_settings settings;
+            // The agent type's own flags, which every query of the mesh keeps to.
+            std::vector<std::string> include;
+            std::vector<std::string> exclude;
+            std::unique_ptr<dtNavMesh, navmesh_deleter> mesh;
+            std::unique_ptr<dtNavMeshQuery, query_deleter> query;
+            std::unique_ptr<dtCrowd, crowd_deleter> crowd;
+            assets::navmesh::tiling layout;
+            std::set<std::pair<int, int>> dirty_tiles;
+            // The baked mesh whose tiles a full build takes while they match.
+            std::shared_ptr<const assets::navmesh::baked_mesh> baked;
+            // The filters of the crowd's query filter slots, by slot.
+            std::vector<query_filter> crowd_filters;
+            // The filter of a query that names none.
+            dtQueryFilter filter;
+
+            void reset()
+            {
+                crowd.reset();
+                query.reset();
+                mesh.reset();
+                dirty_tiles.clear();
+                crowd_filters.clear();
+            }
+
+            std::array<float, 3> extents() const
+            {
+                const float horizontal = std::max(2.0f, settings.agent_radius * 4.0f);
+                return {horizontal, std::max(2.0f, settings.agent_height * 2.0f), horizontal};
+            }
+        };
+    } // namespace
+
     struct world::impl
     {
         scene* source{nullptr};
+        // The settings of the mesh component's agent; each agent type's are made from them.
         assets::navmesh::build_settings settings;
-        // The world position the mesh is built around: Recast and Detour
+        // The world position the meshes are built around: Recast and Detour
         // work in floats, in the frame of this point.
         math::dvec3 origin{};
         bool build_requested{false};
-        std::unique_ptr<dtNavMesh, navmesh_deleter> mesh;
-        std::unique_ptr<dtNavMeshQuery, query_deleter> query;
-        std::unique_ptr<dtCrowd, crowd_deleter> crowd;
-        assets::navmesh::tiling layout;
+        // The mesh component's agent's mesh first, then one per agent type.
+        std::vector<mesh_layer> layers;
         std::map<source_key, source_record> sources;
-        std::set<std::pair<int, int>> dirty_tiles;
         std::uint64_t tiles_built{0};
         std::uint64_t tiles_loaded{0};
         std::uint64_t tiles_cached{0};
         // Where a full build keeps its tiles by signature; null for none.
         assets::derived_data_cache* cache{nullptr};
-        // The baked mesh whose tiles a full build takes while they match.
+        // The baked mesh of the mesh component's agent.
         std::shared_ptr<const assets::navmesh::baked_mesh> baked;
+        area_table areas;
+        std::vector<agent_type> agent_types;
         std::vector<agent_state*> agents;
         bool debug_draw{false};
-        dtQueryFilter filter;
+        // Names already warned about, so each is warned about once.
+        mutable std::set<std::string> warned;
 
         impl()
         {
-            filter.setIncludeFlags(k_all_flags);
-            filter.setExcludeFlags(0);
+            layers.emplace_back();
         }
 
-        std::array<float, 3> extents() const
+        void warn_once(const std::string& what) const
         {
-            const float horizontal = std::max(2.0f, settings.agent_radius * 4.0f);
-            return {horizontal, std::max(2.0f, settings.agent_height * 2.0f), horizontal};
+            if (warned.insert(what).second)
+            {
+                LOG_WRN("navigation: %s", what.c_str());
+            }
         }
 
-        // The source's triangles and links now, and a record of each
-        // collider and link, by node.
-        assets::navmesh::input_geometry collect(std::map<source_key, source_record>& records)
+        mesh_layer& base()
+        {
+            return layers.front();
+        }
+
+        const mesh_layer& base() const
+        {
+            return layers.front();
+        }
+
+        // The layers as the settings and the agent types make them, with no mesh.
+        void plan_layers()
+        {
+            for (mesh_layer& layer : layers)
+            {
+                layer.reset();
+            }
+            layers.clear();
+            mesh_layer& first = layers.emplace_back();
+            first.settings = settings;
+            first.baked = baked;
+            for (const agent_type& type : agent_types)
+            {
+                mesh_layer& layer = layers.emplace_back();
+                layer.name = type.name;
+                layer.settings = settings_for(settings, type);
+                layer.include = type.include;
+                layer.exclude = type.exclude;
+            }
+        }
+
+        // The layer @p type names; the first for an empty name, nullptr for none.
+        const mesh_layer* layer_named(std::string_view type) const
+        {
+            for (const mesh_layer& layer : layers)
+            {
+                if (layer.name == type)
+                {
+                    return &layer;
+                }
+            }
+            return nullptr;
+        }
+
+        int layer_index(std::string_view type) const
+        {
+            for (std::size_t i = 0; i < layers.size(); ++i)
+            {
+                if (layers[i].name == type)
+                {
+                    return static_cast<int>(i);
+                }
+            }
+            return -1;
+        }
+
+        // Detour's filter of @p filter over @p layer: its flags kept and left
+        // out with the agent type's, and the settings' costs with its own.
+        dtQueryFilter resolve(const mesh_layer& layer, const query_filter& filter) const
+        {
+            dtQueryFilter made;
+            std::vector<std::string> unknown;
+            const std::vector<std::string>& include = filter.include.empty() ? layer.include : filter.include;
+            const std::uint16_t include_bits = include.empty() ? k_all_flags : areas.flags_of(include, &unknown);
+            std::uint16_t exclude_bits = areas.flags_of(layer.exclude, &unknown);
+            exclude_bits = static_cast<std::uint16_t>(exclude_bits | areas.flags_of(filter.exclude, &unknown));
+            for (const std::string& name : unknown)
+            {
+                warn_once("a filter names the flag '" + name + "', which the navigation settings do not");
+            }
+            made.setIncludeFlags(include_bits);
+            made.setExcludeFlags(exclude_bits);
+            for (std::size_t area = 0; area < assets::navmesh::area_count; ++area)
+            {
+                made.setAreaCost(static_cast<int>(area), areas.costs[area]);
+            }
+            for (const auto& [name, cost] : filter.costs)
+            {
+                if (const std::optional<std::uint8_t> area = areas.find_area(name))
+                {
+                    made.setAreaCost(*area, std::max(cost, 0.001f));
+                }
+                else
+                {
+                    warn_once("a filter names the area '" + name + "', which the navigation settings do not");
+                }
+            }
+            return made;
+        }
+
+        // The layer @p filter walks, or nullptr (warned once) for an agent type there is none of.
+        const mesh_layer* layer_of(const query_filter& filter) const
+        {
+            const mesh_layer* layer = layer_named(filter.agent_type);
+            if (layer == nullptr)
+            {
+                warn_once("there is no agent type '" + filter.agent_type + "'");
+            }
+            return layer;
+        }
+
+        // The source's triangles, links and volumes now, and a record of
+        // each collider, link and volume, by node.
+        assets::navmesh::input_geometry collect(std::map<source_key, source_record>& records) const
         {
             assets::navmesh::input_geometry geometry;
+            geometry.area_flags = areas.flags;
             if (source == nullptr)
             {
                 return geometry;
             }
+            const auto area_id = [&](const std::string& name) -> std::optional<std::uint8_t>
+            {
+                std::optional<std::uint8_t> id = areas.find_area(name);
+                if (!id.has_value())
+                {
+                    warn_once("the area '" + name + "' is not one the navigation settings name; it is left out");
+                }
+                return id;
+            };
             source->each<collider_component>(
                 [&](node& owner, collider_component& collider)
                 {
@@ -333,31 +576,76 @@ namespace runtime::navigation
                     {
                         return;
                     }
+                    const std::optional<std::uint8_t> area = area_id(link.area);
+                    if (!area.has_value())
+                    {
+                        return;
+                    }
                     assets::navmesh::off_mesh_link made;
                     made.start = math::relative_to(owner.world_position(), origin);
                     made.end = transform_point(math::relative_to(owner.world_matrix(), origin), link.end);
                     made.radius = link.radius;
                     made.bidirectional = link.bidirectional;
+                    made.area = *area;
                     geometry.links.push_back(made);
                     source_record record;
                     record.bounds = math::merge(math::aabb{made.start, made.start}, made.end);
-                    const std::array<float, 8> values = {made.start.x,
+                    const std::array<float, 9> values = {made.start.x,
                                                          made.start.y,
                                                          made.start.z,
                                                          made.end.x,
                                                          made.end.y,
                                                          made.end.z,
                                                          made.radius,
-                                                         made.bidirectional ? 1.0f : 0.0f};
+                                                         made.bidirectional ? 1.0f : 0.0f,
+                                                         static_cast<float>(made.area)};
                     record.hash = hash_floats(values.data(), values.size(), 1469598103934665603ull);
                     const node_handle handle = owner.handle();
                     // A link's key is apart from a collider's on the same node.
                     records[{handle.slot, handle.generation | 0x80000000u}] = record;
                 });
+            source->each<nav_area_component>(
+                [&](node& owner, nav_area_component& marked)
+                {
+                    if (!owner.is_effective_active() || owner.is_destroy_pending())
+                    {
+                        return;
+                    }
+                    const std::optional<std::uint8_t> area = area_id(marked.area);
+                    if (!area.has_value())
+                    {
+                        return;
+                    }
+                    assets::navmesh::area_volume volume =
+                        volume_of(marked, math::relative_to(owner.world_matrix(), origin), *area);
+                    if (volume.footprint.size() < 3)
+                    {
+                        return;
+                    }
+                    source_record record;
+                    record.bounds = math::aabb{volume.footprint.front(), volume.footprint.front()};
+                    std::vector<float> values;
+                    for (const math::vec3& corner : volume.footprint)
+                    {
+                        record.bounds = math::merge(record.bounds, corner);
+                        values.push_back(corner.x);
+                        values.push_back(corner.y);
+                    }
+                    record.bounds.min.z = volume.min_z;
+                    record.bounds.max.z = volume.max_z;
+                    values.push_back(volume.min_z);
+                    values.push_back(volume.max_z);
+                    values.push_back(static_cast<float>(volume.area));
+                    record.hash = hash_floats(values.data(), values.size(), 0x84222325cbf29ce4ull);
+                    geometry.volumes.push_back(std::move(volume));
+                    const node_handle handle = owner.handle();
+                    // An area's key is apart from a collider's or a link's on the same node.
+                    records[{handle.slot, handle.generation | 0x40000000u}] = record;
+                });
             return geometry;
         }
 
-        bool add_tile(const std::vector<std::byte>& data)
+        static bool add_tile(mesh_layer& layer, const std::vector<std::byte>& data)
         {
             if (data.empty())
             {
@@ -369,7 +657,7 @@ namespace runtime::navigation
                 return false;
             }
             std::memcpy(copy, data.data(), data.size());
-            if (dtStatusFailed(mesh->addTile(copy, static_cast<int>(data.size()), DT_TILE_FREE_DATA, 0, nullptr)))
+            if (dtStatusFailed(layer.mesh->addTile(copy, static_cast<int>(data.size()), DT_TILE_FREE_DATA, 0, nullptr)))
             {
                 dtFree(copy);
                 return false;
@@ -377,52 +665,57 @@ namespace runtime::navigation
             return true;
         }
 
-        // The key the tile (x, z), whose inputs have @p signature, is kept under in the derived data cache.
-        std::string tile_key(std::uint64_t signature, int x, int z) const
+        // The key the tile (x, z) of @p layer, whose inputs have @p signature, is kept under in the derived data
+        // cache.
+        static std::string tile_key(const mesh_layer& layer, std::uint64_t signature, int x, int z)
         {
             assets::derived_data_key key{"navmesh_tile", 1};
             // The settings and the tiling as a bake writes them, with no tiles.
             assets::navmesh::baked_mesh shape;
-            shape.settings = settings;
-            shape.layout = layout;
+            shape.settings = layer.settings;
+            shape.layout = layer.layout;
             key.add("settings", assets::navmesh::write_baked_mesh(shape));
             key.add("tile", std::to_string(x) + "," + std::to_string(z) + ":" + std::to_string(signature));
             return key.finish();
         }
 
-        // Builds the tile (x, z), or, given its @p signature and a cache, takes it from the cache when it holds it.
-        void build_tile(const assets::navmesh::input_geometry& geometry,
+        // Builds the tile (x, z) of @p layer, or, given its @p signature and a cache, takes it from the cache when
+        // it holds it.
+        void build_tile(mesh_layer& layer,
+                        const assets::navmesh::input_geometry& geometry,
                         int x,
                         int z,
                         const std::uint64_t* signature = nullptr)
         {
-            const dtTileRef existing = mesh->getTileRefAt(x, z, 0);
+            const dtTileRef existing = layer.mesh->getTileRefAt(x, z, 0);
             if (existing != 0)
             {
-                mesh->removeTile(existing, nullptr, nullptr);
+                layer.mesh->removeTile(existing, nullptr, nullptr);
             }
-            const std::string key = cache != nullptr && signature != nullptr ? tile_key(*signature, x, z) : "";
-            if (!key.empty())
+            // The cache a tile with a signature is kept in; none without one.
+            assets::derived_data_cache* const store = signature != nullptr ? cache : nullptr;
+            const std::string key = store != nullptr ? tile_key(layer, *signature, x, z) : std::string{};
+            if (store != nullptr)
             {
-                if (std::optional<std::vector<std::byte>> held = cache->get(key))
+                if (std::optional<std::vector<std::byte>> held = store->get(key))
                 {
-                    add_tile(*held);
+                    add_tile(layer, *held);
                     ++tiles_cached;
                     return;
                 }
             }
             std::string error;
-            const std::vector<std::byte> data =
-                assets::navmesh::build_tile(geometry, settings, layout, assets::navmesh::tile_coordinate{x, z}, &error);
+            const std::vector<std::byte> data = assets::navmesh::build_tile(
+                geometry, layer.settings, layer.layout, assets::navmesh::tile_coordinate{x, z}, &error);
             if (!error.empty())
             {
                 LOG_WRN("navigation: tile (%d, %d) was not built: %s", x, z, error.c_str());
             }
-            else if (!key.empty())
+            else if (store != nullptr)
             {
-                cache->put(key, data);
+                store->put(key, data);
             }
-            add_tile(data);
+            add_tile(layer, data);
             ++tiles_built;
         }
 
@@ -431,17 +724,109 @@ namespace runtime::navigation
             for (agent_state* agent : agents)
             {
                 agent->crowd_index = -1;
+                agent->layer = -1;
             }
+        }
+
+        // Builds @p layer's whole mesh from @p geometry; false when it could not be made.
+        bool build_layer(mesh_layer& layer, const assets::navmesh::input_geometry& geometry)
+        {
+            layer.layout = assets::navmesh::plan_tiles(geometry.bounds(), layer.settings);
+            dtNavMeshParams params{};
+            std::memcpy(params.orig, layer.layout.origin.data(), sizeof(params.orig));
+            params.tileWidth = layer.layout.tile_width;
+            params.tileHeight = layer.layout.tile_width;
+            params.maxTiles = layer.layout.max_tiles;
+            params.maxPolys = layer.layout.max_polys_per_tile;
+            layer.mesh.reset(dtAllocNavMesh());
+            if (!layer.mesh || dtStatusFailed(layer.mesh->init(&params)))
+            {
+                LOG_ERR("navigation: could not make a navigation mesh of %d tiles", layer.layout.max_tiles);
+                layer.mesh.reset();
+                return false;
+            }
+            // A baked tile stands in for building it while it was baked with
+            // these settings and layout from the geometry the tile reads now.
+            const bool use_baked = layer.baked != nullptr &&
+                                   assets::navmesh::same_settings(layer.baked->settings, layer.settings) &&
+                                   assets::navmesh::same_tiling(layer.baked->layout, layer.layout);
+
+            std::vector<std::uint64_t> signatures;
+            std::map<std::pair<int, int>, const assets::navmesh::baked_tile*> baked_tiles;
+            if (use_baked || cache != nullptr)
+            {
+                signatures = assets::navmesh::tile_signatures(geometry, layer.settings, layer.layout);
+            }
+            if (use_baked)
+            {
+                for (const assets::navmesh::baked_tile& tile : layer.baked->tiles)
+                {
+                    baked_tiles[{tile.coordinate.x, tile.coordinate.z}] = &tile;
+                }
+            }
+            std::uint64_t loaded = 0;
+            for (int z = 0; z < layer.layout.tiles_z; ++z)
+            {
+                for (int x = 0; x < layer.layout.tiles_x; ++x)
+                {
+                    const auto found = baked_tiles.find({x, z});
+                    if (found != baked_tiles.end() &&
+                        found->second->signature == signatures[assets::navmesh::tile_index(layer.layout, x, z)])
+                    {
+                        add_tile(layer, found->second->data);
+                        ++loaded;
+                        continue;
+                    }
+                    build_tile(layer,
+                               geometry,
+                               x,
+                               z,
+                               signatures.empty() ? nullptr
+                                                  : &signatures[assets::navmesh::tile_index(layer.layout, x, z)]);
+                }
+            }
+            tiles_loaded += loaded;
+            const int tile_total = layer.layout.tiles_x * layer.layout.tiles_z;
+            if (layer.baked != nullptr && loaded != static_cast<std::uint64_t>(tile_total))
+            {
+                // A stale bake costs build time; one line shows it in a run.
+                LOG_WRN("navigation: the baked mesh of scene '%s' is out of date (%s): %llu of %d tiles were built",
+                        core::os::generic_path_to_utf8(source->source_path()).c_str(),
+                        use_baked ? "its geometry changed" : "it was baked with other settings or bounds",
+                        static_cast<unsigned long long>(tile_total) - loaded,
+                        tile_total);
+            }
+            layer.query.reset(dtAllocNavMeshQuery());
+            layer.crowd.reset(dtAllocCrowd());
+            if (!layer.query || dtStatusFailed(layer.query->init(layer.mesh.get(), k_max_query_nodes)) ||
+                !layer.crowd ||
+                !layer.crowd->init(max_agents, std::max(layer.settings.agent_radius * 3.0f, 2.0f), layer.mesh.get()))
+            {
+                LOG_ERR("navigation: could not make the mesh's query or crowd");
+                layer.reset();
+                return false;
+            }
+            layer.filter = resolve(layer, query_filter{.agent_type = layer.name});
+            layer.crowd_filters.assign(1, query_filter{.agent_type = layer.name});
+            *layer.crowd->getEditableFilter(0) = layer.filter;
+            LOG_INF("navigation: built a mesh%s%s of %d x %d tiles, %llu of them baked (%zu triangles, %zu links, "
+                    "%zu areas)",
+                    layer.name.empty() ? "" : " for agent type ",
+                    layer.name.c_str(),
+                    layer.layout.tiles_x,
+                    layer.layout.tiles_z,
+                    static_cast<unsigned long long>(loaded),
+                    geometry.indices.size() / 3,
+                    geometry.links.size(),
+                    geometry.volumes.size());
+            return true;
         }
 
         bool build_all()
         {
             build_requested = false;
-            dirty_tiles.clear();
             leave_crowd();
-            crowd.reset();
-            query.reset();
-            mesh.reset();
+            plan_layers();
             sources.clear();
             if (source == nullptr)
             {
@@ -453,101 +838,49 @@ namespace runtime::navigation
                 LOG_WRN("navigation: the scene has no colliders to build a navigation mesh from");
                 return false;
             }
-            layout = assets::navmesh::plan_tiles(geometry.bounds(), settings);
-            dtNavMeshParams params{};
-            std::memcpy(params.orig, layout.origin.data(), sizeof(params.orig));
-            params.tileWidth = layout.tile_width;
-            params.tileHeight = layout.tile_width;
-            params.maxTiles = layout.max_tiles;
-            params.maxPolys = layout.max_polys_per_tile;
-            mesh.reset(dtAllocNavMesh());
-            if (!mesh || dtStatusFailed(mesh->init(&params)))
+            bool built = true;
+            for (mesh_layer& layer : layers)
             {
-                LOG_ERR("navigation: could not make a navigation mesh of %d tiles", layout.max_tiles);
-                mesh.reset();
+                built = build_layer(layer, geometry) && built;
+            }
+            if (!base().mesh)
+            {
+                for (mesh_layer& layer : layers)
+                {
+                    layer.reset();
+                }
                 return false;
             }
-            // A baked tile stands in for building it while it was baked with
-            // these settings and layout from the geometry the tile reads now.
-            const bool use_baked = baked != nullptr && assets::navmesh::same_settings(baked->settings, settings) &&
-                                   assets::navmesh::same_tiling(baked->layout, layout);
-
-            std::vector<std::uint64_t> signatures;
-            std::map<std::pair<int, int>, const assets::navmesh::baked_tile*> baked_tiles;
-            if (use_baked || cache != nullptr)
-            {
-                signatures = assets::navmesh::tile_signatures(geometry, settings, layout);
-            }
-            if (use_baked)
-            {
-                for (const assets::navmesh::baked_tile& tile : baked->tiles)
-                {
-                    baked_tiles[{tile.coordinate.x, tile.coordinate.z}] = &tile;
-                }
-            }
-            std::uint64_t loaded = 0;
-            for (int z = 0; z < layout.tiles_z; ++z)
-            {
-                for (int x = 0; x < layout.tiles_x; ++x)
-                {
-                    const auto found = baked_tiles.find({x, z});
-                    if (found != baked_tiles.end() &&
-                        found->second->signature == signatures[assets::navmesh::tile_index(layout, x, z)])
-                    {
-                        add_tile(found->second->data);
-                        ++loaded;
-                        continue;
-                    }
-                    build_tile(geometry,
-                               x,
-                               z,
-                               signatures.empty() ? nullptr : &signatures[assets::navmesh::tile_index(layout, x, z)]);
-                }
-            }
-            tiles_loaded += loaded;
-            if (baked != nullptr && loaded != static_cast<std::uint64_t>(layout.tiles_x) * layout.tiles_z)
-            {
-                // A stale bake costs build time; one line shows it in a run.
-                LOG_WRN("navigation: the baked mesh of scene '%s' is out of date (%s): %llu of %d tiles were built",
-                        core::os::generic_path_to_utf8(source->source_path()).c_str(),
-                        use_baked ? "its geometry changed" : "it was baked with other settings or bounds",
-                        static_cast<unsigned long long>(layout.tiles_x * layout.tiles_z) - loaded,
-                        layout.tiles_x * layout.tiles_z);
-            }
-            query.reset(dtAllocNavMeshQuery());
-            crowd.reset(dtAllocCrowd());
-            if (!query || dtStatusFailed(query->init(mesh.get(), k_max_query_nodes)) || !crowd ||
-                !crowd->init(max_agents, std::max(settings.agent_radius * 3.0f, 2.0f), mesh.get()))
-            {
-                LOG_ERR("navigation: could not make the mesh's query or crowd");
-                crowd.reset();
-                query.reset();
-                mesh.reset();
-                return false;
-            }
-            LOG_INF("navigation: built a mesh of %d x %d tiles, %llu of them baked (%zu triangles, %zu links)",
-                    layout.tiles_x,
-                    layout.tiles_z,
-                    static_cast<unsigned long long>(loaded),
-                    geometry.indices.size() / 3,
-                    geometry.links.size());
-            return true;
+            return built;
         }
 
         // Marks the tiles that @p box touches, grown by what reaches past a
-        // tile's edge into it, for building again.
+        // tile's edge into it, for building again, in every layer.
         void mark(const math::aabb& box)
         {
-            const float reach = settings.agent_radius + settings.cell_size * 4.0f;
-            for (const assets::navmesh::tile_coordinate& tile :
-                 assets::navmesh::tiles_touching(layout, grow(box, reach)))
+            for (mesh_layer& layer : layers)
             {
-                dirty_tiles.insert({tile.x, tile.z});
+                if (!layer.mesh)
+                {
+                    continue;
+                }
+                const float reach = layer.settings.agent_radius + layer.settings.cell_size * 4.0f;
+                for (const assets::navmesh::tile_coordinate& tile :
+                     assets::navmesh::tiles_touching(layer.layout, grow(box, reach)))
+                {
+                    layer.dirty_tiles.insert({tile.x, tile.z});
+                }
             }
         }
 
+        bool any_dirty() const
+        {
+            return std::any_of(
+                layers.begin(), layers.end(), [](const mesh_layer& layer) { return !layer.dirty_tiles.empty(); });
+        }
+
         // Finds what changed since the last update and builds the tiles it
-        // touched again, a budget at a time; true when a tile was built.
+        // touched again, a budget at a time in each layer; true when a tile was built.
         bool refresh()
         {
             std::map<source_key, source_record> now;
@@ -564,7 +897,7 @@ namespace runtime::navigation
                     mark(before->second.bounds);
                     mark(record.bounds);
                 }
-                if (!inside(layout.bounds, record.bounds) &&
+                if (!inside(base().layout.bounds, record.bounds) &&
                     (before == sources.end() || before->second.hash != record.hash))
                 {
                     // Outside the tiles planned: plan them again.
@@ -583,55 +916,91 @@ namespace runtime::navigation
             {
                 return build_all();
             }
-            int budget = max_tile_rebuilds_per_update;
             bool built = false;
-            while (!dirty_tiles.empty() && budget-- > 0)
+            for (mesh_layer& layer : layers)
             {
-                const auto [x, z] = *dirty_tiles.begin();
-                dirty_tiles.erase(dirty_tiles.begin());
-                build_tile(geometry, x, z);
-                built = true;
+                if (!layer.mesh)
+                {
+                    continue;
+                }
+                int budget = max_tile_rebuilds_per_update;
+                while (!layer.dirty_tiles.empty() && budget-- > 0)
+                {
+                    const auto [x, z] = *layer.dirty_tiles.begin();
+                    layer.dirty_tiles.erase(layer.dirty_tiles.begin());
+                    build_tile(layer, geometry, x, z);
+                    built = true;
+                }
             }
             return built;
         }
 
-        // The mesh as the source's geometry is now: every change since the
+        // The meshes as the source's geometry is now: every change since the
         // last update built, however many tiles it takes.
         bool settle()
         {
-            if (build_requested || !mesh)
+            if (build_requested || !base().mesh)
             {
                 return build_all();
             }
             std::map<source_key, source_record> now;
             const assets::navmesh::input_geometry geometry = collect(now);
-            if (!assets::navmesh::same_tiling(assets::navmesh::plan_tiles(geometry.bounds(), settings), layout))
+            if (!assets::navmesh::same_tiling(assets::navmesh::plan_tiles(geometry.bounds(), base().settings),
+                                              base().layout))
             {
                 // Planned again, so a load of the bake plans the same tiles.
                 return build_all();
             }
             bool built = refresh();
-            while (!dirty_tiles.empty())
+            while (any_dirty())
             {
                 built = refresh() || built;
             }
             return built;
         }
 
-        bool snap(const math::dvec3& point, dtPolyRef& ref, std::array<float, 3>& snapped) const
+        static bool snap(const mesh_layer& layer,
+                         const dtQueryFilter& filter,
+                         const math::dvec3& origin,
+                         const math::dvec3& point,
+                         dtPolyRef& ref,
+                         std::array<float, 3>& snapped)
         {
-            if (!query)
+            if (!layer.query)
             {
                 return false;
             }
             const std::array<float, 3> center = to_recast(math::relative_to(point, origin));
-            const std::array<float, 3> half = extents();
+            const std::array<float, 3> half = layer.extents();
             ref = 0;
-            return dtStatusSucceed(query->findNearestPoly(center.data(), half.data(), &filter, &ref, snapped.data())) &&
+            return dtStatusSucceed(
+                       layer.query->findNearestPoly(center.data(), half.data(), &filter, &ref, snapped.data())) &&
                    ref != 0;
         }
 
-        dtCrowdAgentParams params_of(const agent_state& agent) const
+        // The crowd's filter slot of @p filter in @p layer, taking a free one
+        // for a filter it has not seen; the first when every slot is taken.
+        int crowd_filter_slot(mesh_layer& layer, const query_filter& filter)
+        {
+            for (std::size_t slot = 0; slot < layer.crowd_filters.size(); ++slot)
+            {
+                if (layer.crowd_filters[slot] == filter)
+                {
+                    return static_cast<int>(slot);
+                }
+            }
+            if (layer.crowd_filters.size() >= DT_CROWD_MAX_QUERY_FILTER_TYPE)
+            {
+                warn_once("the agents ask for more than 16 different filters; the others walk with the first");
+                return 0;
+            }
+            layer.crowd_filters.push_back(filter);
+            const int slot = static_cast<int>(layer.crowd_filters.size() - 1);
+            *layer.crowd->getEditableFilter(slot) = resolve(layer, filter);
+            return slot;
+        }
+
+        dtCrowdAgentParams params_of(mesh_layer& layer, const agent_state& agent)
         {
             dtCrowdAgentParams params{};
             params.radius = agent.settings.radius;
@@ -647,6 +1016,7 @@ namespace runtime::navigation
             }
             params.obstacleAvoidanceType = 0;
             params.separationWeight = 2.0f;
+            params.queryFilterType = static_cast<unsigned char>(crowd_filter_slot(layer, agent.settings.filter));
             return params;
         }
 
@@ -658,27 +1028,55 @@ namespace runtime::navigation
             {
                 return;
             }
+            mesh_layer& layer = layers[static_cast<std::size_t>(agent.layer)];
             if (!agent.has_destination)
             {
-                crowd->resetMoveTarget(agent.crowd_index);
+                layer.crowd->resetMoveTarget(agent.crowd_index);
                 return;
             }
+            const dtCrowdAgent* crowd_agent = layer.crowd->getAgent(agent.crowd_index);
+            const dtQueryFilter& filter =
+                *layer.crowd->getFilter(crowd_agent != nullptr ? crowd_agent->params.queryFilterType : 0);
             dtPolyRef ref = 0;
             std::array<float, 3> target{};
-            if (snap(agent.destination, ref, target))
+            if (snap(layer, filter, origin, agent.destination, ref, target))
             {
-                crowd->requestMoveTarget(agent.crowd_index, ref, target.data());
+                layer.crowd->requestMoveTarget(agent.crowd_index, ref, target.data());
             }
             else
             {
                 LOG_DBG("navigation: an agent's destination is off the mesh");
-                crowd->resetMoveTarget(agent.crowd_index);
+                layer.crowd->resetMoveTarget(agent.crowd_index);
             }
+        }
+
+        // The layer @p agent walks: its filter's agent type's, or the first (warned once) for one there is none of.
+        int layer_for(const agent_state& agent) const
+        {
+            const int index = layer_index(agent.settings.filter.agent_type);
+            if (index < 0)
+            {
+                warn_once("an agent asks for the agent type '" + agent.settings.filter.agent_type +
+                          "', which there is none of; it walks the mesh component's agent's mesh");
+                return 0;
+            }
+            return index;
+        }
+
+        void leave(agent_state& agent)
+        {
+            if (agent.crowd_index >= 0 && agent.layer >= 0 && static_cast<std::size_t>(agent.layer) < layers.size() &&
+                layers[static_cast<std::size_t>(agent.layer)].crowd)
+            {
+                layers[static_cast<std::size_t>(agent.layer)].crowd->removeAgent(agent.crowd_index);
+            }
+            agent.crowd_index = -1;
+            agent.layer = -1;
         }
 
         void step_agents(float delta_seconds, bool replan)
         {
-            if (!crowd)
+            if (!base().crowd)
             {
                 return;
             }
@@ -686,22 +1084,36 @@ namespace runtime::navigation
             {
                 node* owner = agent->owner.get();
                 const bool wanted = owner != nullptr && agent->active;
-                if (!wanted && agent->crowd_index >= 0)
+                const int wanted_layer = layer_for(*agent);
+                if (agent->crowd_index >= 0 && (!wanted || agent->layer != wanted_layer))
                 {
-                    crowd->removeAgent(agent->crowd_index);
-                    agent->crowd_index = -1;
+                    leave(*agent);
+                    if (!wanted)
+                    {
+                        continue;
+                    }
+                }
+                mesh_layer& layer = layers[static_cast<std::size_t>(wanted_layer)];
+                if (!layer.crowd)
+                {
                     continue;
                 }
                 if (wanted && agent->crowd_index < 0)
                 {
                     dtPolyRef ref = 0;
                     std::array<float, 3> start{};
-                    if (!snap(owner->world_position(), ref, start))
+                    const dtCrowdAgentParams params = params_of(layer, *agent);
+                    if (!snap(layer,
+                              *layer.crowd->getFilter(params.queryFilterType),
+                              origin,
+                              owner->world_position(),
+                              ref,
+                              start))
                     {
                         continue;
                     }
-                    const dtCrowdAgentParams params = params_of(*agent);
-                    agent->crowd_index = crowd->addAgent(start.data(), &params);
+                    agent->crowd_index = layer.crowd->addAgent(start.data(), &params);
+                    agent->layer = agent->crowd_index >= 0 ? wanted_layer : -1;
                     agent->settings_dirty = false;
                     if (agent->crowd_index >= 0)
                     {
@@ -715,9 +1127,10 @@ namespace runtime::navigation
                 }
                 if (agent->settings_dirty)
                 {
-                    const dtCrowdAgentParams params = params_of(*agent);
-                    crowd->updateAgentParameters(agent->crowd_index, &params);
+                    const dtCrowdAgentParams params = params_of(layer, *agent);
+                    layer.crowd->updateAgentParameters(agent->crowd_index, &params);
                     agent->settings_dirty = false;
+                    agent->destination_dirty = agent->destination_dirty || agent->has_destination;
                 }
                 if (agent->destination_dirty || (replan && agent->has_destination && !agent->arrived))
                 {
@@ -726,7 +1139,13 @@ namespace runtime::navigation
             }
             if (delta_seconds > 0.0f)
             {
-                crowd->update(delta_seconds, nullptr);
+                for (mesh_layer& layer : layers)
+                {
+                    if (layer.crowd)
+                    {
+                        layer.crowd->update(delta_seconds, nullptr);
+                    }
+                }
             }
             for (agent_state* agent : agents)
             {
@@ -735,7 +1154,8 @@ namespace runtime::navigation
                 {
                     continue;
                 }
-                const dtCrowdAgent* crowd_agent = crowd->getAgent(agent->crowd_index);
+                mesh_layer& layer = layers[static_cast<std::size_t>(agent->layer)];
+                const dtCrowdAgent* crowd_agent = layer.crowd->getAgent(agent->crowd_index);
                 if (crowd_agent == nullptr || !crowd_agent->active)
                 {
                     continue;
@@ -750,7 +1170,7 @@ namespace runtime::navigation
                     {
                         agent->arrived = true;
                         agent->velocity = math::vec3{};
-                        crowd->resetMoveTarget(agent->crowd_index);
+                        layer.crowd->resetMoveTarget(agent->crowd_index);
                     }
                 }
             }
@@ -765,6 +1185,7 @@ namespace runtime::navigation
         {
             agent->attached = nullptr;
             agent->crowd_index = -1;
+            agent->layer = -1;
         }
     }
 
@@ -806,11 +1227,11 @@ namespace runtime::navigation
             return;
         }
         m_impl->leave_crowd();
-        m_impl->crowd.reset();
-        m_impl->query.reset();
-        m_impl->mesh.reset();
+        for (mesh_layer& layer : m_impl->layers)
+        {
+            layer.reset();
+        }
         m_impl->sources.clear();
-        m_impl->dirty_tiles.clear();
         m_impl->source = nullptr;
         m_impl->baked.reset();
         m_impl->build_requested = false;
@@ -826,9 +1247,45 @@ namespace runtime::navigation
         return m_impl->settings;
     }
 
+    void world::set_areas(const area_table& areas)
+    {
+        m_impl->areas = areas;
+        m_impl->warned.clear();
+        if (m_impl->source != nullptr)
+        {
+            m_impl->build_requested = true;
+        }
+    }
+
+    const area_table& world::areas() const noexcept
+    {
+        return m_impl->areas;
+    }
+
+    void world::set_agent_types(std::vector<agent_type> types)
+    {
+        m_impl->agent_types = std::move(types);
+        m_impl->warned.clear();
+        if (m_impl->source != nullptr)
+        {
+            m_impl->build_requested = true;
+        }
+    }
+
+    const std::vector<agent_type>& world::agent_types() const noexcept
+    {
+        return m_impl->agent_types;
+    }
+
     bool world::ready() const noexcept
     {
-        return m_impl->mesh != nullptr;
+        return m_impl->base().mesh != nullptr;
+    }
+
+    bool world::ready(std::string_view type) const noexcept
+    {
+        const mesh_layer* layer = m_impl->layer_named(type);
+        return layer != nullptr && layer->mesh != nullptr;
     }
 
     bool world::rebuild()
@@ -844,35 +1301,37 @@ namespace runtime::navigation
         {
             replan = self.build_all();
         }
-        else if (self.mesh)
+        else if (self.base().mesh)
         {
             replan = self.refresh();
         }
         self.step_agents(delta_seconds, replan);
     }
 
-    std::vector<core::math::dvec3> world::find_path(const core::math::dvec3& from, const core::math::dvec3& to) const
+    std::vector<core::math::dvec3>
+    world::find_path(const core::math::dvec3& from, const core::math::dvec3& to, const query_filter& filter) const
     {
         const impl& self = *m_impl;
         std::vector<core::math::dvec3> points;
+        const mesh_layer* layer = self.layer_of(filter);
+        if (layer == nullptr || !layer->query)
+        {
+            return points;
+        }
+        const dtQueryFilter detour = self.resolve(*layer, filter);
         dtPolyRef start_ref = 0;
         dtPolyRef end_ref = 0;
         std::array<float, 3> start{};
         std::array<float, 3> end{};
-        if (!self.snap(from, start_ref, start) || !self.snap(to, end_ref, end))
+        if (!impl::snap(*layer, detour, self.origin, from, start_ref, start) ||
+            !impl::snap(*layer, detour, self.origin, to, end_ref, end))
         {
             return points;
         }
         std::array<dtPolyRef, k_max_path_polys> polys{};
         int poly_count = 0;
-        if (dtStatusFailed(self.query->findPath(start_ref,
-                                                end_ref,
-                                                start.data(),
-                                                end.data(),
-                                                &self.filter,
-                                                polys.data(),
-                                                &poly_count,
-                                                k_max_path_polys)) ||
+        if (dtStatusFailed(layer->query->findPath(
+                start_ref, end_ref, start.data(), end.data(), &detour, polys.data(), &poly_count, k_max_path_polys)) ||
             poly_count == 0)
         {
             return points;
@@ -880,23 +1339,23 @@ namespace runtime::navigation
         std::array<float, 3> goal = end;
         if (polys[static_cast<std::size_t>(poly_count - 1)] != end_ref)
         {
-            self.query->closestPointOnPoly(
+            layer->query->closestPointOnPoly(
                 polys[static_cast<std::size_t>(poly_count - 1)], end.data(), goal.data(), nullptr);
         }
         std::array<float, k_max_path_polys * 3> straight{};
         std::array<unsigned char, k_max_path_polys> flags{};
         std::array<dtPolyRef, k_max_path_polys> refs{};
         int straight_count = 0;
-        if (dtStatusFailed(self.query->findStraightPath(start.data(),
-                                                        goal.data(),
-                                                        polys.data(),
-                                                        poly_count,
-                                                        straight.data(),
-                                                        flags.data(),
-                                                        refs.data(),
-                                                        &straight_count,
-                                                        k_max_path_polys,
-                                                        0)))
+        if (dtStatusFailed(layer->query->findStraightPath(start.data(),
+                                                          goal.data(),
+                                                          polys.data(),
+                                                          poly_count,
+                                                          straight.data(),
+                                                          flags.data(),
+                                                          refs.data(),
+                                                          &straight_count,
+                                                          k_max_path_polys,
+                                                          0)))
         {
             return points;
         }
@@ -907,23 +1366,37 @@ namespace runtime::navigation
         return points;
     }
 
-    std::optional<core::math::dvec3> world::nearest_point(const core::math::dvec3& point) const
+    std::optional<core::math::dvec3> world::nearest_point(const core::math::dvec3& point,
+                                                          const query_filter& filter) const
     {
-        dtPolyRef ref = 0;
-        std::array<float, 3> snapped{};
-        if (!m_impl->snap(point, ref, snapped))
+        const impl& self = *m_impl;
+        const mesh_layer* layer = self.layer_of(filter);
+        if (layer == nullptr)
         {
             return std::nullopt;
         }
-        return m_impl->origin + from_recast(snapped.data());
+        dtPolyRef ref = 0;
+        std::array<float, 3> snapped{};
+        if (!impl::snap(*layer, self.resolve(*layer, filter), self.origin, point, ref, snapped))
+        {
+            return std::nullopt;
+        }
+        return self.origin + from_recast(snapped.data());
     }
 
-    std::optional<core::math::dvec3> world::raycast(const core::math::dvec3& from, const core::math::dvec3& to) const
+    std::optional<core::math::dvec3>
+    world::raycast(const core::math::dvec3& from, const core::math::dvec3& to, const query_filter& filter) const
     {
         const impl& self = *m_impl;
+        const mesh_layer* layer = self.layer_of(filter);
+        if (layer == nullptr)
+        {
+            return std::nullopt;
+        }
+        const dtQueryFilter detour = self.resolve(*layer, filter);
         dtPolyRef start_ref = 0;
         std::array<float, 3> start{};
-        if (!self.snap(from, start_ref, start))
+        if (!impl::snap(*layer, detour, self.origin, from, start_ref, start))
         {
             return std::nullopt;
         }
@@ -932,15 +1405,15 @@ namespace runtime::navigation
         std::array<float, 3> normal{};
         std::array<dtPolyRef, k_max_path_polys> path{};
         int path_count = 0;
-        if (dtStatusFailed(self.query->raycast(start_ref,
-                                               start.data(),
-                                               end.data(),
-                                               &self.filter,
-                                               &hit,
-                                               normal.data(),
-                                               path.data(),
-                                               &path_count,
-                                               k_max_path_polys)) ||
+        if (dtStatusFailed(layer->query->raycast(start_ref,
+                                                 start.data(),
+                                                 end.data(),
+                                                 &detour,
+                                                 &hit,
+                                                 normal.data(),
+                                                 path.data(),
+                                                 &path_count,
+                                                 k_max_path_polys)) ||
             hit >= 1.0f)
         {
             return std::nullopt;
@@ -980,10 +1453,11 @@ namespace runtime::navigation
     world::sample_points(const core::math::dvec3& center, float radius, int count, std::uint32_t seed) const
     {
         const impl& self = *m_impl;
+        const mesh_layer& layer = self.base();
         std::vector<core::math::dvec3> points;
         dtPolyRef start_ref = 0;
         std::array<float, 3> start{};
-        if (count <= 0 || !(radius > 0.0f) || !self.snap(center, start_ref, start))
+        if (count <= 0 || !(radius > 0.0f) || !impl::snap(layer, layer.filter, self.origin, center, start_ref, start))
         {
             return points;
         }
@@ -991,15 +1465,15 @@ namespace runtime::navigation
         // The polygons reachable from the centre without leaving the circle.
         std::array<dtPolyRef, k_max_sample_polys> around{};
         int around_count = 0;
-        if (dtStatusFailed(self.query->findPolysAroundCircle(start_ref,
-                                                             start.data(),
-                                                             radius,
-                                                             &self.filter,
-                                                             around.data(),
-                                                             nullptr,
-                                                             nullptr,
-                                                             &around_count,
-                                                             k_max_sample_polys)))
+        if (dtStatusFailed(layer.query->findPolysAroundCircle(start_ref,
+                                                              start.data(),
+                                                              radius,
+                                                              &layer.filter,
+                                                              around.data(),
+                                                              nullptr,
+                                                              nullptr,
+                                                              &around_count,
+                                                              k_max_sample_polys)))
         {
             return points;
         }
@@ -1008,7 +1482,7 @@ namespace runtime::navigation
         // Points drawn evenly over the disc, kept where they lie over one of
         // those polygons, so the points fill the circle however large the
         // polygons under it are.
-        const std::array<float, 3> half = self.extents();
+        const std::array<float, 3> half = layer.extents();
         const core::math::vec3 middle = from_recast(start.data());
         const core::math::vec3 local = core::math::relative_to(center, self.origin);
         const int attempts = count * 16;
@@ -1022,8 +1496,8 @@ namespace runtime::navigation
             dtPolyRef ref = 0;
             std::array<float, 3> snapped{};
             bool over = false;
-            if (dtStatusFailed(self.query->findNearestPoly(
-                    probe.data(), half.data(), &self.filter, &ref, snapped.data(), &over)) ||
+            if (dtStatusFailed(layer.query->findNearestPoly(
+                    probe.data(), half.data(), &layer.filter, &ref, snapped.data(), &over)) ||
                 ref == 0 || !over || !std::binary_search(around.begin(), around.begin() + around_count, ref))
             {
                 continue;
@@ -1035,18 +1509,19 @@ namespace runtime::navigation
 
     core::math::vec3 world::query_extents() const noexcept
     {
-        const std::array<float, 3> half = m_impl->extents();
+        const std::array<float, 3> half = m_impl->base().extents();
         return core::math::vec3{half[0], half[2], half[1]};
     }
 
     std::size_t world::tile_count() const noexcept
     {
-        if (!m_impl->mesh)
+        const mesh_layer& layer = m_impl->base();
+        if (!layer.mesh)
         {
             return 0;
         }
         std::size_t count = 0;
-        const dtNavMesh& mesh = *m_impl->mesh;
+        const dtNavMesh& mesh = *layer.mesh;
         for (int i = 0; i < mesh.getMaxTiles(); ++i)
         {
             const dtMeshTile* tile = mesh.getTile(i);
@@ -1086,7 +1561,8 @@ namespace runtime::navigation
             return std::nullopt;
         }
         const bool replan = self.settle();
-        if (!self.mesh)
+        const mesh_layer& layer = self.base();
+        if (!layer.mesh)
         {
             return std::nullopt;
         }
@@ -1098,19 +1574,19 @@ namespace runtime::navigation
         std::map<source_key, source_record> records;
         const assets::navmesh::input_geometry geometry = self.collect(records);
         const std::vector<std::uint64_t> signatures =
-            assets::navmesh::tile_signatures(geometry, self.settings, self.layout);
+            assets::navmesh::tile_signatures(geometry, layer.settings, layer.layout);
         assets::navmesh::baked_mesh baked;
         baked.scene = core::os::generic_path_to_utf8(self.source->source_path());
-        baked.settings = self.settings;
-        baked.layout = self.layout;
-        const dtNavMesh& mesh = *self.mesh;
-        for (int z = 0; z < self.layout.tiles_z; ++z)
+        baked.settings = layer.settings;
+        baked.layout = layer.layout;
+        const dtNavMesh& mesh = *layer.mesh;
+        for (int z = 0; z < layer.layout.tiles_z; ++z)
         {
-            for (int x = 0; x < self.layout.tiles_x; ++x)
+            for (int x = 0; x < layer.layout.tiles_x; ++x)
             {
                 assets::navmesh::baked_tile tile;
                 tile.coordinate = assets::navmesh::tile_coordinate{x, z};
-                tile.signature = signatures[assets::navmesh::tile_index(self.layout, x, z)];
+                tile.signature = signatures[assets::navmesh::tile_index(layer.layout, x, z)];
                 const dtMeshTile* built = mesh.getTileAt(x, z, 0);
                 if (built != nullptr && built->header != nullptr && built->data != nullptr && built->dataSize > 0)
                 {
@@ -1144,18 +1620,18 @@ namespace runtime::navigation
     void world::draw_mesh() const
     {
         const impl& self = *m_impl;
-        if (!self.debug_draw || !self.mesh || self.source == nullptr || self.source->world() == nullptr)
+        const mesh_layer& layer = self.base();
+        if (!self.debug_draw || !layer.mesh || self.source == nullptr || self.source->world() == nullptr)
         {
             return;
         }
         rendering_engine::render_world& target = *self.source->world();
-        const math::vec3 edge_color{0.1f, 0.8f, 0.3f};
         const math::vec3 link_color{0.9f, 0.6f, 0.1f};
         const math::vec3 path_color{0.2f, 0.6f, 1.0f};
         // Lifted off the ground a little so the edges are not hidden in it,
         // and moved from the mesh's frame into the world.
         const math::vec3 lift = math::vec3{0.0f, 0.0f, 0.05f} + math::vec3{self.origin};
-        const dtNavMesh& mesh = *self.mesh;
+        const dtNavMesh& mesh = *layer.mesh;
         for (int i = 0; i < mesh.getMaxTiles(); ++i)
         {
             const dtMeshTile* tile = mesh.getTile(i);
@@ -1174,6 +1650,7 @@ namespace runtime::navigation
                                                        link_color);
                     continue;
                 }
+                const math::vec3 edge_color = area_color(poly.getArea());
                 for (int v = 0; v < poly.vertCount; ++v)
                 {
                     const int next = (v + 1) % poly.vertCount;
@@ -1191,7 +1668,8 @@ namespace runtime::navigation
             {
                 continue;
             }
-            const std::vector<math::dvec3> path = find_path(owner->world_position(), agent->destination);
+            const std::vector<math::dvec3> path =
+                find_path(owner->world_position(), agent->destination, agent->settings.filter);
             const math::vec3 path_lift{0.0f, 0.0f, 0.05f};
             for (std::size_t i = 1; i < path.size(); ++i)
             {
@@ -1205,6 +1683,7 @@ namespace runtime::navigation
         agent.owner = owner.handle();
         agent.attached = this;
         agent.crowd_index = -1;
+        agent.layer = -1;
         if (std::find(m_impl->agents.begin(), m_impl->agents.end(), &agent) == m_impl->agents.end())
         {
             m_impl->agents.push_back(&agent);
@@ -1213,11 +1692,7 @@ namespace runtime::navigation
 
     void world::remove_agent(agent_state& agent)
     {
-        if (agent.crowd_index >= 0 && m_impl->crowd)
-        {
-            m_impl->crowd->removeAgent(agent.crowd_index);
-        }
-        agent.crowd_index = -1;
+        m_impl->leave(agent);
         agent.attached = nullptr;
         std::erase(m_impl->agents, &agent);
     }

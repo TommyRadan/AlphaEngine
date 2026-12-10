@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <string>
+
 #include <core/math/vec3.hpp>
 
 namespace runtime
@@ -19,6 +21,8 @@ namespace runtime
      *        ladder; Detour's off-mesh connection.
      *
      * An agent whose path takes the link moves straight along it. The link
+     * is of the area @ref area names (runtime/navigation/navigation_settings.hpp),
+     * whose cost and flags a path weighs and filters it by. The link
      * is part of the mesh of the scene it is in while its node is
      * effectively active; moving or changing it builds the tiles it touches
      * again. Plain data, registered as @c "nav_link".
@@ -31,5 +35,7 @@ namespace runtime
         float radius{0.5f};
         /** @brief Whether it is taken from its end back to its start too. */
         bool bidirectional{true};
+        /** @brief The area it is of, as @c navigation.areas names it; empty for the default. */
+        std::string area;
     };
 } // namespace runtime

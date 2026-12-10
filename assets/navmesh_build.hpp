@@ -16,6 +16,14 @@
  * with +Y up, and this file is where the two meet (@ref to_recast,
  * @ref from_recast).
  *
+ * **Areas.** Every walkable polygon is of an area, Recast's area id: the
+ * ground no volume marks is of @ref default_area, and an @ref area_volume
+ * marks the walkable ground inside it as its own area (Recast's
+ * @c rcMarkConvexPolyArea), as an @ref off_mesh_link carries one. Each area
+ * gives its polygons the flags @ref input_geometry::area_flags names, which
+ * a query filter includes or excludes; what an area costs to cross is the
+ * query's (runtime/navigation).
+ *
  * Built with the engine's physics (@c ALPHA_WITH_PHYSICS), whose colliders
  * a navigation mesh is built from. Thread-safe: a build touches only what
  * it is handed.
@@ -36,6 +44,29 @@
 
 namespace assets::navmesh
 {
+    /** @brief The area of walkable ground no volume marks: Recast's @c RC_WALKABLE_AREA. */
+    inline constexpr std::uint8_t default_area = 63;
+
+    /** @brief The highest area id a game names; its areas run from 1 up to this (0 is unwalkable). */
+    inline constexpr std::uint8_t max_named_area = 62;
+
+    /** @brief The flag of walking, which every area has unless it names its own. */
+    inline constexpr std::uint16_t walk_flag = 0x01;
+
+    /** @brief How many area ids there are, Recast's 64. */
+    inline constexpr std::size_t area_count = 64;
+
+    /** @brief The flags of each area when no area names its own: @ref walk_flag for every walkable one. */
+    constexpr std::array<std::uint16_t, area_count> default_area_flags() noexcept
+    {
+        std::array<std::uint16_t, area_count> flags{};
+        for (std::size_t area = 1; area < area_count; ++area)
+        {
+            flags[area] = walk_flag;
+        }
+        return flags;
+    }
+
     /**
      * @brief How a navigation mesh is built: the agent it is built for and
      *        the resolution of the voxels Recast rasterises the geometry into.
@@ -87,6 +118,23 @@ namespace assets::navmesh
         float radius{0.5f};
         /** @brief Whether it is taken from @ref end to @ref start too. */
         bool bidirectional{true};
+        /** @brief The area it is of (see the file notes). */
+        std::uint8_t area{default_area};
+    };
+
+    /**
+     * @brief A volume that makes the walkable ground inside it an area of its
+     *        own: a convex polygon on the ground plane between two heights.
+     */
+    struct area_volume
+    {
+        /** @brief The corners of a convex polygon, in order either way round; their heights are ignored. */
+        std::vector<core::math::vec3> footprint;
+        /** @brief The heights the volume spans. */
+        float min_z{0.0f};
+        float max_z{0.0f};
+        /** @brief The area the ground inside it becomes, 1 to @ref max_named_area or @ref default_area. */
+        std::uint8_t area{default_area};
     };
 
     /** @brief The triangles a navigation mesh is built from, and its links, in the engine's coordinates. */
@@ -96,11 +144,15 @@ namespace assets::navmesh
         /** @brief Three indices into @ref vertices per triangle, counter-clockwise seen from its front. */
         std::vector<std::uint32_t> indices;
         std::vector<off_mesh_link> links;
+        /** @brief The volumes that mark areas, later ones over earlier ones where they overlap. */
+        std::vector<area_volume> volumes;
+        /** @brief The flags each area's polygons and links carry, by area id. */
+        std::array<std::uint16_t, area_count> area_flags = default_area_flags();
 
         /** @brief Adds the triangle @p a, @p b, @p c (counter-clockwise seen from its front). */
         void add_triangle(const core::math::vec3& a, const core::math::vec3& b, const core::math::vec3& c);
 
-        /** @brief The box around every vertex and link end; an empty box at the origin for none. */
+        /** @brief The box around every vertex and link end (not the volumes); an empty box at the origin for none. */
         core::math::aabb bounds() const;
 
         /** @brief Whether there is no triangle. */
@@ -183,8 +235,9 @@ namespace assets::navmesh
     /**
      * @brief The signature of what @ref build_tile reads for each tile of
      *        @p layout: a hash of the triangles that reach into the tile's
-     *        bounds grown by its border, and of the links that start there,
-     *        indexed by @ref tile_index. Two geometries with the same
+     *        bounds grown by its border, of the links that start there and
+     *        of the volumes that reach there, with the areas' flags where
+     *        they are not @ref default_area_flags, indexed by @ref tile_index. Two geometries with the same
      *        signature for a tile build the same tile from the same
      *        settings and layout, whatever order their triangles are in, so
      *        a baked tile (assets/navmesh_data.hpp) is reused while its

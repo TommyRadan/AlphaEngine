@@ -670,6 +670,15 @@ namespace runtime
 #endif
 #if ALPHA_WITH_PHYSICS
         navigation->set_derived_data_cache(derived_data.get());
+        {
+            std::vector<std::string> problems;
+            navigation->set_areas(runtime::navigation::resolve_areas(settings->navigation, &problems));
+            for (const std::string& problem : problems)
+            {
+                LOG_WRN("settings: %s", problem.c_str());
+            }
+            navigation->set_agent_types(settings->navigation.agent_types);
+        }
 #endif
         // The text of every locale, read through the mounts above, and the
         // locale the settings name; nothing is on screen yet to follow it.

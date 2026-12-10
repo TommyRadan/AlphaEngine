@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -101,4 +102,61 @@ TEST_CASE("navmesh build: ground steeper than the agent climbs is not walkable")
                       .empty());
         }
     }
+}
+
+TEST_CASE("navmesh build: a volume's area changes the tiles it reaches alone, and flags that differ change every tile")
+{
+    const assets::navmesh::input_geometry plain = floor_of(10.0f);
+    assets::navmesh::build_settings settings;
+    settings.tile_size = 25;
+    const assets::navmesh::tiling layout = assets::navmesh::plan_tiles(plain.bounds(), settings);
+    const std::vector<std::uint64_t> before = assets::navmesh::tile_signatures(plain, settings, layout);
+
+    // A volume over a corner of the floor, of area 5.
+    assets::navmesh::input_geometry marked = plain;
+    assets::navmesh::area_volume volume;
+    volume.footprint = {math::vec3{-9.0f, -9.0f, 0.0f},
+                        math::vec3{-7.0f, -9.0f, 0.0f},
+                        math::vec3{-7.0f, -7.0f, 0.0f},
+                        math::vec3{-9.0f, -7.0f, 0.0f}};
+    volume.min_z = -1.0f;
+    volume.max_z = 1.0f;
+    volume.area = 5;
+    marked.volumes.push_back(volume);
+    const std::vector<std::uint64_t> after = assets::navmesh::tile_signatures(marked, settings, layout);
+    REQUIRE(after.size() == before.size());
+    std::size_t changed = 0;
+    for (std::size_t i = 0; i < before.size(); ++i)
+    {
+        changed += before[i] != after[i] ? 1 : 0;
+    }
+    CHECK(changed > 0);
+    CHECK(changed < before.size());
+    const std::vector<assets::navmesh::tile_coordinate> reached = assets::navmesh::tiles_touching(
+        layout, core::math::aabb{math::vec3{-9.0f, -9.0f, -1.0f}, math::vec3{-7.0f, -7.0f, 1.0f}});
+    REQUIRE_FALSE(reached.empty());
+    const assets::navmesh::tile_coordinate corner = reached.front();
+    CHECK(before[assets::navmesh::tile_index(layout, corner.x, corner.z)] !=
+          after[assets::navmesh::tile_index(layout, corner.x, corner.z)]);
+    // The tile under the volume is built differently: its polygons split by the area.
+    CHECK(assets::navmesh::build_tile(plain, settings, layout, corner) !=
+          assets::navmesh::build_tile(marked, settings, layout, corner));
+
+    // The default flags add nothing; flags of their own change every tile.
+    assets::navmesh::input_geometry flagged = plain;
+    flagged.area_flags[5] = 0x02;
+    const std::vector<std::uint64_t> reflagged = assets::navmesh::tile_signatures(flagged, settings, layout);
+    for (std::size_t i = 0; i < before.size(); ++i)
+    {
+        CHECK(before[i] != reflagged[i]);
+    }
+
+    // A link of the default area hashes as one before areas; one of another area does not.
+    assets::navmesh::input_geometry linked = plain;
+    linked.links.push_back(
+        assets::navmesh::off_mesh_link{.start = math::vec3{0.0f, 0.0f, 0.0f}, .end = math::vec3{2.0f, 0.0f, 0.0f}});
+    assets::navmesh::input_geometry jumped = linked;
+    jumped.links.front().area = 7;
+    CHECK(assets::navmesh::tile_signatures(linked, settings, layout) !=
+          assets::navmesh::tile_signatures(jumped, settings, layout));
 }

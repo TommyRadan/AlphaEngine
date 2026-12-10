@@ -28,9 +28,11 @@
 #include <runtime/components/behavior_tree_component.hpp>
 #include <runtime/components/collider_component.hpp>
 #include <runtime/components/nav_agent_component.hpp>
+#include <runtime/components/nav_area_component.hpp>
 #include <runtime/components/nav_link_component.hpp>
 #include <runtime/components/navmesh_component.hpp>
 #include <runtime/engine_services.hpp>
+#include <runtime/navigation/navigation_settings.hpp>
 #include <runtime/navigation/navigation_world.hpp>
 #include <runtime/node.hpp>
 #include <runtime/reflection.hpp>
@@ -300,6 +302,213 @@ TEST_CASE("navigation: the components are registered under the names scene files
     const runtime::type_info* link = registry.find(std::string_view{"nav_link"});
     REQUIRE(link != nullptr);
     CHECK(link->find_field("end") != nullptr);
+    CHECK(link->find_field("area") != nullptr);
+    CHECK(agent->find_field("agent_type") != nullptr);
+    CHECK(agent->find_field("exclude_flags") != nullptr);
+    CHECK(agent->find_field("area_costs") != nullptr);
+    const runtime::type_info* area = registry.find(std::string_view{"nav_area"});
+    REQUIRE(area != nullptr);
+    CHECK(area->find_field("area") != nullptr);
+    CHECK(area->find_field("half_extents") != nullptr);
+}
+
+namespace
+{
+    // The areas of the tests below: a swamp that costs ten times the ground, a road, a door that carries the
+    // door flag besides walking and a jump link's area with a flag of its own.
+    runtime::navigation::area_table test_areas()
+    {
+        runtime::navigation::navigation_settings settings;
+        settings.flags = {"door", "jump"};
+        settings.areas = {{.name = "swamp", .cost = 10.0f},
+                          {.name = "road", .cost = 1.0f},
+                          {.name = "door", .cost = 1.0f, .flags = {"walk", "door"}},
+                          {.name = "jump", .cost = 1.0f, .flags = {"jump"}}};
+        std::vector<std::string> problems;
+        runtime::navigation::area_table areas = runtime::navigation::resolve_areas(settings, &problems);
+        REQUIRE(problems.empty());
+        return areas;
+    }
+
+    // A box of @p area at @p position, half @p half_extents.
+    runtime::node&
+    add_area(navigation_fixture& fixture, const math::dvec3& position, const math::vec3& half_extents, const char* area)
+    {
+        runtime::node& made = fixture.scene().create_node(core::string_id{area});
+        made.transform.set_position(position);
+        made.add_component(runtime::nav_area_component{.area = area, .half_extents = half_extents});
+        return made;
+    }
+
+    // The farthest a path strays from the line y = 0.
+    double widest(const std::vector<math::dvec3>& path)
+    {
+        double widest = 0.0;
+        for (const math::dvec3& point : path)
+        {
+            widest = std::max(widest, std::fabs(point.y));
+        }
+        return widest;
+    }
+} // namespace
+
+TEST_CASE("navigation: the settings' flags and areas resolve to ids, costs and flag bits, the faults named")
+{
+    runtime::navigation::navigation_settings settings;
+    settings.flags = {"door", "walk", "swim"};
+    settings.areas = {{.name = "swamp", .cost = 5.0f, .flags = {"swim", "fly"}},
+                      {.name = "road", .cost = 0.5f},
+                      {.name = "swamp", .cost = 2.0f},
+                      {.name = "mud", .cost = 0.0f}};
+    std::vector<std::string> problems;
+    const runtime::navigation::area_table areas = runtime::navigation::resolve_areas(settings, &problems);
+    // "walk" is the first flag already; "fly" is no flag; the second swamp is left out; mud's cost is not above 0.
+    CHECK(problems.size() == 4);
+    CHECK(areas.flag_names == std::vector<std::string>{"walk", "door", "swim"});
+    CHECK(areas.find_flag("swim") == std::uint16_t{4});
+    CHECK(areas.find_area("swamp") == std::uint8_t{1});
+    CHECK(areas.find_area("road") == std::uint8_t{2});
+    CHECK(areas.find_area("mud") == std::uint8_t{3});
+    CHECK(areas.find_area("default") == assets::navmesh::default_area);
+    CHECK(areas.find_area("") == assets::navmesh::default_area);
+    CHECK_FALSE(areas.find_area("lava").has_value());
+    CHECK(areas.costs[1] == doctest::Approx(5.0f));
+    CHECK(areas.costs[2] == doctest::Approx(0.5f));
+    CHECK(areas.costs[3] == doctest::Approx(1.0f));
+    CHECK(areas.flags[1] == 4);
+    CHECK(areas.flags[2] == assets::navmesh::walk_flag);
+    CHECK(areas.flags[assets::navmesh::default_area] == assets::navmesh::walk_flag);
+}
+
+TEST_CASE("navigation: a path takes a longer road over a shorter swamp of higher cost")
+{
+    navigation_fixture fixture;
+    fixture.navigation.set_areas(test_areas());
+    fixture.add_ground();
+    // A swamp across the straight way, four metres wide, with ground to walk around it at either end.
+    add_area(fixture, math::vec3{0.0f, 0.0f, 0.0f}, math::vec3{2.0f, 6.0f, 1.0f}, "swamp");
+    // A road around its southern end.
+    add_area(fixture, math::vec3{0.0f, -7.5f, 0.0f}, math::vec3{6.0f, 1.0f, 1.0f}, "road");
+    fixture.build();
+
+    const math::vec3 from{-6.0f, 0.0f, 0.0f};
+    const math::vec3 to{6.0f, 0.0f, 0.0f};
+    const std::vector<math::dvec3> path = fixture.navigation.find_path(from, to);
+    REQUIRE_FALSE(path.empty());
+    CHECK(distance_2d(path.back(), to) < 0.1);
+    // Around the swamp, the way is more than twelve metres; through it, twelve.
+    CHECK(widest(path) > 5.5);
+    CHECK(path_length(path) > 14.0);
+
+    // A filter that makes the swamp cost what the ground does takes the straight way through it.
+    runtime::navigation::query_filter cheap;
+    cheap.costs = {{"swamp", 1.0f}};
+    const std::vector<math::dvec3> straight = fixture.navigation.find_path(from, to, cheap);
+    REQUIRE_FALSE(straight.empty());
+    CHECK(widest(straight) < 1.0);
+    CHECK(path_length(straight) < 12.5);
+}
+
+TEST_CASE("navigation: a door excluded for one agent type blocks that type only")
+{
+    navigation_fixture fixture;
+    fixture.navigation.set_areas(test_areas());
+    runtime::navigation::agent_type dog;
+    dog.name = "dog";
+    dog.radius = 0.3f;
+    dog.height = 0.8f;
+    dog.exclude = {"door"};
+    fixture.navigation.set_agent_types({dog});
+    fixture.add_ground();
+    add_wall_with_door(fixture);
+    // The open doorway's floor, a door's area.
+    add_area(fixture, math::vec3{0.0f, 0.0f, 0.0f}, math::vec3{0.8f, 1.0f, 1.0f}, "door");
+    fixture.build();
+    REQUIRE(fixture.navigation.ready("dog"));
+    CHECK_FALSE(fixture.navigation.ready("cat"));
+
+    const math::vec3 from{-5.0f, 0.0f, 0.0f};
+    const math::vec3 to{5.0f, 0.0f, 0.0f};
+    const std::vector<math::dvec3> walked = fixture.navigation.find_path(from, to);
+    REQUIRE_FALSE(walked.empty());
+    CHECK(distance_2d(walked.back(), to) < 0.1);
+
+    // The dog's mesh has the door's polygons, but its type leaves them out.
+    const std::vector<math::dvec3> dog_path = fixture.navigation.find_path(from, to, {.agent_type = "dog"});
+    CHECK((dog_path.empty() || distance_2d(dog_path.back(), to) > 2.0));
+    CHECK(fixture.navigation.raycast(from, to, {.agent_type = "dog"}).has_value());
+    // A query of the default agent's that leaves the doors out is blocked too.
+    const std::vector<math::dvec3> no_doors = fixture.navigation.find_path(from, to, {.exclude = {"door"}});
+    CHECK((no_doors.empty() || distance_2d(no_doors.back(), to) > 2.0));
+    // An unknown agent type finds nothing.
+    const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+    CHECK(fixture.navigation.find_path(from, to, {.agent_type = "cat"}).empty());
+
+    // An agent of the dog's type stays on its side; one of the default type walks through.
+    runtime::node& dog_node = fixture.scene().create_node(core::string_id{"dog"});
+    dog_node.transform.set_position(from);
+    auto* dog_agent = dog_node.add_component(runtime::nav_agent_component{});
+    dog_agent->set_filter({.agent_type = "dog"});
+    runtime::node& person = fixture.scene().create_node(core::string_id{"person"});
+    person.transform.set_position(math::vec3{-5.0f, 3.0f, 0.0f});
+    auto* person_agent = person.add_component(runtime::nav_agent_component{});
+    fixture.step(1);
+    REQUIRE(dog_agent->on_mesh());
+    REQUIRE(person_agent->on_mesh());
+    dog_agent->set_destination(to);
+    person_agent->set_destination(math::vec3{5.0f, 3.0f, 0.0f});
+    fixture.step(32 * 8);
+    CHECK(person_agent->arrived());
+    CHECK_FALSE(dog_agent->arrived());
+    CHECK(dog_node.world_position().x < 0.0);
+}
+
+TEST_CASE("navigation: a link of an area a filter leaves out is not taken")
+{
+    navigation_fixture fixture;
+    fixture.navigation.set_areas(test_areas());
+    // Two platforms with a gap of two metres between them, and a jump over it.
+    fixture.add_box(math::vec3{-6.0f, 0.0f, -0.5f}, math::vec3{5.0f, 5.0f, 0.5f}, "west");
+    fixture.add_box(math::vec3{6.0f, 0.0f, -0.5f}, math::vec3{5.0f, 5.0f, 0.5f}, "east");
+    runtime::node& jump = fixture.scene().create_node(core::string_id{"jump"});
+    jump.transform.set_position(math::vec3{-1.5f, 0.0f, 0.0f});
+    jump.add_component(
+        runtime::nav_link_component{.end = math::vec3{3.0f, 0.0f, 0.0f}, .radius = 0.5f, .area = "jump"});
+    fixture.build();
+
+    const math::vec3 from{-6.0f, 0.0f, 0.0f};
+    const math::vec3 to{6.0f, 0.0f, 0.0f};
+    std::vector<math::dvec3> path = fixture.navigation.find_path(from, to);
+    REQUIRE_FALSE(path.empty());
+    CHECK(distance_2d(path.back(), to) < 0.1);
+    path = fixture.navigation.find_path(from, to, {.exclude = {"jump"}});
+    CHECK((path.empty() || distance_2d(path.back(), to) > 2.0));
+    // A filter that keeps walking alone leaves the jump out as well.
+    path = fixture.navigation.find_path(from, to, {.include = {"walk"}});
+    CHECK((path.empty() || distance_2d(path.back(), to) > 2.0));
+}
+
+TEST_CASE("navigation: moving an area builds only the tiles it touched and touches")
+{
+    navigation_fixture fixture;
+    fixture.navigation.set_areas(test_areas());
+    fixture.add_ground();
+    runtime::node& swamp = add_area(fixture, math::vec3{0.0f, 0.0f, 0.0f}, math::vec3{2.0f, 6.0f, 1.0f}, "swamp");
+    fixture.build();
+    const std::uint64_t built = fixture.navigation.tiles_built();
+    const std::size_t tiles = fixture.navigation.tile_count();
+    const math::vec3 from{-6.0f, 0.0f, 0.0f};
+    const math::vec3 to{6.0f, 0.0f, 0.0f};
+    CHECK(widest(fixture.navigation.find_path(from, to)) > 5.5);
+
+    // Out of the way, the straight way is free again.
+    swamp.transform.set_position(math::vec3{0.0f, 20.0f, 0.0f});
+    swamp.set_active(false);
+    fixture.step(1);
+    const std::uint64_t rebuilt = fixture.navigation.tiles_built() - built;
+    CHECK(rebuilt > 0);
+    CHECK(rebuilt < tiles);
+    CHECK(widest(fixture.navigation.find_path(from, to)) < 1.0);
 }
 
 namespace

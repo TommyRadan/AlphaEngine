@@ -17,10 +17,7 @@ namespace assets::navmesh
 {
     namespace
     {
-        // The area and flags every walkable polygon gets: one kind of
-        // ground, which every query filter includes.
-        constexpr unsigned char k_walkable_area = RC_WALKABLE_AREA;
-        constexpr unsigned short k_walkable_flags = 0x01;
+        static_assert(default_area == RC_WALKABLE_AREA, "the default area is Recast's walkable area");
 
         // Recast objects released through their own free functions.
         struct heightfield_deleter
@@ -347,8 +344,35 @@ namespace assets::navmesh
             return {};
         }
         solid.reset();
-        if (!rcErodeWalkableArea(&context, config.walkableRadius, *compact) ||
-            !rcBuildDistanceField(&context, *compact) ||
+        if (!rcErodeWalkableArea(&context, config.walkableRadius, *compact))
+        {
+            fail(error, "could not erode the tile's walkable area");
+            return {};
+        }
+        // The volumes' areas, marked over the eroded ground before the
+        // regions are built, so a region never spans two areas.
+        for (const area_volume& volume : geometry.volumes)
+        {
+            if (volume.footprint.size() < 3 || volume.area == RC_NULL_AREA)
+            {
+                continue;
+            }
+            std::vector<float> corners;
+            corners.reserve(volume.footprint.size() * 3);
+            for (const core::math::vec3& corner : volume.footprint)
+            {
+                const std::array<float, 3> point = to_recast(corner);
+                corners.insert(corners.end(), point.begin(), point.end());
+            }
+            rcMarkConvexPolyArea(&context,
+                                 corners.data(),
+                                 static_cast<int>(volume.footprint.size()),
+                                 std::min(volume.min_z, volume.max_z),
+                                 std::max(volume.min_z, volume.max_z),
+                                 volume.area,
+                                 *compact);
+        }
+        if (!rcBuildDistanceField(&context, *compact) ||
             !rcBuildRegions(&context, *compact, config.borderSize, config.minRegionArea, config.mergeRegionArea))
         {
             fail(error, "could not build the tile's regions");
@@ -391,10 +415,7 @@ namespace assets::navmesh
         }
         for (int i = 0; i < polygons->npolys; ++i)
         {
-            if (polygons->areas[i] == k_walkable_area)
-            {
-                polygons->flags[i] = k_walkable_flags;
-            }
+            polygons->flags[i] = geometry.area_flags[polygons->areas[i] % area_count];
         }
 
         // The links, as Detour's off-mesh connections; Detour keeps the
@@ -414,8 +435,8 @@ namespace assets::navmesh
             link_vertices.insert(link_vertices.end(), end.begin(), end.end());
             link_radii.push_back(link.radius);
             link_directions.push_back(link.bidirectional ? DT_OFFMESH_CON_BIDIR : 0);
-            link_areas.push_back(k_walkable_area);
-            link_flags.push_back(k_walkable_flags);
+            link_areas.push_back(link.area);
+            link_flags.push_back(geometry.area_flags[link.area % area_count]);
             link_ids.push_back(static_cast<unsigned int>(i + 1));
         }
 
@@ -519,7 +540,56 @@ namespace assets::navmesh
             const std::array<float, 3> end = to_recast(link.end);
             const std::array<float, 8> values = {
                 start[0], start[1], start[2], end[0], end[1], end[2], link.radius, link.bidirectional ? 1.0f : 0.0f};
-            add(hash_floats(values.data(), values.size(), 1099511628211ull), start[0], start[0], start[2], start[2]);
+            std::uint64_t hash = hash_floats(values.data(), values.size(), 1099511628211ull);
+            // A link of the default area hashes as it does with no area, so
+            // a mesh baked before links had areas still matches.
+            if (link.area != default_area)
+            {
+                hash = mix(hash ^ (std::uint64_t{link.area} << 48U));
+            }
+            add(hash, start[0], start[0], start[2], start[2]);
+        }
+        for (const area_volume& volume : geometry.volumes)
+        {
+            if (volume.footprint.size() < 3)
+            {
+                continue;
+            }
+            std::vector<float> values;
+            values.reserve(volume.footprint.size() * 2 + 3);
+            float low_x = 0.0f;
+            float high_x = 0.0f;
+            float low_z = 0.0f;
+            float high_z = 0.0f;
+            for (std::size_t i = 0; i < volume.footprint.size(); ++i)
+            {
+                const std::array<float, 3> point = to_recast(volume.footprint[i]);
+                values.push_back(point[0]);
+                values.push_back(point[2]);
+                low_x = i == 0 ? point[0] : std::min(low_x, point[0]);
+                high_x = i == 0 ? point[0] : std::max(high_x, point[0]);
+                low_z = i == 0 ? point[2] : std::min(low_z, point[2]);
+                high_z = i == 0 ? point[2] : std::max(high_z, point[2]);
+            }
+            values.push_back(volume.min_z);
+            values.push_back(volume.max_z);
+            values.push_back(static_cast<float>(volume.area));
+            add(hash_floats(values.data(), values.size(), 0x5bd1e9955bd1e995ull), low_x, high_x, low_z, high_z);
+        }
+        // Flags that differ from the default reach every tile; the default
+        // adds nothing, so a mesh baked before areas had flags still matches.
+        if (geometry.area_flags != default_area_flags())
+        {
+            std::array<float, area_count> flags{};
+            for (std::size_t area = 0; area < area_count; ++area)
+            {
+                flags[area] = static_cast<float>(geometry.area_flags[area]);
+            }
+            const std::uint64_t hash = hash_floats(flags.data(), flags.size(), 0x2545f4914f6cdd1dull);
+            for (std::uint64_t& signature : signatures)
+            {
+                signature += hash;
+            }
         }
         return signatures;
     }

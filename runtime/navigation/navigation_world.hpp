@@ -33,6 +33,22 @@
  * whose geometry differs, or every tile of a mesh baked with other
  * settings or over other bounds, is built as without a bake.
  *
+ * **Areas and filters.** The ground a @ref nav_area_component's volume
+ * covers is of its area, as a @ref nav_link_component is of its own; the
+ * areas, what each costs to cross and the flags each one's polygons carry
+ * are the @c navigation settings section's (@ref set_areas,
+ * runtime/navigation/navigation_settings.hpp), and changing them builds the
+ * mesh again. A query or an agent takes a @ref query_filter: the agent type
+ * whose mesh it walks, the flags it keeps or leaves out and the costs it
+ * puts on areas in place of the settings' — a road taken over a shorter
+ * swamp, a door a dog may not pass.
+ *
+ * **Agent types.** The mesh is built for the agent the
+ * @ref navmesh_component names and once more for each agent type of the
+ * settings (@ref set_agent_types), from the same geometry, with that type's
+ * sizes, so a small agent walks where a large one does not fit. A bake holds
+ * the first mesh; the others are built as the scene's mesh is.
+ *
  * **Queries** (@ref world::find_path, @ref world::nearest_point,
  * @ref world::raycast, @ref world::sample_points) take and give points in
  * world space, snapped to the mesh within @ref world::query_extents.
@@ -58,6 +74,9 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include <assets/navmesh_build.hpp>
@@ -65,6 +84,7 @@
 #include <core/export.hpp>
 #include <core/math/dvec3.hpp>
 #include <core/math/vec3.hpp>
+#include <runtime/navigation/navigation_settings.hpp>
 #include <runtime/node_handle.hpp>
 
 namespace assets
@@ -80,6 +100,26 @@ namespace runtime
 
 namespace runtime::navigation
 {
+    /**
+     * @brief Which polygons a query or an agent walks, and what each area
+     *        costs it (see the file notes). The default walks the mesh of the
+     *        @ref navmesh_component's agent, every polygon, at the settings'
+     *        costs.
+     */
+    struct query_filter
+    {
+        /** @brief The agent type whose mesh it walks; empty for the mesh component's agent. */
+        std::string agent_type;
+        /** @brief The flags of which a polygon must carry one; empty for the agent type's, or every flag. */
+        std::vector<std::string> include;
+        /** @brief The flags whose polygons it leaves out, besides the agent type's. */
+        std::vector<std::string> exclude;
+        /** @brief Each area named and the cost it puts on it in place of the settings'. */
+        std::vector<std::pair<std::string, float>> costs;
+
+        bool operator==(const query_filter&) const = default;
+    };
+
     /** @brief How an agent of the crowd moves. */
     struct agent_settings
     {
@@ -93,6 +133,8 @@ namespace runtime::navigation
         float max_acceleration{8.0f};
         /** @brief Whether it steers around the other agents and keeps apart from them. */
         bool avoid_others{true};
+        /** @brief The mesh it walks and the polygons and costs its paths take. */
+        query_filter filter;
     };
 
     struct world;
@@ -124,6 +166,8 @@ namespace runtime::navigation
         world* attached{nullptr};
         /** @brief The agent's index in the crowd; -1 while not in it. */
         int crowd_index{-1};
+        /** @brief The mesh whose crowd it is in; meaningful while @ref crowd_index is not -1. */
+        int layer{-1};
     };
 
     /** @brief See the file notes. */
@@ -183,8 +227,31 @@ namespace runtime::navigation
         /** @brief The settings the mesh is built with. */
         const assets::navmesh::build_settings& settings() const noexcept;
 
+        /**
+         * @brief Replaces the areas, their costs and their flags (see the file
+         *        notes); a built mesh is built again with them at the next
+         *        update.
+         */
+        void set_areas(const area_table& areas);
+
+        /** @brief The areas the mesh is built and queried with. */
+        const area_table& areas() const noexcept;
+
+        /**
+         * @brief Replaces the agent types that get a mesh of their own (see
+         *        the file notes); a built mesh is built again with them at the
+         *        next update.
+         */
+        void set_agent_types(std::vector<agent_type> types);
+
+        /** @brief The agent types besides the mesh component's agent. */
+        const std::vector<agent_type>& agent_types() const noexcept;
+
         /** @brief Whether a navigation mesh is built. */
         bool ready() const noexcept;
+
+        /** @brief Whether the mesh of the agent type @p type is built (empty for the mesh component's agent). */
+        bool ready(std::string_view type) const noexcept;
 
         /** @brief Builds the whole mesh again now, from the source's geometry as it is. */
         bool rebuild();
@@ -201,20 +268,28 @@ namespace runtime::navigation
          *        an agent walks through (the first near @p from, the last
          *        near @p to), or empty when either is off the mesh or no path
          *        joins them. A path that cannot reach @p to ends as close to
-         *        it as the mesh gets.
+         *        it as the mesh gets. It walks the polygons @p filter keeps,
+         *        cheapest by the costs it gives the areas; an unknown agent
+         *        type finds no path.
          */
-        std::vector<core::math::dvec3> find_path(const core::math::dvec3& from, const core::math::dvec3& to) const;
+        std::vector<core::math::dvec3>
+        find_path(const core::math::dvec3& from, const core::math::dvec3& to, const query_filter& filter = {}) const;
 
-        /** @brief The point of the mesh nearest @p point within @ref query_extents, or @c std::nullopt. */
-        std::optional<core::math::dvec3> nearest_point(const core::math::dvec3& point) const;
+        /**
+         * @brief The point of the mesh nearest @p point within @ref query_extents, on a polygon @p filter keeps, or
+         *        @c std::nullopt.
+         */
+        std::optional<core::math::dvec3> nearest_point(const core::math::dvec3& point,
+                                                       const query_filter& filter = {}) const;
 
         /**
          * @brief Walks the mesh's surface from @p from towards @p to: the
-         *        point where it meets the mesh's edge (a wall), or
-         *        @c std::nullopt when it reaches @p to unblocked (or @p from
-         *        is off the mesh).
+         *        point where it meets the mesh's edge (a wall) or a polygon
+         *        @p filter leaves out, or @c std::nullopt when it reaches
+         *        @p to unblocked (or @p from is off the mesh).
          */
-        std::optional<core::math::dvec3> raycast(const core::math::dvec3& from, const core::math::dvec3& to) const;
+        std::optional<core::math::dvec3>
+        raycast(const core::math::dvec3& from, const core::math::dvec3& to, const query_filter& filter = {}) const;
 
         /**
          * @brief Up to @p count points of the mesh within @p radius metres of
@@ -231,10 +306,13 @@ namespace runtime::navigation
         /** @brief How far around a point, in world space, a query looks for the mesh. */
         core::math::vec3 query_extents() const noexcept;
 
-        /** @brief The tiles the mesh holds. */
+        /** @brief The tiles the mesh holds (the mesh component's agent's). */
         std::size_t tile_count() const noexcept;
 
-        /** @brief Tiles built since the mesh was first built (a full build counts every tile it builds). */
+        /**
+         * @brief Tiles built since the mesh was first built, of every agent type's mesh (a full build counts every
+         *        tile it builds).
+         */
         std::uint64_t tiles_built() const noexcept;
 
         /** @brief Tiles taken from a baked mesh in place of building them. */
@@ -263,7 +341,10 @@ namespace runtime::navigation
          */
         std::optional<assets::navmesh::baked_mesh> bake();
 
-        /** @brief Draws the mesh, its links and the agents' paths in tools builds (see the file notes). */
+        /**
+         * @brief Draws the mesh, its links and the agents' paths in tools builds, each area's polygons in a colour
+         *        of their own (see the file notes).
+         */
         void set_debug_draw(bool enabled) noexcept;
 
         bool debug_draw() const noexcept;

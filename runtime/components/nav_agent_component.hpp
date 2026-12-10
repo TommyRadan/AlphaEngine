@@ -67,6 +67,10 @@ namespace runtime
         void set_max_acceleration(float acceleration);
         bool avoid_others() const noexcept;
         void set_avoid_others(bool avoid);
+        /** @brief The mesh it walks and the polygons and area costs its paths take (see navigation::query_filter). */
+        const navigation::query_filter& filter() const noexcept;
+        /** @brief Replaces the filter; a change of agent type moves it into that type's crowd where it stands. */
+        void set_filter(const navigation::query_filter& filter);
 
         /** @brief Walks to @p destination (world space), from the next navigation update. */
         void set_destination(const core::math::dvec3& destination);
