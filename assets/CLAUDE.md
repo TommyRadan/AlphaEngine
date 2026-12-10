@@ -167,7 +167,7 @@ It holds:
 
 With the engine's physics it also builds navigation meshes (`navmesh_build.hpp`, namespace `assets::navmesh`, on Recast and Detour): the tiles of a mesh,
 each built on its own from triangles in the engine's coordinates into the Detour tile data the runtime's navigation holds (`plan_tiles`, `tiles_touching`, `build_tile`; `to_recast` / `from_recast` turn the engine's +Z up into Recast's +Y up;
-`tile_signatures`, a hash per tile of the triangles and links it reads) and reads and writes a baked mesh (`navmesh_data.hpp`: every tile's Detour data with its signature, the settings and the tiling, and the scene it was baked from, in a `.navmesh` file, an asset the cook checks and ships as it is, as `cooked/<guid>.anav`).
+`tile_signatures`, a hash per tile of the triangles, links and area volumes it reads; an `area_volume` marks the walkable ground inside it as an area of its own, Recast's `rcMarkConvexPolyArea`, and each area's polygons and links carry the flags `input_geometry::area_flags` gives it) and reads and writes a baked mesh (`navmesh_data.hpp`: every tile's Detour data with its signature, the settings and the tiling, and the scene it was baked from, in a `.navmesh` file, an asset the cook checks and ships as it is, as `cooked/<guid>.anav`).
 A terrain's CPU data is `terrain.hpp`: its heightmap,
 a square grid of 16-bit samples read from a 16-bit PNG (`.heightmap.png`) or raw little-endian R16 (`.r16`) and written back in either (`encode_heightmap`, `png_encode.hpp`'s `encode_png_gray16`),
 the heightfield it makes placed at a size and a height scale (heights, normals, texture coordinates), the reserved splat value of a hole (a splat map texel whose four weights are 0, `is_terrain_hole`) and the mesh of one tile of it,

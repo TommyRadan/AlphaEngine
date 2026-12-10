@@ -28,6 +28,7 @@
 #include <runtime/components/collider_component.hpp>
 #include <runtime/components/joint_component.hpp>
 #include <runtime/components/nav_agent_component.hpp>
+#include <runtime/components/nav_area_component.hpp>
 #include <runtime/components/nav_link_component.hpp>
 #include <runtime/components/navmesh_component.hpp>
 #include <runtime/components/perception_component.hpp>
@@ -47,6 +48,7 @@ namespace alpha
     using runtime::joint_component;
     using runtime::load_baked_navmesh;
     using runtime::nav_agent_component;
+    using runtime::nav_area_component;
     using runtime::nav_link_component;
     using runtime::navmesh_component;
     using runtime::perceivable_component;
@@ -60,7 +62,7 @@ namespace alpha
     /// The physics world, its queries and events, the body, collider, character, joint, ragdoll, vehicle and soft
     /// body settings, and ragdoll assets.
     namespace physics = runtime::physics;
-    /// The navigation world (its path queries and crowd) and the agents' settings.
+    /// The navigation world (its path queries, filters and crowd), its areas and agent types, and the agents' settings.
     namespace navigation = runtime::navigation;
     /// How a navigation mesh is built (@c navmesh::build_settings), its links and a baked mesh's file.
     namespace navmesh = assets::navmesh;

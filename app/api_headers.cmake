@@ -252,6 +252,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/components/light_component.hpp
     runtime/components/mesh_component.hpp
     runtime/components/nav_agent_component.hpp
+    runtime/components/nav_area_component.hpp
     runtime/components/nav_link_component.hpp
     runtime/components/navmesh_component.hpp
     runtime/components/particle_component.hpp
@@ -282,6 +283,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/gameplay/player_controller.hpp
     runtime/gltf_instantiate.hpp
     runtime/localization.hpp
+    runtime/navigation/navigation_settings.hpp
     runtime/navigation/navigation_world.hpp
     runtime/networking.hpp
     runtime/node.hpp

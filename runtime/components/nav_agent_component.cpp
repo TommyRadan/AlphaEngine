@@ -126,6 +126,17 @@ namespace runtime
         m_state->settings_dirty = true;
     }
 
+    const navigation::query_filter& nav_agent_component::filter() const noexcept
+    {
+        return m_state->settings.filter;
+    }
+
+    void nav_agent_component::set_filter(const navigation::query_filter& filter)
+    {
+        m_state->settings.filter = filter;
+        m_state->settings_dirty = true;
+    }
+
     void nav_agent_component::set_destination(const core::math::dvec3& destination)
     {
         m_state->destination = destination;

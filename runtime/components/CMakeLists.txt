@@ -101,6 +101,7 @@ if(ALPHAENGINE_WITH_PHYSICS)
         joint_component.hpp
         nav_agent_component.cpp
         nav_agent_component.hpp
+        nav_area_component.hpp
         nav_link_component.hpp
         navmesh_component.cpp
         navmesh_component.hpp
