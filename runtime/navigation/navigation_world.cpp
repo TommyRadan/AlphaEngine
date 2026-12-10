@@ -886,6 +886,64 @@ namespace runtime::navigation
         return from_recast(point.data());
     }
 
+    namespace
+    {
+        // The state of the generator Detour's random draws read, which takes
+        // a plain function: one draw at a time, on the main thread.
+        std::uint32_t g_sample_state = 0;
+
+        // A float in [0, 1) from the state, by xorshift.
+        float next_sample() noexcept
+        {
+            std::uint32_t x = g_sample_state;
+            x ^= x << 13U;
+            x ^= x >> 17U;
+            x ^= x << 5U;
+            g_sample_state = x;
+            return static_cast<float>(x >> 8U) * (1.0f / 16777216.0f);
+        }
+    } // namespace
+
+    std::vector<core::math::vec3>
+    world::sample_points(const core::math::vec3& center, float radius, int count, std::uint32_t seed) const
+    {
+        const impl& self = *m_impl;
+        std::vector<core::math::vec3> points;
+        dtPolyRef start_ref = 0;
+        std::array<float, 3> start{};
+        if (count <= 0 || !(radius > 0.0f) || !self.snap(center, start_ref, start))
+        {
+            return points;
+        }
+        points.reserve(static_cast<std::size_t>(count));
+        // A zero state would stay zero.
+        g_sample_state = seed * 2654435761U + 0x9e3779b9U;
+        if (g_sample_state == 0)
+        {
+            g_sample_state = 1;
+        }
+        // A point of a polygon the circle only clips may lie beyond the
+        // radius; such draws are dropped, up to a few times the count.
+        const int attempts = count * 8;
+        for (int attempt = 0; attempt < attempts && static_cast<int>(points.size()) < count; ++attempt)
+        {
+            dtPolyRef ref = 0;
+            std::array<float, 3> drawn{};
+            if (dtStatusFailed(self.query->findRandomPointAroundCircle(
+                    start_ref, start.data(), radius, &self.filter, next_sample, &ref, drawn.data())) ||
+                ref == 0)
+            {
+                break;
+            }
+            const core::math::vec3 point = from_recast(drawn.data());
+            if (std::hypot(point.x - center.x, point.y - center.y) <= radius)
+            {
+                points.push_back(point);
+            }
+        }
+        return points;
+    }
+
     core::math::vec3 world::query_extents() const noexcept
     {
         const std::array<float, 3> half = m_impl->extents();

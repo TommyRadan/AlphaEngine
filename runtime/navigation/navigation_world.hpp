@@ -34,8 +34,8 @@
  * settings or over other bounds, is built as without a bake.
  *
  * **Queries** (@ref world::find_path, @ref world::nearest_point,
- * @ref world::raycast) take and give points in world space, snapped to the
- * mesh within @ref world::query_extents.
+ * @ref world::raycast, @ref world::sample_points) take and give points in
+ * world space, snapped to the mesh within @ref world::query_extents.
  *
  * **Agents.** A @ref nav_agent_component makes its node an agent of the
  * crowd once the mesh is built: given a destination, it walks the path
@@ -189,6 +189,17 @@ namespace runtime::navigation
          *        is off the mesh).
          */
         std::optional<core::math::vec3> raycast(const core::math::vec3& from, const core::math::vec3& to) const;
+
+        /**
+         * @brief Up to @p count points of the mesh within @p radius metres of
+         *        @p center, measured across the ground, reachable over the
+         *        mesh from the point of it nearest @p center: drawn at random
+         *        by area from @p seed, so the same seed over the same mesh
+         *        draws the same points. Fewer, or none, when the mesh offers
+         *        fewer (or @p center is off it).
+         */
+        std::vector<core::math::vec3>
+        sample_points(const core::math::vec3& center, float radius, int count, std::uint32_t seed) const;
 
         /** @brief How far around a point, in world space, a query looks for the mesh. */
         core::math::vec3 query_extents() const noexcept;
