@@ -189,6 +189,15 @@ namespace rendering_engine::gpu::backend::metal
         m_limits.max_compute_workgroup_count[2] = 65535;
         m_limits.max_compute_workgroup_invocations = static_cast<uint32_t>(m_device->maxThreadsPerThreadgroup().width);
         m_limits.max_storage_buffer_range = static_cast<uint64_t>(m_device->maxBufferLength());
+        // A stage's argument table: 31 buffers, 128 textures and 16 samplers
+        // (Metal's feature set tables), the push constants and the vertex
+        // buffers among the buffers.
+        m_limits.max_sampled_textures_per_stage = 128;
+        m_limits.max_samplers_per_stage = 16;
+        m_limits.max_storage_buffers_per_stage = 31;
+        m_limits.max_storage_textures_per_stage = 128;
+        m_limits.max_uniform_buffers_per_stage = 31;
+        m_limits.max_buffer_size = static_cast<uint64_t>(m_device->maxBufferLength());
         // setVertexBytes / setFragmentBytes take up to 4 KiB.
         m_limits.max_push_constants_size = 4096;
 

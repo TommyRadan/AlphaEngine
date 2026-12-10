@@ -106,6 +106,16 @@ namespace rendering_engine::gpu::backend::null
                                       : rendering_engine::gpu::shader_target::none;
         }
 
+        /**
+         * @brief Replaces the limits the device reports, which every
+         *        pipeline it makes is held to (its per-stage bindings,
+         *        pipeline_limits.hpp); a unit test's way to a tighter device.
+         */
+        void set_limits(const gpu::device_limits& limits) noexcept
+        {
+            m_limits = limits;
+        }
+
         /** @brief Whether the device reports indirect draws (off by default). */
         void set_draws_indirect(bool draws) noexcept
         {

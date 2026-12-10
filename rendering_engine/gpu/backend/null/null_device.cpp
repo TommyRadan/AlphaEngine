@@ -10,6 +10,8 @@
 #include <span>
 #include <utility>
 
+#include <rendering_engine/gpu/pipeline_limits.hpp>
+
 namespace rendering_engine::gpu::backend::null
 {
     namespace gpu = rendering_engine::gpu;
@@ -236,6 +238,11 @@ namespace rendering_engine::gpu::backend::null
             const gpu::reflected_stage stage{it->second.stage, &*it->second.reflection};
             problems += gpu::check_pipeline_bindings(
                 std::span<const gpu::reflected_stage>{&stage, 1}, groups, push_constant_bytes);
+            // And no more bindings of a kind than the device lets one stage reach.
+            const gpu::stage_binding_counts counts =
+                gpu::count_stage_bindings(it->second.stage, *it->second.reflection);
+            problems += gpu::check_pipeline_limits(
+                "the pipeline", std::span<const gpu::stage_binding_counts>{&counts, 1}, m_limits);
         }
         return problems;
     }

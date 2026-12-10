@@ -288,6 +288,10 @@ namespace rendering_engine::gpu::backend::d3d12
         // A buffer view reaches 2^27 elements; the engine's storage buffers
         // are bound as views of 4-byte elements at the least.
         m_limits.max_storage_buffer_range = (uint64_t{1} << D3D12_REQ_BUFFER_RESOURCE_TEXEL_COUNT_2_TO_EXP) * 4u;
+        // A constant buffer view reaches 4096 16-byte constants. The engine's
+        // descriptor tables hold what a stage binds, with no per-stage cap
+        // below what its passes use, so those limits stay unstated.
+        m_limits.max_uniform_buffer_range = uint64_t{D3D12_REQ_CONSTANT_BUFFER_ELEMENT_COUNT} * 16u;
         m_limits.max_push_constants_size = 128;
     }
 

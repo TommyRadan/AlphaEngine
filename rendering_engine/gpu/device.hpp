@@ -227,6 +227,20 @@ namespace rendering_engine::gpu
         // @c device_features::bindless).
         uint32_t max_bindless_textures{0};
         uint32_t max_bindless_samplers{0};
+        // Bindings of each kind one shader stage may reach (Vulkan's
+        // maxPerStageDescriptor*, WebGPU's max*PerShaderStage); 0 when the
+        // backend does not say. A pipeline over one is refused as it is
+        // made (pipeline_limits.hpp).
+        uint32_t max_sampled_textures_per_stage{0};
+        uint32_t max_samplers_per_stage{0};
+        uint32_t max_storage_buffers_per_stage{0};
+        uint32_t max_storage_textures_per_stage{0};
+        uint32_t max_uniform_buffers_per_stage{0};
+        // Bytes of one buffer (Vulkan's maxBufferSize, WebGPU's
+        // maxBufferSize) and of one uniform buffer binding; 0 when the
+        // backend does not say.
+        uint64_t max_buffer_size{0};
+        uint64_t max_uniform_buffer_range{0};
     };
 
     // Timestamp queries a frame writes and later reads back. A set is

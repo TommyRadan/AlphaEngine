@@ -51,6 +51,8 @@ target_sources(alpha_rhi PRIVATE
     shading_rate.hpp
     slab_allocator.cpp
     slab_allocator.hpp
+    pipeline_limits.cpp
+    pipeline_limits.hpp
     spirv_reflection.cpp
     spirv_reflection.hpp
     staging_pages.cpp

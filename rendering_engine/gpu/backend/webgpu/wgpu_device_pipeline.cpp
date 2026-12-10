@@ -14,6 +14,7 @@
 #include <core/log.hpp>
 #include <rendering_engine/gpu/backend/webgpu/wgpu_device.hpp>
 #include <rendering_engine/gpu/backend/webgpu/wgpu_translate.hpp>
+#include <rendering_engine/gpu/pipeline_limits.hpp>
 #include <rendering_engine/gpu/wgsl.hpp>
 
 namespace rendering_engine::gpu::backend::webgpu
@@ -152,6 +153,40 @@ namespace rendering_engine::gpu::backend::webgpu
 
     namespace
     {
+        // What a stage's WGSL binds, by kind, as WebGPU's per-stage limits count it: the push constants' uniform
+        // among the uniform buffers.
+        stage_binding_counts count_wgsl_bindings(shader_stage stage, const std::vector<wgsl_binding>& bindings)
+        {
+            stage_binding_counts counts{};
+            counts.stage = stage;
+            for (const wgsl_binding& binding : bindings)
+            {
+                switch (binding.kind)
+                {
+                case wgsl_resource_kind::uniform_buffer:
+                    ++counts.uniform_buffers;
+                    break;
+                case wgsl_resource_kind::storage_buffer:
+                case wgsl_resource_kind::read_only_storage:
+                    ++counts.storage_buffers;
+                    break;
+                case wgsl_resource_kind::sampler:
+                case wgsl_resource_kind::comparison_sampler:
+                    ++counts.samplers;
+                    break;
+                case wgsl_resource_kind::texture:
+                    ++counts.sampled_textures;
+                    break;
+                case wgsl_resource_kind::storage_texture:
+                    ++counts.storage_textures;
+                    break;
+                case wgsl_resource_kind::acceleration_structure:
+                    break;
+                }
+            }
+            return counts;
+        }
+
         // Adds the declarations of `module`, used by `stage`, to `record`.
         void
         declare(wgpu_device::pipeline_record& record, const wgpu_device::module_record& module, shader_stages stage)
@@ -197,6 +232,18 @@ namespace rendering_engine::gpu::backend::webgpu
             LOG_ERR("webgpu: create_pipeline: a shader module is not live");
             return {};
         }
+        std::vector<stage_binding_counts> counts{count_wgsl_bindings(vertex->stage, vertex->bindings)};
+        if (fragment != nullptr)
+        {
+            counts.push_back(count_wgsl_bindings(fragment->stage, fragment->bindings));
+        }
+        if (const std::string problems = check_pipeline_limits("the pipeline", counts, m_limits); !problems.empty())
+        {
+            LOG_ERR("webgpu: create_pipeline: the shaders bind more than the device lets a stage reach; the pipeline "
+                    "is not created:\n%s",
+                    problems.c_str());
+            return {};
+        }
         pipeline_record record{};
         record.graphics = descriptor;
         declare(record, *vertex, shader_stages_vertex);
@@ -220,6 +267,16 @@ namespace rendering_engine::gpu::backend::webgpu
         if (compute == nullptr)
         {
             LOG_ERR("webgpu: create_compute_pipeline: the shader module is not live");
+            return {};
+        }
+        const stage_binding_counts counts = count_wgsl_bindings(compute->stage, compute->bindings);
+        if (const std::string problems =
+                check_pipeline_limits("the pipeline", std::span<const stage_binding_counts>{&counts, 1}, m_limits);
+            !problems.empty())
+        {
+            LOG_ERR("webgpu: create_compute_pipeline: the shader binds more than the device lets a stage reach; the "
+                    "pipeline is not created:\n%s",
+                    problems.c_str());
             return {};
         }
         pipeline_record record{};
