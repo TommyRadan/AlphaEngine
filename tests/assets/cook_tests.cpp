@@ -1318,3 +1318,50 @@ TEST_CASE("cook: a warm derived data cache, local or shared, cooks with no misse
     const assets::cook_report changed = cook(&first, "changed");
     CHECK(changed.cache_misses == 1);
 }
+
+TEST_CASE("cook: a world edited as one is partitioned into cells by what its objects draw")
+{
+    tests::temporary_directory source;
+    source.write_file("world/objects.scene.json",
+                      R"({"format": "alphaengine.scene", "version": 4, "layout": "split"})");
+    // The crate's root is at the origin; the mesh it draws, on a child, is 16 m along x, in the props grid's second
+    // cell. The sky is always loaded.
+    source.write_file("world/objects.objects/abcdef00000000000000000000000001.object.json",
+                      R"({"format": "alphaengine.scene.object", "version": 4,
+        "guid": "abcdef00000000000000000000000001", "order": 1, "nodes": [
+        {"id": 1, "name": "crate", "parent": null, "active": true,
+         "transform": {"position": [0, 0, 0], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]},
+         "components": [{"type": "world_object", "fields": {"grid": "props"}}]},
+        {"id": 2, "name": "crate_mesh", "parent": 1, "active": true,
+         "transform": {"position": [16, 2, 0], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]},
+         "components": [{"type": "mesh", "fields": {"mesh": "box:1x1x1:1x1x1:position_uv_normal_tangent"}}]}]})");
+    source.write_file("world/objects.objects/abcdef00000000000000000000000002.object.json",
+                      R"({"format": "alphaengine.scene.object", "version": 4,
+        "guid": "abcdef00000000000000000000000002", "order": 2, "nodes": [
+        {"id": 1, "name": "sky", "parent": null, "active": true,
+         "components": [{"type": "world_object", "fields": {"always_loaded": true}}]}]})");
+    source.write_file("world/main.world.json", R"({"format": "alphaengine.world", "version": 2,
+        "objects": "world/objects.scene.json",
+        "grids": [{"name": "buildings", "cell_size": 100}, {"name": "props", "cell_size": 10}], "cells": []})");
+
+    tests::temporary_directory output;
+    assets::cook_report report;
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::error};
+        report = assets::cook_content(source.path(), output.path());
+    }
+    CHECK(report.ok());
+    std::string error;
+    const std::optional<assets::world_layout> layout =
+        assets::parse_world_layout(tests::read_file(output.path() / "world/main.world.json"), &error);
+    REQUIRE_MESSAGE(layout.has_value(), error);
+    REQUIRE(layout->cells.size() == 1);
+    CHECK(layout->cells[0].name == "props_1_0");
+    CHECK(layout->cells[0].scene == "world/main.partition/props_1_0.scene.json");
+    CHECK(layout->persistent_level == "world/main.partition/persistent_level.scene.json");
+    const std::string cell = tests::read_file(output.path() / "world/main.partition/props_1_0.scene.json");
+    CHECK(cell.find("crate_mesh") != std::string::npos);
+    CHECK_FALSE(assets::is_split_scene(cell));
+    CHECK(tests::read_file(output.path() / "world/main.partition/persistent_level.scene.json").find("sky") !=
+          std::string::npos);
+}

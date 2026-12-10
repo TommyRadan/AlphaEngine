@@ -65,6 +65,7 @@
 #include <assets/virtual_texture.hpp>
 #include <assets/visual_script.hpp>
 #include <assets/world_layout.hpp>
+#include <assets/world_partition.hpp>
 #if ALPHA_WITH_PHYSICS
 #include <assets/navmesh_data.hpp>
 #include <assets/physics_material.hpp>
@@ -765,15 +766,18 @@ namespace assets
             std::string text;
             std::vector<asset_record> records;
             std::size_t hlods{0};
+            std::size_t partitioned_cells{0};
         };
 
-        // Cooks the world @p world, read from @p file: builds each cell's HLOD (assets/hlod_build.hpp) from its
-        // scene's static meshes and writes, under @p output_root, the HLOD as a cooked model and a scene of one
-        // node drawing it, which the cooked world's cell names as its "hlod". Each HLOD's files are named by a GUID
-        // made from the world's and the cell's names, never by the cell's name itself. A world with no HLOD
-        // distance draws no HLOD, so it gets none; a cell with nothing to merge, or whose scene cannot be read,
-        // gets none (the latter warned about). Nullopt, logged, when the world does not parse or an HLOD cannot be
-        // written, with what it wrote removed.
+        // Cooks the world @p world, read from @p file: a world edited as one (its "objects",
+        // assets/world_partition.hpp) is partitioned again first, its cells and persistent level written whole as
+        // <world>.partition/<name>.scene.json in place of those it lists; then it builds each cell's HLOD
+        // (assets/hlod_build.hpp) from its scene's static meshes and writes, under @p output_root, the HLOD as a cooked
+        // model and a scene of one node drawing it, which the cooked world's cell names as its "hlod". Each HLOD's
+        // files are named by a GUID made from the world's and the cell's names, never by the cell's name itself. A
+        // world with no HLOD distance draws no HLOD, so it gets none; a cell with nothing to merge, or whose scene
+        // cannot be read, gets none (the latter warned about). Nullopt, logged, when the world does not parse or an
+        // HLOD cannot be written, with what it wrote removed.
         std::optional<cooked_world> cook_world(const std::filesystem::path& file,
                                                const asset_record& world,
                                                const asset_database& database,
@@ -795,7 +799,7 @@ namespace assets
                 return std::nullopt;
             }
             cooked_world cooked;
-            if (layout->streaming.hlod_distance <= 0.0f)
+            if (layout->streaming.hlod_distance <= 0.0f && layout->objects.empty())
             {
                 LOG_INF("cook: %s has no HLOD distance, so its cells get no HLOD", label.c_str());
                 cooked.text = to_json(*layout);
@@ -877,11 +881,99 @@ namespace assets
                 return std::nullopt;
             };
             const std::string stem = label.substr(0, label.size() - k_world_extension.size());
+
+            // A world edited as one is partitioned again: its objects sorted into the cells of their grids by
+            // the bounds of what they draw, each cell and the persistent level written whole beside the cooked
+            // world, <world>.partition/<cell>.scene.json, in place of the cells and level the world lists.
+            std::map<std::string, std::string> partitioned;
+            if (!layout->objects.empty())
+            {
+                const std::filesystem::path objects_scene = source_of(layout->objects);
+                const std::vector<scene_object_source> objects = read_scene_object_files(objects_scene);
+                std::optional<world_partition> partition =
+                    partition_world(*layout, objects, mesh_object_bounds(load_mesh), &error);
+                if (!partition)
+                {
+                    LOG_ERR("cook: %s cannot be partitioned: %s", label.c_str(), error.c_str());
+                    return std::nullopt;
+                }
+                const std::string directory = stem + ".partition/";
+                // Writes the whole scene of the objects @p members as @p path; false, logged, when it cannot.
+                const auto write_scene = [&](const std::string& path, const std::vector<std::size_t>& members) -> bool
+                {
+                    if (database.find(path) != nullptr)
+                    {
+                        LOG_ERR("cook: %s: its partition would be written over the content's own %s",
+                                label.c_str(),
+                                path.c_str());
+                        return false;
+                    }
+                    std::vector<scene_object_source> chosen;
+                    chosen.reserve(members.size());
+                    for (const std::size_t member : members)
+                    {
+                        chosen.push_back(objects[member]);
+                    }
+                    std::vector<std::string> problems;
+                    std::optional<std::string> joined = join_scene_objects(
+                        R"({"format": "alphaengine.scene", "version": 4, "layout": "split"})", chosen, false, problems);
+                    if (!joined || !problems.empty())
+                    {
+                        LOG_ERR("cook: %s: %s cannot be joined: %s",
+                                label.c_str(),
+                                path.c_str(),
+                                problems.empty() ? "" : problems.front().c_str());
+                        return false;
+                    }
+                    written.push_back(output_root / core::os::utf8_path(path));
+                    if (!write_bytes(written.back(), joined->data(), joined->size()))
+                    {
+                        LOG_ERR("cook: %s: %s could not be written", label.c_str(), path.c_str());
+                        return false;
+                    }
+                    partitioned[path] = std::move(*joined);
+                    return true;
+                };
+                layout->cells.clear();
+                for (partitioned_cell& made : partition->cells)
+                {
+                    made.cell.scene = directory + made.cell.name + ".scene.json";
+                    if (!write_scene(made.cell.scene, made.objects))
+                    {
+                        return give_up();
+                    }
+                    layout->cells.push_back(std::move(made.cell));
+                }
+                layout->persistent_level.clear();
+                if (!partition->persistent.empty())
+                {
+                    layout->persistent_level = directory + std::string{k_partition_persistent_scene};
+                    if (!write_scene(layout->persistent_level, partition->persistent))
+                    {
+                        return give_up();
+                    }
+                }
+                cooked.partitioned_cells = layout->cells.size();
+                LOG_INF("cook: %s: %zu objects partitioned into %zu cells",
+                        label.c_str(),
+                        objects.size(),
+                        layout->cells.size());
+            }
+            if (layout->streaming.hlod_distance <= 0.0f)
+            {
+                cooked.text = to_json(*layout);
+                return cooked;
+            }
+
             for (world_cell& cell : layout->cells)
             {
                 const std::string scene = current_path(cell.scene, cell.scene);
                 std::optional<std::string> scene_text;
-                if (!scene.empty() && !core::guid::parse(scene))
+                if (const auto made = partitioned.find(cell.scene); made != partitioned.end())
+                {
+                    scene_text = made->second;
+                }
+                else if (!scene.empty() && !core::guid::parse(scene))
                 {
                     scene_text = read_scene_source(source_of(scene));
                 }

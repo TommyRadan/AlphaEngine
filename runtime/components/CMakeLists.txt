@@ -60,6 +60,7 @@ target_sources(alpha_world PRIVATE
     ui_element_component.hpp
     water_component.cpp
     water_component.hpp
+    world_object_component.hpp
 )
 
 # The components of the optional features (cmake/features.cmake).

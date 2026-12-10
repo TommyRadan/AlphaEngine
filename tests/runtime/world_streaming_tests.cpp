@@ -21,6 +21,7 @@
 #include <alpha/config.hpp>
 #include <assets/asset_database.hpp>
 #include <assets/world_layout.hpp>
+#include <assets/world_partition.hpp>
 #include <core/math/dvec3.hpp>
 #include <core/math/vec3.hpp>
 #include <core/vfs/archive.hpp>
@@ -1853,4 +1854,52 @@ TEST_CASE("world streaming: the active camera streams cells where the world asks
     CHECK(fixture.state(3) == cell_state::activated);
     CHECK(fixture.state(1) == cell_state::unloaded);
     CHECK(fixture.world().stats().sources == 2);
+}
+
+TEST_CASE("world streaming: a world edited as one and partitioned streams as one written cell by cell")
+{
+    tests::temporary_directory directory;
+    directory.write_file("world/objects.scene.json",
+                         R"({"format": "alphaengine.scene", "version": 4, "layout": "split"})");
+    // Four crates along x, one per 10 m cell of the props grid, and a sky always loaded.
+    for (int index = 0; index < 5; ++index)
+    {
+        const std::string guid = "abcdef0000000000000000000000000" + std::to_string(index);
+        const bool sky = index == 4;
+        const std::string x = std::to_string(10 * index + 5);
+        directory.write_file(
+            "world/objects.objects/" + guid + ".object.json",
+            R"({"format": "alphaengine.scene.object", "version": 4, "guid": ")" + guid + R"(", "order": )" +
+                std::to_string(index) + R"(, "nodes": [{"id": 1, "name": ")" +
+                (sky ? std::string{"sky"} : "crate_" + std::to_string(index)) +
+                R"(", "parent": null, "active": true, "transform": {"position": [)" + (sky ? "0" : x) +
+                R"(, 5, 0], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]}, "components": [{"type": "world_object", "fields": )" +
+                (sky ? R"({"always_loaded": true})" : R"({"grid": "props"})") + "}]}]}");
+    }
+    assets::world_layout layout;
+    layout.objects = "world/objects.scene.json";
+    layout.streaming.unload_margin = 8.0f;
+    layout.streaming.budget_ms = 100.0f;
+    layout.grids = {{.name = "props", .cell_size = 10.0f}};
+    directory.write_file("world/main.world.json", assets::to_json(layout));
+    std::string error;
+    REQUIRE_MESSAGE(assets::partition_world_file(directory.path(), "world/main.world.json", {}, &error), error);
+
+    streaming_fixture fixture;
+    core::default_vfs().mount_directory(directory.path(), {}, false);
+    REQUIRE(fixture.world().load_world("world/main.world.json"));
+    fixture.move_to(core::math::vec3{15.0f, 5.0f, 5.0f}, 1.0f);
+    fixture.settle();
+    REQUIRE(fixture.world().layout() != nullptr);
+    REQUIRE(fixture.world().layout()->cells.size() == 4);
+    CHECK(fixture.world().layout()->cells[1].name == "props_1_0");
+    CHECK(fixture.state(1) == cell_state::activated);
+    CHECK(fixture.state(0) == cell_state::unloaded);
+    runtime::scene* cell = fixture.engine.scenes->find(core::string_id{"world:props_1_0"});
+    REQUIRE(cell != nullptr);
+    CHECK(cell->root.find(core::string_id{"crate_1"}) != nullptr);
+    // The always-loaded sky is the persistent level.
+    runtime::scene* level = fixture.engine.scenes->find(core::string_id{"persistent_level"});
+    REQUIRE(level != nullptr);
+    CHECK(level->root.find(core::string_id{"sky"}) != nullptr);
 }

@@ -52,6 +52,7 @@ target_sources(alpha_tests PRIVATE
     virtual_texture_tests.cpp
     visual_script_tests.cpp
     world_layout_tests.cpp
+    world_partition_tests.cpp
 )
 
 # The derived data cache's HTTP layer, which only the build tools link (assets/ddc_http.hpp), compiled in to be tested;

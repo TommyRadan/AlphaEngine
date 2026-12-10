@@ -830,7 +830,10 @@
  * - @c world — the streamed world (runtime/world_streaming.hpp):
  *   @c load(reference), which loads the world file a GUID or path names in
  *   place of any world, at the next update, and returns false (logged)
- *   when it cannot be read or parsed; @c unload(); @c loaded(), whether a
+ *   when it cannot be read or parsed; @c partition(path), which sorts the
+ *   objects of a world edited as one into its cells and persistent level
+ *   and writes them and the world file (assets/world_partition.hpp), an
+ *   error without loose content; @c unload(); @c loaded(), whether a
  *   world is loaded or asked for; @c add_source(position, radius, options),
  *   a streaming source with no node (@c options: @c activation_radius,
  *   @c priority), returning its id, which @c move_source(id, position),
