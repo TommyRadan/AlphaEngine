@@ -91,6 +91,7 @@ It holds:
   `set_import_settings` rewrites an asset's import settings in its meta;
   a frozen database (`set_frozen`) writes nothing and its scan lists every meta a writable scan would write or rewrite, which a frozen cook fails on;
   a read-only database, the shipped builds', writes nothing;
+  a database of cooked content reads its manifest through the content root's mount in the VFS where the engine gives it one (`set_root_mount`), so an archive with no local file, the web build's, lists its assets;
   `add_root` adds another root, the engine's built-in content, whose assets it lists under their `engine:/` paths with GUIDs unique across the roots; the file comment has the format and the rules);
 - string tables (`string_table.hpp`: one locale's text by key, read from a `.strings.json` source, whose nested keys flatten with dots, or from the cooked binary form the cook writes,
   and `normalize_locale` / `parent_locale`, how the engine compares locales and falls back from one to another);
