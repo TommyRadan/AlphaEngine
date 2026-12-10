@@ -34,6 +34,7 @@
 #include <core/event_engine.hpp>
 #include <core/math/math.hpp>
 #include <platform/window.hpp>
+#include <rendering_engine/render_world.hpp>
 #include <rendering_engine/renderer.hpp>
 #include <rendering_engine/resources/asset_cache.hpp>
 #include <rendering_engine/ui/label.hpp>
@@ -332,6 +333,19 @@ namespace
         return false;
     }
 
+    // Where @p target's widget stands in the order the UI paints in; a node without one, or of no world, first.
+    std::size_t paint_order(runtime::node& target)
+    {
+        const auto* component = target.get_component<runtime::ui_element_component>();
+        const runtime::scene* scene = target.scene();
+        if (component == nullptr || scene == nullptr || scene->world() == nullptr)
+        {
+            return 0;
+        }
+        const std::size_t position = scene->world()->ui_element_position(component->proxy());
+        return position == static_cast<std::size_t>(-1) ? 0 : position;
+    }
+
     // Calls @p function of @p owner with @p args, stopping @p owner on an error.
     void call_callback(runtime::script_host::state& host,
                        runtime::lua_behavior& owner,
@@ -568,6 +582,49 @@ namespace
             {
                 auto [document, entry] = document_of(self);
                 document->set_state(*entry, ui::widget_state::disabled, disabled);
+            });
+        // A document widget's events, value and click, as the pointer drives them.
+        type["on"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [host](const widget_ref& self, const std::string& event, const sol::object& function)
+            {
+                runtime::node& target = self.owner.resolve();
+                document_of(self);
+                if (!runtime::ui_event_from_name(event))
+                {
+                    raise("'" + event + "' is not a widget event (click, value_changed)");
+                }
+                if (host->running == nullptr)
+                {
+                    raise("a widget's handlers are set from a hook (on_start, say), so they have a behaviour to "
+                          "belong to");
+                }
+                if (function.get_type() != sol::type::function)
+                {
+                    raise("widget:on takes an event's name and a function");
+                }
+                callbacks_of(*host, target.handle())
+                    .handlers.push_back(runtime::script_host::state::widget_callbacks::handler{
+                        std::string{runtime::ui_event_name(*runtime::ui_event_from_name(event))},
+                        function,
+                        host->running});
+            });
+        type["click"] = runtime::scripting::function_member(type.lua_state(),
+                                                            [](const widget_ref& self)
+                                                            {
+                                                                auto [document, entry] = document_of(self);
+                                                                document->click(*entry);
+                                                            });
+        type["value"] = sol::property(
+            [](const widget_ref& self)
+            {
+                auto [document, entry] = document_of(self);
+                return document->value(*entry);
+            },
+            [](const widget_ref& self, float value)
+            {
+                auto [document, entry] = document_of(self);
+                document->set_value(*entry, value);
             });
         // Callbacks: a function, or nil to clear it. They belong to the behaviour whose hook sets them.
         const auto set_callback = [host](const widget_ref& self, const sol::object& function, bool click)
@@ -816,7 +873,10 @@ void runtime::scripting::bind_ui(script_host::state& host)
             {
                 return;
             }
+            // The click goes to the topmost widget under the pointer that has an on_click: the one painted last.
             const math::vec2 point{event.m_x, event.m_y};
+            runtime::node_handle topmost;
+            std::size_t topmost_order = 0;
             each_widget(*owner,
                         [&](runtime::node& target, script_host::state::widget_callbacks& entry)
                         {
@@ -824,9 +884,47 @@ void runtime::scripting::bind_ui(script_host::state& host)
                             {
                                 return;
                             }
+                            const std::size_t order = paint_order(target);
+                            if (topmost.get() == nullptr || order >= topmost_order)
+                            {
+                                topmost = entry.node;
+                                topmost_order = order;
+                            }
+                        });
+            each_widget(*owner,
+                        [&](runtime::node&, script_host::state::widget_callbacks& entry)
+                        {
+                            if (entry.node != topmost || entry.click_owner == nullptr)
+                            {
+                                return;
+                            }
                             const sol::object function = entry.on_click;
                             lua_behavior* behavior = entry.click_owner;
                             call_callback(*owner, *behavior, function, {}, "a widget's on_click");
+                        });
+        }));
+    host.bus_subscriptions.push_back(host.events->subscribe<runtime::ui_widget_event>(
+        [owner](const runtime::ui_widget_event& event)
+        {
+            const std::string name{runtime::ui_event_name(event.event.type)};
+            each_widget(*owner,
+                        [&](runtime::node&, script_host::state::widget_callbacks& entry)
+                        {
+                            if (entry.node != event.event.node)
+                            {
+                                return;
+                            }
+                            // A handler may add handlers: they run over the list as it is now.
+                            const std::vector<script_host::state::widget_callbacks::handler> handlers = entry.handlers;
+                            for (const auto& handler : handlers)
+                            {
+                                if (handler.event != name || handler.owner == nullptr)
+                                {
+                                    continue;
+                                }
+                                const sol::object args[] = {sol::make_object(owner->lua, event.event.value)};
+                                call_callback(*owner, *handler.owner, handler.function, args, "a widget's handler");
+                            }
                         });
         }));
 }

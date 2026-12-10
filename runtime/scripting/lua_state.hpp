@@ -725,6 +725,17 @@ namespace runtime
             lua_behavior* hover_owner{nullptr};
             /** @brief The cursor was over the widget at the last mouse move. */
             bool hovered{false};
+            /** @brief A function @c widget:on set for one of a document widget's events. */
+            struct handler
+            {
+                /** @brief The event's name (@c runtime::ui_event_name). */
+                std::string event;
+                sol::object function;
+                /** @brief The behaviour whose hook set it. */
+                lua_behavior* owner{nullptr};
+            };
+            /** @brief The functions @c widget:on set, in the order they were set. */
+            std::vector<handler> handlers;
         };
         /** @brief The widget callbacks, in the order their widgets first got one. */
         std::vector<widget_callbacks> widgets;

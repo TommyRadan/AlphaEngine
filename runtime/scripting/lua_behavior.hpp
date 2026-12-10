@@ -710,7 +710,14 @@
  *   @c set_state(state, on) and @c has_state(state), its states
  *   (@c "hover", @c "pressed", @c "focus", @c "disabled", @c "selected"),
  *   and @c disabled, its @c :disabled state, each change restyling it
- *   before the next frame; and
+ *   before the next frame; @c on(event, function(value)), called on each
+ *   @c "click" (a button or toggle) or @c "value_changed" (a toggle,
+ *   slider or progress bar) whether the pointer or code caused it,
+ *   @c click(), which clicks it as the pointer does, and @c value, a
+ *   toggle's, slider's or progress bar's value, setting it firing
+ *   @c "value_changed"; the pointer goes to the topmost such widget under
+ *   it (runtime/ui_pointer.hpp), and an @c on_click to the topmost widget
+ *   under it that has one; and
  *   @c on_click(function) and @c on_hover(function(over)) (@c nil clears
  *   it), set from a hook and belonging to that behaviour, as an event
  *   subscription does: called from the mouse events, in the frame's input

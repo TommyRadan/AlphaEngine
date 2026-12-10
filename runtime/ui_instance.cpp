@@ -16,6 +16,7 @@
 #include <rendering_engine/resources/asset_cache.hpp>
 #include <rendering_engine/ui/label.hpp>
 #include <rendering_engine/ui/panel.hpp>
+#include <rendering_engine/ui/widgets.hpp>
 #include <runtime/components/ui_document_component.hpp>
 #include <runtime/components/ui_element_component.hpp>
 #include <runtime/engine_services.hpp>
@@ -188,6 +189,40 @@ namespace runtime
         return true;
     }
 
+    bool ui_instance::on(std::string_view name, ui_event_type type, std::function<void(const ui_event&)> handler) const
+    {
+        ui_document_state::widget_entry* entry = document != nullptr ? document->find(name) : nullptr;
+        if (entry == nullptr || !handler)
+        {
+            return false;
+        }
+        entry->handlers.emplace_back(type, std::move(handler));
+        return true;
+    }
+
+    bool ui_instance::click(std::string_view name) const
+    {
+        ui_document_state::widget_entry* entry = document != nullptr ? document->find(name) : nullptr;
+        if (entry == nullptr)
+        {
+            return false;
+        }
+        document->click(*entry);
+        return true;
+    }
+
+    bool ui_instance::set_value(std::string_view name, float value) const
+    {
+        ui_document_state::widget_entry* entry = document != nullptr ? document->find(name) : nullptr;
+        return entry != nullptr && document->set_value(*entry, value);
+    }
+
+    float ui_instance::value(std::string_view name) const
+    {
+        const ui_document_state::widget_entry* entry = document != nullptr ? document->find(name) : nullptr;
+        return entry != nullptr ? document->value(*entry) : 0.0f;
+    }
+
     const ui::computed_style* ui_instance::style(std::string_view name) const
     {
         const ui_document_state::widget_entry* entry = document != nullptr ? document->find(name) : nullptr;
@@ -201,8 +236,10 @@ namespace runtime
         const bool draw = can_draw(services);
 
         auto state = std::make_shared<ui_document_state>();
-        state->doc = doc;
+        // The widget kinds' parts are widgets of the live document.
+        state->doc = ui::expand_widgets(doc);
         state->default_font = options.font;
+        state->events = services != nullptr ? services->events : nullptr;
         for (const std::string& path : doc.stylesheets)
         {
             std::string error;
@@ -219,6 +256,10 @@ namespace runtime
             record.name = entry->name;
             record.kind = entry->kind;
             record.classes = ui::widget_classes(*entry);
+            if (entry->kind == ui::widget_kind::toggle && ui::widget_value(*entry) >= 0.5f)
+            {
+                record.states |= ui::widget_state::selected;
+            }
             state->widgets.push_back(std::move(record));
         }
         const std::vector<ui::computed_style> styles = state->compute();
@@ -242,7 +283,8 @@ namespace runtime
             record.rect = entry.rect;
 
             std::unique_ptr<ui::element> element;
-            if (draw && entry.source->kind == ui::widget_kind::panel)
+            // Every kind but a group and a label draws as a panel.
+            if (draw && entry.source->kind != ui::widget_kind::group && entry.source->kind != ui::widget_kind::label)
             {
                 element = make_panel(*services, entry);
             }

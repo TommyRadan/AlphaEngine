@@ -900,10 +900,12 @@ void runtime::script_host::state::drop_listeners(const lua_behavior& owner)
             entry.hover_owner = nullptr;
             entry.on_hover = sol::object{};
         }
+        std::erase_if(entry.handlers,
+                      [&owner](const widget_callbacks::handler& handler) { return handler.owner == &owner; });
     }
     std::erase_if(widgets,
                   [](const widget_callbacks& entry)
-                  { return entry.click_owner == nullptr && entry.hover_owner == nullptr; });
+                  { return entry.click_owner == nullptr && entry.hover_owner == nullptr && entry.handlers.empty(); });
     std::erase_if(model_spawns, [&owner](const std::unique_ptr<model_spawn>& entry) { return entry->owner == &owner; });
 }
 
