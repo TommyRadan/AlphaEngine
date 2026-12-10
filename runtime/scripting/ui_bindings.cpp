@@ -610,6 +610,25 @@ namespace
                         function,
                         host->running});
             });
+        type["open"] = runtime::scripting::function_member(type.lua_state(),
+                                                           [](const widget_ref& self)
+                                                           {
+                                                               auto [document, entry] = document_of(self);
+                                                               document->set_open(*entry, true);
+                                                           });
+        type["close"] = runtime::scripting::function_member(type.lua_state(),
+                                                            [](const widget_ref& self)
+                                                            {
+                                                                auto [document, entry] = document_of(self);
+                                                                document->set_open(*entry, false);
+                                                            });
+        type["is_open"] = sol::readonly_property(
+            [](const widget_ref& self)
+            {
+                auto [document, entry] = document_of(self);
+                return entry->kind == rendering_engine::ui::widget_kind::dialog ? document->value(*entry) >= 0.5f
+                                                                                : entry->open;
+            });
         type["click"] = runtime::scripting::function_member(type.lua_state(),
                                                             [](const widget_ref& self)
                                                             {

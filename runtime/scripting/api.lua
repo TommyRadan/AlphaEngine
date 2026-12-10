@@ -1065,6 +1065,7 @@ function audio_event:parameter(name) end
 ---@field value number a document toggle's (0 or 1), slider's, progress bar's or tab view's (its page) value; setting it fires value_changed
 ---@field scroll number a scroll or list view's scroll offset, in points from its content's top
 ---@field items integer a list view's number of items; setting it binds its rows again
+---@field is_open boolean whether a dropdown shows its options, or a dialog shows; read only
 local widget = {}
 ---@return boolean
 function widget:valid() end
@@ -1096,8 +1097,12 @@ function widget:has_state(state) end
 ---@param event "click"|"value_changed"|"bind"
 ---@param callback fun(value: number, widget: string)
 function widget:on(event, callback) end
---- Clicks a document widget as the pointer does: a toggle flips, and "click" fires.
+--- Clicks a document widget as the pointer does: a toggle flips, a dropdown opens or closes, and "click" fires.
 function widget:click() end
+--- Opens a dropdown (its options) or a dialog.
+function widget:open() end
+--- Closes a dropdown or a dialog.
+function widget:close() end
 
 --- The widgets node:load_ui built, by name.
 ---@class ui_document

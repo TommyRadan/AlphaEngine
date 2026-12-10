@@ -43,6 +43,16 @@ void runtime::ui_element_component::on_active_changed(node& owner, bool active)
     }
 }
 
+void runtime::ui_element_component::raise()
+{
+    if (!m_proxy.valid())
+    {
+        return;
+    }
+    destroy_proxy();
+    create_proxy();
+}
+
 void runtime::ui_element_component::extract(const node& owner)
 {
     (void)owner;

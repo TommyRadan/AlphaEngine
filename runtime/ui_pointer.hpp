@@ -38,7 +38,13 @@ namespace runtime
      * pointer along its track at the press and as it is dragged. A press on a
      * scroll or list view where no such widget takes it drags its content,
      * which keeps the speed it was let go at and slows to a stop; the wheel
-     * scrolls the topmost scroll or list view under the pointer.
+     * scrolls the topmost scroll or list view under the pointer. An open
+     * dialog is the scrim over everything painted before it: it holds the
+     * pointer from those widgets, and a click on it is its own. A press
+     * closes every open dropdown but the one it lands on. The tooltip of the
+     * topmost widget under the pointer that has one shows once the pointer
+     * has rested on it for @ref tooltip_delay seconds, and hides when it
+     * leaves or presses.
      *
      * Attached to an engine (@ref attach), it hears the mouse on the event
      * bus and converts its window points to the drawable's pixels; the
@@ -79,6 +85,15 @@ namespace runtime
         /** @brief Points a scroll view moves a notch of the wheel. */
         static constexpr float wheel_step = 48.0f;
 
+        /** @brief Seconds the pointer rests on a widget before its tooltip shows. */
+        static constexpr float tooltip_delay = 0.5f;
+
+        /** @brief The node of the widget whose tooltip the pointer rests on; empty for none. */
+        const node_handle& tooltip_owner() const noexcept
+        {
+            return m_tooltip_owner;
+        }
+
         /** @brief The node of the widget under the pointer that takes it; empty for none. */
         const node_handle& hovered() const noexcept
         {
@@ -96,7 +111,14 @@ namespace runtime
         node_handle
         topmost(scene_manager& scenes, const core::math::vec2& point, const core::math::vec2& drawable) const;
 
-        // The topmost widget at @p point of a kind @p accepts takes, painted last.
+        // Hides the tooltip shown, if any, and restarts its wait.
+        void hide_tooltip();
+
+        // Runs @p visit on every UI document of every scene of @p scenes.
+        template<typename Visit>
+        static void each_document(scene_manager& scenes, Visit visit);
+
+        // The topmost widget at @p point whose entry @p accepts takes, painted last.
         template<typename Accepts>
         static node_handle topmost_where(scene_manager& scenes,
                                          const core::math::vec2& point,
@@ -124,5 +146,9 @@ namespace runtime
         float m_drag_y{0.0f};
         float m_drag_motion{0.0f};
         float m_drag_speed{0.0f};
+        // The widget whose tooltip the pointer rests on, how long it has, and whether it shows.
+        node_handle m_tooltip_owner;
+        float m_tooltip_time{0.0f};
+        bool m_tooltip_shown{false};
     };
 } // namespace runtime
