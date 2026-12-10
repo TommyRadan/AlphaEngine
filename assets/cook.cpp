@@ -55,6 +55,7 @@
 #include <assets/scatter.hpp>
 #include <assets/scene_objects.hpp>
 #include <assets/sequence.hpp>
+#include <assets/state_tree.hpp>
 #include <assets/string_table.hpp>
 #include <assets/terrain.hpp>
 #include <assets/texture_decode.hpp>
@@ -378,8 +379,8 @@ namespace assets
         }
 
         // Whether @p file, an asset of @p importer copied as it is, reads as
-        // one; logs the reason when it does not. A behaviour tree, an
-        // environment query, a world
+        // one; logs the reason when it does not. A behaviour tree, a state
+        // tree, an environment query, a world
         // (an engine's or a plugin's, which is copied rather than given
         // HLODs), a particle effect and a physics material (with the
         // engine's physics) are parsed, as is a sequence, a material graph
@@ -387,9 +388,9 @@ namespace assets
         // other asset passes.
         bool check_asset(const std::filesystem::path& file, const std::string& label, const std::string& importer)
         {
-            if (importer == "behavior_tree" || importer == "env_query" || importer == "world" ||
-                importer == "material_graph" || importer == "visual_script" || importer == "sequence" ||
-                importer == "particle_effect")
+            if (importer == "behavior_tree" || importer == "env_query" || importer == "state_tree" ||
+                importer == "world" || importer == "material_graph" || importer == "visual_script" ||
+                importer == "sequence" || importer == "particle_effect")
             {
                 std::string text;
                 std::string error;
@@ -406,6 +407,11 @@ namespace assets
                 if (importer == "env_query" && !parse_env_query(text, label, &error).has_value())
                 {
                     LOG_ERR("cook: %s is not an environment query: %s", label.c_str(), error.c_str());
+                    return false;
+                }
+                if (importer == "state_tree" && !parse_state_tree(text, label, &error).has_value())
+                {
+                    LOG_ERR("cook: %s is not a state tree: %s", label.c_str(), error.c_str());
                     return false;
                 }
                 if (importer == "sequence" && !parse_sequence(text, label, error).has_value())
