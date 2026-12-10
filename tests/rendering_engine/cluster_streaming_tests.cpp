@@ -88,25 +88,25 @@ namespace
     std::vector<std::byte> read_all(rendering_engine::gpu::backend::null::null_device& device,
                                     rendering_engine::gpu::buffer buffer)
     {
-        std::vector<std::byte> bytes;
-        for (std::size_t size = std::size_t{1} << 28u; size >= 4; size /= 2)
+        // The buffer's size, to four bytes, found by reading one word at a
+        // time, so the only allocation is the one the whole read fills: a
+        // value-initialised vector the size of a guess costs seconds in an
+        // unoptimised build.
+        std::byte word[4]{};
+        std::size_t size = 0;
+        for (std::size_t step = std::size_t{1} << 28u; step >= sizeof(word); step /= 2)
         {
-            bytes.resize(size);
-            if (device.read_buffer(buffer, bytes.data(), size))
+            if (device.read_buffer(buffer, word, sizeof(word), size + step - sizeof(word)))
             {
-                // Grow back to the largest size that reads.
-                for (std::size_t step = size / 2; step >= 4; step /= 2)
-                {
-                    std::vector<std::byte> larger(bytes.size() + step);
-                    if (device.read_buffer(buffer, larger.data(), larger.size()))
-                    {
-                        bytes = std::move(larger);
-                    }
-                }
-                return bytes;
+                size += step;
             }
         }
-        return {};
+        std::vector<std::byte> bytes(size);
+        if (size == 0 || !device.read_buffer(buffer, bytes.data(), size))
+        {
+            return {};
+        }
+        return bytes;
     }
 
     template<typename T>
