@@ -48,6 +48,12 @@
  *   build without the engine's audio, it is copied as it is. The engine's
  *   mixer reads the cooked file for the source's path and streams a long
  *   one (core/audio/audio.hpp);
+ * - with the engine's audio, a **viseme track** for each dialogue line's
+ *   audio (assets/dialogue.hpp) in each locale whose string tables hold the
+ *   line's text, made from the audio and that text as its transcript
+ *   (assets/viseme_track.hpp) and written at the audio's path with its
+ *   extension replaced by @c .visemes.json, unless the content has a track
+ *   there already, which ships as it is;
  * - every **string table** (@c .strings.json) in its cooked form,
  *   @c cooked/<guid>.astr (assets/string_table.hpp), checked as it is read;
  * - every other asset as a copy at its own path:
@@ -176,7 +182,10 @@
  * lists the files that differ without failing. Those processors are:
  * - **audio** (assets/audio_encode.hpp): the resampler's windowed sinc
  *   (@c std::sin) and libvorbis' and libopus' transforms and psychoacoustic
- *   models (@c sin, @c cos, @c exp, @c log), so an encoded clip may differ;
+ *   models (@c sin, @c cos, @c exp, @c log), so an encoded clip may differ,
+ *   and so may a **viseme track** (assets/viseme_track.hpp), whose speech
+ *   detection measures levels with @c std::log10 and reads an Ogg source
+ *   through libvorbis or libopus;
  * - **lightmap UVs** (assets/lightmap_uv.hpp): xatlas measures chart angles
  *   with @c acosf, @c atan2f, @c sinf and @c cosf, so a model whose meta
  *   sets @c lightmap may be charted and packed differently;
@@ -227,6 +236,8 @@ namespace assets
         std::size_t lightmaps{0};
         /** @brief Baked irradiance volumes checked and shipped. */
         std::size_t irradiance_volumes{0};
+        /** @brief Viseme tracks made for dialogue lines' audio from their transcripts (assets/viseme_track.hpp). */
+        std::size_t viseme_tracks{0};
         std::size_t copied{0};
         /** @brief Assets whose cooked bytes came from @ref cook_options::cache. */
         std::size_t cache_hits{0};

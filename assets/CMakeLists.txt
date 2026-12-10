@@ -143,6 +143,10 @@ target_sources(alpha_assets PRIVATE
     utility_asset.hpp
     utility_json.hpp
     vertex.hpp
+    viseme_track.cpp
+    viseme_track.hpp
+    visemes.cpp
+    visemes.hpp
     visual_script.cpp
     visual_script.hpp
     volume_grid.cpp

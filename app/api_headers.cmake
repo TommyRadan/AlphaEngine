@@ -62,6 +62,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     assets/utility.hpp
     assets/utility_asset.hpp
     assets/vertex.hpp
+    assets/visemes.hpp
     assets/virtual_texture.hpp
     core/audio/audio.hpp
     core/audio/audio_attenuation.hpp

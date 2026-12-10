@@ -70,6 +70,7 @@
 #include <assets/texture_decode.hpp>
 #include <assets/utility_asset.hpp>
 #include <assets/virtual_texture.hpp>
+#include <assets/viseme_track.hpp>
 #include <assets/visual_script.hpp>
 #include <assets/volume_grid.hpp>
 #include <assets/world_layout.hpp>
@@ -497,7 +498,7 @@ namespace assets
         // (an engine's or a plugin's, which is copied rather than given
         // HLODs), a particle effect and a physics material (with the
         // engine's physics) are parsed, as are a sequence, a sound
-        // container, music, dialogue, an audio graph (compiled) and a face, a material graph
+        // container, music, dialogue, an audio graph (compiled), a face and a viseme track, a material graph
         // has to generate its shader and a visual script its Lua; every
         // other asset passes.
         bool check_asset(const std::filesystem::path& file, const std::string& label, const std::string& importer)
@@ -505,7 +506,7 @@ namespace assets
             if (importer == "behavior_tree" || importer == "env_query" || importer == "state_tree" ||
                 importer == "world" || importer == "material_graph" || importer == "visual_script" ||
                 importer == "sequence" || importer == "particle_effect" || importer == "sound" || importer == "music" ||
-                importer == "dialogue" || importer == "audio_graph" || importer == "face")
+                importer == "dialogue" || importer == "audio_graph" || importer == "face" || importer == "visemes")
             {
                 std::string text;
                 std::string error;
@@ -554,6 +555,11 @@ namespace assets
                     return false;
                 }
                 if (importer == "face" && !parse_face_asset(text, label, error).has_value())
+                {
+                    LOG_ERR("cook: %s", error.c_str());
+                    return false;
+                }
+                if (importer == "visemes" && !parse_viseme_track(text, label, error).has_value())
                 {
                     LOG_ERR("cook: %s", error.c_str());
                     return false;
@@ -1260,6 +1266,122 @@ namespace assets
             cooked.text = to_json(*layout);
             return cooked;
         }
+
+#if ALPHA_WITH_AUDIO
+        // The viseme tracks of the dialogue lines' audio (assets/viseme_track.hpp): for each line and each locale
+        // whose string tables hold its text, the audio its pattern names for that locale, when the content has it,
+        // read with that text as its transcript, the track written at its path with the extension replaced into the
+        // content root @p root_of names for the audio's path; a track the content holds already ships as it is.
+        // Returns the record of each track it wrote, with its audio's path.
+        std::vector<std::pair<asset_record, std::string>>
+        cook_viseme_tracks(const asset_database& database,
+                           const std::vector<asset_record>& records,
+                           const std::filesystem::path& source_root,
+                           const std::function<std::filesystem::path(const std::string&)>& root_of,
+                           cook_report& report)
+        {
+            std::vector<std::pair<asset_record, std::string>> made;
+            const auto source_of = [&](const std::string& path)
+            { return database.source_path(path).value_or(source_root / core::os::utf8_path(path)); };
+            // Every locale's text by key, the tables taken in the order of their paths.
+            std::vector<const asset_record*> tables;
+            std::vector<const asset_record*> dialogues;
+            for (const asset_record& record : records)
+            {
+                if (record.importer == "strings")
+                {
+                    tables.push_back(&record);
+                }
+                else if (record.importer == "dialogue")
+                {
+                    dialogues.push_back(&record);
+                }
+            }
+            const auto by_path = [](const asset_record* a, const asset_record* b) { return a->path < b->path; };
+            std::sort(tables.begin(), tables.end(), by_path);
+            std::sort(dialogues.begin(), dialogues.end(), by_path);
+            std::map<std::string, std::map<std::string, std::string>> text_of;
+            for (const asset_record* record : tables)
+            {
+                std::vector<std::byte> bytes;
+                std::string error;
+                std::optional<string_table> table;
+                if (core::os::read_file(source_of(record->path), bytes, &error))
+                {
+                    table = read_string_table(bytes, error);
+                }
+                if (!table.has_value())
+                {
+                    continue;
+                }
+                text_of[table->locale].insert(table->strings.begin(), table->strings.end());
+            }
+            std::set<std::string> done;
+            for (const asset_record* record : dialogues)
+            {
+                std::string text;
+                std::string error;
+                if (!core::os::read_text_file(source_of(record->path), text))
+                {
+                    continue;
+                }
+                const std::optional<dialogue> lines = parse_dialogue(text, record->path, error);
+                if (!lines.has_value())
+                {
+                    continue;
+                }
+                for (const dialogue_line& line : lines->lines)
+                {
+                    for (const auto& [locale, texts] : text_of)
+                    {
+                        const auto transcript = texts.find(line.text_key);
+                        if (line.audio.empty() || transcript == texts.end())
+                        {
+                            continue;
+                        }
+                        const std::string audio_path = dialogue_audio_path(line.audio, line.id, locale);
+                        const std::string track_path = viseme_track_path(audio_path);
+                        const asset_record* audio = database.find(audio_path);
+                        if (audio == nullptr || audio->importer != "audio" || database.find(track_path) != nullptr ||
+                            !done.insert(track_path).second)
+                        {
+                            continue;
+                        }
+                        std::vector<std::byte> bytes;
+                        std::optional<pcm_audio> pcm;
+                        if (core::os::read_file(source_of(audio_path), bytes, &error))
+                        {
+                            pcm = decode_audio(bytes, error);
+                        }
+                        if (!pcm.has_value())
+                        {
+                            LOG_WRN("cook: %s: the audio of line '%s', %s, gives no viseme track: %s",
+                                    record->path.c_str(),
+                                    line.id.c_str(),
+                                    audio_path.c_str(),
+                                    error.c_str());
+                            continue;
+                        }
+                        const std::string track = write_viseme_track(
+                            make_viseme_track(pcm->samples, pcm->channels, pcm->sample_rate, transcript->second));
+                        if (!write_bytes(
+                                root_of(audio_path) / core::os::utf8_path(track_path), track.data(), track.size()))
+                        {
+                            report.failed.push_back(track_path);
+                            continue;
+                        }
+                        asset_record made_record;
+                        made_record.guid = stable_guid(audio->guid.to_string() + "/visemes");
+                        made_record.path = track_path;
+                        made_record.importer = "visemes";
+                        made.emplace_back(std::move(made_record), audio_path);
+                        ++report.viseme_tracks;
+                    }
+                }
+            }
+            return made;
+        }
+#endif
 
         // The baked lightmap at @p source, checked as it is read and shipped
         // as it is; empty on failure.
@@ -2219,6 +2341,22 @@ namespace assets
             add_report(report, unit);
         }
 
+#if ALPHA_WITH_AUDIO
+        if (!database.cooked())
+        {
+            for (auto& [track, audio] : cook_viseme_tracks(
+                     database,
+                     records,
+                     source_root,
+                     [&](const std::string& path) { return chunk_root(output_root, chunk_name_of(path)); },
+                     report))
+            {
+                // A track is its audio's chunk's.
+                chunk_of[track.path] = chunk_name_of(audio);
+                hlod_records.push_back(std::move(track));
+            }
+        }
+#endif
         records.insert(
             records.end(), std::make_move_iterator(hlod_records.begin()), std::make_move_iterator(hlod_records.end()));
 
@@ -2257,15 +2395,16 @@ namespace assets
                                                                : chunk + "/" + std::string{asset_manifest_name});
             }
         }
-        LOG_INF("cook: %zu textures, %zu models, %zu encoded audio clips, %zu string tables, %zu navigation meshes, "
-                "%zu navigation volumes, %zu fractures, %zu IES profiles, %zu motion databases, %zu reflection probe "
-                "captures, "
+        LOG_INF("cook: %zu textures, %zu models, %zu encoded audio clips, %zu viseme tracks, %zu string tables, "
+                "%zu navigation meshes, %zu navigation volumes, %zu fractures, %zu IES profiles, %zu motion databases, "
+                "%zu reflection probe captures, "
                 "%zu world cell HLODs, %zu lightmaps, "
                 "%zu irradiance volumes and %zu other assets "
                 "(%zu of them the engine's, %zu the plugins') from %s into %s%s",
                 report.textures,
                 report.models,
                 report.audio,
+                report.viseme_tracks,
                 report.string_tables,
                 report.navmeshes,
                 report.nav_volumes,
