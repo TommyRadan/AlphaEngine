@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -51,6 +52,38 @@ namespace core
         virtual std::optional<std::filesystem::file_time_type> last_write_time() const
         {
             return std::nullopt;
+        }
+
+        /**
+         * @brief Whether a @ref read of the @p size bytes from @p offset is
+         *        served without waiting for them to arrive: always for a local
+         *        file or bytes in memory; for a fetch over HTTP, once they have
+         *        been fetched.
+         */
+        virtual bool ready(std::uint64_t offset, std::uint64_t size) const
+        {
+            (void)offset;
+            (void)size;
+            return true;
+        }
+
+        /** @brief What a fetch ahead (@ref fetch) reports as it ends: whether it got the bytes, else why not. */
+        using fetched = std::function<void(bool ok, const std::string& error)>;
+
+        /**
+         * @brief Starts fetching the @p size bytes from @p offset ahead of a
+         *        read, so that a later @ref read of them is served at once, on
+         *        any thread; @p done is called when they arrive or the fetch
+         *        fails, between frames on the thread that serves the source's
+         *        callbacks (the browser's main thread).
+         * @return false, with nothing started and @p done never called, when
+         *         the source has nothing to fetch (@ref ready).
+         */
+        virtual bool fetch(std::uint64_t offset, std::uint64_t size, const fetched& /*done*/) const
+        {
+            (void)offset;
+            (void)size;
+            return false;
         }
     };
 

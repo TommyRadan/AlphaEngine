@@ -412,6 +412,24 @@ namespace core
         return entry->size;
     }
 
+    bool archive_mount::fetch(const std::string& relative,
+                              std::uint64_t offset,
+                              std::optional<std::uint64_t> size,
+                              const std::function<void(bool ok, const std::string& error)>& done) const
+    {
+        const archive_entry* entry = find(relative);
+        if (entry == nullptr || offset > entry->size)
+        {
+            return false;
+        }
+        const std::uint64_t length = size.value_or(entry->size - offset);
+        if (length > entry->size - offset || m_source->ready(entry->offset + offset, length))
+        {
+            return false;
+        }
+        return m_source->fetch(entry->offset + offset, length, done);
+    }
+
     std::filesystem::path archive_mount::native_path(const std::string& /*relative*/) const
     {
         return {};

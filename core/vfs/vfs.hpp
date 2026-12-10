@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <shared_mutex>
@@ -83,6 +84,27 @@ namespace core
          *        overrides it.
          */
         virtual std::optional<std::uint64_t> file_size(const std::string& relative) const;
+
+        /**
+         * @brief Starts fetching the @p size bytes (the rest of the file when
+         *        empty) of the file at @p relative from @p offset ahead of a
+         *        read, where the mount's bytes have to arrive before a read
+         *        can be served without waiting (the web build's archive over
+         *        HTTP, core/vfs/byte_source.hpp); @p done is called when they
+         *        arrive or the fetch fails.
+         * @return false, with nothing started and @p done never called, when
+         *         nothing needs fetching; the default.
+         */
+        virtual bool fetch(const std::string& relative,
+                           std::uint64_t offset,
+                           std::optional<std::uint64_t> size,
+                           const std::function<void(bool ok, const std::string& error)>& /*done*/) const
+        {
+            (void)relative;
+            (void)offset;
+            (void)size;
+            return false;
+        }
 
         /**
          * @brief The native filesystem path of @p relative when the mount is
@@ -245,6 +267,20 @@ namespace core
                              std::uint64_t size,
                              std::vector<std::byte>& out,
                              std::string* error = nullptr) const;
+
+        /**
+         * @brief Starts fetching the @p size bytes (the rest of the file when
+         *        empty) of the file @p path names from @p offset ahead of a
+         *        read, where its mount needs that (@ref vfs_mount::fetch);
+         *        @p done is called when they arrive or the fetch fails.
+         * @return false, with nothing started and @p done never called, when
+         *         nothing needs fetching: a native file, a mount of local
+         *         bytes, or no file at all.
+         */
+        bool fetch(const std::filesystem::path& path,
+                   std::uint64_t offset,
+                   std::optional<std::uint64_t> size,
+                   const std::function<void(bool ok, const std::string& error)>& done) const;
 
         /** @brief The size in bytes of the file @p path names, or @c std::nullopt when there is none. */
         std::optional<std::uint64_t> file_size(const std::filesystem::path& path) const;

@@ -14,13 +14,18 @@
 #include <initializer_list>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <core/memory_tracking.hpp>
+#include <core/os/os.hpp>
+#include <core/vfs/archive.hpp>
 #include <core/vfs/async_io.hpp>
+#include <core/vfs/byte_source.hpp>
 #include <core/vfs/directory_mount.hpp>
 #include <core/vfs/vfs.hpp>
 #include <tests/support/test_support.hpp>
@@ -278,4 +283,99 @@ TEST_CASE("async io: a write creates or replaces the file on the I/O thread, and
     REQUIRE_MESSAGE(wait_ready({&blocked}), "the I/O thread did not serve the write");
     CHECK(blocked.status() == core::io_status::failed);
     CHECK_FALSE(blocked.error().empty());
+}
+
+namespace
+{
+    // An archive's bytes that have to be fetched before they read, as the web build's over HTTP: a read of a range
+    // not fetched fails, and a fetch completes when the test lands it.
+    struct fetched_source final : core::byte_source
+    {
+        explicit fetched_source(std::vector<std::byte> bytes) : memory{std::move(bytes), "remote.apak"} {}
+
+        std::string describe() const override
+        {
+            return memory.describe();
+        }
+        std::optional<std::uint64_t> size() const override
+        {
+            return memory.size();
+        }
+        bool
+        read(std::uint64_t offset, std::uint64_t size, std::vector<std::byte>& out, std::string& error) const override
+        {
+            if (!ready(offset, size))
+            {
+                out.clear();
+                error = "not fetched";
+                return false;
+            }
+            return memory.read(offset, size, out, error);
+        }
+        bool ready(std::uint64_t offset, std::uint64_t size) const override
+        {
+            // The header and the table are always at hand; an entry once fetched.
+            return offset + size <= 40 || offset >= *memory.size() - 128 || landed;
+        }
+        bool fetch(std::uint64_t /*offset*/, std::uint64_t /*size*/, const fetched& done) const override
+        {
+            ++fetches;
+            pending.push_back(done);
+            return true;
+        }
+        // Lands every fetch started so far.
+        void land() const
+        {
+            landed = true;
+            for (const fetched& done : std::exchange(pending, {}))
+            {
+                done(true, {});
+            }
+        }
+
+        core::memory_byte_source memory;
+        mutable bool landed{false};
+        mutable int fetches{0};
+        mutable std::vector<fetched> pending;
+    };
+} // namespace
+
+TEST_CASE("async io: without an I/O thread, a read the mount fetches first waits for its bytes, or fails a wait")
+{
+    const tests::temporary_directory source;
+    source.write_file("music/theme.ogg", std::string(1024, 'm'));
+    const tests::temporary_directory output;
+    std::string error;
+    REQUIRE(core::write_archive_from_directory(source.path(), output.path() / "content.apak", error));
+    std::vector<std::byte> bytes;
+    REQUIRE(core::os::read_file(output.path() / "content.apak", bytes));
+    auto remote = std::make_shared<fetched_source>(std::move(bytes));
+    auto mount = std::make_shared<core::archive_mount>(remote);
+    REQUIRE(mount->valid());
+    core::vfs files;
+    files.mount(mount);
+    core::async_io io{files, false};
+
+    core::io_ticket read = io.read({.path = "music/theme.ogg", .offset = 100, .size = 200});
+    io.serve_pending();
+    CHECK_FALSE(read.ready());
+    CHECK(remote->fetches == 1);
+    // Served again before the bytes land, it waits without fetching twice.
+    io.serve_pending();
+    CHECK_FALSE(read.ready());
+    CHECK(remote->fetches == 1);
+
+    remote->land();
+    io.serve_pending();
+    REQUIRE(read.ready());
+    CHECK(read.status() == core::io_status::done);
+    CHECK(read.take_bytes().size() == 200);
+
+    // A read waited for at once while its bytes are still on their way fails, naming the file.
+    remote->landed = false;
+    core::io_ticket waited = io.read({.path = "music/theme.ogg"});
+    waited.wait();
+    REQUIRE(waited.ready());
+    CHECK(waited.status() == core::io_status::failed);
+    CHECK(waited.error().find("music/theme.ogg") != std::string::npos);
 }
