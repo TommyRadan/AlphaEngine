@@ -78,6 +78,10 @@ It holds:
   and `hrtf` renders a voice of a mono clip (`audio_clip::source_channels`) binaurally, for headphones, through a structural model of the head after Brown and Duda that needs no measured data
   — each ear's delay and head-shadow shelf and five pinna echoes, computed per block from the voice's direction in the listener's head frame (its right and up axes, `set_listener_transform`) and glided across the block, at a fixed cost per voice (`core::hrtf_renderer`) —
   a voice crossfading between the two over a block when the setting changes, and a stereo clip staying panned;
+  the mix plays to the speakers `audio.speakers` names (`core::audio_speakers`, `core/audio/audio_speakers.hpp`, `set_speakers`: `stereo`, the default, `headphones`, which places a spatial voice through the head model whatever the spatialization, `quad`, `5.1` and `7.1`, in SDL's channel order) at their channel count, every bus, effect and ducking rule with it (a reverb gives each channel a tail of its own, decorrelated by its line lengths, and a convolution each its side's response, the LFE left dry);
+  over more than two speakers a spatial voice is placed by vector-base amplitude panning (`vbap_gains`), its spread towards all of them at constant power, a non-spatial one on the front pair, and any voice sends its `lfe_send` to the LFE (`set_lfe_send`);
+  the device opens with the layout's channels, or, when it plays fewer (`audio_output::device_channels`), with the most of 8, 6, 4 and 2 it does, the mix folded into them by the ITU-R BS.775 downmix (`downmix_matrix`, `output_channels`);
+  a change of layout opens the device again and makes every effect anew, and the web build, where a browser offers two channels, falls back to stereo with a warning;
   every voice mixes into a bus (`audio_play_params::bus`) and every bus into its parent
   — master, with music, effects, voice and ui under it (`audio_buses`) and up to sixteen in all with those `add_bus` adds — the mix rendering blocks of 256 frames,
   each bus summing its voices and children,

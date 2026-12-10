@@ -218,6 +218,8 @@ namespace core
         bool loop{false};
 
         float pan{0.0f}; // -1 (left) .. 1 (right); only used when !spatial
+        // The share of the voice sent to the low-frequency channel of a layout that has one (5.1, 7.1), 0 to 1.
+        float lfe_send{0.0f};
 
         bool spatial{false};
         core::math::vec3 position{};

@@ -256,6 +256,7 @@ namespace
             .construct_only()
             .field("pan", &audio_source_component::pan, &audio_source_component::set_pan)
             .when([](const audio_source_component& source) { return !source.is_spatial(); })
+            .field("lfe_send", &audio_source_component::lfe_send, &audio_source_component::set_lfe_send)
             .field(
                 "min_distance",
                 [](const audio_source_component& source) { return source.configuration().min_distance; },

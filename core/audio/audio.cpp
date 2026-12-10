@@ -123,6 +123,25 @@ namespace core
             const std::optional<wav_layout> layout = read_wav_layout(bytes.data(), bytes.size());
             return layout.has_value() && layout->channels == 1 ? 1 : 2;
         }
+
+        // Whether a mix of @p mixer's places a spatial voice through the head
+        // model: on headphones, or on two speakers with the hrtf spatialization.
+        template<typename Mixer>
+        bool binaural_layout(const Mixer& mixer) noexcept
+        {
+            return mixer.channels == 2 &&
+                   (mixer.speakers == audio_speakers::headphones || mixer.spatialization == audio_spatialization::hrtf);
+        }
+
+        // The azimuth, in degrees to the left of straight ahead, of @p direction in the listener's head.
+        float azimuth_of(const hrtf_direction& direction) noexcept
+        {
+            if (std::abs(direction.right) < 1e-6f && std::abs(direction.forward) < 1e-6f)
+            {
+                return 0.0f;
+            }
+            return std::atan2(-direction.right, direction.forward) * 180.0f / core::math::pi;
+        }
     } // namespace
 
     audio::audio(std::unique_ptr<audio_output> output, std::unique_ptr<audio_decoder> decoder)
@@ -159,22 +178,121 @@ namespace core
             return;
         }
 
+        configure_speakers(m_speakers);
+        m_available = open_output();
+    }
+
+    bool audio::open_output()
+    {
+        m_output_channels = core::output_channels(m_speakers, m_output->device_channels());
+        m_mixer.output_channels = m_output_channels;
+        if (m_output_channels < m_mixer.channels)
+        {
+            m_mixer.downmix = downmix_matrix(m_speakers, m_output_channels);
+            LOG_INF("core::audio: the device plays %u channels; the %.*s mix is folded into them",
+                    m_output_channels,
+                    static_cast<int>(to_string(m_speakers).size()),
+                    to_string(m_speakers).data());
+        }
         std::string error;
         if (!m_output->open(
                 k_mixer_sample_rate,
-                k_mixer_channels,
+                m_output_channels,
                 [this](float* samples, std::size_t frame_count) { render(samples, frame_count); },
                 error))
         {
             LOG_WRN("core::audio: %s; audio is disabled", error.c_str());
-            return;
+            m_mixer.output_channels = m_mixer.channels;
+            return false;
         }
-
-        m_available = true;
-        LOG_INF("core::audio: opened '%s' (%u Hz, %u ch), mixing on the device's thread",
+        LOG_INF("core::audio: opened '%s' (%u Hz, %u ch, %.*s), mixing on the device's thread",
                 m_output->name().c_str(),
                 k_mixer_sample_rate,
-                k_mixer_channels);
+                m_output_channels,
+                static_cast<int>(to_string(m_speakers).size()),
+                to_string(m_speakers).data());
+        return true;
+    }
+
+    std::unique_ptr<audio_effect> audio::make_effect(const audio_effect_params& params) const
+    {
+        // The record holds a convolution's responses, which it retires as
+        // the mix lets go of them; the effect plays them without holding them.
+        audio_effect_params unheld = params;
+        unheld.response = nullptr;
+        unheld.second_response = nullptr;
+        auto effect = std::make_unique<audio_effect>(unheld, k_mixer_sample_rate, channels(), lfe_channel(m_speakers));
+        if (params.type == audio_effect_type::convolution)
+        {
+            const audio_effect_params made = effect->params();
+            effect->set_mix_params(made, params.response.get(), params.second_response.get());
+        }
+        return effect;
+    }
+
+    void audio::configure_speakers(audio_speakers speakers)
+    {
+        // No device runs: every change posted so far reaches the mix first.
+        do
+        {
+            apply_commands();
+            pump_overflow();
+        } while (!m_overflow.empty());
+        const std::uint32_t before = m_mixer.channels;
+        m_speakers = speakers;
+        m_mixer.speakers = speakers;
+        m_mixer.channels = channel_count(speakers);
+        m_mixer.lfe = lfe_channel(speakers);
+        m_mixer.output_channels = m_mixer.channels;
+        m_output_channels = m_mixer.channels;
+        if (m_mixer.channels == before)
+        {
+            return;
+        }
+        // Every effect made anew for the new count of channels, the mix
+        // holding none of the old ones.
+        for (std::size_t bus = 0; bus < m_buses.size(); ++bus)
+        {
+            for (effect_record& record : m_buses[bus].effects)
+            {
+                audio_effect_params params = record.params;
+                record.effect = make_effect(params);
+            }
+            m_mixer.buses[bus].effects = {};
+            for (std::size_t slot = 0; slot < m_buses[bus].effects.size(); ++slot)
+            {
+                m_mixer.buses[bus].effects[slot] = m_buses[bus].effects[slot].effect.get();
+            }
+        }
+    }
+
+    void audio::set_speakers(audio_speakers speakers)
+    {
+#if defined(__EMSCRIPTEN__)
+        if (channel_count(speakers) > 2)
+        {
+            LOG_WRN("core::audio: a browser plays two channels; %.*s falls back to stereo",
+                    static_cast<int>(to_string(speakers).size()),
+                    to_string(speakers).data());
+            speakers = audio_speakers::stereo;
+        }
+#endif
+        if (speakers == m_speakers)
+        {
+            return;
+        }
+        const bool reopen = m_available;
+        if (reopen)
+        {
+            // The mix is the main thread's again while the layout changes.
+            m_output->close();
+            m_available = false;
+        }
+        configure_speakers(speakers);
+        if (reopen)
+        {
+            m_available = open_output();
+        }
     }
 
     void audio::quit()
@@ -732,6 +850,7 @@ namespace core
         change.gain = record.gain;
         change.pitch = record.pitch;
         change.pan = record.pan;
+        change.lfe_send = record.lfe_send;
         change.loop = record.loop;
         change.spatial = record.spatial;
         change.paused = record.paused;
@@ -881,6 +1000,7 @@ namespace core
         incoming.gain = params.gain;
         incoming.pitch = sanitized_pitch(params.pitch);
         incoming.pan = params.pan;
+        incoming.lfe_send = std::isfinite(params.lfe_send) ? std::clamp(params.lfe_send, 0.0f, 1.0f) : 0.0f;
         incoming.loop = params.loop;
         incoming.spatial = params.spatial;
         incoming.position = params.position;
@@ -1281,6 +1401,18 @@ namespace core
         }
     }
 
+    void audio::set_lfe_send(audio_voice_id id, float send)
+    {
+        if (voice_record* record = resolve(id))
+        {
+            record->lfe_send = std::isfinite(send) ? std::clamp(send, 0.0f, 1.0f) : 0.0f;
+            command change;
+            change.kind = command_kind::set_lfe_send;
+            change.lfe_send = record->lfe_send;
+            post_voice(*record, change);
+        }
+    }
+
     void audio::set_position(audio_voice_id id, const core::math::vec3& position)
     {
         if (voice_record* record = resolve(id))
@@ -1655,16 +1787,10 @@ namespace core
         }
         effect_record record;
         record.id = m_next_effect_id++;
-        // The record holds a convolution's responses, which it retires as
-        // the mix lets go of them; the effect plays them without holding them.
-        audio_effect_params unheld = params;
-        unheld.response = nullptr;
-        unheld.second_response = nullptr;
-        record.effect = std::make_unique<audio_effect>(unheld, k_mixer_sample_rate);
+        record.effect = make_effect(params);
         record.params = record.effect->params();
         if (params.type == audio_effect_type::convolution)
         {
-            record.effect->set_mix_params(record.params, params.response.get(), params.second_response.get());
             record.params.response = params.response;
             record.params.second_response = params.second_response;
         }
@@ -2065,7 +2191,7 @@ namespace core
                                          k_max_frames_per_update);
             if (frames > 0)
             {
-                m_mixer.scratch.assign(frames * k_mixer_channels, 0.0f);
+                m_mixer.scratch.assign(frames * m_mixer.output_channels, 0.0f);
                 mix_frames(m_mixer.scratch.data(), frames);
             }
         }
@@ -2185,6 +2311,7 @@ namespace core
             v.gain = change.gain;
             v.pitch = change.pitch;
             v.pan = change.pan;
+            v.lfe_send = change.lfe_send;
             v.loop = change.loop;
             v.spatial = change.spatial;
             v.position = change.position;
@@ -2212,7 +2339,7 @@ namespace core
             // A voice that starts through the head model starts in it, from
             // silence; one that moves into it later fades in.
             v.binaural.reset();
-            v.binaural_wanted = m_mixer.spatialization == audio_spatialization::hrtf && v.spatial && is_mono(v);
+            v.binaural_wanted = binaural_layout(m_mixer) && v.spatial && is_mono(v);
             v.binaural_fed = v.binaural_wanted;
             v.binaural_share = v.binaural_wanted ? 1.0f : 0.0f;
             return;
@@ -2243,6 +2370,9 @@ namespace core
             break;
         case command_kind::set_pan:
             v.pan = change.pan;
+            break;
+        case command_kind::set_lfe_send:
+            v.lfe_send = change.lfe_send;
             break;
         case command_kind::set_position:
             v.position = change.position;
@@ -2380,15 +2510,7 @@ namespace core
             float left = l0 + (l1 - l0) * frac;
             float right = r0 + (r1 - r0) * frac;
             v.shape(left, right, i);
-            if (binaural)
-            {
-                v.place_binaurally(left, right, i, left_gain, right_gain, centre_gain, out + i * 2);
-            }
-            else
-            {
-                out[i * 2 + 0] += left * left_gain;
-                out[i * 2 + 1] += right * right_gain;
-            }
+            emit(v, left, right, i, left_gain, right_gain, centre_gain, binaural, out);
             v.cursor += step;
         }
         stream.release(static_cast<std::uint64_t>(v.cursor));
@@ -2425,10 +2547,34 @@ namespace core
 
     void audio::mix_frames(float* out, std::size_t frame_count) noexcept
     {
+        const std::uint32_t channels = m_mixer.channels;
+        const std::uint32_t outputs = m_mixer.output_channels;
         for (std::size_t done = 0; done < frame_count;)
         {
             const std::size_t block = std::min(k_block_frames, frame_count - done);
-            mix_block(out + done * k_mixer_channels, block);
+            float* target = out + done * outputs;
+            if (outputs >= channels)
+            {
+                mix_block(target, block);
+            }
+            else
+            {
+                // The device plays fewer channels: the mix is folded into them.
+                mix_block(m_mixer.unfolded.data(), block);
+                for (std::size_t frame = 0; frame < block; ++frame)
+                {
+                    const float* in = m_mixer.unfolded.data() + frame * channels;
+                    for (std::uint32_t output = 0; output < outputs; ++output)
+                    {
+                        float sum = 0.0f;
+                        for (std::uint32_t channel = 0; channel < channels; ++channel)
+                        {
+                            sum += m_mixer.downmix[output][channel] * in[channel];
+                        }
+                        target[frame * outputs + output] = std::clamp(sum, -1.0f, 1.0f);
+                    }
+                }
+            }
             done += block;
         }
     }
@@ -2459,15 +2605,7 @@ namespace core
             float l = left[i];
             float r = right[i];
             v.shape(l, r, i);
-            if (binaural)
-            {
-                v.place_binaurally(l, r, i, left_gain, right_gain, centre_gain, out + i * 2);
-            }
-            else
-            {
-                out[i * 2 + 0] += l * left_gain;
-                out[i * 2 + 1] += r * right_gain;
-            }
+            emit(v, l, r, i, left_gain, right_gain, centre_gain, binaural, out);
         }
     }
 
@@ -2524,6 +2662,9 @@ namespace core
         v.spatial_gain = 1.0f;
         v.spatial_cutoff = k_open_cutoff;
         v.spread = 0.0f;
+        v.surround_placed = false;
+        // The voice's gain before its placement, which its LFE send takes.
+        float placed_gain = v.spatial ? 0.0f : v.gain;
         if (v.spatial)
         {
             // No listener: keep the voice advancing (see the class docs
@@ -2553,6 +2694,24 @@ namespace core
                 pan_gains(v.gain * attenuation, pan * (1.0f - v.spread), left_gain, right_gain);
                 binaural_gain = v.gain * attenuation * (1.0f - v.spread);
                 centre_gain = v.gain * attenuation * v.spread;
+                placed_gain = v.gain * attenuation;
+                if (m_mixer.channels > 2)
+                {
+                    // Over the layout's speakers by vector-base amplitude
+                    // panning, its spread all around them at constant power.
+                    const std::uint32_t ring = m_mixer.channels - (m_mixer.lfe != k_no_audio_channel ? 1 : 0);
+                    const float around = 1.0f / std::sqrt(static_cast<float>(ring));
+                    const float point = distance > degenerate_length ? 1.0f - v.spread : 0.0f;
+                    const std::array<float, k_max_audio_channels> panned =
+                        vbap_gains(m_mixer.speakers, azimuth_of(direction));
+                    for (std::uint32_t channel = 0; channel < m_mixer.channels; ++channel)
+                    {
+                        v.speaker_gains[channel] =
+                            channel == m_mixer.lfe ? 0.0f
+                                                   : placed_gain * (point * panned[channel] + (1.0f - point) * around);
+                    }
+                    v.surround_placed = true;
+                }
                 doppler_target = doppler_ratio(v.position,
                                                v.velocity,
                                                listener.position,
@@ -2565,6 +2724,8 @@ namespace core
         {
             pan_gains(v.gain, v.pan, left_gain, right_gain);
         }
+
+        v.lfe_gain = m_mixer.lfe != k_no_audio_channel ? placed_gain * v.lfe_send : 0.0f;
 
         // Doppler eases as the occlusion does, the block's rate ramping
         // across it, so a change of speed glides rather than clicks; a voice's
@@ -2631,15 +2792,7 @@ namespace core
             float r = samples[base * 2 + 1] + (samples[next * 2 + 1] - samples[base * 2 + 1]) * frac;
             v.shape(l, r, i);
 
-            if (binaural)
-            {
-                v.place_binaurally(l, r, i, left_gain, right_gain, centre_gain, out + i * 2);
-            }
-            else
-            {
-                out[i * 2 + 0] += l * left_gain;
-                out[i * 2 + 1] += r * right_gain;
-            }
+            emit(v, l, r, i, left_gain, right_gain, centre_gain, binaural, out);
 
             v.cursor += step;
             if (v.cursor >= static_cast<double>(clip_frames))
@@ -2662,6 +2815,41 @@ namespace core
         end_block(v, index);
     }
 
+    void audio::emit(voice& v,
+                     float left,
+                     float right,
+                     std::size_t frame,
+                     float left_gain,
+                     float right_gain,
+                     float centre_gain,
+                     bool binaural,
+                     float* out) const noexcept
+    {
+        float* channels = out + frame * m_mixer.channels;
+        if (v.surround_placed)
+        {
+            const float mono = 0.5f * (left + right);
+            for (std::uint32_t channel = 0; channel < m_mixer.channels; ++channel)
+            {
+                channels[channel] += mono * v.speaker_gains[channel];
+            }
+        }
+        else if (binaural)
+        {
+            v.place_binaurally(left, right, frame, left_gain, right_gain, centre_gain, channels);
+        }
+        else
+        {
+            // Panned between the front pair.
+            channels[0] += left * left_gain;
+            channels[1] += right * right_gain;
+        }
+        if (v.lfe_gain > 0.0f)
+        {
+            channels[m_mixer.lfe] += 0.5f * (left + right) * v.lfe_gain;
+        }
+    }
+
     void audio::end_block(voice& v, std::size_t index) noexcept
     {
         if (!v.active)
@@ -2681,7 +2869,7 @@ namespace core
 
     bool audio::begin_binaural(voice& v, const hrtf_direction& direction, float gain, std::size_t frame_count) noexcept
     {
-        v.binaural_wanted = m_mixer.spatialization == audio_spatialization::hrtf && v.spatial && is_mono(v);
+        v.binaural_wanted = binaural_layout(m_mixer) && v.spatial && is_mono(v);
         if (!v.binaural_wanted && v.binaural_share <= 0.0f)
         {
             // Panned alone: the head model rests, and starts from silence
@@ -2731,7 +2919,8 @@ namespace core
 
     void audio::mix_block(float* out, std::size_t frame_count) noexcept
     {
-        const std::size_t samples = frame_count * k_mixer_channels;
+        const std::uint32_t channels = m_mixer.channels;
+        const std::size_t samples = frame_count * channels;
         for (bus_mix& bus : m_mixer.buses)
         {
             if (bus.active)
@@ -2788,18 +2977,18 @@ namespace core
             for (std::size_t frame = 0; frame < frame_count; ++frame)
             {
                 const float gain = start + step * static_cast<float>(frame + 1);
-                for (std::size_t channel = 0; channel < k_mixer_channels; ++channel)
+                for (std::size_t channel = 0; channel < channels; ++channel)
                 {
-                    const float sample = bus.buffer[frame * k_mixer_channels + channel] * gain;
+                    const float sample = bus.buffer[frame * channels + channel] * gain;
                     if (destination != nullptr)
                     {
-                        destination[frame * k_mixer_channels + channel] += sample;
+                        destination[frame * channels + channel] += sample;
                     }
                     else
                     {
                         // A hard clip guards against many overlapping voices
                         // summing past full scale.
-                        out[frame * k_mixer_channels + channel] = std::clamp(sample, -1.0f, 1.0f);
+                        out[frame * channels + channel] = std::clamp(sample, -1.0f, 1.0f);
                     }
                 }
             }

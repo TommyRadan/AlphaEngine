@@ -64,6 +64,17 @@ namespace core
 
         /** @brief A human-readable name of the open device. */
         virtual std::string name() const = 0;
+
+        /**
+         * @brief The channels the default playback device plays natively, which
+         *        @c core::audio folds a mix of more channels into (a 5.1 mix
+         *        on a stereo device); 0 when the device does not say, and the
+         *        mix opens it with its own.
+         */
+        virtual std::uint32_t device_channels()
+        {
+            return 0;
+        }
     };
 
     /** @brief Decodes whole sound files, already read into memory, into mixer-format samples. */

@@ -502,6 +502,9 @@ void runtime::scripting::bind_audio(script_host::state& host)
         mixer_of(*owner).set_spatialization(*mode);
     };
     audio["binaural_voices"] = [owner] { return mixer_of(*owner).binaural_voice_count(); };
+    audio["speakers"] = [owner] { return std::string{core::to_string(mixer_of(*owner).speakers())}; };
+    audio["channels"] = [owner] { return mixer_of(*owner).channels(); };
+    audio["output_channels"] = [owner] { return mixer_of(*owner).output_channels(); };
     audio["define_concurrency"] =
         [owner](const std::string& name, std::uint32_t max_voices, sol::optional<std::string> rule_name)
     {

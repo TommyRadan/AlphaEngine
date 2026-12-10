@@ -87,7 +87,8 @@ namespace runtime
             bool loop{false};
             bool play_on_attach{false};
 
-            float pan{0.0f}; // -1 (left) .. 1 (right); only used when !spatial
+            float pan{0.0f};      // -1 (left) .. 1 (right); only used when !spatial
+            float lfe_send{0.0f}; // the share sent to the low-frequency channel of a 5.1 or 7.1 layout, 0 to 1
 
             bool spatial{false};
             float min_distance{1.0f};  // full volume at or inside this distance
@@ -198,6 +199,14 @@ namespace runtime
         float pan() const noexcept
         {
             return m_config.pan;
+        }
+
+        /** @brief Changes the share sent to the low-frequency channel (0 to 1), live if a voice is currently playing.
+         */
+        void set_lfe_send(float send);
+        float lfe_send() const noexcept
+        {
+            return m_config.lfe_send;
         }
 
         void set_loop(bool loop) noexcept

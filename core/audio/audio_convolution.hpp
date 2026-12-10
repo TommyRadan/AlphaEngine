@@ -20,6 +20,7 @@
 #include <vector>
 
 #include <core/audio/audio_fft.hpp>
+#include <core/audio/audio_speakers.hpp>
 #include <core/export.hpp>
 
 namespace core
@@ -128,7 +129,8 @@ namespace core
                                                                             std::uint32_t sample_rate);
 
     /**
-     * @brief Plays stereo sound through up to two impulse responses at once,
+     * @brief Plays sound of up to @ref k_max_audio_channels channels through
+     *        up to two impulse responses at once,
      *        each at its own gain, so a reverb cross-fades between two rooms
      *        without either losing its tail.
      *
@@ -155,8 +157,16 @@ namespace core
         /** @brief The pre-delay a convolver takes at most, in seconds. */
         static constexpr float k_max_pre_delay_seconds = 1.0f;
 
-        /** @brief A convolver at @p sample_rate frames a second, with no response. */
-        explicit audio_convolver(std::uint32_t sample_rate);
+        /**
+         * @brief A convolver at @p sample_rate frames a second on frames of
+         *        @p channels channels, with no response: each channel plays
+         *        through its side's response (the even channels the left, the
+         *        odd ones the right; a mono response for all), but for
+         *        @p lfe_channel, which passes as it is.
+         */
+        explicit audio_convolver(std::uint32_t sample_rate,
+                                 std::uint32_t channels = 2,
+                                 std::uint32_t lfe_channel = k_no_audio_channel);
 
         /**
          * @brief Plays through @p response in slot @p slot (0 or 1); null for
@@ -180,7 +190,7 @@ namespace core
          */
         void set_mix(float dry, float first_wet, float second_wet, float pre_delay_seconds) noexcept;
 
-        /** @brief Runs @p frame_count stereo frames of @p samples through, in place: the dry input plus the wet. */
+        /** @brief Runs @p frame_count frames of @p samples through, in place: the dry input plus the wet. */
         void process(float* samples, std::size_t frame_count) noexcept;
 
         /** @brief Forgets the input's history: silence in, silence out from the next frame. */
@@ -190,6 +200,8 @@ namespace core
         static constexpr std::size_t k_block = audio_impulse_response::k_partition_frames;
         static constexpr std::size_t k_bins = k_block + 1;
 
+        // Whether channel @p channel is convolved (not the LFE).
+        bool wet_channel(std::size_t channel) const noexcept;
         // One input channel's spectrum delay line slot.
         std::complex<float>* history(std::size_t channel, std::size_t age) noexcept;
         // Transforms channel @p channel's two blocks into the newest slot of its delay line.
@@ -206,32 +218,38 @@ namespace core
         void process_block(float* samples) noexcept;
         // Runs one frame of a part of a block.
         void process_frame(float* frame) noexcept;
-        // Feeds the next frame of input through the pre-delay; returns the delayed frame.
-        std::array<float, 2> delayed(const float* frame) noexcept;
+        // Feeds the next frame of input through the pre-delay, the delayed frame into m_delayed.
+        void delay_frame(const float* frame) noexcept;
+        // Makes the block filled the block before, for the next.
+        void shift_blocks() noexcept;
         // Moves the gains a frame towards their targets.
         void glide() noexcept;
 
         std::uint32_t m_sample_rate;
+        std::uint32_t m_channels;
+        std::uint32_t m_lfe_channel;
         real_fft m_fft;
         std::array<const audio_impulse_response*, 2> m_responses{};
 
         // The delay line of input spectra: per channel, the newest at
         // m_newest, as many valid as m_count, of m_capacity.
-        std::array<std::vector<std::complex<float>>, 2> m_history;
+        std::array<std::vector<std::complex<float>>, k_max_audio_channels> m_history;
         std::size_t m_capacity{0};
         std::size_t m_newest{0};
         std::size_t m_count{0};
 
         // Per channel, the block before and the block being filled.
-        std::array<std::vector<float>, 2> m_blocks;
+        std::array<std::vector<float>, k_max_audio_channels> m_blocks;
         std::size_t m_position{0};
         // Per slot and channel, the output of the partitions after the first
         // over the block being filled, ready once worked out for it.
-        std::array<std::array<std::vector<float>, 2>, 2> m_tails;
+        std::array<std::array<std::vector<float>, k_max_audio_channels>, 2> m_tails;
         bool m_tails_ready{false};
 
-        // The pre-delay line, stereo frames.
+        // The pre-delay line, frames of every channel, and the frame it gave last.
         std::vector<float> m_pre_delay_line;
+        std::size_t m_pre_delay_capacity{1};
+        std::vector<float> m_delayed;
         std::size_t m_pre_delay_at{0};
         std::size_t m_pre_delay_frames{0};
 
@@ -246,6 +264,6 @@ namespace core
         std::vector<std::complex<float>> m_spectrum;
         std::vector<float> m_time;
         // A whole block's wet output per slot and channel.
-        std::array<std::array<std::vector<float>, 2>, 2> m_wet_out;
+        std::array<std::array<std::vector<float>, k_max_audio_channels>, 2> m_wet_out;
     };
 } // namespace core

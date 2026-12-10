@@ -17,6 +17,7 @@
 #include <string_view>
 #include <vector>
 
+#include <core/audio/audio_speakers.hpp>
 #include <core/export.hpp>
 
 namespace core
@@ -83,7 +84,8 @@ namespace core
     ALPHA_API audio_effect_params sanitize(const audio_effect_params& params, std::uint32_t sample_rate) noexcept;
 
     /**
-     * @brief One effect on interleaved stereo float frames, keeping the
+     * @brief One effect on interleaved float frames of a channel count fixed
+     *        at construction (2 to @ref k_max_audio_channels), keeping the
      *        state that carries from one block to the next (a filter's
      *        history, an envelope, a delay line, a reverb's tail).
      *
@@ -107,8 +109,26 @@ namespace core
         /** @brief The longest delay a delay effect takes, in seconds. */
         static constexpr float k_max_delay_seconds = 2.0f;
 
-        /** @brief An effect of @p params' type, at @p sample_rate frames a second. */
-        audio_effect(const audio_effect_params& params, std::uint32_t sample_rate);
+        /**
+         * @brief An effect of @p params' type, at @p sample_rate frames a
+         *        second, on frames of @p channels channels, of which
+         *        @p lfe_channel (none by default) is a low-frequency one the
+         *        reverbs leave dry: a reverb sums every other channel into its
+         *        rooms and gives each its own tail, decorrelated by line
+         *        lengths that differ per channel, a convolution plays each
+         *        through its side's response (the even channels the left, the
+         *        odd ones the right).
+         */
+        audio_effect(const audio_effect_params& params,
+                     std::uint32_t sample_rate,
+                     std::uint32_t channels = 2,
+                     std::uint32_t lfe_channel = k_no_audio_channel);
+
+        /** @brief The channels of the frames it runs on. */
+        std::uint32_t channels() const noexcept
+        {
+            return m_channels;
+        }
 
         /** @brief The effect's type, the one it was made with. */
         audio_effect_type type() const noexcept
@@ -142,7 +162,7 @@ namespace core
         audio_effect(audio_effect&&) = delete;
         audio_effect& operator=(audio_effect&&) = delete;
 
-        /** @brief Runs the effect over @p frame_count stereo frames of @p samples, in place. */
+        /** @brief Runs the effect over @p frame_count frames of @p samples (of @ref channels channels), in place. */
         void process(float* samples, std::size_t frame_count) noexcept;
 
         /** @brief Forgets every carried state: silence in, silence out from the next frame. */
@@ -190,9 +210,11 @@ namespace core
 
         audio_effect_params m_params;
         std::uint32_t m_sample_rate;
+        std::uint32_t m_channels;
+        std::uint32_t m_lfe_channel;
 
         biquad m_biquad;
-        std::array<biquad_state, 2> m_biquad_state{};
+        std::array<biquad_state, k_max_audio_channels> m_biquad_state{};
 
         // The gain reduction in dB the compressor or limiter applies now.
         float m_reduction_db{0.0f};
@@ -206,8 +228,8 @@ namespace core
         float m_delay_frames{0.0f};
 
         // The reverb's combs and all-passes per channel.
-        std::array<std::array<comb, k_combs>, 2> m_combs;
-        std::array<std::array<all_pass, k_all_passes>, 2> m_all_passes;
+        std::array<std::array<comb, k_combs>, k_max_audio_channels> m_combs;
+        std::array<std::array<all_pass, k_all_passes>, k_max_audio_channels> m_all_passes;
 
         // A convolution's engine.
         std::unique_ptr<audio_convolver> m_convolver;

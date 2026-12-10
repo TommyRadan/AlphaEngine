@@ -48,6 +48,8 @@ namespace platform
         open(std::uint32_t sample_rate, std::uint32_t channels, render_function render, std::string& error) override;
         void close() override;
         std::string name() const override;
+        /** @brief The channels SDL reports the default playback device plays; 0 when it cannot say. */
+        std::uint32_t device_channels() override;
 
     private:
         // The stream's get callback: fills @p additional_amount bytes, block

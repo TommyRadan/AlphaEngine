@@ -1722,6 +1722,9 @@ namespace
         type["trigger"] = runtime::scripting::function_member(type.lua_state(),
                                                               [](const audio_source_ref& self, const std::string& name)
                                                               { self.resolve().trigger(name); });
+        type["lfe_send"] =
+            sol::property([](const audio_source_ref& self) { return self.resolve().lfe_send(); },
+                          [](const audio_source_ref& self, float send) { self.resolve().set_lfe_send(send); });
         type["pitch"] =
             sol::property([](const audio_source_ref& self) { return self.resolve().pitch(); },
                           [](const audio_source_ref& self, float pitch) { self.resolve().set_pitch(pitch); });
