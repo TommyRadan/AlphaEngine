@@ -15,6 +15,7 @@
 namespace rendering_engine
 {
     struct render_world;
+    class ray_tracing_scene;
 
     /** @brief How the reference path tracer traces. */
     struct path_tracer_settings
@@ -52,12 +53,25 @@ namespace rendering_engine
      * tonemaps as usual, so @c --screenshot captures it.
      *
      * It runs on every backend with compute: five storage buffers, no ray
-     * queries, atomics or bindless textures.
+     * queries, atomics or bindless textures. Handed the renderer's
+     * ray-tracing scene (on a device with ray queries, built with its
+     * surfaces), it walks that through inline ray queries instead
+     * (@c PATH_TRACE_RAY_QUERY), each instance's material uploaded in the
+     * order of the top level's instances
+     * (@c ray_tracing_scene::instance_materials); the scene is then not
+     * built again on the CPU, but its signature still restarts the sum.
      */
     class path_tracer_pass final : public pass
     {
     public:
-        path_tracer_pass(gpu::device& device, const render_world& world, const path_tracer_settings& settings);
+        /**
+         * @brief The tracer over @p world on @p device; with @p hardware, the
+         *        renderer's ray-tracing scene, its rays walk that.
+         */
+        path_tracer_pass(gpu::device& device,
+                         const render_world& world,
+                         const path_tracer_settings& settings,
+                         const ray_tracing_scene* hardware = nullptr);
         ~path_tracer_pass() override;
 
         path_tracer_pass(const path_tracer_pass&) = delete;
@@ -83,6 +97,12 @@ namespace rendering_engine
             return m_supported;
         }
 
+        /** @brief Whether its rays walk the hardware ray-tracing scene. */
+        bool uses_hardware() const noexcept
+        {
+            return m_hardware != nullptr;
+        }
+
         /** @brief The paths each pixel of the view @p ctx renders holds, for a tool or a test. */
         uint32_t samples(const frame_context& ctx) const;
 
@@ -95,13 +115,15 @@ namespace rendering_engine
     private:
         struct view_state;
 
-        void update_scene();
+        void update_scene(bool build);
+        bool update_instance_materials();
         void update_lights(const frame_context& ctx);
         gpu::buffer storage_buffer(const void* data, size_t size, const char* debug_name);
         void replace(gpu::buffer& held, gpu::buffer next);
 
         gpu::device* m_device{nullptr};
         const render_world* m_world{nullptr};
+        const ray_tracing_scene* m_hardware{nullptr};
         path_tracer_settings m_settings{};
         bool m_supported{false};
 
@@ -113,6 +135,15 @@ namespace rendering_engine
         gpu::buffer m_resolve_vertices{};
         gpu::bind_group_layout m_resolve_layout{};
         gpu::pipeline m_resolve_pipeline{};
+
+        // The hardware traversal's kernel, and the materials of the top
+        // level's instances with their signature.
+        gpu::shader_module m_hardware_shader{};
+        gpu::bind_group_layout m_hardware_layout{};
+        gpu::pipeline m_hardware_pipeline{};
+        std::vector<path_tracing_material_record> m_instance_records;
+        uint64_t m_instance_signature{0};
+        gpu::buffer m_instance_materials{};
 
         // The scene as last uploaded, and what it was built from.
         std::vector<path_tracing_instance> m_instances;

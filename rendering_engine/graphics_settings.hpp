@@ -69,6 +69,18 @@ namespace rendering_engine
     /** @brief The lowercase name of @p mode (`auto`, `on`, `off`). */
     ALPHA_API const char* async_compute_mode_name(async_compute_mode mode) noexcept;
 
+    /** @brief How the reference path tracer finds what a ray meets (@ref graphics_settings::path_tracer_traversal). */
+    enum class path_tracer_traversal_mode
+    {
+        automatic, /**< The hardware ray-tracing scene where the device has ray queries, the software hierarchy
+                      otherwise. */
+        software,  /**< The software hierarchy built on the CPU, on every device with compute. */
+        hardware,  /**< The hardware ray-tracing scene; without ray queries, the software hierarchy with a warning. */
+    };
+
+    /** @brief The lowercase name of @p traversal (`auto`, `software`, `hardware`). */
+    ALPHA_API const char* path_tracer_traversal_name(path_tracer_traversal_mode traversal) noexcept;
+
     /** @brief How the frame is encoded for the display (@ref graphics_settings::hdr_output). */
     enum class hdr_output_mode
     {
@@ -469,6 +481,13 @@ namespace rendering_engine
          * triangles on the CPU's side while it runs. Read once during rendering-engine init.
          */
         unsigned int path_tracer{0};
+
+        /**
+         * @brief How the path tracer finds what a ray meets: the hardware ray-tracing scene where the device has ray
+         *        queries (@c auto, the default), or the software hierarchy on every device (@c software), which both
+         *        trace the same image; @c hardware asks for the first. Read once during rendering-engine init.
+         */
+        path_tracer_traversal_mode path_tracer_traversal{path_tracer_traversal_mode::automatic};
 
         /**
          * @brief Whether the screen probes of dynamic global illumination trace through the global distance field

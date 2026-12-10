@@ -39,8 +39,9 @@ TEST_CASE("path tracing scene: instances place their triangles and share equal m
     red.base_color_metalness = {1.0f, 0.0f, 0.0f, 0.0f};
     re::path_tracing_material_record blue{};
     blue.base_color_metalness = {0.0f, 0.0f, 1.0f, 0.0f};
-    const std::vector<re::path_tracing_instance> instances{
-        {&triangles, moved(0.0f), red}, {&triangles, moved(10.0f), blue}, {&triangles, moved(20.0f), red}};
+    const std::vector<re::path_tracing_instance> instances{{&triangles, &triangles, moved(0.0f), red},
+                                                           {&triangles, &triangles, moved(10.0f), blue},
+                                                           {&triangles, &triangles, moved(20.0f), red}};
 
     const re::path_tracing_scene_data scene = re::build_path_tracing_scene(instances);
     REQUIRE(scene.triangles.size() == 6);
@@ -74,7 +75,7 @@ TEST_CASE("path tracing scene: instances place their triangles and share equal m
 TEST_CASE("path tracing scene: the signature follows the placement and the materials")
 {
     const std::vector<assets::bvh_triangle> triangles = quad();
-    std::vector<re::path_tracing_instance> instances{{&triangles, moved(0.0f), {}}};
+    std::vector<re::path_tracing_instance> instances{{&triangles, &triangles, moved(0.0f), {}}};
     const uint64_t base = re::path_tracing_signature(instances);
     CHECK(re::path_tracing_signature(instances) == base);
 
@@ -100,10 +101,15 @@ TEST_CASE("path tracing scene: a proxy adds an instance only when it is visible,
 
     // No triangles kept.
     CHECK_FALSE(re::path_tracing_instance_of(proxy, instance, skipped));
+    // A tracer that walks the hardware scene takes it all the same.
+    REQUIRE(re::path_tracing_instance_of(proxy, instance, skipped, false));
+    CHECK(instance.triangles == nullptr);
+    CHECK(instance.geometry == mesh.get());
 
     mesh->trace_triangles = std::make_shared<const std::vector<assets::bvh_triangle>>(quad());
     REQUIRE(re::path_tracing_instance_of(proxy, instance, skipped));
     CHECK(instance.triangles == mesh->trace_triangles.get());
+    CHECK(instance.geometry == mesh.get());
     CHECK(instance.world.m[12] == doctest::Approx(3.0f));
     // No material reads as grey diffuse.
     CHECK(instance.material.base_color_metalness[0] == doctest::Approx(0.7f));
@@ -126,7 +132,7 @@ TEST_CASE("path tracing scene: an empty scene has no hierarchy")
     CHECK(scene.materials.empty());
 }
 
-TEST_CASE("path tracing scene: the tracer and its resolve compile to SPIR-V and DXIL")
+TEST_CASE("path tracing scene: the tracer, through either traversal, and its resolve compile to SPIR-V and DXIL")
 {
     namespace gpu = rendering_engine::gpu;
     const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
@@ -135,6 +141,9 @@ TEST_CASE("path tracing scene: the tracer and its resolve compile to SPIR-V and 
         CAPTURE(static_cast<int>(target));
         CHECK_FALSE(
             gpu::compile_library_shader("passes/path_trace.hlsl", gpu::shader_stage::compute, {}, target).empty());
+        CHECK_FALSE(gpu::compile_library_shader(
+                        "passes/path_trace.hlsl", gpu::shader_stage::compute, {{"PATH_TRACE_RAY_QUERY", "1"}}, target)
+                        .empty());
         CHECK_FALSE(
             gpu::compile_library_shader("passes/path_trace_resolve.hlsl", gpu::shader_stage::fragment, {}, target)
                 .empty());

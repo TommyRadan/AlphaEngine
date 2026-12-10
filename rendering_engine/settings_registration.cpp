@@ -152,6 +152,20 @@ namespace rendering_engine
             return std::nullopt;
         }
 
+        std::optional<path_tracer_traversal_mode> parse_path_tracer_traversal(std::string_view text)
+        {
+            for (const path_tracer_traversal_mode traversal : {path_tracer_traversal_mode::automatic,
+                                                               path_tracer_traversal_mode::software,
+                                                               path_tracer_traversal_mode::hardware})
+            {
+                if (core::equals_ignoring_case(text, path_tracer_traversal_name(traversal)))
+                {
+                    return traversal;
+                }
+            }
+            return std::nullopt;
+        }
+
         std::optional<async_compute_mode> parse_async_compute_mode(std::string_view text)
         {
             text = core::trim(text);
@@ -505,6 +519,19 @@ namespace rendering_engine
             .with_env("ALPHAENGINE_PATH_TRACE")
             .with_cli("--path-trace")
             .with_help("  --path-trace <samples>   path trace the view to this many samples a pixel (0: off)\n");
+        graphics_section
+            .add_choice(
+                "path_tracer_traversal",
+                [](std::string_view s) { return parse_path_tracer_traversal(s).has_value(); },
+                [](graphics_settings& s, std::string_view text)
+                { s.path_tracer_traversal = *parse_path_tracer_traversal(text); },
+                [](const graphics_settings& s) -> std::string
+                { return path_tracer_traversal_name(s.path_tracer_traversal); },
+                "auto, software or hardware")
+            .with_env("ALPHAENGINE_PATH_TRACE_TRAVERSAL")
+            .with_cli("--path-trace-traversal")
+            .with_help("  --path-trace-traversal <how>\n"
+                       "                           the path tracer's rays: auto, software or hardware\n");
         graphics_section.add_flag("screen_probes_distance_field", &graphics_settings::screen_probes_distance_field)
             .with_env("ALPHAENGINE_SCREEN_PROBES_DISTANCE_FIELD")
             .with_cli("--screen-probes-distance-field", core::settings_cli_style::presence)

@@ -889,6 +889,9 @@ namespace rendering_engine
         // global illumination without ray queries, or with
         // graphics_settings::screen_probes_distance_field.
         bool m_screen_probe_field{false};
+        // The path tracer's rays walk the hardware ray-tracing scene, which
+        // is then built every frame with its surfaces.
+        bool m_path_tracer_hardware{false};
 
         // The drawable's pixel size, which views on the swapchain follow
         // (and, through pass::resize, every pass). @ref on_resize compares

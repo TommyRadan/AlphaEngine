@@ -24,6 +24,13 @@
 //
 // Every pixel's paths are added to its sum, its fourth channel the count,
 // which passes/path_trace_resolve.hlsl divides into the scene colour.
+//
+// With PATH_TRACE_RAY_QUERY the rays walk the hardware ray-tracing scene
+// instead (rendering_engine/lighting/ray_tracing_scene.hpp) through inline
+// ray queries: a hit's normal is its geometry's triangle normal placed by
+// its instance's normal matrix, as passes/dynamic_irradiance.hlsl finds it,
+// and its material the record of its instance. Everything else is the
+// same, so both traversals trace the same image.
 
 #include "include/bindings.hlsli"
 #include "include/path_tracing_brdf.hlsli"
@@ -71,9 +78,27 @@ struct Material
 static const uint STACK_SIZE = 64u;
 
 [[vk::binding(0, 0)]] ConstantBuffer<Params> u_params;
+#ifdef PATH_TRACE_RAY_QUERY
+struct Surface
+{
+    float4 normalRow0;
+    float4 normalRow1;
+    float4 normalRow2;
+    float3 albedo;
+    uint firstTriangle;
+    float3 emission;
+    uint reflectance;
+};
+
+[[vk::binding(1, 0)]] StructuredBuffer<Surface> u_surfaces;
+[[vk::binding(2, 0)]] StructuredBuffer<float4> u_normals;
+[[vk::binding(3, 0)]] StructuredBuffer<Material> u_materials;
+[[vk::binding(7, 0)]] RaytracingAccelerationStructure u_scene;
+#else
 [[vk::binding(1, 0)]] StructuredBuffer<Triangle> u_triangles;
 [[vk::binding(2, 0)]] StructuredBuffer<Node> u_nodes;
 [[vk::binding(3, 0)]] StructuredBuffer<Material> u_materials;
+#endif
 [[vk::binding(4, 0)]] StructuredBuffer<TracedLight> u_lights;
 [[vk::binding(5, 0)]] RWStructuredBuffer<float4> u_accumulation;
 [[vk::binding(6, 0)]] TextureCube u_sky;
@@ -88,6 +113,61 @@ float3 sky_radiance(float3 direction)
     return u_params.sky.xyz;
 }
 
+// What a ray meets: how far along it, the surface's unit normal and its
+// material's record.
+struct Hit
+{
+    float distance;
+    float3 normal;
+    uint material;
+};
+
+#ifdef PATH_TRACE_RAY_QUERY
+bool find_hit(float3 origin, float3 direction, out Hit hit)
+{
+    hit.distance = 0.0;
+    hit.normal = float3(0.0, 0.0, 1.0);
+    hit.material = 0u;
+    RayDesc ray;
+    ray.Origin = origin;
+    ray.Direction = direction;
+    ray.TMin = 0.0;
+    ray.TMax = 1e30;
+    RayQuery<RAY_FLAG_FORCE_OPAQUE> query;
+    query.TraceRayInline(u_scene, 0, 0xff, ray);
+    while (query.Proceed())
+    {
+    }
+    if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT)
+    {
+        return false;
+    }
+    uint instance = query.CommittedInstanceID();
+    Surface surface = u_surfaces[instance];
+    float3 objectNormal = u_normals[surface.firstTriangle + query.CommittedPrimitiveIndex()].xyz;
+    hit.normal = normalize(float3(dot(surface.normalRow0.xyz, objectNormal),
+                                  dot(surface.normalRow1.xyz, objectNormal),
+                                  dot(surface.normalRow2.xyz, objectNormal)));
+    hit.distance = query.CommittedRayT();
+    hit.material = instance;
+    return true;
+}
+
+bool occluded(float3 origin, float3 direction, float far)
+{
+    RayDesc ray;
+    ray.Origin = origin;
+    ray.Direction = direction;
+    ray.TMin = 0.0;
+    ray.TMax = far;
+    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_FORCE_OPAQUE> query;
+    query.TraceRayInline(u_scene, 0, 0xff, ray);
+    while (query.Proceed())
+    {
+    }
+    return query.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
+}
+#else
 float hit_distance(Triangle t, float3 origin, float3 direction)
 {
     float3 edge1 = t.b.xyz - t.a.xyz;
@@ -176,6 +256,28 @@ int trace(float3 origin, float3 direction, float far, bool anyHit, out float dis
     return found;
 }
 
+bool find_hit(float3 origin, float3 direction, out Hit hit)
+{
+    hit.normal = float3(0.0, 0.0, 1.0);
+    hit.material = 0u;
+    int found = trace(origin, direction, 1e30, false, hit.distance);
+    if (found < 0)
+    {
+        return false;
+    }
+    Triangle surface = u_triangles[found];
+    hit.normal = normalize(cross(surface.b.xyz - surface.a.xyz, surface.c.xyz - surface.a.xyz));
+    hit.material = uint(surface.a.w);
+    return true;
+}
+
+bool occluded(float3 origin, float3 direction, float far)
+{
+    float distance;
+    return trace(origin, direction, far, true, distance) >= 0;
+}
+#endif
+
 path_tracing_material material_of(Material record)
 {
     path_tracing_material m;
@@ -228,17 +330,16 @@ void frame_of(float3 n, out float3 t, out float3 b)
         float3 radiance = float3(0.0, 0.0, 0.0);
         for (uint bounce = 0u; bounce <= u_params.bounces; ++bounce)
         {
-            float distance;
-            int hit = trace(origin, direction, 1e30, false, distance);
-            if (hit < 0)
+            Hit hit;
+            if (!find_hit(origin, direction, hit))
             {
                 radiance += throughput * sky_radiance(direction);
                 break;
             }
-            Triangle surface = u_triangles[hit];
-            Material record = u_materials[uint(surface.a.w)];
+            float distance = hit.distance;
+            Material record = u_materials[hit.material];
             path_tracing_material m = material_of(record);
-            float3 normal = normalize(cross(surface.b.xyz - surface.a.xyz, surface.c.xyz - surface.a.xyz));
+            float3 normal = hit.normal;
             // Both faces of a surface face the ray that meets them.
             if (dot(normal, direction) > 0.0)
             {
@@ -264,8 +365,7 @@ void frame_of(float3 n, out float3 t, out float3 b)
                 {
                     continue;
                 }
-                float shadowDistance;
-                if (trace(p + normal * bias, toLight, far - bias, true, shadowDistance) >= 0)
+                if (occluded(p + normal * bias, toLight, far - bias))
                 {
                     continue;
                 }

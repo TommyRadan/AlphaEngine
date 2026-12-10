@@ -73,7 +73,10 @@ namespace rendering_engine
         return record;
     }
 
-    bool path_tracing_instance_of(const mesh_proxy& proxy, path_tracing_instance& out, uint32_t& skinned_or_morphed)
+    bool path_tracing_instance_of(const mesh_proxy& proxy,
+                                  path_tracing_instance& out,
+                                  uint32_t& skinned_or_morphed,
+                                  bool needs_triangles)
     {
         const mesh_description& source = proxy.source;
         if (!proxy.visible || source.overlay || source.instanced || source.mesh == nullptr)
@@ -85,11 +88,13 @@ namespace rendering_engine
             ++skinned_or_morphed;
             return false;
         }
-        if (source.mesh->trace_triangles == nullptr || source.mesh->trace_triangles->empty())
+        const bool kept = source.mesh->trace_triangles != nullptr && !source.mesh->trace_triangles->empty();
+        if (needs_triangles && !kept)
         {
             return false;
         }
-        out.triangles = source.mesh->trace_triangles.get();
+        out.triangles = kept ? source.mesh->trace_triangles.get() : nullptr;
+        out.geometry = source.mesh.get();
         out.world = proxy.world;
         out.material = pack_path_tracing_material(source.mat);
         return true;
@@ -102,8 +107,8 @@ namespace rendering_engine
         mix_bytes(hash, &count, sizeof(count));
         for (const path_tracing_instance& instance : instances)
         {
-            // The geometry by its address: the same triangles, kept once per mesh.
-            const auto geometry = reinterpret_cast<std::uintptr_t>(instance.triangles);
+            // The geometry by its address: one mesh asset per geometry.
+            const auto geometry = reinterpret_cast<std::uintptr_t>(instance.geometry);
             mix_bytes(hash, &geometry, sizeof(geometry));
             mix_bytes(hash, &instance.world, sizeof(instance.world));
             mix_bytes(hash, &instance.material, sizeof(instance.material));
