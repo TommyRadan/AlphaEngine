@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include <array>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
@@ -13,6 +14,7 @@
 #include <assets/behavior_tree.hpp>
 #include <assets/state_tree.hpp>
 #include <assets/utility.hpp>
+#include <assets/utility_asset.hpp>
 #include <core/math/dvec3.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <runtime/ai/behavior_tree.hpp>
@@ -22,6 +24,7 @@
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
 #include <runtime/scene_manager.hpp>
+#include <tests/support/test_support.hpp>
 
 // Utility scoring: the response curves, an option's score against one
 // computed by hand, the choice's hysteresis and cooldown, and the
@@ -402,4 +405,60 @@ TEST_CASE("utility: a file's utility objects are read, and a wrong one is an err
     CHECK(states->states[0].hysteresis == doctest::Approx(0.2f));
     CHECK(states->states[0].cooldown == doctest::Approx(3.0f));
     CHECK(states->states[1].utility.considerations.size() == 1);
+}
+
+TEST_CASE("utility: a utility asset runs as a behaviour tree choosing among its options' actions")
+{
+    utility_fixture fixture;
+    const std::string text = R"({"format": "alphaengine.utility", "version": 1,
+        "blackboard": {"hunger": 0.7, "tired": 0.2}, "hysteresis": 0.05, "cooldown": 0.5,
+        "options": [
+            {"name": "eat", "action": {"task": "ut_probe", "args": {"name": "eat"}},
+             "considerations": [{"input": "blackboard", "key": "hunger"}]},
+            {"name": "sleep", "action": {"task": "ut_probe", "args": {"name": "sleep"}}, "weight": 1.5,
+             "considerations": [{"input": "blackboard", "key": "tired"}]}]})";
+    std::string error;
+    std::optional<assets::behavior_tree> tree = assets::parse_utility_asset(text, "test", &error);
+    REQUIRE_MESSAGE(tree.has_value(), error);
+    REQUIRE(tree->nodes.size() == 3);
+    CHECK(tree->nodes[0].type == assets::behavior_node_type::utility_selector);
+    CHECK(tree->nodes[0].hysteresis == doctest::Approx(0.05f));
+    CHECK(tree->nodes[0].seconds == doctest::Approx(0.5f));
+    CHECK(tree->nodes[1].name == "eat");
+    CHECK(tree->nodes[1].type == assets::behavior_node_type::task);
+    CHECK(tree->nodes[2].utility.weight == doctest::Approx(1.5f));
+
+    // Loaded by its path, it reads as the same tree.
+    tests::temporary_directory directory;
+    const std::filesystem::path file = directory.write_file("villager.utility.json", text);
+    CHECK(assets::is_utility_asset_path(file.generic_string()));
+    const std::shared_ptr<const assets::behavior_tree> loaded =
+        ai::load_behavior_tree(file.generic_string(), nullptr, &error);
+    REQUIRE_MESSAGE(loaded != nullptr, error);
+    CHECK(loaded->nodes.size() == 3);
+
+    ai::tree_instance instance{loaded};
+    instance.tick(*fixture.owner, nullptr, 0.25f);
+    CHECK(journal() == std::vector<std::string>{"start eat"});
+    instance.board().set("tired", 0.6);
+    instance.tick(*fixture.owner, nullptr, 0.5f);
+    CHECK(journal() == std::vector<std::string>{"start eat", "stop eat", "start sleep"});
+    CHECK(instance.node_states()[2].score == doctest::Approx(0.9f));
+
+    const auto fails = [](const std::string& options)
+    {
+        std::string problem;
+        const bool read =
+            assets::parse_utility_asset(
+                R"({"format": "alphaengine.utility", "version": 1, "options": )" + options + "}", "test", &problem)
+                .has_value();
+        CHECK_FALSE(problem.empty());
+        return !read;
+    };
+    CHECK(fails("[]"));
+    CHECK(fails(R"([{"action": {"task": "log"}}])"));
+    CHECK(fails(R"([{"name": "a"}])"));
+    CHECK(fails(R"([{"name": "a", "action": {"task": "log"}}, {"name": "a", "action": {"task": "log"}}])"));
+    CHECK(fails(R"([{"name": "a", "action": {"type": "wait", "task": "log"}}])"));
+    CHECK(fails(R"([{"name": "a", "action": {"task": "log"}, "weight": "heavy"}])"));
 }

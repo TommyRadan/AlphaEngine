@@ -53,6 +53,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     assets/texture_decode.hpp
     assets/texture_sampler.hpp
     assets/utility.hpp
+    assets/utility_asset.hpp
     assets/vertex.hpp
     assets/virtual_texture.hpp
     core/audio/audio.hpp

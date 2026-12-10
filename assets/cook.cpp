@@ -63,6 +63,7 @@
 #include <assets/string_table.hpp>
 #include <assets/terrain.hpp>
 #include <assets/texture_decode.hpp>
+#include <assets/utility_asset.hpp>
 #include <assets/virtual_texture.hpp>
 #include <assets/visual_script.hpp>
 #include <assets/world_layout.hpp>
@@ -493,7 +494,14 @@ namespace assets
                     LOG_ERR("cook: %s cannot be read", label.c_str());
                     return false;
                 }
-                if (importer == "behavior_tree" && !parse_behavior_tree(text, label, &error).has_value())
+                if (importer == "behavior_tree" && is_utility_asset_path(file.generic_string()) &&
+                    !parse_utility_asset(text, label, &error).has_value())
+                {
+                    LOG_ERR("cook: %s is not a utility asset: %s", label.c_str(), error.c_str());
+                    return false;
+                }
+                if (importer == "behavior_tree" && !is_utility_asset_path(file.generic_string()) &&
+                    !parse_behavior_tree(text, label, &error).has_value())
                 {
                     LOG_ERR("cook: %s is not a behaviour tree: %s", label.c_str(), error.c_str());
                     return false;

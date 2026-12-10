@@ -201,6 +201,7 @@ namespace assets
             {".particles.json", "particle_effect"},
             {".fracture.json", "fracture"},
             {".btree.json", "behavior_tree"},
+            {".utility.json", "behavior_tree"},
             {".envquery.json", "env_query"},
             {".motiondb.json", "motion_database"},
             {".sound.json", "sound"},

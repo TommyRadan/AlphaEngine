@@ -348,7 +348,9 @@ Lua reaches it through its component's methods (`send_event`, `state`, `blackboa
 scored as the product of its considerations' answers, compensated for how many there are, times its weight (`ai::score_option`);
 a behaviour tree's `utility_selector` runs its best child and a state tree state with `"selection": "utility"` selects its best child state, again on every tick,
 both choosing through a `ai::utility_selection`, which keeps the choice until a rival leads it by more than the hysteresis and not within the cooldown;
-each scored node's or state's last score is in its tree's live state (`node_state::score`, `state_tree_instance::state_scores`), for a tool.
+each scored node's or state's last score is in its tree's live state (`node_state::score`, `state_tree_instance::state_scores`), for a tool;
+a `.utility.json` asset (`assets/utility_asset.hpp`: options, each an action leaf with a weight and considerations) reads as a behaviour tree of a `utility_selector` over its actions, which `ai::load_behavior_tree` loads and a `behavior_tree_component` runs;
+game code scores options of its own with `ai::score_options` and `ai::best_option`, and Lua with `ai.score`, its inputs written in Lua with `ai.register_input`.
 
 **Environment queries** (`runtime/ai/env_query.hpp`): an `.envquery.json` asset (`assets/env_query.hpp`, read with `ai::load_env_query`, shared while held) generates candidates around a context
 — a grid, rings, points of the navigation mesh (`navigation::world::sample_points`), the nodes carrying a component or the offered slots of smart objects

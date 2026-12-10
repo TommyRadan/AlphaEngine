@@ -1194,6 +1194,7 @@ void runtime::script_host::quit()
         return;
     }
     m_state->bus_subscriptions.clear();
+    scripting::forget_utility_inputs(*m_state);
     if (m_state->environment != nullptr)
     {
         if (m_state->services != nullptr && m_state->services->renderer != nullptr)

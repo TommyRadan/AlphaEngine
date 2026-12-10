@@ -96,6 +96,17 @@ namespace runtime::ai
                                  const utility_context& context,
                                  std::vector<float>* answers = nullptr);
 
+    /**
+     * @brief The score of each of @p options for @p context's agent, in
+     *        order: what game code chooses among (@ref best_option, or a
+     *        @ref utility_selection to hold a choice).
+     */
+    ALPHA_API std::vector<float> score_options(std::span<const assets::utility_option> options,
+                                               const utility_context& context);
+
+    /** @brief The index of the highest of @p scores above 0 (the first of equals), or none. */
+    ALPHA_API std::optional<std::size_t> best_option(std::span<const float> scores) noexcept;
+
     /** @brief The option chosen last and since when (see the file notes). */
     struct ALPHA_API utility_selection
     {

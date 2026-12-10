@@ -130,6 +130,8 @@ target_sources(alpha_assets PRIVATE
     texture_sampler.hpp
     utility.cpp
     utility.hpp
+    utility_asset.cpp
+    utility_asset.hpp
     utility_json.hpp
     vertex.hpp
     visual_script.cpp

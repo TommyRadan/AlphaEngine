@@ -392,7 +392,8 @@ namespace runtime::ai
     /**
      * @brief Loads the behaviour tree the asset @p reference names: a GUID
      *        (32 hex digits) looked up in @p database, or else a VFS path,
-     *        shared while held. Null, with @p error set when non-null, when
+     *        shared while held; a utility asset (@c .utility.json,
+     *        assets/utility_asset.hpp) reads as the tree that runs it. Null, with @p error set when non-null, when
      *        it cannot be read or is not a behaviour tree.
      *
      * A tree is read once while anything holds it: a change to its file

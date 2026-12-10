@@ -28,11 +28,16 @@
 #include <vector>
 
 #include <alpha/config.hpp>
+#include <assets/utility_json.hpp>
 #include <core/log.hpp>
 #include <core/math/vec3.hpp>
+#include <nlohmann/json.hpp>
 #include <runtime/ai/env_query.hpp>
 #include <runtime/ai/smart_objects.hpp>
+#include <runtime/ai/utility.hpp>
+#include <runtime/components/behavior_tree_component.hpp>
 #include <runtime/components/smart_object_component.hpp>
+#include <runtime/components/state_tree_component.hpp>
 #include <runtime/engine_services.hpp>
 #if ALPHA_WITH_PHYSICS
 #include <runtime/ai/perception.hpp>
@@ -425,6 +430,123 @@ std::unique_ptr<runtime::ai::task> runtime::scripting::make_script_leaf(const en
     return std::make_unique<script_leaf>(*host, script, condition);
 }
 
+namespace runtime::scripting
+{
+    namespace
+    {
+        // A utility input written in Lua: its function, called with the agent and its blackboard.
+        struct lua_utility_input
+        {
+            script_host::state* host{nullptr};
+            sol::protected_function function;
+            std::string name;
+
+            std::optional<double> operator()(const ai::utility_context& context) const
+            {
+                sol::state_view lua{host->lua};
+                const std::array<sol::object, 2> args{
+                    sol::make_object(lua, make_node_ref(context.owner)),
+                    sol::make_object(lua, blackboard_ref{context.board.weak_self()}),
+                };
+                sol::object result;
+                std::string error;
+                if (!host->call_function(function, args, error, &result))
+                {
+                    LOG_ERR("the utility input '%s' failed: %s", name.c_str(), error.c_str());
+                    return std::nullopt;
+                }
+                if (result.get_type() == sol::type::number)
+                {
+                    return result.as<double>();
+                }
+                if (result.get_type() == sol::type::boolean)
+                {
+                    return result.as<bool>() ? 1.0 : 0.0;
+                }
+                return std::nullopt;
+            }
+        };
+
+        // The blackboard of @p agent's behaviour tree, else its state tree; null for neither.
+        ai::blackboard* blackboard_of(node& agent)
+        {
+            if (behavior_tree_component* tree = agent.get_component<behavior_tree_component>())
+            {
+                if (ai::blackboard* board = tree->board())
+                {
+                    return board;
+                }
+            }
+            if (state_tree_component* tree = agent.get_component<state_tree_component>())
+            {
+                return tree->board();
+            }
+            return nullptr;
+        }
+
+        // The options of @p options, a Lua list of tables of a name and a utility object's fields, with their names.
+        std::vector<assets::utility_option> utility_options_of(const sol::table& options,
+                                                               std::vector<std::string>& names)
+        {
+            std::string error;
+            const std::optional<std::string> text = to_json_text(options, error);
+            if (!text.has_value())
+            {
+                raise("ai.score: the options are not plain data: " + error);
+            }
+            nlohmann::json list = nlohmann::json::parse(*text, nullptr, false);
+            if (list.is_object() && list.empty())
+            {
+                list = nlohmann::json::array();
+            }
+            if (!list.is_array())
+            {
+                raise("ai.score: the options are not a list");
+            }
+            std::vector<assets::utility_option> read;
+            for (std::size_t i = 0; i < list.size(); ++i)
+            {
+                const nlohmann::json& option = list[i];
+                const std::string where = "option " + std::to_string(i + 1);
+                const auto name = option.is_object() ? option.find("name") : option.end();
+                if (!option.is_object() || name == option.end() || !name->is_string())
+                {
+                    raise("ai.score: " + where + " is not a table with a name");
+                }
+                nlohmann::json utility = nlohmann::json::object();
+                for (const char* key : {"weight", "considerations"})
+                {
+                    if (const auto it = option.find(key); it != option.end())
+                    {
+                        utility[key] = *it;
+                    }
+                }
+                assets::utility_option made;
+                if (!assets::read_utility_option(utility, where, "ai.score", made, error))
+                {
+                    raise("ai.score: " + error);
+                }
+                names.push_back(name->get<std::string>());
+                read.push_back(std::move(made));
+            }
+            return read;
+        }
+    } // namespace
+
+    void forget_utility_inputs(script_host::state& host)
+    {
+        for (const std::string& name : host.utility_inputs)
+        {
+            const ai::utility_input_function* function = ai::leaf_registry::instance().find_input(name);
+            if (function != nullptr && function->target<lua_utility_input>() != nullptr)
+            {
+                ai::unregister_utility_input(name);
+            }
+        }
+        host.utility_inputs.clear();
+    }
+} // namespace runtime::scripting
+
 void runtime::scripting::bind_ai(script_host::state& host)
 {
 #if ALPHA_WITH_PHYSICS
@@ -512,6 +634,60 @@ void runtime::scripting::bind_ai(script_host::state& host)
     ai_table["running"] = [queries_of](ai::query_id id) { return queries_of().running(id); };
     ai_table["set_debug_draw"] = [queries_of](bool enabled) { queries_of().set_debug_draw(enabled); };
     ai_table["debug_draw"] = [queries_of]() { return queries_of().debug_draw(); };
+
+    // ai.score(owner, options[, board]): the best option's name (nil when none scores above 0) and each one's score.
+    ai_table["score"] = [](const node_ref& owner,
+                           const sol::table& options,
+                           sol::optional<blackboard_ref> board,
+                           sol::this_state state) -> std::tuple<sol::object, sol::table>
+    {
+        node& agent = owner.resolve();
+        std::vector<std::string> names;
+        std::vector<assets::utility_option> read = utility_options_of(options, names);
+        ai::blackboard empty;
+        const ai::blackboard* scored_board = &empty;
+        if (board.has_value())
+        {
+            scored_board = &board->resolve();
+        }
+        else if (ai::blackboard* held = blackboard_of(agent))
+        {
+            scored_board = held;
+        }
+        const ai::utility_context context{agent, *scored_board, services_of(agent)};
+        const std::vector<float> scores = ai::score_options(read, context);
+        sol::state_view lua{state};
+        sol::table by_name = lua.create_table(0, static_cast<int>(scores.size()));
+        for (std::size_t i = 0; i < scores.size(); ++i)
+        {
+            by_name[names[i]] = scores[i];
+        }
+        const std::optional<std::size_t> best = ai::best_option(scores);
+        sol::object chosen =
+            best.has_value() ? sol::make_object(lua, names[*best]) : sol::make_object(lua, sol::lua_nil);
+        return {chosen, by_name};
+    };
+
+    // ai.register_input(name, function(node, blackboard)): a utility input written in Lua.
+    script_host::state* inputs_host = &host;
+    ai_table["register_input"] = [inputs_host](const std::string& name, const sol::protected_function& function)
+    {
+        if (name.empty())
+        {
+            raise("ai.register_input: the name is empty");
+        }
+        ai::register_utility_input(name, lua_utility_input{inputs_host, function, name});
+        if (std::find(inputs_host->utility_inputs.begin(), inputs_host->utility_inputs.end(), name) ==
+            inputs_host->utility_inputs.end())
+        {
+            inputs_host->utility_inputs.push_back(name);
+        }
+    };
+    ai_table["unregister_input"] = [inputs_host](const std::string& name)
+    {
+        std::erase(inputs_host->utility_inputs, name);
+        return ai::unregister_utility_input(name);
+    };
 
     // smart_objects: finding, claiming, using and releasing the slots of smart objects.
     sol::table smart = host.lua.create_named_table("smart_objects");

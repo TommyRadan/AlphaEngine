@@ -464,7 +464,7 @@ function component:valid() end
 -- wheels_in_contact() and wheel(i) (a vehicle_wheel); a navigation agent set_destination(v), stop(), destination() (nil
 -- without one), arrived(), velocity(), on_mesh(), set_filter(f) (a navigation_filter, nil for the default) and
 -- filter(); a behaviour tree blackboard(), status(),
--- active_path() and halt(); a state tree blackboard(), state() (the active leaf state's name, nil
+-- active_path(), scores() (each named utility option's last score, by name) and halt(); a state tree blackboard(), state() (the active leaf state's name, nil
 -- when none is), in_state(name), state_time(), active_path(), send_event(name) and stop(); a perception component target(), sees(node), visible(), last_seen(),
 -- heard(), heard_source() and forget(); an audio source play(), stop() and is_playing(); an audio
 -- event play(), stop(), is_playing() and set_parameter(name, value); a sequence
@@ -2147,6 +2147,34 @@ function ai.running(id) end
 function ai.set_debug_draw(enabled) end
 ---@return boolean
 function ai.debug_draw() end
+
+--- An option ai.score scores: its name, its weight (1 by default) and its considerations, each a table of input
+--- ("blackboard", "distance", "perception" or "function"), key, range ({min, max}), invert and curve (an easing's
+--- name or a list of {x, y} points), as in a utility asset's options.
+---@class utility_option
+---@field name string
+---@field weight number?
+---@field considerations table[]?
+
+--- Scores options for owner, reading owner's behaviour tree (or else state tree) blackboard, or board when given.
+--- The best option's name (nil when none scores above 0) and each option's score by name.
+---@param owner node
+---@param options utility_option[]
+---@param board blackboard?
+---@return string?
+---@return table<string, number>
+function ai.score(owner, options, board) end
+
+--- Registers a utility input under name, which a consideration of input "function" reads: function(node, board)
+--- returns a number (or a boolean, 1 or 0), or nil when it has none. Unregistered as the script host closes.
+---@param name string
+---@param fn fun(node: node, board: blackboard): number|boolean|nil
+function ai.register_input(name, fn) end
+
+--- Unregisters the utility input name; false when there is none.
+---@param name string
+---@return boolean
+function ai.unregister_input(name) end
 
 events = {}
 --- Subscribes from a hook; the subscription belongs to that behaviour. Engine events: "quit", "key_down",
