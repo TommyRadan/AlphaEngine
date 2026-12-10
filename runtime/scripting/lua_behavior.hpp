@@ -403,7 +403,13 @@
  *   a node; an error once the tree is replaced or gone), @c status() (what
  *   the root answered last: @c "idle", @c "running", @c "success" or
  *   @c "failure"), @c active_path() (the running nodes' names, the root
- *   first) and @c halt(); for perception (@c "perception", with the
+ *   first) and @c halt(); for a state tree (@c "state_tree"),
+ *   @c blackboard() (as a behaviour tree's), @c state() (the active leaf
+ *   state's name, or @c nil when none is), @c in_state(name) (whether the
+ *   state named @p name is on the active path), @c state_time() (seconds
+ *   in the active leaf state), @c active_path() (the active states' names,
+ *   the root first), @c send_event(name) (seen by the next tick's
+ *   transitions) and @c stop(); for perception (@c "perception", with the
  *   engine's physics), @c target() (the nearest node it sees, or @c nil),
  *   @c sees(node), @c visible() (the nodes it sees), @c last_seen() and
  *   @c heard() (where it last saw the target it saw last and heard a
@@ -649,7 +655,7 @@
  * - @c ai — environment queries (runtime/ai/env_query.hpp):
  *   @c query(path, owner, callback) runs the @c .envquery.json @p path
  *   names for the node @p owner, its contexts read from @p owner's
- *   behaviour tree blackboard, and returns its id; once its tests are done,
+ *   behaviour tree (or else state tree) blackboard, and returns its id; once its tests are done,
  *   over the coming frames, @p callback is called with a list of
  *   candidates, the best first, each a table of @c position, @c node (for
  *   a node, else nil) and @c score (empty when it finds nothing); a query

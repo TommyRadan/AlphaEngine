@@ -462,7 +462,8 @@ function component:valid() end
 -- set_gear(n), input(), is_simulated(), forward_speed(), engine_rpm(), gear(), wheel_count(),
 -- wheels_in_contact() and wheel(i) (a vehicle_wheel); a navigation agent set_destination(v), stop(), destination() (nil
 -- without one), arrived(), velocity() and on_mesh(); a behaviour tree blackboard(), status(),
--- active_path() and halt(); a perception component target(), sees(node), visible(), last_seen(),
+-- active_path() and halt(); a state tree blackboard(), state() (the active leaf state's name, nil
+-- when none is), in_state(name), state_time(), active_path(), send_event(name) and stop(); a perception component target(), sees(node), visible(), last_seen(),
 -- heard(), heard_source() and forget(); an audio source play(), stop() and is_playing(); an audio
 -- event play(), stop(), is_playing() and set_parameter(name, value); a sequence
 -- player play(), pause(), stop(), seek(time), time(), length() and is_playing(); a particle effect

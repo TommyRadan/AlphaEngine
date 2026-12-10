@@ -29,6 +29,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -42,6 +43,7 @@
 #include <runtime/components/mesh_component.hpp>
 #include <runtime/components/particle_component.hpp>
 #include <runtime/components/sequence_player_component.hpp>
+#include <runtime/components/state_tree_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/gltf_instantiate.hpp>
 #include <runtime/node.hpp>
@@ -661,6 +663,58 @@ namespace
         };
         tree["halt"] = [](const component_ref& self) { resolve_as<runtime::behavior_tree_component>(self).halt(); };
         methods["behavior_tree"] = tree;
+
+        // A state tree: its blackboard, the state it is in, its active path,
+        // the events sent to it, and a stop.
+        sol::table states = lua.create_table();
+        states["blackboard"] = [](const component_ref& self)
+        {
+            runtime::ai::blackboard* board = resolve_as<runtime::state_tree_component>(self).board();
+            if (board == nullptr)
+            {
+                raise("the state tree component runs no tree");
+            }
+            return runtime::scripting::blackboard_ref{board->weak_self()};
+        };
+        states["state"] = [](const component_ref& self, sol::this_state state) -> sol::object
+        {
+            const runtime::ai::state_tree_instance* instance =
+                resolve_as<runtime::state_tree_component>(self).instance();
+            const std::string_view active = instance != nullptr ? instance->active_state() : std::string_view{};
+            return active.empty() ? sol::make_object(state, sol::lua_nil)
+                                  : sol::make_object(state, std::string{active});
+        };
+        states["in_state"] = [](const component_ref& self, const std::string& name)
+        {
+            const runtime::ai::state_tree_instance* instance =
+                resolve_as<runtime::state_tree_component>(self).instance();
+            return instance != nullptr && instance->is_active(name);
+        };
+        states["state_time"] = [](const component_ref& self)
+        {
+            const runtime::ai::state_tree_instance* instance =
+                resolve_as<runtime::state_tree_component>(self).instance();
+            return instance != nullptr ? instance->state_seconds() : 0.0;
+        };
+        states["active_path"] = [](const component_ref& self, sol::this_state state)
+        {
+            sol::state_view view{state};
+            sol::table path = view.create_table();
+            const runtime::ai::state_tree_instance* instance =
+                resolve_as<runtime::state_tree_component>(self).instance();
+            if (instance != nullptr)
+            {
+                for (const std::uint32_t index : instance->active_path())
+                {
+                    path.add(instance->tree().states[index].name);
+                }
+            }
+            return path;
+        };
+        states["send_event"] = [](const component_ref& self, std::string name)
+        { resolve_as<runtime::state_tree_component>(self).send_event(std::move(name)); };
+        states["stop"] = [](const component_ref& self) { resolve_as<runtime::state_tree_component>(self).stop(); };
+        methods["state_tree"] = states;
 
         // A sequence player: playing, pausing, stopping and seeking its
         // sequence, and where it is.
