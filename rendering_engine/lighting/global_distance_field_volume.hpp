@@ -58,6 +58,13 @@ namespace rendering_engine
     struct global_distance_field_data
     {
         std::array<gpu::texture, global_distance_field_levels> levels{};
+        /**
+         * @brief Each level's instance texture (@c r32_uint, the levels'
+         *        layout): per cell, the handle index plus one of the proxy
+         *        whose surface is nearest its centre, 0 where none is within
+         *        the level's reach.
+         */
+        std::array<gpu::texture, global_distance_field_levels> instances{};
         /** @brief Per level: the window's first corner in xyz and the level's cell in w. */
         std::array<std::array<float, 4>, global_distance_field_levels> windows{};
         /** @brief Bit @c l set while level @c l has no chunk left to compose. */

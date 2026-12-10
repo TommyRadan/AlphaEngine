@@ -178,15 +178,31 @@ namespace rendering_engine
          *        and @ref gpu_surface_card_record): one instance record per
          *        key of @p instance_keys, in that order (the ray-tracing
          *        scene's instance order), naming the cards of the instance
-         *        this frame's @ref update found captured, and none for any
-         *        other. Call after @ref update, before any view records.
+         *        this frame's @ref update found captured (the first ones, in
+         *        the order they are captured), and none for any other. Call
+         *        after @ref update, before any view records.
          */
         void update_trace_records(std::span<const uint64_t> instance_keys);
+
+        /**
+         * @brief @ref update_trace_records with an instance record per proxy
+         *        handle index, the order the global distance field's
+         *        instance textures name them in: record @c i the instance
+         *        whose proxy's handle index is @c i, none where no cached
+         *        instance has it.
+         */
+        void update_trace_records_by_proxy();
 
         /** @brief The instance records of @ref update_trace_records; invalid before it. */
         gpu::buffer instance_records() const noexcept
         {
             return m_instance_buffer;
+        }
+
+        /** @brief How many instance records @ref update_trace_records wrote. */
+        uint32_t instance_record_count() const noexcept
+        {
+            return static_cast<uint32_t>(m_instance_records.size());
         }
 
         /** @brief The card records of @ref update_trace_records; invalid before it. */

@@ -42,7 +42,9 @@ struct DistanceFieldInstance
     float4 worldToObject2;
     float scale;
     uint record;
-    uint2 pad;
+    // Its proxy's handle index plus one (0 for none).
+    uint proxy;
+    uint pad;
 };
 
 // The block the passes that read the field take its levels in

@@ -505,6 +505,12 @@ namespace rendering_engine
             .with_env("ALPHAENGINE_PATH_TRACE")
             .with_cli("--path-trace")
             .with_help("  --path-trace <samples>   path trace the view to this many samples a pixel (0: off)\n");
+        graphics_section.add_flag("screen_probes_distance_field", &graphics_settings::screen_probes_distance_field)
+            .with_env("ALPHAENGINE_SCREEN_PROBES_DISTANCE_FIELD")
+            .with_cli("--screen-probes-distance-field", core::settings_cli_style::presence)
+            .with_help("  --screen-probes-distance-field\n"
+                       "                           trace the screen probes through the global distance field\n"
+                       "                           even where the device has ray queries\n");
         graphics_section.add_count("anisotropy", &graphics_settings::anisotropy, 1, graphics_settings::max_anisotropy)
             .with_env("ALPHAENGINE_ANISOTROPY")
             .with_cli("--anisotropy")

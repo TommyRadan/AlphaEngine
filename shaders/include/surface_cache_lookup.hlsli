@@ -31,21 +31,27 @@ float surface_card_facing(uint face, float3 objectNormal)
 }
 
 // The radiance a card's capture holds at the object point, when it saw a
-// surface there.
-bool surface_card_radiance(CardRecord card, float3 objectPoint, out float3 radiance)
+// surface there, within `slack` of it in object units beside the card's own
+// depth tolerance (a hit a ray only finds to within some distance, as a
+// sphere trace through a distance field does).
+bool surface_card_radiance(CardRecord card, float3 objectPoint, float slack, out float3 radiance)
 {
     radiance = float3(0.0, 0.0, 0.0);
     float4 clip = mul(card.objectToCard, float4(objectPoint, 1.0));
     float3 ndc = clip.xyz / clip.w;
-    if (any(abs(ndc.xy) > 1.0) || ndc.z < 0.0 || ndc.z > 1.0)
+    // The slack in the card's units along each of its axes.
+    float3 reach = slack * float3(length(card.objectToCard[0].xyz),
+                                  length(card.objectToCard[1].xyz),
+                                  length(card.objectToCard[2].xyz));
+    if (any(abs(ndc.xy) > 1.0 + reach.xy) || ndc.z < -reach.z || ndc.z > 1.0 + reach.z)
     {
         return false;
     }
-    float2 uv = ndc_to_uv(ndc.xy);
+    float2 uv = ndc_to_uv(clamp(ndc.xy, -1.0, 1.0));
     int2 texel = int2(card.tile.xy + min(uv * card.tile.zw, card.tile.zw - 1.0));
     float4 normalDepth = cacheNormalDepth.Load(int3(texel, 0));
     float4 light = cacheRadiance.Load(int3(texel, 0));
-    if (light.a < 0.5 || abs(normalDepth.w - ndc.z) > SURFACE_CACHE_DEPTH_TOLERANCE)
+    if (light.a < 0.5 || abs(normalDepth.w - saturate(ndc.z)) > SURFACE_CACHE_DEPTH_TOLERANCE + reach.z)
     {
         return false;
     }
@@ -54,9 +60,9 @@ bool surface_card_radiance(CardRecord card, float3 objectPoint, out float3 radia
 }
 
 // The radiance leaving world point p, whose normal in its mesh's object
-// space is objectNormal, of instance `instance`; false where the cache
-// holds no card that saw it.
-bool surface_cache_radiance(uint instance, float3 p, float3 objectNormal, out float3 radiance)
+// space is objectNormal, of instance `instance`, within `slack` world units
+// of it; false where the cache holds no card that saw it.
+bool surface_cache_radiance(uint instance, float3 p, float3 objectNormal, float slack, out float3 radiance)
 {
     radiance = float3(0.0, 0.0, 0.0);
     InstanceRecord record = surfaceInstances[instance];
@@ -65,6 +71,7 @@ bool surface_cache_radiance(uint instance, float3 p, float3 objectNormal, out fl
         return false;
     }
     float3 objectPoint = mul(record.worldToObject, float4(p, 1.0)).xyz;
+    float objectSlack = slack * length(record.worldToObject[0].xyz);
     // The cards in order of how far the normal looks out of their faces:
     // at most six, so a selection a pass at a time.
     uint tried = 0u;
@@ -90,7 +97,7 @@ bool surface_cache_radiance(uint instance, float3 p, float3 objectNormal, out fl
             return false;
         }
         tried |= 1u << bestCard;
-        if (surface_card_radiance(surfaceCards[record.firstCard + bestCard], objectPoint, radiance))
+        if (surface_card_radiance(surfaceCards[record.firstCard + bestCard], objectPoint, objectSlack, radiance))
         {
             return true;
         }

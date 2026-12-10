@@ -885,6 +885,10 @@ namespace rendering_engine
         // Whether the screen probes trace the surface cache: dynamic global
         // illumination on a device with ray queries.
         bool m_screen_probes{false};
+        // Whether they trace the global distance field instead: dynamic
+        // global illumination without ray queries, or with
+        // graphics_settings::screen_probes_distance_field.
+        bool m_screen_probe_field{false};
 
         // The drawable's pixel size, which views on the swapchain follow
         // (and, through pass::resize, every pass). @ref on_resize compares

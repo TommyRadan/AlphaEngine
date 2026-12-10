@@ -377,13 +377,21 @@ namespace rendering_engine
 
     /**
      * @brief What the screen probes trace (passes/screen_probe_pass.hpp):
-     *        the ray-tracing scene with its surfaces, and the surface cache
-     *        whose trace records name each of its instances' cards.
+     *        the ray-tracing scene with its surfaces, or the global distance
+     *        field, and the surface cache whose trace records name each of
+     *        its instances' cards.
      */
     struct screen_probe_scene_data
     {
         ray_tracing_surface_data scene{};
         const surface_cache* cache{nullptr};
+        /**
+         * @brief Whether the probes trace through the global distance field
+         *        (@ref frame_resources::global_distance_field) in place of
+         *        @ref scene, whose instance records the cache then writes by
+         *        proxy handle index.
+         */
+        bool field{false};
     };
 
     /**

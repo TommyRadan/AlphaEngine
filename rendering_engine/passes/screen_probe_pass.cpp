@@ -18,6 +18,7 @@
 #include <rendering_engine/gpu/shader_compiler.hpp>
 #include <rendering_engine/gpu/texture.hpp>
 #include <rendering_engine/lighting/environment_probe.hpp>
+#include <rendering_engine/lighting/global_distance_field_volume.hpp>
 #include <rendering_engine/lighting/screen_probes.hpp>
 #include <rendering_engine/lighting/surface_cache.hpp>
 #include <rendering_engine/lighting/traced_lights.hpp>
@@ -35,6 +36,11 @@ namespace
     constexpr std::size_t probe_size = 4 * 4 * sizeof(float);
 
     constexpr gpu::texture_format irradiance_format = gpu::texture_format::rgba16_float;
+
+    // Where the trace through the field binds the levels and their instance
+    // textures (shaders/passes/screen_probe_trace.hlsl, AE_SCREEN_PROBE_FIELD).
+    constexpr uint32_t field_level_binding = 13;
+    constexpr uint32_t field_instance_binding = 17;
 
     uint32_t groups(uint32_t texels)
     {
@@ -99,12 +105,12 @@ namespace
         return value;
     }
 
-    gpu::shader_module compute_module(gpu::device& device, const char* path)
+    gpu::shader_module compute_module(gpu::device& device, const char* path, const gpu::shader_defines& defines = {})
     {
         gpu::shader_module_descriptor descriptor{};
         descriptor.stage = gpu::shader_stage::compute;
         descriptor.code =
-            gpu::compile_library_shader(path, gpu::shader_stage::compute, {}, device.shader_code_target());
+            gpu::compile_library_shader(path, gpu::shader_stage::compute, defines, device.shader_code_target());
         return device.create_shader_module(descriptor);
     }
 
@@ -184,6 +190,11 @@ namespace rendering_engine
             gpu::texture cache_normal_depth{};
             gpu::texture cache_radiance{};
             gpu::texture environment{};
+            // The global distance field's levels and instance textures,
+            // traced in place of the scene while @c field is set.
+            bool field{false};
+            std::array<gpu::texture, global_distance_field_levels> field_levels{};
+            std::array<gpu::texture, global_distance_field_levels> field_instances{};
 
             bool operator==(const inputs&) const = default;
         };
@@ -227,17 +238,29 @@ namespace rendering_engine
             for (std::size_t i = 0; i < 2; ++i)
             {
                 gpu::bind_group_descriptor trace{};
-                trace.layout = owner.m_trace_layout;
+                trace.layout = with.field ? owner.m_field_layout : owner.m_trace_layout;
                 trace.entries.push_back(params_slot(*device));
                 trace.entries.push_back(texture_slot(1, with.depth));
                 trace.entries.push_back(texture_slot(2, with.surface));
-                gpu::binding_value scene_slot{};
-                scene_slot.binding = 3;
-                scene_slot.kind = gpu::binding_kind::acceleration_structure;
-                scene_slot.acceleration_structure_value = with.scene;
-                trace.entries.push_back(scene_slot);
-                trace.entries.push_back(buffer_slot(4, with.surfaces));
-                trace.entries.push_back(buffer_slot(5, with.normals));
+                if (with.field)
+                {
+                    for (uint32_t level = 0; level < global_distance_field_levels; ++level)
+                    {
+                        trace.entries.push_back(texture_slot(field_level_binding + level, with.field_levels[level]));
+                        trace.entries.push_back(
+                            texture_slot(field_instance_binding + level, with.field_instances[level]));
+                    }
+                }
+                else
+                {
+                    gpu::binding_value scene_slot{};
+                    scene_slot.binding = 3;
+                    scene_slot.kind = gpu::binding_kind::acceleration_structure;
+                    scene_slot.acceleration_structure_value = with.scene;
+                    trace.entries.push_back(scene_slot);
+                    trace.entries.push_back(buffer_slot(4, with.surfaces));
+                    trace.entries.push_back(buffer_slot(5, with.normals));
+                }
                 trace.entries.push_back(buffer_slot(6, with.instances));
                 trace.entries.push_back(buffer_slot(7, with.cards));
                 trace.entries.push_back(texture_slot(8, with.cache_normal_depth));
@@ -287,12 +310,18 @@ namespace rendering_engine
     screen_probe_pass::screen_probe_pass(gpu::device& device) : m_device(&device)
     {
         auto& gpu = *m_device;
-        if (!gpu.features().compute || !gpu.features().ray_query)
+        if (!gpu.features().compute)
         {
-            LOG_INF("screen probes: the device has no ray queries; the pass never runs");
+            LOG_INF("screen probes: the device has no compute; the pass never runs");
             return;
         }
-        m_trace_shader = compute_module(gpu, "passes/screen_probe_trace.hlsl");
+        // The trace through the scene where the device has ray queries; the
+        // trace through the global distance field everywhere.
+        if (gpu.features().ray_query)
+        {
+            m_trace_shader = compute_module(gpu, "passes/screen_probe_trace.hlsl");
+        }
+        m_field_shader = compute_module(gpu, "passes/screen_probe_trace.hlsl", {{"AE_SCREEN_PROBE_FIELD", "1"}});
         m_gather_shader = compute_module(gpu, "passes/screen_probe_gather.hlsl");
 
         // The environment's irradiance cube, filtered through a sampler of
@@ -335,7 +364,31 @@ namespace rendering_engine
                                 entry_of(10, gpu::binding_kind::storage_buffer),
                                 entry_of(11, gpu::binding_kind::storage_buffer),
                                 environment_entry};
-        m_trace_layout = gpu.create_bind_group_layout(trace_layout);
+        if (m_trace_shader.valid())
+        {
+            m_trace_layout = gpu.create_bind_group_layout(trace_layout);
+        }
+
+        // The trace through the field binds the levels and their instance
+        // textures in place of the scene, its surfaces and normals.
+        gpu::bind_group_layout_descriptor field_layout{};
+        for (const gpu::bind_group_layout_entry& entry : trace_layout.entries)
+        {
+            if (entry.binding < 3 || entry.binding > 5)
+            {
+                field_layout.entries.push_back(entry);
+            }
+        }
+        for (uint32_t level = 0; level < global_distance_field_levels; ++level)
+        {
+            for (const uint32_t binding : {field_level_binding + level, field_instance_binding + level})
+            {
+                gpu::bind_group_layout_entry entry = entry_of(binding, gpu::binding_kind::texture);
+                entry.dimension = gpu::texture_dimension::d3;
+                field_layout.entries.push_back(entry);
+            }
+        }
+        m_field_layout = gpu.create_bind_group_layout(field_layout);
 
         gpu::bind_group_layout_descriptor gather_layout{};
         gather_layout.entries = {entry_of(0, gpu::binding_kind::uniform_buffer),
@@ -345,29 +398,33 @@ namespace rendering_engine
                                  entry_of(4, gpu::binding_kind::storage_texture)};
         m_gather_layout = gpu.create_bind_group_layout(gather_layout);
 
-        m_trace_pipeline = compute_pipeline(gpu, m_trace_shader, m_trace_layout);
+        if (m_trace_shader.valid())
+        {
+            m_trace_pipeline = compute_pipeline(gpu, m_trace_shader, m_trace_layout);
+        }
+        m_field_pipeline = compute_pipeline(gpu, m_field_shader, m_field_layout);
         m_gather_pipeline = compute_pipeline(gpu, m_gather_shader, m_gather_layout);
-        m_supported = m_trace_pipeline.valid() && m_gather_pipeline.valid() && m_no_environment.valid();
+        m_supported = m_gather_pipeline.valid() && m_no_environment.valid();
     }
 
     screen_probe_pass::~screen_probe_pass()
     {
         auto& gpu = *m_device;
-        for (gpu::pipeline pipeline : {m_trace_pipeline, m_gather_pipeline})
+        for (gpu::pipeline pipeline : {m_trace_pipeline, m_field_pipeline, m_gather_pipeline})
         {
             if (pipeline.valid())
             {
                 gpu.destroy(pipeline);
             }
         }
-        for (gpu::bind_group_layout layout : {m_trace_layout, m_gather_layout})
+        for (gpu::bind_group_layout layout : {m_trace_layout, m_field_layout, m_gather_layout})
         {
             if (layout.valid())
             {
                 gpu.destroy(layout);
             }
         }
-        for (gpu::shader_module shader : {m_trace_shader, m_gather_shader})
+        for (gpu::shader_module shader : {m_trace_shader, m_field_shader, m_gather_shader})
         {
             if (shader.valid())
             {
@@ -386,11 +443,20 @@ namespace rendering_engine
         const gpu::texture depth = ctx.resources->get(frame_resources::scene_depth);
         const gpu::texture surface = ctx.resources->get(frame_resources::surface);
         const screen_probe_scene_data* traced = ctx.resources->find(frame_resources::screen_probe_scene);
-        if (!m_supported || traced == nullptr || traced->cache == nullptr || !traced->scene.scene.valid() ||
-            !traced->scene.surfaces.valid() || !traced->scene.normals.valid() ||
+        if (!m_supported || traced == nullptr || traced->cache == nullptr ||
             !traced->cache->instance_records().valid() || !traced->cache->card_records().valid() ||
             ctx.active_camera == nullptr || ctx.resources->find(frame_resources::depth_prepass) == nullptr ||
             !depth.valid() || !surface.valid() || ctx.viewport_width == 0 || ctx.viewport_height == 0)
+        {
+            return;
+        }
+        // The rays go through the scene where it is published with its
+        // surfaces, else through the global distance field.
+        const global_distance_field_data* field = ctx.resources->find(frame_resources::global_distance_field);
+        const bool through_field = traced->field;
+        if (through_field ? (field == nullptr || !m_field_pipeline.valid())
+                          : (!m_trace_pipeline.valid() || !traced->scene.scene.valid() ||
+                             !traced->scene.surfaces.valid() || !traced->scene.normals.valid()))
         {
             return;
         }
@@ -401,16 +467,26 @@ namespace rendering_engine
         // ambient lights.
         const environment_probe* environment = ctx.world != nullptr ? ctx.world->environment() : nullptr;
         const gpu::texture irradiance = environment != nullptr ? environment->irradiance() : gpu::texture{};
-        const view_state::inputs with{depth,
-                                      surface,
-                                      traced->scene.scene,
-                                      traced->scene.surfaces,
-                                      traced->scene.normals,
-                                      traced->cache->instance_records(),
-                                      traced->cache->card_records(),
-                                      traced->cache->atlas_texture(1),
-                                      traced->cache->radiance_texture(),
-                                      irradiance.valid() ? irradiance : m_no_environment};
+        view_state::inputs with{};
+        with.depth = depth;
+        with.surface = surface;
+        with.instances = traced->cache->instance_records();
+        with.cards = traced->cache->card_records();
+        with.cache_normal_depth = traced->cache->atlas_texture(1);
+        with.cache_radiance = traced->cache->radiance_texture();
+        with.environment = irradiance.valid() ? irradiance : m_no_environment;
+        with.field = through_field;
+        if (through_field)
+        {
+            with.field_levels = field->levels;
+            with.field_instances = field->instances;
+        }
+        else
+        {
+            with.scene = traced->scene.scene;
+            with.surfaces = traced->scene.surfaces;
+            with.normals = traced->scene.normals;
+        }
         if ((!(with == state.bound) || state.width != ctx.viewport_width || state.height != ctx.viewport_height ||
              !state.trace_groups[0].valid()) &&
             !state.build(*this, with, ctx.viewport_width, ctx.viewport_height))
@@ -431,9 +507,15 @@ namespace rendering_engine
         params.grid = {grid.columns, grid.rows, ctx.viewport_width, ctx.viewport_height};
         params.sky = {ambient.x, ambient.y, ambient.z, irradiance.valid() ? 1.0f : 0.0f};
         const bool history = state.history_valid && !ctx.camera_cut;
-        params.history = {history ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f};
+        params.history = {
+            history ? 1.0f : 0.0f, static_cast<float>(traced->cache->instance_record_count()), 0.0f, 0.0f};
+        if (through_field)
+        {
+            params.field = pack_global_distance_field_params(*field);
+        }
         m_offset = gpu::upload(*m_device, &params, sizeof(params)).dynamic_offset();
 
+        m_trace = through_field ? m_field_pipeline : m_trace_pipeline;
         m_trace_group = state.trace_groups[state.current];
         m_gather_group = state.gather_groups[state.current];
         m_columns = grid.columns;
@@ -457,7 +539,7 @@ namespace rendering_engine
         // trace's writes and the gather's reads.
         {
             auto pass = encoder.begin_compute_pass();
-            pass->set_pipeline(m_trace_pipeline);
+            pass->set_pipeline(m_trace);
             pass->set_bind_group(0, m_trace_group, {&m_offset, 1});
             pass->dispatch(m_columns, m_rows, 1);
             pass->end();

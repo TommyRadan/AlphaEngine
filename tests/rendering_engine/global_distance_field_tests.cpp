@@ -341,7 +341,12 @@ TEST_CASE("global distance field: the kernel and the debug view are made against
         FAIL_CHECK(error);
     }
     REQUIRE(volume.supported());
-    CHECK(volume.memory_bytes() >= 4u * 64u * 64u * 64u * sizeof(float));
+    // A distance and an instance a cell of each level.
+    CHECK(volume.memory_bytes() >= 2u * 4u * 64u * 64u * 64u * sizeof(float));
+    for (const re::gpu::texture instances : volume.data().instances)
+    {
+        CHECK(instances.valid());
+    }
 
     // One placed box with a field.
     re::render_world world;

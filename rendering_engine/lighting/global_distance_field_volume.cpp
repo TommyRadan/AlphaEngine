@@ -63,7 +63,8 @@ namespace rendering_engine
                    source.mesh->morph_target_count == 0;
         }
 
-        gpu::bind_group_layout_entry entry_of(uint32_t binding, gpu::binding_kind kind)
+        gpu::bind_group_layout_entry
+        entry_of(uint32_t binding, gpu::binding_kind kind, gpu::texture_format storage = gpu::texture_format::r32_float)
         {
             gpu::bind_group_layout_entry entry{binding, kind};
             entry.stages = gpu::shader_stages_compute;
@@ -73,7 +74,7 @@ namespace rendering_engine
             }
             if (kind == gpu::binding_kind::storage_texture)
             {
-                entry.storage_format = gpu::texture_format::r32_float;
+                entry.storage_format = storage;
                 entry.storage_access_mode = gpu::storage_access::write_only;
                 entry.dimension = gpu::texture_dimension::d3;
             }
@@ -132,6 +133,24 @@ namespace rendering_engine
             }
             device.set_debug_name(level, "global distance field");
         }
+        for (gpu::texture& level : m_data.instances)
+        {
+            gpu::texture_descriptor descriptor{};
+            descriptor.dimension = gpu::texture_dimension::d3;
+            descriptor.format = gpu::texture_format::r32_uint;
+            descriptor.width = global_distance_field_resolution;
+            descriptor.height = global_distance_field_resolution;
+            descriptor.depth = global_distance_field_resolution;
+            descriptor.min_filter = gpu::filter_mode::nearest;
+            descriptor.mag_filter = gpu::filter_mode::nearest;
+            descriptor.usage = gpu::texture_usage_sampled | gpu::texture_usage_storage;
+            level = device.create_texture(descriptor);
+            if (!level.valid())
+            {
+                return;
+            }
+            device.set_debug_name(level, "global distance field instances");
+        }
 
         gpu::shader_module_descriptor shader{};
         shader.stage = gpu::shader_stage::compute;
@@ -146,7 +165,8 @@ namespace rendering_engine
                           entry_of(4, gpu::binding_kind::storage_buffer),
                           entry_of(5, gpu::binding_kind::storage_buffer),
                           entry_of(6, gpu::binding_kind::storage_buffer),
-                          entry_of(7, gpu::binding_kind::storage_texture)};
+                          entry_of(7, gpu::binding_kind::storage_texture),
+                          entry_of(8, gpu::binding_kind::storage_texture, gpu::texture_format::r32_uint)};
         m_layout = device.create_bind_group_layout(layout);
         if (m_shader.valid() && m_layout.valid())
         {
@@ -173,11 +193,14 @@ namespace rendering_engine
                 gpu.destroy(buffer);
             }
         }
-        for (gpu::texture level : m_data.levels)
+        for (const auto& textures : {m_data.levels, m_data.instances})
         {
-            if (level.valid())
+            for (gpu::texture level : textures)
             {
-                gpu.destroy(level);
+                if (level.valid())
+                {
+                    gpu.destroy(level);
+                }
             }
         }
         if (m_pipeline.valid())
@@ -241,7 +264,8 @@ namespace rendering_engine
         constexpr std::size_t level_bytes = static_cast<std::size_t>(global_distance_field_resolution) *
                                             global_distance_field_resolution * global_distance_field_resolution *
                                             sizeof(float);
-        return level_bytes * global_distance_field_levels + m_atlas->memory_bytes() + m_instance_capacity +
+        // A distance and an instance a cell.
+        return 2 * level_bytes * global_distance_field_levels + m_atlas->memory_bytes() + m_instance_capacity +
                m_list_capacity + m_chunk_capacity;
     }
 
@@ -282,7 +306,9 @@ namespace rendering_engine
             planned.revision = fnv1a(revision, &*record, sizeof(uint32_t));
             planned.bounds = distance_field_world_bounds(*field, proxy.world);
             m_planned.push_back(planned);
-            m_instances.push_back(pack_distance_field_instance(proxy.world, *record));
+            gpu_distance_field_instance packed = pack_distance_field_instance(proxy.world, *record);
+            packed.proxy = handle.index + 1;
+            m_instances.push_back(packed);
         }
 
         m_plan.update(camera, m_planned);
@@ -367,6 +393,11 @@ namespace rendering_engine
                 target.kind = gpu::binding_kind::storage_texture;
                 target.texture_value = m_data.levels[level];
                 descriptor.entries.push_back(target);
+                gpu::binding_value nearest{};
+                nearest.binding = 8;
+                nearest.kind = gpu::binding_kind::storage_texture;
+                nearest.texture_value = m_data.instances[level];
+                descriptor.entries.push_back(nearest);
                 m_groups[level] = m_device->create_bind_group(descriptor);
             }
         }
@@ -376,8 +407,12 @@ namespace rendering_engine
         m_device->write_buffer(m_chunk_buffer, chunks.data(), chunks.size() * sizeof(gpu_chunk));
 
         std::vector<gpu::texture_state_use> uses;
-        uses.reserve(m_data.levels.size());
+        uses.reserve(2 * m_data.levels.size());
         for (const gpu::texture level : m_data.levels)
+        {
+            uses.push_back({level, gpu::resource_state::storage});
+        }
+        for (const gpu::texture level : m_data.instances)
         {
             uses.push_back({level, gpu::resource_state::storage});
         }

@@ -11,6 +11,7 @@
 // alpha and keeps the baked light.
 
 #include "include/coordinates.hlsli"
+#include "include/global_distance_field_layout.hlsli"
 #include "include/surface_target.hlsli"
 
 static const uint PROBE_SPACING = 16u;
@@ -24,6 +25,7 @@ struct ProbeParams
     uint4 grid;
     float4 sky;
     float4 history;
+    GlobalDistanceFieldParams field;
 };
 
 struct Probe

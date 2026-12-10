@@ -256,22 +256,24 @@ namespace rendering_engine
         for (std::size_t i = 0; i < instance_keys.size(); ++i)
         {
             const auto source = m_trace_sources.find(instance_keys[i]);
-            if (source == m_trace_sources.end() || source->second.cards == nullptr ||
-                !m_plan.captured(instance_keys[i]))
+            if (source == m_trace_sources.end() || source->second.cards == nullptr)
             {
                 continue;
             }
             const std::span<const shadow_atlas_tile> tiles = m_plan.tiles(instance_keys[i]);
             const std::vector<assets::surface_card>& cards = *source->second.cards;
-            if (tiles.size() != cards.size())
+            // The cards are captured in order: the first ones are in the
+            // atlas, the rest's tiles hold nothing of theirs yet.
+            const std::size_t captured = std::min<std::size_t>(m_plan.captured(instance_keys[i]), cards.size());
+            if (tiles.size() != cards.size() || captured == 0)
             {
                 continue;
             }
             gpu_surface_instance_record& record = m_instance_records[i];
             record.world_to_object = math::inverse(source->second.world);
             record.first_card = static_cast<uint32_t>(m_card_records.size());
-            record.card_count = static_cast<uint32_t>(cards.size());
-            for (std::size_t card = 0; card < cards.size(); ++card)
+            record.card_count = static_cast<uint32_t>(captured);
+            for (std::size_t card = 0; card < captured; ++card)
             {
                 gpu_surface_card_record out{};
                 out.object_to_card = surface_card_projection(cards[card]);
@@ -327,6 +329,24 @@ namespace rendering_engine
               m_card_records.size(),
               sizeof(gpu_surface_card_record),
               "surface cache card records");
+    }
+
+    void surface_cache::update_trace_records_by_proxy()
+    {
+        // A key no instance has stands in for the handle indices no cached
+        // instance holds.
+        constexpr uint64_t no_instance = ~uint64_t{0};
+        std::vector<uint64_t> keys;
+        for (const auto& [key, source] : m_trace_sources)
+        {
+            const auto index = static_cast<std::size_t>(key & 0xffffffffu);
+            if (index >= keys.size())
+            {
+                keys.resize(index + 1, no_instance);
+            }
+            keys[index] = key;
+        }
+        update_trace_records(keys);
     }
 
     std::size_t surface_cache::memory_bytes() const noexcept
