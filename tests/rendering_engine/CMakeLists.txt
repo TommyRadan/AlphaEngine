@@ -68,6 +68,7 @@ target_sources(alpha_tests PRIVATE
     particle_system_tests.cpp
     particle_tests.cpp
     pass_view_state_tests.cpp
+    path_tracing_brdf_tests.cpp
     pipeline_cache_sharing_tests.cpp
     pipeline_variant_tests.cpp
     procedural_sky_tests.cpp

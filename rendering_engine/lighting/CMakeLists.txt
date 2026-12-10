@@ -43,6 +43,8 @@ target_sources(alpha_render PRIVATE
     ltc_tables.hpp
     packed_lights.cpp
     packed_lights.hpp
+    path_tracing_brdf.cpp
+    path_tracing_brdf.hpp
     point_light.cpp
     point_light.hpp
     procedural_sky.cpp

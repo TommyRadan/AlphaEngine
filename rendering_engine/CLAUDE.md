@@ -448,6 +448,7 @@ so the components reach it through `scene::world()` rather than a global.
     `renderer::set_clouds`, Lua's `render.set_clouds`, has the `volumetric_clouds` pass, `passes/volumetric_clouds_pass.hpp`, after the skybox,
     march the layer at a quarter of each view's resolution, blend it into a history the view keeps, reprojected by view ray and restarted on a new view,
     a camera cut or a frame without a previous projection, and blend that over the sky at the far plane),
+  - the **path tracer's scattering** (`path_tracing_brdf.hpp`, device-free and unit-tested, the CPU twin of `shaders/include/path_tracing_brdf.hlsli`: the standard material's layers, a clear coat over a sheen over a GGX specular lobe with the height-correlated Smith term, a Lambertian diffuse and a thin-walled transmission, evaluated, sampled by visible normals and the cosine and weighted by the density of every lobe, reciprocal and never reflecting more than reaches it, the reference the rasterised material is held to),
   - the **shading tables** (`shading_tables.hpp`, owned by the material library: the split-sum BRDF table, built as the probe builds its own, and the two LTC tables,
     three 64×64 RGBA16F tiles side by side in one texture that every lit material binds where the BRDF table goes, environment or not),
   - a view's lights: `view_lights` (`light_selection.hpp`), which the renderer selects once per view for the view's camera (`select_view_lights`: the ambient sum,
