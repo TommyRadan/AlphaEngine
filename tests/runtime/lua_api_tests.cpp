@@ -16,6 +16,7 @@
 
 #include <alpha/config.hpp>
 #include <assets/behavior_tree.hpp>
+#include <assets/content_chunks.hpp>
 #include <assets/state_tree.hpp>
 #include <assets/string_table.hpp>
 #include <core/audio/audio.hpp>
@@ -52,6 +53,7 @@
 #include <runtime/components/smart_object_component.hpp>
 #include <runtime/components/state_tree_component.hpp>
 #include <runtime/components/ui_element_component.hpp>
+#include <runtime/content_chunks.hpp>
 #include <runtime/engine.hpp>
 #include <runtime/engine_settings.hpp>
 #include <runtime/gameplay/game_framework.hpp>
@@ -1796,7 +1798,8 @@ local checker = { properties = { problems = "" } }
 
 -- The global tables whose every entry the stub must declare.
 local plain_tables = { "input", "physics", "audio", "events", "engine", "render", "scenes", "saves", "navigation", "prefab",
-                       "assets", "materials", "log", "localization", "world", "perception", "gameplay", "net", "ai", "smart_objects" }
+                       "assets", "materials", "log", "localization", "content", "world", "perception", "gameplay", "net",
+                       "ai", "smart_objects" }
 
 function checker:on_start()
     local problems = {}
@@ -1804,7 +1807,8 @@ function checker:on_start()
                       physics = physics, audio = audio, events = events, scenes = scenes, saves = saves,
                       navigation = navigation, prefab = prefab, assets = assets, materials = materials, engine = engine,
                       render = render, log = log,
-                      localization = localization, world = world, perception = perception, gameplay = gameplay,
+                      localization = localization, content = content, world = world, perception = perception,
+                      gameplay = gameplay,
                       net = net, ai = ai, smart_objects = smart_objects }
     local known = {}
     -- The net table exists with the engine's networking alone.
@@ -3723,4 +3727,50 @@ return visitor
     CHECK(number(*visitor, "again") == doctest::Approx(0.0f));
     CHECK(flag(*visitor, "released"));
     CHECK(text(*bench_script, "heard") == "claimed:visitor:seat:sit used:visitor:seat:sit released:visitor:seat:sit ");
+}
+
+TEST_CASE("lua: the content table lists the project's chunks and mounts one, which is an event")
+{
+    engine_fixture fixture;
+    tests::temporary_directory directory;
+    std::filesystem::create_directories(directory.path() / "content.bonus");
+    std::string error;
+    const std::optional<std::vector<assets::content_chunk>> chunks = assets::parse_content_chunks(
+        nlohmann::json::parse(R"([{"name": "bonus", "ships": false}, {"name": "extra", "requires": ["bonus"]}])"),
+        error);
+    REQUIRE(chunks.has_value());
+    // No files or database to mount into: the chunk's state and the event are what the script sees.
+    fixture.engine.content->configure(
+        *chunks, directory.path() / "content", false, nullptr, nullptr, fixture.engine.events.get());
+    runtime::lua_behavior* probe = fixture.attach("probe", "probe.lua", R"(
+local probe = { properties = { listed = "", before = false, mounted = false, after = false, heard = "",
+                                refused = "", installed = false } }
+
+function probe:on_start()
+    events.on("chunk_mounted", function(event) self.heard = event.name end)
+    local names = {}
+    for _, chunk in ipairs(content.chunks()) do
+        names[#names + 1] = chunk.name .. ":" .. tostring(chunk.ships) .. ":" .. tostring(chunk.installed)
+    end
+    self.listed = table.concat(names, ",")
+    self.installed = content.is_installed("bonus") and content.is_owned("bonus")
+    self.before = content.is_mounted("bonus")
+    self.mounted = content.mount("bonus")
+    self.after = content.is_mounted("bonus")
+    local ok, reason = content.mount("extra")
+    self.refused = tostring(ok) .. ":" .. reason
+end
+
+return probe
+)");
+    const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+    fixture.frame();
+    fixture.engine.events->flush();
+    CHECK(text(*probe, "listed") == "bonus:false:true,extra:true:false");
+    CHECK(flag(*probe, "installed"));
+    CHECK_FALSE(flag(*probe, "before"));
+    CHECK(flag(*probe, "mounted"));
+    CHECK(flag(*probe, "after"));
+    CHECK(text(*probe, "heard") == "bonus");
+    CHECK(text(*probe, "refused") == "false:the chunk 'extra' is not installed");
 }

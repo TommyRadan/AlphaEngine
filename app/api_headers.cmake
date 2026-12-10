@@ -268,6 +268,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/components/ui_document_component.hpp
     runtime/components/ui_element_component.hpp
     runtime/components/vehicle_component.hpp
+    runtime/content_chunks.hpp
     runtime/engine_services.hpp
     runtime/engine_settings.hpp
     runtime/game_module.hpp

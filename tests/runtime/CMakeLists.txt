@@ -13,6 +13,7 @@ target_sources(alpha_tests PRIVATE
     animator_graph_tests.cpp
     animator_pose_tests.cpp
     behavior_tree_tests.cpp
+    content_chunks_tests.cpp
     decal_component_tests.cpp
     env_query_tests.cpp
     foliage_component_tests.cpp

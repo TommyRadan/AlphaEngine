@@ -6,6 +6,8 @@ target_sources(alpha_world PRIVATE
     behavior.hpp
     component.cpp
     component.hpp
+    content_chunks.cpp
+    content_chunks.hpp
     engine.cpp
     engine.hpp
     engine_services.cpp

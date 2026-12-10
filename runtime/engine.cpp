@@ -18,6 +18,7 @@
 #include <vector>
 
 #include <assets/asset_database.hpp>
+#include <assets/content_chunks.hpp>
 #include <assets/derived_data_cache.hpp>
 #include <assets/engine_content.hpp>
 #include <core/event_engine.hpp>
@@ -46,6 +47,7 @@
 #include <runtime/components/particle_component.hpp>
 #include <runtime/components/sequence_player_component.hpp>
 #include <runtime/components/state_tree_component.hpp>
+#include <runtime/content_chunks.hpp>
 #include <runtime/engine_settings.hpp>
 #include <runtime/frame_capture.hpp>
 #include <runtime/gameplay/game_framework.hpp>
@@ -446,9 +448,11 @@ namespace runtime
         saves = std::make_unique<runtime::save_games>();
         m_services.saves = saves.get();
         localization = std::make_unique<runtime::localization>();
+        content = std::make_unique<runtime::content_chunks>();
         localization->set_event_bus(events.get());
         localization->set_scenes(scenes.get());
         m_services.localization = localization.get();
+        m_services.content = content.get();
         ui_pointer = std::make_unique<runtime::ui_pointer>();
         m_services.ui_pointer = ui_pointer.get();
         world = std::make_unique<runtime::world_streamer>(*scenes, *io, *jobs);
@@ -609,6 +613,28 @@ namespace runtime
         }
         asset_database->scan();
         m_services.asset_database = asset_database.get();
+        // The project's chunks installed beside the content root, mounted above it and listed with it, before
+        // anything reads an asset.
+        if (!project().chunks.empty())
+        {
+            std::string error;
+            const std::optional<std::vector<assets::content_chunk>> chunks =
+                assets::parse_content_chunks(nlohmann::json::parse(project().chunks, nullptr, false), error);
+            if (chunks.has_value())
+            {
+                content->configure(*chunks,
+                                   content_root,
+                                   !asset_database->cooked(),
+                                   &core::default_vfs(),
+                                   asset_database.get(),
+                                   events.get());
+                content->mount_installed();
+            }
+            else
+            {
+                LOG_ERR("content: the project's chunks do not read: %s", error.c_str());
+            }
+        }
 #if defined(ALPHAENGINE_TOOLS)
         if (!asset_database->cooked())
         {
@@ -859,6 +885,7 @@ namespace runtime
 #endif
         m_services.derived_data = nullptr;
         derived_data.reset();
+        m_services.content = nullptr;
         input->quit();
 #if ALPHA_WITH_AUDIO
         // Every event component released its instance with its scene.

@@ -281,6 +281,17 @@ namespace assets
          */
         scan_report scan();
 
+        /**
+         * @brief Adds the assets of the cooked content root @p root — a
+         *        directory or an archive, a content chunk's
+         *        (assets/content_chunks.hpp) — to a database of cooked
+         *        content: its manifest's records join the content root's, an
+         *        asset another root already lists kept as it was. Every later
+         *        @ref scan reads them again. False, logged, when @p root holds
+         *        no manifest or the database is not of cooked content.
+         */
+        bool merge_cooked(const std::filesystem::path& root);
+
         /** @brief The asset @p id names, or @c nullptr. */
         const asset_record* find(const core::guid& id) const;
 
@@ -349,6 +360,10 @@ namespace assets
         bool read_manifest(const std::filesystem::path& path);
         // Fills the map from the asset manifest inside the archive @p archive.
         bool read_archived_manifest(const std::filesystem::path& archive);
+        // The manifest of the cooked root @p root, a directory or an archive.
+        bool read_cooked_root(const std::filesystem::path& root);
+        // read_cooked_root of every root merge_cooked added.
+        void read_merged();
         // Fills the map from the manifest @p text, named @p label in the log.
         bool parse_manifest(const std::string& text, const std::string& label);
 
@@ -363,6 +378,8 @@ namespace assets
         std::filesystem::path m_root;
         bool m_writable;
         bool m_frozen{false};
+        // The cooked roots merge_cooked added, which every scan reads again.
+        std::vector<std::filesystem::path> m_merged;
         std::vector<content_root> m_extra_roots;
         bool m_cooked{false};
         std::vector<asset_record> m_records;
