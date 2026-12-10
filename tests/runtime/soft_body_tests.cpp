@@ -79,13 +79,27 @@ namespace
         return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
     }
 
+    // Every particle's position in the world after the latest step.
+    std::vector<math::vec3> particles_of(const physics::soft_body_state& state)
+    {
+        std::vector<math::vec3> out;
+        out.reserve(state.current.size());
+        for (const math::vec3& particle : state.current)
+        {
+            out.push_back(state.origin + particle);
+        }
+        return out;
+    }
+
     // The largest distance a particle moved over the last step.
     float fastest(const physics::soft_body_state& state)
     {
         float most = 0.0f;
         for (std::size_t i = 0; i < state.current.size() && i < state.previous.size(); ++i)
         {
-            most = std::max(most, math::distance(state.current[i], state.previous[i]));
+            most = std::max(most,
+                            static_cast<float>(math::distance(state.origin + state.current[i],
+                                                              state.previous_origin + state.previous[i])));
         }
         return most;
     }
@@ -185,7 +199,7 @@ TEST_CASE("soft body: a curtain hangs from its rail and settles")
     CHECK(fixture.world.soft_body_count() == 1);
     REQUIRE(cloth.state.simulated);
     REQUIRE(cloth.state.current.size() == mesh->positions.size());
-    const std::vector<math::vec3> rest = cloth.state.current;
+    const std::vector<math::vec3> rest = particles_of(cloth.state);
 
     for (int i = 0; i < 64 * 10; ++i)
     {
@@ -193,18 +207,18 @@ TEST_CASE("soft body: a curtain hangs from its rail and settles")
     }
     for (std::size_t i = 0; i < mesh->positions.size(); ++i)
     {
-        REQUIRE(finite(cloth.state.current[i]));
+        REQUIRE(finite(particles_of(cloth.state)[i]));
         if (mesh->pinned[i] != 0)
         {
             // Pinned particles stay on the rail.
-            CHECK(math::distance(cloth.state.current[i], rest[i]) < 1.0e-3f);
+            CHECK(math::distance(particles_of(cloth.state)[i], rest[i]) < 1.0e-3f);
         }
         else
         {
             // Hanging straight down where it was, stretched by its weight no more than a little.
-            CHECK(std::abs(cloth.state.current[i].x - rest[i].x) < 0.01f);
-            CHECK(std::abs(cloth.state.current[i].y) < 0.01f);
-            CHECK(cloth.state.current[i].z == doctest::Approx(rest[i].z).epsilon(0.01));
+            CHECK(std::abs(particles_of(cloth.state)[i].x - rest[i].x) < 0.01f);
+            CHECK(std::abs(particles_of(cloth.state)[i].y) < 0.01f);
+            CHECK(particles_of(cloth.state)[i].z == doctest::Approx(rest[i].z).epsilon(0.01));
         }
     }
     // At rest after ten seconds, then asleep.
@@ -233,7 +247,7 @@ TEST_CASE("soft body: a flag in the wind flies steadily and states its cost")
         const auto start = std::chrono::steady_clock::now();
         fixture.world.step(tests::physics_fixture::step_seconds);
         stepping += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-        for (const math::vec3& p : cloth.state.current)
+        for (const math::vec3& p : particles_of(cloth.state))
         {
             REQUIRE(finite(p));
             // Never further from the pole than the flag is wide.
@@ -241,7 +255,7 @@ TEST_CASE("soft body: a flag in the wind flies steadily and states its cost")
         }
     }
     float reach = 0.0f;
-    for (const math::vec3& p : cloth.state.current)
+    for (const math::vec3& p : particles_of(cloth.state))
     {
         reach += from_pole(p);
     }
@@ -271,11 +285,11 @@ TEST_CASE("soft body: a pinned edge follows its node")
     {
         if (mesh.pinned[i] != 0)
         {
-            CHECK(cloth.state.current[i].y == doctest::Approx(1.0f).epsilon(1.0e-3));
+            CHECK(particles_of(cloth.state)[i].y == doctest::Approx(1.0f).epsilon(1.0e-3));
         }
     }
     float mean_y = 0.0f;
-    for (const math::vec3& p : cloth.state.current)
+    for (const math::vec3& p : particles_of(cloth.state))
     {
         mean_y += p.y;
     }
@@ -303,7 +317,7 @@ TEST_CASE("soft body: a pressurised ball keeps its volume on the floor")
     REQUIRE(state.simulated);
     float low = 100.0f;
     float high = -100.0f;
-    for (const math::vec3& p : state.current)
+    for (const math::vec3& p : particles_of(state))
     {
         REQUIRE(finite(p));
         low = std::min(low, p.z);
@@ -358,11 +372,11 @@ TEST_CASE("soft body: a change to its constraints builds it again at rest")
     const physics::soft_body_mesh& mesh = *cloth.state.mesh;
     // The far corner has fallen.
     const std::size_t far = mesh.positions.size() - 1;
-    CHECK(cloth.state.current[far].z < 3.6f);
+    CHECK(particles_of(cloth.state)[far].z < 3.6f);
     cloth.state.settings.mass = 1.0f;
     fixture.world.step(tests::physics_fixture::step_seconds);
     // Built again at rest, then one step of fall.
-    CHECK(cloth.state.current[far].z == doctest::Approx(3.625f).epsilon(0.01));
+    CHECK(particles_of(cloth.state)[far].z == doctest::Approx(3.625f).epsilon(0.01));
     CHECK(fixture.world.soft_body_count() == 1);
 }
 
@@ -418,27 +432,28 @@ TEST_CASE("soft body: a skinned cloth follows its joint within its max distances
                                  math::rotate(math::half_pi, math::vec3{1.0f, 0.0f, 0.0f});
         return place;
     };
-    state.joint_matrices = {joint_at(0.0f)};
+    state.joint_matrices = {math::dmat4{joint_at(0.0f)}};
     fixture.world.step(tests::physics_fixture::step_seconds);
     REQUIRE(state.simulated);
     CHECK(fixture.world.soft_body_count() == 1);
     // Built where skinning puts it.
     for (std::size_t i = 0; i < state.current.size(); ++i)
     {
-        CHECK(math::distance(state.current[i], apply(state.joint_matrices[0], state.mesh->positions[i])) < 1.0e-3f);
+        CHECK(math::distance(particles_of(state)[i], apply(state.joint_matrices[0], state.mesh->positions[i])) <
+              1.0e-3f);
     }
 
     float t = 0.0f;
     for (int i = 0; i < 64 * 6; ++i)
     {
         t += static_cast<float>(tests::physics_fixture::step_seconds);
-        state.joint_matrices = {joint_at(t)};
+        state.joint_matrices = {math::dmat4{joint_at(t)}};
         fixture.world.step(tests::physics_fixture::step_seconds);
         const math::mat4& joint = state.joint_matrices[0];
         for (std::size_t p = 0; p < state.current.size(); ++p)
         {
-            REQUIRE(finite(state.current[p]));
-            const float off = math::distance(state.current[p], apply(joint, state.mesh->positions[p]));
+            REQUIRE(finite(particles_of(state)[p]));
+            const float off = math::distance(particles_of(state)[p], apply(joint, state.mesh->positions[p]));
             // The top edge on its joint; the rest within its max distance.
             REQUIRE(off <= state.mesh->max_distances[p] + 1.0e-3f);
         }
@@ -447,8 +462,8 @@ TEST_CASE("soft body: a skinned cloth follows its joint within its max distances
     float most = 0.0f;
     for (std::size_t p = 0; p < state.current.size(); ++p)
     {
-        most =
-            std::max(most, math::distance(state.current[p], apply(state.joint_matrices[0], state.mesh->positions[p])));
+        most = std::max(
+            most, math::distance(particles_of(state)[p], apply(state.joint_matrices[0], state.mesh->positions[p])));
     }
     CHECK(most > 0.05f);
     CHECK_FALSE(state.sleeping);
@@ -469,14 +484,14 @@ TEST_CASE("soft body: a back stop keeps a skinned cloth off the side behind it")
         state.mesh = mesh;
         state.settings.back_stop_distance = back_stop;
         state.settings.back_stop_radius = 2.0f;
-        state.joint_matrices = {math::translate(math::vec3{0.0f, 0.0f, 2.0f})};
+        state.joint_matrices = {math::dmat4{math::translate(math::vec3{0.0f, 0.0f, 2.0f})}};
         fixture.world.attach(owner, state);
         for (int i = 0; i < 64 * 2; ++i)
         {
             fixture.world.step(tests::physics_fixture::step_seconds);
         }
         float low = 10.0f;
-        for (const math::vec3& p : state.current)
+        for (const math::vec3& p : particles_of(state))
         {
             low = std::min(low, p.z);
         }

@@ -87,37 +87,37 @@ void runtime::water_component::on_active_changed(node& owner, bool active)
     }
 }
 
-bool runtime::water_component::covers(const node& owner, float x, float y) const
+bool runtime::water_component::covers(const node& owner, double x, double y) const
 {
     if (body == rendering_engine::water_body::ocean)
     {
         return true;
     }
-    const math::mat4 world = owner.world_matrix();
-    const math::vec4 local = math::inverse(world) * math::vec4{x, y, world.data()[14], 1.0f};
+    const math::dmat4 world = owner.world_matrix();
+    const math::vec3 local = math::transform_point(math::inverse(world), math::dvec3{x, y, world.m[14]});
     return std::fabs(local.x) <= 0.5f * size.x && std::fabs(local.y) <= 0.5f * size.y;
 }
 
 std::optional<rendering_engine::water_surface_sample>
-runtime::water_component::surface_at(const node& owner, float x, float y, double time) const
+runtime::water_component::surface_at(const node& owner, double x, double y, double time) const
 {
     if (!covers(owner, x, y))
     {
         return std::nullopt;
     }
-    rendering_engine::water_surface_sample sample =
-        rendering_engine::water_surface_at(waves, math::vec2{x, y}, static_cast<float>(time));
+    rendering_engine::water_surface_sample sample = rendering_engine::water_surface_at(
+        waves, math::vec2{static_cast<float>(x), static_cast<float>(y)}, static_cast<float>(time));
     sample.height += static_cast<float>(owner.world_matrix().data()[14]);
     return sample;
 }
 
 std::optional<rendering_engine::water_surface_sample>
-runtime::water_component::surface_at(const node& owner, float x, float y) const
+runtime::water_component::surface_at(const node& owner, double x, double y) const
 {
     return surface_at(owner, x, y, clock_of(owner));
 }
 
-std::optional<float> runtime::water_component::height_at(const node& owner, float x, float y) const
+std::optional<float> runtime::water_component::height_at(const node& owner, double x, double y) const
 {
     const std::optional<rendering_engine::water_surface_sample> sample = surface_at(owner, x, y);
     return sample.has_value() ? std::optional<float>{sample->height} : std::nullopt;

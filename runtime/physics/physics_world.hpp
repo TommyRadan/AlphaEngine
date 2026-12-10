@@ -22,6 +22,7 @@
 #include <vector>
 
 #include <core/export.hpp>
+#include <core/math/dvec3.hpp>
 #include <core/math/quat.hpp>
 #include <core/math/ray.hpp>
 #include <core/math/vec3.hpp>
@@ -52,8 +53,8 @@ namespace runtime::physics
     {
         /** @brief The node whose rigidbody / collider / character was hit. */
         runtime::node* node{nullptr};
-        /** @brief World-space hit point: where the ray, or the cast shape, touches the body's surface. */
-        core::math::vec3 point{};
+        /** @brief World-space hit point: where the ray, or the cast shape, touches the body's surface, in doubles. */
+        core::math::dvec3 point{};
         /** @brief World-space surface normal at @ref point, facing back towards the ray or the shape. */
         core::math::vec3 normal{};
         /**
@@ -304,7 +305,7 @@ namespace runtime::physics
          * unless @p include_triggers is set. Sees the bodies as of the last
          * step: one added since then is not in the world yet.
          */
-        std::optional<raycast_hit> raycast(const core::math::ray& ray,
+        std::optional<raycast_hit> raycast(const core::math::dray& ray,
                                            float max_distance,
                                            bool include_triggers = false,
                                            std::uint32_t layer_mask = all_layers) const;
@@ -315,7 +316,7 @@ namespace runtime::physics
          *        characters, and the parts of their ragdolls), as a line of
          *        sight from a node that has a body of its own to another does.
          */
-        std::optional<raycast_hit> raycast(const core::math::ray& ray,
+        std::optional<raycast_hit> raycast(const core::math::dray& ray,
                                            float max_distance,
                                            bool include_triggers,
                                            std::uint32_t layer_mask,
@@ -330,7 +331,7 @@ namespace runtime::physics
          * bodies as of the last step, as @ref raycast does. Empty for a
          * radius that is not positive and finite.
          */
-        std::vector<runtime::node*> overlap_sphere(const core::math::vec3& center,
+        std::vector<runtime::node*> overlap_sphere(const core::math::dvec3& center,
                                                    float radius,
                                                    bool include_triggers = false,
                                                    std::uint32_t layer_mask = all_layers) const;
@@ -341,7 +342,7 @@ namespace runtime::physics
          *        @ref overlap_sphere reports them. Empty for a box with a
          *        half extent that is not positive and finite.
          */
-        std::vector<runtime::node*> overlap_box(const core::math::vec3& center,
+        std::vector<runtime::node*> overlap_box(const core::math::dvec3& center,
                                                 const core::math::vec3& half_extents,
                                                 const core::math::quat& rotation,
                                                 bool include_triggers = false,
@@ -355,7 +356,7 @@ namespace runtime::physics
          *        a radius that is not positive and finite or a half height
          *        that is negative or not finite.
          */
-        std::vector<runtime::node*> overlap_capsule(const core::math::vec3& center,
+        std::vector<runtime::node*> overlap_capsule(const core::math::dvec3& center,
                                                     float radius,
                                                     float half_height,
                                                     const core::math::quat& rotation,
@@ -373,7 +374,7 @@ namespace runtime::physics
          * as @ref raycast does. Nothing for a radius or distance that is not
          * positive and finite, or a zero direction.
          */
-        std::optional<raycast_hit> sphere_cast(const core::math::vec3& center,
+        std::optional<raycast_hit> sphere_cast(const core::math::dvec3& center,
                                                float radius,
                                                const core::math::vec3& direction,
                                                float max_distance,
@@ -387,7 +388,7 @@ namespace runtime::physics
          *        reports it. Nothing for a box with a half extent that is not
          *        positive and finite.
          */
-        std::optional<raycast_hit> box_cast(const core::math::vec3& center,
+        std::optional<raycast_hit> box_cast(const core::math::dvec3& center,
                                             const core::math::vec3& half_extents,
                                             const core::math::quat& rotation,
                                             const core::math::vec3& direction,
@@ -400,7 +401,7 @@ namespace runtime::physics
          *        centred on @p center, meets moving @p max_distance along
          *        @p direction, as @ref sphere_cast reports it.
          */
-        std::optional<raycast_hit> capsule_cast(const core::math::vec3& center,
+        std::optional<raycast_hit> capsule_cast(const core::math::dvec3& center,
                                                 float radius,
                                                 float half_height,
                                                 const core::math::quat& rotation,

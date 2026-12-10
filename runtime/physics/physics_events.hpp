@@ -17,6 +17,7 @@
 
 #pragma once
 
+#include <core/math/dvec3.hpp>
 #include <core/math/vec3.hpp>
 
 namespace runtime
@@ -63,9 +64,9 @@ namespace runtime::physics
         runtime::node* other{nullptr};
         /**
          * @brief A world-space contact point on @ref self's surface. For
-         *        @c exit, the last point seen while in contact.
+         *        @c exit, the last point seen while in contact, in doubles.
          */
-        core::math::vec3 point{};
+        core::math::dvec3 point{};
         /**
          * @brief World-space contact normal pointing from @ref self towards
          *        @ref other. For @c exit, the last normal seen.

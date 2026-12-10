@@ -530,9 +530,9 @@ namespace runtime
          *        parent of the node its top joint is bound to
          *        (@ref bind_node), turned by that binding's pre-rotation, or
          *        the animator's node's world matrix when the top joint is
-         *        bound to no node.
+         *        bound to no node. In doubles, as world matrices are.
          */
-        core::math::mat4 model_to_world(std::size_t joint = 0) const;
+        core::math::dmat4 model_to_world(std::size_t joint = 0) const;
 
         /** @brief The node joint @p joint is bound to (@ref bind_node), or null. */
         node* bound_node(std::size_t joint) const;

@@ -18,6 +18,7 @@
 #include <string>
 #include <vector>
 
+#include <core/math/dvec3.hpp>
 #include <core/math/vec3.hpp>
 #include <runtime/node_handle.hpp>
 
@@ -220,7 +221,7 @@ namespace runtime::physics
         /** @brief Whether it touches the ground. */
         bool contact{false};
         /** @brief Where it touches, in world space; meaningful with @ref contact. */
-        core::math::vec3 contact_point{};
+        core::math::dvec3 contact_point{};
         /** @brief The node of the body it stands on; meaningful with @ref contact. */
         runtime::node_handle contact_node{};
         /** @brief The suspension's length, from its attachment point to the wheel's centre. */

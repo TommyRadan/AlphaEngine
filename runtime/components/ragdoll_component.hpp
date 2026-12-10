@@ -129,7 +129,7 @@ namespace runtime
          *        @p point by @p impulse at @p point (world space) at the next
          *        step: a hit there.
          */
-        void add_impulse_at(const core::math::vec3& impulse, const core::math::vec3& point);
+        void add_impulse_at(const core::math::vec3& impulse, const core::math::dvec3& point);
         /** @brief Sets every dynamic part's velocity (metres per second) at the next step. */
         void set_velocity(const core::math::vec3& velocity);
 
@@ -173,7 +173,7 @@ namespace runtime
          *        step (its joint's position, world space), or nothing when
          *        the ragdoll has no part there or no bodies.
          */
-        std::optional<core::math::vec3> part_position(std::string_view joint) const;
+        std::optional<core::math::dvec3> part_position(std::string_view joint) const;
 
         /**
          * @brief Calls @p listener for every collision a part is in, after

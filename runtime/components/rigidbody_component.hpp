@@ -103,13 +103,13 @@ namespace runtime
          *        force, as one held up by water does; @ref wake_up wakes it
          *        in time for the force to push it at the next step.
          */
-        void add_force_at(const core::math::vec3& force, const core::math::vec3& point, bool wake = true);
+        void add_force_at(const core::math::vec3& force, const core::math::dvec3& point, bool wake = true);
         /** @brief Adds a torque (N m) for the next step. */
         void add_torque(const core::math::vec3& torque);
         /** @brief Applies an impulse (N s) through the centre of mass at the next step. */
         void add_impulse(const core::math::vec3& impulse);
         /** @brief Applies an impulse (N s) at world-space @p point at the next step. */
-        void add_impulse_at(const core::math::vec3& impulse, const core::math::vec3& point);
+        void add_impulse_at(const core::math::vec3& impulse, const core::math::dvec3& point);
         /** @brief Applies an angular impulse (N m s) at the next step. */
         void add_angular_impulse(const core::math::vec3& impulse);
 

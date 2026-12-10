@@ -1006,7 +1006,7 @@ namespace
         // the simulation's clock, or nil off a lake.
         type["height_at"] = runtime::scripting::function_member(
             type.lua_state(),
-            [](const water_ref& self, float x, float y) -> sol::optional<float>
+            [](const water_ref& self, double x, double y) -> sol::optional<float>
             {
                 const std::optional<float> height = self.resolve().height_at(self.owner.resolve(), x, y);
                 return height.has_value() ? sol::optional<float>{*height} : sol::nullopt;
@@ -1014,7 +1014,7 @@ namespace
         // The surface's unit normal there, or nil off a lake.
         type["normal_at"] = runtime::scripting::function_member(
             type.lua_state(),
-            [](const water_ref& self, float x, float y) -> sol::optional<math::vec3>
+            [](const water_ref& self, double x, double y) -> sol::optional<math::vec3>
             {
                 const std::optional<rendering_engine::water_surface_sample> sample =
                     self.resolve().surface_at(self.owner.resolve(), x, y);
@@ -1097,7 +1097,7 @@ namespace
                                                                 { self.resolve().add_force(force); });
         type["add_force_at"] = runtime::scripting::function_member(
             type.lua_state(),
-            [](const rigidbody_ref& self, const math::vec3& force, const math::vec3& point)
+            [](const rigidbody_ref& self, const math::vec3& force, const math::dvec3& point)
             { self.resolve().add_force_at(force, point); });
         type["add_torque"] = runtime::scripting::function_member(type.lua_state(),
                                                                  [](const rigidbody_ref& self, const math::vec3& torque)
@@ -1107,7 +1107,7 @@ namespace
             [](const rigidbody_ref& self, const math::vec3& impulse) { self.resolve().add_impulse(impulse); });
         type["add_impulse_at"] = runtime::scripting::function_member(
             type.lua_state(),
-            [](const rigidbody_ref& self, const math::vec3& impulse, const math::vec3& point)
+            [](const rigidbody_ref& self, const math::vec3& impulse, const math::dvec3& point)
             { self.resolve().add_impulse_at(impulse, point); });
         type["add_angular_impulse"] = runtime::scripting::function_member(
             type.lua_state(),
@@ -1300,7 +1300,7 @@ namespace
                                                 { return self.resolve().recover(blend_seconds.value_or(0.0f)); });
         type["add_impulse"] = runtime::scripting::function_member(
             type.lua_state(),
-            [](const ragdoll_ref& self, const math::vec3& impulse, sol::optional<math::vec3> point)
+            [](const ragdoll_ref& self, const math::vec3& impulse, sol::optional<math::dvec3> point)
             {
                 if (point)
                 {
@@ -1316,10 +1316,10 @@ namespace
             [](const ragdoll_ref& self, const math::vec3& velocity) { self.resolve().set_velocity(velocity); });
         type["part_position"] = runtime::scripting::function_member(
             type.lua_state(),
-            [](const ragdoll_ref& self, const std::string& joint) -> sol::optional<math::vec3>
+            [](const ragdoll_ref& self, const std::string& joint) -> sol::optional<math::dvec3>
             {
-                const std::optional<math::vec3> position = self.resolve().part_position(joint);
-                return position ? sol::optional<math::vec3>{*position} : sol::nullopt;
+                const std::optional<math::dvec3> position = self.resolve().part_position(joint);
+                return position ? sol::optional<math::dvec3>{*position} : sol::nullopt;
             });
     }
 
@@ -1383,7 +1383,7 @@ namespace
             type.lua_state(), [](const soft_body_ref& self) { self.resolve().rebuild(); });
         type["particle_position"] = runtime::scripting::function_member(
             type.lua_state(),
-            [](const soft_body_ref& self, std::size_t index) -> sol::optional<math::vec3>
+            [](const soft_body_ref& self, std::size_t index) -> sol::optional<math::dvec3>
             {
                 const runtime::soft_body_component& body = self.resolve();
                 if (index < 1 || index > body.particle_count() || !body.is_simulated())
@@ -1464,7 +1464,7 @@ namespace
             });
         type["break_at"] = runtime::scripting::function_member(
             type.lua_state(),
-            [](const destructible_ref& self, const math::vec3& point, sol::optional<math::vec3> impulse)
+            [](const destructible_ref& self, const math::dvec3& point, sol::optional<math::vec3> impulse)
             {
                 runtime::node& owner = self.owner.resolve();
                 return self.resolve().break_apart(owner, point, impulse.value_or(math::vec3{}));

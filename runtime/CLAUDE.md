@@ -175,6 +175,7 @@ the engine's own types are registered by `runtime::default_type_registry` when i
 because a `REFLECT_TYPES()` block is a static initialiser, which the linker drops with any object of a static library that nothing references.
 
 `runtime::physics::world` (`runtime/physics/`) wraps Jolt Physics, stepped at the fixed rate in the scheduler's `physics` stage;
+Jolt is built in double precision (`DOUBLE_PRECISION`), and the world takes and reports positions in doubles (body poses and their interpolation, query origins and hits, contact points, ragdoll part poses, forces at a point, soft-body particles relative to a double origin, buoyancy), so a body 100 km out behaves as one at the origin;
 Jolt runs its jobs on the engine's `core::job_pool` (a `JPH::JobSystemWithBarrier` over it, handed to `world::init`) and starts no threads of its own;
 a `character_controller_component` walks its node through the same world as a character on Jolt's `CharacterVirtual` (slopes, steps, ground detection, pushing and being pushed, moving platforms),
 moved each fixed step before the bodies are simulated;

@@ -24,6 +24,7 @@
 #include <vector>
 
 #include <core/export.hpp>
+#include <core/math/dvec3.hpp>
 #include <core/math/quat.hpp>
 #include <core/math/vec3.hpp>
 #include <runtime/node_handle.hpp>
@@ -196,7 +197,7 @@ namespace runtime::physics
     struct point_force
     {
         core::math::vec3 force{};
-        core::math::vec3 point{};
+        core::math::dvec3 point{};
         /**
          * @brief For a force: whether it wakes a sleeping body and keeps it
          *        awake while it is applied. Without, it pushes an awake body
@@ -213,9 +214,9 @@ namespace runtime::physics
      */
     struct simulated_pose
     {
-        core::math::vec3 position{};
+        core::math::dvec3 position{};
         core::math::quat rotation{};
-        core::math::vec3 center_of_mass{};
+        core::math::dvec3 center_of_mass{};
     };
 
     /**
@@ -693,7 +694,7 @@ namespace runtime::physics
     /** @brief Where a ragdoll part's body is, or is to be, in world space. */
     struct ragdoll_part_pose
     {
-        core::math::vec3 position{};
+        core::math::dvec3 position{};
         core::math::quat rotation{};
     };
 
@@ -703,7 +704,7 @@ namespace runtime::physics
         /** @brief Newton seconds, in world space. */
         core::math::vec3 impulse{};
         /** @brief Where it pushes, in world space, when @ref at_point is set: the part nearest takes it there. */
-        core::math::vec3 point{};
+        core::math::dvec3 point{};
         /** @brief Off: every dynamic part takes its share by mass, pushing the whole ragdoll without turning it. */
         bool at_point{false};
     };

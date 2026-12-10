@@ -109,12 +109,13 @@ namespace runtime
         float density{1000.0f};
 
         /**
-         * @brief Whether the world point (@p x, @p y) lies over the water,
+         * @brief Whether the world point (@p x, @p y), in doubles as world
+         *        positions are, lies over the water,
          *        with @p owner, the node the component is attached to,
          *        placing it: anywhere for an ocean, within its rectangle for
          *        a lake.
          */
-        bool covers(const node& owner, float x, float y) const;
+        bool covers(const node& owner, double x, double y) const;
 
         /**
          * @brief The surface over the world point (@p x, @p y) at @p time
@@ -122,13 +123,13 @@ namespace runtime
          *        its height in the world and its normal; nothing off a lake.
          */
         std::optional<rendering_engine::water_surface_sample>
-        surface_at(const node& owner, float x, float y, double time) const;
+        surface_at(const node& owner, double x, double y, double time) const;
 
         /** @brief @ref surface_at now, at the time of the simulation's clock (@ref clock_of). */
-        std::optional<rendering_engine::water_surface_sample> surface_at(const node& owner, float x, float y) const;
+        std::optional<rendering_engine::water_surface_sample> surface_at(const node& owner, double x, double y) const;
 
         /** @brief The surface's height in the world over the world point (@p x, @p y) now; nothing off a lake. */
-        std::optional<float> height_at(const node& owner, float x, float y) const;
+        std::optional<float> height_at(const node& owner, double x, double y) const;
 
         /**
          * @brief The seconds of the simulation's clock of @p owner's engine:

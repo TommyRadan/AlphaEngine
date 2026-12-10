@@ -52,7 +52,7 @@ namespace
         for (const physics::buoyancy_force& entry : forces)
         {
             sum.force = sum.force + entry.force;
-            sum.torque = sum.torque + math::cross(entry.point - about, entry.force);
+            sum.torque = sum.torque + math::cross(math::vec3{entry.point - about}, entry.force);
         }
         return sum;
     }
@@ -60,14 +60,14 @@ namespace
     // Still water of density 1000 at the height @p height everywhere.
     physics::buoyancy_surface still_water(float height)
     {
-        return [height](float, float) { return std::optional<physics::buoyancy_water>{{height, 1000.0f}}; };
+        return [height](double, double) { return std::optional<physics::buoyancy_water>{{height, 1000.0f}}; };
     }
 
     // A body at @p position, turned by @p rotation, with its centre of mass at its origin.
     physics::buoyancy_body body_at(const math::vec3& position, float mass, const math::quat& rotation = {})
     {
         physics::buoyancy_body body;
-        body.world = math::translate(position) * math::to_mat4(rotation);
+        body.world = math::dmat4{math::translate(position) * math::to_mat4(rotation)};
         body.center_of_mass = position;
         body.mass = mass;
         return body;
