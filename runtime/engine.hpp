@@ -97,6 +97,7 @@ namespace runtime
 {
     struct save_games;
     struct script_host;
+    class ui_file_watcher;
     class network_hub;
     class localization;
     class content_chunks;
@@ -354,6 +355,9 @@ namespace runtime
         std::unique_ptr<platform::window> window;
         std::unique_ptr<rendering_engine::gpu::device> gpu;
         std::unique_ptr<rendering_engine::asset_cache> assets;
+        // Tools builds over loose content: reloads the UI documents and stylesheets live documents read when their
+        // files change (runtime/ui_reload.hpp), polled once a second; null otherwise.
+        std::unique_ptr<runtime::ui_file_watcher> ui_reload;
         // The GUID of every asset under the content root, made and scanned
         // by init once the root is mounted; the asset cache loads by GUID
         // through it. It writes missing meta files only in tools builds.
@@ -492,5 +496,7 @@ namespace runtime
         // The engine's own systems; dropped in quit, before the subsystems
         // they run go down.
         std::vector<system_registration> m_engine_systems;
+        // Seconds of real time since the UI file watcher last polled.
+        double m_ui_reload_wait{0.0};
     };
 } // namespace runtime
