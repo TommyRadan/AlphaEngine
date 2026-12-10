@@ -15,6 +15,7 @@
 #include <string>
 
 #include <assets/world_layout.hpp>
+#include <core/math/dvec3.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/world_streaming.hpp>
 
@@ -44,8 +45,39 @@ void runtime::scripting::bind_world_streaming(script_host::state& host)
     table["unload"] = [owner]() { streamer_of(*owner).unload_world(); };
     // world.loaded(): whether a world is loaded or asked for.
     table["loaded"] = [owner]() { return streamer_of(*owner).has_world(); };
+    // world.add_source(position, radius, options): a source with no node at a world position, loading the cells
+    // within radius on a grid without a loading range; options may give activation_radius (negative: activates
+    // all it loads) and priority. Returns its id, which move_source, set_source and remove_source take.
+    table["add_source"] = [owner](const core::math::dvec3& position, float radius, sol::optional<sol::table> options)
+    {
+        runtime::streaming_source_settings settings;
+        settings.radius = radius;
+        if (options)
+        {
+            settings.activation_radius = options->get_or("activation_radius", settings.activation_radius);
+            settings.priority = options->get_or("priority", settings.priority);
+        }
+        return streamer_of(*owner).add_source(position, settings);
+    };
+    // world.move_source(id, position): moves a node-less source; false for an id that names none.
+    table["move_source"] = [owner](runtime::streaming_source_id id, const core::math::dvec3& position)
+    { return streamer_of(*owner).move_source(id, position); };
+    // world.set_source(id, radius, options): gives a node-less source new settings, as add_source takes them.
+    table["set_source"] = [owner](runtime::streaming_source_id id, float radius, sol::optional<sol::table> options)
+    {
+        runtime::streaming_source_settings settings;
+        settings.radius = radius;
+        if (options)
+        {
+            settings.activation_radius = options->get_or("activation_radius", settings.activation_radius);
+            settings.priority = options->get_or("priority", settings.priority);
+        }
+        return streamer_of(*owner).set_source_settings(id, settings);
+    };
+    // world.remove_source(id): takes a node-less source away; false for an id that names none.
+    table["remove_source"] = [owner](runtime::streaming_source_id id) { return streamer_of(*owner).remove_source(id); };
     // world.cells(): every cell of the loaded world, in its order, as { name, grid, scene, state, activated, hlod,
-    // gap, min, max }: state reads "loaded" for a cell instantiated, activated or not.
+    // gap, priority, min, max }: state reads "loaded" for a cell instantiated, activated or not.
     table["cells"] = [owner](sol::this_state state)
     {
         const runtime::world_streamer& streamer = streamer_of(*owner);
@@ -58,7 +90,7 @@ void runtime::scripting::bind_world_streaming(script_host::state& host)
         for (std::size_t index = 0; index < count; ++index)
         {
             const assets::world_cell& cell = layout->cells[index];
-            sol::table entry = lua.create_table(0, 9);
+            sol::table entry = lua.create_table(0, 10);
             entry["name"] = cell.name;
             entry["grid"] = stats.grids.empty() ? std::string{} : stats.grids[statuses[index].grid].name;
             entry["scene"] = runtime::world_streamer::scene_name(cell).c_str();
@@ -69,6 +101,7 @@ void runtime::scripting::bind_world_streaming(script_host::state& host)
             entry["activated"] = activated;
             entry["hlod"] = std::string{runtime::to_string(statuses[index].hlod)};
             entry["gap"] = statuses[index].gap;
+            entry["priority"] = statuses[index].priority;
             entry["min"] = cell.min;
             entry["max"] = cell.max;
             out[index + 1] = entry;
@@ -76,13 +109,13 @@ void runtime::scripting::bind_world_streaming(script_host::state& host)
         return out;
     };
     // world.stats(): what the streamer did, as { ms, peak_ms, loaded, activated, pending, hlods, peak_hlods,
-    // peak_loaded, cells_loaded, cells_unloaded, grids }, grids holding each grid's { name, ms, peak_ms, loaded,
-    // activated, pending, peak_loaded } in the world's order.
+    // peak_loaded, cells_loaded, cells_unloaded, sources, grids }, grids holding each grid's { name, ms, peak_ms,
+    // loaded, activated, pending, peak_loaded } in the world's order.
     table["stats"] = [owner](sol::this_state state)
     {
         const runtime::world_streaming_stats& stats = streamer_of(*owner).stats();
         sol::state_view lua{state};
-        sol::table out = lua.create_table(0, 11);
+        sol::table out = lua.create_table(0, 12);
         out["ms"] = stats.last_ms;
         out["peak_ms"] = stats.peak_ms;
         out["loaded"] = stats.loaded;
@@ -93,6 +126,7 @@ void runtime::scripting::bind_world_streaming(script_host::state& host)
         out["peak_loaded"] = stats.peak_loaded;
         out["cells_loaded"] = stats.cells_loaded;
         out["cells_unloaded"] = stats.cells_unloaded;
+        out["sources"] = stats.sources;
         sol::table grids = lua.create_table(static_cast<int>(stats.grids.size()), 0);
         for (std::size_t index = 0; index < stats.grids.size(); ++index)
         {

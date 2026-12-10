@@ -14,7 +14,8 @@
  *     "version": 2,
  *     "persistent_level": "scenes/world.scene.json",
  *     "streaming": { "unload_margin": 8.0, "max_loaded_cells": 32, "budget_ms": 2.0,
- *                    "hlod_distance": 512.0, "max_loaded_hlods": 64 },
+ *                    "hlod_distance": 512.0, "max_loaded_hlods": 64,
+ *                    "camera_radius": 128.0, "camera_activation_radius": 64.0, "camera_priority": 0 },
  *     "grids": [
  *         { "name": "buildings", "cell_size": 128.0, "loading_range": 384.0, "max_loaded_cells": 16, "budget_ms": 1.0
  * }, { "name": "props", "cell_size": 32.0, "loading_range": 64.0 }
@@ -87,6 +88,16 @@ namespace assets
         float hlod_distance{0.0f};
         /** @brief The most HLODs drawn or loading at once; the nearest win. */
         std::uint32_t max_loaded_hlods{64};
+        /**
+         * @brief How far around the active camera cells load, in metres,
+         *        the camera standing as a source beside the nodes; 0 for no
+         *        such source.
+         */
+        float camera_radius{0.0f};
+        /** @brief How far around the active camera loaded cells are activated; negative for all it loads. */
+        float camera_activation_radius{-1.0f};
+        /** @brief The camera source's priority (see @c runtime::world_streamer). */
+        std::int32_t camera_priority{0};
     };
 
     /** @brief One grid of a world: the cells on it stream by its range, limit and budget. */

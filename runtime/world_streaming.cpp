@@ -28,6 +28,8 @@
 #include <core/profiler.hpp>
 #include <core/vfs/async_io.hpp>
 #include <core/vfs/vfs.hpp>
+#include <rendering_engine/render_proxies.hpp>
+#include <rendering_engine/render_world.hpp>
 #include <runtime/components/streaming_source_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
@@ -57,7 +59,14 @@ namespace
         math::dvec3 position{};
         float radius{0.0f};
         float activation{-1.0f};
+        std::int32_t priority{0};
     };
+
+    // Whether cell @p a goes before cell @p b among those wanted: the higher priority, then the nearer.
+    bool wanted_before(const runtime::cell_status& a, const runtime::cell_status& b) noexcept
+    {
+        return a.priority != b.priority ? a.priority > b.priority : a.gap < b.gap;
+    }
 
     // How far @p point lies from the box [@p min, @p max]; 0 inside it. Measured in doubles and given as a float,
     // so a source far from the origin measures as one near it.
@@ -179,6 +188,15 @@ struct runtime::world_streamer::state
     std::vector<std::vector<std::size_t>> grid_cells;
     // Whether the last update found any source: without one, the cells stay as they are.
     bool has_sources{false};
+    // The sources with no node, which outlive the worlds they stream, and the id the next one gets.
+    struct free_source
+    {
+        streaming_source_id id{0};
+        math::dvec3 position{};
+        streaming_source_settings settings{};
+    };
+    std::vector<free_source> free_sources;
+    streaming_source_id next_source_id{1};
     // Per cell, whether neither its grid nor any source gives an activation range, so that it runs whenever it is
     // loaded, as every cell of a world without activation ranges does.
     std::vector<bool> activates_on_load;
@@ -497,17 +515,43 @@ struct runtime::world_streamer::state
         layout = std::move(next);
     }
 
+    // Every source this update: the nodes', the node-less ones and, where the world asks for it, the active camera
+    // as the last frame drew it (its pose in the render world is relative to the render origin).
     std::vector<source> gather_sources()
     {
         std::vector<source> sources;
         for (std::size_t index = 0; index < scenes.scene_count(); ++index)
         {
             scenes.scene_at(index).each_visited<streaming_source_component>(
-                [&sources](node& owner, streaming_source_component& component) {
-                    sources.push_back(
-                        {owner.world_position(), std::max(component.radius, 0.0f), component.activation_radius});
+                [&sources](node& owner, streaming_source_component& component)
+                {
+                    sources.push_back({owner.world_position(),
+                                       std::max(component.radius, 0.0f),
+                                       component.activation_radius,
+                                       component.priority});
                 });
         }
+        for (const free_source& free : free_sources)
+        {
+            sources.push_back({free.position,
+                               std::max(free.settings.radius, 0.0f),
+                               free.settings.activation_radius,
+                               free.settings.priority});
+        }
+        const assets::world_streaming_settings& settings = layout->streaming;
+        const rendering_engine::render_world* view = scenes.persistent_scene().world();
+        if (settings.camera_radius > 0.0f && view != nullptr)
+        {
+            if (const rendering_engine::camera_proxy* camera = view->camera(view->active_camera()))
+            {
+                const float* m = camera->world.data();
+                sources.push_back({view->render_origin() + math::dvec3{math::vec3{m[12], m[13], m[14]}},
+                                   settings.camera_radius,
+                                   settings.camera_activation_radius,
+                                   settings.camera_priority});
+            }
+        }
+        stats.sources = static_cast<std::uint32_t>(sources.size());
         return sources;
     }
 
@@ -616,6 +660,7 @@ struct runtime::world_streamer::state
             activates_on_load[index] = grid.activation_range <= 0.0f && !sources_activate;
             float gap = std::numeric_limits<float>::infinity();
             float activation_gap = std::numeric_limits<float>::infinity();
+            std::optional<std::int32_t> priority;
             for (const source& from : sources)
             {
                 const float distance =
@@ -626,10 +671,15 @@ struct runtime::world_streamer::state
                                                                       : range;
                 gap = std::min(gap, distance - range);
                 activation_gap = std::min(activation_gap, distance - activation);
+                if (distance <= range)
+                {
+                    priority = std::max(priority.value_or(from.priority), from.priority);
+                }
                 nearest[index] = std::min(nearest[index], distance);
             }
             statuses[index].gap = gap;
             statuses[index].activation_gap = activation_gap;
+            statuses[index].priority = priority.value_or(0);
         }
 
         for (std::size_t grid = 0; grid < grids.size(); ++grid)
@@ -687,32 +737,50 @@ struct runtime::world_streamer::state
         }
         std::stable_sort(wanted.begin(),
                          wanted.end(),
-                         [this](std::size_t a, std::size_t b) { return statuses[a].gap < statuses[b].gap; });
+                         [this](std::size_t a, std::size_t b) { return wanted_before(statuses[a], statuses[b]); });
 
-        // At the limit, the slots the wanted cells need come first from the
-        // unloads already due, then from the cells kept by the margin alone,
-        // the farthest first: one on its way in is dropped, a loaded one
-        // joins the unloads. A cell within reach is never evicted.
+        // At the limit, each wanted cell, in order, takes a slot free or
+        // freed by an unload already due; else it makes one by evicting the
+        // grid's cell kept by the margin alone, the farthest first, and then
+        // a cell within reach of sources of lower priority alone, the lowest
+        // priority and then the farthest first: one on its way in is
+        // dropped, a loaded one joins the unloads. A cell a source of the
+        // wanted cell's priority or higher reaches is never evicted.
         const std::uint32_t limit = rules.max_loaded_cells;
-        const std::size_t free_slots = active < limit ? limit - active : 0;
-        std::size_t short_by =
-            wanted.size() > free_slots + unloads.size() ? wanted.size() - free_slots - unloads.size() : 0;
-        if (short_by > 0)
+        std::size_t slots = (active < limit ? limit - active : 0) + unloads.size();
+        if (wanted.size() > slots)
         {
             std::vector<std::size_t> kept;
+            std::vector<std::size_t> reached;
             for (const std::size_t index : members)
             {
                 const cell_status& status = statuses[index];
-                if (status.gap > 0.0f && status.gap <= settings.unload_margin &&
-                    (in_flight(status.state) || instantiated(status.state)))
+                if (!in_flight(status.state) && !instantiated(status.state))
+                {
+                    continue;
+                }
+                if (std::find(unloads.begin(), unloads.end(), index) != unloads.end())
+                {
+                    continue;
+                }
+                if (status.gap > 0.0f && status.gap <= settings.unload_margin)
                 {
                     kept.push_back(index);
                 }
+                else if (status.gap <= 0.0f)
+                {
+                    reached.push_back(index);
+                }
             }
-            std::stable_sort(kept.begin(), kept.end(), farthest_first);
-            for (std::size_t victim = 0; victim < kept.size() && short_by > 0; ++victim, --short_by)
+            // Popped from the back: the farthest kept cell last, the lowest-priority, farthest reached cell last.
+            std::stable_sort(kept.begin(),
+                             kept.end(),
+                             [this](std::size_t a, std::size_t b) { return statuses[a].gap < statuses[b].gap; });
+            std::stable_sort(reached.begin(),
+                             reached.end(),
+                             [this](std::size_t a, std::size_t b) { return wanted_before(statuses[a], statuses[b]); });
+            const auto evict = [&](std::size_t index)
             {
-                const std::size_t index = kept[victim];
                 if (in_flight(statuses[index].state))
                 {
                     drop(work[index].cell, statuses[index].state);
@@ -721,6 +789,28 @@ struct runtime::world_streamer::state
                 else
                 {
                     unloads.push_back(index);
+                }
+            };
+            for (const std::size_t index : wanted)
+            {
+                if (slots > 0)
+                {
+                    --slots;
+                    continue;
+                }
+                if (!kept.empty())
+                {
+                    evict(kept.back());
+                    kept.pop_back();
+                }
+                else if (!reached.empty() && statuses[reached.back()].priority < statuses[index].priority)
+                {
+                    evict(reached.back());
+                    reached.pop_back();
+                }
+                else
+                {
+                    break;
                 }
             }
         }
@@ -854,6 +944,8 @@ struct runtime::world_streamer::state
     void instantiate_ready()
     {
         const auto nearest_first = [this](std::size_t a, std::size_t b) { return statuses[a].gap < statuses[b].gap; };
+        const auto first_wanted = [this](std::size_t a, std::size_t b)
+        { return wanted_before(statuses[a], statuses[b]); };
         for (std::size_t grid = 0; grid < grids.size(); ++grid)
         {
             const clock::time_point start = clock::now();
@@ -865,7 +957,7 @@ struct runtime::world_streamer::state
                     cells.push_back(index);
                 }
             }
-            std::stable_sort(cells.begin(), cells.end(), nearest_first);
+            std::stable_sort(cells.begin(), cells.end(), first_wanted);
             bool first = true;
             for (const std::size_t index : cells)
             {
@@ -1343,6 +1435,54 @@ void runtime::world_streamer::restore(saved_world world)
     }
     m_state->requested = std::move(*world.m_request);
     m_state->unload_requested = false;
+}
+
+runtime::streaming_source_id runtime::world_streamer::add_source(const core::math::dvec3& position,
+                                                                 const streaming_source_settings& settings)
+{
+    state& self = *m_state;
+    const streaming_source_id id = self.next_source_id++;
+    self.free_sources.push_back({.id = id, .position = position, .settings = settings});
+    return id;
+}
+
+bool runtime::world_streamer::move_source(streaming_source_id id, const core::math::dvec3& position)
+{
+    for (state::free_source& free : m_state->free_sources)
+    {
+        if (free.id == id)
+        {
+            free.position = position;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool runtime::world_streamer::set_source_settings(streaming_source_id id, const streaming_source_settings& settings)
+{
+    for (state::free_source& free : m_state->free_sources)
+    {
+        if (free.id == id)
+        {
+            free.settings = settings;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool runtime::world_streamer::remove_source(streaming_source_id id)
+{
+    std::vector<state::free_source>& sources = m_state->free_sources;
+    const auto found =
+        std::find_if(sources.begin(), sources.end(), [id](const state::free_source& free) { return free.id == id; });
+    if (found == sources.end())
+    {
+        return false;
+    }
+    sources.erase(found);
+    return true;
 }
 
 const runtime::world_streaming_stats& runtime::world_streamer::stats() const noexcept

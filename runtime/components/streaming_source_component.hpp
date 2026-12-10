@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <cstdint>
+
 namespace runtime
 {
     /**
@@ -29,5 +31,12 @@ namespace runtime
          *        A grid's own activation range goes before it.
          */
         float activation_radius{-1.0f};
+        /**
+         * @brief Its cells' rank at a grid's cell limit: the cells within
+         *        reach of a source of higher priority load first and may
+         *        take the place of cells only sources of lower priority
+         *        reach (see @c runtime::world_streamer).
+         */
+        std::int32_t priority{0};
     };
 } // namespace runtime

@@ -84,7 +84,7 @@ It holds:
 - string tables (`string_table.hpp`: one locale's text by key, read from a `.strings.json` source, whose nested keys flatten with dots, or from the cooked binary form the cook writes,
   and `normalize_locale` / `parent_locale`, how the engine compares locales and falls back from one to another);
 - streamed worlds (`world_layout.hpp`: a `.world.json` file, which the asset database claims for the `world` importer and the cook checks and copies, holding a world's persistent level,
-  how it streams — the unload margin and the default cell limit and main-thread budget — its grids, each a name, the size of the cells it was cut into, the ranges its cells load and activate at around a source and its own cell limit and budget
+  how it streams — the unload margin, the default cell limit and main-thread budget and the camera as a source — its grids, each a name, the size of the cells it was cut into, the ranges its cells load and activate at around a source and its own cell limit and budget
   (`world_grid`, `resolved_grids`; a world of version 1 has one, `main`), and its cells, each a name, its grid,
   a scene file by GUID or path and the box it covers in doubles, read by `parse_world_layout` and written, as version 2, by `to_json`, which `runtime::world_streamer` streams,
   a cell's `hlod` and the world's `hlod_distance` naming the simplified stand-in it draws for the cell from afar) and world cell HLODs (`hlod_build.hpp`: `build_cell_hlod` merges the static meshes of a cell's scene file in world space into one mesh,

@@ -814,20 +814,25 @@
  *   @c load(reference), which loads the world file a GUID or path names in
  *   place of any world, at the next update, and returns false (logged)
  *   when it cannot be read or parsed; @c unload(); @c loaded(), whether a
- *   world is loaded or asked for; @c cells(), every cell in the world's
+ *   world is loaded or asked for; @c add_source(position, radius, options),
+ *   a streaming source with no node (@c options: @c activation_radius,
+ *   @c priority), returning its id, which @c move_source(id, position),
+ *   @c set_source(id, radius, options) and @c remove_source(id) take;
+ *   @c cells(), every cell in the world's
  *   order as a table of @c name, @c grid (the name of the grid it streams
  *   on), @c scene (the name of the scene it loads
  *   as, @c "world:<name>"), @c state (@c "unloaded", @c "reading",
  *   @c "parsing", @c "ready", @c "loaded" or @c "failed"; @c "loaded"
  *   for an instantiated cell, activated or not), @c activated (whether it
- *   is loaded and activated, so it runs and draws), @c hlod (its
+ *   is loaded and activated, so it runs and draws), @c priority (the
+ *   highest of the sources within reach of it), @c hlod (its
  *   HLOD's state, the same names; @c "loaded" while it is drawn), @c gap
  *   (how far it lies outside the nearest streaming source's reach on its
  *   grid) and
  *   its box's @c min and @c max; and @c stats(), the streamer's @c ms (its last
  *   update's main-thread time), @c peak_ms, @c loaded, @c activated, @c pending,
  *   @c hlods, @c peak_hlods, @c peak_loaded, @c cells_loaded,
- *   @c cells_unloaded and @c grids, each grid's @c name, @c ms, @c peak_ms,
+ *   @c cells_unloaded, @c sources and @c grids, each grid's @c name, @c ms, @c peak_ms,
  *   @c loaded, @c activated, @c pending and @c peak_loaded in the world's
  *   order.
  * - @c render — the renderer's scene-wide settings: @c set_fog(settings)

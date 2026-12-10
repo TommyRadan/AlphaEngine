@@ -117,6 +117,22 @@ namespace assets
             const std::optional<double> hlod_distance = number_or(*streaming, "hlod_distance", defaults.hlod_distance);
             const std::optional<double> hlod_limit =
                 number_or(*streaming, "max_loaded_hlods", defaults.max_loaded_hlods);
+            const std::optional<double> camera_radius = number_or(*streaming, "camera_radius", 0.0);
+            const std::optional<double> camera_activation =
+                number_or(*streaming, "camera_activation_radius", defaults.camera_activation_radius);
+            const std::optional<double> camera_priority = number_or(*streaming, "camera_priority", 0.0);
+            constexpr double lowest = std::numeric_limits<std::int32_t>::min();
+            constexpr double highest = std::numeric_limits<std::int32_t>::max();
+            if (!camera_radius || *camera_radius < 0.0 || !camera_activation || !camera_priority ||
+                *camera_priority < lowest || *camera_priority > highest ||
+                *camera_priority != std::floor(*camera_priority))
+            {
+                return fail("\"streaming\" holds a camera radius below 0, or a camera priority that is not a whole "
+                            "number");
+            }
+            layout.streaming.camera_radius = static_cast<float>(*camera_radius);
+            layout.streaming.camera_activation_radius = static_cast<float>(*camera_activation);
+            layout.streaming.camera_priority = static_cast<std::int32_t>(*camera_priority);
             if (!margin || *margin < 0.0 || !budget || *budget < 0.0 || !limit || *limit < 1.0 || *limit > most ||
                 !hlod_distance || *hlod_distance < 0.0 || !hlod_limit || *hlod_limit < 1.0 || *hlod_limit > most)
             {
@@ -260,6 +276,12 @@ namespace assets
         {
             document["streaming"]["hlod_distance"] = layout.streaming.hlod_distance;
             document["streaming"]["max_loaded_hlods"] = layout.streaming.max_loaded_hlods;
+        }
+        if (layout.streaming.camera_radius > 0.0f)
+        {
+            document["streaming"]["camera_radius"] = layout.streaming.camera_radius;
+            document["streaming"]["camera_activation_radius"] = layout.streaming.camera_activation_radius;
+            document["streaming"]["camera_priority"] = layout.streaming.camera_priority;
         }
         json grids = json::array();
         for (const world_grid& grid :
