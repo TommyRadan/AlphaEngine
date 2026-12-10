@@ -120,6 +120,16 @@ namespace core
      * (@ref audio_play_params::clip_limit), stop a voice by their rule
      * (@ref audio_limit_rule), which fades out over a block, or refuse the new
      * one.
+     *
+     * **Scheduling.** The mix counts the frames it renders (@ref mix_frame).
+     * A voice may start on a given frame of that clock
+     * (@ref audio_play_params::start_frame), anywhere inside a block, silent
+     * and holding its place until then, and end on one
+     * (@ref audio_play_params::stop_frame, @ref set_stop_frame), so voices
+     * scheduled for the same frame play in lock step. A frame the mix has
+     * already rendered starts or ends a voice at the next block. To land on
+     * a frame, schedule it further ahead of @ref mix_frame than the device's
+     * buffer.
      */
     struct ALPHA_API audio
     {
@@ -255,6 +265,22 @@ namespace core
          *        until set.
          */
         void set_max_voices(std::size_t count) noexcept;
+
+        /**
+         * @brief The mix's clock: the frames (at @ref k_mixer_sample_rate) the
+         *        mix has rendered so far, as of its last block. A voice starts
+         *        and stops on an exact frame of it
+         *        (@ref audio_play_params::start_frame, @ref set_stop_frame); a
+         *        frame a little ahead of it, more than the device's buffer,
+         *        is one the mix has yet to render.
+         */
+        std::uint64_t mix_frame() const noexcept;
+
+        /**
+         * @brief Ends voice @p id on frame @p frame of the mix's clock (at
+         *        once for a frame already passed; 0 takes the stop back).
+         */
+        void set_stop_frame(audio_voice_id id, std::uint64_t frame);
 
         /** @brief The most voices that are real at once (see @ref set_max_voices). */
         std::size_t max_voices() const noexcept
@@ -589,6 +615,7 @@ namespace core
             set_bus_effects,
             set_effect_params,
             fade_out,
+            set_stop_frame,
         };
 
         // One change for the mix to apply. A voice command names the voice
@@ -623,6 +650,8 @@ namespace core
             audio_effect* effect{nullptr};       // set_effect_params
             audio_effect_params effect_params{}; // set_effect_params
             double cursor{0.0};                  // play: the source frame it starts at
+            std::uint64_t start_frame{0};        // play: the mix frame it starts on
+            std::uint64_t stop_frame{0};         // play, set_stop_frame: the mix frame it ends on (0: none)
             bool fade_in{false};                 // play: from silence over a block
             bool loop{false};                    // play
             bool spatial{false};                 // play
@@ -677,6 +706,9 @@ namespace core
             audio_concurrency_id concurrency{0};
             // The order voices started in, oldest lowest.
             std::uint64_t serial{0};
+            // The mix frames it starts and ends on (0: at once, and never).
+            std::uint64_t start_frame{0};
+            std::uint64_t stop_frame{0};
             // How loud it is at the active listener, as last weighed.
             float audibility{0.0f};
         };
@@ -769,6 +801,9 @@ namespace core
             float fade_from{1.0f};
             float fade_to{1.0f};
             bool fading_out{false};
+            // The mix frames it starts and ends on (0: at once, and never).
+            std::uint64_t start_frame{0};
+            std::uint64_t stop_frame{0};
             // Binaural rendering (audio_spatialization::hrtf): the head
             // model's state; whether this block places the voice through it,
             // and whether the block before fed it; and how much of the voice
@@ -860,6 +895,8 @@ namespace core
             // The voices the block being mixed places through the head model.
             std::size_t binaural_voices{0};
             std::vector<float> scratch; // the device-less advance's mix buffer
+            // The frames rendered before the block being mixed.
+            std::uint64_t frame{0};
         };
 
         // A streamed clip of @p path when it is long enough and in a format a
@@ -968,9 +1005,9 @@ namespace core
         const effect_record* find_effect(audio_effect_id id) const noexcept;
         // Main thread: whether @p bus names a bus.
         bool valid_bus(audio_bus_id bus) const noexcept;
-        // Mixes @p frame_count frames of streamed voice @p v (slot @p index)
-        // at @p rate into @p out with the given gains, through the head
-        // model as well when @p binaural.
+        // Mixes frames @p begin to @p end of this block of streamed voice
+        // @p v (slot @p index) at @p rate into @p out with the given gains,
+        // through the head model as well when @p binaural.
         void mix_stream(voice& v,
                         std::size_t index,
                         double rate,
@@ -978,7 +1015,8 @@ namespace core
                         float right_gain,
                         bool binaural,
                         float* out,
-                        std::size_t frame_count) noexcept;
+                        std::size_t begin,
+                        std::size_t end) noexcept;
         // Starts this block's binaural rendering of voice @p v, from
         // @p direction (in the listener's head) at @p gain: whether the head
         // model places it, wholly or in part; false, and nothing started,
@@ -1066,6 +1104,8 @@ namespace core
         std::array<std::atomic<float>, k_max_buses> m_bus_duck_gains{};
         // The voices the last block placed through the head model.
         std::atomic<std::size_t> m_binaural_voices{0};
+        // The mix's clock as of its last block (mixer_state::frame after it).
+        std::atomic<std::uint64_t> m_mix_frame{0};
 
         mixer_state m_mixer;
     };
