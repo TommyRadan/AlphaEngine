@@ -71,6 +71,18 @@ dialog .box { display: flex; flex-direction: column; row-gap: 12px; padding: 20p
 .tooltip { display: flex; position: absolute; left: 0; top: 100%; margin: 4px 0 0 0; padding: 4px 8px; width: auto;
            height: auto; background-color: #101216f0; border-radius: 4px; }
 .tooltip_text { color: #e8ecf4; font-size: 14px; }
+text_field { display: flex; align-items: center; padding: 4px 8px; background-color: #14161c; border-width: 1px;
+             border-color: #4a5263; border-radius: 4px; }
+text_field:hover { border-color: #8a93a6; }
+text_field:focus { border-color: #3080ff; }
+text_field:disabled { opacity: 0.5; }
+text_field .text { flex-shrink: 0; }
+text_field.empty .text { color: #8a93a6; }
+text_field .selection { position: absolute; top: 4px; bottom: 4px; background-color: #3080ff80; visibility: hidden; }
+text_field .caret { position: absolute; top: 5px; bottom: 5px; width: 1.5px; background-color: #e8ecf4;
+                    visibility: hidden; }
+text_field .composition { position: absolute; bottom: 4px; height: 1px; background-color: #e8ecf4;
+                          visibility: hidden; }
 )";
 
         widget make_part(const widget& owner, std::string_view part, widget_kind kind)
@@ -89,6 +101,13 @@ dialog .box { display: flex; flex-direction: column; row-gap: 12px; padding: 20p
             out.text = owner.text;
             out.text_key = owner.text_key;
             return out;
+        }
+
+        // The codepoints of the UTF-8 @p text: its bytes that do not continue a sequence.
+        std::size_t utf8_length(std::string_view text)
+        {
+            return static_cast<std::size_t>(std::count_if(
+                text.begin(), text.end(), [](char c) { return (static_cast<unsigned char>(c) & 0xc0) != 0x80; }));
         }
 
         widget* find_part(widget& owner, const std::string& name)
@@ -330,6 +349,31 @@ dialog .box { display: flex; flex-direction: column; row-gap: 12px; padding: 20p
                     parts.push_back(std::move(box));
                     break;
                 }
+                case widget_kind::text_field:
+                {
+                    // Behind the text the selection, over it the composition's underline and the caret; the field
+                    // clips them and the text, which scrolls inside it.
+                    widget selection = make_part(entry, "selection", widget_kind::panel);
+                    widget text = make_part(entry, "text", widget_kind::label);
+                    text.text = entry.text.empty() ? entry.placeholder : entry.text;
+                    if (entry.password && !entry.text.empty())
+                    {
+                        text.text.assign(utf8_length(entry.text), '*');
+                    }
+                    widget composition = make_part(entry, "composition", widget_kind::panel);
+                    widget caret = make_part(entry, "caret", widget_kind::panel);
+                    entry.children.clear();
+                    entry.clip_children = true;
+                    if (entry.text.empty())
+                    {
+                        entry.classes.emplace_back("empty");
+                    }
+                    parts.push_back(std::move(selection));
+                    parts.push_back(std::move(text));
+                    parts.push_back(std::move(composition));
+                    parts.push_back(std::move(caret));
+                    break;
+                }
                 case widget_kind::image:
                     if (!entry.image.empty())
                     {
@@ -541,7 +585,7 @@ dialog .box { display: flex; flex-direction: column; row-gap: 12px; padding: 20p
     bool is_interactive(widget_kind kind)
     {
         return kind == widget_kind::button || kind == widget_kind::toggle || kind == widget_kind::slider ||
-               kind == widget_kind::dropdown;
+               kind == widget_kind::dropdown || kind == widget_kind::text_field;
     }
 
     std::string part_name(std::string_view widget, std::string_view part)

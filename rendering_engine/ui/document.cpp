@@ -186,10 +186,11 @@ namespace rendering_engine::ui
                 fail(where, "expected an object");
             }
             check_keys(value,
-                       {"name",      "type",     "anchor",        "anchor_min", "anchor_max",   "pivot",    "position",
-                        "size",      "rotation", "style",         "color",      "text",         "text_key", "font",
-                        "font_size", "layout",   "clip_children", "classes",    "inline_style", "value",    "min",
-                        "max",       "step",     "image",         "items",      "tooltip",      "children"},
+                       {"name",         "type",    "anchor",      "anchor_min", "anchor_max",    "pivot",
+                        "position",     "size",    "rotation",    "style",      "color",         "text",
+                        "text_key",     "font",    "font_size",   "layout",     "clip_children", "classes",
+                        "inline_style", "value",   "min",         "max",        "step",          "image",
+                        "items",        "tooltip", "placeholder", "max_length", "password",      "children"},
                        where);
             widget result;
             if (!value.contains("name"))
@@ -209,8 +210,8 @@ namespace rendering_engine::ui
             {
                 fail(at + ".type",
                      "expected \"group\", \"panel\", \"label\", \"button\", \"toggle\", \"slider\", "
-                     "\"progress_bar\", \"image\", \"scroll_view\", \"list_view\", \"tab_view\", \"dropdown\" or "
-                     "\"dialog\"");
+                     "\"progress_bar\", \"image\", \"scroll_view\", \"list_view\", \"tab_view\", \"dropdown\", "
+                     "\"dialog\" or \"text_field\"");
             }
             result.kind = *kind;
 
@@ -310,6 +311,26 @@ namespace rendering_engine::ui
             if (value.contains("tooltip"))
             {
                 result.tooltip = read_string(value["tooltip"], at + ".tooltip");
+            }
+            if (value.contains("placeholder"))
+            {
+                result.placeholder = read_string(value["placeholder"], at + ".placeholder");
+            }
+            if (value.contains("max_length"))
+            {
+                if (!value["max_length"].is_number_integer() || value["max_length"].get<int>() < 0)
+                {
+                    fail(at + ".max_length", "expected a count of characters");
+                }
+                result.max_length = value["max_length"].get<int>();
+            }
+            if (value.contains("password"))
+            {
+                if (!value["password"].is_boolean())
+                {
+                    fail(at + ".password", "expected true or false");
+                }
+                result.password = value["password"].get<bool>();
             }
             if (value.contains("items"))
             {
@@ -494,6 +515,18 @@ namespace rendering_engine::ui
             if (!entry.tooltip.empty())
             {
                 out["tooltip"] = entry.tooltip;
+            }
+            if (!entry.placeholder.empty())
+            {
+                out["placeholder"] = entry.placeholder;
+            }
+            if (entry.max_length)
+            {
+                out["max_length"] = *entry.max_length;
+            }
+            if (entry.password)
+            {
+                out["password"] = true;
             }
             if (!entry.classes.empty())
             {
@@ -1166,6 +1199,8 @@ namespace rendering_engine::ui
             return "dropdown";
         case widget_kind::dialog:
             return "dialog";
+        case widget_kind::text_field:
+            return "text_field";
         }
         return "panel";
     }
@@ -1184,7 +1219,8 @@ namespace rendering_engine::ui
                                        widget_kind::list_view,
                                        widget_kind::tab_view,
                                        widget_kind::dropdown,
-                                       widget_kind::dialog})
+                                       widget_kind::dialog,
+                                       widget_kind::text_field})
         {
             if (kind_name(kind) == name)
             {

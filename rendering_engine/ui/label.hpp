@@ -17,6 +17,11 @@
 #include <rendering_engine/ui/layout_rect.hpp>
 #include <rendering_engine/ui/sprite_batch.hpp>
 
+namespace assets
+{
+    struct shaped_line;
+}
+
 namespace rendering_engine
 {
     struct font_asset;
@@ -111,6 +116,14 @@ namespace rendering_engine::ui
 
         /** @brief The pixel size the text takes wrapped to @p wrap_width (0: at @c '\n' only), in its font and size. */
         core::math::vec2 measure(float wrap_width) const;
+
+        /**
+         * @brief Shapes @p text as one line in the label's font and its
+         *        fallbacks into @p line (empty for empty text): its glyphs'
+         *        pens and advances in units of the pixel height, which
+         *        @ref get_font_size turns into pixels.
+         */
+        void shape_line(std::string_view text, assets::shaped_line& line) const;
 
         /** @brief Advances whenever what the text measures may have changed: its text, font, size or wrap width. */
         std::uint64_t content_revision() const noexcept

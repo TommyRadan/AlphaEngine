@@ -1099,7 +1099,7 @@ function audio_event:parameter(name) end
 ---@field pivot vec2
 ---@field rotation number
 ---@field size vec2 a panel's
----@field text string a label's; setting it stops the label following its text_key
+---@field text string a label's, or a text field's text; setting a label's stops it following its text_key, a text field's fires text_changed
 ---@field text_key string a label's key of its text in the current locale; "" for none
 ---@field font_size number a label's
 ---@field width number a label's, read only
@@ -1108,6 +1108,7 @@ function audio_event:parameter(name) end
 ---@field scroll number a scroll or list view's scroll offset, in points from its content's top
 ---@field items integer a list view's number of items; setting it binds its rows again
 ---@field is_open boolean whether a dropdown shows its options, or a dialog shows; read only
+---@field focused boolean whether a text field has the keyboard; read only
 local widget = {}
 ---@return boolean
 function widget:valid() end
@@ -1135,9 +1136,10 @@ function widget:set_state(state, on) end
 ---@return boolean
 function widget:has_state(state) end
 --- Calls callback(value, widget) on each of a document widget's events: "click" (a button or toggle), "value_changed",
---- or "bind" (a list view's row, widget, now shows item value, 0 first). Belongs to the behaviour whose hook set it.
----@param event "click"|"value_changed"|"bind"
----@param callback fun(value: number, widget: string)
+--- "bind" (a list view's row, widget, now shows item value, 0 first), or a text field's "text_changed" and "submit"
+--- (Enter), whose value is the field's text. Belongs to the behaviour whose hook set it.
+---@param event "click"|"value_changed"|"bind"|"text_changed"|"submit"
+---@param callback fun(value: number|string, widget: string)
 function widget:on(event, callback) end
 --- Clicks a document widget as the pointer does: a toggle flips, a dropdown opens or closes, and "click" fires.
 function widget:click() end
@@ -1145,6 +1147,10 @@ function widget:click() end
 function widget:open() end
 --- Closes a dropdown or a dialog.
 function widget:close() end
+--- Gives a text field the keyboard, taking it from the field that had it.
+function widget:focus() end
+--- Takes the keyboard from a text field that has it.
+function widget:blur() end
 
 --- The widgets node:load_ui built, by name.
 ---@class ui_document

@@ -125,6 +125,21 @@ float rendering_engine::ui::label::get_wrap_width() const
     return m_wrap_width;
 }
 
+void rendering_engine::ui::label::shape_line(std::string_view text, assets::shaped_line& line) const
+{
+    line = assets::shaped_line{};
+    if (m_font == nullptr)
+    {
+        return;
+    }
+    const std::vector<const assets::sdf_font*> faces = faces_of(*m_font, m_font->fallbacks());
+    assets::shaped_text shaped = assets::shape_text(text, faces);
+    if (!shaped.lines.empty())
+    {
+        line = std::move(shaped.lines.front());
+    }
+}
+
 core::math::vec2 rendering_engine::ui::label::measure(float wrap_width) const
 {
     if (m_font == nullptr)

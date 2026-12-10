@@ -445,6 +445,7 @@ namespace runtime
         localization->set_scenes(scenes.get());
         m_services.localization = localization.get();
         ui_pointer = std::make_unique<runtime::ui_pointer>();
+        m_services.ui_pointer = ui_pointer.get();
         world = std::make_unique<runtime::world_streamer>(*scenes, *io, *jobs);
         m_services.world = world.get();
         gameplay = std::make_unique<runtime::gameplay::game_framework>();
@@ -465,6 +466,7 @@ namespace runtime
         m_tool_context.reset();
         gameplay.reset();
         world.reset();
+        m_services.ui_pointer = nullptr;
         ui_pointer.reset();
         localization.reset();
         saves.reset();
@@ -643,6 +645,8 @@ namespace runtime
         else
         {
             window->init(settings->window);
+            // The clipboard a text field cuts, copies and pastes through is the system's.
+            platform::install_clipboard();
         }
         // What the GPU device reads from the process before it comes up: the
         // per-user directory its shader and pipeline caches live in, and the
@@ -839,6 +843,7 @@ namespace runtime
         // Reverse of init: the device goes before the window its surface
         // was created on.
         gpu->quit();
+        platform::remove_clipboard();
         window->quit();
         core::default_vfs().unmount_all();
         m_services.asset_database = nullptr;
