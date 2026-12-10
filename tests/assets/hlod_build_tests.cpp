@@ -993,3 +993,88 @@ TEST_CASE("hlod cook: a cell whose texture was removed is built again, and the o
     CHECK(removed.hlods_reused == 1);
     CHECK(cook_world_through(source, scratch.path() / "still_removed", cache).hlods_reused == 2);
 }
+
+TEST_CASE("hlod build: a level-1 HLOD covers its children, its texels baked from theirs")
+{
+    // Two cells' textured HLODs, a red box and a blue one 6 m apart, merged into the HLOD a level up.
+    const assets::image red{4, 4, assets::color{255, 0, 0, 255}};
+    const assets::image blue{4, 4, assets::color{0, 0, 255, 255}};
+    const auto cell = [&](float x, const char* map)
+    {
+        return assets::build_textured_cell_hlod(
+            scene(textured_box(1, x, map)),
+            assets::hlod_loaders{.mesh = generate,
+                                 .texture = [&](const std::string& path, const std::string&) -> const assets::image*
+                                 { return path == "red.png" ? &red : &blue; }},
+            assets::hlod_options{.reduction = 1.0f, .max_error = 0.0f},
+            {.size = 32, .padding = 2});
+    };
+    const std::optional<assets::cell_hlod> left = cell(-3.0f, "red.png");
+    const std::optional<assets::cell_hlod> right = cell(3.0f, "blue.png");
+    REQUIRE(left.has_value());
+    REQUIRE(right.has_value());
+    REQUIRE(left->textures.has_value());
+
+    const std::optional<assets::cell_hlod> parent = assets::build_parent_hlod(
+        {&*left, &*right}, assets::hlod_options{.reduction = 1.0f, .max_error = 0.0f}, {.size = 64, .padding = 2});
+    REQUIRE(parent.has_value());
+    REQUIRE(parent->textures.has_value());
+    CHECK(parent->source_triangles == left->source_triangles + right->source_triangles);
+    // It covers both children's boxes.
+    REQUIRE(parent->mesh.bounds.has_value());
+    CHECK(parent->mesh.bounds->min.x == doctest::Approx(left->mesh.bounds->min.x));
+    CHECK(parent->mesh.bounds->max.x == doctest::Approx(right->mesh.bounds->max.x));
+    // Each of its triangles bakes the colour of the child it came from.
+    std::vector<assets::vertex_position_uv_normal_tangent> records(parent->mesh.vertex_bytes.size() /
+                                                                   sizeof(assets::vertex_position_uv_normal_tangent));
+    std::memcpy(records.data(), parent->mesh.vertex_bytes.data(), parent->mesh.vertex_bytes.size());
+    for (std::size_t t = 0; t + 2 < parent->mesh.indices.size(); t += 3)
+    {
+        const auto& a = records[parent->mesh.indices[t]];
+        const auto& b = records[parent->mesh.indices[t + 1]];
+        const auto& c = records[parent->mesh.indices[t + 2]];
+        const float x = (a.pos.x + b.pos.x + c.pos.x) / 3.0f;
+        const assets::color baked = texel_at(parent->textures->base_color, (a.uv + b.uv + c.uv) / 3.0f);
+        CAPTURE(x);
+        CHECK((x < 0.0f ? baked.r : baked.b) >= 250);
+        CHECK((x < 0.0f ? baked.b : baked.r) <= 5);
+    }
+    CHECK_FALSE(assets::build_parent_hlod({}).has_value());
+}
+
+TEST_CASE("hlod cook: a coarser level's node is taken from the cache while the HLODs it covers are unchanged")
+{
+    tests::temporary_directory source;
+    write_two_cell_world(source);
+    // The same two cells on a grid of 10 m cells, with a level over them.
+    source.write_file("content/world/row.world.json", R"({"format": "alphaengine.world", "version": 2,
+        "streaming": {"hlod_distance": 100, "hlod_levels": [400]},
+        "grids": [{"name": "main", "cell_size": 10}], "cells": [
+        {"name": "a", "scene": "world/a.scene.json", "bounds": {"min": [0, -2, -2], "max": [10, 2, 2]}},
+        {"name": "b", "scene": "world/b.scene.json", "bounds": {"min": [10, -2, -2], "max": [20, 2, 2]}}]})");
+    tests::temporary_directory scratch;
+    assets::derived_data_cache cache{scratch.path() / "ddc"};
+
+    // The two cells' HLODs and the node over them, built afresh, then all three taken.
+    const assets::cook_report first = cook_world_through(source, scratch.path() / "first", cache);
+    CHECK(first.hlods == 3);
+    CHECK(first.hlods_reused == 0);
+    const assets::cook_report second = cook_world_through(source, scratch.path() / "second", cache);
+    CHECK(second.hlods == 3);
+    CHECK(second.hlods_reused == 3);
+    CHECK(files_under(scratch.path() / "first") == files_under(scratch.path() / "second"));
+
+    // A cell under it changes: that cell and the node are built again, the other cell taken.
+    source.write_file("content/world/b.scene.json", scene(textured_box(1, 14.0f, "blue.png")));
+    const assets::cook_report moved = cook_world_through(source, scratch.path() / "moved", cache);
+    CHECK(moved.hlods == 3);
+    CHECK(moved.hlods_reused == 1);
+    // Without the cache, the same bytes: a node over cells the cache gave is the node built afresh.
+    tests::temporary_directory fresh;
+    assets::cook_report report;
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::error};
+        REQUIRE(assets::cook_project(source.path(), fresh.path(), &report));
+    }
+    CHECK(files_under(scratch.path() / "moved") == files_under(fresh.path()));
+}

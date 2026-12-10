@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -2276,3 +2277,443 @@ TEST_CASE("world streaming: a streamed foliage layer's plants, and their collide
     fixture.engine.physics->quit();
 }
 #endif
+
+namespace
+{
+    // The cooked row with a coarser level of HLOD, drawn out to 60 m: one node over cells 0 and 1, one over 2 and 3.
+    assets::world_layout leveled_row_layout(const tests::temporary_directory& directory)
+    {
+        assets::world_layout layout = cooked_row_layout(directory);
+        layout.streaming.hlod_levels = {60.0f};
+        for (int node = 0; node < 2; ++node)
+        {
+            const std::string path = "world/row.hlod/n" + std::to_string(node) + ".scene.json";
+            directory.write_file(path, R"({"format": "alphaengine.scene", "version": 3, "nodes": [{"id": 1,
+                "name": "node", "parent": null, "active": true,
+                "transform": {"position": [0, 0, 0], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]}}]})");
+            const double x = 20.0 * node;
+            layout.hlod_nodes.push_back(
+                assets::world_hlod_node{.level = 1,
+                                        .grid = "main",
+                                        .min = core::math::dvec3{x, 0.0, 0.0},
+                                        .max = core::math::dvec3{x + 20.0, 10.0, 10.0},
+                                        .hlod = path,
+                                        .cells = {"c" + std::to_string(2 * node), "c" + std::to_string(2 * node + 1)}});
+        }
+        return layout;
+    }
+
+    // Whether a scene of the world named @p name is loaded and drawn.
+    bool drawn(streaming_fixture& fixture, const std::string& name)
+    {
+        const runtime::scene* target = fixture.engine.scenes->find(core::string_id{name});
+        return target != nullptr && fixture.engine.scenes->is_enabled(*target);
+    }
+
+    // Holds what a frame draws to the rule: a drawn node has no activated cell and no drawn cell HLOD under it.
+    void check_nothing_drawn_twice(streaming_fixture& fixture)
+    {
+        for (int node = 0; node < 2; ++node)
+        {
+            if (!drawn(fixture, "world:hlod1:" + std::to_string(node)))
+            {
+                continue;
+            }
+            for (const int cell : {2 * node, 2 * node + 1})
+            {
+                CAPTURE(node);
+                CAPTURE(cell);
+                CHECK(fixture.state(static_cast<std::size_t>(cell)) != cell_state::activated);
+                CHECK_FALSE(drawn(fixture, "world:hlod:c" + std::to_string(cell)));
+            }
+        }
+    }
+} // namespace
+
+namespace
+{
+    // The row with a level of HLOD over pairs of cells drawn out to 30 m, and a second over all four out to 60 m.
+    assets::world_layout two_level_row_layout(const tests::temporary_directory& directory)
+    {
+        assets::world_layout layout = leveled_row_layout(directory);
+        layout.streaming.hlod_levels = {30.0f, 60.0f};
+        const std::string path = "world/row.hlod/top.scene.json";
+        directory.write_file(path, R"({"format": "alphaengine.scene", "version": 3, "nodes": [{"id": 1,
+            "name": "top", "parent": null, "active": true,
+            "transform": {"position": [0, 0, 0], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]}}]})");
+        layout.hlod_nodes.push_back(assets::world_hlod_node{.level = 2,
+                                                            .grid = "main",
+                                                            .min = core::math::dvec3{0.0, 0.0, 0.0},
+                                                            .max = core::math::dvec3{40.0, 10.0, 10.0},
+                                                            .hlod = path,
+                                                            .cells = {"c0", "c1", "c2", "c3"}});
+        return layout;
+    }
+
+    // How many things draw cell @p cell now: itself activated, its HLOD, and each node over it.
+    int drawers_of(streaming_fixture& fixture, int cell)
+    {
+        const std::string name = "c" + std::to_string(cell);
+        int count = fixture.state(static_cast<std::size_t>(cell)) == cell_state::activated ? 1 : 0;
+        count += drawn(fixture, "world:hlod:" + name) ? 1 : 0;
+        const std::vector<assets::world_hlod_node>& nodes = fixture.world().layout()->hlod_nodes;
+        for (std::size_t index = 0; index < nodes.size(); ++index)
+        {
+            if (std::find(nodes[index].cells.begin(), nodes[index].cells.end(), name) != nodes[index].cells.end() &&
+                drawn(fixture, "world:hlod" + std::to_string(nodes[index].level) + ":" + std::to_string(index)))
+            {
+                ++count;
+            }
+        }
+        return count;
+    }
+
+    // Holds what a frame draws to the rule: nothing draws a cell twice, and, once settled at @p x, every cell under a
+    // node of the coarsest level within its distance is drawn by exactly one thing.
+    void check_coverage(streaming_fixture& fixture, float x, bool settled)
+    {
+        const assets::world_layout& layout = *fixture.world().layout();
+        const float farthest = layout.streaming.hlod_levels.back();
+        for (int cell = 0; cell < 4; ++cell)
+        {
+            CAPTURE(x);
+            CAPTURE(cell);
+            const int drawers = drawers_of(fixture, cell);
+            CHECK(drawers <= 1);
+            // The coarsest node over the cell, and how far the source is from it.
+            float distance = std::numeric_limits<float>::infinity();
+            std::uint32_t top = 0;
+            for (const assets::world_hlod_node& node : layout.hlod_nodes)
+            {
+                if (node.level > top &&
+                    std::find(node.cells.begin(), node.cells.end(), "c" + std::to_string(cell)) != node.cells.end())
+                {
+                    top = node.level;
+                    const double dx = std::max({node.min.x - x, 0.0, x - node.max.x});
+                    distance = static_cast<float>(dx);
+                }
+            }
+            if (settled && distance <= farthest)
+            {
+                CHECK(drawers == 1);
+            }
+        }
+    }
+
+    // Whether no HLOD of a cell is being read or parsed (one read ahead waits ready for its cell to go).
+    bool hlods_read(streaming_fixture& fixture)
+    {
+        return std::none_of(fixture.world().cells().begin(),
+                            fixture.world().cells().end(),
+                            [](const runtime::cell_status& status)
+                            { return status.hlod == cell_state::reading || status.hlod == cell_state::parsing; });
+    }
+
+    // Runs frames until nothing has been on its way in for a few frames in a row.
+    void settle_quietly(streaming_fixture& fixture)
+    {
+        for (int frame = 0, quiet = 0; quiet < 5; ++frame)
+        {
+            REQUIRE(frame < 2000);
+            fixture.frame();
+            quiet = fixture.world().stats().pending == 0 && hlods_read(fixture) ? quiet + 1 : 0;
+            std::this_thread::sleep_for(std::chrono::milliseconds{1});
+        }
+    }
+
+    // Runs frames until nothing is on its way in, holding every frame to check_coverage at @p x as settled.
+    void settle_checking(streaming_fixture& fixture, float x)
+    {
+        for (int attempt = 0; attempt < 2000; ++attempt)
+        {
+            fixture.frame();
+            check_coverage(fixture, x, true);
+            if (fixture.world().stats().pending == 0 && hlods_read(fixture))
+            {
+                return;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds{1});
+        }
+        FAIL("the world did not settle");
+    }
+
+    // How many HLOD scenes of the world, the cells' and the nodes', are loaded or on their way in.
+    std::uint32_t hlods_held(streaming_fixture& fixture)
+    {
+        std::uint32_t count = 0;
+        for (const runtime::cell_status& status : fixture.world().cells())
+        {
+            count += status.hlod == cell_state::unloaded || status.hlod == cell_state::failed ? 0U : 1U;
+        }
+        const std::vector<assets::world_hlod_node>& nodes = fixture.world().layout()->hlod_nodes;
+        for (std::size_t index = 0; index < nodes.size(); ++index)
+        {
+            const std::string name = "world:hlod" + std::to_string(nodes[index].level) + ":" + std::to_string(index);
+            count += fixture.engine.scenes->find(core::string_id{name}) != nullptr ? 1U : 0U;
+        }
+        return count;
+    }
+} // namespace
+
+TEST_CASE("world streaming: every cell within the coarsest level's distance is drawn by exactly one thing")
+{
+    tests::temporary_directory directory;
+    write_row(directory);
+    for (const int levels : {1, 2})
+    {
+        CAPTURE(levels);
+        streaming_fixture fixture;
+        core::default_vfs().mount_directory(directory.path(), {}, false);
+        // A source standing 3 m off the row's end loads with the world: the near node is within its near distance,
+        // and the cell beside it beyond the cells' HLOD distance.
+        fixture.move_to(core::math::vec3{-3.0f, 5.0f, 5.0f});
+        fixture.world().load_world(levels == 1 ? leveled_row_layout(directory) : two_level_row_layout(directory));
+        // Teleports, then a walk through the row and back out.
+        for (const float x : {-3.0f, 5.0f, 15.0f, 27.0f, 38.0f, 47.0f, 55.0f, 70.0f, -3.0f, 33.0f, 18.0f, 90.0f, 12.0f})
+        {
+            fixture.move_to(core::math::vec3{x, 5.0f, 5.0f});
+            settle_quietly(fixture);
+            check_coverage(fixture, x, true);
+        }
+        // A walk, a metre at a time, each step's reads let finish: every frame of it, the reads' too, draws each
+        // cell within the coarsest level's distance exactly once.
+        for (int x = 12; x <= 90; ++x)
+        {
+            fixture.move_to(core::math::vec3{static_cast<float>(x), 5.0f, 5.0f});
+            settle_checking(fixture, static_cast<float>(x));
+        }
+        for (int x = 90; x >= -10; --x)
+        {
+            fixture.move_to(core::math::vec3{static_cast<float>(x), 5.0f, 5.0f});
+            settle_checking(fixture, static_cast<float>(x));
+        }
+        // A walk that does not wait for its reads never draws a cell twice.
+        for (int x = -10; x <= 90; ++x)
+        {
+            fixture.move_to(core::math::vec3{static_cast<float>(x), 5.0f, 5.0f});
+            fixture.frame();
+            check_coverage(fixture, static_cast<float>(x), false);
+        }
+        settle_quietly(fixture);
+        check_coverage(fixture, 90.0f, true);
+        core::default_vfs().unmount_all();
+    }
+}
+
+TEST_CASE("world streaming: a coarser level's HLOD stands for its cells from afar, never over what they draw")
+{
+    tests::temporary_directory directory;
+    write_row(directory);
+    streaming_fixture fixture;
+    core::default_vfs().mount_directory(directory.path(), {}, false);
+    fixture.move_to(core::math::vec3{80.0f, 5.0f, 5.0f});
+    fixture.world().load_world(leveled_row_layout(directory));
+    for (int frame = 0; frame < 2000 && fixture.world().stats().hlod_nodes < 2; ++frame)
+    {
+        fixture.frame();
+        std::this_thread::sleep_for(std::chrono::milliseconds{1});
+    }
+    // From 80 m both nodes draw, beyond the cells' HLOD distance and within their own; no cell HLOD draws.
+    CHECK(fixture.world().stats().hlod_nodes == 2);
+    CHECK(fixture.world().stats().hlods == 0);
+    check_nothing_drawn_twice(fixture);
+
+    // Walking in, the near node gives way to its cells and their HLODs, never drawing over them.
+    for (int x = 80; x >= 5; --x)
+    {
+        fixture.move_to(core::math::vec3{static_cast<float>(x), 5.0f, 5.0f});
+        fixture.frame();
+        check_nothing_drawn_twice(fixture);
+    }
+    wait_for(fixture, 0, cell_state::activated);
+    settle_quietly(fixture);
+    check_nothing_drawn_twice(fixture);
+    CHECK_FALSE(drawn(fixture, "world:hlod1:0"));
+    // The far node, its cells beyond the HLOD distance, still stands for them.
+    CHECK(drawn(fixture, "world:hlod1:1"));
+    CHECK(fixture.world().owns(*fixture.engine.scenes->find(core::string_id{"world:hlod1:1"})));
+
+    // Walking out again, the near node comes back over its cells once they are out of reach.
+    for (int x = 5; x <= 80; ++x)
+    {
+        fixture.move_to(core::math::vec3{static_cast<float>(x), 5.0f, 5.0f});
+        fixture.frame();
+        check_nothing_drawn_twice(fixture);
+    }
+    settle_quietly(fixture);
+    CHECK(drawn(fixture, "world:hlod1:0"));
+}
+
+TEST_CASE("world streaming: an activation reach past the HLOD distance opens the node before its cells draw")
+{
+    tests::temporary_directory directory;
+    write_row(directory);
+    streaming_fixture fixture;
+    core::default_vfs().mount_directory(directory.path(), {}, false);
+    runtime::node* source = fixture.source.get();
+    REQUIRE(source != nullptr);
+    // Cells load within 20 m and activate within 14 m, past the cells' 12 m HLOD distance, which is where the level
+    // 1 nodes give way.
+    source->get_component<runtime::streaming_source_component>()->activation_radius = 14.0f;
+    fixture.move_to(core::math::vec3{80.0f, 5.0f, 5.0f}, 20.0f);
+    fixture.world().load_world(two_level_row_layout(directory));
+    settle_quietly(fixture);
+    for (int x = 80; x >= -30; --x)
+    {
+        fixture.move_to(core::math::vec3{static_cast<float>(x), 5.0f, 5.0f});
+        settle_checking(fixture, static_cast<float>(x));
+    }
+    for (int x = -30; x <= 80; ++x)
+    {
+        fixture.move_to(core::math::vec3{static_cast<float>(x), 5.0f, 5.0f});
+        settle_checking(fixture, static_cast<float>(x));
+    }
+}
+
+TEST_CASE("world streaming: a node that fails to load opens into what it covers and is not read again")
+{
+    tests::temporary_directory directory;
+    write_row(directory);
+    streaming_fixture fixture;
+    core::default_vfs().mount_directory(directory.path(), {}, false);
+    const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+    assets::world_layout layout = leveled_row_layout(directory);
+    layout.hlod_nodes[1].hlod = "world/row.hlod/missing.scene.json";
+    // From 30 m off the row's end, both nodes would stand for their cells; the second cannot.
+    fixture.move_to(core::math::vec3{-30.0f, 5.0f, 5.0f});
+    fixture.world().load_world(std::move(layout));
+    settle_quietly(fixture);
+    CHECK(drawn(fixture, "world:hlod1:0"));
+    CHECK(fixture.engine.scenes->find(core::string_id{"world:hlod1:1"}) == nullptr);
+    // Its cells draw their own HLODs in its place, whatever their distance.
+    for (int frame = 0; frame < 50; ++frame)
+    {
+        fixture.frame();
+        CHECK(fixture.world().stats().pending == 0);
+        for (int cell = 0; cell < 4; ++cell)
+        {
+            CAPTURE(cell);
+            CHECK(drawers_of(fixture, cell) == 1);
+        }
+    }
+    CHECK(drawn(fixture, "world:hlod:c2"));
+    CHECK(drawn(fixture, "world:hlod:c3"));
+}
+
+TEST_CASE("world streaming: the coarser levels' nodes count against the HLOD limit with the cells' HLODs")
+{
+    tests::temporary_directory directory;
+    write_row(directory);
+    streaming_fixture fixture;
+    core::default_vfs().mount_directory(directory.path(), {}, false);
+    assets::world_layout layout = two_level_row_layout(directory);
+    // At -3 m the region needs three: cell 0's HLOD, cell 1's under the opened node over both, and the node over
+    // cells 2 and 3.
+    layout.streaming.max_loaded_hlods = 3;
+    fixture.move_to(core::math::vec3{90.0f, 5.0f, 5.0f});
+    fixture.world().load_world(std::move(layout));
+    settle_quietly(fixture);
+    for (const float x : {55.0f, 35.0f, -3.0f, 70.0f, -3.0f, 45.0f, 20.0f})
+    {
+        CAPTURE(x);
+        fixture.move_to(core::math::vec3{x, 5.0f, 5.0f});
+        for (int frame = 0; frame < 3; ++frame)
+        {
+            fixture.frame();
+            CHECK(hlods_held(fixture) <= 3);
+        }
+        // Settled once nothing has been on its way in for a few frames in a row.
+        for (int frame = 0, quiet = 0; frame < 2000 && quiet < 5; ++frame)
+        {
+            fixture.frame();
+            CHECK(hlods_held(fixture) <= 3);
+            quiet = fixture.world().stats().pending == 0 && hlods_read(fixture) ? quiet + 1 : 0;
+            std::this_thread::sleep_for(std::chrono::milliseconds{1});
+        }
+        check_coverage(fixture, x, true);
+    }
+    for (int x = 90; x >= -10; --x)
+    {
+        fixture.move_to(core::math::vec3{static_cast<float>(x), 5.0f, 5.0f});
+        fixture.frame();
+        CHECK(hlods_held(fixture) <= 3);
+        check_coverage(fixture, static_cast<float>(x), false);
+    }
+}
+
+TEST_CASE("world streaming: with several sources each region is drawn for the nearest, once")
+{
+    tests::temporary_directory directory;
+    write_row(directory);
+    streaming_fixture fixture;
+    core::default_vfs().mount_directory(directory.path(), {}, false);
+    fixture.move_to(core::math::vec3{-3.0f, 5.0f, 5.0f});
+    fixture.world().load_world(two_level_row_layout(directory));
+    const runtime::streaming_source_id other =
+        fixture.world().add_source(core::math::dvec3{43.0, 5.0, 5.0}, {.radius = 1.0f});
+    settle_quietly(fixture);
+    fixture.frame();
+    // Each end of the row near a source: every cell drawn once, the top node opened for both.
+    for (int cell = 0; cell < 4; ++cell)
+    {
+        CAPTURE(cell);
+        CHECK(drawers_of(fixture, cell) == 1);
+    }
+    CHECK_FALSE(drawn(fixture, "world:hlod2:2"));
+    CHECK(drawn(fixture, "world:hlod:c0"));
+    CHECK(drawn(fixture, "world:hlod:c3"));
+    // The second source walks away: the far end goes back to its node, the near one stays as it is.
+    for (int x = 43; x <= 120; ++x)
+    {
+        fixture.world().move_source(other, core::math::dvec3{static_cast<double>(x), 5.0, 5.0});
+        fixture.frame();
+        for (int cell = 0; cell < 4; ++cell)
+        {
+            CAPTURE(x);
+            CAPTURE(cell);
+            CHECK(drawers_of(fixture, cell) <= 1);
+        }
+    }
+    settle_quietly(fixture);
+    fixture.frame();
+    check_coverage(fixture, -3.0f, true);
+    CHECK(drawn(fixture, "world:hlod1:1"));
+    CHECK(drawn(fixture, "world:hlod:c0"));
+}
+
+TEST_CASE("world streaming: a layout in memory with levels out of order or nodes of no level draws no such node")
+{
+    tests::temporary_directory directory;
+    write_row(directory);
+    const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+    {
+        streaming_fixture fixture;
+        core::default_vfs().mount_directory(directory.path(), {}, false);
+        assets::world_layout layout = two_level_row_layout(directory);
+        // The second level nearer than the first.
+        layout.streaming.hlod_levels = {60.0f, 30.0f};
+        fixture.move_to(core::math::vec3{50.0f, 5.0f, 5.0f});
+        fixture.world().load_world(std::move(layout));
+        settle_quietly(fixture);
+        fixture.frame();
+        CHECK(fixture.world().layout()->streaming.hlod_levels.empty());
+        CHECK(fixture.world().layout()->hlod_nodes.empty());
+        CHECK(fixture.world().stats().hlod_nodes == 0);
+    }
+    {
+        streaming_fixture fixture;
+        core::default_vfs().mount_directory(directory.path(), {}, false);
+        assets::world_layout layout = two_level_row_layout(directory);
+        // A node of a third level the world has not.
+        layout.hlod_nodes.push_back(layout.hlod_nodes.back());
+        layout.hlod_nodes.back().level = 3;
+        // 40 m from the row, where the top node stands for it.
+        fixture.move_to(core::math::vec3{80.0f, 5.0f, 5.0f});
+        fixture.world().load_world(std::move(layout));
+        settle_quietly(fixture);
+        fixture.frame();
+        CHECK(fixture.world().layout()->hlod_nodes.size() == 3);
+        CHECK(drawn(fixture, "world:hlod2:2"));
+        CHECK(fixture.engine.scenes->find(core::string_id{"world:hlod3:3"}) == nullptr);
+    }
+}
