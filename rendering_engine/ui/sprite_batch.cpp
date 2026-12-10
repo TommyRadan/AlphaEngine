@@ -20,13 +20,14 @@ namespace rendering_engine::ui
         changed();
     }
 
-    ui_quad_group& sprite_batch::group_for(gpu::texture texture)
+    ui_quad_group& sprite_batch::group_for(gpu::texture texture, bool own_group)
     {
-        for (ui_quad_group& group : m_groups)
+        // The last group of the texture, so a quad joins the group a later own_group quad started.
+        for (auto group = m_groups.rbegin(); group != m_groups.rend() && !own_group; ++group)
         {
-            if (group.texture == texture)
+            if (group->texture == texture)
             {
-                return group;
+                return *group;
             }
         }
         ui_quad_group& group = m_groups.emplace_back();
@@ -34,13 +35,13 @@ namespace rendering_engine::ui
         return group;
     }
 
-    void sprite_batch::add(gpu::texture texture, const sprite_quad& quad)
+    void sprite_batch::add(gpu::texture texture, const sprite_quad& quad, bool own_group)
     {
         if (!texture.valid() && m_material != nullptr)
         {
             texture = m_material->white_texture();
         }
-        ui_quad_group& group = group_for(texture);
+        ui_quad_group& group = group_for(texture, own_group);
 
         const core::math::vec2 rotation{std::cos(quad.rotation), std::sin(quad.rotation)};
         const auto corner = [&](bool max_x, bool max_y)
@@ -55,6 +56,12 @@ namespace rendering_engine::ui
             vertex.rotation = rotation;
             vertex.uv = core::math::vec2{max_x ? quad.uv_max.x : quad.uv_min.x, max_y ? quad.uv_max.y : quad.uv_min.y};
             vertex.color = quad.color;
+            vertex.shape_min_anchor = quad.shape_min_anchor;
+            vertex.shape_min_offset = quad.shape_min_offset;
+            vertex.shape_max_anchor = quad.shape_max_anchor;
+            vertex.shape_max_offset = quad.shape_max_offset;
+            vertex.shape = core::math::vec2{quad.corner_radius, quad.border_width};
+            vertex.border_color = quad.border_color;
             return vertex;
         };
         // Top-left, top-right, bottom-right, bottom-left; the renderer's
@@ -67,11 +74,7 @@ namespace rendering_engine::ui
         changed();
     }
 
-    void sprite_batch::add(gpu::texture texture,
-                           const layout_rect& rect,
-                           const assets::color& color,
-                           const core::math::vec2& uv_min,
-                           const core::math::vec2& uv_max)
+    sprite_quad sprite_batch::quad_for(const layout_rect& rect)
     {
         // Each corner of a layout_rect sits (t - pivot) * resolved size
         // from its pivot, t being 0 at the min edge and 1 at the max edge;
@@ -89,6 +92,20 @@ namespace rendering_engine::ui
         quad.corner_max_anchor = trail * span;
         quad.corner_max_offset = trail * rect.size;
         quad.rotation = rect.rotation;
+        quad.shape_min_anchor = quad.corner_min_anchor;
+        quad.shape_min_offset = quad.corner_min_offset;
+        quad.shape_max_anchor = quad.corner_max_anchor;
+        quad.shape_max_offset = quad.corner_max_offset;
+        return quad;
+    }
+
+    void sprite_batch::add(gpu::texture texture,
+                           const layout_rect& rect,
+                           const assets::color& color,
+                           const core::math::vec2& uv_min,
+                           const core::math::vec2& uv_max)
+    {
+        sprite_quad quad = quad_for(rect);
         quad.uv_min = uv_min;
         quad.uv_max = uv_max;
         quad.color = color;

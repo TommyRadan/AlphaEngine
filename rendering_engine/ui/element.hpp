@@ -67,6 +67,13 @@ namespace rendering_engine::ui
         /** @brief Draws the element unclipped again. */
         void clear_clip();
 
+        /** @brief Whether the element draws; a hidden one draws nothing and keeps its quads. */
+        void set_visible(bool visible);
+        bool is_visible() const noexcept
+        {
+            return m_visible;
+        }
+
         /** @brief The rect the element is clipped to, if any. */
         const std::optional<layout_rect>& get_clip() const noexcept
         {
@@ -109,5 +116,6 @@ namespace rendering_engine::ui
     private:
         uint64_t m_revision{1};
         std::optional<layout_rect> m_clip;
+        bool m_visible{true};
     };
 } // namespace rendering_engine::ui

@@ -8,6 +8,10 @@ namespace rendering_engine::ui
     ui_element_data element::capture()
     {
         ui_element_data data = capture_quads();
+        if (!m_visible)
+        {
+            data.groups.clear();
+        }
         if (m_clip)
         {
             data.clip = m_clip->as_clip();
@@ -22,6 +26,16 @@ namespace rendering_engine::ui
             return;
         }
         m_clip = clip;
+        changed();
+    }
+
+    void element::set_visible(bool visible)
+    {
+        if (m_visible == visible)
+        {
+            return;
+        }
+        m_visible = visible;
         changed();
     }
 

@@ -204,6 +204,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     rendering_engine/ui/layout_rect.hpp
     rendering_engine/ui/panel.hpp
     rendering_engine/ui/sprite_batch.hpp
+    rendering_engine/ui/stylesheet.hpp
     rendering_engine/ui_clip.hpp
     rendering_engine/ui_draws.hpp
     rendering_engine/ui_proxy.hpp

@@ -72,6 +72,15 @@ namespace rendering_engine
             6, 4, gpu::scalar_type::uint8, static_cast<uint32_t>(offsetof(ui_vertex, color))};
         color_attribute.normalized = true;
         vertex_layout.attributes.push_back(color_attribute);
+        vertex_layout.attributes.push_back(float2_attribute(7, offsetof(ui_vertex, shape_min_anchor)));
+        vertex_layout.attributes.push_back(float2_attribute(8, offsetof(ui_vertex, shape_min_offset)));
+        vertex_layout.attributes.push_back(float2_attribute(9, offsetof(ui_vertex, shape_max_anchor)));
+        vertex_layout.attributes.push_back(float2_attribute(10, offsetof(ui_vertex, shape_max_offset)));
+        vertex_layout.attributes.push_back(float2_attribute(11, offsetof(ui_vertex, shape)));
+        gpu::vertex_attribute border_color_attribute{
+            12, 4, gpu::scalar_type::uint8, static_cast<uint32_t>(offsetof(ui_vertex, border_color))};
+        border_color_attribute.normalized = true;
+        vertex_layout.attributes.push_back(border_color_attribute);
         descriptor.vertex_layouts.push_back(vertex_layout);
         // The record has no named vertex_format; the stride check covers it.
         descriptor.required_vertex_format = assets::vertex_format::custom;

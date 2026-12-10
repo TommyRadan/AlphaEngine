@@ -55,6 +55,22 @@ void rendering_engine::ui::label::set_font_size(float font_size)
     layout();
 }
 
+void rendering_engine::ui::label::set_font(std::shared_ptr<font_asset> font)
+{
+    if (font == nullptr || font == m_font)
+    {
+        return;
+    }
+    m_font = std::move(font);
+    m_warned_missing_glyph = false;
+    layout();
+}
+
+const std::shared_ptr<rendering_engine::font_asset>& rendering_engine::ui::label::get_font() const
+{
+    return m_font;
+}
+
 float rendering_engine::ui::label::get_font_size() const
 {
     return m_font_size;

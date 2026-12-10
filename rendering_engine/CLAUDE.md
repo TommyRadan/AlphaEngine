@@ -292,6 +292,12 @@ so the components reach it through `scene::world()` rather than a global.
   panels and labels placed by `layout_rect`s in their parents, with named styles, a vertical or horizontal layout of a widget's children and clipping of a subtree;
   `place_document` resolves the tree into rects of the drawable (`compose`: a rect in an anchored or stretched parent is again affine in the drawable's size),
   which `runtime::instantiate_ui` builds the elements at and the designer's canvas draws.
+  A **stylesheet** (`ui/stylesheet.hpp`, a `.uistyle` asset, importer `ui_style`) is a CSS subset: selectors of types, classes, names, the states `:hover`, `:pressed`, `:focus`, `:disabled` and `:selected`, descendants and children,
+  decided by specificity and source order, the text properties inherited, the opacity multiplied down the tree and `:root` variables read with `var()`;
+  `compute_styles` cascades sheets over a tree of `style_node`s into `computed_style`s, and a document (version 2) cascades its named styles (each read as class rules, `named_style_rules`), the stylesheets it lists, its own `rules`, a theme and each widget's inline declarations (`style_document`), which `place_document` places it with, a widget's padding insetting its children's rect.
+  A panel draws the style's look: a fill under its image (`set_background`), rounded corners (`set_corner_radius`) and a border (`set_border`), cut in `shaders/materials/ui.hlsl` from the distance to the shape a `ui_vertex` carries, so on every backend alike,
+  and its image as a 9-slice (`set_slice`, nine quads clipped to the rounded shape, the border over them in a group of its own, `sprite_batch::add`'s `own_group`);
+  any element can be hidden (`element::set_visible`).
 - **`resources/`** — the GPU side of asset loading: `asset_cache`, a reference-counted, deduplicating store that uploads what the `assets` module decodes — textures (`texture_asset`,
   KTX2 transcode targets picked from what the device samples), fonts (`font_asset`: an `assets::sdf_font` whose glyphs, by glyph index,
   are rasterized as distance fields the first time text needs them, packed into an `assets::glyph_cache` and uploaded to one `r8_unorm` texture per cache page,

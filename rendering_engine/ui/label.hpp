@@ -83,6 +83,10 @@ namespace rendering_engine::ui
         void set_text(const std::string& text);
         const std::string& get_text() const;
 
+        /** @brief Lays the text out again in @p font; a null font is refused. */
+        void set_font(std::shared_ptr<font_asset> font);
+        const std::shared_ptr<font_asset>& get_font() const;
+
         /** @brief The text's pixel height, ascent minus descent; positive. */
         void set_font_size(float font_size);
         float get_font_size() const;

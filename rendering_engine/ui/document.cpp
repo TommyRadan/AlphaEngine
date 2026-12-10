@@ -3,6 +3,7 @@
 
 #include <rendering_engine/ui/document.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdio>
@@ -183,24 +184,9 @@ namespace rendering_engine::ui
                 fail(where, "expected an object");
             }
             check_keys(value,
-                       {"name",
-                        "type",
-                        "anchor",
-                        "anchor_min",
-                        "anchor_max",
-                        "pivot",
-                        "position",
-                        "size",
-                        "rotation",
-                        "style",
-                        "color",
-                        "text",
-                        "text_key",
-                        "font",
-                        "font_size",
-                        "layout",
-                        "clip_children",
-                        "children"},
+                       {"name",      "type",     "anchor",        "anchor_min", "anchor_max",   "pivot",    "position",
+                        "size",      "rotation", "style",         "color",      "text",         "text_key", "font",
+                        "font_size", "layout",   "clip_children", "classes",    "inline_style", "children"},
                        where);
             widget result;
             if (!value.contains("name"))
@@ -309,6 +295,34 @@ namespace rendering_engine::ui
                     fail(at + ".clip_children", "expected true or false");
                 }
                 result.clip_children = value["clip_children"].get<bool>();
+            }
+            if (value.contains("classes"))
+            {
+                const json& classes = value["classes"];
+                if (!classes.is_array())
+                {
+                    fail(at + ".classes", "expected an array of class names");
+                }
+                for (const json& entry : classes)
+                {
+                    const std::string name = read_string(entry, at + ".classes");
+                    if (name.empty() || name.find_first_of(" .#:>,{}") != std::string::npos)
+                    {
+                        fail(at + ".classes", "'" + name + "' is not a class name");
+                    }
+                    result.classes.push_back(name);
+                }
+            }
+            if (value.contains("inline_style"))
+            {
+                std::string style_error;
+                std::optional<std::vector<declaration>> declarations =
+                    parse_declarations(read_string(value["inline_style"], at + ".inline_style"), style_error);
+                if (!declarations)
+                {
+                    fail(at + ".inline_style", style_error);
+                }
+                result.inline_style = std::move(*declarations);
             }
             if (value.contains("children"))
             {
@@ -435,6 +449,14 @@ namespace rendering_engine::ui
             {
                 out["clip_children"] = true;
             }
+            if (!entry.classes.empty())
+            {
+                out["classes"] = entry.classes;
+            }
+            if (!entry.inline_style.empty())
+            {
+                out["inline_style"] = serialize_declarations(entry.inline_style);
+            }
             if (!entry.children.empty())
             {
                 ordered_json children = ordered_json::array();
@@ -473,12 +495,43 @@ namespace rendering_engine::ui
             return rect;
         }
 
-        void place(const document& doc,
-                   const std::vector<widget>& widgets,
+        // @p rect with its edges moved in by @p inset: the same anchors and pivot, its resolved min corner moved by
+        // the leading insets and its size shrunk by both.
+        layout_rect inset_rect(const layout_rect& rect, const box_sides& inset)
+        {
+            if (inset == box_sides{})
+            {
+                return rect;
+            }
+            const math::vec2 lead{inset.left, inset.top};
+            const math::vec2 total{inset.left + inset.right, inset.top + inset.bottom};
+            layout_rect out = rect;
+            out.position = rect.position + lead - rect.pivot * total;
+            out.size = rect.size - total;
+            return out;
+        }
+
+        // Every widget in paint order with the index of its parent in the same list.
+        void flatten(const std::vector<widget>& widgets,
+                     std::size_t parent,
+                     std::vector<const widget*>& out,
+                     std::vector<std::size_t>& parents)
+        {
+            for (const widget& entry : widgets)
+            {
+                const std::size_t own = out.size();
+                out.push_back(&entry);
+                parents.push_back(parent);
+                flatten(entry.children, own, out, parents);
+            }
+        }
+
+        void place(const std::vector<widget>& widgets,
                    const std::optional<layout_rect>& parent_rect,
                    std::size_t parent_index,
                    const widget_layout& layout,
                    const std::optional<layout_rect>& clip,
+                   std::span<const computed_style> styles,
                    std::vector<std::size_t>& path,
                    std::vector<placed_widget>& out)
         {
@@ -495,36 +548,17 @@ namespace rendering_engine::ui
                 const layout_rect local = laid_out(entry, layout, cursor);
                 placed.rect = parent_rect ? compose(*parent_rect, local) : local;
                 placed.clip = clip;
-
-                const widget_style* style = nullptr;
-                if (const auto found = doc.styles.find(entry.style); !entry.style.empty() && found != doc.styles.end())
+                if (out.size() < styles.size())
                 {
-                    style = &found->second;
+                    placed.style = styles[out.size()];
                 }
-                if (entry.color)
-                {
-                    placed.color = *entry.color;
-                }
-                else if (style != nullptr && style->color)
-                {
-                    placed.color = *style->color;
-                }
-                if (entry.font)
-                {
-                    placed.font = *entry.font;
-                }
-                else if (style != nullptr && style->font)
-                {
-                    placed.font = *style->font;
-                }
-                if (entry.font_size)
-                {
-                    placed.font_size = *entry.font_size;
-                }
-                else if (style != nullptr && style->font_size)
-                {
-                    placed.font_size = *style->font_size;
-                }
+                const computed_style& style = placed.style;
+                placed.color = entry.kind == widget_kind::label
+                                   ? style.color
+                                   : style.background_color.value_or(assets::color{255, 255, 255, 255});
+                placed.font = style.font;
+                placed.font_size = style.font_size;
+                const box_sides padding = style.padding;
 
                 const std::size_t own_index = out.size();
                 const layout_rect own_rect = placed.rect;
@@ -535,9 +569,23 @@ namespace rendering_engine::ui
                 {
                     child_clip = own_rect;
                 }
-                place(doc, entry.children, own_rect, own_index, entry.layout, child_clip, path, out);
+                place(entry.children,
+                      inset_rect(own_rect, padding),
+                      own_index,
+                      entry.layout,
+                      child_clip,
+                      styles,
+                      path,
+                      out);
                 path.pop_back();
             }
+        }
+
+        std::string format_float(float value)
+        {
+            std::array<char, 32> text{};
+            std::snprintf(text.data(), text.size(), "%.9g", static_cast<double>(value));
+            return std::string{text.data()};
         }
 
         const widget* find_in(const std::vector<widget>& widgets, std::string_view name)
@@ -592,16 +640,16 @@ namespace rendering_engine::ui
             {
                 fail("document", "expected an object");
             }
-            check_keys(root, {"format", "version", "styles", "widgets"}, "document");
+            check_keys(root, {"format", "version", "styles", "stylesheets", "rules", "widgets"}, "document");
             if (!root.contains("format") || !root["format"].is_string() ||
                 root["format"].get<std::string>() != document_format)
             {
                 fail("document", "'format' is not \"" + std::string{document_format} + "\"");
             }
-            if (!root.contains("version") || !root["version"].is_number_integer() ||
-                root["version"].get<int>() != document_version)
+            if (!root.contains("version") || !root["version"].is_number_integer() || root["version"].get<int>() < 1 ||
+                root["version"].get<int>() > document_version)
             {
-                fail("document", "'version' is not " + std::to_string(document_version));
+                fail("document", "'version' is not 1 to " + std::to_string(document_version));
             }
             document doc;
             if (root.contains("styles"))
@@ -615,6 +663,28 @@ namespace rendering_engine::ui
                 {
                     doc.styles[item.key()] = read_style(item.value(), "styles." + item.key());
                 }
+            }
+            if (root.contains("stylesheets"))
+            {
+                const json& sheets = root["stylesheets"];
+                if (!sheets.is_array())
+                {
+                    fail("stylesheets", "expected an array of paths");
+                }
+                for (const json& entry : sheets)
+                {
+                    doc.stylesheets.push_back(read_string(entry, "stylesheets"));
+                }
+            }
+            if (root.contains("rules"))
+            {
+                std::string style_error;
+                std::optional<stylesheet> rules = parse_stylesheet(read_string(root["rules"], "rules"), style_error);
+                if (!rules)
+                {
+                    fail("rules", style_error);
+                }
+                doc.rules = std::move(*rules);
             }
             if (root.contains("widgets"))
             {
@@ -671,6 +741,14 @@ namespace rendering_engine::ui
             }
             root["styles"] = std::move(styles);
         }
+        if (!doc.stylesheets.empty())
+        {
+            root["stylesheets"] = doc.stylesheets;
+        }
+        if (!doc.rules.empty())
+        {
+            root["rules"] = serialize_stylesheet(doc.rules);
+        }
         ordered_json widgets = ordered_json::array();
         for (const widget& entry : doc.widgets)
         {
@@ -702,10 +780,136 @@ namespace rendering_engine::ui
 
     std::vector<placed_widget> place_document(const document& doc)
     {
+        const std::vector<computed_style> styles = style_document(doc);
+        return place_document(doc, styles);
+    }
+
+    std::vector<placed_widget> place_document(const document& doc, std::span<const computed_style> styles)
+    {
         std::vector<placed_widget> out;
         std::vector<std::size_t> path;
-        place(doc, doc.widgets, std::nullopt, placed_widget::npos, widget_layout{}, std::nullopt, path, out);
+        place(doc.widgets, std::nullopt, placed_widget::npos, widget_layout{}, std::nullopt, styles, path, out);
         return out;
+    }
+
+    std::vector<const widget*> document_widgets(const document& doc)
+    {
+        std::vector<const widget*> out;
+        std::vector<std::size_t> parents;
+        flatten(doc.widgets, placed_widget::npos, out, parents);
+        return out;
+    }
+
+    stylesheet named_style_rules(const document& doc)
+    {
+        stylesheet out;
+        const auto add = [&out](const std::string& name,
+                                std::initializer_list<std::string_view> types,
+                                std::vector<declaration> declarations)
+        {
+            if (declarations.empty())
+            {
+                return;
+            }
+            style_rule rule;
+            for (const std::string_view type : types)
+            {
+                compound_selector compound;
+                compound.type = std::string{type};
+                compound.classes.push_back(name);
+                rule.selectors.push_back(selector{{compound}});
+            }
+            rule.declarations = std::move(declarations);
+            out.rules.push_back(std::move(rule));
+        };
+        for (const auto& [name, style] : doc.styles)
+        {
+            std::vector<declaration> fill;
+            std::vector<declaration> text;
+            if (style.color)
+            {
+                fill.push_back({"background-color", color_to_hex(*style.color)});
+                text.push_back({"color", color_to_hex(*style.color)});
+            }
+            if (style.font)
+            {
+                text.push_back({"font", "\"" + *style.font + "\""});
+            }
+            if (style.font_size)
+            {
+                text.push_back({"font-size", format_float(*style.font_size) + "px"});
+            }
+            add(name, {"group", "panel"}, std::move(fill));
+            add(name, {"label"}, std::move(text));
+        }
+        return out;
+    }
+
+    std::vector<std::string> widget_classes(const widget& entry)
+    {
+        std::vector<std::string> out = entry.classes;
+        if (!entry.style.empty() && std::find(out.begin(), out.end(), entry.style) == out.end())
+        {
+            out.push_back(entry.style);
+        }
+        return out;
+    }
+
+    std::vector<declaration> inline_declarations(const widget& entry)
+    {
+        std::vector<declaration> out;
+        if (entry.color)
+        {
+            out.push_back(
+                {entry.kind == widget_kind::label ? "color" : "background-color", color_to_hex(*entry.color)});
+        }
+        if (entry.font)
+        {
+            out.push_back({"font", "\"" + *entry.font + "\""});
+        }
+        if (entry.font_size)
+        {
+            out.push_back({"font-size", format_float(*entry.font_size) + "px"});
+        }
+        out.insert(out.end(), entry.inline_style.begin(), entry.inline_style.end());
+        return out;
+    }
+
+    std::vector<computed_style> style_document(const document& doc, const document_style_sources& sources)
+    {
+        std::vector<const widget*> widgets;
+        std::vector<std::size_t> parents;
+        flatten(doc.widgets, placed_widget::npos, widgets, parents);
+
+        std::vector<std::vector<std::string>> own_classes;
+        std::vector<std::vector<declaration>> inlines;
+        own_classes.reserve(widgets.size());
+        inlines.reserve(widgets.size());
+        std::vector<style_node> nodes;
+        nodes.reserve(widgets.size());
+        for (std::size_t index = 0; index < widgets.size(); ++index)
+        {
+            const widget& entry = *widgets[index];
+            own_classes.push_back(widget_classes(entry));
+            inlines.push_back(inline_declarations(entry));
+            style_node node;
+            node.type = kind_name(entry.kind);
+            node.name = entry.name;
+            node.classes = index < sources.classes.size() ? std::span<const std::string>{sources.classes[index]}
+                                                          : std::span<const std::string>{own_classes.back()};
+            node.states = index < sources.states.size() ? sources.states[index] : 0;
+            node.inline_declarations = inlines.back();
+            node.parent = parents[index];
+            nodes.push_back(node);
+        }
+
+        const stylesheet named = named_style_rules(doc);
+        std::vector<const stylesheet*> cascade;
+        cascade.push_back(&named);
+        cascade.insert(cascade.end(), sources.stylesheets.begin(), sources.stylesheets.end());
+        cascade.push_back(&doc.rules);
+        cascade.push_back(sources.theme);
+        return compute_styles(nodes, cascade);
     }
 
     const widget* find_widget(const document& doc, std::string_view name)
