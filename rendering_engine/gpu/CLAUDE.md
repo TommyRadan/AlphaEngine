@@ -119,7 +119,9 @@ the debug layer and its message pump (`d3d12_debug`: turned on before the device
 its messages logged as the layer raises them through the runtime's message callback, so one the layer follows with an exception is in the log first,
 or drained from its queue after every submission and frame where the runtime has no callback, and DXGI's drained),
 `d3d12_frame` (one fence over the direct queue, the frame slots' command allocators,
-pooled command lists, and the release of objects the GPU may still use, gated on fence values),
+pooled command lists, and the release of objects the GPU may still use, gated on fence values: one released while
+lists record waits until each of them has been executed and the fence has passed that execution, `d3d12_deferred_releases`,
+device-free and unit-tested),
 the CPU descriptor heaps for render-target and depth-stencil views (`d3d12_descriptor_heap`)
 and `d3d12_swapchain` (flip-model on the window's `HWND`, `surface_desc::native_handle`, `B8G8R8A8_UNORM` for SDR,
 `R10G10B10A2_UNORM` in the ST 2084 / Rec. 2020 colour space for HDR10 and `R16G16B16A16_FLOAT` in linear Rec. 709 for scRGB, set with `SetColorSpace1`,
