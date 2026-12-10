@@ -61,6 +61,16 @@ namespace rendering_engine
      * The pass list sees it write @ref frame_resources::scene_depth, which
      * the scene pass reads (loads) and writes after it. Later depth
      * consumers get the same depth either way.
+     *
+     * While a pass asks for it (@c frame_context::surface_target), the
+     * target also holds the view's **surface target**
+     * (passes/surface_target.hpp), cleared to no surface, which the
+     * pre-pass draws through each item's surface twin
+     * (@ref material::surface_prepass_pipeline: the material's fragment
+     * stage compiled to write the surface's normal and roughness where its
+     * template has one, depth-only elsewhere) and publishes as
+     * @ref frame_resources::surface; the view keeps it while it is asked
+     * for.
      */
     struct depth_prepass : pass
     {
@@ -89,6 +99,8 @@ namespace rendering_engine
         {
             io.write(frame_resources::scene_depth, gpu::resource_state::depth_write);
             io.write(frame_resources::depth_prepass);
+            // While a pass asks for it (frame_context::surface_target).
+            io.write(frame_resources::surface, gpu::resource_state::render_target);
             // The scene pass publishes its view while it prepares, after
             // this pass; it is looked up while this pass records.
             io.read_unordered(frame_resources::scene_view);
@@ -108,6 +120,9 @@ namespace rendering_engine
         // recreates it); the attachment itself stays owned by the view's
         // scene-colour target.
         gpu::render_target m_target{};
+
+        // Whether the target draws the view's surface target this frame.
+        bool m_surface{false};
 
         // Whether this frame's @ref prepare decided the pass runs (and
         // published its target for the scene pass), so @ref record draws.

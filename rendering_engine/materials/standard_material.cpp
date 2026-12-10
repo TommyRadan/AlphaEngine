@@ -186,6 +186,9 @@ namespace rendering_engine
         descriptor.vertex_shader = gpu::shader_variant{"materials/standard.hlsl"};
         descriptor.mesh_stage = true;
         descriptor.fragment_shader = gpu::shader_variant{"materials/standard.hlsl"};
+        // Its fragment stage writes the depth pre-pass's surface target
+        // (AE_SURFACE_PREPASS), as every material graph's does.
+        descriptor.surface_prepass = true;
 
         // Position+uv+normal+tangent stream; the layout helper bakes the
         // attribute offsets that match vertex_position_uv_normal_tangent.

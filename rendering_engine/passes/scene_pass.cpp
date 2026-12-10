@@ -1025,6 +1025,9 @@ namespace rendering_engine
         // its target on a frame it lays the depth down; a frame it skips
         // clears the depth here again.
         m_depth_prepassed = resources.find(frame_resources::depth_prepass) != nullptr;
+        // The pre-pass draws the surface target beside the depth on a frame
+        // that asks for it: each item's surface twin then lays it down.
+        m_surface_prepassed = m_depth_prepassed && ctx.surface_target;
         const color_target& scene_color = resources.get(frame_resources::scene_color);
         m_target = scene_color.target;
         m_scene_color = scene_color.texture;
@@ -1281,7 +1284,8 @@ namespace rendering_engine
             item_pipelines pipelines{};
             if (m_depth_prepassed && item.mat->draws_in_depth_prepass())
             {
-                pipelines.depth = item.mat->depth_prepass_pipeline(item.mirrored);
+                pipelines.depth = m_surface_prepassed ? item.mat->surface_prepass_pipeline(item.mirrored)
+                                                      : item.mat->depth_prepass_pipeline(item.mirrored);
                 pipelines.shading = item.mat->depth_prepassed_pipeline(item.mirrored);
                 m_depth_item_end = i + 1;
             }
@@ -1768,7 +1772,10 @@ namespace rendering_engine
                     const gpu::pipeline shading =
                         item.mat->mesh_pipeline(prepassed ? variant::depth_prepassed : variant::shading, item.mirrored);
                     const gpu::pipeline depth =
-                        prepassed ? item.mat->mesh_pipeline(variant::depth_prepass, item.mirrored) : gpu::pipeline{};
+                        prepassed ? item.mat->mesh_pipeline(m_surface_prepassed ? variant::surface_prepass
+                                                                                : variant::depth_prepass,
+                                                            item.mirrored)
+                                  : gpu::pipeline{};
                     if (shading.valid() && (!prepassed || depth.valid()))
                     {
                         pipelines = item_pipelines{shading, depth, true, draw.cluster_geometry_buffer};

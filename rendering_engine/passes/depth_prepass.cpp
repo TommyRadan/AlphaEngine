@@ -6,11 +6,14 @@
 #include <core/log.hpp>
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/gpu/render_target.hpp>
+#include <rendering_engine/passes/surface_target.hpp>
 
 namespace rendering_engine
 {
-    // What the pass keeps for one view: the depth-only target over the
-    // view's scene depth attachment, and the attachment it was built over.
+    // What the pass keeps for one view: the target over the view's scene
+    // depth attachment, and the attachment it was built over, and, while a
+    // pass asks for it, the view's surface target, which the target draws
+    // into beside the depth.
     struct depth_prepass::view_state final : pass_view_state
     {
         explicit view_state(gpu::device& device) : device(&device) {}
@@ -32,13 +35,19 @@ namespace rendering_engine
             {
                 device->destroy(target);
             }
+            if (surface.valid())
+            {
+                device->destroy(surface);
+            }
             target = {};
             target_depth = {};
+            surface = {};
         }
 
         gpu::device* device;
         gpu::render_target target{};
         gpu::texture target_depth{};
+        gpu::texture surface{};
     };
 
     depth_prepass::depth_prepass(gpu::device& device) : m_device(&device) {}
@@ -48,6 +57,7 @@ namespace rendering_engine
     void depth_prepass::prepare(const frame_context& ctx)
     {
         m_active = false;
+        m_surface = false;
 
         // Off, or nothing to draw the scene with: record nothing at all.
         // The scene pass, told nothing, clears the depth itself, exactly
@@ -62,7 +72,9 @@ namespace rendering_engine
         // keeps its own target, so a frame of several views builds none.
         const gpu::texture scene_depth = ctx.resources->get(frame_resources::scene_depth);
         view_state& state = ctx.view_state<view_state>(this, *m_device);
-        if (state.target.valid() && state.target_depth != scene_depth)
+        // The target is built again whenever the surface target comes or
+        // goes, since it is an attachment of it.
+        if (state.target.valid() && (state.target_depth != scene_depth || state.surface.valid() != ctx.surface_target))
         {
             state.release();
         }
@@ -75,6 +87,28 @@ namespace rendering_engine
             gpu::render_target_descriptor descriptor = gpu::render_target_descriptor::depth_only(
                 gpu::texture_format::depth24, ctx.viewport_width, ctx.viewport_height);
             descriptor.depth.texture = scene_depth;
+            if (ctx.surface_target)
+            {
+                gpu::texture_descriptor surface{};
+                surface.format = surface_target_format;
+                surface.width = ctx.viewport_width;
+                surface.height = ctx.viewport_height;
+                surface.usage = gpu::texture_usage_sampled | gpu::texture_usage_render_attachment;
+                surface.min_filter = gpu::filter_mode::nearest;
+                surface.mag_filter = gpu::filter_mode::nearest;
+                state.surface = m_device->create_texture(surface);
+                if (!state.surface.valid())
+                {
+                    LOG_ERR("depth_prepass: could not create the surface target; the scene pass clears and writes "
+                            "depth itself");
+                    return;
+                }
+                m_device->set_debug_name(state.surface, "surface target");
+                gpu::attachment_desc color{};
+                color.format = surface_target_format;
+                color.texture = state.surface;
+                descriptor.color.push_back(color);
+            }
             state.target = m_device->create_render_target(descriptor);
             if (!state.target.valid())
             {
@@ -85,6 +119,7 @@ namespace rendering_engine
             state.target_depth = scene_depth;
         }
         m_target = state.target;
+        m_surface = state.surface.valid();
 
         // The culling, sorting and per-frame uploads are the scene pass's,
         // which prepares right after this one: finding the pre-pass's
@@ -94,6 +129,10 @@ namespace rendering_engine
         // blocks and order the scene pass will shade.
         m_active = true;
         ctx.resources->publish(frame_resources::depth_prepass, m_target);
+        if (state.surface.valid())
+        {
+            ctx.resources->publish(frame_resources::surface, state.surface);
+        }
     }
 
     void depth_prepass::record(gpu::command_encoder& encoder, const frame_context& ctx)
@@ -116,6 +155,12 @@ namespace rendering_engine
         descriptor.depth.load = gpu::load_op::clear;
         descriptor.depth.store = gpu::store_op::store;
         descriptor.depth.clear_depth = 1.0f;
+        if (m_surface)
+        {
+            // What no surface variant draws keeps no surface.
+            descriptor.color[0].load = gpu::load_op::clear;
+            descriptor.color[0].clear_color = no_surface;
+        }
         view->depth_prepass->record_depth_prepass(encoder, descriptor);
     }
 } // namespace rendering_engine

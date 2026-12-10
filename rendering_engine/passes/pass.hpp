@@ -286,6 +286,12 @@ namespace rendering_engine
         // scene pass then clears the scene depth itself.
         bool depth_prepass{false};
 
+        // Whether the depth pre-pass also draws the view's surface target
+        // (passes/surface_target.hpp) for a pass that traces from it, or
+        // as @c graphics_settings::surface_target asks; the pre-pass then
+        // runs whatever @ref depth_prepass says.
+        bool surface_target{false};
+
         // Whether a drawable scene draw's material has a scattering profile
         // (the standard material's @c USE_SUBSURFACE variant), found once
         // per frame from @ref scene_draws: with the settings in @ref post it

@@ -39,6 +39,7 @@
 #define brdfLut_sampler material_sampler(environment_brdf)
 
 #include "include/lit_shading.hlsli"
+#include "include/surface_target.hlsli"
 #endif
 
 // The surface a graph's outputs write.

@@ -620,5 +620,8 @@ namespace rendering_engine
         // @ref frame_resources::depth_prepass), decided by @ref prepare:
         // picks load vs clear and the pre-passed variants.
         bool m_depth_prepassed{false};
+        // Whether the depth pre-pass also draws the surface target this
+        // frame, so its items take their surface twins.
+        bool m_surface_prepassed{false};
     };
 } // namespace rendering_engine

@@ -843,6 +843,10 @@ namespace rendering_engine
         // Whether the sun's shadow is ray traced and the dynamic irradiance
         // volumes are updated (see the accessors).
         bool m_ray_traced_shadows{false};
+
+        // Whether the depth pre-pass draws the surface target on every view
+        // (graphics_settings::surface_target).
+        bool m_surface_target{false};
         bool m_dynamic_gi{false};
 
         // The drawable's pixel size, which views on the swapchain follow

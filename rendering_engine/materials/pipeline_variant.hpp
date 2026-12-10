@@ -470,6 +470,15 @@ namespace rendering_engine
         // depth for every fragment.
         bool depth_only{false};
 
+        // The depth pre-pass twin draws the surface target beside the
+        // depth (passes/surface_target.hpp): set only with @c depth_only
+        // (@ref surface_prepass_variant). A template that writes the target
+        // (@c material_template_descriptor::surface_prepass) then has a
+        // fragment stage, its own compiled with @c AE_SURFACE_PREPASS; any
+        // other keeps none and writes no colour, leaving the target's clear
+        // value where it draws.
+        bool surface{false};
+
         // The pipeline is the template's mesh variant: its vertex shader
         // built as the mesh stage of a mesh pipeline
         // (@ref material_template::mesh_variants), which draws the
@@ -515,6 +524,10 @@ namespace rendering_engine
     // mode, but @c depth_only, depth-tested with @c less and written, and
     // with no blending (there is no colour attachment to blend into).
     ALPHA_API pipeline_variant_key depth_prepass_variant(const pipeline_variant_key& key);
+
+    // The depth pre-pass twin of @p key that also draws the surface target:
+    // @ref depth_prepass_variant with @c surface set.
+    ALPHA_API pipeline_variant_key surface_prepass_variant(const pipeline_variant_key& key);
 
     // The scene-pass twin of @p key for geometry the depth pre-pass has
     // already laid down: the same state with depth writes off and the

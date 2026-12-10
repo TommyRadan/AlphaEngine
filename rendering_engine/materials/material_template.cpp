@@ -261,6 +261,10 @@ namespace rendering_engine
             {
                 m_device->destroy(shaders.mesh);
             }
+            if (shaders.surface.valid())
+            {
+                m_device->destroy(shaders.surface);
+            }
         }
         m_shaders.clear();
         if (m_record_group.valid())
@@ -379,6 +383,21 @@ namespace rendering_engine
         // fragment stage; its vertex stage is the very module the colour
         // variants of these keywords run.
         pipeline_descriptor.fragment_shader = key.depth_only ? gpu::shader_module{} : shaders.fragment;
+        // The surface pre-pass twin of a template that writes the surface
+        // target runs its fragment stage compiled for it; any other twin of
+        // that pre-pass has none and leaves the target as it is.
+        const bool writes_surface = key.depth_only && key.surface && m_descriptor.surface_prepass;
+        if (writes_surface)
+        {
+            if (!shaders.surface.valid())
+            {
+                gpu::shader_variant surface = m_descriptor.fragment_shader;
+                surface.defines = variant_defines(key.keywords, m_descriptor.fragment_shader.defines);
+                surface.defines.emplace_back("AE_SURFACE_PREPASS", "");
+                shaders.surface = gpu::create_library_shader_module(*m_device, surface, gpu::shader_stage::fragment);
+            }
+            pipeline_descriptor.fragment_shader = shaders.surface;
+        }
         if (!key.mesh)
         {
             pipeline_descriptor.vertex_buffers = vertex_layouts_for(key.keywords);
@@ -386,6 +405,10 @@ namespace rendering_engine
         pipeline_descriptor.topology = m_descriptor.topology;
         pipeline_descriptor.depth = to_depth_state(key);
         pipeline_descriptor.blend = to_blend_state(key.blending);
+        if (key.depth_only && key.surface && !writes_surface)
+        {
+            pipeline_descriptor.blend.write_mask = 0;
+        }
         if (draws_order_independent(key))
         {
             // The order-independent transparency pass's targets, over the

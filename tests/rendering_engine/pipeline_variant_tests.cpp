@@ -143,3 +143,29 @@ TEST_CASE("the order-independent targets both add up what each surface writes")
     CHECK(formats.has_depth);
     CHECK(formats.depth == rendering_engine::gpu::texture_format::depth24);
 }
+
+TEST_CASE("the surface pre-pass twin is a depth pre-pass twin of a key of its own")
+{
+    material_params params{};
+    params.double_sided = true;
+    const pipeline_variant_key key =
+        rendering_engine::make_pipeline_variant_key(params, keyword_bit(material_keyword::has_tangents));
+    const pipeline_variant_key depth = rendering_engine::depth_prepass_variant(key);
+    const pipeline_variant_key surface = rendering_engine::surface_prepass_variant(key);
+    CHECK(surface.depth_only);
+    CHECK(surface.surface);
+    CHECK_FALSE(depth.surface);
+    CHECK(surface.keywords == key.keywords);
+    CHECK(surface.cull == depth.cull);
+    CHECK(surface.depth_write);
+    CHECK(surface.blending == rendering_engine::blend_mode::none);
+    CHECK(surface.pack() != depth.pack());
+    // The flag rides the blending bits a depth-only key leaves free, so no
+    // key of the colour variants packs as it does.
+    material_params transparent = params;
+    transparent.transparent = true;
+    transparent.blending = rendering_engine::blend_mode::additive;
+    const pipeline_variant_key blended = rendering_engine::make_pipeline_variant_key(transparent, key.keywords);
+    CHECK(blended.pack() != surface.pack());
+    CHECK(rendering_engine::surface_prepass_variant(blended).pack() == surface.pack());
+}

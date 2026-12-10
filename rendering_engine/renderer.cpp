@@ -469,6 +469,7 @@ void rendering_engine::renderer::init(const render_services& services)
     // can flip it at runtime.
     auto depth_pre = std::make_unique<depth_prepass>(device);
     m_depth_prepass_enabled = graphics.depth_prepass;
+    m_surface_target = graphics.surface_target;
     const bool ray_queries = device.features().ray_query && device.features().compute;
     if (graphics.ray_traced_shadows)
     {
@@ -1276,9 +1277,12 @@ void rendering_engine::renderer::begin_view(frame_context& ctx,
         ctx.post.ambient_occlusion = *v.proxy->ambient_occlusion;
     }
     // So do ray-traced shadows, which trace from that depth.
+    // The surface target is drawn while a pass asks for it, or the
+    // settings do, beside the depth the pre-pass then lays down.
+    ctx.surface_target = m_surface_target;
     ctx.depth_prepass = m_depth_prepass_enabled ||
                         (ambient_occlusion_active(ctx.post.ambient_occlusion) && gpu.features().compute) ||
-                        m_ray_traced_shadows;
+                        m_ray_traced_shadows || ctx.surface_target;
 
     // The lights the view's camera shades with: the local lights out of
     // its frustum culled, the rest held to the budget by relevance from

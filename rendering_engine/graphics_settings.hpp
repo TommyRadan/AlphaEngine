@@ -290,6 +290,15 @@ namespace rendering_engine
         bool ray_traced_shadows{false};
 
         /**
+         * @brief Whether the depth pre-pass draws the surface target on every view, whether or not a pass reads it.
+         *
+         * The surface target (@c rendering_engine/passes/surface_target.hpp: each pixel's normal and roughness) is
+         * drawn while a pass that traces from the view's surfaces asks for it; this draws it always, for a tool's
+         * view of it or a check of its pipelines. Off by default. Read once during rendering-engine init.
+         */
+        bool surface_target{false};
+
+        /**
          * @brief Whether the dynamic irradiance volumes update their probes, on a device with ray queries.
          *
          * When on and the device has them, the renderer updates the probes of every irradiance volume marked

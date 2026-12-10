@@ -13,6 +13,7 @@ Shader sources under `shaders/`:
   - `material_graph_caster`, what the same source is built on as the graph's shadow caster (compiled with `AE_SHADOW_CASTER`),
   - `light_function` and `light_function_stages`, what a light function graph's generated shader is built on: a fullscreen triangle over a layer of the light-function atlas, evaluating the graph over the light's space,
     whose mapping `light_function_space` holds for the stages and for `lights`, which reads the layers,
+  - `surface_target`, the texel a lit material's fragment stage compiled with `AE_SURFACE_PREPASS` returns for the depth pre-pass's surface target (its normal and roughness) instead of lighting the surface,
   - `order_independent`, the fragment output a material shader that blends order-independently writes through (`ae_fragment_output`, `AE_FRAGMENT_TARGET` and `ae_fragment_result`:
     its colour as is, or under the `ORDER_INDEPENDENT` keyword its weighted contribution to the accumulation and optical depth targets of `order_independent_transparency_pass`),
   - `per_frame`, `per_draw` and `per_material`, the headers a material shader, built-in or a game's, reads the view, the draw and its declared parameters and textures through,

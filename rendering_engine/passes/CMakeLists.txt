@@ -69,6 +69,8 @@ target_sources(alpha_render PRIVATE
     skybox_pass.hpp
     subsurface_scattering_pass.cpp
     subsurface_scattering_pass.hpp
+    surface_target.cpp
+    surface_target.hpp
     volumetric_clouds_pass.cpp
     volumetric_clouds_pass.hpp
     virtual_texture_feedback_pass.cpp

@@ -354,6 +354,7 @@ namespace rendering_engine
         m_pipeline = {};
         m_mirrored_pipeline = {};
         m_depth_prepass_pipelines = {};
+        m_surface_prepass_pipelines = {};
         m_depth_prepassed_pipelines = {};
         m_mesh_pipelines = {};
         return carried;
@@ -479,6 +480,16 @@ namespace rendering_engine
         return twin;
     }
 
+    gpu::pipeline material::surface_prepass_pipeline(bool mirrored)
+    {
+        gpu::pipeline& twin = m_surface_prepass_pipelines[mirrored ? 1 : 0];
+        if (!twin.valid())
+        {
+            twin = m_template->pipeline(surface_prepass_variant(facing_key(mirrored)));
+        }
+        return twin;
+    }
+
     gpu::pipeline material::depth_prepassed_pipeline(bool mirrored)
     {
         gpu::pipeline& twin = m_depth_prepassed_pipelines[mirrored ? 1 : 0];
@@ -515,6 +526,10 @@ namespace rendering_engine
             else if (variant == mesh_variant::depth_prepassed)
             {
                 key = depth_prepassed_variant(key);
+            }
+            else if (variant == mesh_variant::surface_prepass)
+            {
+                key = surface_prepass_variant(key);
             }
             key.mesh = true;
             found = m_template->pipeline(key);
@@ -771,6 +786,7 @@ namespace rendering_engine
         // cache.
         m_mirrored_pipeline = {};
         m_depth_prepass_pipelines = {};
+        m_surface_prepass_pipelines = {};
         m_depth_prepassed_pipelines = {};
         m_mesh_pipelines = {};
     }
