@@ -44,6 +44,7 @@ target_sources(alpha_tests PRIVATE
     instance_culling_tests.cpp
     lens_flare_tests.cpp
     light_cluster_tests.cpp
+    light_functions_tests.cpp
     light_profiles_tests.cpp
     light_selection_tests.cpp
     ltc_tests.cpp

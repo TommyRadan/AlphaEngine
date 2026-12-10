@@ -33,6 +33,8 @@ namespace assets
 
 namespace rendering_engine
 {
+    class material;
+
     // Bit 0: the layer every mesh proxy is on by default
     // (@ref mesh_description::layer_mask). A pass or camera that does not
     // care about layers filters with @ref layer_all, which includes this
@@ -163,6 +165,14 @@ namespace rendering_engine
         // whoever loaded it, so the renderer keeps one layer per table
         // however many lights name it (lighting/light_profiles.hpp).
         std::shared_ptr<const assets::ies_table> ies_profile;
+
+        // The light function a spot, point or directional light's colour is
+        // multiplied by (lighting/light_functions.hpp): an instance of a
+        // light function graph's template, which its owner keeps; null for
+        // none. A directional light's function covers a tile of
+        // @ref light_function_size metres of its plane.
+        std::shared_ptr<material> light_function;
+        float light_function_size{10.0f};
 
         // Whether the light renders a shadow map (directional, point, spot
         // and area lights): the first directional one, and the view's most

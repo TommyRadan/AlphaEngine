@@ -99,7 +99,7 @@ float4 ps_main(vertex_output input) : SV_Target0
         float3 L = normalize(-u_lights.directional[i].direction.xyz);
         float nDotL = max(dot(N, L), 0.0);
         float3 radiance =
-            u_lights.directional[i].color.rgb * directional_shadow_transmittance(input.worldPosition, i);
+            directional_light_color(i, input.worldPosition) * directional_shadow_transmittance(input.worldPosition, i);
         float shadow = sun_shadow(input.position, input.worldPosition, i, N, L);
         result += shadow * nDotL * radiance * diffuseAlbedo;
         if (nDotL > 0.0)
@@ -128,7 +128,7 @@ float4 ps_main(vertex_output input) : SV_Target0
             {
                 continue;
             }
-            float3 radiance = light.color.rgb * atten;
+            float3 radiance = local_light_color(light, L, false) * atten;
             float nDotL = max(dot(N, L), 0.0);
             result += nDotL * radiance * diffuseAlbedo;
             if (nDotL > 0.0)
@@ -183,7 +183,7 @@ float4 ps_main(vertex_output input) : SV_Target0
             {
                 continue;
             }
-            float3 radiance = light.color.rgb * atten;
+            float3 radiance = local_light_color(light, L, true) * atten;
             float shadow = spot_shadow(input.worldPosition, i, N, L);
             float nDotL = max(dot(N, L), 0.0);
             result += shadow * nDotL * radiance * diffuseAlbedo;

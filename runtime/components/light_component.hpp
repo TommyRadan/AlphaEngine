@@ -24,8 +24,9 @@ namespace assets
 
 namespace rendering_engine
 {
+    class material;
     struct render_world;
-}
+} // namespace rendering_engine
 
 namespace runtime
 {
@@ -131,6 +132,43 @@ namespace runtime
             return m_ies_profile_path;
         }
 
+        /**
+         * @brief Multiplies a spot, point or directional light's colour by
+         *        the light function graph at @p path (a material graph of the
+         *        light-function domain under the content's @c shaders/, by
+         *        path or GUID; assets/material_graph.hpp), drawn over the
+         *        light's space (rendering_engine/lighting/light_functions.hpp):
+         *        its template registered with @p services' renderer and an
+         *        instance of it made at its parameters' defaults. An empty
+         *        @p path clears it; a path that does not register, or names a
+         *        surface graph, leaves the light without one and returns
+         *        false.
+         */
+        bool set_light_function(const std::string& path, const engine_services* services);
+
+        /** @brief The path of the light function the light is shaped by; empty for none. */
+        const std::string& light_function_path() const noexcept
+        {
+            return m_light_function_path;
+        }
+
+        /** @brief The instance of the light function, whose parameters a game may set; null for none. */
+        const std::shared_ptr<rendering_engine::material>& light_function() const noexcept
+        {
+            return m_light_function;
+        }
+
+        /** @brief The metres of a directional light's plane one tile of its light function covers. */
+        float light_function_size() const noexcept
+        {
+            return m_light_function_size;
+        }
+
+        void set_light_function_size(float size) noexcept
+        {
+            m_light_function_size = size > 0.0f ? size : m_light_function_size;
+        }
+
         /** @brief The light's proxy in its scene's world; invalid until attached. */
         rendering_engine::light_proxy_handle proxy() const noexcept
         {
@@ -144,6 +182,12 @@ namespace runtime
         // loaded from.
         std::shared_ptr<const assets::ies_table> m_ies_profile;
         std::string m_ies_profile_path;
+
+        // The light function's instance, the path it was registered from
+        // and a directional light's tile size.
+        std::shared_ptr<rendering_engine::material> m_light_function;
+        std::string m_light_function_path;
+        float m_light_function_size{10.0f};
 
         // The world the proxy lives in (the owning scene's) and the proxy.
         rendering_engine::render_world* m_world{nullptr};

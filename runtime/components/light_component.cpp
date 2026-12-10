@@ -14,11 +14,15 @@
 #include <core/math/math.hpp>
 #include <core/os/os.hpp>
 #include <core/vfs/vfs.hpp>
+#include <rendering_engine/materials/material.hpp>
+#include <rendering_engine/materials/material_template.hpp>
 #include <rendering_engine/render_world.hpp>
+#include <rendering_engine/renderer.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
 #include <runtime/render_space.hpp>
 #include <runtime/scene.hpp>
+#include <runtime/scene_assets.hpp>
 
 namespace
 {
@@ -112,6 +116,8 @@ void runtime::light_component::on_attach(node& owner)
     rendering_engine::light_proxy proxy{};
     rendering_engine::copy_light_settings(*m_light, proxy);
     proxy.ies_profile = m_ies_profile;
+    proxy.light_function = m_light_function;
+    proxy.light_function_size = m_light_function_size;
     // Where a node whose scale collapses its forward axis leaves the
     // direction: a spot light shines along +X, anything else straight down.
     proxy.direction = m_light->type() == rendering_engine::light_type::spot ? core::math::vec3{1.0f, 0.0f, 0.0f}
@@ -163,6 +169,8 @@ void runtime::light_component::extract(const node& owner)
 
     rendering_engine::copy_light_settings(*m_light, *proxy);
     proxy->ies_profile = m_ies_profile;
+    proxy->light_function = m_light_function;
+    proxy->light_function_size = m_light_function_size;
     // An enabled flag toggled on the settings themselves (the inspector)
     // rather than through the node.
     m_world->set_light_enabled(m_proxy, m_light->is_enabled());
@@ -190,5 +198,44 @@ bool runtime::light_component::set_ies_profile(const std::string& path, const en
     }
     m_ies_profile = std::move(table);
     m_ies_profile_path = path;
+    return true;
+}
+
+bool runtime::light_component::set_light_function(const std::string& path, const engine_services* services)
+{
+    m_light_function = nullptr;
+    m_light_function_path.clear();
+    if (path.empty())
+    {
+        return true;
+    }
+    if (services == nullptr || services->renderer == nullptr)
+    {
+        LOG_WRN("runtime::light_component: no renderer to register the light function '%s' with", path.c_str());
+        return false;
+    }
+    rendering_engine::material_library& materials = services->renderer->materials();
+    std::string error;
+    const std::shared_ptr<rendering_engine::material_template> tmpl =
+        register_material_graph(materials, path, services->asset_database, error);
+    if (tmpl == nullptr)
+    {
+        LOG_ERR("runtime::light_component: the light function '%s' did not register: %s", path.c_str(), error.c_str());
+        return false;
+    }
+    // A surface graph's template draws in the scene pass, with its per-frame
+    // group; a light function's has none.
+    if (tmpl->has_frame_layout())
+    {
+        LOG_ERR("runtime::light_component: '%s' is a surface graph, not a light function (its domain)", path.c_str());
+        return false;
+    }
+    std::unique_ptr<rendering_engine::material> instance = materials.create_material(tmpl->name());
+    if (instance == nullptr)
+    {
+        return false;
+    }
+    m_light_function = std::move(instance);
+    m_light_function_path = path;
     return true;
 }

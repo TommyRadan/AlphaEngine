@@ -21,15 +21,22 @@
 namespace rendering_engine
 {
     class light_profile_layers;
+    class light_function_layers;
 
-    // std140 mirror of one directional light entry (32 bytes). Every
+    // std140 mirror of one directional light entry (48 bytes). Every
     // member is vec4-aligned so the C++ layout matches the shared
-    // @c DirectionalLight HLSL struct byte-for-byte.
+    // @c DirectionalLight HLSL struct byte-for-byte. A light with a light
+    // function (lighting/light_functions.hpp) holds its layer in
+    // @c function w, the tangent its plane's tiles run along in
+    // @c function xyz and a tile's size in metres in @c direction w; every
+    // other light holds -1 in @c function w.
     struct gpu_directional_light
     {
-        float direction[4]; // xyz normalized direction, w unused
+        float direction[4]; // xyz normalized direction, w the light function's tile size
         float color[4];     // rgb radiance pre-multiplied by intensity, a unused
+        float function[4];  // xyz the light function's tangent, w its layer (-1 for none)
     };
+    static_assert(sizeof(gpu_directional_light) == 48, "gpu_directional_light mirrors the std140 DirectionalLight");
 
     // The shape of an area light, in @c gpu_local_light::cone w.
     inline constexpr float area_shape_rect = 0.0f;
@@ -52,14 +59,17 @@ namespace rendering_engine
     // profile's layer of the profile atlas (lighting/light_profiles.hpp) in
     // @c profile w, its nadir in @c direction xyz (a point light's own
     // forward axis) and its horizontal angle 0 in @c profile xyz; every
-    // other light holds -1 in @c profile w.
+    // other light holds -1 in @c profile w. A point or spot light with a
+    // light function (lighting/light_functions.hpp) holds its layer of the
+    // light-function atlas in @c cone z (-1 for none) and its frame as a
+    // profile's.
     struct gpu_local_light
     {
         float position[4];    // xyz world position, w the first shadow tile (-1 for none)
         float direction[4];   // xyz normalized direction (spot), w unused
         float color[4];       // rgb radiance pre-multiplied by intensity, a unused
         float attenuation[4]; // x range, y constant, z linear, w quadratic
-        float cone[4];        // x cos(outer angle), y cos(inner angle) (spot), zw unused
+        float cone[4];        // x cos(outer angle), y cos(inner angle) (spot), z the light function's layer
         float profile[4];     // xyz the IES profile's horizontal angle 0, w its layer (-1 for none)
     };
     static_assert(sizeof(gpu_local_light) == 96, "gpu_local_light mirrors the std430 LocalLight struct");
@@ -120,12 +130,14 @@ namespace rendering_engine
     // lights and the counts into the block, the point lights, the spot
     // lights and then the area lights, each in the selection's order, into
     // the local entries, none of them with a shadow tile. A point or spot
-    // light whose IES profile holds a layer of @p profiles takes it;
-    // without @p profiles none does.
+    // light whose IES profile holds a layer of @p profiles takes it, and a
+    // spot, point or directional light with a layer of @p functions takes
+    // that; without them none does.
     ALPHA_API void pack_lights(const view_lights& lights,
                                gpu_lights& out,
                                std::vector<gpu_local_light>& local,
-                               const light_profile_layers* profiles = nullptr);
+                               const light_profile_layers* profiles = nullptr,
+                               const light_function_layers* functions = nullptr);
 
     // Gives each of @p shadows' lights in @p local its first shadow tile;
     // an index past @p local is ignored.

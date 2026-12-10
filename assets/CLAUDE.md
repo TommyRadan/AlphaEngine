@@ -58,7 +58,8 @@ It holds:
 - material graphs (`material_graph.hpp`: a lit material as nodes — the fragment's inputs, constants, parameters, textures, math and keyword switches
   — read from a `.matgraph.json` file under a content root's `shaders/`, which the asset database claims for the `material_graph` importer and the cook checks and copies;
   `generate_material_graph` checks the graph and writes the HLSL of its material template and its declarations,
-  which the shader library serves as the shader `<path>.matgraph.hlsl` and the renderer's material library registers a template over);
+  which the shader library serves as the shader `<path>.matgraph.hlsl` and the renderer's material library registers a template over;
+  a graph of the `light_function` domain shapes a light instead, its `light` output multiplying the light's colour over the light's space, drawn into a layer of the renderer's light-function atlas, `rendering_engine/lighting/light_functions.hpp`);
 - visual scripts (`visual_script.hpp`: a node behaviour as a graph of events, flow and data, read from a `.vscript.json` file,
   which the asset database claims for the `visual_script` importer and the cook checks and copies;
   `generate_visual_script` checks the graph, naming the node or variable at fault,

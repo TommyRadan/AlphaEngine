@@ -187,7 +187,7 @@ rendering_engine::material_library::register_template(material_template_descript
 
     // What the renderer owns: the scene pass's per-frame group, the
     // draw-data group, and the vertex layout of a named format.
-    if (!descriptor.frame_layout.valid())
+    if (!descriptor.frame_layout.valid() && !descriptor.fullscreen)
     {
         descriptor.frame_layout = m_scene_frame_layout;
     }
@@ -215,7 +215,7 @@ rendering_engine::material_library::register_template(material_template_descript
                 error->c_str());
         return nullptr;
     }
-    if (descriptor.vertex_layouts.empty())
+    if (descriptor.vertex_layouts.empty() && !descriptor.fullscreen)
     {
         LOG_ERR("material_library: cannot register the material template '%s': it names neither a vertex format "
                 "nor a vertex layout",
@@ -290,7 +290,7 @@ rendering_engine::material_library::register_graph(std::string_view graph_path)
     }
 
     std::shared_ptr<material_template> tmpl =
-        register_template(material_graph_template(*shader, shader_path, m_scene_frame_layout));
+        register_template(graph_template(*shader, shader_path, m_scene_frame_layout));
     if (tmpl != nullptr)
     {
         registered_template& entry = m_templates.find(tmpl->name())->second;
@@ -327,7 +327,7 @@ void rendering_engine::material_library::apply_graph_edits()
         assets::material_graph_shader edit = std::move(**entry.pending);
         entry.pending->reset();
         const std::string shader_path = assets::material_graph_shader_path(entry.graph);
-        material_template_descriptor descriptor = material_graph_template(edit, shader_path, m_scene_frame_layout);
+        material_template_descriptor descriptor = graph_template(edit, shader_path, m_scene_frame_layout);
         // The template keeps the name it was registered under.
         descriptor.name = name;
         // The shader library serves the edit's source from here on: the
@@ -347,7 +347,10 @@ void rendering_engine::material_library::apply_graph_edits()
         }
         for (material* instance : entry.tmpl->instances())
         {
-            apply_graph_environment(*instance, m_environment);
+            if (!entry.generated->light_function)
+            {
+                apply_graph_environment(*instance, m_environment);
+            }
         }
         try
         {

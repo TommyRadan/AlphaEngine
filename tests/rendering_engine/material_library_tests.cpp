@@ -78,14 +78,40 @@ namespace
     constexpr std::string_view foliage_path = "game/foliage.matgraph.json";
     constexpr std::string_view foliage_shader = "game/foliage.matgraph.hlsl";
 
+    // A light function: a window's panes, tinted by a parameter and a
+    // texture slot.
+    constexpr std::string_view window_graph = R"({
+        "format": "alphaengine.material_graph",
+        "version": 1,
+        "name": "window_light",
+        "domain": "light_function",
+        "nodes": [
+            { "id": "uv", "type": "uv" },
+            { "id": "cells", "type": "multiply", "inputs": { "a": "uv", "b": [3, 2] } },
+            { "id": "cell", "type": "frac", "inputs": { "x": "cells" } },
+            { "id": "glass", "type": "saturate", "inputs": { "x": "cell" } },
+            { "id": "tint", "type": "parameter", "name": "tint", "value_type": "float3", "default": [1, 0.9, 0.8] },
+            { "id": "gobo", "type": "texture", "slot": "gobo" },
+            { "id": "dir", "type": "light_direction" },
+            { "id": "lit", "type": "multiply", "inputs": { "a": "tint", "b": "gobo.rgb" } },
+            { "id": "shaped", "type": "multiply", "inputs": { "a": "lit", "b": "glass.x" } },
+            { "id": "light", "type": "multiply", "inputs": { "a": "shaped", "b": "dir.x" } }
+        ],
+        "output": { "light": "light" }
+    })";
+
+    constexpr std::string_view window_path = "game/window.matgraph.json";
+    constexpr std::string_view window_shader = "game/window.matgraph.hlsl";
+
     // A material library on a device with no GPU behind it, as the
     // renderer brings it up, over a content root holding the foliage
     // graph.
     struct library_fixture
     {
-        library_fixture() : layouts{device}, content{{std::string{foliage_shader}}}
+        library_fixture() : layouts{device}, content{{std::string{foliage_shader}, std::string{window_shader}}}
         {
             content.write("shaders/" + std::string{foliage_path}, foliage_graph);
+            content.write("shaders/" + std::string{window_path}, window_graph);
             layouts.init(library);
         }
 
@@ -734,6 +760,31 @@ TEST_CASE("material library: an alpha-tested graph's instances start cut out, wi
     const std::shared_ptr<rendering_engine::material_template> standard = fixture.library.find_template("standard");
     CHECK_FALSE(standard->has_shadow_caster());
     CHECK(standard->shadow_caster_variant(leaf->variant_key().keywords).path.empty());
+}
+
+TEST_CASE("material library: a light function graph registers a fullscreen template with no per-frame group")
+{
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+    library_fixture fixture;
+
+    const std::shared_ptr<rendering_engine::material_template> tmpl = fixture.library.register_graph(window_path);
+    REQUIRE(tmpl != nullptr);
+    CHECK(tmpl->name() == "window_light");
+    CHECK(tmpl->descriptor().fullscreen);
+    CHECK_FALSE(tmpl->has_frame_layout());
+    CHECK_FALSE(tmpl->draws_by_index());
+    CHECK_FALSE(tmpl->has_shadow_caster());
+    CHECK(tmpl->per_draw_slot() == 0);
+    CHECK(tmpl->per_material_slot() == 1);
+    CHECK(tmpl->descriptor().vertex_layouts.empty());
+
+    std::unique_ptr<rendering_engine::material> window = fixture.library.create_material("window_light");
+    REQUIRE(window != nullptr);
+    CHECK(window->set_vector("tint", core::math::vec3{0.5f, 0.5f, 0.5f}));
+    CHECK_FALSE(window->params().depth_test);
+    CHECK(window->pipeline().valid());
+    CHECK(window->per_material_bind_group().valid());
+    CHECK(fixture.device.pipeline_errors().empty());
 }
 
 TEST_CASE("material library: an order-independent transparent material draws into the order-independent targets")

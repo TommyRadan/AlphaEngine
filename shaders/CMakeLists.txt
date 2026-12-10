@@ -33,6 +33,9 @@ set(ALPHAENGINE_SHADER_SOURCES
     include/ibl_common.hlsli
     include/instance_matrix.hlsli
     include/light_clusters.hlsli
+    include/light_function.hlsli
+    include/light_function_space.hlsli
+    include/light_function_stages.hlsli
     include/lights.hlsli
     include/lit_shading.hlsli
     include/lit_vertex.hlsli
