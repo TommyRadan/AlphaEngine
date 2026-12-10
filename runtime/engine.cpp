@@ -59,6 +59,7 @@
 #include <runtime/scene.hpp>
 #include <runtime/scene_manager.hpp>
 #include <runtime/scene_serializer.hpp>
+#include <runtime/shader_binary_cache.hpp>
 #include <runtime/tool.hpp>
 #include <runtime/ui_pointer.hpp>
 #include <runtime/ui_screens.hpp>
@@ -656,7 +657,7 @@ namespace runtime
             }
         }
 #if defined(ALPHAENGINE_TOOLS)
-        if (!asset_database->cooked())
+        // A tools build compiles its shaders at run time over cooked content too, so it keeps the cache either way.
         {
             const std::filesystem::path local = assets::derived_data_cache::default_local_directory();
             std::filesystem::path shared;
@@ -670,6 +671,7 @@ namespace runtime
             {
                 derived_data = std::make_unique<assets::derived_data_cache>(local, shared);
                 m_services.derived_data = derived_data.get();
+                shader_binaries = std::make_unique<runtime::shader_binary_cache>(*derived_data);
             }
         }
 #endif
@@ -718,6 +720,8 @@ namespace runtime
         {
             rendering_engine::gpu::set_default_shader_cache_directory(pref_path / "shader_cache");
         }
+        // Past that per-machine cache, the derived data cache's stores, shared with other machines.
+        rendering_engine::gpu::set_shader_binary_store(shader_binaries.get());
         publish_bundled_layer_path();
         // A headless engine's null device presents nothing, so it takes no
         // surface.
@@ -907,6 +911,8 @@ namespace runtime
         // Reverse of init: the device goes before the window its surface
         // was created on.
         gpu->quit();
+        rendering_engine::gpu::set_shader_binary_store(nullptr);
+        shader_binaries.reset();
         platform::remove_clipboard();
         window->quit();
         core::default_vfs().unmount_all();

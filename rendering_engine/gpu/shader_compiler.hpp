@@ -31,6 +31,15 @@
  * overrides both. The Vulkan backend keeps its @c VkPipelineCache blob
  * in @ref shader_cache_directory as well, so the same switch covers it.
  *
+ * Past that per-machine cache a compile asks the @ref shader_binary_store
+ * the engine installs (@ref set_shader_binary_store: a tools build's
+ * derived data cache, its local store and then the layer it shares with
+ * other machines, runtime/engine.hpp) before it runs the compiler, under a
+ * SHA-256 of the same inputs and the target (@ref shader_binary_key), and a
+ * compile that runs the compiler writes its binary there as well, so a team
+ * compiles each variant once. The shader module never knows what is behind
+ * the store: it depends on @c core alone.
+ *
  * The compiler is initialised lazily on first use and torn down at
  * process exit; callers may invoke it from any thread-confined context
  * the engine already runs on (today: the main thread).
@@ -38,9 +47,11 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -216,11 +227,60 @@ namespace rendering_engine::gpu
     /** @brief Cache traffic since process start. */
     struct shader_cache_stats
     {
-        /** @brief Compiles served from a cached blob. */
+        /** @brief Compiles served from a cached blob, the disk cache's or the binary store's. */
         uint32_t hits{0};
         /** @brief Compiles that ran a compiler (including every compile while the cache is disabled). */
         uint32_t misses{0};
+        /** @brief Of the hits, those the binary store served (@ref set_shader_binary_store). */
+        uint32_t store_hits{0};
+        /** @brief Of the store's hits, those its shared layer served, which another machine compiled. */
+        uint32_t shared_hits{0};
     };
+
+    /**
+     * @brief A store of compiled shader binaries beyond the per-machine disk
+     *        cache, which the engine installs (a tools build's derived data
+     *        cache, assets/derived_data_cache.hpp). Called on the thread that
+     *        compiles; a failure to read or write is a miss, not an error.
+     */
+    class ALPHA_API shader_binary_store
+    {
+    public:
+        /** @brief A binary found, and whether the store's shared layer served it. */
+        struct found
+        {
+            std::vector<std::byte> bytes;
+            bool shared{false};
+        };
+
+        virtual ~shader_binary_store() = default;
+
+        /** @brief The binary stored under @p key, or nothing. */
+        virtual std::optional<found> get(std::string_view key) = 0;
+
+        /** @brief Stores @p bytes under @p key. */
+        virtual void put(std::string_view key, std::span<const std::byte> bytes) = 0;
+    };
+
+    /**
+     * @brief Installs @p store (null for none), which compiles ask after the
+     *        disk cache and write to after running the compiler; it must
+     *        outlive every compile until it is replaced.
+     */
+    ALPHA_API void set_shader_binary_store(shader_binary_store* store);
+
+    /**
+     * @brief The key a compile is stored under in the binary store: the
+     *        hex SHA-256 of the compiler with its version and arguments,
+     *        @p stage, @p configuration (the entry point and the
+     *        definitions), the @p source with every library file it
+     *        (transitively) includes, and @p target, as 64 lowercase hex
+     *        digits, the form of a derived data cache's key.
+     */
+    ALPHA_API std::string shader_binary_key(std::string_view source,
+                                            shader_stage stage,
+                                            std::string_view configuration,
+                                            shader_target target);
 
     ALPHA_API shader_cache_stats shader_cache_statistics();
 } // namespace rendering_engine::gpu

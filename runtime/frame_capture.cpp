@@ -14,6 +14,7 @@
 #include <core/time.hpp>
 #include <rendering_engine/display_output.hpp>
 #include <rendering_engine/gpu/device.hpp>
+#include <rendering_engine/gpu/shader_compiler.hpp>
 #include <rendering_engine/gpu/texture.hpp>
 #include <rendering_engine/lighting/global_distance_field_volume.hpp>
 #include <rendering_engine/renderer.hpp>
@@ -183,6 +184,14 @@ void runtime::frame_capture::after_frame(unsigned int frame_number,
         const rendering_engine::gpu::pipeline_compile_stats compiles = renderer.device().compile_stats();
         line["pipelines"] = {{"compiled_ahead", compiles.compiled_ahead},
                              {"compiled_while_recording", compiles.compiled_while_recording_this_frame}};
+
+        // The shader compiles so far the caches served (the disk cache, the binary store and of it the layer shared
+        // with other machines) and those that ran the compiler (gpu/shader_compiler.hpp).
+        const rendering_engine::gpu::shader_cache_stats shaders = rendering_engine::gpu::shader_cache_statistics();
+        line["shaders"] = {{"hits", shaders.hits},
+                           {"misses", shaders.misses},
+                           {"store_hits", shaders.store_hits},
+                           {"shared_hits", shaders.shared_hits}};
 
         // The device memory by category: render targets and other textures
         // with memory of their own, the heaps the frame graph's transients

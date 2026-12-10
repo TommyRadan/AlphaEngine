@@ -3,8 +3,13 @@
 
 #include <doctest/doctest.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <map>
+#include <optional>
+#include <set>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -358,4 +363,93 @@ TEST_CASE("precompiled shaders: a registered table serves a build that compiles 
     gpu::set_runtime_shader_compilation(true);
     CHECK(gpu::detail::precompiled_shaders(count) == nullptr);
     CHECK(count == 0);
+}
+
+namespace
+{
+    // A binary store in memory that says which of its entries another machine put.
+    struct memory_store final : gpu::shader_binary_store
+    {
+        std::map<std::string, std::vector<std::byte>, std::less<>> entries;
+        std::set<std::string, std::less<>> shared;
+        int puts{0};
+
+        std::optional<found> get(std::string_view key) override
+        {
+            const auto it = entries.find(key);
+            if (it == entries.end())
+            {
+                return std::nullopt;
+            }
+            return found{it->second, shared.contains(key)};
+        }
+
+        void put(std::string_view key, std::span<const std::byte> bytes) override
+        {
+            entries[std::string{key}] = {bytes.begin(), bytes.end()};
+            ++puts;
+        }
+    };
+} // namespace
+
+TEST_CASE("shader compiler: the binary store serves a compile the disk cache lacks, and a compile writes it")
+{
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+    memory_store store;
+    gpu::set_shader_binary_store(&store);
+
+    const std::string_view source = "float4 ps_main() : SV_Target0 { return 1.0; }\n"
+                                    "float4 ps_other() : SV_Target0 { return 0.5; }\n";
+    const gpu::shader_cache_stats before = gpu::shader_cache_statistics();
+    const std::vector<uint32_t> first =
+        gpu::compile_hlsl_to_spirv(source, gpu::shader_stage::fragment, gpu::shader_compile_options{});
+    CHECK(store.puts == 1);
+    REQUIRE(store.entries.size() == 1);
+    const std::vector<uint32_t> second =
+        gpu::compile_hlsl_to_spirv(source, gpu::shader_stage::fragment, gpu::shader_compile_options{});
+    // The entry, marked as another machine's: a shared hit.
+    store.shared.insert(store.entries.begin()->first);
+    const std::vector<uint32_t> third =
+        gpu::compile_hlsl_to_spirv(source, gpu::shader_stage::fragment, gpu::shader_compile_options{});
+    gpu::shader_compile_options other{};
+    other.entry_point = "ps_other";
+    const std::vector<uint32_t> fourth = gpu::compile_hlsl_to_spirv(source, gpu::shader_stage::fragment, other);
+    // A store entry that is no SPIR-V is a miss, compiled and written again.
+    std::vector<std::byte>& entry = store.entries.begin()->second;
+    entry.assign(entry.size(), std::byte{0});
+    const std::vector<uint32_t> fifth =
+        gpu::compile_hlsl_to_spirv(source, gpu::shader_stage::fragment, gpu::shader_compile_options{});
+    const gpu::shader_cache_stats after = gpu::shader_cache_statistics();
+    gpu::set_shader_binary_store(nullptr);
+
+    CHECK(first == second);
+    CHECK(first == third);
+    CHECK(first == fifth);
+    CHECK(first != fourth);
+    CHECK(store.entries.size() == 2);
+    CHECK(store.puts == 3);
+    CHECK(after.misses - before.misses == 3);
+    CHECK(after.hits - before.hits == 2);
+    CHECK(after.store_hits - before.store_hits == 2);
+    CHECK(after.shared_hits - before.shared_hits == 1);
+}
+
+TEST_CASE("shader compiler: the binary key covers the source, the stage, the configuration and the target")
+{
+    const std::string source =
+        "#include \"include/coordinates.hlsli\"\nfloat4 ps_main() : SV_Target0 { return 1.0; }\n";
+    const std::string key =
+        gpu::shader_binary_key(source, gpu::shader_stage::fragment, "spirv\nps_main\n", gpu::shader_target::spirv);
+    CHECK(key.size() == 64);
+    CHECK(key.find_first_not_of("0123456789abcdef") == std::string::npos);
+    CHECK(key ==
+          gpu::shader_binary_key(source, gpu::shader_stage::fragment, "spirv\nps_main\n", gpu::shader_target::spirv));
+    CHECK(key != gpu::shader_binary_key(
+                     source + " ", gpu::shader_stage::fragment, "spirv\nps_main\n", gpu::shader_target::spirv));
+    CHECK(key !=
+          gpu::shader_binary_key(source, gpu::shader_stage::vertex, "spirv\nps_main\n", gpu::shader_target::spirv));
+    CHECK(key != gpu::shader_binary_key(
+                     source, gpu::shader_stage::fragment, "spirv\nps_main\nA=1\n", gpu::shader_target::spirv));
+    CHECK(key !=
+          gpu::shader_binary_key(source, gpu::shader_stage::fragment, "spirv\nps_main\n", gpu::shader_target::dxil));
 }
