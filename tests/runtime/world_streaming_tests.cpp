@@ -2083,3 +2083,50 @@ TEST_CASE("world streaming: a save keeps each data layer's state and what a part
     CHECK(lamp->find(core::string_id{"lamp_0"})->transform.get_position().z == doctest::Approx(7.0f));
     fixture.engine.saves->quit();
 }
+
+TEST_CASE("world streaming: a data layer set before its world starts is announced once it has settled")
+{
+    tests::temporary_directory directory;
+    write_layered_row(directory);
+    streaming_fixture fixture;
+    core::default_vfs().mount_directory(directory.path(), {}, false);
+    std::vector<runtime::data_layer_streamed> seen;
+    const core::subscription subscription = fixture.engine.events->subscribe<runtime::data_layer_streamed>(
+        [&seen](const runtime::data_layer_streamed& event) { seen.push_back(event); });
+
+    // Set on the same frame as the load, before the world has started.
+    REQUIRE(fixture.world().load_world("world/row.world.json"));
+    REQUIRE(fixture.world().set_layer_state("night", assets::data_layer_state::activated));
+    CHECK(fixture.world().layer_state("night") == assets::data_layer_state::activated);
+    wait_until(fixture, [&seen] { return !seen.empty(); });
+    REQUIRE(seen.size() == 1);
+    CHECK(seen[0].name == "night");
+    CHECK(seen[0].state == assets::data_layer_state::activated);
+    CHECK(part_scene(fixture, 0, "night") != nullptr);
+    // A layer left at its initial state is not announced.
+    fixture.settle();
+    CHECK(seen.size() == 1);
+}
+
+TEST_CASE("world streaming: a restore's data layer states survive the same world loaded again before it starts")
+{
+    tests::temporary_directory directory;
+    write_layered_row(directory);
+    streaming_fixture fixture;
+    core::default_vfs().mount_directory(directory.path(), {}, false);
+    fixture.engine.saves->init(fixture.engine.services(), directory.path() / "saves");
+    REQUIRE(fixture.world().load_world("world/row.world.json"));
+    REQUIRE(fixture.world().set_layer_state("night", assets::data_layer_state::activated));
+    wait_until(fixture, [&fixture] { return part_scene(fixture, 0, "night") != nullptr; });
+    const std::optional<runtime::save_document> save = fixture.engine.saves->capture();
+    REQUIRE(save.has_value());
+
+    fixture.world().unload_world();
+    fixture.frame();
+    REQUIRE(fixture.engine.saves->restore(*save));
+    // A level's on_start loading the world it belongs to, before the restored world has started.
+    REQUIRE(fixture.world().load_world("world/row.world.json"));
+    wait_until(fixture, [&fixture] { return part_scene(fixture, 0, "night") != nullptr; });
+    CHECK(fixture.world().layer_state("night") == assets::data_layer_state::activated);
+    fixture.engine.saves->quit();
+}

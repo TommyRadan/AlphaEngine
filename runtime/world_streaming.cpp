@@ -13,6 +13,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <set>
 #include <unordered_map>
 #include <vector>
 
@@ -135,6 +136,9 @@ struct runtime::saved_world::request
     bool carry{false};
     // The data layers' states it starts with, by name, in place of their initial states.
     std::unordered_map<std::string, assets::data_layer_state> layers;
+    // The layers a game set while the world was asked for and not yet started: each is announced once it has
+    // settled, as a layer set on the loaded world is.
+    std::set<std::string> layers_set;
 };
 
 runtime::saved_world::saved_world(std::unique_ptr<request> held) noexcept : m_request{std::move(held)} {}
@@ -603,6 +607,10 @@ struct runtime::world_streamer::state
             layer_states.push_back(asked != request.layers.end() ? asked->second : layer.initial_state);
         }
         layer_unsettled.assign(layer_states.size(), false);
+        for (std::size_t layer = 0; layer < next.data_layers.size(); ++layer)
+        {
+            layer_unsettled[layer] = request.layers_set.contains(next.data_layers[layer].name);
+        }
         for (const auto& [name, asked] : request.layers)
         {
             if (std::none_of(next.data_layers.begin(),
@@ -1214,6 +1222,11 @@ struct runtime::world_streamer::state
             return true;
         }
         const assets::data_layer_state wanted = part_layer_state(part.layers);
+        // A wanted part of a cell on its way in follows the cell: it has not settled until the cell is in.
+        if (in_flight(statuses[index].state) && wanted != assets::data_layer_state::unloaded)
+        {
+            return false;
+        }
         if (!instantiated(statuses[index].state) || wanted == assets::data_layer_state::unloaded)
         {
             return part.state == cell_state::unloaded;
@@ -1441,6 +1454,8 @@ bool runtime::world_streamer::load_world(std::string_view reference)
         request.cells = std::move(self.requested->cells);
         request.persistent_active = self.requested->persistent_active;
         request.carry = self.requested->carry;
+        request.layers = std::move(self.requested->layers);
+        request.layers_set = std::move(self.requested->layers_set);
     }
     else if (!self.unload_requested && self.world_intact() && !self.source_file.empty() &&
              self.source_file == request.source_file)
@@ -1510,6 +1525,7 @@ bool runtime::world_streamer::set_layer_state(std::string_view name, assets::dat
             return false;
         }
         self.requested->layers[std::string{name}] = layer_state;
+        self.requested->layers_set.emplace(name);
         return true;
     }
     if (!self.layout || self.unload_requested)
