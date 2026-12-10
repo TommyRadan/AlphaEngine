@@ -53,8 +53,10 @@ namespace
     using runtime::scripting::raise;
 
     // The events the engine emits; a script listens to them but cannot emit them.
-    constexpr std::array<std::string_view, 16> k_engine_events = {
+    constexpr std::array<std::string_view, 18> k_engine_events = {
         "quit",
+        "app_suspended",
+        "app_resumed",
         "key_down",
         "key_up",
         "mouse_down",
@@ -312,6 +314,14 @@ void runtime::scripting::bind_events(script_host::state& host)
                                   "quit",
                                   [](sol::state_view& view, const core::quit_requested&)
                                   { return sol::make_object(view, sol::lua_nil); });
+    forward<core::app_suspended>(host,
+                                 "app_suspended",
+                                 [](sol::state_view& view, const core::app_suspended&)
+                                 { return sol::make_object(view, sol::lua_nil); });
+    forward<core::app_resumed>(host,
+                               "app_resumed",
+                               [](sol::state_view& view, const core::app_resumed&)
+                               { return sol::make_object(view, sol::lua_nil); });
     forward<runtime::locale_changed>(host,
                                      "locale_changed",
                                      [](sol::state_view& view, const runtime::locale_changed& event)

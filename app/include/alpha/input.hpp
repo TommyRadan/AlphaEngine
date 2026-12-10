@@ -33,6 +33,8 @@ namespace alpha
     using core::touch_point;
 
     // The events of the bus.
+    using core::app_resumed;
+    using core::app_suspended;
     using core::engine_start;
     using core::engine_stop;
     using core::finger_down;

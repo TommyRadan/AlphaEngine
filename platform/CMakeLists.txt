@@ -2,6 +2,8 @@
 # Copyright (c) 2015-2026 Tomislav Radanovic
 
 target_sources(alpha_platform PRIVATE
+    app_suspension.cpp
+    app_suspension.hpp
     crash_handler.cpp
     crash_handler.hpp
     dynamic_library.cpp

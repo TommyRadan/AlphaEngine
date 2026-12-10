@@ -68,8 +68,8 @@ void core::time::perform_tick()
                                    ? m_average_delta_time + k_average_weight * (measured - m_average_delta_time)
                                    : measured;
     }
-    m_delta_time = m_unscaled_delta_time * m_time_scale;
-    m_stepping = m_step_requested && m_time_scale <= 0.0;
+    m_delta_time = m_unscaled_delta_time * (m_suspended ? 0.0 : m_time_scale);
+    m_stepping = m_step_requested && m_time_scale <= 0.0 && !m_suspended;
     m_step_requested = false;
     if (m_stepping)
     {
@@ -143,6 +143,10 @@ double core::time::fixed_delta_time() const
 
 double core::time::time_scale() const
 {
+    if (m_suspended)
+    {
+        return 0.0;
+    }
     return m_stepping ? 1.0 : m_time_scale;
 }
 
@@ -171,7 +175,17 @@ void core::time::set_time_scale(double scale)
 
 bool core::time::is_paused() const
 {
-    return m_time_scale <= 0.0;
+    return m_suspended || m_time_scale <= 0.0;
+}
+
+void core::time::set_suspended(bool suspended)
+{
+    m_suspended = suspended;
+}
+
+bool core::time::is_suspended() const
+{
+    return m_suspended;
 }
 
 void core::time::set_fixed_frame_time(double seconds)

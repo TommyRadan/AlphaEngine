@@ -429,6 +429,20 @@ namespace core
     };
 
     /**
+     * @brief The game was suspended: its window hidden (a browser tab in the
+     *        background) or minimised, or the application sent to the
+     *        background. Game time and the audio stop until @ref app_resumed.
+     */
+    struct app_suspended
+    {
+    };
+
+    /** @brief The game came back from @ref app_suspended; game time and the audio go on. */
+    struct app_resumed
+    {
+    };
+
+    /**
      * @brief The window manager asked for the window to be closed (close
      *        button, Alt+F4, ...). @ref quit_requested follows when it is
      *        the last window; this event lets a listener react to the

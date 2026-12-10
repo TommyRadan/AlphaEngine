@@ -47,6 +47,10 @@ AlphaEditor's Profiler panel) scales the delta the fixed-step accumulator is fed
 while it is 0 the scheduler also skips every system not added with `while_paused` (behaviours' updates, animation, physics interpolation),
 so the frame loop, the input, the tools and the UI keep running;
 `core::time::step` runs one fixed step and one update of a paused game (a tool's Step, AlphaEditor's say).
+**Suspension:** while the game's window is hidden (a browser tab in the background) or minimised, or the OS sent the application to the background (`platform::window`'s `suspend_handler`, `platform/app_suspension.hpp`),
+the engine suspends the clock (`core::time::set_suspended`: the time scale reads 0 whatever it was set to, so the game pauses as above) and silences the mix at once, as SDL raises the event,
+since a hidden tab runs no frame; the next frame's events carry `core::app_suspended` and `core::app_resumed` (Lua's `"app_suspended"` and `"app_resumed"`),
+and the first tick back is bounded by `time.max_delta`, as any stall is.
 Every stage and system run is timed (`scheduler::stage_timings`, `system_timings`), and the Profiler panel shows the figures.
 
 **Tools** plug into the engine through its extension points (`runtime/tool.hpp`):
@@ -658,7 +662,7 @@ The engine's systems (each named, with its order, in `runtime::engine_order`), s
    a zone with an `impulse_response` is a recorded room instead, played by a convolution effect on its bus, the two heaviest rooms at once by their weights, so walking between two cross-fades them, a room new to the two taking a slot only once the room it replaces has fallen silent), then the time scale and the active listener's pose (`audio_sync`:
    `core::audio::set_time_scale`, `core::audio::update`, which also steps a mixer snapshot's blend), all through the mixer's command queue;
    the mix itself runs on the audio device's thread, on real time, its voices at the time scale, so a long frame neither glitches the sound nor waits for it,
-   and it keeps playing while the window is minimized. With an audio middleware playing in place of the mixer (below), the mixer has no device and the occlusion and reverb zones do not run;
+   and it is silent while the game is suspended (below), its voices at a time scale of 0. With an audio middleware playing in place of the mixer (below), the mixer has no device and the occlusion and reverb zones do not run;
    `audio_middleware` (`runtime::audio_middleware_driver`) then hands the middleware the active listener's pose and every `audio_event_component`'s place and velocity, and runs its update,
    on real time.
 7. **`render_extract`** (only for a frame that is drawn) — begin the tools' frame (`runtime::tool::begin_frame`: an editor builds its panels), which may edit nodes too;

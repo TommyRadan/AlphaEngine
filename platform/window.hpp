@@ -16,6 +16,10 @@
 #include <vector>
 
 #include <core/export.hpp>
+#include <platform/app_suspension.hpp>
+
+// SDL's event record, which the window's event watch is handed.
+union SDL_Event; // NOLINT(readability-identifier-naming): SDL names its own type
 
 struct SDL_Window;
 struct SDL_Gamepad;
@@ -110,6 +114,17 @@ namespace platform
     using event_filter = std::function<input_capture(const void* native_event)>;
 
     /**
+     * @brief Told at once, as SDL raises the event, that the game was
+     *        suspended (@c true: its window hidden or minimised, or the
+     *        application sent to the background) or resumed. In a browser a
+     *        hidden tab runs no frame, so what must stop with it (the audio)
+     *        stops here rather than in the next frame. It runs where SDL
+     *        raises the event: on the desktop and in a browser, the main
+     *        thread.
+     */
+    using suspend_handler = std::function<void(bool suspended)>;
+
+    /**
      * @brief Owns the application window and pumps OS input.
      *
      * Owned by @ref runtime::engine, which brings it up before the GPU
@@ -195,6 +210,12 @@ namespace platform
          *        removes it.
          */
         void set_event_filter(event_filter filter);
+
+        /** @brief Installs the handler told of each suspension and resumption, replacing any earlier one. */
+        void set_suspend_handler(suspend_handler handler);
+
+        /** @brief Whether the game is suspended now (see @ref suspend_handler). */
+        bool is_suspended() const noexcept;
 
         /**
          * @brief Displays a modal message box parented to the window.
@@ -360,9 +381,15 @@ namespace platform
         static void destroy_metal_view(void* view);
 
     private:
+        /** @brief SDL's event watch: follows the events that suspend and resume the game (@ref suspend_handler). */
+        static bool watch_suspension(void* self, SDL_Event* event);
+
         sdl_window_handle m_window;
         gamepad_map m_gamepads;
         event_filter m_event_filter;
+        suspend_handler m_suspend_handler;
+        suspension_tracker m_suspension;
+        bool m_watching_suspension{false};
         bool m_gamepad_subsystem{false};
         bool m_minimized{false};
         bool m_headless{false};

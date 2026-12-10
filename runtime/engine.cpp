@@ -772,6 +772,25 @@ namespace runtime
             window->init(settings->window);
             // The clipboard a text field cuts, copies and pastes through is the system's.
             platform::install_clipboard();
+            // A hidden or minimised window stops game time and silences the
+            // mix at once (a hidden tab runs no frame to do it in), and the
+            // game hears of it with the next frame's events.
+            window->set_suspend_handler(
+                [this](bool suspended)
+                {
+                    time->set_suspended(suspended);
+#if ALPHA_WITH_AUDIO
+                    audio->set_time_scale(static_cast<float>(time->time_scale()));
+#endif
+                    if (suspended)
+                    {
+                        events->enqueue<core::app_suspended>();
+                    }
+                    else
+                    {
+                        events->enqueue<core::app_resumed>();
+                    }
+                });
         }
         // What the GPU device reads from the process before it comes up: the
         // per-user directory its shader and pipeline caches live in, and the
@@ -993,6 +1012,7 @@ namespace runtime
         rendering_engine::gpu::set_shader_binary_store(nullptr);
         shader_binaries.reset();
         platform::remove_clipboard();
+        window->set_suspend_handler(nullptr);
         window->quit();
         core::default_vfs().unmount_all();
         m_services.asset_database = nullptr;
