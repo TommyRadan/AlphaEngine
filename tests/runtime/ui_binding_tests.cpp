@@ -6,7 +6,10 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
+#include <variant>
+#include <vector>
 
 #include <core/string_id.hpp>
 #include <rendering_engine/render_world.hpp>
@@ -275,4 +278,254 @@ TEST_CASE("ui binding: a document reads and writes its bind entries")
         CHECK_FALSE(ui::parse_document(text, error).has_value());
         CHECK_FALSE(error.empty());
     }
+}
+
+namespace
+{
+    struct inventory_item
+    {
+        std::string id;
+        std::string name;
+        bool picked{false};
+    };
+
+    // A view model of one collection, items, each element's fields reached as "items.<n>.<field>" from 1.
+    class inventory_model final : public runtime::ui_view_model
+    {
+    public:
+        std::vector<inventory_item> items;
+
+        std::optional<runtime::ui_value> get(std::string_view path) const override
+        {
+            const inventory_item* item = nullptr;
+            std::string_view field;
+            if (!resolve(path, item, field))
+            {
+                return std::nullopt;
+            }
+            if (field == "id")
+            {
+                return runtime::ui_value{item->id};
+            }
+            if (field == "name")
+            {
+                return runtime::ui_value{item->name};
+            }
+            if (field == "picked")
+            {
+                return runtime::ui_value{item->picked};
+            }
+            return std::nullopt;
+        }
+
+        bool set(std::string_view path, const runtime::ui_value& value) override
+        {
+            const inventory_item* found = nullptr;
+            std::string_view field;
+            const bool* flag = std::get_if<bool>(&value);
+            if (!resolve(path, found, field) || field != "picked" || flag == nullptr)
+            {
+                return false;
+            }
+            const_cast<inventory_item*>(found)->picked = *flag;
+            notify(path);
+            return true;
+        }
+
+        std::optional<std::size_t> count(std::string_view path) const override
+        {
+            return path == "items" ? std::optional<std::size_t>{items.size()} : std::nullopt;
+        }
+
+    private:
+        bool resolve(std::string_view path, const inventory_item*& item, std::string_view& field) const
+        {
+            constexpr std::string_view prefix = "items.";
+            if (path.substr(0, prefix.size()) != prefix)
+            {
+                return false;
+            }
+            path.remove_prefix(prefix.size());
+            const std::size_t dot = path.find('.');
+            if (dot == std::string_view::npos)
+            {
+                return false;
+            }
+            std::size_t index = 0;
+            for (const char digit : path.substr(0, dot))
+            {
+                index = index * 10 + static_cast<std::size_t>(digit - '0');
+            }
+            if (index == 0 || index > items.size())
+            {
+                return false;
+            }
+            item = &items[index - 1];
+            field = path.substr(dot + 1);
+            return true;
+        }
+    };
+
+    const char* const inventory_document = R"({ "format": "alphaengine.ui", "version": 2, "widgets": [
+        { "name": "inventory", "type": "group", "position": [0, 0], "size": [300, 400],
+          "bind": { "items": { "path": "items", "key": "id" } },
+          "children": [
+            { "name": "slot", "type": "group", "size": [300, 40], "children": [
+                { "name": "pick", "type": "toggle", "size": [20, 20],
+                  "bind": { "value": { "path": "picked", "mode": "two_way" } } },
+                { "name": "amount", "type": "slider", "size": [100, 20] },
+                { "name": "label", "type": "text_field", "size": [100, 20], "bind": { "text": "name" } } ] } ] },
+        { "name": "names", "type": "list_view", "position": [400, 0], "size": [200, 100],
+          "bind": { "items": "/items" },
+          "children": [
+            { "name": "line", "type": "text_field", "size": [200, 20], "bind": { "text": "name" } } ] },
+        { "name": "after", "type": "button", "position": [0, 500], "size": [100, 40] } ] })";
+
+    struct inventory_fixture
+    {
+        rendering_engine::render_world world;
+        runtime::scene_manager scenes{world};
+        std::shared_ptr<inventory_model> model = std::make_shared<inventory_model>();
+        runtime::ui_instance instance;
+
+        inventory_fixture()
+        {
+            scenes.init();
+            model->items = {{"a", "Apple"}, {"b", "Bread"}, {"c", "Cheese"}};
+            runtime::scene& scene = scenes.persistent_scene();
+            runtime::node& holder = scene.create_node(core::string_id{"inventory"});
+            instance = runtime::instantiate_ui(scene, &holder, parse(inventory_document));
+            instance.set_view_model(model);
+            update();
+        }
+
+        ~inventory_fixture()
+        {
+            scenes.quit();
+        }
+
+        inventory_fixture(const inventory_fixture&) = delete;
+        inventory_fixture& operator=(const inventory_fixture&) = delete;
+        inventory_fixture(inventory_fixture&&) = delete;
+        inventory_fixture& operator=(inventory_fixture&&) = delete;
+
+        void update()
+        {
+            instance.document->restyle(nullptr);
+            scenes.apply_deferred();
+        }
+
+        // The rows the inventory holds, by name, in the document's order.
+        std::vector<std::string> rows() const
+        {
+            const rendering_engine::ui::widget* inventory = ui::find_widget(instance.document->doc, "inventory");
+            REQUIRE(inventory != nullptr);
+            std::vector<std::string> names;
+            for (const rendering_engine::ui::widget& row : inventory->children)
+            {
+                names.push_back(row.name);
+            }
+            return names;
+        }
+
+        runtime::node_handle node(std::string_view name) const
+        {
+            const runtime::ui_document_state::widget_entry* entry = instance.document->find(name);
+            REQUIRE(entry != nullptr);
+            return entry->node;
+        }
+    };
+} // namespace
+
+TEST_CASE("ui binding: a container builds a row per element of its collection from its template")
+{
+    inventory_fixture f;
+    CHECK(f.rows() == std::vector<std::string>{"inventory/a", "inventory/b", "inventory/c"});
+    CHECK(f.instance.document->find("slot") == nullptr);
+    CHECK(f.instance.text("inventory/b/label") == "Bread");
+    CHECK(f.node("inventory/c/pick").get() != nullptr);
+    CHECK(f.instance.find("inventory/a/amount") != nullptr);
+    // The widgets after the rows keep their place in the document's order.
+    CHECK(f.instance.document->widgets.back().name.rfind("after", 0) == 0);
+
+    // A row's two-way binding writes its own element.
+    f.instance.click("inventory/b/pick");
+    CHECK(f.model->items[1].picked);
+    CHECK_FALSE(f.model->items[0].picked);
+}
+
+TEST_CASE("ui binding: inserting, removing and reordering elements keeps the other rows and their state")
+{
+    inventory_fixture f;
+    const runtime::node_handle apple = f.node("inventory/a");
+    const runtime::node_handle bread = f.node("inventory/b/amount");
+    const runtime::node_handle cheese = f.node("inventory/c");
+    // State the model does not hold: a slider moved by the player.
+    CHECK(f.instance.set_value("inventory/b/amount", 0.75f));
+
+    SUBCASE("insert")
+    {
+        f.model->items.insert(f.model->items.begin(), inventory_item{"d", "Dates"});
+        f.model->notify("items");
+        f.update();
+        CHECK(f.rows() == std::vector<std::string>{"inventory/d", "inventory/a", "inventory/b", "inventory/c"});
+        CHECK(f.node("inventory/a") == apple);
+        CHECK(f.node("inventory/b/amount") == bread);
+        CHECK(f.instance.value("inventory/b/amount") == doctest::Approx(0.75f));
+        CHECK(f.instance.text("inventory/d/label") == "Dates");
+        // Each kept row reads its element at its new place.
+        f.instance.click("inventory/a/pick");
+        CHECK(f.model->items[1].picked);
+    }
+    SUBCASE("removal")
+    {
+        f.model->items.erase(f.model->items.begin());
+        f.model->notify("items");
+        f.update();
+        CHECK(f.rows() == std::vector<std::string>{"inventory/b", "inventory/c"});
+        CHECK(apple.get() == nullptr);
+        CHECK(f.instance.document->find("inventory/a/pick") == nullptr);
+        CHECK(f.node("inventory/b/amount") == bread);
+        CHECK(f.instance.value("inventory/b/amount") == doctest::Approx(0.75f));
+        CHECK(f.node("inventory/c") == cheese);
+    }
+    SUBCASE("reorder")
+    {
+        std::swap(f.model->items[0], f.model->items[2]);
+        f.model->notify("items");
+        f.update();
+        CHECK(f.rows() == std::vector<std::string>{"inventory/c", "inventory/b", "inventory/a"});
+        CHECK(f.node("inventory/a") == apple);
+        CHECK(f.node("inventory/c") == cheese);
+        CHECK(f.instance.value("inventory/b/amount") == doctest::Approx(0.75f));
+        f.instance.click("inventory/c/pick");
+        CHECK(f.model->items[0].picked);
+        CHECK(f.model->items[0].id == "c");
+    }
+    // The live widgets follow the document's order, whatever happened.
+    const std::vector<const rendering_engine::ui::widget*> order = ui::document_widgets(f.instance.document->doc);
+    REQUIRE(order.size() == f.instance.document->widgets.size());
+    for (std::size_t index = 0; index < order.size(); ++index)
+    {
+        CHECK(order[index]->name == f.instance.document->widgets[index].name);
+    }
+}
+
+TEST_CASE("ui binding: a list view counts its collection and each row reads the item it shows")
+{
+    inventory_fixture f;
+    const rendering_engine::ui::widget* names = ui::find_widget(f.instance.document->doc, "names");
+    REQUIRE(names != nullptr);
+    CHECK(names->items.value_or(0) == 3);
+    CHECK(f.instance.text("names/row_0") == "Apple");
+    CHECK(f.instance.text("names/row_2") == "Cheese");
+
+    f.model->items.push_back({"e", "Eggs"});
+    f.model->items[0].name = "Apricot";
+    f.model->notify();
+    f.update();
+    names = ui::find_widget(f.instance.document->doc, "names");
+    CHECK(names->items.value_or(0) == 4);
+    CHECK(f.instance.text("names/row_0") == "Apricot");
+    CHECK(f.instance.text("names/row_3") == "Eggs");
 }

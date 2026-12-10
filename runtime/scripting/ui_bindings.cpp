@@ -221,7 +221,7 @@ namespace
             {
                 return std::nullopt;
             }
-            const sol::object value = parent->raw_get<sol::object>(std::string{last});
+            const sol::object value = field(*parent, last);
             switch (value.get_type())
             {
             case sol::type::boolean:
@@ -243,30 +243,82 @@ namespace
             {
                 return false;
             }
-            const std::string key{last};
-            if (parent->raw_get<sol::object>(key).get_type() == sol::type::lua_nil)
+            if (field(*parent, last).get_type() == sol::type::lua_nil)
             {
                 return false;
             }
-            std::visit(
-                [&](const auto& held)
-                {
-                    using held_type = std::decay_t<decltype(held)>;
-                    if constexpr (std::is_same_v<held_type, std::monostate>)
+            const auto write = [&](const auto& key)
+            {
+                std::visit(
+                    [&](const auto& held)
                     {
-                        parent->raw_set(key, sol::lua_nil);
-                    }
-                    else
-                    {
-                        parent->raw_set(key, held);
-                    }
-                },
-                value);
+                        using held_type = std::decay_t<decltype(held)>;
+                        if constexpr (std::is_same_v<held_type, std::monostate>)
+                        {
+                            parent->raw_set(key, sol::lua_nil);
+                        }
+                        else
+                        {
+                            parent->raw_set(key, held);
+                        }
+                    },
+                    value);
+            };
+            if (const std::optional<std::int64_t> index = index_of(last))
+            {
+                write(*index);
+            }
+            else
+            {
+                write(std::string{last});
+            }
             notify(path);
             return true;
         }
 
+        std::optional<std::size_t> count(std::string_view path) const override
+        {
+            std::optional<sol::table> parent;
+            std::string_view last;
+            if (!walk(path, parent, last))
+            {
+                return std::nullopt;
+            }
+            const sol::object value = field(*parent, last);
+            if (value.get_type() != sol::type::table)
+            {
+                return std::nullopt;
+            }
+            return value.as<sol::table>().size();
+        }
+
     private:
+        /** @brief @p part as an array index: digits alone, the way a path names a collection's element. */
+        static std::optional<std::int64_t> index_of(std::string_view part)
+        {
+            if (part.empty() || part.size() > 18 ||
+                !std::all_of(part.begin(), part.end(), [](char digit) { return digit >= '0' && digit <= '9'; }))
+            {
+                return std::nullopt;
+            }
+            std::int64_t index = 0;
+            for (const char digit : part)
+            {
+                index = index * 10 + (digit - '0');
+            }
+            return index;
+        }
+
+        /** @brief @p table's field @p part, an array element where the part is a number. */
+        static sol::object field(const sol::table& table, std::string_view part)
+        {
+            if (const std::optional<std::int64_t> index = index_of(part))
+            {
+                return table.raw_get<sol::object>(*index);
+            }
+            return table.raw_get<sol::object>(std::string{part});
+        }
+
         /** @brief The table holding @p path's last part, which goes in @p last; false for a path that leaves the
          * tables. */
         bool walk(std::string_view path, std::optional<sol::table>& parent, std::string_view& last) const
@@ -286,7 +338,7 @@ namespace
                     parent = at;
                     return true;
                 }
-                const sol::object next = at.raw_get<sol::object>(std::string{path.substr(start, dot - start)});
+                const sol::object next = field(at, path.substr(start, dot - start));
                 if (next.get_type() != sol::type::table)
                 {
                     return false;

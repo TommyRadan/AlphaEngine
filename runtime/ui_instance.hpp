@@ -170,6 +170,19 @@ namespace runtime
         void set_view_model(std::shared_ptr<ui_view_model> model) const;
     };
 
+    /**
+     * @brief Brings the rows of each of @p document's @c items bindings
+     *        (ui_document_state::row_lists) in step with its view model's
+     *        collections: a row made from the template for each new key,
+     *        each row whose key is gone destroyed, and the rows put in the
+     *        collection's order, every other row kept with its nodes and
+     *        its state; then gives each row's widgets the element they bind
+     *        to. Builds the new rows' elements through @p services, as
+     *        @ref instantiate_ui does. Run by
+     *        ui_document_state::update_bindings.
+     */
+    void reconcile_ui_rows(ui_document_state& document, const engine_services* services);
+
     /** @brief What @ref instantiate_ui needs besides the document. */
     struct ui_instantiate_options
     {

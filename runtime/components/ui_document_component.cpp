@@ -39,6 +39,7 @@
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
 #include <runtime/ui_binding.hpp>
+#include <runtime/ui_instance.hpp>
 
 namespace runtime
 {
@@ -362,6 +363,8 @@ namespace runtime
                     entry.rows[slot] = wanted[slot];
                     ui::place_row(*source, static_cast<int>(slot), wanted[slot]);
                     moved = true;
+                    // The row's bindings read the item it shows now.
+                    document.model_revision = 0;
                     if (wanted[slot] >= 0)
                     {
                         document.emit(entry,
@@ -1353,6 +1356,56 @@ namespace runtime
         }
     } // namespace
 
+    std::string ui_document_state::bound_path(const widget_entry& entry, const ui::widget_binding& binding)
+    {
+        if (!binding.path.empty() && binding.path.front() == '/')
+        {
+            return binding.path.substr(1);
+        }
+        return entry.scope + binding.path;
+    }
+
+    void ui_document_state::take_row_templates()
+    {
+        std::vector<std::string> owners;
+        for (const ui::widget* entry : ui::document_widgets(doc))
+        {
+            if (entry->kind == ui::widget_kind::list_view)
+            {
+                continue;
+            }
+            for (const ui::widget_binding& binding : entry->bindings)
+            {
+                if (binding.property == "items")
+                {
+                    owners.push_back(entry->name);
+                }
+            }
+        }
+        for (const std::string& owner : owners)
+        {
+            const ui::widget* bound = ui::find_widget(doc, owner);
+            // A scroll view's rows are its content's children.
+            const std::string container = bound != nullptr && bound->kind == ui::widget_kind::scroll_view
+                                              ? ui::part_name(owner, "content")
+                                              : owner;
+            ui::widget* holder = ui::find_widget(doc, container);
+            if (holder == nullptr || holder->children.empty())
+            {
+                LOG_WRN("UI document '%s': widget '%s' binds its items but has no row template (a first child)",
+                        source.empty() ? "<unnamed>" : source.c_str(),
+                        owner.c_str());
+                continue;
+            }
+            row_list list;
+            list.owner = owner;
+            list.container = container;
+            list.row_template = std::move(holder->children.front());
+            holder->children.erase(holder->children.begin());
+            row_lists.push_back(std::move(list));
+        }
+    }
+
     void ui_document_state::set_view_model(std::shared_ptr<ui_view_model> view_model)
     {
         model = std::move(view_model);
@@ -1371,12 +1424,72 @@ namespace runtime
         }
         model_revision = model->revision();
         applying_bindings = true;
+        // The containers' rows first, so the bindings below reach every row the collections hold.
+        reconcile_ui_rows(*this, services);
+        // A list view takes its item count from its collection, and each of its rows reads the item it shows.
+        for (widget_entry& list : widgets)
+        {
+            if (list.kind != ui::widget_kind::list_view)
+            {
+                continue;
+            }
+            for (const ui::widget_binding& binding : list.bindings)
+            {
+                if (binding.property != "items")
+                {
+                    continue;
+                }
+                const std::string path = bound_path(list, binding);
+                const std::optional<std::size_t> items = model->count(path);
+                if (!items)
+                {
+                    if ((list.binding_reported & 1u) == 0)
+                    {
+                        list.binding_reported |= 1u;
+                        LOG_WRN("UI document '%s': widget '%s' binds its items to '%s', which holds no collection",
+                                source.empty() ? "<unnamed>" : source.c_str(),
+                                list.name.c_str(),
+                                path.c_str());
+                    }
+                    continue;
+                }
+                const ui::widget* view = ui::find_widget(doc, list.name);
+                if (view != nullptr && view->items.value_or(0) != static_cast<int>(*items))
+                {
+                    set_items(list, static_cast<int>(*items));
+                }
+                for (std::size_t slot = 0; slot < list.rows.size(); ++slot)
+                {
+                    const std::string row = ui::part_name(list.name, "row_" + std::to_string(slot));
+                    const int item = list.rows[slot];
+                    for (widget_entry& entry : widgets)
+                    {
+                        if (entry.name == row ||
+                            (entry.name.size() > row.size() && entry.name.compare(0, row.size(), row) == 0 &&
+                             entry.name[row.size()] == '/'))
+                        {
+                            entry.scope = item >= 0 ? path + "." + std::to_string(item + 1) + "." : std::string{};
+                            entry.scope_unbound = item < 0;
+                        }
+                    }
+                }
+            }
+        }
         for (std::size_t index = 0; index < widgets.size(); ++index)
         {
             widget_entry& entry = widgets[index];
+            if (entry.scope_unbound)
+            {
+                continue;
+            }
             for (std::size_t slot = 0; slot < entry.bindings.size(); ++slot)
             {
                 const ui::widget_binding& binding = entry.bindings[slot];
+                if (binding.property == "items")
+                {
+                    continue;
+                }
+                const std::string path = bound_path(entry, binding);
                 const std::uint64_t bit = slot < 64 ? std::uint64_t{1} << slot : 0;
                 const auto report = [&](const char* why)
                 {
@@ -1387,11 +1500,11 @@ namespace runtime
                                 source.empty() ? "<unnamed>" : source.c_str(),
                                 entry.name.c_str(),
                                 binding.property.c_str(),
-                                binding.path.c_str(),
+                                path.c_str(),
                                 why);
                     }
                 };
-                const std::optional<ui_value> value = model->get(binding.path);
+                const std::optional<ui_value> value = model->get(path);
                 if (!value)
                 {
                     report("the view model lacks");
@@ -1508,16 +1621,20 @@ namespace runtime
             {
                 continue;
             }
+            if (entry.scope_unbound)
+            {
+                return;
+            }
+            const std::string path = bound_path(entry, binding);
             if (type == ui_event_type::value_changed && binding.property == "value")
             {
-                const std::optional<ui_value> current = model->get(binding.path);
+                const std::optional<ui_value> current = model->get(path);
                 const bool flag = current && std::holds_alternative<bool>(*current);
-                model->set(binding.path,
-                           flag ? ui_value{event_value >= 0.5f} : ui_value{static_cast<double>(event_value)});
+                model->set(path, flag ? ui_value{event_value >= 0.5f} : ui_value{static_cast<double>(event_value)});
             }
             else if (type == ui_event_type::text_changed && binding.property == "text" && !binding.text_key)
             {
-                model->set(binding.path, ui_value{text});
+                model->set(path, ui_value{text});
             }
         }
     }

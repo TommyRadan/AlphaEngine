@@ -851,7 +851,9 @@
  *   and @c set_view_model(model), which binds the document's widgets to a
  *   view model @c ui.view_model{...} made (a table of the fields given,
  *   whose writes, its nested tables' too, update the widgets bound to them
- *   before the next frame; runtime/ui_binding.hpp), @c nil unbinding them.
+ *   before the next frame, an array of tables among them being a collection
+ *   a list or a container's rows bind to; runtime/ui_binding.hpp), @c nil
+ *   unbinding them.
  * - @c localization — the game's text in every locale its string tables
  *   hold (runtime/localization.hpp): @c text(key), the key's text in the
  *   current locale, else the default locale's, else the key itself;
