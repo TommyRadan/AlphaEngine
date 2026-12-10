@@ -15,7 +15,8 @@
  * transitions an animator's graph takes reach the scripts on its node as
  * their @c on_animation_state hook, and the clip events its clips cross as
  * their @c on_animation_event hook, after the fixed step's animators have
- * advanced.
+ * advanced. A smart object's claims, uses and releases reach the scripts on
+ * its node as their @c on_smart_object_use hook, as they happen.
  */
 
 #define LOG_CATEGORY "script"
@@ -33,6 +34,7 @@
 #include <core/input.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
+#include <runtime/ai/smart_objects.hpp>
 #include <runtime/animation/animation_graph.hpp>
 #include <runtime/components/animator_component.hpp>
 #include <runtime/components/sequence_player_component.hpp>
@@ -212,6 +214,25 @@ void runtime::scripting::bind_events(script_host::state& host)
                 event.fired.clip != nullptr ? sol::make_object(lua_view, event.fired.clip->name())
                                             : sol::make_object(lua_view, sol::lua_nil)};
             owner->dispatch(*event.owner, "on_animation_event", args);
+        }));
+    // on_smart_object_use(kind, user, slot, action) on the scripts of the smart object's node.
+    host.bus_subscriptions.push_back(host.events->subscribe<runtime::ai::smart_object_event>(
+        [owner](const runtime::ai::smart_object_event& event)
+        {
+            if (event.object == nullptr)
+            {
+                return;
+            }
+            sol::state_view lua_view{owner->lua};
+            const sol::object args[] = {
+                sol::make_object(lua_view, std::string{runtime::ai::smart_object_event_name(event.kind)}),
+                event.user != nullptr ? sol::make_object(lua_view, runtime::scripting::make_node_ref(*event.user))
+                                      : sol::make_object(lua_view, sol::lua_nil),
+                event.slot != nullptr ? sol::make_object(lua_view, runtime::scripting::make_node_ref(*event.slot))
+                                      : sol::make_object(lua_view, sol::lua_nil),
+                event.action.empty() ? sol::make_object(lua_view, sol::lua_nil)
+                                     : sol::make_object(lua_view, std::string{event.action})};
+            owner->dispatch(*event.object, "on_smart_object_use", args);
         }));
     forward<core::quit_requested>(host,
                                   "quit",

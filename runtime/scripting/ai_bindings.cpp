@@ -31,6 +31,8 @@
 #include <core/log.hpp>
 #include <core/math/vec3.hpp>
 #include <runtime/ai/env_query.hpp>
+#include <runtime/ai/smart_objects.hpp>
+#include <runtime/components/smart_object_component.hpp>
 #include <runtime/engine_services.hpp>
 #if ALPHA_WITH_PHYSICS
 #include <runtime/ai/perception.hpp>
@@ -510,6 +512,94 @@ void runtime::scripting::bind_ai(script_host::state& host)
     ai_table["running"] = [queries_of](ai::query_id id) { return queries_of().running(id); };
     ai_table["set_debug_draw"] = [queries_of](bool enabled) { queries_of().set_debug_draw(enabled); };
     ai_table["debug_draw"] = [queries_of]() { return queries_of().debug_draw(); };
+
+    // smart_objects: finding, claiming, using and releasing the slots of smart objects.
+    sol::table smart = host.lua.create_named_table("smart_objects");
+    const auto objects_of = [asker]() -> ai::smart_objects&
+    {
+        if (asker->services == nullptr || asker->services->smart_objects == nullptr)
+        {
+            raise("there are no smart objects in this engine");
+        }
+        return *asker->services->smart_objects;
+    };
+    // smart_objects.find{action, tags, position, radius, max}: the offered slots, the nearest first.
+    smart["find"] = [objects_of](const sol::table& options, sol::this_state state)
+    {
+        ai::smart_object_filter filter;
+        const sol::optional<std::string> action = options["action"];
+        filter.action = action.value_or(std::string{});
+        const sol::object tags = options["tags"];
+        if (tags.get_type() == sol::type::string)
+        {
+            filter.tags = split_names(tags.as<std::string>());
+        }
+        else if (tags.get_type() == sol::type::table)
+        {
+            for (const auto& [key, value] : tags.as<sol::table>())
+            {
+                if (value.get_type() == sol::type::string)
+                {
+                    filter.tags.push_back(value.as<std::string>());
+                }
+            }
+        }
+        const sol::object position = options["position"];
+        if (position.is<core::math::dvec3>())
+        {
+            filter.center = position.as<core::math::dvec3>();
+        }
+        const sol::optional<float> radius = options["radius"];
+        filter.radius = radius.value_or(0.0f);
+        const sol::optional<std::size_t> most = options["max"];
+        filter.max_results = most.value_or(std::size_t{0});
+        sol::state_view lua{state};
+        sol::table found = lua.create_table();
+        for (const ai::smart_object_slot_ref& slot : objects_of().find(filter))
+        {
+            node* object = slot.object.get();
+            node* at = slot.slot.get();
+            if (object == nullptr || at == nullptr)
+            {
+                continue;
+            }
+            sol::table entry = lua.create_table(0, 4);
+            entry["object"] = make_node_ref(*object);
+            entry["slot"] = make_node_ref(*at);
+            entry["position"] = slot.position;
+            entry["distance"] = slot.distance;
+            found.add(entry);
+        }
+        return found;
+    };
+    // smart_objects.claim(slot, user[, action]): the claim's id, or nil when the slot is not offered.
+    smart["claim"] = [objects_of](const node_ref& slot,
+                                  const node_ref& user,
+                                  const sol::optional<std::string>& action,
+                                  sol::this_state state) -> sol::object
+    {
+        const ai::smart_object_claim claim =
+            objects_of().claim(slot.resolve(), user.resolve(), action.value_or(std::string{}));
+        return claim != 0 ? sol::make_object(state, claim) : sol::make_object(state, sol::lua_nil);
+    };
+    smart["use"] = [objects_of](ai::smart_object_claim claim) { return objects_of().use(claim); };
+    smart["release"] = [objects_of](ai::smart_object_claim claim) { return objects_of().release(claim); };
+    smart["release_all"] = [objects_of](const node_ref& user) { return objects_of().release_all(user.resolve()); };
+    // smart_objects.claim_on(slot): the claim held on slot, or nil.
+    smart["claim_on"] = [objects_of](const node_ref& slot, sol::this_state state) -> sol::object
+    {
+        const ai::smart_object_claim claim = objects_of().claim_on(slot.resolve());
+        return claim != 0 ? sol::make_object(state, claim) : sol::make_object(state, sol::lua_nil);
+    };
+    // smart_objects.user(claim): the node holding claim, or nil.
+    smart["user"] = [objects_of](ai::smart_object_claim claim, sol::this_state state) -> sol::object
+    {
+        node* user = objects_of().user_of(claim);
+        return user != nullptr ? sol::make_object(state, make_node_ref(*user)) : sol::make_object(state, sol::lua_nil);
+    };
+    smart["offered"] = [objects_of](const node_ref& slot) { return objects_of().offered(slot.resolve()); };
+    smart["set_debug_draw"] = [objects_of](bool enabled) { objects_of().set_debug_draw(enabled); };
+    smart["debug_draw"] = [objects_of]() { return objects_of().debug_draw(); };
 
     sol::table types = host.lua.registry()["alphaengine.script_types"];
     sol::usertype<blackboard_ref> type = types.new_usertype<blackboard_ref>("blackboard", sol::no_constructor);

@@ -1824,6 +1824,59 @@ function perception.set_debug_draw(enabled) end
 function perception.debug_draw() end
 
 -------------------------------------------------------------------------------
+-- Smart objects.
+-------------------------------------------------------------------------------
+
+---@class smart_object_found
+---@field object node the smart object
+---@field slot node the slot's node: where its user stands, its forward axis the way it faces
+---@field position vec3
+---@field distance number
+
+smart_objects = {}
+--- The slots free to claim that offer options.action (any when nil) and carry every tag of options.tags (a table or a
+--- comma-separated string), within options.radius (any distance when nil or 0) of options.position, the nearest first,
+--- at most options.max of them.
+---@param options {action: string?, tags: (string|string[])?, position: vec3?, radius: number?, max: integer?}
+---@return smart_object_found[]
+function smart_objects.find(options) end
+--- Claims a slot for user (for an action it offers, when given); the claim's id, or nil when the slot is not offered.
+---@param slot node
+---@param user node
+---@param action string?
+---@return integer?
+function smart_objects.claim(slot, user, action) end
+--- Marks a claimed slot in use; false when the claim is not held.
+---@param claim integer
+---@return boolean
+function smart_objects.use(claim) end
+--- Releases a claim, starting its object's cooldown; false when it is not held.
+---@param claim integer
+---@return boolean
+function smart_objects.release(claim) end
+--- Releases every claim user holds; how many.
+---@param user node
+---@return integer
+function smart_objects.release_all(user) end
+--- The claim held on a slot, or nil.
+---@param slot node
+---@return integer?
+function smart_objects.claim_on(slot) end
+--- The node holding a claim, or nil.
+---@param claim integer
+---@return node?
+function smart_objects.user(claim) end
+--- Whether a slot is free to claim.
+---@param slot node
+---@return boolean
+function smart_objects.offered(slot) end
+--- Draws the slots, free and claimed, in tools builds.
+---@param enabled boolean
+function smart_objects.set_debug_draw(enabled) end
+---@return boolean
+function smart_objects.debug_draw() end
+
+-------------------------------------------------------------------------------
 -- Environment queries.
 -------------------------------------------------------------------------------
 
@@ -2250,5 +2303,6 @@ function log.error(...) end
 ---@field on_trigger_exit? fun(self: behaviour, other: node)
 ---@field on_animation_state? fun(self: behaviour, layer: string, state: string, previous: string) the node's animator graph took a transition
 ---@field on_animation_event? fun(self: behaviour, name: string, data: string?, weight: number, clip: string) a clip of the node's animator crossed an event
+---@field on_smart_object_use? fun(self: behaviour, kind: string, user: node?, slot: node?, action: string?) a slot of the node's smart object was "claimed", "used" or "released"
 ---@field on_save? fun(self: behaviour): any state a save game keeps (plain data, math values and tables of them)
 ---@field on_load? fun(self: behaviour, state: any, game_version: integer) after on_start, with what on_save returned
