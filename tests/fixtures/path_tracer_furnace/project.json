@@ -1,0 +1,7 @@
+{
+    "format": "alphaengine.project",
+    "version": 1,
+    "name": "Path tracer white furnace",
+    "content_root": "content",
+    "startup_scene": "scenes/furnace.scene.json"
+}

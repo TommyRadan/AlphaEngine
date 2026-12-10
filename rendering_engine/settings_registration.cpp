@@ -500,6 +500,11 @@ namespace rendering_engine
             .with_cli("--surface-cache-lighting-budget")
             .with_help("  --surface-cache-lighting-budget <n>\n"
                        "                           most surface cards lit again a frame\n");
+        graphics_section
+            .add_count("path_tracer", &graphics_settings::path_tracer, 0, graphics_settings::max_path_tracer_samples)
+            .with_env("ALPHAENGINE_PATH_TRACE")
+            .with_cli("--path-trace")
+            .with_help("  --path-trace <samples>   path trace the view to this many samples a pixel (0: off)\n");
         graphics_section.add_count("anisotropy", &graphics_settings::anisotropy, 1, graphics_settings::max_anisotropy)
             .with_env("ALPHAENGINE_ANISOTROPY")
             .with_cli("--anisotropy")

@@ -13,6 +13,8 @@
 #ifndef AE_TRACED_LIGHTS_HLSLI
 #define AE_TRACED_LIGHTS_HLSLI
 
+#include "include/constants.hlsli"
+
 // One light. A directional, point or spot light holds its colour, its
 // position and range, its direction and the cosine of its outer angle, and
 // its attenuation and the cosine of its inner angle. An area light holds
@@ -39,7 +41,6 @@ static const uint LIGHT_SPOT = 3u;
 static const uint LIGHT_RECT = 4u;
 static const uint LIGHT_DISC = 5u;
 static const uint LIGHT_TUBE = 6u;
-static const float PI = 3.14159265358979;
 
 uint pcg(uint value)
 {

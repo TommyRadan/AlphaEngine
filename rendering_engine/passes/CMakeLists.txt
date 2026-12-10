@@ -36,6 +36,8 @@ target_sources(alpha_render PRIVATE
     order_independent_transparency.hpp
     order_independent_transparency_pass.cpp
     order_independent_transparency_pass.hpp
+    path_tracer_pass.cpp
+    path_tracer_pass.hpp
     pass.hpp
     pass_list.cpp
     pass_list.hpp

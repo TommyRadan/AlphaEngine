@@ -49,6 +49,7 @@
 #include <rendering_engine/passes/local_shadow_pass.hpp>
 #include <rendering_engine/passes/order_independent_transparency_pass.hpp>
 #include <rendering_engine/passes/pass.hpp>
+#include <rendering_engine/passes/path_tracer_pass.hpp>
 #include <rendering_engine/passes/post/auto_exposure_pass.hpp>
 #include <rendering_engine/passes/post/bloom_pass.hpp>
 #include <rendering_engine/passes/post/depth_of_field_pass.hpp>
@@ -821,6 +822,26 @@ void rendering_engine::renderer::init(const render_services& services)
     }
     // Motion vectors are computed from the finalised scene depth, before
     // the post chain consumes the colour.
+    if (graphics.path_tracer > 0)
+    {
+        path_tracer_settings tracer{};
+        tracer.samples = graphics.path_tracer;
+        auto path_tracer = std::make_unique<path_tracer_pass>(device, m_world, tracer);
+        if (path_tracer->supported())
+        {
+            LOG_INF("renderer: path tracing the view to %u samples a pixel through a software hierarchy",
+                    graphics.path_tracer);
+            if (services.assets != nullptr)
+            {
+                services.assets->set_trace_geometry(true);
+            }
+            add_pass(std::move(path_tracer), pass_placement::in(render_stage::scene));
+        }
+        else
+        {
+            LOG_WRN("renderer: path tracing asked for, but the device cannot trace in compute; it stays off");
+        }
+    }
     add_pass(std::move(velocity), pass_placement::in(render_stage::post));
     // The classification measures the scene as drawn, before the temporal
     // upscaler resolves it.
@@ -977,6 +998,7 @@ void rendering_engine::renderer::quit()
     {
         m_services.assets->set_distance_fields(false);
         m_services.assets->set_surface_cards(false);
+        m_services.assets->set_trace_geometry(false);
     }
     m_pass_list_changed = false;
     m_overlay = nullptr;

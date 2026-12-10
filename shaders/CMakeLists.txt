@@ -146,6 +146,8 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/particle_scan.hlsl
     passes/particle_simulate.hlsl
     passes/particle_sort.hlsl
+    passes/path_trace.hlsl
+    passes/path_trace_resolve.hlsl
     passes/rasterization_rate_resolve.hlsl
     passes/ray_traced_reflection_spatial.hlsl
     passes/ray_traced_reflection_temporal.hlsl

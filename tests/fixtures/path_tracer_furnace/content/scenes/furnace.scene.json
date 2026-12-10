@@ -1,0 +1,93 @@
+{
+    "format": "alphaengine.scene",
+    "version": 4,
+    "nodes": [
+        {
+            "id": 1,
+            "name": "sphere",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [0.0, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "mesh",
+                    "fields": {
+                        "mesh": "sphere:32x64:position_uv_normal_tangent",
+                        "material": {
+                            "type": "standard",
+                            "fields": {
+                                "base_color": [1.0, 1.0, 1.0, 1.0],
+                                "metalness": 0.0,
+                                "roughness": 1.0,
+                                "specular_factor": 0.0
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "id": 2,
+            "name": "sky",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [0.0, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "light",
+                    "fields": {
+                        "kind": "ambient",
+                        "color": [1.0, 1.0, 1.0],
+                        "intensity": 0.5
+                    }
+                }
+            ]
+        },
+        {
+            "id": 3,
+            "name": "camera",
+            "parent": null,
+            "active": true,
+            "transform": {
+                "position": [-2.5, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+            },
+            "components": [
+                {
+                    "type": "camera",
+                    "fields": {
+                        "projection": "perspective",
+                        "field_of_view": 1.0,
+                        "near_clip": 0.05,
+                        "far_clip": 100.0,
+                        "depth_of_field": false,
+                        "focus_distance": 10.0,
+                        "aperture": 2.8,
+                        "focal_length": 50.0,
+                        "blade_count": 0,
+                        "blade_rotation": 0.0,
+                        "lens_flare": 0.0,
+                        "chromatic_aberration": 0.0,
+                        "vignette": 0.0,
+                        "film_grain": 0.0,
+                        "sharpen": 0.0,
+                        "priority": 0,
+                        "main": true,
+                        "position": [0.0, 0.0, 0.0],
+                        "rotation": [1.0, 0.0, 0.0, 0.0],
+                        "scale": [1.0, 1.0, 1.0]
+                    }
+                }
+            ]
+        }
+    ]
+}

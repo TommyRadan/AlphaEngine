@@ -18,6 +18,7 @@
 #include <utility>
 
 #include <assets/asset_database.hpp>
+#include <assets/bvh.hpp>
 #include <assets/cluster_hierarchy.hpp>
 #include <assets/color.hpp>
 #include <assets/cooked_model.hpp>
@@ -25,6 +26,7 @@
 #include <assets/gltf_importer.hpp>
 #include <assets/image.hpp>
 #include <assets/lightmap_uv.hpp>
+#include <assets/mesh_distance_field.hpp>
 #include <assets/mesh_optimize.hpp>
 #include <assets/model_animation.hpp>
 #include <assets/texture_decode.hpp>
@@ -1198,6 +1200,11 @@ namespace rendering_engine
         m_derived_data = cache;
     }
 
+    void asset_cache::set_trace_geometry(bool enabled) noexcept
+    {
+        m_trace_geometry = enabled;
+    }
+
     void asset_cache::set_distance_fields(bool enabled) noexcept
     {
         m_distance_fields = enabled;
@@ -1456,6 +1463,11 @@ namespace rendering_engine
                                 format == assets::vertex_format::position_color_normal ||
                                 format == assets::vertex_format::position_uv_normal ||
                                 format == assets::vertex_format::position_uv_normal_tangent;
+        if (m_trace_geometry && positioned && !data.indices.empty() && data.morph_targets.empty())
+        {
+            asset->trace_triangles =
+                std::make_shared<const std::vector<assets::bvh_triangle>>(assets::full_level_triangles(data));
+        }
         const bool field = m_distance_fields && asset->distance_field == nullptr;
         const bool cards = m_surface_cards && asset->surface_cards == nullptr;
         if ((field || cards) && positioned && !data.indices.empty() && data.morph_targets.empty())
