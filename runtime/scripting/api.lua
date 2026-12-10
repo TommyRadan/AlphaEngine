@@ -2417,6 +2417,12 @@ function input_player:listen(name, is_axis) end
 function input_player:listening() end
 function input_player:cancel_listen() end
 
+---@class touch
+---@field id integer the finger's id, unique while it stays down
+---@field position vec2 where it is, or was lifted, in window coordinates
+---@field delta vec2 how far it moved during the frame
+---@field pressed boolean whether it touched down during the frame
+---@field released boolean whether it was lifted during the frame
 input = {}
 ---@param name string
 ---@return boolean
@@ -2449,6 +2455,15 @@ function input.mouse_position() end
 function input.mouse_delta() end
 ---@return number
 function input.mouse_wheel_delta() end
+--- The fingers on the window during the last frame, in the order they touched down; a lifted one is listed
+--- once more, released, then gone.
+---@return touch[]
+function input.touches() end
+--- Whether the mouse the OS makes from the first finger drives gameplay's cursor and left button.
+---@return boolean
+function input.touch_drives_mouse() end
+---@param drives boolean
+function input.set_touch_drives_mouse(drives) end
 --- Registers an action for every player; settings.json's input.bindings still replaces the list.
 ---@param name string
 ---@param bindings string[] binding strings: "key:w", "mouse_button:left", "gamepad_button:south", "gamepad_axis:left_y-"

@@ -9,6 +9,7 @@ Where the engine talks to the OS through SDL3, in namespace `platform`; it depen
   as a Vulkan or Metal window or a plain one for a backend that presents to its native handle (`window_settings::vulkan_surface` and `metal_view`, which the engine sets from the GPU backend),
   from `platform::window_settings` (size, fullscreen / borderless mode, resolving a zero size against the display) and pumps the OS event queue once per rendered frame, translating keyboard, mouse, text, window and gamepad events into `core` events on the bus it is handed (`platform/sdl_input.hpp` holds the pure key / button / axis translation),
   with consecutive mouse-motion reports merged into one `mouse_move`.
+  A finger is reported as `core::finger_down` / `finger_up` / `finger_motion` in the window's points (`sdl_input::to_window_points`), and the mouse events the OS makes from one say so (`m_from_touch`).
   A key event carries the physical key (from the scancode), which gameplay binds, and the layout's key (from the keycode), for text and UI, plus whether it is an OS repeat;
   `sdl_input::key_display_name` names a physical key under the active layout.
   Every event passes the window's event filter first (`set_event_filter`), which reports the input classes it captures;

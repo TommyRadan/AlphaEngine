@@ -296,4 +296,12 @@ namespace platform::sdl_input
         constexpr float k_axis_max = 32767.0f;
         return std::clamp(static_cast<float>(value) / k_axis_max, -1.0f, 1.0f);
     }
+
+    finger_points to_window_points(const SDL_TouchFingerEvent& event, int width, int height) noexcept
+    {
+        const auto w = static_cast<float>(width);
+        const auto h = static_cast<float>(height);
+        return finger_points{
+            static_cast<std::uint64_t>(event.fingerID), event.x * w, event.y * h, event.dx * w, event.dy * h};
+    }
 } // namespace platform::sdl_input

@@ -30,10 +30,14 @@ namespace alpha
     using core::key_code;
     using core::mouse_key_code;
     using core::subscription;
+    using core::touch_point;
 
     // The events of the bus.
     using core::engine_start;
     using core::engine_stop;
+    using core::finger_down;
+    using core::finger_motion;
+    using core::finger_up;
     using core::gamepad_axis;
     using core::gamepad_button;
     using core::gamepad_connected;

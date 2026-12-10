@@ -55,3 +55,33 @@ TEST_CASE("sdl_input: every named key has a scancode that maps back to it")
         CHECK(scancode_to_key_code(scancode) == code);
     }
 }
+
+TEST_CASE("sdl_input: a finger's fractions of the window become the window's points")
+{
+    using platform::sdl_input::to_window_points;
+
+    SDL_TouchFingerEvent event{};
+    event.fingerID = 7;
+    event.x = 0.25f;
+    event.y = 0.5f;
+    event.dx = 0.1f;
+    event.dy = -0.05f;
+    const platform::sdl_input::finger_points points = to_window_points(event, 800, 600);
+    CHECK(points.finger == 7);
+    CHECK(points.x == doctest::Approx(200.0f));
+    CHECK(points.y == doctest::Approx(300.0f));
+    CHECK(points.delta_x == doctest::Approx(80.0f));
+    CHECK(points.delta_y == doctest::Approx(-30.0f));
+
+    // Dragged past the window's edge, the finger stays outside it.
+    event.x = 1.5f;
+    event.y = -0.25f;
+    const platform::sdl_input::finger_points outside = to_window_points(event, 800, 600);
+    CHECK(outside.x == doctest::Approx(1200.0f));
+    CHECK(outside.y == doctest::Approx(-150.0f));
+
+    // An empty window puts every finger at its origin.
+    const platform::sdl_input::finger_points empty = to_window_points(event, 0, 0);
+    CHECK(empty.x == 0.0f);
+    CHECK(empty.y == 0.0f);
+}

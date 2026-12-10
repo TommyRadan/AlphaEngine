@@ -2272,6 +2272,28 @@ namespace
         input["mouse_position"] = [source] { return source->mouse_position(); };
         input["mouse_delta"] = [source] { return source->mouse_delta(); };
         input["mouse_wheel_delta"] = [source] { return source->mouse_wheel_delta(); };
+        // The fingers on the window during the last frame, each a table: id, position, delta, pressed, released.
+        input["touches"] = [source](sol::this_state state)
+        {
+            sol::state_view view{state};
+            sol::table list = view.create_table();
+            for (const core::touch_point& touch : source->touches())
+            {
+                list.add(view.create_table_with("id",
+                                                touch.id,
+                                                "position",
+                                                touch.position,
+                                                "delta",
+                                                touch.delta,
+                                                "pressed",
+                                                touch.pressed,
+                                                "released",
+                                                touch.released));
+            }
+            return list;
+        };
+        input["touch_drives_mouse"] = [source] { return source->touch_drives_mouse(); };
+        input["set_touch_drives_mouse"] = [source](bool drives) { source->set_touch_drives_mouse(drives); };
         // A binding list of settings.json's input.bindings that names the action or axis replaces this one, as it
         // does a native bind_action's.
         input["bind_action"] = [source](const std::string& name, const sol::table& list)

@@ -203,6 +203,19 @@ namespace core
     };
 
     /**
+     * @brief A finger on the window, as @ref input::touches reports it for
+     *        the rendered frame that just ran.
+     */
+    struct touch_point
+    {
+        std::uint64_t id{0};       /**< The finger's id, unique while it stays down. */
+        core::math::vec2 position; /**< Where it is, or was lifted, in window coordinates. */
+        core::math::vec2 delta;    /**< How far it moved during the frame, in window coordinates. */
+        bool pressed{false};       /**< Whether it touched down during the frame. */
+        bool released{false};      /**< Whether it was lifted during the frame; it is gone the frame after. */
+    };
+
+    /**
      * @brief Maps keyboard, mouse and gamepad input to named actions (digital: pressed / held / released this
      *        step) and axes (analog, dead-zoned), for up to @ref max_players local players. Engine subsystem,
      *        owned by @ref runtime::engine.
@@ -443,6 +456,29 @@ namespace core
         /** @brief Scroll amount since the previous rendered frame (x horizontal, y vertical). */
         core::math::vec2 mouse_wheel_delta() const noexcept;
 
+        /**
+         * @brief The fingers on the window during the previous rendered frame,
+         *        in the order they touched down: those still down and those
+         *        lifted during it (@ref touch_point::released), latched by
+         *        @ref end_frame as @ref mouse_delta is. A finger the UI took
+         *        as it touched down (@ref set_pointer_claim, asked as a left
+         *        button) is left out.
+         */
+        std::span<const touch_point> touches() const noexcept;
+
+        /**
+         * @brief Whether the mouse events the OS makes from the first finger
+         *        on the window move the cursor and press its left button for
+         *        gameplay (@ref mouse_position, a binding of the left button);
+         *        on by default. Off, gameplay reads fingers through @ref
+         *        touches alone. The UI takes fingers as pointers of their own
+         *        either way.
+         */
+        void set_touch_drives_mouse(bool drives) noexcept;
+
+        /** @brief See @ref set_touch_drives_mouse. */
+        bool touch_drives_mouse() const noexcept;
+
         /** @brief Called from @ref listen_for_next_input once a binding was captured (@c true) or the listen
          *         was cancelled (@c false, @ref cancel_listen or a disallowed player). */
         using listen_callback = std::function<void(bool captured)>;
@@ -506,7 +542,7 @@ namespace core
 
         /**
          * @brief Latches the cursor motion and scroll accumulated since the previous call into @ref mouse_delta /
-         *        @ref mouse_wheel_delta and resets both accumulators.
+         *        @ref mouse_wheel_delta and the fingers into @ref touches, and resets the accumulators.
          *
          * Called once per rendered frame by the engine's input stage (@c runtime::stage::input), right after
          * @c platform::window has pumped this frame's input. Not for game code to call.
@@ -599,6 +635,9 @@ namespace core
         void on_gamepad_disconnected(const gamepad_disconnected& event);
         void on_gamepad_button(const gamepad_button& event);
         void on_gamepad_axis(const gamepad_axis& event);
+        void on_finger_down(const finger_down& event);
+        void on_finger_up(const finger_up& event);
+        void on_finger_motion(const finger_motion& event);
 
         void mark_key_edge(int player, key_code code, bool pressed);
         void mark_mouse_edge(int player, mouse_key_code code, bool pressed);
@@ -648,6 +687,16 @@ namespace core
         core::math::vec2 m_mouse_delta;
         core::math::vec2 m_mouse_wheel_delta_accum;
         core::math::vec2 m_mouse_wheel_delta;
+        // A finger on the window since the last end_frame: where it is, how far it moved, and whether it touched
+        // down or was lifted since.
+        struct finger_state
+        {
+            touch_point point;
+            bool down{true};
+        };
+        std::vector<finger_state> m_fingers;
+        std::vector<touch_point> m_touches;
+        bool m_touch_drives_mouse{true};
         int m_keyboard_player{k_default_player};
         int m_mouse_player{k_default_player};
 
@@ -673,5 +722,8 @@ namespace core
         subscription m_gamepad_disconnected;
         subscription m_gamepad_button;
         subscription m_gamepad_axis;
+        subscription m_finger_down;
+        subscription m_finger_up;
+        subscription m_finger_motion;
     };
 } // namespace core

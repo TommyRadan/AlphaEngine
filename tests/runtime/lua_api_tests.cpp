@@ -1476,6 +1476,45 @@ return controls
     fixture.engine.input->quit();
 }
 
+TEST_CASE("lua: input.touches lists the fingers of the last frame, and touch can stop driving the mouse")
+{
+    engine_fixture fixture;
+    fixture.engine.input->init(*fixture.engine.events, core::input_settings{});
+    runtime::lua_behavior* reader = fixture.attach("reader", "touch_reader.lua", R"(
+local reader = { properties = { count = -1, id = 0, x = 0, dy = 0, pressed = false, drives = false } }
+function reader:on_update(dt)
+    local touches = input.touches()
+    self.count = #touches
+    if #touches > 0 then
+        self.id = touches[1].id
+        self.x = touches[1].position.x
+        self.dy = touches[1].delta.y
+        self.pressed = touches[1].pressed
+    end
+    input.set_touch_drives_mouse(false)
+    self.drives = input.touch_drives_mouse()
+end
+return reader
+)");
+    REQUIRE(reader != nullptr);
+    fixture.frame();
+    CHECK(number(*reader, "count") == doctest::Approx(0.0f));
+
+    fixture.engine.events->emit<core::finger_down>(core::finger_down{4, 30.0f, 40.0f});
+    fixture.engine.events->emit<core::finger_motion>(core::finger_motion{4, 30.0f, 45.0f, 0.0f, 5.0f});
+    fixture.engine.input->end_frame();
+    fixture.frame();
+    CHECK_FALSE(reader->has_failed());
+    CHECK(number(*reader, "count") == doctest::Approx(1.0f));
+    CHECK(number(*reader, "id") == doctest::Approx(4.0f));
+    CHECK(number(*reader, "x") == doctest::Approx(30.0f));
+    CHECK(number(*reader, "dy") == doctest::Approx(5.0f));
+    CHECK(flag(*reader, "pressed"));
+    CHECK_FALSE(flag(*reader, "drives"));
+    CHECK_FALSE(fixture.engine.input->touch_drives_mouse());
+    fixture.engine.input->quit();
+}
+
 TEST_CASE("lua: engine.quit asks the engine to quit")
 {
     engine_fixture fixture;

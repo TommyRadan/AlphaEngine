@@ -21,6 +21,7 @@
 #include <optional>
 #include <string>
 
+#include <SDL3/SDL_events.h>
 #include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_keycode.h>
 #include <SDL3/SDL_scancode.h>
@@ -87,4 +88,23 @@ namespace platform::sdl_input
      *        trigger axes (0..32767) land in [0, 1].
      */
     float normalize_axis(std::int16_t value) noexcept;
+
+    /** @brief A finger event's finger and position, and its motion, in the window's points. */
+    struct finger_points
+    {
+        std::uint64_t finger{0};
+        float x{0.0f};
+        float y{0.0f};
+        float delta_x{0.0f};
+        float delta_y{0.0f};
+    };
+
+    /**
+     * @brief Turns an SDL finger event, which reports where the finger is in
+     *        fractions of the window, into the window's points, as the
+     *        engine's events and the mouse's report them, for a window of
+     *        @p width by @p height points. A finger dragged past the window's
+     *        edge stays outside it.
+     */
+    finger_points to_window_points(const SDL_TouchFingerEvent& event, int width, int height) noexcept;
 } // namespace platform::sdl_input

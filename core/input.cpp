@@ -638,6 +638,9 @@ namespace core
         m_gamepad_button =
             bus.subscribe<gamepad_button>([this](const gamepad_button& event) { on_gamepad_button(event); });
         m_gamepad_axis = bus.subscribe<gamepad_axis>([this](const gamepad_axis& event) { on_gamepad_axis(event); });
+        m_finger_down = bus.subscribe<finger_down>([this](const finger_down& event) { on_finger_down(event); });
+        m_finger_up = bus.subscribe<finger_up>([this](const finger_up& event) { on_finger_up(event); });
+        m_finger_motion = bus.subscribe<finger_motion>([this](const finger_motion& event) { on_finger_motion(event); });
 
         LOG_INF("Init core::input (%d player(s), %zu binding override(s) from settings)",
                 static_cast<int>(m_players.size()),
@@ -656,6 +659,11 @@ namespace core
         m_gamepad_disconnected.reset();
         m_gamepad_button.reset();
         m_gamepad_axis.reset();
+        m_finger_down.reset();
+        m_finger_up.reset();
+        m_finger_motion.reset();
+        m_fingers.clear();
+        m_touches.clear();
 
         m_players.clear();
         m_binding_overrides.clear();
@@ -1767,6 +1775,80 @@ namespace core
         m_mouse_delta_accum = core::math::vec2{};
         m_mouse_wheel_delta = m_mouse_wheel_delta_accum;
         m_mouse_wheel_delta_accum = core::math::vec2{};
+
+        m_touches.clear();
+        for (finger_state& finger : m_fingers)
+        {
+            m_touches.push_back(finger.point);
+            finger.point.delta = core::math::vec2{};
+            finger.point.pressed = false;
+        }
+        std::erase_if(m_fingers, [](const finger_state& finger) { return !finger.down; });
+    }
+
+    std::span<const touch_point> input::touches() const noexcept
+    {
+        return m_touches;
+    }
+
+    void input::set_touch_drives_mouse(bool drives) noexcept
+    {
+        m_touch_drives_mouse = drives;
+    }
+
+    bool input::touch_drives_mouse() const noexcept
+    {
+        return m_touch_drives_mouse;
+    }
+
+    void input::on_finger_down(const finger_down& event)
+    {
+        const core::math::vec2 position{event.m_x, event.m_y};
+        // A finger the UI takes is no finger of the game's, nor are its moves and its lift.
+        if (m_pointer_claim && m_pointer_claim(mouse_key_code::left, position))
+        {
+            return;
+        }
+        // An id reused within one frame, its last finger lifted, is a finger of its own.
+        const auto same = std::ranges::find_if(
+            m_fingers, [&](const finger_state& finger) { return finger.down && finger.point.id == event.m_finger; });
+        if (same != m_fingers.end())
+        {
+            return;
+        }
+        finger_state finger;
+        finger.point.id = event.m_finger;
+        finger.point.position = position;
+        finger.point.pressed = true;
+        m_fingers.push_back(finger);
+    }
+
+    void input::on_finger_up(const finger_up& event)
+    {
+        for (finger_state& finger : m_fingers)
+        {
+            if (finger.down && finger.point.id == event.m_finger)
+            {
+                finger.down = false;
+                finger.point.released = true;
+                finger.point.delta += core::math::vec2{event.m_x, event.m_y} - finger.point.position;
+                finger.point.position = core::math::vec2{event.m_x, event.m_y};
+                return;
+            }
+        }
+    }
+
+    void input::on_finger_motion(const finger_motion& event)
+    {
+        for (finger_state& finger : m_fingers)
+        {
+            if (finger.down && finger.point.id == event.m_finger)
+            {
+                finger.point.position = core::math::vec2{event.m_x, event.m_y};
+                finger.point.delta += core::math::vec2{event.m_delta_x, event.m_delta_y};
+                return;
+            }
+        }
     }
 
     void input::mark_key_edge(int player, key_code code, bool pressed)
@@ -1876,6 +1958,10 @@ namespace core
 
     void input::on_mouse_key_down(const mouse_key_down& event)
     {
+        if (event.m_from_touch && !m_touch_drives_mouse)
+        {
+            return;
+        }
         m_mouse_position = core::math::vec2{event.m_x, event.m_y};
         if (m_mouse_buttons[static_cast<std::size_t>(event.m_key_code)])
         {
@@ -1893,7 +1979,11 @@ namespace core
 
     void input::on_mouse_key_up(const mouse_key_up& event)
     {
-        m_mouse_position = core::math::vec2{event.m_x, event.m_y};
+        // A release always lands, so a press made before touch stopped driving the mouse does not stay held.
+        if (!event.m_from_touch || m_touch_drives_mouse)
+        {
+            m_mouse_position = core::math::vec2{event.m_x, event.m_y};
+        }
         if (!m_mouse_buttons[static_cast<std::size_t>(event.m_key_code)])
         {
             return;
@@ -1904,6 +1994,10 @@ namespace core
 
     void input::on_mouse_move(const mouse_move& event)
     {
+        if (event.m_from_touch && !m_touch_drives_mouse)
+        {
+            return;
+        }
         m_mouse_position = core::math::vec2{event.m_x, event.m_y};
         m_mouse_delta_accum += core::math::vec2{event.m_delta_x, event.m_delta_y};
     }

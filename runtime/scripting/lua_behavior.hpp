@@ -607,7 +607,11 @@
  * - @c input — @c is_action_down(name), @c was_action_pressed(name),
  *   @c was_action_released(name), @c get_axis(name) (player 0), @c mouse_position(),
  *   @c mouse_delta(), @c mouse_wheel_delta(), over the actions and axes
- *   bound through @c core::input; @c bind_action(name, bindings) and
+ *   bound through @c core::input; @c touches(), the fingers on the window
+ *   during the last frame, each a table of @c id, @c position, @c delta,
+ *   @c pressed and @c released, and @c touch_drives_mouse() /
+ *   @c set_touch_drives_mouse(b), whether the first finger moves the
+ *   cursor for gameplay; @c bind_action(name, bindings) and
  *   @c bind_axis(name, bindings) register one for every player, from a
  *   list of binding strings (@c "key:w", @c "gamepad_axis:left_y-",
  *   @c "key_pair:a,d", the grammar of settings.json's @c input.bindings,

@@ -627,28 +627,22 @@ namespace platform
                 {
                     break;
                 }
-                // SDL reports a finger in fractions of the window; the engine's events are in its points.
                 int width = 0;
                 int height = 0;
                 SDL_GetWindowSize(m_window.get(), &width, &height);
-                const float x = event.tfinger.x * static_cast<float>(width);
-                const float y = event.tfinger.y * static_cast<float>(height);
-                const auto finger = static_cast<std::uint64_t>(event.tfinger.fingerID);
+                const sdl_input::finger_points finger = sdl_input::to_window_points(event.tfinger, width, height);
                 if (event.type == SDL_EVENT_FINGER_DOWN)
                 {
-                    bus.emit<core::finger_down>(core::finger_down{finger, x, y});
+                    bus.emit<core::finger_down>(core::finger_down{finger.finger, finger.x, finger.y});
                 }
                 else if (event.type == SDL_EVENT_FINGER_UP)
                 {
-                    bus.emit<core::finger_up>(core::finger_up{finger, x, y});
+                    bus.emit<core::finger_up>(core::finger_up{finger.finger, finger.x, finger.y});
                 }
                 else
                 {
-                    bus.emit<core::finger_motion>(core::finger_motion{finger,
-                                                                      x,
-                                                                      y,
-                                                                      event.tfinger.dx * static_cast<float>(width),
-                                                                      event.tfinger.dy * static_cast<float>(height)});
+                    bus.emit<core::finger_motion>(
+                        core::finger_motion{finger.finger, finger.x, finger.y, finger.delta_x, finger.delta_y});
                 }
                 break;
             }
