@@ -3,6 +3,35 @@
 
 #include <rendering_engine/gpu/shader_compiler_dxc.hpp>
 
+#if defined(__EMSCRIPTEN__)
+
+#include <string>
+
+// The web build compiles no shader: it runs on the table its host
+// alpha_shaderc precompiled (cmake/web.cmake), and has no DXC to load.
+namespace rendering_engine::gpu::detail
+{
+    dxc_output compile_with_dxc(std::string_view /*source*/,
+                                shader_stage /*stage*/,
+                                const shader_defines& /*defines*/,
+                                const std::string& name,
+                                const std::string& /*entry_point*/,
+                                shader_target /*target*/)
+    {
+        return dxc_output{.code = {},
+                          .diagnostics = "the web build compiles no shader at run time; " + name +
+                                         " is not in the precompiled shader table"};
+    }
+
+    const std::string& dxc_version()
+    {
+        static const std::string none = "none (web build)";
+        return none;
+    }
+} // namespace rendering_engine::gpu::detail
+
+#else
+
 #include <atomic>
 #include <cstring>
 #include <filesystem>
@@ -916,3 +945,5 @@ namespace rendering_engine::gpu::detail
         return version;
     }
 } // namespace rendering_engine::gpu::detail
+
+#endif

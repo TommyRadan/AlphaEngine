@@ -203,6 +203,11 @@ if(ALPHAENGINE_SANITIZE)
 endif()
 
 list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake")
+# The web build (Emscripten): what it needs before any target is defined,
+# and its host tools (see cmake/web.cmake).
+if(EMSCRIPTEN)
+    include(web)
+endif()
 
 include(engine_version)
 add_definitions(-DVERSION_MAJOR=${PROJECT_VERSION_MAJOR})
@@ -219,11 +224,15 @@ endif(APPLE)
 # The top-level build writes its executables and libraries to the source
 # tree's Binaries/; as a subproject the engine leaves them in its build
 # directory, and the game's own targets go where the game puts them.
+# ALPHAENGINE_BINARIES_DIR names another directory, as the web build's
+# native build of its host tools does (cmake/web.cmake).
 if(PROJECT_IS_TOP_LEVEL)
-    set(LIBRARY_OUTPUT_PATH ${PROJECT_SOURCE_DIR}/Binaries/)
-    set(EXECUTABLE_OUTPUT_PATH ${PROJECT_SOURCE_DIR}/Binaries/)
+    set(ALPHAENGINE_BINARIES_DIR "${PROJECT_SOURCE_DIR}/Binaries" CACHE PATH
+        "Where the top-level build writes its executables and libraries")
+    set(LIBRARY_OUTPUT_PATH ${ALPHAENGINE_BINARIES_DIR}/)
+    set(EXECUTABLE_OUTPUT_PATH ${ALPHAENGINE_BINARIES_DIR}/)
     add_custom_target(build-time-make-directory ALL
-        COMMAND ${CMAKE_COMMAND} -E make_directory Binaries)
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${ALPHAENGINE_BINARIES_DIR}")
 endif()
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_VERBOSE_MAKEFILE false)
@@ -288,23 +297,27 @@ endif()
 # project's source content into the cooked content a shipped build loads,
 # on the CPU asset module alone, so it starts no window or GPU device.
 # The engine depends on it, so every build of the engine has its cook.
-add_executable(alpha_cook)
-target_sources(alpha_cook PRIVATE assets/cook_main.cpp assets/ddc_http.cpp assets/ddc_http.hpp)
-# alpha_ddc_server is a minimal derived data cache server (assets/
-# ddc_server_main.cpp) for a team without a shared folder: the cook's
-# derived data over HTTP. Its HTTP layer (assets/ddc_http.hpp) is built
-# into the build tools alone, never into the engine.
-add_executable(alpha_ddc_server)
-target_sources(alpha_ddc_server PRIVATE assets/ddc_server_main.cpp assets/ddc_http.cpp assets/ddc_http.hpp)
-# alpha_shaderc is the build's shader compiler (rendering_engine/gpu/
-# shaderc_main.cpp): it compiles the shader variants the engine's
-# shaders/variants.json and a game's variants.json list into the table a
-# game built without runtime shader compilation links (see
-# shaders/CMakeLists.txt and alpha_add_game()). It links the CPU asset
-# module beside the RHI to generate the shaders of a game's material
-# graphs (assets/material_graph.hpp) as the engine serves them.
-add_executable(alpha_shaderc)
-target_sources(alpha_shaderc PRIVATE rendering_engine/gpu/shaderc_main.cpp)
+# The web build takes the tools from the build machine instead
+# (cmake/web.cmake).
+if(NOT EMSCRIPTEN)
+    add_executable(alpha_cook)
+    target_sources(alpha_cook PRIVATE assets/cook_main.cpp assets/ddc_http.cpp assets/ddc_http.hpp)
+    # alpha_ddc_server is a minimal derived data cache server (assets/
+    # ddc_server_main.cpp) for a team without a shared folder: the cook's
+    # derived data over HTTP. Its HTTP layer (assets/ddc_http.hpp) is built
+    # into the build tools alone, never into the engine.
+    add_executable(alpha_ddc_server)
+    target_sources(alpha_ddc_server PRIVATE assets/ddc_server_main.cpp assets/ddc_http.cpp assets/ddc_http.hpp)
+    # alpha_shaderc is the build's shader compiler (rendering_engine/gpu/
+    # shaderc_main.cpp): it compiles the shader variants the engine's
+    # shaders/variants.json and a game's variants.json list into the table a
+    # game built without runtime shader compilation links (see
+    # shaders/CMakeLists.txt and alpha_add_game()). It links the CPU asset
+    # module beside the RHI to generate the shaders of a game's material
+    # graphs (assets/material_graph.hpp) as the engine serves them.
+    add_executable(alpha_shaderc)
+    target_sources(alpha_shaderc PRIVATE rendering_engine/gpu/shaderc_main.cpp)
+endif()
 
 # The module dependencies. A module's public headers use the types of the
 # modules it links PUBLIC, so those reach its dependents as well: the
@@ -342,20 +355,22 @@ target_link_libraries(alpha_runner PUBLIC alpha_api)
 if(ALPHAENGINE_BUILD_TESTS)
     target_link_libraries(alpha_tests PRIVATE alpha_world alpha_app)
 endif()
-target_link_libraries(alpha_cook PRIVATE alpha_assets)
-target_link_libraries(alpha_ddc_server PRIVATE alpha_assets)
-target_link_libraries(alpha_shaderc PRIVATE alpha_rhi alpha_assets)
-# The table holds each variant in the code the build's backends read
-# (cmake/features.cmake): SPIR-V for Vulkan and for Metal, which
-# translates it, DXIL for Direct3D 12 and WGSL for WebGPU.
-if(ALPHAENGINE_WITH_VULKAN OR ALPHAENGINE_WITH_METAL)
-    target_compile_definitions(alpha_shaderc PRIVATE ALPHAENGINE_SHADERC_SPIRV)
-endif()
-if(ALPHAENGINE_WITH_D3D12)
-    target_compile_definitions(alpha_shaderc PRIVATE ALPHAENGINE_SHADERC_DXIL)
-endif()
-if(ALPHAENGINE_WITH_WEBGPU)
-    target_compile_definitions(alpha_shaderc PRIVATE ALPHAENGINE_SHADERC_WGSL)
+if(NOT EMSCRIPTEN)
+    target_link_libraries(alpha_cook PRIVATE alpha_assets)
+    target_link_libraries(alpha_ddc_server PRIVATE alpha_assets)
+    target_link_libraries(alpha_shaderc PRIVATE alpha_rhi alpha_assets)
+    # The table holds each variant in the code the build's backends read
+    # (cmake/features.cmake): SPIR-V for Vulkan and for Metal, which
+    # translates it, DXIL for Direct3D 12 and WGSL for WebGPU.
+    if(ALPHAENGINE_WITH_VULKAN OR ALPHAENGINE_WITH_METAL)
+        target_compile_definitions(alpha_shaderc PRIVATE ALPHAENGINE_SHADERC_SPIRV)
+    endif()
+    if(ALPHAENGINE_WITH_D3D12)
+        target_compile_definitions(alpha_shaderc PRIVATE ALPHAENGINE_SHADERC_DXIL)
+    endif()
+    if(ALPHAENGINE_WITH_WEBGPU)
+        target_compile_definitions(alpha_shaderc PRIVATE ALPHAENGINE_SHADERC_WGSL)
+    endif()
 endif()
 
 # alpha_add_game() and the engine's compiler settings for a first-party
@@ -397,7 +412,10 @@ endfunction()
 # the games alpha_add_game() defines.
 set(ALPHAENGINE_TARGETS
     alpha_core alpha_platform alpha_rhi alpha_assets alpha_render alpha_world alpha_app
-    alpha_runner alpha_cook alpha_shaderc alpha_ddc_server)
+    alpha_runner)
+if(NOT EMSCRIPTEN)
+    list(APPEND ALPHAENGINE_TARGETS alpha_cook alpha_shaderc alpha_ddc_server)
+endif()
 if(ALPHAENGINE_SHARED)
     list(APPEND ALPHAENGINE_TARGETS alpha_engine_shared)
 endif()
@@ -498,8 +516,10 @@ target_compile_definitions(alpha_rhi PRIVATE
 # API carry it.
 add_library(alpha_build_settings INTERFACE)
 target_compile_features(alpha_build_settings INTERFACE cxx_std_20)
-target_compile_options(alpha_build_settings INTERFACE $<$<CXX_COMPILER_ID:Clang,AppleClang>:-stdlib=libc++>)
-target_link_options(alpha_build_settings INTERFACE $<$<CXX_COMPILER_ID:Clang,AppleClang>:-stdlib=libc++>)
+if(NOT EMSCRIPTEN)
+    target_compile_options(alpha_build_settings INTERFACE $<$<CXX_COMPILER_ID:Clang,AppleClang>:-stdlib=libc++>)
+    target_link_options(alpha_build_settings INTERFACE $<$<CXX_COMPILER_ID:Clang,AppleClang>:-stdlib=libc++>)
+endif()
 if(ALPHAENGINE_SANITIZE)
     target_compile_options(alpha_build_settings INTERFACE
         -fsanitize=${ALPHAENGINE_SANITIZE} -fno-omit-frame-pointer)
@@ -550,9 +570,17 @@ add_executable(AlphaEngine::ddc_server ALIAS alpha_ddc_server)
 
 # Threads — the core worker pool (core/job_pool) uses std::thread. MSVC links its
 # threading support implicitly; on Linux this pulls in pthread.
-set(THREADS_PREFER_PTHREAD_FLAG ON)
-find_package(Threads REQUIRED)
-target_link_libraries(alpha_core PUBLIC Threads::Threads)
+# The web build starts no thread (cmake/web.cmake): -pthread there would
+# make a page that runs only cross-origin isolated. Its WebAssembly
+# exceptions reach the game's targets through alpha_core.
+if(EMSCRIPTEN)
+    target_compile_options(alpha_core PUBLIC -fwasm-exceptions)
+    target_link_options(alpha_core PUBLIC -fwasm-exceptions)
+else()
+    set(THREADS_PREFER_PTHREAD_FLAG ON)
+    find_package(Threads REQUIRED)
+    target_link_libraries(alpha_core PUBLIC Threads::Threads)
+endif()
 
 # The third-party libraries. Each is fetched from source with
 # FetchContent and pinned, under the FetchContent name its declaration
@@ -679,14 +707,18 @@ target_include_directories(alpha_assets SYSTEM PRIVATE ${VENDOR_ROOT}stb/ ${VEND
 # The Vulkan SDK is a build dependency whichever backends are on: the
 # shader compiler (DXC) and the Metal backend's SPIRV-Cross come from it
 # where it has them.
-find_package(Vulkan REQUIRED)
-if(ALPHAENGINE_WITH_VULKAN)
-    target_link_libraries(alpha_rhi PRIVATE Vulkan::Vulkan)
-endif()
+# The web build compiles no shader: its host alpha_shaderc does
+# (cmake/web.cmake).
+if(NOT EMSCRIPTEN)
+    find_package(Vulkan REQUIRED)
+    if(ALPHAENGINE_WITH_VULKAN)
+        target_link_libraries(alpha_rhi PRIVATE Vulkan::Vulkan)
+    endif()
 
-# DXC — HLSL to SPIR-V for the shader compiler, from the Vulkan SDK or a
-# pinned release (see cmake/dxc.cmake).
-include(dxc)
+    # DXC — HLSL to SPIR-V for the shader compiler, from the Vulkan SDK or a
+    # pinned release (see cmake/dxc.cmake).
+    include(dxc)
+endif()
 
 # alpha_add_game() (included above) reads the configurations with the
 # tools from this global property, since it runs in the game's scope.
@@ -927,6 +959,11 @@ if(ALPHAENGINE_WITH_PHYSICS)
     set(USE_TZCNT OFF CACHE BOOL "" FORCE)
     set(USE_F16C OFF CACHE BOOL "" FORCE)
     set(USE_FMADD OFF CACHE BOOL "" FORCE)
+    # WebAssembly's 128-bit SIMD in the web build, where the x86 options
+    # above do not apply.
+    if(EMSCRIPTEN)
+        set(USE_WASM_SIMD ON CACHE BOOL "" FORCE)
+    endif()
     FetchContent_Declare(
         JoltPhysics
         GIT_REPOSITORY https://github.com/jrouwe/JoltPhysics.git
@@ -1381,7 +1418,10 @@ if(ALPHAENGINE_BUILD_TESTS)
     target_link_libraries(alpha_tests PRIVATE doctest::doctest)
     # The Vulkan headers alone (no loader): the tests of the backend's
     # device-free decisions (vk_negotiate) name Vulkan's types and constants.
-    target_link_libraries(alpha_tests PRIVATE Vulkan::Headers)
+    # The web build, which has no Vulkan backend, finds no Vulkan SDK.
+    if(NOT EMSCRIPTEN)
+        target_link_libraries(alpha_tests PRIVATE Vulkan::Headers)
+    endif()
 endif()
 
 if(APPLE)
@@ -1459,8 +1499,9 @@ endif()
 # find_package(AlphaEngine): the install component `sdk` (see
 # cmake/install_package.cmake), which a plain `cmake --install` leaves out.
 # A build with the WebGPU backend makes none: Dawn's static library and the
-# libraries it links are not part of the package.
-if(PROJECT_IS_TOP_LEVEL AND NOT ALPHAENGINE_WITH_WEBGPU)
+# libraries it links are not part of the package. Nor does the web build:
+# its host tools are the build machine's.
+if(PROJECT_IS_TOP_LEVEL AND NOT ALPHAENGINE_WITH_WEBGPU AND NOT EMSCRIPTEN)
     set(alpha_install_package_default ON)
 else()
     set(alpha_install_package_default OFF)
@@ -1469,6 +1510,9 @@ option(ALPHAENGINE_INSTALL_PACKAGE "Add the install rules of the engine's packag
     ${alpha_install_package_default})
 if(ALPHAENGINE_INSTALL_PACKAGE AND ALPHAENGINE_WITH_WEBGPU)
     message(FATAL_ERROR "ALPHAENGINE_INSTALL_PACKAGE: the engine's package does not carry the WebGPU backend's Dawn")
+endif()
+if(ALPHAENGINE_INSTALL_PACKAGE AND EMSCRIPTEN)
+    message(FATAL_ERROR "ALPHAENGINE_INSTALL_PACKAGE: the web build makes no package of the engine")
 endif()
 if(ALPHAENGINE_INSTALL_PACKAGE)
     include(install_package)

@@ -173,6 +173,25 @@
                 "CMAKE_C_COMPILER": "gcc",
                 "CMAKE_CXX_COMPILER": "g++"
             }
+        },
+        {
+            "name": "web",
+            "displayName": "Web (Emscripten from $EMSDK), Debug, single-threaded (build-web/)",
+            "generator": "Ninja",
+            "toolchainFile": "$env{EMSDK}/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake",
+            "binaryDir": "${sourceDir}/build-web",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug"
+            }
+        },
+        {
+            "name": "web-release",
+            "inherits": ["web"],
+            "displayName": "Web (Emscripten from $EMSDK), Release, single-threaded (build-web-release/)",
+            "binaryDir": "${sourceDir}/build-web-release",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Release"
+            }
         }
     ],
     "buildPresets": [
@@ -219,6 +238,16 @@
         {
             "name": "release-minimal",
             "configurePreset": "release-minimal",
+            "targets": ["all", "alpha_tests"]
+        },
+        {
+            "name": "web",
+            "configurePreset": "web",
+            "targets": ["all", "alpha_tests"]
+        },
+        {
+            "name": "web-release",
+            "configurePreset": "web-release",
             "targets": ["all", "alpha_tests"]
         }
     ]

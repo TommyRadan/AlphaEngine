@@ -17,7 +17,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
-#else
+#elif !defined(__EMSCRIPTEN__)
 #include <dlfcn.h>
 #if defined(__APPLE__)
 #include <mach-o/dyld.h>
@@ -53,6 +53,9 @@ namespace platform
                 return nullptr;
             }
             return module;
+#elif defined(__EMSCRIPTEN__)
+            // A web build loads no image at run time.
+            return nullptr;
 #else
             Dl_info info{};
             if (dladdr(address, &info) == 0)
@@ -63,7 +66,7 @@ namespace platform
 #endif
         }
 
-#if !defined(_WIN32)
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
         // The base address of the image @p handle (a dlopen handle) names:
         // what dladdr reports as dli_fbase for every address in it.
         const void* base_of_handle(void* handle) noexcept
@@ -134,6 +137,13 @@ namespace platform
     {
         close();
         m_last_error.clear();
+#if defined(__EMSCRIPTEN__)
+        // A web build links every game module library into the executable
+        // (app/linked_module_libraries.hpp) and loads none at run time.
+        static_cast<void>(path);
+        m_last_error = "a web build loads no library at run time";
+        return false;
+#else
         m_handle = SDL_LoadObject(core::os::path_to_utf8(path).c_str());
         if (m_handle == nullptr)
         {
@@ -149,6 +159,7 @@ namespace platform
         m_base = base_of_handle(m_handle);
 #endif
         return true;
+#endif
     }
 
     void dynamic_library::close() noexcept

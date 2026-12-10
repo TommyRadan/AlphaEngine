@@ -64,7 +64,6 @@ target_sources(alpha_tests PRIVATE
     particle_system_tests.cpp
     particle_tests.cpp
     pass_view_state_tests.cpp
-    pipeline_formats_tests.cpp
     pipeline_variant_tests.cpp
     procedural_sky_tests.cpp
     range_allocator_tests.cpp
@@ -121,6 +120,7 @@ target_sources(alpha_tests PRIVATE
 # The tests of the optional features the build has (cmake/features.cmake).
 if(ALPHAENGINE_WITH_VULKAN)
     target_sources(alpha_tests PRIVATE
+        pipeline_formats_tests.cpp
         vulkan_negotiate_tests.cpp
         vulkan_translate_tests.cpp
     )

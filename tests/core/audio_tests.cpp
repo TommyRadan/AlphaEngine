@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include <alpha/config.hpp>
 #include <core/audio/audio.hpp>
 #include <core/audio/audio_backend.hpp>
 #include <core/audio/audio_clip.hpp>
@@ -245,7 +246,8 @@ TEST_CASE("audio: without a device the hand-over advances the voices itself")
     mixer.quit();
 }
 
-TEST_CASE("audio: the mix runs on another thread while the main thread plays and stops voices")
+TEST_CASE("audio: the mix runs on another thread while the main thread plays and stops voices" *
+          doctest::skip(!alpha::config::threads))
 {
     fixture audio;
     std::atomic<bool> running{true};

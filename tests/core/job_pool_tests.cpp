@@ -9,13 +9,14 @@
 #include <thread>
 #include <vector>
 
+#include <alpha/config.hpp>
 #include <core/job_pool.hpp>
 
-TEST_CASE("job_pool: starts one worker per hardware thread besides the caller")
+TEST_CASE("job_pool: starts one worker per hardware thread besides the caller, and none in a build without threads")
 {
     core::job_pool pool;
     const unsigned int hardware = std::max(std::thread::hardware_concurrency(), 1u);
-    CHECK(pool.worker_count() == hardware - 1);
+    CHECK(pool.worker_count() == (alpha::config::threads ? hardware - 1 : 0u));
 }
 
 TEST_CASE("job_pool: parallel_for runs every index exactly once")

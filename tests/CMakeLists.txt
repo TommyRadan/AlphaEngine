@@ -33,6 +33,18 @@ set_source_files_properties(module/linked_module_library.cpp TARGET_DIRECTORY al
 # The repository root, where a test finds the projects and test data under tests/.
 target_compile_definitions(alpha_tests PRIVATE ALPHAENGINE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 
+# The web build's tests run under Node (node Binaries/alpha_tests.js), on the
+# build machine's file system, where they find the engine's test data and
+# write their temporary directories.
+if(EMSCRIPTEN)
+    target_link_options(alpha_tests PRIVATE
+        -sENVIRONMENT=node
+        -sNODERAWFS=1
+        -sALLOW_MEMORY_GROWTH=1
+        -sSTACK_SIZE=8388608
+        -sEXIT_RUNTIME=1)
+endif()
+
 # The test modules (tests/module/): shared libraries that tests load
 # through platform::dynamic_library. alpha_test_module checks that a module
 # library and the engine share one instance of the engine's state
@@ -54,7 +66,8 @@ target_compile_definitions(alpha_tests PRIVATE ALPHAENGINE_SOURCE_DIR="${PROJECT
 # the engine's code is compiled with hidden visibility there). Built
 # outside Windows, where an executable lends its symbols to a library it
 # loads; the module libraries a game loads link the shared engine instead.
-if(NOT WIN32)
+# The web build loads no library at run time.
+if(NOT WIN32 AND NOT EMSCRIPTEN)
     # On macOS a module's references resolve at load time, and ld64's
     # link-time optimisation drops a global of alpha_tests that alpha_tests
     # does not use itself unless told the executable exports its symbols
