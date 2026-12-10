@@ -26,6 +26,11 @@
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/post_settings.hpp>
 
+namespace assets
+{
+    struct ies_table;
+}
+
 namespace rendering_engine
 {
     // Bit 0: the layer every mesh proxy is on by default
@@ -151,6 +156,13 @@ namespace rendering_engine
         // @ref inner_angle, nothing past @ref outer_angle.
         float inner_angle{0.349065850f};
         float outer_angle{0.523598776f};
+
+        // The IES profile a point or spot light is shaped by
+        // (assets/ies_profile.hpp), its nadir along @ref direction and its
+        // horizontal angle 0 along @ref tangent; null for none. Shared with
+        // whoever loaded it, so the renderer keeps one layer per table
+        // however many lights name it (lighting/light_profiles.hpp).
+        std::shared_ptr<const assets::ies_table> ies_profile;
 
         // Whether the light renders a shadow map (directional, point, spot
         // and area lights): the first directional one, and the view's most

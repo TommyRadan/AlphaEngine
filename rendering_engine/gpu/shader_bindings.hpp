@@ -62,8 +62,8 @@ namespace rendering_engine::gpu::shader_bindings
     // albedo slot. Every number from 0 to 31 is spent below, the
     // standard material's extension maps take 32 to 39 and 41 to 44, the
     // virtual shadow map 40, the ray-traced shadows 45, the mesh
-    // pipelines' set 1 40 to 46, the shadow transmittance map 47 and the
-    // scene colour copy 63; 48 to 62 are free.
+    // pipelines' set 1 40 to 46, the shadow transmittance map 47, the
+    // light profiles 48 and the scene colour copy 63; 49 to 62 are free.
     constexpr uint32_t material_params = 3;
     constexpr uint32_t material_albedo_map = 4;
     constexpr uint32_t material_normal_map = 5;
@@ -237,6 +237,13 @@ namespace rendering_engine::gpu::shader_bindings
     // texel by texel through no sampler. Past the mesh pipelines' set-1
     // numbers, which end at 46.
     constexpr uint32_t shadow_transmittance = 47;
+
+    // Set 0, published by the renderer and bound by the scene pass: the
+    // texture array of the IES profiles the view's point and spot lights
+    // are shaped by, a table per layer (lighting/light_profiles.hpp,
+    // include/lights.hlsli), read texel by texel through no sampler. Past
+    // the shadow transmittance map.
+    constexpr uint32_t light_profiles = 48;
 
     // Set 0 as well, owned by the scene pass: the copy of the view's opaque
     // scene colour with its mip chain, which the transmissive surfaces

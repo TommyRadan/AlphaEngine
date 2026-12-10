@@ -10,10 +10,16 @@
 
 #include <cstdint>
 #include <memory>
+#include <string>
 
 #include <core/export.hpp>
 #include <rendering_engine/lighting/light.hpp>
 #include <rendering_engine/render_proxies.hpp>
+
+namespace assets
+{
+    struct ies_table;
+}
 
 namespace rendering_engine
 {
@@ -23,6 +29,19 @@ namespace rendering_engine
 namespace runtime
 {
     struct node;
+    struct engine_services;
+
+    /**
+     * @brief The IES profile at @p path (assets/ies_profile.hpp) baked into
+     *        its table: in cooked content the table the cook wrote, which
+     *        @p services' asset database names in place of the source,
+     *        otherwise the LM-63 file parsed and baked. A table already
+     *        loaded from @p path and still held is shared; @c nullptr, with
+     *        the reason logged, for a file that cannot be read or is not a
+     *        profile.
+     */
+    ALPHA_API std::shared_ptr<const assets::ies_table> load_ies_profile(const std::string& path,
+                                                                        const engine_services* services);
 
     /**
      * @brief Gives a node a light source.
@@ -95,6 +114,22 @@ namespace runtime
             return m_light.get();
         }
 
+        /**
+         * @brief Shapes a point or spot light by the IES profile at @p path
+         *        (@ref load_ies_profile), oriented by the node: its nadir
+         *        along the node's forward (+X) axis and its horizontal angle 0
+         *        along its +Y axis. An empty @p path clears it; a path that
+         *        does not load leaves the light without one and returns
+         *        false. Other kinds of light keep the profile and ignore it.
+         */
+        bool set_ies_profile(const std::string& path, const engine_services* services);
+
+        /** @brief The path of the IES profile the light is shaped by; empty for none. */
+        const std::string& ies_profile_path() const noexcept
+        {
+            return m_ies_profile_path;
+        }
+
         /** @brief The light's proxy in its scene's world; invalid until attached. */
         rendering_engine::light_proxy_handle proxy() const noexcept
         {
@@ -103,6 +138,11 @@ namespace runtime
 
     private:
         std::unique_ptr<rendering_engine::light> m_light;
+
+        // The IES profile the light is shaped by and the path it was
+        // loaded from.
+        std::shared_ptr<const assets::ies_table> m_ies_profile;
+        std::string m_ies_profile_path;
 
         // The world the proxy lives in (the owning scene's) and the proxy.
         rendering_engine::render_world* m_world{nullptr};

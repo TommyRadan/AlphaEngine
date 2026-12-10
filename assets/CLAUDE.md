@@ -46,6 +46,10 @@ It holds:
   the cut ones marked inside, and its hull, the same on every platform;
   the cook writes the pieces as `cooked/<guid>.afrac`, which `read_cooked_fracture` reads, so cooked content breaks without fracturing;
   `runtime/components/destructible_component.hpp` breaks a node into them);
+- IES light profiles (`ies_profile.hpp`: an IESNA LM-63 file of type C photometry, its tilt table skipped, which the asset database claims (`.ies`) for the `ies_profile` importer;
+  `ies_profile::candela_at` expands the symmetry the file's horizontal angles state and interpolates between its angles,
+  `bake_ies_table` samples it on a grid of 64 horizontal by 128 vertical angles over its peak, `sample_ies_table` is the CPU twin of the shader's bilinear lookup and `ies_angles` maps a direction to the angles in a light's frame;
+  the cook writes the table as `cooked/<guid>.aies`, which `read_cooked_ies_table` reads, and `runtime::load_ies_profile` loads either form);
 - material graphs (`material_graph.hpp`: a lit material as nodes — the fragment's inputs, constants, parameters, textures, math and keyword switches
   — read from a `.matgraph.json` file under a content root's `shaders/`, which the asset database claims for the `material_graph` importer and the cook checks and copies;
   `generate_material_graph` checks the graph and writes the HLSL of its material template and its declarations,

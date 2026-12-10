@@ -53,6 +53,7 @@ namespace rendering_engine
     struct ui_material;
     struct temporal_upscaler;
     class baked_lighting;
+    class light_profile_atlas;
     class ray_tracing_scene;
     class reflection_probe_atlas;
     struct particle_system;
@@ -691,6 +692,11 @@ namespace rendering_engine
         // The lightmaps and lightmap UVs the frame's meshes are drawn with
         // (lighting/baked_lighting.hpp), updated before the draws are built.
         std::unique_ptr<baked_lighting> m_baked_lighting;
+
+        // The IES profiles the frame's enabled lights name, a layer each
+        // (lighting/light_profiles.hpp), given their layers once the lights
+        // are gathered.
+        std::unique_ptr<light_profile_atlas> m_light_profiles;
 
         // The scene's acceleration structures (lighting/ray_tracing_scene.hpp),
         // built at the head of every frame while ray-traced shadows run or
