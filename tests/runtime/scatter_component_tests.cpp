@@ -180,12 +180,13 @@ TEST_CASE("scatter component: a brush stroke places again only the copies in the
     REQUIRE(scatter.instance_count() == 1024);
 
     // Raising a 4 m patch in the -X, +Y quarter above the rule's 5 m.
-    assets::terrain_brush raise{};
-    raise.mode = assets::terrain_brush_mode::raise;
-    raise.radius = 4.0f;
-    raise.falloff = 0.0f;
-    raise.strength = 3.0f;
-    const assets::terrain_edit edit = f.terrain->apply_brush(*f.ground, core::math::vec3{-20.0f, 20.0f, 0.0f}, raise);
+    assets::terrain_brush raise_brush{};
+    raise_brush.mode = assets::terrain_brush_mode::raise;
+    raise_brush.radius = 4.0f;
+    raise_brush.falloff = 0.0f;
+    raise_brush.strength = 3.0f;
+    const assets::terrain_edit edit =
+        f.terrain->apply_brush(*f.ground, core::math::vec3{-20.0f, 20.0f, 0.0f}, raise_brush);
     REQUIRE(edit.changed());
 
     scatter.extract(*owner);
@@ -225,12 +226,12 @@ TEST_CASE("scatter component: baked placements are drawn as they were written, w
     const std::vector<assets::scatter_placement> baked = scatter.placements();
 
     // A stroke that would remove a copy leaves the baked ones as they are.
-    assets::terrain_brush raise{};
-    raise.mode = assets::terrain_brush_mode::raise;
-    raise.radius = 4.0f;
-    raise.falloff = 0.0f;
-    raise.strength = 3.0f;
-    f.terrain->apply_brush(*f.ground, core::math::vec3{-28.0f, 28.0f, 0.0f}, raise);
+    assets::terrain_brush raise_brush{};
+    raise_brush.mode = assets::terrain_brush_mode::raise;
+    raise_brush.radius = 4.0f;
+    raise_brush.falloff = 0.0f;
+    raise_brush.strength = 3.0f;
+    f.terrain->apply_brush(*f.ground, core::math::vec3{-28.0f, 28.0f, 0.0f}, raise_brush);
     scatter.extract(*owner);
     CHECK(scatter.cells_evaluated() == 0);
     CHECK(scatter.instance_count() == 64);
