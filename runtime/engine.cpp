@@ -37,6 +37,7 @@
 #include <rendering_engine/gpu/surface.hpp>
 #include <rendering_engine/renderer.hpp>
 #include <rendering_engine/resources/asset_cache.hpp>
+#include <runtime/ai/env_query.hpp>
 #include <runtime/components/animator_component.hpp>
 #include <runtime/components/behavior_tree_component.hpp>
 #include <runtime/components/particle_component.hpp>
@@ -361,6 +362,7 @@ namespace runtime
         perception = std::make_unique<runtime::ai::perception_world>();
         debris = std::make_unique<runtime::debris_pool>();
 #endif
+        queries = std::make_unique<runtime::ai::query_system>();
 #if ALPHA_WITH_SCRIPTING
         scripts = std::make_unique<runtime::script_host>();
 #endif
@@ -383,6 +385,7 @@ namespace runtime
                                      .gpu = gpu.get(),
                                      .assets = assets.get(),
                                      .renderer = renderer.get(),
+                                     .queries = queries.get(),
                                      .scenes = nullptr};
         // The subsystems of the optional features, null in a build without
         // them.
@@ -432,6 +435,9 @@ namespace runtime
         localization.reset();
         saves.reset();
         scenes.reset();
+        // The queries' callbacks may hold Lua functions, released before the
+        // state closes.
+        queries.reset();
 #if ALPHA_WITH_SCRIPTING
         scripts.reset();
 #endif
@@ -729,6 +735,9 @@ namespace runtime
         // renderer, light and camera registration and releases its GPU
         // buffers, which needs the renderer and the asset cache still up.
         scenes->quit();
+        // The queries still waiting go, and the Lua functions their callbacks
+        // hold with them.
+        queries->cancel_all();
 #if ALPHA_WITH_SCRIPTING
         // Every scripted behaviour went with its scene; close the Lua state.
         scripts->quit();
@@ -1017,6 +1026,9 @@ namespace runtime
             order::behavior_trees,
             game,
             [this](const frame_time& frame) { tick_behavior_trees(*scenes, static_cast<float>(frame.delta)); });
+        // The environment queries, under their budget of tests, after the
+        // trees that start them, on game time.
+        add(stage::update, "env_queries", order::env_queries, game, [this](const frame_time&) { queries->update(); });
 #if ALPHA_WITH_PHYSICS
         // What the AI agents see and hear, before their behaviour trees
         // read it, on game time.

@@ -24,6 +24,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     assets/asset_database.hpp
     assets/behavior_tree.hpp
     assets/color.hpp
+    assets/env_query.hpp
     assets/gltf_importer.hpp
     assets/glyph_cache.hpp
     assets/half_float_texture.hpp
@@ -214,6 +215,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     rendering_engine/view_resources.hpp
     runtime/ai/behavior_tree.hpp
     runtime/ai/blackboard.hpp
+    runtime/ai/env_query.hpp
     runtime/ai/perception.hpp
     runtime/animation/animation_clip.hpp
     runtime/animation/animation_graph.hpp

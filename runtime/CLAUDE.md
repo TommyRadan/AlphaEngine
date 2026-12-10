@@ -315,11 +315,21 @@ composites, decorators and leaves answer running, success or failure from the ro
 and the tree's `blackboard` (`blackboard.hpp`: booleans, numbers, strings, vectors and nodes by handle, starting from the asset's defaults) is what its leaves share with gameplay;
 a leaf runs a task or condition registered in C++ (`ai::register_task`, `ai::register_condition`, into `ai::leaf_registry`, from which a game module library's registrations are dropped as it unloads,
 and a reload makes the trees' tasks of its code again from the next build's;
-the built-in `set`, `clear`, `log`, `move_to` (a `nav_agent` to a blackboard position or node, with the engine's physics),
+the built-in `set`, `clear`, `log`, `run_query` (an environment query's best candidate under a key), `move_to` (a `nav_agent` to a blackboard position or node, with the engine's physics),
 `is_set` and `compare`) or written in Lua (`runtime/scripting/script_leaf.hpp`, re-bound when its script reloads);
 what a leaf asks of its own tree while it ticks (a halt, the tree replaced or disabled) happens as the tick ends;
 a tree's live state, each node's last status, its running path and its blackboard, is what a tool reads (`tree_instance::node_states`, `active_path`, `board`);
 Lua reaches a tree through its component's methods and the `blackboard` handle.
+
+**Environment queries** (`runtime/ai/env_query.hpp`): an `.envquery.json` asset (`assets/env_query.hpp`, read with `ai::load_env_query`, shared while held) generates candidates around a context
+— a grid, rings, points of the navigation mesh (`navigation::world::sample_points`) or the nodes carrying a component
+— and its tests (distance, path length and reachability, direction, a physics line of sight, overlap) filter them and score them by weight and normalisation;
+`ai::query_system`, owned as `engine::queries` (`engine_services::queries`), runs a query for a node (`run`, `run_now`), its contexts resolved as it starts from the names it is handed or the node's behaviour tree blackboard,
+and its `env_queries` system, after the trees, spends a budget of tests a frame over the queue (`set_tests_per_update`), so a query spreads over frames and answers what it would at once,
+then calls each finished query's callback with the best candidate or the sorted list;
+a query whose owner is destroyed is dropped without its callback, and every one before the Lua state closes;
+in tools builds it draws each finished query's candidates coloured by score (`set_debug_draw`).
+A tree runs one with its built-in `run_query` task, Lua with `ai.query(path, owner, callback)`.
 
 **Perception** (`runtime/ai/perception.hpp`, with the engine's physics):
 `ai::perception_world`, owned as `engine::perception` (`engine_services::perception`), updates every `perception_component` (`"perception"`) in its `perception` system, before the trees:
@@ -505,7 +515,8 @@ The engine's systems (each named, with its order, in `runtime::engine_order`), s
    spawn the glTF models pending in `instantiate_gltf_when_ready`;
    run every scene's `on_update` hooks (`scene_manager::update`: every enabled `behavior::on_update`, in hierarchy order, and any other component's `on_update`);
    advance every sequence player (`sequences`, game time);
-   update what the AI agents see and hear (`perception`, game time, with the engine's physics) and tick every behaviour tree (`behavior_trees`, game time);
+   update what the AI agents see and hear (`perception`, game time, with the engine's physics), tick every behaviour tree (`behavior_trees`, game time)
+   and run the environment queries' tests under their budget (`env_queries`, game time);
    build again the navigation mesh's tiles the geometry's changes touched and step the crowd of agents (`navigation`, game time),
    and in tools builds draw the mesh (`navigation_debug`, also while paused);
    apply the deferred commands again;
