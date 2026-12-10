@@ -78,8 +78,13 @@ It holds:
   every voice mixes into a bus (`audio_play_params::bus`) and every bus into its parent
   — master, with music, effects, voice and ui under it (`audio_buses`) and up to sixteen in all with those `add_bus` adds — the mix rendering blocks of 256 frames,
   each bus summing its voices and children,
-  running its chain of up to four effects on the sum (`add_effect`: an EQ band, low- and high-pass filters, a compressor, a limiter, a delay and a reverb, `core::audio_effect` in `core/audio/audio_effects.hpp`,
-  made and owned on the main thread and run by the mix, which takes a parameter change, `set_effect_params`, from the next block, so a script animates one frame by frame),
+  running its chain of up to four effects on the sum (`add_effect`: an EQ band, low- and high-pass filters, a compressor, a limiter, a delay, a reverb and a convolution reverb, `core::audio_effect` in `core/audio/audio_effects.hpp`,
+  made and owned on the main thread and run by the mix, which takes a parameter change, `set_effect_params`, from the next block, so a script animates one frame by frame;
+  a convolution plays a measured room, an impulse response (`load_impulse_response`: a WAV or Ogg clip decoded whole, never streamed, resampled to the mix's rate, trimmed and normalised, cut into partitions of the mix's block whose spectra it makes once, `core::audio_impulse_response` in `core/audio/audio_convolution.hpp`),
+  after a pre-delay, at a wet and a dry gain, by uniformly partitioned overlap-save convolution through core's own real FFT (`core::real_fft`, `core/audio/audio_fft.hpp`),
+  with no latency for any size of call (`core::audio_convolver`: a part of a block takes its first partition directly),
+  and plays a second response beside the first from the same history of input spectra, so one is replaced, or the two cross-fade, without a tail cut short;
+  the main thread keeps a replaced response alive until the mix has applied the change, as it does a stopped voice's clip),
   scaled by its volume (zero while muted) ramped across the block,
   then by the gain of the ducking rules on it (`add_duck`: a target bus turned down while a trigger bus's level in the block before is above a threshold, with an attack and a release),
   and `apply_snapshot` blends the buses a snapshot names to its volumes and mutes over a time on the main thread;

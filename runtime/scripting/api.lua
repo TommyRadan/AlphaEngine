@@ -1343,7 +1343,8 @@ function scenes.loaded() end
 ---@field duck_gain number read only: the gain ducking gave the last block, 1 when not ducked
 local audio_bus = {}
 --- Appends an effect to the bus's chain (at most four), which runs on what the bus sums, before its volume:
---- { type = "eq"|"low_pass"|"high_pass"|"compressor"|"limiter"|"delay"|"reverb", <parameter> = value, ... }.
+--- { type = "eq"|"low_pass"|"high_pass"|"compressor"|"limiter"|"delay"|"reverb"|"convolution", <parameter> = value, ... };
+--- a convolution names its impulse response by path: { type = "convolution", response = "audio/ir/hall.wav" }.
 ---@param params table
 ---@return audio_effect
 function audio_bus:add_effect(params) end
@@ -1354,7 +1355,7 @@ function audio_bus:effects() end
 --- An effect on a bus. Every parameter is read and set by name; each type reads its own and ignores the rest,
 --- and a value outside the parameter's range is clamped to it. Reading or setting one of a removed effect is an error.
 ---@class audio_effect
----@field type string read only: "eq", "low_pass", "high_pass", "compressor", "limiter", "delay" or "reverb"
+---@field type string read only: "eq", "low_pass", "high_pass", "compressor", "limiter", "delay", "reverb" or "convolution"
 ---@field bus string read only: the name of the bus it is on
 ---@field removed boolean read only
 ---@field frequency number eq, low_pass, high_pass: Hz
@@ -1370,6 +1371,12 @@ function audio_bus:effects() end
 ---@field room_size number reverb: 0 to 1
 ---@field damping number reverb: 0 to 1
 ---@field mix number delay, reverb: the wet share, 0 to 1
+---@field response string convolution: the impulse response's path (a WAV or Ogg clip), empty for none
+---@field second_response string convolution: a second response played beside the first, empty for none
+---@field pre_delay number convolution: seconds before the responses start, 0 to 1
+---@field dry_gain number convolution: the input's gain in the output, 0 to 4
+---@field wet_gain number convolution: the response's gain, 0 to 4
+---@field second_wet_gain number convolution: the second response's gain, 0 to 4
 local audio_effect = {}
 --- Takes the effect off its bus.
 function audio_effect:remove() end

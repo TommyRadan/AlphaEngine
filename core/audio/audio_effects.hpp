@@ -12,6 +12,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string_view>
 #include <vector>
@@ -20,16 +21,20 @@
 
 namespace core
 {
+    class audio_convolver;
+    class audio_impulse_response;
+
     /** @brief What an @ref audio_effect does to the block it is handed. */
     enum class audio_effect_type : std::uint8_t
     {
-        eq,         ///< a peaking band: @c gain_db around @c frequency, @c q wide
-        low_pass,   ///< a second-order low-pass at @c frequency, resonance @c q
-        high_pass,  ///< a second-order high-pass at @c frequency, resonance @c q
-        compressor, ///< turns the level above @c threshold_db down by @c ratio
-        limiter,    ///< holds the peak at @c threshold_db, at once, easing back over @c release
-        delay,      ///< echoes @c time seconds later, each repeat @c feedback as loud
-        reverb,     ///< a room of @c room_size, its tail damped by @c damping
+        eq,          ///< a peaking band: @c gain_db around @c frequency, @c q wide
+        low_pass,    ///< a second-order low-pass at @c frequency, resonance @c q
+        high_pass,   ///< a second-order high-pass at @c frequency, resonance @c q
+        compressor,  ///< turns the level above @c threshold_db down by @c ratio
+        limiter,     ///< holds the peak at @c threshold_db, at once, easing back over @c release
+        delay,       ///< echoes @c time seconds later, each repeat @c feedback as loud
+        reverb,      ///< a room of @c room_size, its tail damped by @c damping
+        convolution, ///< a measured room: @c response (and @c second_response) after @c pre_delay
     };
 
     /** @brief The name of @p type as a script or a file writes it ("low_pass", ...). */
@@ -46,19 +51,32 @@ namespace core
     struct audio_effect_params
     {
         audio_effect_type type{audio_effect_type::low_pass};
-        float frequency{1000.0f};   ///< eq, low_pass, high_pass: Hz, 10 to 45% of the sample rate
-        float q{0.7071f};           ///< eq, low_pass, high_pass: 0.1 to 20; 0.7071 is a flat pass band
-        float gain_db{0.0f};        ///< eq: the band's boost (or cut, below 0), -24 to 24 dB
-        float threshold_db{-12.0f}; ///< compressor, limiter: dB of full scale, -60 to 0
-        float ratio{4.0f};          ///< compressor: input dB per output dB above the threshold, 1 to 50
-        float attack{0.01f};        ///< compressor: seconds to reach most of the gain reduction
-        float release{0.1f};        ///< compressor, limiter: seconds to give most of it back
-        float makeup_db{0.0f};      ///< compressor: gain after the reduction, 0 to 24 dB
-        float time{0.25f};          ///< delay: seconds, up to @ref audio_effect::k_max_delay_seconds
-        float feedback{0.35f};      ///< delay: each repeat's gain against the one before, 0 to 0.95
-        float room_size{0.5f};      ///< reverb: 0 (small) to 1 (large); a larger room rings longer
-        float damping{0.5f};        ///< reverb: 0 (bright) to 1 (dull); how fast highs leave the tail
-        float mix{0.3f};            ///< delay, reverb: the wet signal's share of the output, 0 to 1
+        float frequency{1000.0f};    ///< eq, low_pass, high_pass: Hz, 10 to 45% of the sample rate
+        float q{0.7071f};            ///< eq, low_pass, high_pass: 0.1 to 20; 0.7071 is a flat pass band
+        float gain_db{0.0f};         ///< eq: the band's boost (or cut, below 0), -24 to 24 dB
+        float threshold_db{-12.0f};  ///< compressor, limiter: dB of full scale, -60 to 0
+        float ratio{4.0f};           ///< compressor: input dB per output dB above the threshold, 1 to 50
+        float attack{0.01f};         ///< compressor: seconds to reach most of the gain reduction
+        float release{0.1f};         ///< compressor, limiter: seconds to give most of it back
+        float makeup_db{0.0f};       ///< compressor: gain after the reduction, 0 to 24 dB
+        float time{0.25f};           ///< delay: seconds, up to @ref audio_effect::k_max_delay_seconds
+        float feedback{0.35f};       ///< delay: each repeat's gain against the one before, 0 to 0.95
+        float room_size{0.5f};       ///< reverb: 0 (small) to 1 (large); a larger room rings longer
+        float damping{0.5f};         ///< reverb: 0 (bright) to 1 (dull); how fast highs leave the tail
+        float mix{0.3f};             ///< delay, reverb: the wet signal's share of the output, 0 to 1
+        float pre_delay{0.0f};       ///< convolution: seconds before the responses start, 0 to 1
+        float dry_gain{1.0f};        ///< convolution: the input's gain in the output, 0 to 4
+        float wet_gain{1.0f};        ///< convolution: @c response's gain, 0 to 4
+        float second_wet_gain{0.0f}; ///< convolution: @c second_response's gain, 0 to 4
+        /** @brief convolution: the impulse response the input plays through (@c audio::load_impulse_response); null
+         * for none. */
+        std::shared_ptr<const audio_impulse_response> response;
+        /**
+         * @brief convolution: a second response, played beside the first at
+         *        its own gain, so a reverb cross-fades between two rooms
+         *        without either losing its tail; null for none.
+         */
+        std::shared_ptr<const audio_impulse_response> second_response;
     };
 
     /** @brief @p params with every field clamped to the range its effect takes at @p sample_rate. */
@@ -71,10 +89,17 @@ namespace core
      *
      * Its type is fixed at construction, which allocates what the type
      * needs (a delay line of @ref k_max_delay_seconds, a reverb's comb and
-     * all-pass lines), so neither @ref set_params nor @ref process
-     * allocates, and both run on the mixer's thread. A parameter change
-     * takes effect from the next frame; a delay's time glides to a new
-     * value rather than jumping, so it can be animated without clicks.
+     * all-pass lines, a convolver's spectra and lines), so neither
+     * @ref set_params nor @ref process allocates, and both run on the
+     * mixer's thread. A parameter change takes effect from the next frame;
+     * a delay's time glides to a new value rather than jumping, and a
+     * convolution's gains glide too, so either can be animated without
+     * clicks.
+     *
+     * A convolution effect holds the responses its parameters name for as
+     * long as they are its own; the mixer, which changes them from the
+     * main thread, hands the mix the responses alone (@ref set_mix_params)
+     * and keeps them alive itself until the mix has let go of them.
      */
     class ALPHA_API audio_effect
     {
@@ -99,6 +124,23 @@ namespace core
 
         /** @brief Takes @p params (but for its type, which stays the effect's own), clamped by @ref sanitize. */
         void set_params(const audio_effect_params& params) noexcept;
+
+        /**
+         * @brief Takes @p params as @ref set_params does, but for the
+         *        responses, which it plays from @p response and
+         *        @p second_response without owning them: the mixer's thread's
+         *        call, which touches no reference count, the caller keeping
+         *        both alive while they play.
+         */
+        void set_mix_params(const audio_effect_params& params,
+                            const audio_impulse_response* response,
+                            const audio_impulse_response* second_response) noexcept;
+
+        ~audio_effect();
+        audio_effect(const audio_effect&) = delete;
+        audio_effect& operator=(const audio_effect&) = delete;
+        audio_effect(audio_effect&&) = delete;
+        audio_effect& operator=(audio_effect&&) = delete;
 
         /** @brief Runs the effect over @p frame_count stereo frames of @p samples, in place. */
         void process(float* samples, std::size_t frame_count) noexcept;
@@ -166,5 +208,8 @@ namespace core
         // The reverb's combs and all-passes per channel.
         std::array<std::array<comb, k_combs>, 2> m_combs;
         std::array<std::array<all_pass, k_all_passes>, 2> m_all_passes;
+
+        // A convolution's engine.
+        std::unique_ptr<audio_convolver> m_convolver;
     };
 } // namespace core
