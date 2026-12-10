@@ -589,9 +589,11 @@ namespace runtime
         LOG_INF("Content root: %s", core::os::path_to_utf8(content_root).c_str());
         std::error_code root_kind;
         const bool archived = std::filesystem::is_regular_file(content_root, root_kind);
+        std::shared_ptr<core::archive_mount> content_archive;
         if (archived)
         {
-            core::default_vfs().mount(std::make_unique<core::archive_mount>(content_root));
+            content_archive = std::make_shared<core::archive_mount>(content_root);
+            core::default_vfs().mount(content_archive);
         }
         else
         {
@@ -616,6 +618,9 @@ namespace runtime
         {
             asset_database->set_manifest_source(content_root, *content->top_base_patch());
         }
+        // An archive's manifest is read through its mount, as every other
+        // file of it is, unless a content patch's replaces it.
+        asset_database->set_root_mount(content_archive);
         // The engine's content is listed under engine:/ beside the game's;
         // its meta files ship with the engine and are never written here.
         if (!engine_content_root.empty())

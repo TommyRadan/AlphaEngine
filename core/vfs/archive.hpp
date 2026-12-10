@@ -47,12 +47,14 @@
 #include <cstdio>
 #include <filesystem>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include <core/vfs/byte_source.hpp>
 #include <core/vfs/vfs.hpp>
 
 namespace core
@@ -131,14 +133,21 @@ namespace core
      * @brief A read-only mount over an archive: @c textures/wood.png
      *        resolves to that entry of the archive.
      *
-     * Reads the table when constructed (@ref valid tells whether it could)
-     * and opens the archive per read, so any number of threads read at once
-     * with no lock. An archive that cannot be read mounts as empty, with the
-     * reason logged.
+     * Reads the header and the table once, when constructed (@ref valid
+     * tells whether it could), and then each read is one read of the
+     * archive's bytes, through a @ref byte_source: the archive's file, opened
+     * per read, so any number of threads read at once with no lock, or any
+     * other source of its bytes (bytes in memory, a file fetched by range in
+     * the web build). An archive that cannot be read mounts as empty, with
+     * the reason logged.
      */
     struct archive_mount final : vfs_mount
     {
+        /** @brief The archive in the file @p archive. */
         explicit archive_mount(std::filesystem::path archive);
+
+        /** @brief The archive whose bytes @p source reads. */
+        explicit archive_mount(std::shared_ptr<const byte_source> source);
 
         /** @brief Whether the archive's header and table were read. */
         bool valid() const noexcept
@@ -146,7 +155,7 @@ namespace core
             return m_valid;
         }
 
-        /** @brief The archive's file. */
+        /** @brief The archive's file, or an empty path for one read through another source. */
         const std::filesystem::path& archive() const noexcept
         {
             return m_archive;
@@ -176,14 +185,16 @@ namespace core
         std::optional<std::uint64_t> file_size(const std::string& relative) const override;
         /** @brief Always empty: an archive's entries are no native files. */
         std::filesystem::path native_path(const std::string& relative) const override;
-        /** @brief The archive file's own modification time, for every entry. */
+        /** @brief The archive's own modification time, for every entry, where its source tells it. */
         std::optional<std::filesystem::file_time_type> last_write_time(const std::string& relative) const override;
         void list(const std::string& relative, std::vector<std::string>& names) const override;
 
     private:
         const archive_entry* find(const std::string& relative) const;
+        void read_table();
 
         std::filesystem::path m_archive;
+        std::shared_ptr<const byte_source> m_source;
         bool m_valid{false};
         std::map<std::string, archive_entry, std::less<>> m_entries;
         std::set<std::string, std::less<>> m_removed;

@@ -211,12 +211,32 @@ namespace core
         return true;
     }
 
-    archive_mount::archive_mount(std::filesystem::path archive) : m_archive{std::move(archive)}
+    archive_mount::archive_mount(std::filesystem::path archive)
+        : m_archive{archive}, m_source{std::make_shared<file_byte_source>(std::move(archive))}
     {
-        const std::string label = os::path_to_utf8(m_archive);
+        read_table();
+    }
+
+    archive_mount::archive_mount(std::shared_ptr<const byte_source> source) : m_source{std::move(source)}
+    {
+        if (const auto* file = dynamic_cast<const file_byte_source*>(m_source.get()); file != nullptr)
+        {
+            m_archive = file->path();
+        }
+        read_table();
+    }
+
+    void archive_mount::read_table()
+    {
+        if (!m_source)
+        {
+            LOG_ERR("archive: no source to read");
+            return;
+        }
+        const std::string label = m_source->describe();
         std::vector<std::byte> header;
         std::string error;
-        if (!os::read_file_range(m_archive, 0, k_header_size, header, &error))
+        if (!m_source->read(0, k_header_size, header, error))
         {
             LOG_ERR("archive %s: cannot read the header: %s", label.c_str(), error.c_str());
             return;
@@ -239,12 +259,12 @@ namespace core
         const std::uint64_t table_offset = get_le(&header[16], 8);
         const std::uint64_t table_size = get_le(&header[24], 8);
         std::vector<std::byte> table;
-        if (!os::read_file_range(m_archive, table_offset, table_size, table, &error))
+        if (!m_source->read(table_offset, table_size, table, error))
         {
             LOG_ERR("archive %s: cannot read the table: %s", label.c_str(), error.c_str());
             return;
         }
-        const std::optional<std::uint64_t> archive_size = os::file_size(m_archive);
+        const std::optional<std::uint64_t> archive_size = m_source->size();
         std::size_t cursor = 0;
         for (std::uint32_t i = 0; i < count; ++i)
         {
@@ -284,7 +304,7 @@ namespace core
             const std::uint64_t removed_offset = get_le(&header[32], 8);
             std::vector<std::byte> removed;
             if (!archive_size.has_value() || removed_offset > *archive_size ||
-                !os::read_file_range(m_archive, removed_offset, *archive_size - removed_offset, removed, &error))
+                !m_source->read(removed_offset, *archive_size - removed_offset, removed, error))
             {
                 LOG_ERR("archive %s: cannot read the removed paths", label.c_str());
                 m_entries.clear();
@@ -317,8 +337,8 @@ namespace core
 
     std::string archive_mount::describe() const
     {
-        std::string text =
-            "archive " + os::path_to_utf8(m_archive) + " (" + std::to_string(m_entries.size()) + " files";
+        std::string text = "archive " + (m_source ? m_source->describe() : std::string{"(none)"}) + " (" +
+                           std::to_string(m_entries.size()) + " files";
         if (!m_removed.empty())
         {
             text += ", " + std::to_string(m_removed.size()) + " removed";
@@ -358,7 +378,7 @@ namespace core
             error = "no such file in the archive";
             return false;
         }
-        return os::read_file_range(m_archive, entry->offset, entry->size, out, &error);
+        return m_source->read(entry->offset, entry->size, out, error);
     }
 
     bool archive_mount::read_range(const std::string& relative,
@@ -379,7 +399,7 @@ namespace core
             error = "range past the end of the file";
             return false;
         }
-        return os::read_file_range(m_archive, entry->offset + offset, size, out, &error);
+        return m_source->read(entry->offset + offset, size, out, error);
     }
 
     std::optional<std::uint64_t> archive_mount::file_size(const std::string& relative) const
@@ -403,7 +423,7 @@ namespace core
         {
             return std::nullopt;
         }
-        return os::last_write_time(m_archive);
+        return m_source->last_write_time();
     }
 
     bool write_archive_from_directory(const std::filesystem::path& root,

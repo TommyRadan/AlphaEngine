@@ -3,7 +3,9 @@
 
 #include <doctest/doctest.h>
 
+#include <cstddef>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -14,6 +16,9 @@
 #include <assets/engine_content.hpp>
 #include <core/guid.hpp>
 #include <core/log.hpp>
+#include <core/os/os.hpp>
+#include <core/vfs/archive.hpp>
+#include <core/vfs/byte_source.hpp>
 #include <tests/support/test_support.hpp>
 
 namespace
@@ -422,4 +427,41 @@ TEST_CASE("asset database: every asset of the engine's content has its meta, and
     const assets::asset_record* font = database.find(assets::default_font_path);
     REQUIRE(font != nullptr);
     CHECK(font->importer == "font");
+}
+
+TEST_CASE("asset database: cooked content with no local file is listed from the manifest in the root's mount")
+{
+    // A cooked archive whose bytes reach the database only through its
+    // mount, as the web build's fetched archive does.
+    const tests::temporary_directory cooked;
+    assets::asset_record texture;
+    texture.guid = core::guid::generate();
+    texture.path = "textures/crate.png";
+    texture.importer = "texture";
+    texture.cooked = "cooked/crate.ktx2";
+    REQUIRE(assets::write_asset_manifest(cooked.path() / std::string{assets::asset_manifest_name}, {texture}));
+    cooked.write_file("cooked/crate.ktx2", "ktx2");
+    const tests::temporary_directory output;
+    std::string error;
+    REQUIRE(core::write_archive_from_directory(cooked.path(), output.path() / "content.apak", error));
+    std::vector<std::byte> bytes;
+    REQUIRE(core::os::read_file(output.path() / "content.apak", bytes));
+
+    const std::filesystem::path absent = output.path() / "fetched.apak";
+    assets::asset_database without_mount{absent, false};
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+        without_mount.scan();
+    }
+    CHECK_FALSE(without_mount.cooked());
+    CHECK(without_mount.records().empty());
+
+    assets::asset_database database{absent, false};
+    database.set_root_mount(std::make_shared<core::archive_mount>(
+        std::make_shared<core::memory_byte_source>(std::move(bytes), "fetched.apak")));
+    database.scan();
+    CHECK(database.cooked());
+    REQUIRE(database.records().size() == 1);
+    CHECK(database.find(texture.guid) != nullptr);
+    CHECK(database.cooked_path_of("textures/crate.png") == std::optional<std::string>{"cooked/crate.ktx2"});
 }

@@ -14,6 +14,7 @@
 
 #include <core/os/os.hpp>
 #include <core/vfs/archive.hpp>
+#include <core/vfs/byte_source.hpp>
 #include <core/vfs/directory_mount.hpp>
 #include <core/vfs/vfs.hpp>
 #include <tests/support/test_support.hpp>
@@ -307,4 +308,107 @@ TEST_CASE("vfs: a directory lists the files every mount holds there once, and a 
     CHECK_FALSE(files.remove_file("objects/b.json", &error));
     CHECK_FALSE(files.remove_file("objects/e.json", &error));
     CHECK(files.exists("objects/e.json"));
+}
+
+TEST_CASE("vfs: an archive read through bytes in memory lists and reads what the file mount reads")
+{
+    const tests::temporary_directory source;
+    source.write_file("textures/wood.txt", "grain");
+    source.write_file("scenes/main.scene.json", "{\"nodes\": []}");
+    source.write_file("empty.txt", "");
+    const tests::temporary_directory output;
+    const std::filesystem::path archive = output.path() / "content.apak";
+    std::string error;
+    REQUIRE(core::write_archive_from_directory(source.path(), archive, error));
+    std::vector<std::byte> whole;
+    REQUIRE(core::os::read_file(archive, whole));
+
+    const core::archive_mount from_file{archive};
+    const core::archive_mount from_memory{std::make_shared<core::memory_byte_source>(whole, "fetched.apak")};
+    REQUIRE(from_file.valid());
+    REQUIRE(from_memory.valid());
+    CHECK(from_memory.archive().empty());
+    CHECK(from_memory.describe().find("fetched.apak") != std::string::npos);
+    REQUIRE(from_memory.entries().size() == from_file.entries().size());
+    for (const auto& [path, entry] : from_file.entries())
+    {
+        INFO(path);
+        std::vector<std::byte> expected;
+        std::vector<std::byte> actual;
+        REQUIRE(from_file.read(path, expected, error));
+        REQUIRE(from_memory.read(path, actual, error));
+        CHECK(actual == expected);
+        CHECK(from_memory.file_size(path) == entry.size);
+        if (entry.size >= 3)
+        {
+            REQUIRE(from_file.read_range(path, 1, 2, expected, error));
+            REQUIRE(from_memory.read_range(path, 1, 2, actual, error));
+            CHECK(actual == expected);
+        }
+    }
+    std::vector<std::string> listed;
+    from_memory.list("textures", listed);
+    CHECK(listed == std::vector<std::string>{"wood.txt"});
+    std::vector<std::byte> bytes;
+    CHECK_FALSE(from_memory.read_range("textures/wood.txt", 3, 4, bytes, error));
+    CHECK_FALSE(from_memory.read("textures/stone.txt", bytes, error));
+    // Bytes in memory have no modification time.
+    CHECK_FALSE(from_memory.last_write_time("textures/wood.txt").has_value());
+
+    core::vfs files;
+    files.mount(std::make_shared<core::archive_mount>(std::make_shared<core::memory_byte_source>(whole)));
+    CHECK(files.read_file("scenes/main.scene.json", bytes));
+    CHECK(text_of(bytes) == "{\"nodes\": []}");
+}
+
+TEST_CASE("vfs: bytes in memory that are not a whole archive mount as empty")
+{
+    const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+    const tests::temporary_directory output;
+    const std::filesystem::path archive = output.path() / "content.apak";
+    {
+        core::archive_writer writer;
+        std::string error;
+        REQUIRE(writer.open(archive, error));
+        REQUIRE(writer.add("file.txt", "0123456789", 10, error));
+        REQUIRE(writer.finish(error));
+    }
+    std::vector<std::byte> whole;
+    REQUIRE(core::os::read_file(archive, whole));
+
+    std::vector<std::byte> cut = whole;
+    cut.resize(cut.size() - 4);
+    const core::archive_mount truncated{std::make_shared<core::memory_byte_source>(cut)};
+    CHECK_FALSE(truncated.valid());
+    CHECK_FALSE(truncated.exists("file.txt"));
+
+    std::vector<std::byte> corrupt = whole;
+    corrupt[0] = std::byte{'X'};
+    CHECK_FALSE(core::archive_mount{std::make_shared<core::memory_byte_source>(corrupt)}.valid());
+    CHECK_FALSE(core::archive_mount{std::make_shared<core::memory_byte_source>(std::vector<std::byte>{})}.valid());
+}
+
+TEST_CASE("vfs: a byte source reads a range whole or fails, naming itself")
+{
+    const core::memory_byte_source memory{{std::byte{1}, std::byte{2}, std::byte{3}}, "three bytes"};
+    CHECK(memory.size() == 3);
+    std::vector<std::byte> out{std::byte{9}};
+    std::string error;
+    CHECK(memory.read(1, 2, out, error));
+    CHECK(out == std::vector<std::byte>{std::byte{2}, std::byte{3}});
+    CHECK(memory.read(3, 0, out, error));
+    CHECK(out.empty());
+    CHECK_FALSE(memory.read(2, 2, out, error));
+    CHECK(out.empty());
+    CHECK(error.find("three bytes") != std::string::npos);
+
+    const tests::temporary_directory directory;
+    const core::file_byte_source file{directory.write_file("data.bin", "abcdef")};
+    CHECK(file.size() == 6);
+    CHECK(file.read(2, 3, out, error));
+    CHECK(text_of(out) == "cde");
+    CHECK(file.last_write_time().has_value());
+    const core::file_byte_source missing{directory.path() / "missing.bin"};
+    CHECK_FALSE(missing.size().has_value());
+    CHECK_FALSE(missing.read(0, 1, out, error));
 }
