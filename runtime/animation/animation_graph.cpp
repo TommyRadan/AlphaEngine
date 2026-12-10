@@ -303,6 +303,19 @@ namespace runtime::animation
                 fail(where + " has the unknown interruption '" + name + "'");
             }
 
+            static transition_blend blend_named(const std::string& name, const std::string& where)
+            {
+                if (name == "cross_fade")
+                {
+                    return transition_blend::cross_fade;
+                }
+                if (name == "inertialize")
+                {
+                    return transition_blend::inertialize;
+                }
+                fail(where + " has the unknown blend '" + name + "'");
+            }
+
             static core::math::vec3 vector_of(const json& value, const std::string& where)
             {
                 if (!value.is_array() || value.size() != 3)
@@ -558,6 +571,11 @@ namespace runtime::animation
                         transition.interruption = interruption_named(
                             string_of(transition_entry["interruption"], transition_where + "'s interruption"),
                             transition_where);
+                    }
+                    if (transition_entry.contains("blend"))
+                    {
+                        transition.blend = blend_named(
+                            string_of(transition_entry["blend"], transition_where + "'s blend"), transition_where);
                     }
                     for (const json& condition : array_of(transition_entry, "conditions", transition_where))
                     {

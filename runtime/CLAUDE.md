@@ -363,9 +363,11 @@ its pose sampled between the last two steps in the `animation` stage) and `runti
 (`runtime::gltf_skeleton` and `runtime::gltf_clips` build them alone, the skeleton carrying the document's humanoid rig,
 so `skeleton::find_joint` finds a joint by the humanoid bone it is when no joint has the name, and a graph naming `hips` or `left_foot` drives every rig that maps them);
 and the **animation graph** (`animation_graph.hpp`: parameters, layers that override or add over the ones before them by weight and joint mask,
-each a state machine whose states play a clip or a 1D or 2D blend space and whose transitions cross-fade on conditions, exit times and interruption rules, read from a `.animgraph.json` asset,
+each a state machine whose states play a clip or a 1D or 2D blend space and whose transitions cross-fade or inertialize on conditions, exit times and interruption rules, read from a `.animgraph.json` asset,
 which the asset database gives a GUID and the cook copies, with `load_animation_graph` or, by path or GUID, `load_animation_graph_reference`),
 which a character plays through a `graph_instance` of its own (`graph_instance.hpp`: its parameter values and its layers' states, evaluated into a local pose and morph-target weights):
+an inertialized transition (`transition_blend::inertialize`) plays the state it enters alone at once and decays the difference of the pose that showed, and of its velocity, by a quintic over its duration
+(`inertialization.hpp`, `graph_instance::inertialize` for code that replaces the pose itself, Lua's animator `inertialize`);
 `animator_component::set_graph` puts one in place of the animator's clip layers, evaluated at each fixed step and blended between the last two evaluations at render time,
 its parameters set from C++ through `animator_component::graph()` and from Lua through the animator's `set_graph`, `set_float`, `set_trigger`, ... methods;
 the transitions a step's graphs took are emitted after every animator has advanced, on the main thread, as `runtime::animation_transition_event`s on the event bus,

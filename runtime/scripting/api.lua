@@ -451,7 +451,7 @@ function component:valid() end
 -- A mesh component also has morph_target_count(), morph_target(name), morph_weight(target) and
 -- set_morph_weight(target, weight); an animator set_graph(path), has_graph(), set_float(name, v),
 -- set_int(name, v), set_bool(name, v), set_trigger(name), reset_trigger(name), parameter(name),
--- state(layer), set_state(name, layer, fade), layer_weight(layer), set_layer_weight(layer, w),
+-- state(layer), set_state(name, layer, fade, blend), inertialize(duration), layer_weight(layer), set_layer_weight(layer, w),
 -- set_root_motion(target, mode), root_motion(), set_ik_target(name, target, weight), retarget(model, options),
 -- clip_names(), set_update_lod(on), update_lod(), update_interval() and update_count(); a rigidbody
 -- add_force(f), add_force_at(f, p), add_torque(t), add_impulse(i), add_impulse_at(i, p),
@@ -578,11 +578,16 @@ function animator:parameter(name) end
 ---@param layer integer|string?
 ---@return string
 function animator:state(layer) end
---- Enters a state of the layer directly, cross-fading over fade seconds (none snaps).
+--- Enters a state of the layer directly, cross-fading ("cross_fade", the default) or inertializing
+--- ("inertialize") over fade seconds (none snaps).
 ---@param name string
 ---@param layer integer|string?
 ---@param fade number?
-function animator:set_state(name, layer, fade) end
+---@param blend "cross_fade"|"inertialize"|nil
+function animator:set_state(name, layer, fade, blend) end
+--- Decays the pose from what showed to what the graph plays over duration seconds (0 snaps).
+---@param duration number
+function animator:inertialize(duration) end
 ---@param layer integer|string?
 ---@return number
 function animator:layer_weight(layer) end

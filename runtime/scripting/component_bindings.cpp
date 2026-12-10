@@ -275,9 +275,22 @@ namespace
             const runtime::animation::graph_instance& graph = graph_of(self);
             return std::string{graph.state_name(graph_layer_of(graph, layer))};
         };
-        animator["set_state"] =
-            [](const component_ref& self, const std::string& name, const sol::object& layer, sol::optional<float> fade)
+        animator["set_state"] = [](const component_ref& self,
+                                   const std::string& name,
+                                   const sol::object& layer,
+                                   sol::optional<float> fade,
+                                   sol::optional<std::string> blend)
         {
+            using runtime::animation::transition_blend;
+            transition_blend kind = transition_blend::cross_fade;
+            if (blend && *blend == "inertialize")
+            {
+                kind = transition_blend::inertialize;
+            }
+            else if (blend && *blend != "cross_fade")
+            {
+                raise("set_state: the blend '" + *blend + "' is neither 'cross_fade' nor 'inertialize'");
+            }
             runtime::animation::graph_instance& graph = graph_of(self);
             const std::size_t index = graph_layer_of(graph, layer);
             const std::size_t state = graph.graph()->find_state(index, name);
@@ -285,8 +298,10 @@ namespace
             {
                 raise("the animation graph's layer has no state named '" + name + "'");
             }
-            graph.set_state(index, state, fade.value_or(0.0f));
+            graph.set_state(index, state, fade.value_or(0.0f), kind);
         };
+        animator["inertialize"] = [](const component_ref& self, float duration)
+        { graph_of(self).inertialize(duration); };
         animator["layer_weight"] = [](const component_ref& self, const sol::object& layer)
         {
             const runtime::animation::graph_instance& graph = graph_of(self);

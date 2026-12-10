@@ -20,6 +20,7 @@
 #include <core/math/math.hpp>
 #include <runtime/animation/animation_clip.hpp>
 #include <runtime/animation/animation_graph.hpp>
+#include <runtime/animation/inertialization.hpp>
 #include <runtime/animation/skeleton.hpp>
 
 namespace runtime::animation
@@ -85,6 +86,16 @@ namespace runtime::animation
      * fades out, so an interrupted cross-fade carries on from the blend it
      * had reached and never pops. A blend space's weights follow its
      * parameters at every step.
+     *
+     * An inertialized transition (@ref transition_blend::inertialize)
+     * enters its state alone at once, dropping every other active state of
+     * the layer, and starts an inertialization over its duration
+     * (@ref inertialize): only the entered state is evaluated, plays root
+     * motion and fires clip events, while the pose (and the morph-target
+     * weights) decays from what showed to it. The transition is over as it
+     * is taken, so the transitions out of the state it enters may follow at
+     * the next step. One that interrupts a cross-fade or another
+     * inertialization starts from the pose that showed, so nothing pops.
      *
      * Each @ref advance also gathers the events the clips it played
      * crossed (@ref events): every active state of a layer whose weight is
@@ -153,10 +164,30 @@ namespace runtime::animation
 
         /**
          * @brief Enters state @p state of layer @p layer directly, cross-fading
-         *        over @p fade_seconds (snapping without one). False for an
-         *        unknown layer or state.
+         *        or inertializing (@p blend) over @p fade_seconds (snapping
+         *        without one). False for an unknown layer or state.
          */
-        bool set_state(std::size_t layer, std::size_t state, float fade_seconds = 0.0f);
+        bool set_state(std::size_t layer,
+                       std::size_t state,
+                       float fade_seconds = 0.0f,
+                       transition_blend blend = transition_blend::cross_fade);
+
+        /**
+         * @brief Inertializes the output over @p duration seconds from the
+         *        next @ref evaluate on: the pose and the morph-target weights
+         *        switch to what the graph evaluates to, plus the difference
+         *        of what showed from it (and of its velocity), decaying to
+         *        zero over the duration (@ref pose_inertializer). For code
+         *        that changes the pose at once (a jump to another frame of a
+         *        clip, a state set without a blend). A duration of 0 snaps,
+         *        dropping any decay still running. The decay runs on the time
+         *        @ref advance moves playback by, so an animator the update
+         *        LOD steps less often decays by the time each step covers.
+         */
+        void inertialize(float duration) noexcept;
+
+        /** @brief Whether an inertialization was still decaying in the latest @ref evaluate. */
+        bool is_inertializing() const noexcept;
 
         /** @brief Where layer @p layer stands; an empty status for an unknown layer. */
         graph_layer_status status(std::size_t layer) const noexcept;
@@ -310,7 +341,8 @@ namespace runtime::animation
         bool conditions_hold(const graph_transition& transition) const;
         const active_state* active_of(const layer_state& layer, std::size_t state) const;
         bool try_transitions(std::size_t layer, std::size_t from_state, bool any_state);
-        void begin(std::size_t layer, std::size_t state, float fade_seconds, std::size_t transition);
+        void
+        begin(std::size_t layer, std::size_t state, float fade_seconds, std::size_t transition, transition_blend blend);
 
         std::shared_ptr<const animation_graph> m_graph;
         std::shared_ptr<const skeleton> m_skeleton;
@@ -344,6 +376,14 @@ namespace runtime::animation
         std::size_t m_pelvis{no_joint};
         core::math::vec3 m_pelvis_offset{0.0f, 0.0f, 0.0f};
         std::vector<core::math::trs> m_model;
+
+        // The time advance has moved playback by, the inertialization
+        // started last, and what decays it in the pose and, per joint, in
+        // the joint's morph-target weights.
+        double m_clock{0.0};
+        inertia_request m_inertia{};
+        pose_inertializer m_pose_inertia;
+        std::vector<weight_inertializer> m_weight_inertia;
 
         // Scratch reused across evaluations.
         std::vector<clip_sample> m_samples;

@@ -269,14 +269,25 @@ namespace runtime::animation
         return true;
     }
 
-    bool graph_instance::set_state(std::size_t layer, std::size_t state, float fade_seconds)
+    bool graph_instance::set_state(std::size_t layer, std::size_t state, float fade_seconds, transition_blend blend)
     {
         if (layer >= m_layers.size() || state >= m_graph->layers[layer].states.size())
         {
             return false;
         }
-        begin(layer, state, fade_seconds, no_graph_index);
+        begin(layer, state, fade_seconds, no_graph_index, blend);
         return true;
+    }
+
+    void graph_instance::inertialize(float duration) noexcept
+    {
+        ++m_inertia.generation;
+        m_inertia.duration = duration > 0.0f ? duration : 0.0f;
+    }
+
+    bool graph_instance::is_inertializing() const noexcept
+    {
+        return m_pose_inertia.active();
     }
 
     graph_layer_status graph_instance::status(std::size_t layer) const noexcept
@@ -606,17 +617,22 @@ namespace runtime::animation
                 }
             }
             m_taken.push_back(graph_transition_event{layer, any_state ? current : from_state, transition.to, t});
-            begin(layer, transition.to, transition.duration, t);
+            begin(layer, transition.to, transition.duration, t, transition.blend);
             return true;
         }
         return false;
     }
 
-    void graph_instance::begin(std::size_t layer, std::size_t state, float fade_seconds, std::size_t transition)
+    void graph_instance::begin(
+        std::size_t layer, std::size_t state, float fade_seconds, std::size_t transition, transition_blend blend)
     {
         layer_state& target = m_layers[layer];
         active_state fresh{state};
-        if (!(fade_seconds > 0.0f) || target.active.empty())
+        if (blend == transition_blend::inertialize && fade_seconds > 0.0f)
+        {
+            inertialize(fade_seconds);
+        }
+        if (!(fade_seconds > 0.0f) || target.active.empty() || blend == transition_blend::inertialize)
         {
             target.active.clear();
             target.active.push_back(fresh);
@@ -656,6 +672,7 @@ namespace runtime::animation
         m_taken.clear();
         m_fired.clear();
         const float dt = std::max(delta_seconds, 0.0f);
+        m_clock += dt;
         for (std::size_t l = 0; l < m_layers.size(); ++l)
         {
             const graph_layer& source = m_graph->layers[l];
@@ -1222,6 +1239,7 @@ namespace runtime::animation
             }
         }
 
+        m_pose_inertia.apply(pose, m_clock, m_inertia);
         apply_ik(pose);
     }
 
@@ -1340,6 +1358,12 @@ namespace runtime::animation
                                   : math::lerp(out[t], m_layer_weights[t], factor);
             }
         }
-        return driven;
+        if (joint >= m_weight_inertia.size())
+        {
+            m_weight_inertia.resize(joint + 1);
+        }
+        weight_inertializer& inertia = m_weight_inertia[joint];
+        inertia.apply(out, m_clock, m_inertia);
+        return driven || inertia.active();
     }
 } // namespace runtime::animation
