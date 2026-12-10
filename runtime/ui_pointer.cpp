@@ -4,6 +4,7 @@
 #include <runtime/ui_pointer.hpp>
 
 #include <cstddef>
+#include <string>
 
 #include <core/event.hpp>
 #include <core/event_engine.hpp>
@@ -121,13 +122,24 @@ namespace runtime
 
     node_handle ui_pointer::topmost(scene_manager& scenes, const math::vec2& point, const math::vec2& drawable) const
     {
-        return topmost_where(scenes, point, drawable, [](ui::widget_kind kind) { return ui::is_interactive(kind); });
+        return topmost_where(scenes,
+                             point,
+                             drawable,
+                             [](const ui_document_state::widget_entry& entry)
+                             { return ui::is_interactive(entry.kind) || ui::is_modal(entry.kind); });
     }
 
     node_handle
     ui_pointer::topmost_scrollable(scene_manager& scenes, const math::vec2& point, const math::vec2& drawable) const
     {
-        return topmost_where(scenes, point, drawable, [](ui::widget_kind kind) { return ui::is_scrollable(kind); });
+        // An open dialog over a view holds the pointer from it.
+        const node_handle found = topmost_where(scenes,
+                                                point,
+                                                drawable,
+                                                [](const ui_document_state::widget_entry& entry)
+                                                { return ui::is_scrollable(entry.kind) || ui::is_modal(entry.kind); });
+        auto [document, entry] = resolve(found);
+        return entry != nullptr && ui::is_modal(entry->kind) ? node_handle{} : found;
     }
 
     template<typename Accepts>
@@ -152,7 +164,7 @@ namespace runtime
                         {
                             ++order;
                             node* widget = entry.node.get();
-                            if (!accepts(entry.kind) || (entry.states & ui::widget_state::disabled) != 0 ||
+                            if (!accepts(entry) || (entry.states & ui::widget_state::disabled) != 0 ||
                                 widget == nullptr || !widget->is_effective_active())
                             {
                                 continue;
@@ -201,8 +213,45 @@ namespace runtime
         document->set_value(*entry, range.min + fraction * (range.max - range.min));
     }
 
+    void ui_pointer::hide_tooltip()
+    {
+        if (auto [document, entry] = resolve(m_tooltip_owner); entry != nullptr && m_tooltip_shown)
+        {
+            document->show_tooltip(*entry, false);
+        }
+        m_tooltip_shown = false;
+        m_tooltip_time = 0.0f;
+    }
+
+    template<typename Visit>
+    void ui_pointer::each_document(scene_manager& scenes, Visit visit)
+    {
+        for (std::size_t index = 0; index < scenes.scene_count(); ++index)
+        {
+            scenes.scene_at(index).each<ui_document_component>(
+                [&visit](node&, ui_document_component& component)
+                {
+                    for (const std::shared_ptr<ui_document_state>& document : component.documents)
+                    {
+                        visit(*document);
+                    }
+                });
+        }
+    }
+
     void ui_pointer::move(scene_manager& scenes, const math::vec2& point, const math::vec2& drawable)
     {
+        // The tooltip of the topmost widget under the pointer that has one shows once the pointer rests there.
+        const node_handle owner = topmost_where(scenes,
+                                                point,
+                                                drawable,
+                                                [](const ui_document_state::widget_entry& entry)
+                                                { return entry.has_tooltip || ui::is_modal(entry.kind); });
+        if (owner != m_tooltip_owner)
+        {
+            hide_tooltip();
+            m_tooltip_owner = owner;
+        }
         const node_handle under = topmost(scenes, point, drawable);
         if (under != m_hovered)
         {
@@ -234,31 +283,25 @@ namespace runtime
         }
     }
 
-    void ui_pointer::update(scene_manager& scenes, float seconds)
-    {
-        if (seconds > 0.0f)
-        {
-            // The drag's speed, eased over a few frames so one still frame before the release does not stop it dead.
-            m_drag_speed = 0.5f * m_drag_speed + 0.5f * (m_drag_motion / seconds);
-            m_drag_motion = 0.0f;
-        }
-        for (std::size_t index = 0; index < scenes.scene_count(); ++index)
-        {
-            scenes.scene_at(index).each<ui_document_component>(
-                [this, seconds](node&, ui_document_component& component)
-                {
-                    for (const std::shared_ptr<ui_document_state>& document : component.documents)
-                    {
-                        document->tick(seconds, m_dragged);
-                    }
-                });
-        }
-    }
-
     void ui_pointer::press(scene_manager& scenes, const math::vec2& point, const math::vec2& drawable)
     {
         move(scenes, point, drawable);
         m_pressed = m_hovered;
+        hide_tooltip();
+        // A press anywhere but on an open dropdown or its options closes it.
+        node_handle keep;
+        if (auto [document, entry] = resolve(m_pressed); entry != nullptr)
+        {
+            keep = entry->node;
+            if (const std::size_t at = entry->name.rfind("/option_"); at != std::string::npos)
+            {
+                if (const ui_document_state::widget_entry* owner = document->find(entry->name.substr(0, at)))
+                {
+                    keep = owner->node;
+                }
+            }
+        }
+        each_document(scenes, [&keep](ui_document_state& document) { document.close_dropdowns(keep); });
         if (m_pressed.get() == nullptr)
         {
             // Where no widget takes the press, a scroll or list view under it is dragged.
@@ -300,5 +343,25 @@ namespace runtime
                 document->click(*entry);
             }
         }
+    }
+
+    void ui_pointer::update(scene_manager& scenes, float seconds)
+    {
+        if (seconds > 0.0f)
+        {
+            // The drag's speed, eased over a few frames so one still frame before the release does not stop it dead.
+            m_drag_speed = 0.5f * m_drag_speed + 0.5f * (m_drag_motion / seconds);
+            m_drag_motion = 0.0f;
+        }
+        if (auto [document, entry] = resolve(m_tooltip_owner); entry != nullptr && !m_tooltip_shown)
+        {
+            m_tooltip_time += seconds;
+            if (m_tooltip_time >= tooltip_delay && entry->has_tooltip)
+            {
+                document->show_tooltip(*entry, true);
+                m_tooltip_shown = true;
+            }
+        }
+        each_document(scenes, [this, seconds](ui_document_state& document) { document.tick(seconds, m_dragged); });
     }
 } // namespace runtime

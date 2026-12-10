@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdint>
 #include <exception>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -137,6 +138,39 @@ namespace runtime
             }
         }
 
+        // Makes the widget named @p name and everything below it paint over every UI element there is now, in
+        // their own order: an open dropdown's options, an open dialog and a tooltip shown go on top.
+        void raise_subtree(ui_document_state& document, const std::string& name)
+        {
+            const auto first =
+                std::find_if(document.widgets.begin(),
+                             document.widgets.end(),
+                             [&name](const ui_document_state::widget_entry& entry) { return entry.name == name; });
+            if (first == document.widgets.end())
+            {
+                return;
+            }
+            const auto root = static_cast<std::size_t>(first - document.widgets.begin());
+            for (std::size_t index = root; index < document.widgets.size(); ++index)
+            {
+                // The subtree is the run of widgets after its root whose parents lead back to it.
+                std::size_t above = index;
+                while (above != root && above != static_cast<std::size_t>(-1) && above < document.widgets.size())
+                {
+                    above = document.widgets[above].parent;
+                }
+                if (above != root)
+                {
+                    break;
+                }
+                node* target = document.widgets[index].node.get();
+                if (auto* component = target != nullptr ? target->get_component<ui_element_component>() : nullptr)
+                {
+                    component->raise();
+                }
+            }
+        }
+
         void place_element(ui::element& element, const ui::placed_widget& placed)
         {
             if (auto* panel = dynamic_cast<ui::panel*>(&element))
@@ -245,6 +279,57 @@ namespace runtime
         }
     } // namespace
 
+    void ui_document_state::set_open(widget_entry& entry, bool open)
+    {
+        if (entry.kind == ui::widget_kind::dialog)
+        {
+            if (set_value(entry, open ? 1.0f : 0.0f) && open)
+            {
+                raise_subtree(*this, entry.name);
+            }
+            return;
+        }
+        ui::widget* source = ui::find_widget(doc, entry.name);
+        if (entry.kind != ui::widget_kind::dropdown || source == nullptr || entry.open == open)
+        {
+            return;
+        }
+        entry.open = open;
+        ui::set_dropdown_open(*source, open);
+        if (open)
+        {
+            raise_subtree(*this, ui::part_name(entry.name, "options"));
+        }
+        set_state(entry, ui::widget_state::selected, open);
+        dirty = true;
+    }
+
+    void ui_document_state::close_dropdowns(const node_handle& keep)
+    {
+        for (widget_entry& entry : widgets)
+        {
+            if (entry.open && entry.node != keep)
+            {
+                set_open(entry, false);
+            }
+        }
+    }
+
+    void ui_document_state::show_tooltip(widget_entry& entry, bool shown)
+    {
+        ui::widget* source = ui::find_widget(doc, entry.name);
+        if (!entry.has_tooltip || source == nullptr)
+        {
+            return;
+        }
+        ui::set_tooltip_shown(*source, shown);
+        if (shown)
+        {
+            raise_subtree(*this, ui::part_name(entry.name, "tooltip"));
+        }
+        dirty = true;
+    }
+
     std::pair<float, float> ui_document_state::scroll_extent(const widget_entry& entry)
     {
         const float scale = context.scale > 0.0f ? context.scale : 1.0f;
@@ -318,6 +403,43 @@ namespace runtime
 
     namespace
     {
+        // The widget a part named "<owner><marker><index>" belongs to, and the index; nothing for another name.
+        std::optional<std::pair<ui_document_state::widget_entry*, int>>
+        indexed_part(ui_document_state& document, const ui_document_state::widget_entry& part, std::string_view marker)
+        {
+            const std::size_t at = part.name.rfind(marker);
+            if (at == std::string::npos)
+            {
+                return std::nullopt;
+            }
+            const std::string index = part.name.substr(at + marker.size());
+            ui_document_state::widget_entry* owner = document.find(std::string_view{part.name}.substr(0, at));
+            if (owner == nullptr || index.empty() || index.size() > 6 ||
+                index.find_first_not_of("0123456789") != std::string::npos)
+            {
+                return std::nullopt;
+            }
+            return std::pair{owner, std::stoi(index)};
+        }
+
+        // Puts the parts "<owner><marker><n>" in the :selected state for n == @p selected, and the others out of it.
+        void select_indexed(ui_document_state& document,
+                            const ui_document_state::widget_entry& owner,
+                            std::string_view marker,
+                            int selected)
+        {
+            for (int index = 0;; ++index)
+            {
+                ui_document_state::widget_entry* part =
+                    document.find(owner.name + std::string{marker} + std::to_string(index));
+                if (part == nullptr)
+                {
+                    break;
+                }
+                document.set_state(*part, ui::widget_state::selected, index == selected);
+            }
+        }
+
         // Puts the tab button of page @p page of @p view in the :selected state, and the others out of it.
         void select_tab(ui_document_state& document, const ui_document_state::widget_entry& view, int page)
         {
@@ -345,7 +467,8 @@ namespace runtime
         ui::widget* source = ui::find_widget(doc, entry.name);
         if (source == nullptr ||
             (entry.kind != ui::widget_kind::toggle && entry.kind != ui::widget_kind::slider &&
-             entry.kind != ui::widget_kind::progress_bar && entry.kind != ui::widget_kind::tab_view))
+             entry.kind != ui::widget_kind::progress_bar && entry.kind != ui::widget_kind::tab_view &&
+             entry.kind != ui::widget_kind::dropdown && entry.kind != ui::widget_kind::dialog))
         {
             return false;
         }
@@ -363,6 +486,22 @@ namespace runtime
         {
             select_tab(*this, entry, static_cast<int>(*source->value));
         }
+        if (entry.kind == ui::widget_kind::dropdown)
+        {
+            select_indexed(*this, entry, "/option_", static_cast<int>(*source->value));
+            // The text part shows the selected option.
+            if (widget_entry* text = find(ui::part_name(entry.name, "text")))
+            {
+                const ui::widget* shown = ui::find_widget(doc, text->name);
+                node* target = text->node.get();
+                auto* component = target != nullptr ? target->get_component<ui_element_component>() : nullptr;
+                if (auto* label = component != nullptr ? component->get_as<ui::label>() : nullptr;
+                    label != nullptr && shown != nullptr)
+                {
+                    label->set_text(shown->text);
+                }
+            }
+        }
         emit(entry, ui_event_type::value_changed);
         return true;
     }
@@ -373,23 +512,31 @@ namespace runtime
         {
             return;
         }
-        // A tab view's tab button selects its page.
-        if (const std::size_t tab = entry.name.rfind("/tab_");
-            entry.kind == ui::widget_kind::button && tab != std::string::npos)
+        // A tab view's tab button selects its page; a dropdown's option selects itself and closes it.
+        if (entry.kind == ui::widget_kind::button)
         {
-            widget_entry* view = find(std::string_view{entry.name}.substr(0, tab));
-            const std::string index = entry.name.substr(tab + 5);
-            if (view != nullptr && view->kind == ui::widget_kind::tab_view && !index.empty() &&
-                index.find_first_not_of("0123456789") == std::string::npos)
+            if (const std::optional<std::pair<widget_entry*, int>> owner = indexed_part(*this, entry, "/tab_");
+                owner && owner->first->kind == ui::widget_kind::tab_view)
             {
-                set_value(*view, static_cast<float>(std::stoi(index)));
+                set_value(*owner->first, static_cast<float>(owner->second));
             }
+            if (const std::optional<std::pair<widget_entry*, int>> owner = indexed_part(*this, entry, "/option_");
+                owner && owner->first->kind == ui::widget_kind::dropdown)
+            {
+                set_value(*owner->first, static_cast<float>(owner->second));
+                set_open(*owner->first, false);
+            }
+        }
+        if (entry.kind == ui::widget_kind::dropdown)
+        {
+            set_open(entry, !entry.open);
         }
         if (entry.kind == ui::widget_kind::toggle)
         {
             set_value(entry, value(entry) >= 0.5f ? 0.0f : 1.0f);
         }
-        if (entry.kind == ui::widget_kind::button || entry.kind == ui::widget_kind::toggle)
+        if (entry.kind == ui::widget_kind::button || entry.kind == ui::widget_kind::toggle ||
+            entry.kind == ui::widget_kind::dialog)
         {
             emit(entry, ui_event_type::click);
         }

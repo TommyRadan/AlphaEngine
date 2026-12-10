@@ -132,6 +132,10 @@ namespace runtime
             rendering_engine::ui::scroll_motion scroll;
             /** @brief A list view's item each row shows, by row; -1 for none. */
             std::vector<int> rows;
+            /** @brief Whether a dropdown shows its options. */
+            bool open{false};
+            /** @brief Whether the widget has a tooltip part. */
+            bool has_tooltip{false};
             /** @brief The C++ handlers of its events, called in the order they were added. */
             std::vector<std::pair<ui_event_type, std::function<void(const ui_event&)>>> handlers;
         };
@@ -183,7 +187,9 @@ namespace runtime
 
         /**
          * @brief Clicks @p entry as the pointer does: a toggle flips its
-         *        value, and a button or toggle emits
+         *        value, a dropdown opens or closes, a dropdown's option
+         *        selects itself and closes it, a tab view's tab selects its
+         *        page, and a button, toggle or dialog (its scrim) emits
          *        @ref ui_event_type::click. A disabled widget does nothing.
          */
         void click(widget_entry& entry);
@@ -193,6 +199,19 @@ namespace runtime
 
         /** @brief Emits @p type as @p widget's, with @p value, to @p entry's handlers and on @ref events. */
         void emit(widget_entry& entry, ui_event_type type, const std::string& widget, float value);
+
+        /**
+         * @brief Opens (@p open) or closes the dropdown or dialog @p entry: a
+         *        dropdown shows or hides its options (and is @c :selected
+         *        while open), a dialog takes the value 1 or 0.
+         */
+        void set_open(widget_entry& entry, bool open);
+
+        /** @brief Closes every open dropdown but the one whose node is @p keep. */
+        void close_dropdowns(const node_handle& keep = {});
+
+        /** @brief Shows or hides @p entry's tooltip part, when it has one. */
+        void show_tooltip(widget_entry& entry, bool shown);
 
         /** @brief Scrolls the scroll or list view @p entry to @p offset points, held to its range, stopping it. */
         void scroll_to(widget_entry& entry, float offset);
