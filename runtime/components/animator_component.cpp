@@ -1966,6 +1966,19 @@ namespace runtime
         return static_cast<float>(m_impl->wrapped_time(current, current.time));
     }
 
+    bool animator_component::seek(float seconds)
+    {
+        if (m_impl->layers.empty() || m_impl->layers.back().clip == no_clip)
+        {
+            return false;
+        }
+        layer& current = m_impl->layers.back();
+        current.time = seconds;
+        current.previous_time = seconds;
+        m_impl->needs_apply = true;
+        return true;
+    }
+
     bool animator_component::is_playing() const noexcept
     {
         return !m_impl->layers.empty() && m_impl->layers.back().clip != no_clip &&

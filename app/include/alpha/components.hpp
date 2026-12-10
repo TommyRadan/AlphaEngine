@@ -4,8 +4,8 @@
 /**
  * @file components.hpp
  * @brief The engine's components that make a node visible or animated: meshes, renderables, lights, cameras,
- * decals, particle effects, UI elements and animators, and the sequence player that plays a cutscene's timeline on
- * them (audio and physics have headers of their own).
+ * decals, particle effects, UI elements, animators and GPU-animated crowds, and the sequence player that plays a
+ * cutscene's timeline on them (audio and physics have headers of their own).
  *
  * @par Stability
  * Unstable: may change in a minor release (app/CLAUDE.md).
@@ -15,6 +15,7 @@
 
 #pragma once
 
+#include <runtime/components/animated_instances_component.hpp>
 #include <runtime/components/animator_component.hpp>
 #include <runtime/components/camera_component.hpp>
 #include <runtime/components/decal_component.hpp>
@@ -31,6 +32,7 @@ namespace alpha
 {
     using assets::parse_sequence;
     using assets::sequence;
+    using runtime::animated_instances_component;
     using runtime::animator_component;
     using runtime::camera_component;
     using runtime::decal_component;
