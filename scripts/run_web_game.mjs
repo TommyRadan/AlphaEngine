@@ -2,10 +2,16 @@
 // Copyright (c) 2015-2026 Tomislav Radanovic
 
 // Runs a web game (the <game>.html alpha_add_game() writes in a web build,
-// cmake/web.cmake) in headless Chromium and exits with the game's exit code.
+// cmake/web.cmake, or the folder of its package, cmake/package_web.cmake) in
+// headless Chromium and exits with the game's exit code.
 //
 //   node scripts/run_web_game.mjs <game.html> [--isolated] [--timeout <seconds>] [--input <steps.json>] [-- <game options>...]
+//   node scripts/run_web_game.mjs <package folder> [--no-isolation] [--timeout <seconds>] [--input <steps.json>] [-- ...]
 //
+// A package folder is served by scripts/serve_web.py (python3, or the PYTHON
+// environment variable), with the headers its _headers file names, without
+// the cross-origin-isolation ones when --no-isolation is given, and its
+// index.html is opened.
 // It serves the page's directory over HTTP on a free local port, with the
 // cross-origin-isolation headers (COOP and COEP) when --isolated is given,
 // opens <game>.html with the game's options as its URL query
@@ -24,12 +30,22 @@
 //   { "exit_pointer_lock": true } the pointer lock let go, as Escape does
 //   { "visibility": "hidden" }   the tab hidden ("visible": shown again), as switching tabs does
 //   { "wait": milliseconds }
+//   { "wait_for": "text" }       until a line containing the text has been logged
+//   { "reload": true }           the page loaded again, in the same browser profile (its IndexedDB kept), and its
+//                                "ready" line waited for; only lines logged after the last reload count for "expect"
+//
+// Either way an [ERR] or [FTL] line in the page's console fails the run.
 //
 // It needs Playwright (require('playwright') or `npm install playwright`) and
 // a Chromium it can launch: PLAYWRIGHT_CHROMIUM_EXECUTABLE names one, else
 // Playwright's own.
+//
+// Stability: unstable. The command line and the output may change in a
+// minor release of the engine.
 
+import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
+import { fileURLToPath } from 'node:url';
 import { readFile, stat } from 'node:fs/promises';
 import { basename, dirname, extname, join, normalize, resolve, sep } from 'node:path';
 import { createRequire } from 'node:module';
@@ -40,7 +56,8 @@ function usage(message)
 {
     console.error(`run_web_game: ${message}`);
     console.error(
-        'usage: node run_web_game.mjs <game.html> [--isolated] [--timeout <seconds>] [--input <steps.json>] [-- <game options>...]');
+        'usage: node run_web_game.mjs <game.html | package folder> [--isolated | --no-isolation] [--timeout <seconds>] ' +
+        '[--input <steps.json>] [-- <game options>...]');
     process.exit(2);
 }
 
@@ -50,6 +67,7 @@ let isolated = false;
 let timeout_seconds = 120;
 let game_options = [];
 let input_file = null;
+let no_isolation = false;
 for (let i = 0; i < argv.length; ++i)
 {
     const argument = argv[i];
@@ -61,6 +79,10 @@ for (let i = 0; i < argv.length; ++i)
     if (argument === '--isolated')
     {
         isolated = true;
+    }
+    else if (argument === '--no-isolation')
+    {
+        no_isolation = true;
     }
     else if (argument === '--timeout')
     {
@@ -89,8 +111,9 @@ if (input !== null && (typeof input.ready !== 'string' || !Array.isArray(input.s
     usage(`${input_file} needs "ready", "steps" and "expect"`);
 }
 
-const root = resolve(dirname(page_file));
-const page_name = basename(page_file);
+const package_folder = (await stat(page_file).catch(() => null))?.isDirectory() ?? false;
+const root = package_folder ? resolve(page_file) : resolve(dirname(page_file));
+const page_name = package_folder ? 'index.html' : basename(page_file);
 const content_types = {
     '.html': 'text/html',
     '.js': 'text/javascript',
@@ -100,8 +123,35 @@ const content_types = {
     '.json': 'application/json',
 };
 
+// A package folder, served by serve_web.py with its own headers; the port is the first line it prints.
+async function serve_package()
+{
+    const script = join(dirname(fileURLToPath(import.meta.url)), 'serve_web.py');
+    const options = [script, root, '--port', '0'];
+    if (no_isolation)
+    {
+        options.push('--no-isolation');
+    }
+    const child = spawn(process.env.PYTHON ?? 'python3', options, { stdio: ['ignore', 'pipe', 'inherit'] });
+    const serving = await new Promise((done, failed) =>
+    {
+        let text = '';
+        child.stdout.on('data', (chunk) =>
+        {
+            text += chunk;
+            const match = /serving http:\/\/[^:]+:(\d+)\//.exec(text);
+            if (match)
+            {
+                done(Number(match[1]));
+            }
+        });
+        child.on('exit', (code) => failed(new Error(`serve_web.py exited with ${code}`)));
+    });
+    return { port: serving, close: () => child.kill() };
+}
+
 // The page's directory, over HTTP; nothing outside it.
-const server = createServer(async (request, response) =>
+const server = package_folder ? null : createServer(async (request, response) =>
 {
     const path = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
     const file = normalize(join(root, path));
@@ -147,8 +197,18 @@ const server = createServer(async (request, response) =>
         response.writeHead(404).end();
     }
 });
-await new Promise((ready) => server.listen(0, '127.0.0.1', ready));
-const port = server.address().port;
+let port;
+let stop_serving;
+if (package_folder)
+{
+    ({ port, close: stop_serving } = await serve_package());
+}
+else
+{
+    await new Promise((ready) => server.listen(0, '127.0.0.1', ready));
+    port = server.address().port;
+    stop_serving = () => server.close();
+}
 
 // --name value pairs and --flag alone, as the page's URL query.
 const query = new URLSearchParams();
@@ -232,6 +292,16 @@ async function drive(page, logged, set_wake)
         {
             await page.waitForTimeout(step.wait);
         }
+        else if (step.wait_for !== undefined)
+        {
+            await wait_for_lines(logged, [step.wait_for], deadline, set_wake);
+        }
+        else if (step.reload)
+        {
+            logged.length = 0;
+            await page.reload();
+            await wait_for_lines(logged, [input.ready], deadline, set_wake);
+        }
         else
         {
             throw new Error(`unknown step ${JSON.stringify(step)}`);
@@ -257,17 +327,24 @@ try
     const context = await browser.newContext({ hasTouch: input !== null });
     const page = await context.newPage();
     const logged = [];
+    const log_errors = [];
     let on_logged = () => {};
     page.on('console', (message) =>
     {
         const text = message.text();
         console.log(text);
         logged.push(text);
+        if (/\[(ERR|FTL)\]/.test(text))
+        {
+            log_errors.push(text);
+        }
         on_logged();
     });
     page.on('pageerror', (error) => console.log(`page error: ${error.message}`));
-    console.log(`run_web_game: ${url}${isolated ? ' (cross-origin isolated)' : ''}`);
+    console.log(`run_web_game: ${url}`);
     await page.goto(url);
+    console.log(`run_web_game: the page is ${await page.evaluate(() => window.crossOriginIsolated) ? '' : 'not '}` +
+                'cross-origin isolated');
     if (input === null)
     {
         await page.waitForFunction(() => window.alpha_exit_code !== undefined, null, {
@@ -281,6 +358,11 @@ try
     {
         code = await drive(page, logged, (wake) => { on_logged = wake; });
     }
+    if (code === 0 && log_errors.length > 0)
+    {
+        console.log(`run_web_game: the page logged ${log_errors.length} error line(s), the first: ${log_errors[0]}`);
+        code = 1;
+    }
 }
 catch (error)
 {
@@ -290,6 +372,6 @@ catch (error)
 finally
 {
     await browser.close();
-    server.close();
+    stop_serving();
 }
 process.exit(code === 0 ? 0 : 1);

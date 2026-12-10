@@ -84,8 +84,9 @@
 #   lib/cmake/AlphaEngine/scripts/
 #                             the scripts a game's checks run
 #                             (record_shader_variants.py, which reads the
-#                             package's variants.json, compare_capture.py
-#                             and compare_cook.py), named by
+#                             package's variants.json, compare_capture.py,
+#                             compare_cook.py, and for a web game
+#                             serve_web.py and run_web_game.mjs), named by
 #                             ALPHAENGINE_SCRIPTS_DIR
 #
 # The configuration file sets ALPHAENGINE_FEATURES to the features the
@@ -336,6 +337,10 @@ install(PROGRAMS
         "${PROJECT_SOURCE_DIR}/scripts/record_shader_variants.py"
         "${PROJECT_SOURCE_DIR}/scripts/compare_capture.py"
         "${PROJECT_SOURCE_DIR}/scripts/compare_cook.py"
+        "${PROJECT_SOURCE_DIR}/scripts/serve_web.py"
+    DESTINATION "${alpha_package_cmake_dir}/scripts"
+    COMPONENT ${alpha_package_component} EXCLUDE_FROM_ALL)
+install(FILES "${PROJECT_SOURCE_DIR}/scripts/run_web_game.mjs"
     DESTINATION "${alpha_package_cmake_dir}/scripts"
     COMPONENT ${alpha_package_component} EXCLUDE_FROM_ALL)
 

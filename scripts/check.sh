@@ -444,6 +444,17 @@ if [ -z "$game_dir" ]; then
     fi
 fi
 
+# ---- web package server -------------------------------------------------
+# The server of a web game's package folder (scripts/serve_web.py): its headers, ranges and folder boundary.
+if [ -z "$game_dir" ]; then
+    section "web package server"
+    if python3 tests/scripts/serve_web_tests.py > "$log_dir/serve-web.log" 2>&1; then
+        record "web package server" pass
+    else
+        record "web package server" FAIL "see ${log_dir#"$repo_root"/}/serve-web.log"
+    fi
+fi
+
 # ---- run-time files -----------------------------------------------------
 # The copies of the run-time files beside executables (cmake/AlphaEngineGame.cmake), each reaching a directory several
 # executables share through one build command: a project of stub executables configured and built with Ninja, from

@@ -396,12 +396,14 @@ include(plugins)
 # The scripts a game's checks run, part of the contract as alpha_add_game()
 # is: record_shader_variants.py, which keeps a game's manifest of shader
 # variants in step with its runs, compare_capture.py, which compares two
-# captures of a game, and compare_cook.py, which lists the files two cooks
-# of a game's content differ in. An installed package carries them too
+# captures of a game, compare_cook.py, which lists the files two cooks
+# of a game's content differ in, and serve_web.py and run_web_game.mjs,
+# which serve a web game's package and run it in headless Chromium. An
+# installed package carries them too
 # (cmake/install_package.cmake), and a game's build finds them in this
 # directory either way.
 set(ALPHAENGINE_SCRIPTS_DIR "${PROJECT_SOURCE_DIR}/scripts" CACHE INTERNAL
-    "The engine's scripts a game runs (record_shader_variants.py, compare_capture.py, compare_cook.py)")
+    "The engine's scripts a game runs (record_shader_variants.py, compare_capture.py, compare_cook.py, serve_web.py)")
 
 # Writes to <out_var> the compile options that put each of the given
 # directories on the include path as a system directory (-isystem,

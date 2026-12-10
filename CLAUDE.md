@@ -50,7 +50,7 @@ There is no `docs/` tree: reference material lives in doxygen comments next to t
   The scripts a game's checks run are part of the contract as well,
   in the directory `ALPHAENGINE_SCRIPTS_DIR` names (the source tree's `scripts/`, the package's `lib/cmake/AlphaEngine/scripts/`): `record_shader_variants.py`,
   which keeps the game's `variants.json` in step with its runs and checks it (`--check --game`),
-  reading the engine's manifest from the tree or the package it is in, `compare_capture.py` and `compare_cook.py`, each stating its stability tier in its description (unstable).
+  reading the engine's manifest from the tree or the package it is in, `compare_capture.py`, `compare_cook.py` and, for a web game, `serve_web.py` (a package folder served with its `_headers` and range requests) and `run_web_game.mjs`, each stating its stability tier in its description (unstable).
   The API's names are in namespace `alpha` and each `<alpha/...>` header states its stability tier (see `app/CLAUDE.md`);
   the engine's version is the root `project()`'s, which `<alpha/version.hpp>` carries to code and `ALPHAENGINE_VERSION` to the game's build, and `alpha_add_game(... MIN_VERSION <min>)`,
   or `alpha_require_engine_version(<min>)` after `add_subdirectory`, fails the game's configure on an older engine.
@@ -140,7 +140,8 @@ There is no `docs/` tree: reference material lives in doxygen comments next to t
   and beside them the project's content cooked into one archive, `content.apak`, which the engine reads by range over HTTP (`platform/web_content.hpp`): the page fetches what the engine reads at once before `main()` runs (`cmake/web/content.js`), a worker fetches a range as it reads it and the main thread's reads are fetched ahead (`core::byte_source::fetch`);
   the page's URL query is the command line (`<game>.html?--frames=60&--backend=null`), and `SERVER` is refused.
   `node scripts/run_web_game.mjs <game>.html [--isolated] -- <options>` runs a game in headless Chromium, with WebGPU on SwiftShader, and exits with its exit code,
-  and with `--input <steps.json>` drives it with clicks, keys, touches, the pointer lock's exit and the tab hidden and shown, and checks its log for the lines the file expects (`tests/consumer/web_input/`);
+  and with `--input <steps.json>` drives it with clicks, keys, touches, the pointer lock's exit, the tab hidden and shown and the page reloaded, and checks its log for the lines the file expects (`tests/consumer/web_input/`);
+  given a package folder in place of a page it serves it through `scripts/serve_web.py` (`--no-isolation` leaves out the isolation headers), and any `[ERR]` or `[FTL]` line fails the run;
   the unit tests run under Node (`node Binaries/alpha_tests.js`; threaded, `main` on a worker of its own, `PROXY_TO_PTHREAD`).
 - **Running a game:** a game's executable (`alpha_add_game()`) runs the project whose `project.json` the build wrote beside it,
   or `--project <path>` (a project file, or the directory holding its `project.json`; `ALPHAENGINE_PROJECT` does the same).
@@ -268,7 +269,7 @@ There is no `docs/` tree: reference material lives in doxygen comments next to t
   builds the `debug` preset with the unit tests, runs them, and cooks the minimal game fixture (`tests/fixtures/minimal_game`) frozen,
   checking that it carries the engine's default font and nothing else of the engine's content,
   cooks it and `tests/fixtures/cook_determinism` twice, frozen, from copies at two paths, loose and archived, and compares the cooks byte for byte (`scripts/compare_cook.py`),
-  checks the rules of a plugin's manifest (`tests/cmake/plugin_manifest_tests.cmake`), the packaging of a game's downloadable chunks and content patches (`tests/cmake/package_dlc_tests.cmake`, `tests/cmake/package_patch_tests.cmake`) and checks that each run-time file `alpha_add_game()` copies reaches a directory several executables share through one build command (`tests/cmake/runtime_files_tests.cmake`);
+  checks the rules of a plugin's manifest (`tests/cmake/plugin_manifest_tests.cmake`), the packaging of a game's downloadable chunks and content patches (`tests/cmake/package_dlc_tests.cmake`, `tests/cmake/package_patch_tests.cmake`), the web package server (`tests/scripts/serve_web_tests.py`) and checks that each run-time file `alpha_add_game()` copies reaches a directory several executables share through one build command (`tests/cmake/runtime_files_tests.cmake`);
   `--samples <dir>` then builds an AlphaSamples checkout (`git clone https://github.com/TommyRadan/AlphaSamples`) against this tree and runs the samples' own check (their `scripts/check.sh --engine <this tree>`): the showcases' runner smoke-run on its default project with validation,
   synchronization validation and the async compute passes forced to run as async work, and the shader variants the runs compiled held to the engine's manifest and the runner's;
   with `--samples`, `--demos` adds every sample project with validation and synchronization validation and the cooked `crate` (loose and archived), `streaming` and `lod` projects,
@@ -539,7 +540,7 @@ its include check (`cmake/module_includes.cmake`) resolves every first-party hea
 - **`tests`** (matrix: plain, ASan+UBSan) — builds Debug and runs the unit tests (under the sanitizers in the second entry),
   and (plain entry) cooks the minimal game fixture frozen and checks that it carries the engine's default font and nothing else of the engine's content,
   cooks it and the determinism fixture twice, frozen, from copies at two paths, loose and archived, and fails unless the cooks are the same bytes (`scripts/compare_cook.py`),
-  checks the rules of a plugin's manifest and the packaging of a game's downloadable chunks and content patches in CMake's script mode,
+  checks the rules of a plugin's manifest and the packaging of a game's downloadable chunks and content patches in CMake's script mode, runs the web package server's tests (`tests/scripts/serve_web_tests.py`),
   and checks that each run-time file `alpha_add_game()` copies reaches a directory several executables share through one build command (`tests/cmake/runtime_files_tests.cmake`).
 - **`cook-across-systems`** — compares the Release cooks of `tests/fixtures/cook_determinism` the GCC leg of `build-linux`, `build` and `build-macos` upload, Linux against Windows and macOS (`scripts/compare_cook.py --report-only`),
   and lists the files that differ in its summary without failing (`assets/cook.hpp` says which processors may differ across operating systems).

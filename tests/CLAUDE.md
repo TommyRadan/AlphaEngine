@@ -44,6 +44,7 @@ The engine logs at `error` while the tests run, since several of them feed it ma
   - `package_patch_tests.cmake`, with no build, the packaging of a game's content patches, taken out of its install folder and zipped on their own (`cmake/package_patch.cmake`);
   - `runtime_files_tests.cmake`, which configures and builds a project of stub executables with Ninja (it needs ninja and a C compiler) to check that each run-time file `alpha_add_game()` copies reaches a directory several executables share through one build command,
     in the configurations that copy it alone, in a single-config and a multi-config build.
+- `scripts/` — tests of the engine's scripts in Python's `unittest`, which `scripts/check.sh` and CI's `tests` job run: `serve_web_tests.py`, the web package server (`scripts/serve_web.py`) over a real socket, its headers, ranges and folder boundary.
 - `module/` — the test modules (outside Windows): shared libraries built with `alpha_tests` that link no engine library and bind, as a test loads them, to the engine in `alpha_tests`,
   which exports its symbols for them.
   `test_module.cpp` registers a component type, a system, a listener and a log message there,
