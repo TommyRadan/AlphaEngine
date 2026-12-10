@@ -190,6 +190,8 @@ namespace assets
         std::size_t navmeshes{0};
         /** @brief Fracture assets cut into their pieces (@c cooked/<guid>.afrac). */
         std::size_t fractures{0};
+        /** @brief IES light profiles baked into their tables (@c cooked/<guid>.aies). */
+        std::size_t ies_profiles{0};
         /** @brief Baked reflection probe captures checked and shipped. */
         std::size_t reflection_captures{0};
         /** @brief The worlds' cells given an HLOD (assets/hlod_build.hpp), each a cooked model and a scene. */

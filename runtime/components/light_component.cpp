@@ -3,12 +3,95 @@
 
 #include <runtime/components/light_component.hpp>
 
+#include <mutex>
+#include <optional>
+#include <unordered_map>
+#include <vector>
+
+#include <assets/asset_database.hpp>
+#include <assets/ies_profile.hpp>
 #include <core/log.hpp>
 #include <core/math/math.hpp>
+#include <core/os/os.hpp>
+#include <core/vfs/vfs.hpp>
 #include <rendering_engine/render_world.hpp>
+#include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
 #include <runtime/render_space.hpp>
 #include <runtime/scene.hpp>
+
+namespace
+{
+    // The profiles loaded from files, by path, while held.
+    struct ies_profile_cache
+    {
+        std::mutex mutex;
+        std::unordered_map<std::string, std::weak_ptr<const assets::ies_table>> loaded;
+    };
+
+    ies_profile_cache& loaded_ies_profiles()
+    {
+        static ies_profile_cache cache;
+        return cache;
+    }
+} // namespace
+
+std::shared_ptr<const assets::ies_table> runtime::load_ies_profile(const std::string& path,
+                                                                   const engine_services* services)
+{
+    ies_profile_cache& cache = loaded_ies_profiles();
+    {
+        const std::lock_guard lock{cache.mutex};
+        std::erase_if(cache.loaded, [](const auto& entry) { return entry.second.expired(); });
+        if (const auto found = cache.loaded.find(path); found != cache.loaded.end())
+        {
+            if (std::shared_ptr<const assets::ies_table> held = found->second.lock())
+            {
+                return held;
+            }
+        }
+    }
+    std::optional<assets::ies_table> table;
+    std::string error;
+    // In cooked content the source is gone and its baked table stands in.
+    std::optional<std::string> cooked;
+    if (services != nullptr && services->asset_database != nullptr)
+    {
+        cooked = services->asset_database->cooked_path_of(path);
+    }
+    if (cooked.has_value())
+    {
+        std::vector<std::byte> bytes;
+        if (!core::default_vfs().read_file(core::os::utf8_path(*cooked), bytes, &error))
+        {
+            LOG_ERR("runtime::load_ies_profile: could not read '%s': %s", cooked->c_str(), error.c_str());
+            return nullptr;
+        }
+        table = assets::read_cooked_ies_table(bytes, &error);
+    }
+    else
+    {
+        std::string text;
+        if (!core::default_vfs().read_text_file(core::os::utf8_path(path), text, &error))
+        {
+            LOG_ERR("runtime::load_ies_profile: could not read '%s': %s", path.c_str(), error.c_str());
+            return nullptr;
+        }
+        if (const std::optional<assets::ies_profile> profile = assets::parse_ies_profile(text, path, &error))
+        {
+            table = assets::bake_ies_table(*profile);
+        }
+    }
+    if (!table.has_value())
+    {
+        LOG_ERR("runtime::load_ies_profile: '%s' is not an IES profile: %s", path.c_str(), error.c_str());
+        return nullptr;
+    }
+    auto shared = std::make_shared<const assets::ies_table>(std::move(*table));
+    const std::lock_guard lock{cache.mutex};
+    cache.loaded[path] = shared;
+    return shared;
+}
 
 runtime::light_component::light_component(std::unique_ptr<rendering_engine::light> light) : m_light{std::move(light)} {}
 
@@ -28,6 +111,7 @@ void runtime::light_component::on_attach(node& owner)
 
     rendering_engine::light_proxy proxy{};
     rendering_engine::copy_light_settings(*m_light, proxy);
+    proxy.ies_profile = m_ies_profile;
     // Where a node whose scale collapses its forward axis leaves the
     // direction: a spot light shines along +X, anything else straight down.
     proxy.direction = m_light->type() == rendering_engine::light_type::spot ? core::math::vec3{1.0f, 0.0f, 0.0f}
@@ -78,6 +162,7 @@ void runtime::light_component::extract(const node& owner)
     }
 
     rendering_engine::copy_light_settings(*m_light, *proxy);
+    proxy->ies_profile = m_ies_profile;
     // An enabled flag toggled on the settings themselves (the inspector)
     // rather than through the node.
     m_world->set_light_enabled(m_proxy, m_light->is_enabled());
@@ -88,4 +173,22 @@ void runtime::light_component::extract(const node& owner)
         rendering_engine::place_light(render_matrix(owner, *m_world), *proxy);
         m_placed = placed;
     }
+}
+
+bool runtime::light_component::set_ies_profile(const std::string& path, const engine_services* services)
+{
+    m_ies_profile = nullptr;
+    m_ies_profile_path.clear();
+    if (path.empty())
+    {
+        return true;
+    }
+    std::shared_ptr<const assets::ies_table> table = load_ies_profile(path, services);
+    if (table == nullptr)
+    {
+        return false;
+    }
+    m_ies_profile = std::move(table);
+    m_ies_profile_path = path;
+    return true;
 }

@@ -444,12 +444,12 @@ float3 shade_lit_surface(lit_surface surface,
         if (index < u_lights.counts.y)
         {
             int i = index;
-            float atten = local_light_falloff(light, dist);
+            float3 L = toLight / max(dist, 0.0001);
+            float atten = point_attenuation(light, L, dist);
             if (atten <= 0.0)
             {
                 continue;
             }
-            float3 L = toLight / max(dist, 0.0001);
             float3 radiance = light.color.rgb * atten;
             float shadow = point_shadow(input.worldPosition, i, N, L);
 #ifdef AE_ANISOTROPIC

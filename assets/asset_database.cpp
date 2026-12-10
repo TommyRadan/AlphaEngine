@@ -259,6 +259,9 @@ namespace assets
             {".bnk", "audio_bank"},
             {".wem", "audio_bank"},
             {".uistyle", "ui_style"},
+            // An IESNA LM-63 photometric profile (assets/ies_profile.hpp),
+            // which the cook bakes into its table.
+            {".ies", "ies_profile"},
             {".ttf", "font"},
             {".otf", "font"},
             {".hlsl", "shader"},

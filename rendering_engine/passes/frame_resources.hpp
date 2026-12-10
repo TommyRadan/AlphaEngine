@@ -359,6 +359,17 @@ namespace rendering_engine
     };
 
     /**
+     * @brief The IES profile atlas as the renderer publishes it (see
+     *        @c lighting/light_profiles.hpp): the texture array and which
+     *        layer holds which profile.
+     */
+    struct light_profile_data
+    {
+        gpu::texture texture{};
+        const light_profile_layers* layers{nullptr};
+    };
+
+    /**
      * @brief The frame's baked lighting (see @c lighting/baked_lighting.hpp):
      *        the lightmap pages and the data the lit materials read them
      *        through.
@@ -566,6 +577,11 @@ namespace rendering_engine
         // normal, surface), published by the renderer while a decal needs
         // it, drawn before any pass records; the scene pass binds it.
         inline constexpr resource_key<gpu::texture> decal_atlas{"decal_atlas"};
+
+        // The IES profile atlas (lighting/light_profiles.hpp), published by
+        // the renderer while a light names a profile; the scene pass packs
+        // each light's layer and binds the array.
+        inline constexpr resource_key<light_profile_data> light_profiles{"light_profiles"};
 
         // The baked lighting's lightmap pages and data
         // (lighting/baked_lighting.hpp), published by the renderer while a

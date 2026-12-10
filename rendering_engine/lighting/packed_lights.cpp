@@ -7,6 +7,7 @@
 #include <cmath>
 
 #include <core/math/math.hpp>
+#include <rendering_engine/lighting/light_profiles.hpp>
 
 namespace rendering_engine
 {
@@ -20,15 +21,40 @@ namespace rendering_engine
             dst[3] = w;
         }
 
-        gpu_local_light pack_local(const light_proxy& l)
+        // A unit vector square to @p axis (unit), for a light whose tangent
+        // runs along its axis.
+        core::math::vec3 perpendicular_to(const core::math::vec3& axis)
+        {
+            const core::math::vec3 other =
+                std::abs(axis.z) < 0.9f ? core::math::vec3{0.0f, 0.0f, 1.0f} : core::math::vec3{1.0f, 0.0f, 0.0f};
+            return core::math::normalize(core::math::cross(axis, other));
+        }
+
+        gpu_local_light pack_local(const light_proxy& l, const light_profile_layers* profiles)
         {
             gpu_local_light slot{};
             write_vec3(slot.position, l.position, -1.0f);
+            slot.profile[3] = -1.0f;
             write_vec3(slot.color, l.color * l.intensity, 0.0f);
             slot.attenuation[0] = l.range;
             slot.attenuation[1] = l.constant_attenuation;
             slot.attenuation[2] = l.linear_attenuation;
             slot.attenuation[3] = l.quadratic_attenuation;
+            const int32_t profile_layer =
+                profiles != nullptr && (l.type == light_type::point || l.type == light_type::spot)
+                    ? profiles->layer_of(l.ies_profile.get())
+                    : -1;
+            if (profile_layer >= 0)
+            {
+                // The profile's nadir along the light's forward axis and its
+                // horizontal angle 0 along its tangent, square to it.
+                const core::math::vec3 forward = core::math::normalize(l.direction);
+                const core::math::vec3 side = l.tangent - forward * core::math::dot(l.tangent, forward);
+                const float side_length = core::math::length(side);
+                const core::math::vec3 across = side_length > 1e-6f ? side / side_length : perpendicular_to(forward);
+                write_vec3(slot.direction, forward, 0.0f);
+                write_vec3(slot.profile, across, static_cast<float>(profile_layer));
+            }
             if (l.type == light_type::spot)
             {
                 write_vec3(slot.direction, core::math::normalize(l.direction), 0.0f);
@@ -73,7 +99,10 @@ namespace rendering_engine
         }
     } // namespace
 
-    void pack_lights(const view_lights& lights, gpu_lights& out, std::vector<gpu_local_light>& local)
+    void pack_lights(const view_lights& lights,
+                     gpu_lights& out,
+                     std::vector<gpu_local_light>& local,
+                     const light_profile_layers* profiles)
     {
         out = gpu_lights{};
         write_vec3(out.ambient, lights.ambient, 0.0f);
@@ -90,15 +119,15 @@ namespace rendering_engine
         local.reserve(lights.point.size() + lights.spot.size() + lights.area.size());
         for (const light_proxy* l : lights.point)
         {
-            local.push_back(pack_local(*l));
+            local.push_back(pack_local(*l, profiles));
         }
         for (const light_proxy* l : lights.spot)
         {
-            local.push_back(pack_local(*l));
+            local.push_back(pack_local(*l, profiles));
         }
         for (const light_proxy* l : lights.area)
         {
-            local.push_back(pack_local(*l));
+            local.push_back(pack_local(*l, profiles));
         }
 
         out.directional_count = static_cast<int32_t>(directional_count);
