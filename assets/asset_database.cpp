@@ -220,6 +220,7 @@ namespace assets
             {".mask.png", "scatter_mask"},
             {".scatter", "scatter"},
             {".animgraph.json", "animation_graph"},
+            {".rig.json", "rig_graph"},
             {".world.json", "world"},
             {".foliage.json", "foliage_layer"},
             {".foliage", "foliage"},

@@ -28,6 +28,7 @@
 #include <runtime/animation/animation_graph.hpp>
 #include <runtime/animation/graph_instance.hpp>
 #include <runtime/animation/retarget.hpp>
+#include <runtime/animation/rig_graph.hpp>
 #include <runtime/animation/skeleton.hpp>
 #include <runtime/animation/update_lod.hpp>
 
@@ -385,6 +386,40 @@ namespace runtime
         void prepare_motion_matching(const engine_services* services,
                                      double delta_seconds,
                                      const std::optional<core::math::vec3>& fallback_velocity = std::nullopt);
+
+        /**
+         * @brief Runs @p rig (runtime/animation/rig_graph.hpp) over the pose
+         *        the animation graph evaluates to, at each step, reading the
+         *        graph's parameters; null takes it off. Its inputs start at
+         *        their defaults. The joints it moves are written to their
+         *        bound nodes whether or not a clip animates them. False, and
+         *        no change, for an animator with no skeleton. A rig runs only
+         *        while a graph plays (@ref set_graph); root motion and clip
+         *        events are the graph's.
+         */
+        bool set_rig(std::shared_ptr<const animation::rig_graph> rig);
+
+        /** @brief The rig running, with its inputs; null while none is set. */
+        animation::rig_instance* rig() noexcept;
+
+        /** @brief Sets the rig's scalar input @p name; false without a rig or such an input. */
+        bool set_rig_input(std::string_view name, float value);
+
+        /**
+         * @brief Sets the rig's vector input @p name to @p value in the
+         *        skeleton's model space, or its point input to the world
+         *        position @p value, taken into the skeleton's model space
+         *        before each step; false without a rig or such an input.
+         */
+        bool set_rig_input(std::string_view name, const core::math::dvec3& value);
+
+        /**
+         * @brief Takes the rig's point inputs from the world into the
+         *        skeleton's model space for the coming step. Main thread
+         *        only: run by @ref advance_animators before the animators
+         *        advance.
+         */
+        void prepare_rig();
 
         /** @brief The root motion target's mode; @ref root_motion_mode::none without one. */
         root_motion_mode root_motion_target_mode() const noexcept;

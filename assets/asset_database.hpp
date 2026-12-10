@@ -148,7 +148,8 @@ namespace assets
      * @c audio_graph (.audiograph.json, a procedural sound, assets/audio_graph.hpp),
      * @c state_tree (.statetree.json, assets/state_tree.hpp),
      * @c animation_graph (.animgraph.json,
-     * runtime/animation/animation_graph.hpp), @c world (.world.json, a
+     * runtime/animation/animation_graph.hpp), @c rig_graph (.rig.json,
+     * runtime/animation/rig_graph.hpp), @c world (.world.json, a
      * streamed world's layout, assets/world_layout.hpp), @c material_graph
      * (.matgraph.json, in lower case alone, assets/material_graph.hpp),
      * @c script (.lua),

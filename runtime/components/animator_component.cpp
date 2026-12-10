@@ -251,6 +251,12 @@ namespace runtime
         float goal_yaw{0.0f};
         std::vector<animation::motion_trajectory_point> motion_points;
 
+        // The rig run over the graph's pose, the world positions of its
+        // point inputs, and per joint whether it moves the joint.
+        animation::rig_instance rig;
+        std::vector<std::pair<std::string, math::dvec3>> rig_points;
+        std::vector<bool> rig_moved;
+
         // The pose override: the joints it poses, their model-space poses
         // and its weight; per joint, its index in the override (or none),
         // and whether the override wrote the joint's bound node, which goes
@@ -421,6 +427,10 @@ namespace runtime
             graph.advance(static_cast<float>(delta_seconds));
             std::swap(graph_previous_pose, graph_pose);
             graph.evaluate(graph_pose);
+            if (rig.is_valid())
+            {
+                rig.evaluate(graph_pose, &graph);
+            }
             for (morph_binding& binding : morph_bindings)
             {
                 std::swap(binding.graph_previous_weights, binding.graph_weights);
@@ -438,6 +448,10 @@ namespace runtime
         void settle_graph()
         {
             graph.evaluate(graph_pose);
+            if (rig.is_valid())
+            {
+                rig.evaluate(graph_pose, &graph);
+            }
             graph_previous_pose = graph_pose;
             for (morph_binding& binding : morph_bindings)
             {
@@ -661,7 +675,8 @@ namespace runtime
                 {
                     continue;
                 }
-                const bool is_animated = binding.joint < animated.size() && animated[binding.joint];
+                const bool is_animated = (binding.joint < animated.size() && animated[binding.joint]) ||
+                                         (binding.joint < rig_moved.size() && rig_moved[binding.joint]);
                 const bool posed_by_override = overridden && override_slot[binding.joint] != no_joint;
                 const bool released =
                     !posed_by_override && binding.joint < override_written.size() && override_written[binding.joint];
@@ -1085,6 +1100,88 @@ namespace runtime
             m_impl->ik_goals[ik].rotation = math::normalize(*rotation);
         }
         return true;
+    }
+
+    bool animator_component::set_rig(std::shared_ptr<const animation::rig_graph> rig)
+    {
+        if (!m_impl || !m_impl->skeleton)
+        {
+            return false;
+        }
+        impl& state = *m_impl;
+        state.rig_points.clear();
+        if (rig == nullptr)
+        {
+            state.rig = animation::rig_instance{};
+            state.rig_moved.clear();
+        }
+        else
+        {
+            state.rig = animation::rig_instance{std::move(rig), state.skeleton};
+            state.rig_moved = state.rig.moved_joints();
+        }
+        if (state.graph.is_valid())
+        {
+            state.settle_graph();
+        }
+        return true;
+    }
+
+    animation::rig_instance* animator_component::rig() noexcept
+    {
+        return m_impl && m_impl->rig.is_valid() ? &m_impl->rig : nullptr;
+    }
+
+    bool animator_component::set_rig_input(std::string_view name, float value)
+    {
+        return m_impl && m_impl->rig.is_valid() && m_impl->rig.set_input(name, value);
+    }
+
+    bool animator_component::set_rig_input(std::string_view name, const math::dvec3& value)
+    {
+        if (!m_impl || !m_impl->rig.is_valid())
+        {
+            return false;
+        }
+        impl& state = *m_impl;
+        const std::size_t input = state.rig.find_input(name);
+        if (input == animation::rig_graph::npos)
+        {
+            return false;
+        }
+        const animation::rig_input_type type = state.rig.graph()->inputs[input].type;
+        if (type == animation::rig_input_type::scalar)
+        {
+            return false;
+        }
+        if (type == animation::rig_input_type::vector)
+        {
+            return state.rig.set_input(name, math::vec3{value});
+        }
+        for (auto& [point, at] : state.rig_points)
+        {
+            if (point == name)
+            {
+                at = value;
+                return true;
+            }
+        }
+        state.rig_points.emplace_back(std::string{name}, value);
+        return true;
+    }
+
+    void animator_component::prepare_rig()
+    {
+        if (!m_impl || !m_impl->rig.is_valid() || m_impl->rig_points.empty() || !m_impl->skeleton)
+        {
+            return;
+        }
+        impl& state = *m_impl;
+        const math::dmat4 to_model = math::inverse(state.model_to_world(0));
+        for (const auto& [name, at] : state.rig_points)
+        {
+            state.rig.set_input(name, math::vec3{math::transform_point(to_model, at)});
+        }
     }
 
     void animator_component::set_desired_velocity(const math::vec3& velocity, const std::optional<math::vec3>& facing)
@@ -2050,6 +2147,7 @@ namespace runtime
             }
 #endif
             stepped.animator->prepare_ik(query, *stepped.seconds);
+            stepped.animator->prepare_rig();
 
             // A character controller the animation does not walk walks at the velocity it is asked for.
             std::optional<math::vec3> walking;

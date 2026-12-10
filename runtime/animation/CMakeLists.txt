@@ -20,6 +20,8 @@ target_sources(alpha_world PRIVATE
     motion_matching.hpp
     retarget.cpp
     retarget.hpp
+    rig_graph.cpp
+    rig_graph.hpp
     skeleton.cpp
     skeleton.hpp
     update_lod.cpp

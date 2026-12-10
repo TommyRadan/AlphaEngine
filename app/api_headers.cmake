@@ -254,6 +254,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/animation/inertialization.hpp
     runtime/animation/motion_matching.hpp
     runtime/animation/retarget.hpp
+    runtime/animation/rig_graph.hpp
     runtime/animation/skeleton.hpp
     runtime/animation/update_lod.hpp
     runtime/animation/warping.hpp

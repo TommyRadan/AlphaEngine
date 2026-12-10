@@ -248,6 +248,52 @@ namespace
                 raise("the animator cannot play the animation graph '" + *path + "'");
             }
         };
+        animator["set_rig"] = [](const component_ref& self, const sol::optional<std::string>& path)
+        {
+            auto& component = resolve_as<runtime::animator_component>(self);
+            if (!path)
+            {
+                component.set_rig(nullptr);
+                return;
+            }
+            const runtime::engine_services* services = runtime::services_of(self.owner.resolve());
+            std::string error;
+            auto rig = runtime::animation::load_rig_graph_reference(
+                *path, services != nullptr ? services->asset_database : nullptr, &error);
+            if (rig == nullptr)
+            {
+                raise("cannot load the rig graph " + error);
+            }
+            if (!component.set_rig(std::move(rig)))
+            {
+                raise("the animator has no skeleton for the rig graph '" + *path + "' to pose");
+            }
+        };
+        animator["set_rig_input"] = [](const component_ref& self, const std::string& name, const sol::object& value)
+        {
+            auto& component = resolve_as<runtime::animator_component>(self);
+            if (component.rig() == nullptr)
+            {
+                raise("the animator runs no rig graph to give the input '" + name + "'");
+            }
+            bool set = false;
+            if (value.is<double>())
+            {
+                set = component.set_rig_input(name, static_cast<float>(value.as<double>()));
+            }
+            else if (value.is<math::dvec3>())
+            {
+                set = component.set_rig_input(name, value.as<math::dvec3>());
+            }
+            else
+            {
+                raise("a rig input is a number or a vec3, not a " + lua_type_name(value));
+            }
+            if (!set)
+            {
+                raise("the rig graph has no input '" + name + "' of that type");
+            }
+        };
         animator["has_graph"] = [](const component_ref& self)
         { return resolve_as<runtime::animator_component>(self).graph() != nullptr; };
         animator["set_float"] = [](const component_ref& self, const std::string& name, float value)
