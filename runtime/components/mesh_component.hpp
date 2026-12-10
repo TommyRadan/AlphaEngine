@@ -17,6 +17,7 @@
 #include <string_view>
 #include <vector>
 
+#include <assets/hlod_inclusion.hpp>
 #include <assets/lightmap.hpp>
 #include <core/export.hpp>
 #include <core/math/aabb.hpp>
@@ -302,6 +303,13 @@ namespace runtime
 
         /** @brief Places the mesh's lightmap UVs in its lightmap; see @ref lightmap_scale_offset. */
         void set_lightmap_scale_offset(const core::math::vec4& scale_offset);
+
+        /**
+         * @brief Whether the mesh goes into its world cell's HLOD, which the
+         *        cook builds (assets/hlod_build.hpp); the scene file's @c hlod
+         *        field. It changes nothing while the game runs.
+         */
+        assets::hlod_inclusion hlod{assets::hlod_inclusion::automatic};
 
         /**
          * @brief Draws @p mesh, uploaded on @p device, in place of the

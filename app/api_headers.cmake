@@ -32,6 +32,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     assets/gltf_importer.hpp
     assets/glyph_cache.hpp
     assets/half_float_texture.hpp
+    assets/hlod_inclusion.hpp
     assets/humanoid_rig.hpp
     assets/image.hpp
     assets/irradiance_volume.hpp

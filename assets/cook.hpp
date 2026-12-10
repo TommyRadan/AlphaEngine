@@ -87,7 +87,8 @@
  *   @c <world>.partition/<name>.scene.json in place of those it lists;
  *   and, when it gives an HLOD distance,
  *   with each cell given an HLOD (assets/hlod_build.hpp) built from its
- *   scene's static meshes: the merged, simplified mesh as a cooked model,
+ *   scene's static meshes, its prefab instances', its terrains and its
+ *   foliage trees: the merged, simplified mesh as a cooked model,
  *   @c cooked/<guid>.amodel, which the manifest lists for the source path
  *   @c <world>.hlod/<guid>.glb no file holds, its textures baked from the
  *   cell's materials (base colour, normal and ORM, @c cooked/<guid>.ktx2,
