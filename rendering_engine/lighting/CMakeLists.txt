@@ -24,6 +24,8 @@ target_sources(alpha_render PRIVATE
     light.hpp
     light_clusters.cpp
     light_clusters.hpp
+    light_profiles.cpp
+    light_profiles.hpp
     light_selection.cpp
     light_selection.hpp
     lightmap_baker.cpp

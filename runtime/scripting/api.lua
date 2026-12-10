@@ -646,6 +646,7 @@ function animator:update_count() end
 ---@field radius number disc and tube
 ---@field length number tube, along its node's +Y, between its caps' centres
 ---@field two_sided boolean rect and disc: emits from both faces
+---@field ies_profile string point and spot: the path of the IES profile shaping it ("" for none), its nadir along its node's +X
 
 --- A projected box decal: it projects along its node's forward (+X), its image in the node's Y-Z plane.
 ---@class decal

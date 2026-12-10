@@ -122,12 +122,12 @@ float4 ps_main(vertex_output input) : SV_Target0
         float dist = length(toLight);
         if (index < u_lights.counts.y)
         {
-            float atten = local_light_falloff(light, dist);
+            float3 L = toLight / max(dist, 0.0001);
+            float atten = point_attenuation(light, L, dist);
             if (atten <= 0.0)
             {
                 continue;
             }
-            float3 L = toLight / max(dist, 0.0001);
             float3 radiance = light.color.rgb * atten;
             float nDotL = max(dot(N, L), 0.0);
             result += nDotL * radiance * diffuseAlbedo;

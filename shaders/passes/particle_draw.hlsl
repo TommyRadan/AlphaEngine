@@ -90,7 +90,7 @@ float3 particle_lighting(float3 position, float3 normal)
         float3 to_light = local.position.xyz - position;
         float dist = length(to_light);
         float3 direction = to_light / max(dist, 1e-4);
-        float attenuation = index < points ? local_light_falloff(local, dist) : spot_attenuation(local, direction, dist);
+        float attenuation = index < points ? point_attenuation(local, direction, dist) : spot_attenuation(local, direction, dist);
         float facing = dot(normal, direction) * 0.5 + 0.5;
         light += local.color.rgb * attenuation * facing;
     }

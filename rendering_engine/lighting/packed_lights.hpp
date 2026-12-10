@@ -20,6 +20,8 @@
 
 namespace rendering_engine
 {
+    class light_profile_layers;
+
     // std140 mirror of one directional light entry (32 bytes). Every
     // member is vec4-aligned so the C++ layout matches the shared
     // @c DirectionalLight HLSL struct byte-for-byte.
@@ -34,7 +36,7 @@ namespace rendering_engine
     inline constexpr float area_shape_disc = 1.0f;
     inline constexpr float area_shape_tube = 2.0f;
 
-    // std430 mirror of one entry of the local-light storage buffer (80
+    // std430 mirror of one entry of the local-light storage buffer (96
     // bytes), shared by point, spot and area lights. A point light leaves
     // @c direction and @c cone zero. The cone term (x cos(outer angle),
     // y cos(inner angle)) is evaluated in the shared lighting include so
@@ -46,7 +48,11 @@ namespace rendering_engine
     // xyz and its radius in @c cone x. A shadowed one holds its first
     // shadow tile in @c position w, as a point light does, and the size its
     // shadow widens its filter by in @c attenuation y (0 for a fixed
-    // filter).
+    // filter). A point or spot light shaped by an IES profile holds the
+    // profile's layer of the profile atlas (lighting/light_profiles.hpp) in
+    // @c profile w, its nadir in @c direction xyz (a point light's own
+    // forward axis) and its horizontal angle 0 in @c profile xyz; every
+    // other light holds -1 in @c profile w.
     struct gpu_local_light
     {
         float position[4];    // xyz world position, w the first shadow tile (-1 for none)
@@ -54,8 +60,9 @@ namespace rendering_engine
         float color[4];       // rgb radiance pre-multiplied by intensity, a unused
         float attenuation[4]; // x range, y constant, z linear, w quadratic
         float cone[4];        // x cos(outer angle), y cos(inner angle) (spot), zw unused
+        float profile[4];     // xyz the IES profile's horizontal angle 0, w its layer (-1 for none)
     };
-    static_assert(sizeof(gpu_local_light) == 80, "gpu_local_light mirrors the std430 LocalLight struct");
+    static_assert(sizeof(gpu_local_light) == 96, "gpu_local_light mirrors the std430 LocalLight struct");
 
     // std430 mirror of one tile of the local-light shadow atlas (96 bytes),
     // an entry of the storage buffer the local shadow pass fills and the
@@ -112,8 +119,13 @@ namespace rendering_engine
     // to the view's local light count): the ambient sum, the directional
     // lights and the counts into the block, the point lights, the spot
     // lights and then the area lights, each in the selection's order, into
-    // the local entries, none of them with a shadow tile.
-    ALPHA_API void pack_lights(const view_lights& lights, gpu_lights& out, std::vector<gpu_local_light>& local);
+    // the local entries, none of them with a shadow tile. A point or spot
+    // light whose IES profile holds a layer of @p profiles takes it;
+    // without @p profiles none does.
+    ALPHA_API void pack_lights(const view_lights& lights,
+                               gpu_lights& out,
+                               std::vector<gpu_local_light>& local,
+                               const light_profile_layers* profiles = nullptr);
 
     // Gives each of @p shadows' lights in @p local its first shadow tile;
     // an index past @p local is ignored.
