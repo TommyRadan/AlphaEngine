@@ -26,6 +26,7 @@
 #include <rendering_engine/resources/asset_cache.hpp>
 #include <rendering_engine/resources/gltf_model.hpp>
 #include <rendering_engine/resources/mesh_asset.hpp>
+#include <runtime/content_chunks.hpp>
 
 namespace alpha
 {
@@ -48,6 +49,10 @@ namespace alpha
     using rendering_engine::gltf_model;
     using rendering_engine::mesh_asset;
     using rendering_engine::texture_asset;
+    using runtime::chunk_mounted;
+    using runtime::chunk_state;
+    using runtime::content_chunks;
+    using runtime::content_entitlements;
     /// The shapes a mesh is generated from, and @c generate.
     namespace mesh_generators = assets::mesh_generators;
 } // namespace alpha

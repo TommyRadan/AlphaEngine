@@ -386,6 +386,46 @@ namespace assets
         return parse_manifest(text, label);
     }
 
+    bool asset_database::read_cooked_root(const std::filesystem::path& root)
+    {
+        std::error_code ec;
+        if (std::filesystem::is_regular_file(root, ec))
+        {
+            return read_archived_manifest(root);
+        }
+        const std::filesystem::path manifest = root / std::filesystem::path{asset_manifest_name};
+        if (!std::filesystem::is_regular_file(manifest, ec))
+        {
+            LOG_ERR("asset database: %s holds no asset manifest", core::os::path_to_utf8(root).c_str());
+            return false;
+        }
+        return read_manifest(manifest);
+    }
+
+    void asset_database::read_merged()
+    {
+        for (const std::filesystem::path& root : m_merged)
+        {
+            read_cooked_root(root);
+        }
+    }
+
+    bool asset_database::merge_cooked(const std::filesystem::path& root)
+    {
+        if (!m_cooked)
+        {
+            LOG_ERR("asset database: %s is cooked content, which a database of sources does not merge",
+                    core::os::path_to_utf8(root).c_str());
+            return false;
+        }
+        if (!read_cooked_root(root))
+        {
+            return false;
+        }
+        m_merged.push_back(root);
+        return true;
+    }
+
     bool asset_database::read_archived_manifest(const std::filesystem::path& archive)
     {
         const std::string label = core::os::path_to_utf8(archive) + ":" + std::string{asset_manifest_name};
@@ -591,6 +631,7 @@ namespace assets
             // Cooked content packed into an archive, its manifest inside.
             m_cooked = true;
             read_archived_manifest(m_root);
+            read_merged();
             return report;
         }
         if (const std::filesystem::path manifest = m_root / std::filesystem::path{asset_manifest_name};
@@ -598,6 +639,7 @@ namespace assets
         {
             m_cooked = true;
             read_manifest(manifest);
+            read_merged();
             return report;
         }
 

@@ -5,6 +5,7 @@ target_sources(alpha_world PRIVATE
     ai_bindings.cpp
     asset_bindings.cpp
     component_bindings.cpp
+    content_bindings.cpp
     debug_protocol.cpp
     debug_protocol.hpp
     event_bindings.cpp

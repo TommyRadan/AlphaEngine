@@ -47,6 +47,7 @@ namespace runtime
 {
     struct engine_settings;
     class localization;
+    class content_chunks;
     struct node;
     struct save_games;
     struct scene_manager;
@@ -166,6 +167,9 @@ namespace runtime
          *        the text field that has the keyboard (runtime/ui_pointer.hpp).
          */
         runtime::ui_pointer* ui_pointer{nullptr};
+        /** @brief The project's content chunks: which are installed and mounted, and mounting one
+         * (runtime/content_chunks.hpp). */
+        runtime::content_chunks* content{nullptr};
         /** @brief The streamed world's cells around the streaming sources (runtime/world_streaming.hpp). */
         world_streamer* world{nullptr};
         /**

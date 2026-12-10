@@ -94,6 +94,7 @@ namespace runtime
     struct script_host;
     class network_hub;
     class localization;
+    class content_chunks;
     struct ui_pointer;
     class world_streamer;
 } // namespace runtime
@@ -384,6 +385,9 @@ namespace runtime
         // The game's string tables and the locale shown; its labels with a
         // text key follow a change of locale in every scene above.
         std::unique_ptr<runtime::localization> localization;
+        // The project's content chunks: which are installed, owned and mounted, mounted at init as they are and
+        // later on request (runtime/content_chunks.hpp).
+        std::unique_ptr<runtime::content_chunks> content;
         // The mouse pointer over the widgets of every scene's UI documents:
         // hover, press, click and drag (runtime/ui_pointer.hpp).
         std::unique_ptr<runtime::ui_pointer> ui_pointer;

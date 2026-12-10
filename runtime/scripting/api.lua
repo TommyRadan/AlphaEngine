@@ -1583,6 +1583,40 @@ function localization.locales() end
 function localization.set_locale(locale) end
 
 -------------------------------------------------------------------------------
+-- Content chunks.
+-------------------------------------------------------------------------------
+
+---@class content_chunk
+---@field name string
+---@field requires string[] the chunks it needs mounted besides the base one
+---@field ships boolean whether the game ships with it, or it is a downloadable pack
+---@field installed boolean whether its content is beside the game's
+---@field owned boolean whether the player owns it
+---@field mounted boolean whether its files and assets are readable
+
+content = {}
+--- Every chunk the project names besides the base one, in its order.
+---@return content_chunk[]
+function content.chunks() end
+--- Whether the chunk's content is beside the game's.
+---@param name string
+---@return boolean
+function content.is_installed(name) end
+--- Whether the player owns the chunk.
+---@param name string
+---@return boolean
+function content.is_owned(name) end
+--- Whether the chunk's files and assets are readable.
+---@param name string
+---@return boolean
+function content.is_mounted(name) end
+--- Mounts the chunk, then "chunk_mounted" ({name}) is emitted; true, or false and the reason.
+---@param name string
+---@return boolean mounted
+---@return string? reason
+function content.mount(name) end
+
+-------------------------------------------------------------------------------
 -- The streamed world.
 -------------------------------------------------------------------------------
 
@@ -1938,7 +1972,7 @@ function ai.debug_draw() end
 
 events = {}
 --- Subscribes from a hook; the subscription belongs to that behaviour. Engine events: "quit", "key_down",
---- "key_up", "mouse_down", "mouse_up", "scene_loaded", "locale_changed".
+--- "key_up", "mouse_down", "mouse_up", "scene_loaded", "locale_changed", "chunk_mounted".
 ---@param name string
 ---@param listener fun(payload: any)
 ---@return integer id

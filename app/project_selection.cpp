@@ -105,6 +105,7 @@ namespace app
         info.startup_scene = value.startup_scene;
         info.modules = value.modules;
         info.module_libraries = value.module_libraries;
+        info.chunks = value.chunks;
         return info;
     }
 } // namespace app

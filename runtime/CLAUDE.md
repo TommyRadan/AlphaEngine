@@ -459,6 +459,13 @@ and the same scene, options and seed write the same files on the same device, dr
 
 `runtime::instantiate_gltf` (`runtime/gltf_instantiate.hpp`) spawns nodes and components from an imported glTF model: the CPU document plus the meshes and materials uploaded from it.
 
+**Content chunks** (`runtime/content_chunks.hpp`): `runtime::content_chunks`, owned as `engine::content` (`engine_services::content`), holds the project's chunks (`project_info::chunks`, `assets/content_chunks.hpp`):
+at `init`, once the content root is mounted and scanned, it mounts every chunk installed beside it (`content.<chunk>` or `content.<chunk>.apak`) that the player owns and whose requirements it mounted, in the project's order, above the content root, and merges its manifest into the asset database (`assets::asset_database::merge_cooked`);
+`mount` mounts one later and emits `runtime::chunk_mounted` on the event bus (Lua's `"chunk_mounted"`);
+ownership is a `runtime::content_entitlements` a platform plugin installs (`set_entitlements`; every installed chunk owned without one);
+over loose content every chunk is in the content root, installed and mounted.
+Lua reaches it as the `content` table, and `<alpha/assets.hpp>` gives native code `alpha::content_chunks`.
+
 **Localisation** (`runtime/localization.hpp`): `runtime::localization`, owned as `engine::localization` (`engine_services::localization`),
 holds the text of every string table the asset database lists (`assets/string_table.hpp`;
 the cooked form in cooked content), read at `init`, and the locale shown, from the `localization` settings section (`locale`: `--locale`, `ALPHAENGINE_LOCALE`;

@@ -38,6 +38,7 @@
 #include <runtime/animation/animation_graph.hpp>
 #include <runtime/components/animator_component.hpp>
 #include <runtime/components/sequence_player_component.hpp>
+#include <runtime/content_chunks.hpp>
 #include <runtime/localization.hpp>
 #include <runtime/node.hpp>
 
@@ -46,7 +47,7 @@ namespace
     using runtime::scripting::raise;
 
     // The events the engine emits; a script listens to them but cannot emit them.
-    constexpr std::array<std::string_view, 9> k_engine_events = {
+    constexpr std::array<std::string_view, 10> k_engine_events = {
         "quit",
         "key_down",
         "key_up",
@@ -56,6 +57,7 @@ namespace
         "save_written",
         "save_loaded",
         "locale_changed",
+        "chunk_mounted",
     };
 
     bool is_engine_event(std::string_view name)
@@ -247,6 +249,14 @@ void runtime::scripting::bind_events(script_host::state& host)
                                          payload["previous"] = event.previous;
                                          return sol::object{payload};
                                      });
+    forward<runtime::chunk_mounted>(host,
+                                    "chunk_mounted",
+                                    [](sol::state_view& view, const runtime::chunk_mounted& event)
+                                    {
+                                        sol::table payload = view.create_table(0, 1);
+                                        payload["name"] = event.name;
+                                        return sol::object{payload};
+                                    });
     forward<core::key_down>(host,
                             "key_down",
                             [](sol::state_view& view, const core::key_down& event)

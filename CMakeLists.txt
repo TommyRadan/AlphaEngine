@@ -1361,6 +1361,7 @@ if(ALPHAENGINE_WITH_SCRIPTING)
         ${PROJECT_SOURCE_DIR}/runtime/scripting/ai_bindings.cpp
         ${PROJECT_SOURCE_DIR}/runtime/scripting/asset_bindings.cpp
         ${PROJECT_SOURCE_DIR}/runtime/scripting/component_bindings.cpp
+        ${PROJECT_SOURCE_DIR}/runtime/scripting/content_bindings.cpp
         ${PROJECT_SOURCE_DIR}/runtime/scripting/event_bindings.cpp
         ${PROJECT_SOURCE_DIR}/runtime/scripting/gameplay_bindings.cpp
         ${PROJECT_SOURCE_DIR}/runtime/scripting/localization_bindings.cpp

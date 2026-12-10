@@ -706,9 +706,9 @@
  *   key names input bindings use — and @c repeat), @c "key_up" (@c key,
  *   @c layout_key), @c "mouse_down" and @c "mouse_up" (@c button,
  *   @c x, @c y in window points), in the frame's input stage, and
- *   @c "scene_loaded" (see @c scenes) and @c "locale_changed"
- *   (@c locale, @c previous; see @c localization); a script cannot emit
- *   those.
+ *   @c "scene_loaded" (see @c scenes), @c "locale_changed"
+ *   (@c locale, @c previous; see @c localization) and @c "chunk_mounted"
+ *   (@c name; see @c content); a script cannot emit those.
  * - @c net (with the engine's networking) — servers and clients on the
  *   network transport (core/net/transport.hpp), made by the engine's
  *   network hub with the project's @c networking settings (the shared key,
@@ -810,6 +810,12 @@
  *   @c set_locale(tag), which shows another locale at once: every label
  *   with a @c text_key takes its text in it, then @c "locale_changed" is
  *   emitted. An invalid tag is an error.
+ * - @c content — the project's content chunks (runtime/content_chunks.hpp):
+ *   @c chunks(), each @c {name, requires, ships, installed, owned,
+ *   mounted}; @c is_installed(name), @c is_owned(name) and
+ *   @c is_mounted(name); and @c mount(name), which mounts an installed,
+ *   owned chunk whose requirements are mounted and emits
+ *   @c "chunk_mounted", returning true, or false and the reason.
  * - @c world — the streamed world (runtime/world_streaming.hpp):
  *   @c load(reference), which loads the world file a GUID or path names in
  *   place of any world, at the next update, and returns false (logged)
