@@ -24,8 +24,11 @@
 #include <exception>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include <assets/color.hpp>
@@ -48,6 +51,7 @@
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
 #include <runtime/scene_manager.hpp>
+#include <runtime/ui_binding.hpp>
 #include <runtime/ui_events.hpp>
 #include <runtime/ui_instance.hpp>
 #include <runtime/ui_pointer.hpp>
@@ -182,6 +186,193 @@ namespace
     {
         std::shared_ptr<runtime::ui_instance> instance;
     };
+
+    /**
+     * @brief A view model over a Lua table (Lua's @c ui.view_model): its
+     *        fields by name, nested tables' by dotted paths. The table is
+     *        held in the Lua state while it is open, and let go of without
+     *        touching it once it has closed.
+     */
+    class lua_view_model final : public runtime::ui_view_model
+    {
+    public:
+        lua_view_model(sol::table data, std::weak_ptr<int> alive) : m_data{std::move(data)}, m_alive{std::move(alive)}
+        {
+        }
+
+        ~lua_view_model() override
+        {
+            if (m_alive.expired())
+            {
+                m_data.abandon();
+            }
+        }
+
+        lua_view_model(const lua_view_model&) = delete;
+        lua_view_model& operator=(const lua_view_model&) = delete;
+        lua_view_model(lua_view_model&&) = delete;
+        lua_view_model& operator=(lua_view_model&&) = delete;
+
+        std::optional<runtime::ui_value> get(std::string_view path) const override
+        {
+            std::optional<sol::table> parent;
+            std::string_view last;
+            if (!walk(path, parent, last))
+            {
+                return std::nullopt;
+            }
+            const sol::object value = parent->raw_get<sol::object>(std::string{last});
+            switch (value.get_type())
+            {
+            case sol::type::boolean:
+                return runtime::ui_value{value.as<bool>()};
+            case sol::type::number:
+                return runtime::ui_value{value.as<double>()};
+            case sol::type::string:
+                return runtime::ui_value{value.as<std::string>()};
+            default:
+                return std::nullopt;
+            }
+        }
+
+        bool set(std::string_view path, const runtime::ui_value& value) override
+        {
+            std::optional<sol::table> parent;
+            std::string_view last;
+            if (!walk(path, parent, last))
+            {
+                return false;
+            }
+            const std::string key{last};
+            if (parent->raw_get<sol::object>(key).get_type() == sol::type::lua_nil)
+            {
+                return false;
+            }
+            std::visit(
+                [&](const auto& held)
+                {
+                    using held_type = std::decay_t<decltype(held)>;
+                    if constexpr (std::is_same_v<held_type, std::monostate>)
+                    {
+                        parent->raw_set(key, sol::lua_nil);
+                    }
+                    else
+                    {
+                        parent->raw_set(key, held);
+                    }
+                },
+                value);
+            notify(path);
+            return true;
+        }
+
+    private:
+        /** @brief The table holding @p path's last part, which goes in @p last; false for a path that leaves the
+         * tables. */
+        bool walk(std::string_view path, std::optional<sol::table>& parent, std::string_view& last) const
+        {
+            if (m_alive.expired() || path.empty())
+            {
+                return false;
+            }
+            sol::table at = m_data;
+            std::size_t start = 0;
+            for (;;)
+            {
+                const std::size_t dot = path.find('.', start);
+                if (dot == std::string_view::npos)
+                {
+                    last = path.substr(start);
+                    parent = at;
+                    return true;
+                }
+                const sol::object next = at.raw_get<sol::object>(std::string{path.substr(start, dot - start)});
+                if (next.get_type() != sol::type::table)
+                {
+                    return false;
+                }
+                at = next.as<sol::table>();
+                start = dot + 1;
+            }
+        }
+
+        sol::table m_data;
+        std::weak_ptr<int> m_alive;
+    };
+
+    /** @brief What a Lua view model's proxy keeps of it: the model the documents share. */
+    struct view_model_ref
+    {
+        std::shared_ptr<lua_view_model> model;
+    };
+
+    /**
+     * @brief Lua's @c ui.view_model: a proxy over a table of its own, made
+     *        from the fields given, whose writes (and its nested tables'
+     *        writes, through proxies of their own) notify the model.
+     */
+    constexpr const char* view_model_chunk = R"lua(
+local make_model = ...
+local function wrap(data, model)
+    local children = {}
+    local proxy = {}
+    setmetatable(proxy, {
+        __view_data = data,
+        __view_model = model,
+        __index = function(_, key)
+            local value = data[key]
+            if type(value) ~= "table" then
+                return value
+            end
+            local child = children[key]
+            if child == nil or getmetatable(child).__view_data ~= value then
+                child = wrap(value, model)
+                children[key] = child
+            end
+            return child
+        end,
+        __newindex = function(_, key, value)
+            local meta = type(value) == "table" and getmetatable(value)
+            if meta and meta.__view_data then
+                value = meta.__view_data
+            end
+            data[key] = value
+            model:notify()
+        end,
+        __pairs = function()
+            return next, data, nil
+        end,
+        __len = function()
+            return #data
+        end,
+    })
+    return proxy
+end
+return function(fields)
+    local data = {}
+    for key, value in pairs(fields or {}) do
+        local meta = type(value) == "table" and getmetatable(value)
+        data[key] = meta and meta.__view_data or value
+    end
+    return wrap(data, make_model(data))
+end
+)lua";
+
+    /** @brief The model behind a proxy @c ui.view_model made; null for any other value. */
+    std::shared_ptr<lua_view_model> view_model_of(const sol::object& value)
+    {
+        if (value.get_type() != sol::type::table)
+        {
+            return nullptr;
+        }
+        const sol::optional<sol::table> meta = value.as<sol::table>()[sol::metatable_key];
+        if (!meta)
+        {
+            return nullptr;
+        }
+        const sol::optional<view_model_ref&> held = meta->raw_get<sol::optional<view_model_ref&>>("__view_model");
+        return held ? held->model : nullptr;
+    }
 
     std::uint8_t to_byte(float channel)
     {
@@ -896,6 +1087,18 @@ void runtime::scripting::bind_ui(script_host::state& host)
                                                                return names;
                                                            });
 
+    // ui:set_view_model(model): binds the document's widgets to a ui.view_model (nil unbinds them).
+    ui_type["set_view_model"] = runtime::scripting::function_member(
+        ui_type.lua_state(),
+        [](const ui_ref& self, const sol::object& model)
+        {
+            std::shared_ptr<lua_view_model> held = view_model_of(model);
+            if (held == nullptr && model.valid() && model.get_type() != sol::type::lua_nil)
+            {
+                raise("set_view_model takes a model ui.view_model made, or nil");
+            }
+            self.instance->set_view_model(std::move(held));
+        });
     ui_type["set_theme"] =
         runtime::scripting::function_member(ui_type.lua_state(),
                                             [](const ui_ref& self, const sol::optional<std::string>& path)
@@ -931,6 +1134,7 @@ void runtime::scripting::bind_ui(script_host::state& host)
                     settings.font = *font;
                 }
             }
+            settings.source = path;
             return ui_ref{
                 std::make_shared<runtime::ui_instance>(runtime::instantiate_ui(*scene, &target, *doc, settings))};
         });
@@ -1160,6 +1364,28 @@ void runtime::scripting::bind_ui(script_host::state& host)
             }
             return ui_ref{std::move(instance)};
         });
+    {
+        sol::usertype<view_model_ref> model_type =
+            types.new_usertype<view_model_ref>("ui_view_model", sol::no_constructor);
+        model_type["notify"] = [](const view_model_ref& self) { self.model->notify(); };
+        const std::weak_ptr<int> alive = host.alive;
+        sol::load_result chunk = host.lua.load(view_model_chunk, "=ui.view_model");
+        if (!chunk.valid())
+        {
+            const sol::error error = chunk;
+            throw std::runtime_error{std::string{"ui.view_model did not load: "} + error.what()};
+        }
+        const sol::protected_function make_proxy_factory = chunk;
+        const sol::protected_function_result made = make_proxy_factory(sol::make_object(
+            host.lua,
+            [alive](const sol::table& data) { return view_model_ref{std::make_shared<lua_view_model>(data, alive)}; }));
+        if (!made.valid())
+        {
+            const sol::error error = made;
+            throw std::runtime_error{std::string{"ui.view_model did not load: "} + error.what()};
+        }
+        ui_table["view_model"] = made.get<sol::function>();
+    }
     ui_table.set_function("pop_screen",
                           [owner]() {
                               return owner->services != nullptr && owner->services->ui_screens != nullptr &&

@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+#include <doctest/doctest.h>
+
+#include <optional>
+#include <string>
+#include <variant>
+
+#include <core/input.hpp>
+#include <runtime/components/behavior_component.hpp>
+#include <runtime/components/ui_document_component.hpp>
+#include <runtime/engine.hpp>
+#include <runtime/engine_settings.hpp>
+#include <runtime/node.hpp>
+#include <runtime/reflection.hpp>
+#include <runtime/scene.hpp>
+#include <runtime/scene_manager.hpp>
+#include <runtime/scripting/lua_behavior.hpp>
+#include <runtime/scripting/script_host.hpp>
+#include <tests/support/test_support.hpp>
+
+// A UI document bound to a Lua view model: the engine constructed without init, with its input, its script host and
+// its scenes up, so the document's widgets are nodes without elements and the test drives them through their state.
+
+namespace
+{
+    const char* const document_text = R"({ "format": "alphaengine.ui", "version": 2, "widgets": [
+        { "name": "volume", "type": "slider", "position": [10, 10], "size": [200, 20],
+          "bind": { "value": { "path": "volume", "mode": "two_way" } } },
+        { "name": "name", "type": "text_field", "position": [10, 40], "size": [200, 30],
+          "bind": { "text": { "path": "profile.name", "mode": "two_way" } } } ] })";
+
+    const char* const script_text = R"(
+local binding = {
+    properties = { path = "", volume = 0.0, name = "", fields = 0, refused = false },
+}
+
+function binding:on_start()
+    self.model = ui.view_model({ volume = 0.5, profile = { name = "Ada" } })
+    self.document = self.node:load_ui(self.path)
+    self.document:set_view_model(self.model)
+    -- A nested table's write notifies as the root's does.
+    self.model.profile.name = "Grace"
+    for _ in pairs(self.model) do
+        self.fields = self.fields + 1
+    end
+    self.refused = not pcall(function() self.document:set_view_model({}) end)
+end
+
+function binding:on_update()
+    self.volume = self.model.volume
+    self.name = self.model.profile.name
+end
+
+return binding
+)";
+
+    struct engine_fixture
+    {
+        engine_fixture()
+        {
+            engine.input->init(*engine.events, core::input_settings{});
+            engine.scripts->init(engine.services());
+            engine.scenes->init();
+        }
+
+        ~engine_fixture()
+        {
+            engine.scenes->quit();
+            engine.scripts->quit();
+            engine.input->quit();
+        }
+
+        engine_fixture(const engine_fixture&) = delete;
+        engine_fixture& operator=(const engine_fixture&) = delete;
+        engine_fixture(engine_fixture&&) = delete;
+        engine_fixture& operator=(engine_fixture&&) = delete;
+
+        tests::temporary_directory directory;
+        runtime::engine engine{runtime::engine_settings{}};
+    };
+
+    template<typename T>
+    T property(const runtime::lua_behavior& behavior, const char* name)
+    {
+        const std::optional<runtime::field_value> value = behavior.property(name);
+        REQUIRE(value.has_value());
+        const T* held = std::get_if<T>(&*value);
+        REQUIRE(held != nullptr);
+        return *held;
+    }
+} // namespace
+
+TEST_CASE("ui binding: a Lua view model drives a document's widgets, and their changes write back into it")
+{
+    engine_fixture f;
+    const std::string document = f.directory.write_file("settings.ui.json", document_text).string();
+    const std::string script = f.directory.write_file("binding.lua", script_text).string();
+    runtime::node& owner = f.engine.scenes->persistent_scene().create_node(core::string_id{"settings"});
+    auto* behavior = runtime::add_behavior<runtime::lua_behavior>(owner, *f.engine.scripts, script);
+    REQUIRE(behavior != nullptr);
+    REQUIRE(behavior->set_property("path", runtime::field_value{document}));
+
+    f.engine.scenes->update();
+    f.engine.scenes->apply_deferred();
+    CHECK(property<float>(*behavior, "fields") == 2.0f);
+    CHECK(property<bool>(*behavior, "refused"));
+
+    auto* holder = owner.get_component<runtime::ui_document_component>();
+    REQUIRE(holder != nullptr);
+    REQUIRE(holder->documents.size() == 1);
+    runtime::ui_document_state& state = *holder->documents.front();
+    state.restyle(nullptr);
+    runtime::ui_document_state::widget_entry* volume = state.find("volume");
+    runtime::ui_document_state::widget_entry* name = state.find("name");
+    REQUIRE(volume != nullptr);
+    REQUIRE(name != nullptr);
+    CHECK(state.value(*volume) == doctest::Approx(0.5f));
+    CHECK(state.text(*name) == "Grace");
+
+    CHECK(state.set_value(*volume, 0.75f));
+    CHECK(state.set_text(*name, "Hopper"));
+    f.engine.scenes->update();
+    CHECK(property<float>(*behavior, "volume") == doctest::Approx(0.75f));
+    CHECK(property<std::string>(*behavior, "name") == "Hopper");
+}

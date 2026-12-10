@@ -35,8 +35,10 @@
 #include <runtime/components/ui_element_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/engine_settings.hpp>
+#include <runtime/localization.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
+#include <runtime/ui_binding.hpp>
 
 namespace runtime
 {
@@ -1002,6 +1004,12 @@ namespace runtime
     void ui_document_state::emit(widget_entry& entry, ui_event_type type, const std::string& widget, float event_value)
     {
         const ui_event event{type, widget, entry.node, event_value, text(entry)};
+        // A two-way binding writes what the player changed back, but not what the bindings themselves applied.
+        if (model != nullptr && !applying_bindings && widget == entry.name &&
+            (type == ui_event_type::value_changed || type == ui_event_type::text_changed))
+        {
+            write_back(entry, type, event_value, event.text);
+        }
         // A handler may add handlers: it runs over the list as it is now.
         const std::vector<std::pair<ui_event_type, std::function<void(const ui_event&)>>> handlers = entry.handlers;
         for (const auto& [wanted, handler] : handlers)
@@ -1135,6 +1143,7 @@ namespace runtime
 
     void ui_document_state::restyle(const engine_services* services, bool force)
     {
+        update_bindings(services);
         const ui::layout_context now = context_of(services);
         const bool scale_changed = now.scale != context.scale;
         bool layout = force || !laid_out || dirty || scale_changed || now.drawable != context.drawable ||
@@ -1308,6 +1317,209 @@ namespace runtime
             }
         }
         return nullptr;
+    }
+
+    namespace
+    {
+        /** @brief The label a widget's text shows in: a label's own, another kind's @c text part's; or null. */
+        ui::label* text_label(ui_document_state& document, ui_document_state::widget_entry& entry)
+        {
+            node_handle owner = entry.node;
+            if (entry.kind != ui::widget_kind::label)
+            {
+                ui_document_state::widget_entry* part = document.find(entry.name + "/text");
+                if (part == nullptr)
+                {
+                    return nullptr;
+                }
+                owner = part->node;
+            }
+            node* target = owner.get();
+            auto* component = target != nullptr ? target->get_component<ui_element_component>() : nullptr;
+            return component != nullptr ? dynamic_cast<ui::label*>(component->get()) : nullptr;
+        }
+
+        std::optional<bool> as_flag(const ui_value& value)
+        {
+            if (const auto* flag = std::get_if<bool>(&value))
+            {
+                return *flag;
+            }
+            if (const auto* number = std::get_if<double>(&value))
+            {
+                return *number != 0.0;
+            }
+            return std::nullopt;
+        }
+    } // namespace
+
+    void ui_document_state::set_view_model(std::shared_ptr<ui_view_model> view_model)
+    {
+        model = std::move(view_model);
+        model_revision = 0;
+        for (widget_entry& entry : widgets)
+        {
+            entry.binding_reported = 0;
+        }
+    }
+
+    void ui_document_state::update_bindings(const engine_services* services, bool force)
+    {
+        if (model == nullptr || (!force && model->revision() == model_revision))
+        {
+            return;
+        }
+        model_revision = model->revision();
+        applying_bindings = true;
+        for (std::size_t index = 0; index < widgets.size(); ++index)
+        {
+            widget_entry& entry = widgets[index];
+            for (std::size_t slot = 0; slot < entry.bindings.size(); ++slot)
+            {
+                const ui::widget_binding& binding = entry.bindings[slot];
+                const std::uint64_t bit = slot < 64 ? std::uint64_t{1} << slot : 0;
+                const auto report = [&](const char* why)
+                {
+                    if ((entry.binding_reported & bit) == 0)
+                    {
+                        entry.binding_reported |= bit;
+                        LOG_WRN("UI document '%s': widget '%s' binds %s to '%s', which %s",
+                                source.empty() ? "<unnamed>" : source.c_str(),
+                                entry.name.c_str(),
+                                binding.property.c_str(),
+                                binding.path.c_str(),
+                                why);
+                    }
+                };
+                const std::optional<ui_value> value = model->get(binding.path);
+                if (!value)
+                {
+                    report("the view model lacks");
+                    continue;
+                }
+                bool applied = true;
+                if (binding.property == "text")
+                {
+                    if (binding.text_key)
+                    {
+                        const auto* key = std::get_if<std::string>(&*value);
+                        node* target = entry.node.get();
+                        auto* component = target != nullptr ? target->get_component<ui_element_component>() : nullptr;
+                        if (key == nullptr || component == nullptr || entry.kind != ui::widget_kind::label)
+                        {
+                            applied = false;
+                        }
+                        else if (component->text_key() != *key)
+                        {
+                            component->set_text_key(*key);
+                            if (services != nullptr && services->localization != nullptr)
+                            {
+                                apply_text_key(*component, *services->localization);
+                            }
+                        }
+                    }
+                    else
+                    {
+                        const std::string shown = format_ui_value(binding.format, *value);
+                        if (entry.kind == ui::widget_kind::text_field)
+                        {
+                            set_text(entry, shown);
+                        }
+                        else if (ui::label* label = text_label(*this, entry))
+                        {
+                            node* target = entry.kind == ui::widget_kind::label ? entry.node.get() : nullptr;
+                            if (auto* component =
+                                    target != nullptr ? target->get_component<ui_element_component>() : nullptr)
+                            {
+                                component->set_text_key({});
+                            }
+                            if (label->get_text() != shown)
+                            {
+                                label->set_text(shown);
+                            }
+                        }
+                        else
+                        {
+                            applied = false;
+                        }
+                    }
+                }
+                else if (binding.property == "value")
+                {
+                    const auto* number = std::get_if<double>(&*value);
+                    const auto* flag = std::get_if<bool>(&*value);
+                    if (number != nullptr || flag != nullptr)
+                    {
+                        set_value(entry, number != nullptr ? static_cast<float>(*number) : (*flag ? 1.0f : 0.0f));
+                    }
+                    else
+                    {
+                        applied = false;
+                    }
+                }
+                else if (const std::optional<bool> flag = as_flag(*value))
+                {
+                    const bool on = *flag != binding.invert;
+                    if (binding.property == "visible")
+                    {
+                        if (ui::widget* source_widget = ui::find_widget(doc, entry.name))
+                        {
+                            if (set_inline_value(*source_widget, "visibility", on ? "visible" : "hidden"))
+                            {
+                                dirty = true;
+                            }
+                        }
+                    }
+                    else if (binding.property == "disabled")
+                    {
+                        set_state(entry, ui::widget_state::disabled, on);
+                    }
+                    else if (binding.property == "class")
+                    {
+                        if (on)
+                        {
+                            add_class(entry, binding.class_name);
+                        }
+                        else
+                        {
+                            remove_class(entry, binding.class_name);
+                        }
+                    }
+                }
+                else
+                {
+                    applied = false;
+                }
+                if (!applied)
+                {
+                    report("holds a value the property does not take");
+                }
+            }
+        }
+        applying_bindings = false;
+    }
+
+    void
+    ui_document_state::write_back(widget_entry& entry, ui_event_type type, float event_value, const std::string& text)
+    {
+        for (const ui::widget_binding& binding : entry.bindings)
+        {
+            if (!binding.two_way)
+            {
+                continue;
+            }
+            if (type == ui_event_type::value_changed && binding.property == "value")
+            {
+                const std::optional<ui_value> current = model->get(binding.path);
+                const bool flag = current && std::holds_alternative<bool>(*current);
+                model->set(binding.path,
+                           flag ? ui_value{event_value >= 0.5f} : ui_value{static_cast<double>(event_value)});
+            }
+            else if (type == ui_event_type::text_changed && binding.property == "text" && !binding.text_key)
+            {
+                model->set(binding.path, ui_value{text});
+            }
+        }
     }
 
     ui_document_state* find_ui_document(node& target)

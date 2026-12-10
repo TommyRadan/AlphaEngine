@@ -41,6 +41,7 @@
 #include <rendering_engine/ui/document.hpp>
 #include <runtime/components/ui_document_component.hpp>
 #include <runtime/node_handle.hpp>
+#include <runtime/ui_binding.hpp>
 
 namespace rendering_engine::ui
 {
@@ -159,6 +160,14 @@ namespace runtime
 
         /** @brief The style the widget @p name was last given, or @c nullptr. */
         const rendering_engine::ui::computed_style* style(std::string_view name) const;
+
+        /**
+         * @brief Binds the document's widgets to @p model (runtime/ui_binding.hpp;
+         *        null unbinds them): their @c bind entries read it before the
+         *        next layout and whenever it notifies, and the two-way ones
+         *        write the player's changes into it.
+         */
+        void set_view_model(std::shared_ptr<ui_view_model> model) const;
     };
 
     /** @brief What @ref instantiate_ui needs besides the document. */
@@ -170,6 +179,8 @@ namespace runtime
          *        as a node without an element.
          */
         std::string font;
+        /** @brief What logs name the document by: the path it was read from, say. */
+        std::string source;
     };
 
     /**
