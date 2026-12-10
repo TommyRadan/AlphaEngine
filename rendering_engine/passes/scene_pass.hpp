@@ -20,6 +20,7 @@
 #include <rendering_engine/passes/gpu_culling.hpp>
 #include <rendering_engine/passes/instance_culling.hpp>
 #include <rendering_engine/passes/pass.hpp>
+#include <rendering_engine/passes/post/variable_rate_shading_pass.hpp>
 #include <rendering_engine/passes/scene_color_copy.hpp>
 #include <rendering_engine/passes/view_globals.hpp>
 #include <rendering_engine/render_stats.hpp>
@@ -120,7 +121,6 @@ namespace rendering_engine
      * Draws into @ref frame_resources::scene_color and its depth; skipped
      * when no camera is attached.
      */
-    struct variable_rate_shading_pass;
 
     struct scene_pass : pass, depth_prepass_source, order_independent_source
     {
@@ -267,9 +267,11 @@ namespace rendering_engine
         // The variable-rate shading pass whose classification of the view's
         // previous frame the opaque, not alpha-tested draws take their rate
         // from (its rate_image, as this pass's
-        // render_pass_descriptor::shading_rate_image); null, the default,
-        // shades everything at full rate. Non-owning: the renderer keeps
-        // both in its pass list.
+        // render_pass_descriptor::shading_rate_image), or on a rate-map
+        // device the opaque queue draws through (its rate_mapped, resolved
+        // into the scene colour and depth before the other queues); null,
+        // the default, shades everything at full rate. Non-owning: the
+        // renderer keeps both in its pass list.
         void set_variable_rate_shading(const variable_rate_shading_pass* rates) noexcept
         {
             m_rates = rates;
@@ -396,6 +398,12 @@ namespace rendering_engine
         // and draw call. Reads only what @ref prepare left, so several
         // chunks run on several threads at once.
         void dispatch(gpu::render_pass_encoder& pass_encoder, draw_phase phase, size_t first, size_t last) const;
+        // Records the frame through this frame's rate map (m_rate_mapped):
+        // the opaque queue into its physical target, the resolve, and the
+        // rest of the list over the scene colour and depth.
+        void record_rate_mapped(gpu::command_encoder& encoder,
+                                const gpu::render_pass_descriptor& descriptor,
+                                const gpu::render_pass_descriptor& resume);
         // Sets the rate @p item shades at where the pass has a shading rate
         // image: the image's for the opaque queue's draws that are not
         // alpha-tested, full rate for the rest; @p coarse_bound is what the
@@ -629,6 +637,10 @@ namespace rendering_engine
         // it (set_variable_rate_shading), or none.
         const variable_rate_shading_pass* m_rates{nullptr};
         gpu::texture m_rate_image{};
+        // On a rate-map device, this frame's map with its physical target
+        // and resolve, while m_rate_mapped_active.
+        variable_rate_shading_pass::rate_mapped_scene m_rate_mapped;
+        bool m_rate_mapped_active{false};
         gpu::texture m_copy_depth{};
         scene_color_copy* m_color_copy{nullptr};
         bool m_copy_scene_color{false};

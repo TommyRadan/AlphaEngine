@@ -1092,6 +1092,7 @@ namespace rendering_engine
         // that asks for it: each item's surface twin then lays it down.
         m_surface_prepassed = m_depth_prepassed && ctx.surface_target;
         m_rate_image = m_rates != nullptr ? m_rates->rate_image(ctx) : gpu::texture{};
+        m_rate_mapped_active = m_rates != nullptr && m_rates->rate_mapped(ctx, m_rate_mapped);
         const color_target& scene_color = resources.get(frame_resources::scene_color);
         m_target = scene_color.target;
         m_scene_color = scene_color.texture;
@@ -1343,6 +1344,8 @@ namespace rendering_engine
         // without writing it. Everything else — the transparent queue,
         // surfaces that skip the depth test or write, templates that opt
         // out — is drawn by this pass alone with its ordinary pipeline.
+        // Through a rate map the opaque queue draws into a depth of its own,
+        // so the pre-passed items shade with their ordinary pipelines too.
         m_pipelines.reserve(m_items.size());
         for (std::size_t i = 0; i < m_items.size(); ++i)
         {
@@ -1352,7 +1355,8 @@ namespace rendering_engine
             {
                 pipelines.depth = m_surface_prepassed ? item.mat->surface_prepass_pipeline(item.mirrored)
                                                       : item.mat->depth_prepass_pipeline(item.mirrored);
-                pipelines.shading = item.mat->depth_prepassed_pipeline(item.mirrored);
+                pipelines.shading = m_rate_mapped_active ? item.mat->pipeline(item.mirrored)
+                                                         : item.mat->depth_prepassed_pipeline(item.mirrored);
                 m_depth_item_end = i + 1;
             }
             else
@@ -1543,6 +1547,11 @@ namespace rendering_engine
         gpu::render_pass_descriptor resume = descriptor;
         resume.color[0].load = gpu::load_op::load;
         resume.depth.load = gpu::load_op::load;
+        if (m_rate_mapped_active)
+        {
+            record_rate_mapped(encoder, descriptor, resume);
+            return;
+        }
         if (!m_gpu_culled)
         {
             if (!m_copy_scene_color)
@@ -1589,6 +1598,47 @@ namespace rendering_engine
         record_walk(encoder, resume, draw_phase::shading, walk_part::second_batches, 1);
         m_color_copy->record(encoder, m_scene_color, m_copy_depth);
         record_walk(encoder, resume, draw_phase::shading, walk_part::after_opaque, 1);
+    }
+
+    void scene_pass::record_rate_mapped(gpu::command_encoder& encoder,
+                                        const gpu::render_pass_descriptor& descriptor,
+                                        const gpu::render_pass_descriptor& resume)
+    {
+        // The opaque queue draws through the map into its physical target,
+        // cleared, the resolve writes the view's scene colour and depth from
+        // it, and the rest of the list draws over them one to one, as
+        // without a map.
+        gpu::render_pass_descriptor physical = descriptor;
+        physical.target = m_rate_mapped.target;
+        physical.depth.load = gpu::load_op::clear;
+        physical.shading_rate_image = {};
+        physical.rasterization_rate = &m_rate_mapped.map;
+        if (!m_gpu_culled)
+        {
+            record_phase(encoder, physical, draw_phase::shading, 0, m_opaque_end);
+        }
+        else
+        {
+            // With the pre-pass, the culling it recorded serves this walk.
+            if (!m_depth_prepassed)
+            {
+                m_culling->cull(encoder, cull_phase::single, 0, nullptr);
+            }
+            record_walk(encoder, physical, draw_phase::shading, walk_part::opaque, 0);
+        }
+        m_rates->record_rate_map_resolve(encoder, m_rate_mapped, m_target);
+        if (m_copy_scene_color)
+        {
+            m_color_copy->record(encoder, m_scene_color, m_copy_depth);
+        }
+        if (!m_gpu_culled)
+        {
+            record_phase(encoder, resume, draw_phase::shading, m_opaque_end, m_items.size());
+        }
+        else
+        {
+            record_walk(encoder, resume, draw_phase::shading, walk_part::after_opaque, 0);
+        }
     }
 
     uint32_t scene_pass::plan_chunks(size_t draw_count) const
@@ -1863,8 +1913,9 @@ namespace rendering_engine
                     using variant = material::mesh_variant;
                     item_pipelines& pipelines = m_pipelines[i];
                     const bool prepassed = pipelines.depth.valid();
-                    const gpu::pipeline shading =
-                        item.mat->mesh_pipeline(prepassed ? variant::depth_prepassed : variant::shading, item.mirrored);
+                    const gpu::pipeline shading = item.mat->mesh_pipeline(
+                        prepassed && !m_rate_mapped_active ? variant::depth_prepassed : variant::shading,
+                        item.mirrored);
                     const gpu::pipeline depth =
                         prepassed ? item.mat->mesh_pipeline(m_surface_prepassed ? variant::surface_prepass
                                                                                 : variant::depth_prepass,
@@ -1904,7 +1955,9 @@ namespace rendering_engine
         // The second phase tests against the depth the first leaves, which
         // a frame with the pre-pass has already laid down whole.
         const gpu::texture scene_depth = ctx.resources->get(frame_resources::scene_depth);
-        m_two_phase = !m_depth_prepassed && m_pyramid != nullptr && scene_depth.valid();
+        // Through a rate map the first phase's depth is the physical
+        // target's, which the pyramid cannot read: one phase.
+        m_two_phase = !m_depth_prepassed && !m_rate_mapped_active && m_pyramid != nullptr && scene_depth.valid();
         m_scene_depth = scene_depth;
         m_depth_width = ctx.viewport_width;
         m_depth_height = ctx.viewport_height;

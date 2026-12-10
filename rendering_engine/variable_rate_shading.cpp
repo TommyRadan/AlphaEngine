@@ -106,6 +106,20 @@ namespace rendering_engine
         return map;
     }
 
+    std::vector<float> pack_rate_map_mapping(const gpu::rasterization_rate_layout& layout)
+    {
+        if (layout.physical_x.empty() || layout.physical_y.empty())
+        {
+            return {};
+        }
+        std::vector<float> mapping;
+        mapping.reserve(1 + layout.physical_x.size() + layout.physical_y.size());
+        mapping.push_back(static_cast<float>(layout.physical_x.size()));
+        mapping.insert(mapping.end(), layout.physical_x.begin(), layout.physical_x.end());
+        mapping.insert(mapping.end(), layout.physical_y.begin(), layout.physical_y.end());
+        return mapping;
+    }
+
     std::array<float, 4> vrs_overlay_color(gpu::shading_rate rate) noexcept
     {
         // The shaded share of the block: 1 at full rate, 1/16 at 4x4.

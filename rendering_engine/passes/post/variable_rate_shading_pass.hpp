@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <vector>
 
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/passes/frame_resources.hpp>
@@ -35,6 +36,21 @@ namespace rendering_engine
      * The image lags the frame by one, as FidelityFX's does: it is the
      * previous frame's picture that is measured. A view whose size changed
      * shades at full rate until it is classified again.
+     *
+     * A device with no shading rate image but rasterization rate maps
+     * (@c gpu::device_features::rasterization_rate_map: Metal) classifies
+     * the same way, in tiles of @ref vrs_rate_map_tile pixels, and copies
+     * the rates into a buffer of the frame slot it reads back when the slot
+     * comes round. It collapses them into the view's rate map
+     * (@ref vrs_rasterization_rate_map) and keeps, for that map, a physical
+     * colour and depth target and the mapping of the screen onto it, which
+     * the scene pass's opaque queue draws through (@ref rate_mapped), and the
+     * resolve of that target into the view's scene colour and depth
+     * (@ref record_rate_map_resolve,
+     * @c shaders/passes/rasterization_rate_resolve.hlsl). The map lags the
+     * frame by the frames in flight. What a changed map replaces is kept
+     * until the next frame, since the scene pass has taken it for the
+     * frame being recorded.
      */
     struct variable_rate_shading_pass : pass
     {
@@ -62,11 +78,61 @@ namespace rendering_engine
             io.side_effects();
         }
 
-        /** @brief Whether the device and the pass can classify: a shading rate image and its pipeline. */
+        /**
+         * @brief Whether the device and the pass can classify: a shading
+         *        rate image or rasterization rate maps, and the pipelines.
+         */
         bool supported() const noexcept
         {
             return m_supported;
         }
+
+        /** @brief Whether the classification feeds a rasterization rate map, not a shading rate image. */
+        bool uses_rate_maps() const noexcept
+        {
+            return m_rate_maps;
+        }
+
+        /** @brief The side, in pixels, of the tiles the pass classifies. */
+        uint32_t tile() const noexcept
+        {
+            return m_tile;
+        }
+
+        /**
+         * @brief What a view's scene draws through on a rate-map device: the
+         *        map, the physical colour and depth target of its size, and
+         *        the resolve's group over that target.
+         */
+        struct rate_mapped_scene
+        {
+            gpu::rasterization_rate_map map;
+            gpu::render_target target{};
+            gpu::bind_group resolve_group{};
+
+            bool valid() const noexcept
+            {
+                return target.valid() && resolve_group.valid();
+            }
+        };
+
+        /**
+         * @brief The rate map the view @p ctx renders last built, for the
+         *        scene pass, written into @p scene; false, leaving it, on a
+         *        device without rate maps, before the view's first map or
+         *        after its size changed.
+         */
+        bool rate_mapped(const frame_context& ctx, rate_mapped_scene& scene) const;
+
+        /**
+         * @brief Records the resolve of @p scene's physical target into
+         *        @p destination, a target of the view's scene colour and
+         *        depth formats at the map's screen size: every pixel the
+         *        colour and depth of the physical texel the map put it at.
+         */
+        void record_rate_map_resolve(gpu::command_encoder& encoder,
+                                     const rate_mapped_scene& scene,
+                                     gpu::render_target destination) const;
 
         /**
          * @brief The shading rate image the view @p ctx renders last
@@ -87,10 +153,22 @@ namespace rendering_engine
 
         const view_state* current_state(const frame_context& ctx) const;
 
+        bool create_resolve();
+        void update_rate_map(view_state& state, uint32_t view_width, uint32_t view_height);
+
         gpu::device* m_device{nullptr};
         vrs_classification m_settings{};
         uint32_t m_tile{0};
         bool m_supported{false};
+        bool m_rate_maps{false};
+        // The resolve of a scene drawn through a rate map.
+        gpu::shader_module m_resolve_vertex{};
+        gpu::shader_module m_resolve_fragment{};
+        gpu::buffer m_resolve_vertices{};
+        gpu::bind_group_layout m_resolve_layout{};
+        gpu::pipeline m_resolve_pipeline{};
+        // The rates read back for the map, reused from frame to frame.
+        std::vector<uint32_t> m_readback_words;
         gpu::shader_module m_shader{};
         gpu::bind_group_layout m_layout{};
         gpu::pipeline m_pipeline{};
