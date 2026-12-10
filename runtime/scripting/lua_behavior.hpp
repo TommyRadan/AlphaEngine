@@ -39,7 +39,11 @@
  * event's name and data, @c nil when it has none, how much the playback
  * that crossed it counts in the pose, 0 to 1, and the clip's name) after
  * them, once for each clip event the animator's clips crossed in the step
- * (runtime::animation_clip_event); a structural change asked for from one of these waits for
+ * (runtime::animation_clip_event), and @c on_smart_object_use(kind, user,
+ * slot, action) (@c "claimed", @c "used" or @c "released", the user's and
+ * the slot's nodes, @c nil once gone, and the action claimed for, or @c nil)
+ * as a slot of its node's smart object is claimed, used and released
+ * (runtime/ai/smart_objects.hpp); a structural change asked for from one of these waits for
  * the scene's next drain, as from an update. It may declare a @c properties table of defaults:
  * @code
  * local bob = {
@@ -662,6 +666,15 @@
  *   @p source's own (a node; another value is an error);
  *   @c set_debug_draw(enabled) and @c debug_draw() (the seers' views and
  *   hearing, in tools builds).
+ * - @c smart_objects — the slots of smart objects
+ *   (runtime/ai/smart_objects.hpp): @c find(options) (the slots free to
+ *   claim that offer @c options.action and carry @c options.tags, a table or
+ *   a comma-separated string, within @c options.radius of
+ *   @c options.position, the nearest first, at most @c options.max, each a
+ *   table of @c object, @c slot, @c position and @c distance),
+ *   @c claim(slot, user[, action]) (the claim's id, or @c nil), @c use(id),
+ *   @c release(id), @c release_all(user), @c claim_on(slot), @c user(id),
+ *   @c offered(slot), and @c set_debug_draw(enabled) and @c debug_draw().
  * - @c ai — environment queries (runtime/ai/env_query.hpp):
  *   @c query(path, owner, callback) runs the @c .envquery.json @p path
  *   names for the node @p owner, its contexts read from @p owner's

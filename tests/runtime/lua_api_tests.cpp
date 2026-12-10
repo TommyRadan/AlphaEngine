@@ -32,6 +32,7 @@
 #include <rendering_engine/renderables/instanced_mesh.hpp>
 #include <rendering_engine/ui/label.hpp>
 #include <runtime/ai/perception.hpp>
+#include <runtime/ai/smart_objects.hpp>
 #include <runtime/animation/animation_clip.hpp>
 #include <runtime/animation/graph_instance.hpp>
 #include <runtime/animation/ik.hpp>
@@ -48,6 +49,7 @@
 #include <runtime/components/ragdoll_component.hpp>
 #include <runtime/components/reflection_probe_component.hpp>
 #include <runtime/components/renderable_component.hpp>
+#include <runtime/components/smart_object_component.hpp>
 #include <runtime/components/state_tree_component.hpp>
 #include <runtime/components/ui_element_component.hpp>
 #include <runtime/engine.hpp>
@@ -1794,7 +1796,7 @@ local checker = { properties = { problems = "" } }
 
 -- The global tables whose every entry the stub must declare.
 local plain_tables = { "input", "physics", "audio", "events", "engine", "render", "scenes", "saves", "navigation", "prefab",
-                       "assets", "materials", "log", "localization", "world", "perception", "gameplay", "net", "ai" }
+                       "assets", "materials", "log", "localization", "world", "perception", "gameplay", "net", "ai", "smart_objects" }
 
 function checker:on_start()
     local problems = {}
@@ -1803,7 +1805,7 @@ function checker:on_start()
                       navigation = navigation, prefab = prefab, assets = assets, materials = materials, engine = engine,
                       render = render, log = log,
                       localization = localization, world = world, perception = perception, gameplay = gameplay,
-                      net = net, ai = ai }
+                      net = net, ai = ai, smart_objects = smart_objects }
     local known = {}
     -- The net table exists with the engine's networking alone.
     local optional = { net = true }
@@ -3676,4 +3678,49 @@ return driver
     // The event the script sent takes the tree back to counting.
     runtime::tick_state_trees(*fixture.engine.scenes, 0.25f);
     CHECK(component->instance()->active_state() == "counting");
+}
+
+TEST_CASE("lua: a smart object's script hears its slot claimed, used and released, and a script claims one")
+{
+    engine_fixture fixture;
+    runtime::lua_behavior* bench_script = fixture.attach("bench", "bench.lua", R"(
+local bench = { properties = { heard = "" } }
+function bench:on_smart_object_use(kind, user, slot, action)
+    self.heard = self.heard .. kind .. ":" .. (user and user.name or "-") .. ":" .. (slot and slot.name or "-") .. ":"
+        .. (action or "-") .. " "
+end
+return bench
+)");
+    REQUIRE(bench_script != nullptr);
+    runtime::node& bench = *fixture.scene().find(core::string_id{"bench"});
+    bench.add_component(runtime::smart_object_component{"bench", true, 0.0f});
+    runtime::node& seat = fixture.scene().create_node(core::string_id{"seat"}, &bench);
+    runtime::smart_object_slot_component slot;
+    slot.actions = "sit";
+    seat.add_component(slot);
+
+    runtime::lua_behavior* visitor = fixture.attach("visitor", "visitor.lua", R"(
+local visitor = { properties = { found = 0, claimed = false, again = 0, released = false } }
+function visitor:on_update(dt)
+    if self.claimed then return end
+    local slots = smart_objects.find{ action = "sit", tags = { "bench" } }
+    self.found = #slots
+    local id = smart_objects.claim(slots[1].slot, self.node, "sit")
+    self.claimed = id ~= nil and smart_objects.user(id) == self.node
+    smart_objects.use(id)
+    self.again = #smart_objects.find{ action = "sit" }
+    self.released = smart_objects.release(id)
+end
+return visitor
+)");
+    REQUIRE(visitor != nullptr);
+    fixture.frame();
+    fixture.frame();
+    CHECK_FALSE(visitor->has_failed());
+    CHECK_FALSE(bench_script->has_failed());
+    CHECK(number(*visitor, "found") == doctest::Approx(1.0f));
+    CHECK(flag(*visitor, "claimed"));
+    CHECK(number(*visitor, "again") == doctest::Approx(0.0f));
+    CHECK(flag(*visitor, "released"));
+    CHECK(text(*bench_script, "heard") == "claimed:visitor:seat:sit used:visitor:seat:sit released:visitor:seat:sit ");
 }
