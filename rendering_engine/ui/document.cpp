@@ -189,7 +189,7 @@ namespace rendering_engine::ui
                        {"name",      "type",     "anchor",        "anchor_min", "anchor_max",   "pivot",    "position",
                         "size",      "rotation", "style",         "color",      "text",         "text_key", "font",
                         "font_size", "layout",   "clip_children", "classes",    "inline_style", "value",    "min",
-                        "max",       "step",     "image",         "items",      "children"},
+                        "max",       "step",     "image",         "items",      "tooltip",      "children"},
                        where);
             widget result;
             if (!value.contains("name"))
@@ -209,7 +209,8 @@ namespace rendering_engine::ui
             {
                 fail(at + ".type",
                      "expected \"group\", \"panel\", \"label\", \"button\", \"toggle\", \"slider\", "
-                     "\"progress_bar\", \"image\", \"scroll_view\", \"list_view\" or \"tab_view\"");
+                     "\"progress_bar\", \"image\", \"scroll_view\", \"list_view\", \"tab_view\", \"dropdown\" or "
+                     "\"dialog\"");
             }
             result.kind = *kind;
 
@@ -305,6 +306,10 @@ namespace rendering_engine::ui
             if (value.contains("image"))
             {
                 result.image = read_string(value["image"], at + ".image");
+            }
+            if (value.contains("tooltip"))
+            {
+                result.tooltip = read_string(value["tooltip"], at + ".tooltip");
             }
             if (value.contains("items"))
             {
@@ -485,6 +490,10 @@ namespace rendering_engine::ui
             if (entry.items)
             {
                 out["items"] = *entry.items;
+            }
+            if (!entry.tooltip.empty())
+            {
+                out["tooltip"] = entry.tooltip;
             }
             if (!entry.classes.empty())
             {
@@ -1153,6 +1162,10 @@ namespace rendering_engine::ui
             return "list_view";
         case widget_kind::tab_view:
             return "tab_view";
+        case widget_kind::dropdown:
+            return "dropdown";
+        case widget_kind::dialog:
+            return "dialog";
         }
         return "panel";
     }
@@ -1169,7 +1182,9 @@ namespace rendering_engine::ui
                                        widget_kind::image,
                                        widget_kind::scroll_view,
                                        widget_kind::list_view,
-                                       widget_kind::tab_view})
+                                       widget_kind::tab_view,
+                                       widget_kind::dropdown,
+                                       widget_kind::dialog})
         {
             if (kind_name(kind) == name)
             {
