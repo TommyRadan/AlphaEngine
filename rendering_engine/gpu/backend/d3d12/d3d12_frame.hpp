@@ -141,6 +141,18 @@ namespace rendering_engine::gpu::backend::d3d12
             return m_failed;
         }
 
+        /**
+         * @brief Lets go of the queue, which a removed device releases before
+         *        the frame: nothing is executed, signalled or waited for after
+         *        this, and @ref destroy releases what the frame holds without
+         *        waiting.
+         */
+        void abandon_queue() noexcept
+        {
+            m_queue = nullptr;
+            m_failed = true;
+        }
+
     private:
         // Returns @p list to the pool once it closed; one whose Close failed
         // stays recording, cannot be reset, and is released instead.

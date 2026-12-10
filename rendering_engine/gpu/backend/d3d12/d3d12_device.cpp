@@ -371,7 +371,18 @@ namespace rendering_engine::gpu::backend::d3d12
             return;
         }
         LOG_INF("Quit gpu::backend::d3d12::d3d12_device");
-        if (!m_removed)
+        if (m_removed)
+        {
+            // A removed device's fences read as passed whatever its queue
+            // still holds, and WARP runs that work as the queue goes, query
+            // resolves into the heaps below included. So the queue goes
+            // first, while everything its work uses is still there: the
+            // swapchain, which holds it as well, then the last reference.
+            m_frame.abandon_queue();
+            m_swapchain.destroy();
+            m_queue.Reset();
+        }
+        else
         {
             m_transfer.flush();
             m_frame.wait_idle();

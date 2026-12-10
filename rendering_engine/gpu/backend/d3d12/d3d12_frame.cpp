@@ -233,7 +233,7 @@ namespace rendering_engine::gpu::backend::d3d12
             m_recording.erase(it);
         }
         const bool closed = d3d12_check(list->Close(), "ID3D12GraphicsCommandList::Close");
-        if (closed)
+        if (closed && m_queue != nullptr)
         {
             ID3D12CommandList* lists[] = {list};
             m_queue->ExecuteCommandLists(1, lists);
@@ -274,7 +274,7 @@ namespace rendering_engine::gpu::backend::d3d12
             native.push_back(list);
             recycle(list, list_closed);
         }
-        if (closed && !native.empty())
+        if (closed && !native.empty() && m_queue != nullptr)
         {
             m_queue->ExecuteCommandLists(static_cast<UINT>(native.size()), native.data());
             // As for one list: every slot whose allocators recorded these
