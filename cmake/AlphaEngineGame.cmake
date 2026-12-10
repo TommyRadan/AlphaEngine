@@ -598,6 +598,38 @@ function(alpha_windows_manifest target)
     endif()
 endfunction()
 
+# A build coordinator (assets/build_coordinator.hpp, alpha_build_coordinator)
+# the build hands a game's shader variants and its cook's units to:
+# ALPHAENGINE_BUILD_COORDINATOR, the coordinator's http://<host>:<port>
+# (none when empty), and ALPHAENGINE_DDC_SHARED, the derived data cache's
+# shared store the units' inputs and output travel through, a folder or an
+# alpha_ddc_server's http:// URL (the environment's ALPHAENGINE_DDC_SHARED
+# when empty). The tokens stay in the environment the tools read
+# (ALPHAENGINE_BUILD_COORDINATOR_TOKEN, ALPHAENGINE_DDC_TOKEN), never in the
+# cache. The tools' output is the same bytes with a coordinator as without.
+set(ALPHAENGINE_BUILD_COORDINATOR "" CACHE STRING
+    "http://<host>:<port> of the build coordinator alpha_shaderc and alpha_cook hand their units to; empty for none")
+set(ALPHAENGINE_DDC_SHARED "" CACHE STRING
+    "The derived data cache's shared store a build coordinator's units travel through (folder or http:// URL)")
+
+# The arguments that send alpha_shaderc's or alpha_cook's units to the
+# build coordinator, into <out>: none without one.
+function(_alpha_coordinator_arguments out)
+    set(arguments "")
+    if(ALPHAENGINE_BUILD_COORDINATOR)
+        set(shared "${ALPHAENGINE_DDC_SHARED}")
+        if(NOT shared)
+            set(shared "$ENV{ALPHAENGINE_DDC_SHARED}")
+        endif()
+        if(NOT shared)
+            message(FATAL_ERROR "ALPHAENGINE_BUILD_COORDINATOR (${ALPHAENGINE_BUILD_COORDINATOR}) needs the shared "
+                "store its units travel through: set ALPHAENGINE_DDC_SHARED")
+        endif()
+        set(arguments --coordinator "${ALPHAENGINE_BUILD_COORDINATOR}" --ddc-shared "${shared}")
+    endif()
+    set(${out} "${arguments}" PARENT_SCOPE)
+endfunction()
+
 # The table of precompiled shader variants <name> links (see
 # alpha_add_game() above): compiled by alpha_shaderc from the engine's
 # manifest and <game_variants> (none when empty), reading asset shaders
@@ -627,9 +659,11 @@ function(_alpha_add_shader_table name game_variants content_root)
     if(content_root)
         set(content_arguments --content "${content_root}")
     endif()
+    _alpha_coordinator_arguments(coordinator_arguments)
     add_custom_command(
         OUTPUT "${table}"
-        COMMAND AlphaEngine::shaderc $<${tools}:--empty> ${content_arguments}
+        COMMAND AlphaEngine::shaderc $<${tools}:--empty> "$<$<NOT:${tools}>:${coordinator_arguments}>"
+            ${content_arguments}
             --depfile "${directory}/precompiled_shaders_$<CONFIG>.d" ${manifests} "${table}"
         DEPENDS AlphaEngine::shaderc ${manifests}
         DEPFILE "${directory}/precompiled_shaders_$<CONFIG>.d"
@@ -782,6 +816,7 @@ function(_alpha_add_web_game name cook_project)
     # engine reads the archive by range over HTTP (platform/web_content.hpp,
     # cmake/web/content.js), so a game does not wait for all its content.
     get_target_property(engine_content AlphaEngine::Engine ALPHAENGINE_ENGINE_CONTENT_DIR)
+    _alpha_coordinator_arguments(coordinator_arguments)
     set(cooked "${CMAKE_CURRENT_BINARY_DIR}/${name}_web_content")
     set(stamp "${CMAKE_CURRENT_BINARY_DIR}/${name}_web_content.stamp")
     get_target_property(content_root ${name} ALPHAENGINE_CONTENT_ROOT)
@@ -791,7 +826,8 @@ function(_alpha_add_web_game name cook_project)
     endif()
     add_custom_command(OUTPUT "${stamp}"
         COMMAND "${CMAKE_COMMAND}" -E rm -rf "${cooked}"
-        COMMAND AlphaEngine::cook --archive --engine-content "${engine_content}" "${cook_project}" "${cooked}"
+        COMMAND AlphaEngine::cook --archive ${coordinator_arguments} --engine-content "${engine_content}"
+            "${cook_project}" "${cooked}"
         COMMAND "${CMAKE_COMMAND}" -E copy_directory "${cooked}" "$<TARGET_FILE_DIR:${name}>"
         COMMAND "${CMAKE_COMMAND}" -E touch "${stamp}"
         DEPENDS AlphaEngine::cook "${cook_project}" ${content_files}

@@ -335,6 +335,12 @@ function(alpha_package_game game)
             OUTPUT_VARIABLE patch_against)
         string(APPEND cook_arguments " --patch-against \"${patch_against}\"")
     endif()
+    # The build coordinator the game's build hands its units to
+    # (ALPHAENGINE_BUILD_COORDINATOR, AlphaEngineGame.cmake).
+    _alpha_coordinator_arguments(coordinator_arguments)
+    foreach(argument IN LISTS coordinator_arguments)
+        string(APPEND cook_arguments " \"${argument}\"")
+    endforeach()
     install(CODE "
         set(alpha_cook_output \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}\")
         message(STATUS \"Cooking ${game}'s content into \${alpha_cook_output}\")

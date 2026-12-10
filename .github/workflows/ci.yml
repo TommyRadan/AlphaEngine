@@ -642,14 +642,17 @@ jobs:
   # again. A second coordinator and two alpha_cook --worker runs, one of
   # them dying the same way, cook tests/fixtures/cook_determinism with
   # alpha_cook --coordinator, which must be the same bytes as a local cook
-  # (scripts/compare_cook.py) under the same conditions.
+  # (scripts/compare_cook.py) under the same conditions. Last, tests/consumer
+  # is built and installed with ALPHAENGINE_BUILD_COORDINATOR naming a
+  # coordinator with both kinds of worker, and again without one: each
+  # game's shader table and installed content must be the same bytes.
   # ---------------------------------------------------------------------------
   distributed-build:
     name: distributed build (linux)
     runs-on: ubuntu-24.04
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
-      CCACHE_MAXSIZE: 1G
+      CCACHE_MAXSIZE: 3G
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -757,6 +760,62 @@ jobs:
           made=$(sed -n 's/.* \([0-9][0-9]*\) units made by workers.*/\1/p' "${work}/cook-sender.log")
           echo "units made by workers: ${made}"
           test "${made:-0}" -gt 0
+
+      # tests/consumer built and installed through the coordinator
+      # (ALPHAENGINE_BUILD_COORDINATOR), with the workers of the tools built
+      # above (the same compiler and configuration as the games' engine),
+      # and again without: each game's shader table and installed content
+      # must be the same bytes.
+      - name: A game's build through a coordinator
+        timeout-minutes: 60
+        env:
+          ALPHAENGINE_SHADER_CACHE: "off"
+        run: |
+          set -euo pipefail
+          work="${RUNNER_TEMP}/distributed"
+          mkdir -p "${work}"
+          url=http://127.0.0.1:18561
+          ./Binaries/alpha_build_coordinator --port 18561 --loopback > "${work}/game-coordinator.log" 2>&1 &
+          coordinator=$!
+          sleep 1
+          ./Binaries/alpha_shaderc --worker "${url}" --ddc-shared "${work}/game-shared" \
+            > "${work}/game-shaderc-worker.log" 2>&1 &
+          shaderc_worker=$!
+          ./Binaries/alpha_cook --worker "${url}" --ddc-shared "${work}/game-shared" > "${work}/game-cook-worker.log" 2>&1 &
+          cook_worker=$!
+          for kind in distributed local; do
+            coordinator_args=()
+            if [ "${kind}" = distributed ]; then
+              coordinator_args=(-DALPHAENGINE_BUILD_COORDINATOR="${url}" -DALPHAENGINE_DDC_SHARED="${work}/game-shared")
+            fi
+            cmake -S tests/consumer -B "${work}/consumer-${kind}" -G Ninja \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_C_COMPILER=gcc \
+              -DCMAKE_CXX_COMPILER=g++ \
+              -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+              -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+              -DALPHAENGINE_WARNINGS_AS_ERRORS=ON \
+              -DALPHAENGINE_LTO=OFF \
+              "-DFETCHCONTENT_BASE_DIR=${PWD}/build/_deps" \
+              "${coordinator_args[@]}"
+            cmake --build "${work}/consumer-${kind}" 2>&1 | tee "${work}/consumer-${kind}.log"
+            for game in alpha_consumer_lua alpha_consumer_native; do
+              cmake --install "${work}/consumer-${kind}" --component "${game}" --prefix "${work}/install-${kind}/${game}" \
+                2>&1 | tee -a "${work}/consumer-${kind}.log"
+              mkdir -p "${work}/cooked-${kind}/${game}"
+              cp -R "${work}/install-${kind}/${game}"/content* "${work}/install-${kind}/${game}/project.json" \
+                "${work}/cooked-${kind}/${game}/"
+            done
+          done
+          kill "${shaderc_worker}" "${cook_worker}" "${coordinator}" || true
+          for game in alpha_consumer_lua alpha_consumer_native; do
+            table=$(cd "${work}/consumer-local" && find . -path "*/${game}_shaders/precompiled_shaders_Release.cpp" | head -1)
+            test -n "${table}"
+            cmp "${work}/consumer-local/${table}" "${work}/consumer-distributed/${table}"
+            python3 scripts/compare_cook.py "${work}/cooked-local/${game}" "${work}/cooked-distributed/${game}"
+          done
+          grep -q "units made by workers" "${work}/consumer-distributed.log"
+          grep "units made by workers" "${work}/consumer-distributed.log"
 
       - name: Upload the logs
         if: always()
