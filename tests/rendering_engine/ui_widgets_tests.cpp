@@ -309,3 +309,57 @@ TEST_CASE("ui widgets: a scroll view's content moves up by its offset and its th
     CHECK(rects["news/scroll_thumb"].size().y == doctest::Approx(bar.size().y / 3.0f));
     CHECK(rects["news/scroll_thumb"].min.y == doctest::Approx(bar.min.y + bar.size().y / 6.0f));
 }
+
+TEST_CASE("ui widgets: a dropdown, a dialog and a tooltip are expanded into their parts")
+{
+    ui::document expanded = ui::expand_widgets(document(R"([
+        { "name": "mode", "type": "dropdown", "value": 1,
+          "children": [ { "name": "easy", "type": "label", "text": "Easy" }, { "name": "normal", "type": "label" } ] },
+        { "name": "ask", "type": "dialog", "children": [ { "name": "question", "type": "label", "text": "Quit?" } ] },
+        { "name": "help", "type": "panel", "tooltip": "Shows the help", "position": [100, 100], "size": [40, 30] } ])"));
+
+    ui::widget& dropdown = expanded.widgets[0];
+    CHECK(ui::option_count(dropdown) == 2);
+    REQUIRE(dropdown.children.size() == 2);
+    CHECK(dropdown.children[0].name == "mode/text");
+    // It shows the option its value selects, named as its child is when it has no text.
+    CHECK(dropdown.children[0].text == "normal");
+    const ui::widget& options = dropdown.children[1];
+    CHECK(options.name == "mode/options");
+    CHECK(inline_value(options, "visibility") == "hidden");
+    REQUIRE(options.children.size() == 2);
+    CHECK(options.children[0].name == "mode/option_0");
+    CHECK(options.children[0].children.at(0).text == "Easy");
+    ui::set_dropdown_open(dropdown, true);
+    CHECK(inline_value(dropdown.children[1], "visibility") == "visible");
+    CHECK(ui::set_widget_value(dropdown, 0.0f));
+    CHECK(dropdown.children[0].text == "Easy");
+
+    ui::widget& dialog = expanded.widgets[1];
+    CHECK(inline_value(dialog, "visibility") == "hidden");
+    CHECK(dialog.children.at(0).name == "ask/box");
+    CHECK(dialog.children[0].children.at(0).name == "question");
+    CHECK(ui::set_widget_value(dialog, 1.0f));
+    CHECK(inline_value(dialog, "visibility") == "visible");
+    CHECK(ui::is_modal(ui::widget_kind::dialog));
+
+    ui::widget& help = expanded.widgets[2];
+    const ui::widget& tooltip = help.children.at(0);
+    CHECK(tooltip.name == "help/tooltip");
+    CHECK(tooltip.children.at(0).text == "Shows the help");
+    CHECK(inline_value(tooltip, "visibility") == "hidden");
+    ui::set_tooltip_shown(help, true);
+    CHECK(inline_value(help.children[0], "visibility") == "visible");
+
+    // The tooltip sits under its widget's bottom-left corner.
+    const std::vector<ui::placed_widget> placed = ui::place_document(expanded);
+    for (const ui::placed_widget& entry : placed)
+    {
+        if (entry.source->name == "help/tooltip")
+        {
+            const ui::rect box = entry.rect.resolve(ui::drawable_rect({1280.0f, 720.0f}));
+            CHECK(box.min.x == doctest::Approx(100.0f));
+            CHECK(box.min.y == doctest::Approx(134.0f));
+        }
+    }
+}
