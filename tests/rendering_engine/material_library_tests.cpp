@@ -1244,3 +1244,38 @@ TEST_CASE("material library: a standard material map read with a sampling of its
     made.reset();
     CHECK(fixture.device.sampler_count() == samplers_before);
 }
+
+TEST_CASE("material library: a material builds its variant at the first draw that asks, once for all its maps")
+{
+    namespace re = rendering_engine;
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+    library_fixture fixture;
+
+    std::unique_ptr<re::material> created = fixture.library.create_material("standard");
+    auto* standard = dynamic_cast<re::standard_material*>(created.get());
+    REQUIRE(standard != nullptr);
+    REQUIRE(standard->pipeline().valid());
+    const std::size_t pipelines = fixture.device.pipeline_count();
+    const uint64_t maps = re::keyword_bit(re::material_keyword::use_albedo_map) |
+                          re::keyword_bit(re::material_keyword::use_normal_map) |
+                          re::keyword_bit(re::material_keyword::use_orm_map);
+    const assets::image pixel{1, 1, assets::color{255, 255, 255, 255}};
+    standard->set_albedo_map(pixel);
+    standard->set_normal_map(pixel);
+    standard->set_orm_map(pixel);
+    // The key follows each map at once; nothing is built until a pass asks for the pipeline.
+    CHECK((standard->variant_key().keywords & maps) == maps);
+    CHECK(fixture.device.pipeline_count() == pipelines);
+    // Then the variant of all three maps is built once.
+    CHECK(standard->pipeline().valid());
+    CHECK(fixture.device.pipeline_count() == pipelines + 1);
+    CHECK(standard->pipeline(/*mirrored=*/false) == standard->pipeline());
+    CHECK(fixture.device.pipeline_count() == pipelines + 1);
+    CHECK(fixture.device.pipeline_errors().empty());
+
+    // A change back to a variant the template holds builds nothing new.
+    standard->clear_normal_map();
+    standard->set_normal_map(pixel);
+    CHECK(standard->pipeline().valid());
+    CHECK(fixture.device.pipeline_count() == pipelines + 1);
+}

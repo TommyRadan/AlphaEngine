@@ -352,6 +352,7 @@ namespace rendering_engine
         }
         // The template releases the pipelines these name.
         m_pipeline = {};
+        m_pipeline_due = false;
         m_mirrored_pipeline = {};
         m_depth_prepass_pipelines = {};
         m_surface_prepass_pipelines = {};
@@ -414,6 +415,11 @@ namespace rendering_engine
 
     gpu::pipeline material::pipeline() const
     {
+        if (m_pipeline_due)
+        {
+            m_pipeline_due = false;
+            m_pipeline = m_template->pipeline(m_key);
+        }
         return m_pipeline;
     }
 
@@ -421,7 +427,7 @@ namespace rendering_engine
     {
         if (!mirrored)
         {
-            return m_pipeline;
+            return pipeline();
         }
         if (!m_mirrored_pipeline.valid())
         {
@@ -786,12 +792,13 @@ namespace rendering_engine
         material_params params = m_params;
         params.order_independent = params.order_independent && m_template->order_independent();
         const pipeline_variant_key key = make_pipeline_variant_key(params, m_keywords);
-        if (key == m_key && m_pipeline.valid())
+        if (key == m_key && (m_pipeline.valid() || m_pipeline_due))
         {
             return;
         }
         m_key = key;
-        m_pipeline = m_template->pipeline(key);
+        m_pipeline = {};
+        m_pipeline_due = true;
         // The clockwise and depth pre-pass twins belong to the old key;
         // the next draw that wants one resolves it again through the
         // cache.
