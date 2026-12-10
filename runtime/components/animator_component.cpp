@@ -443,7 +443,7 @@ namespace runtime
             graph.evaluate(graph_pose);
             if (rig.is_valid())
             {
-                rig.evaluate(graph_pose, &graph);
+                rig.evaluate(graph_pose, &graph, static_cast<float>(delta_seconds));
             }
             for (morph_binding& binding : morph_bindings)
             {
@@ -1322,12 +1322,21 @@ namespace runtime
 
     void animator_component::prepare_rig()
     {
-        if (!m_impl || !m_impl->rig.is_valid() || m_impl->rig_points.empty() || !m_impl->skeleton)
+        if (!m_impl || !m_impl->rig.is_valid() || !m_impl->skeleton)
         {
             return;
         }
         impl& state = *m_impl;
-        const math::dmat4 to_model = math::inverse(state.model_to_world(0));
+        const math::dmat4 to_world = state.model_to_world(0);
+        if (state.rig.has_springs())
+        {
+            state.rig.set_model_to_world(to_world);
+        }
+        if (state.rig_points.empty())
+        {
+            return;
+        }
+        const math::dmat4 to_model = math::inverse(to_world);
         for (const auto& [name, at] : state.rig_points)
         {
             state.rig.set_input(name, math::vec3{math::transform_point(to_model, at)});

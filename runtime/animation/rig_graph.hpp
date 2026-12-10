@@ -61,10 +61,23 @@
  *   @c "lerp" (a to b by c), @c "clamp" (a within b and c), @c "negate",
  *   @c "abs", @c "length", @c "distance", @c "normalize", @c "dot",
  *   @c "cross", @c "sin", @c "cos" (of degrees); scalars and vectors mix
- *   where the op allows (a vector times a scalar).
+ *   where the op allows (a vector times a scalar);
+ * - @c "spring": spring bones, the secondary motion of a tail, an antenna
+ *   or a strip of cloth, on the chain from @c "root" down to @c "joint":
+ *   each joint below the root a particle of @c "radius" that keeps its
+ *   velocity, slowed by @c "damping" (per second), pulled towards where the
+ *   pose puts it by @c "stiffness" (per second squared) and by
+ *   @c "gravity" (a model-space acceleration, @c [0, -9.81, 0] by default),
+ *   kept out of the @c "colliders" (spheres, each a @c "joint", an
+ *   @c "offset" in its frame and a @c "radius") and at its bone's length
+ *   from the particle above it, each joint of the chain turned to point at
+ *   the particle below it.
  *
- * The same rig, pose and inputs give the same pose: a rig keeps no state
- * from one evaluation to the next.
+ * The same rig, pose and inputs give the same pose, but for its springs: a
+ * spring keeps its particles from one step to the next, in the skeleton's
+ * model space, carried by how that space moved in the world between them
+ * (@ref rig_instance::set_model_to_world), so a tail lags behind a turn of
+ * the character, swings and settles back.
  */
 
 #pragma once
@@ -163,6 +176,7 @@ namespace runtime::animation
         copy_scale,
         limit,
         math,
+        spring,
     };
 
     enum class rig_space : uint8_t
@@ -200,6 +214,15 @@ namespace runtime::animation
         rig_operand weight;
     };
 
+    /** @brief One collision sphere of a @c spring node, on a joint. */
+    struct rig_collider
+    {
+        std::string joint;
+        // In the joint's frame.
+        core::math::vec3 offset{0.0f, 0.0f, 0.0f};
+        float radius{0.1f};
+    };
+
     /** @brief One node of a rig graph (see the file comment for what each kind reads). */
     struct rig_node
     {
@@ -228,6 +251,12 @@ namespace runtime::animation
         // The slot it writes, for get_position, get_rotation and math.
         std::size_t output{0};
         std::vector<rig_effector> effectors;
+        // A spring's settings, its gravity in the skeleton's model space.
+        float stiffness{0.0f};
+        float damping{2.0f};
+        core::math::vec3 gravity{0.0f, -9.81f, 0.0f};
+        float radius{0.0f};
+        std::vector<rig_collider> colliders;
     };
 
     /**
@@ -309,12 +338,46 @@ namespace runtime::animation
         const rig_value& input(std::size_t index) const noexcept;
 
         /**
-         * @brief Runs the nodes over @p pose (local poses, one per joint),
-         *        reading the parameters of @p graph (null: 0 for each).
+         * @brief Where the skeleton's model space lies in the world for the
+         *        next evaluation, which carries the springs' particles by how
+         *        it moved since the last (the animator hands it over before
+         *        each step); a move of more than @ref spring_reset_distance
+         *        in one step, a teleport, starts the springs again from the
+         *        pose.
          */
-        void evaluate(std::vector<core::math::trs>& pose, const graph_instance* graph = nullptr);
+        void set_model_to_world(const core::math::dmat4& model_to_world) noexcept;
+
+        /** @brief Starts every spring again from the pose of the next evaluation. */
+        void reset_springs() noexcept;
+
+        /** @brief Whether a node of the rig is a spring, which keeps state between steps. */
+        bool has_springs() const noexcept;
+
+        /**
+         * @brief Runs the nodes over @p pose (local poses, one per joint),
+         *        reading the parameters of @p graph (null: 0 for each); the
+         *        springs step by @p delta_seconds (none for 0, which poses
+         *        them where they are).
+         */
+        void
+        evaluate(std::vector<core::math::trs>& pose, const graph_instance* graph = nullptr, float delta_seconds = 0.0f);
+
+        /** @brief How far the model space may move in a step before the springs start again. */
+        static constexpr double spring_reset_distance = 2.0;
 
     private:
+        // A spring node's chain, root first, and its particles below the root.
+        struct spring_state
+        {
+            std::vector<std::size_t> chain;
+            std::vector<std::size_t> collider_joints;
+            std::vector<core::math::vec3> current;
+            std::vector<core::math::vec3> previous;
+            bool live{false};
+        };
+
+        void step_spring(std::size_t node_index, std::vector<core::math::trs>& pose, float weight, float delta_seconds);
+
         rig_value read(const rig_operand& operand, const graph_instance* graph) const;
 
         std::shared_ptr<const rig_graph> m_graph;
@@ -326,9 +389,17 @@ namespace runtime::animation
         std::vector<rig_value> m_slots;
         std::vector<bool> m_moved;
         std::vector<core::math::trs> m_bind_model;
+        // Per node, its spring's state (an empty chain for any other node).
+        std::vector<spring_state> m_springs;
+        // The model space's place in the world as last handed over, and as the springs last stood in it.
+        core::math::dmat4 m_world{1.0};
+        core::math::dmat4 m_simulated_world{1.0};
+        bool m_world_known{false};
+        bool m_simulated_known{false};
 
         // Scratch reused across evaluations.
         std::vector<core::math::trs> m_model;
         std::vector<full_body_effector> m_effectors;
+        std::vector<core::math::vec3> m_targets;
     };
 } // namespace runtime::animation
