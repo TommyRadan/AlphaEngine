@@ -142,8 +142,10 @@ namespace rendering_engine
         pipeline.compute_shader = m_clusters_shader;
         m_clusters_pipeline = gpu.create_compute_pipeline(pipeline);
 
+        // One cluster record (CullCluster, seven float4s): WebGPU binds no
+        // storage array smaller than one element.
         gpu::buffer_descriptor clusters{};
-        clusters.size = 64;
+        clusters.size = 7 * 4 * sizeof(float);
         clusters.usage = gpu::buffer_usage_storage;
         clusters.hint = gpu::buffer_usage_hint::static_data;
         const std::vector<uint8_t> zeros(clusters.size, 0);
