@@ -1174,17 +1174,45 @@ namespace rendering_engine
         m_distance_fields = enabled;
     }
 
-    void asset_cache::queue_distance_field(const std::shared_ptr<mesh_asset>& asset, assets::mesh_data geometry)
+    void asset_cache::set_surface_cards(bool enabled) noexcept
     {
-        auto source = std::make_shared<assets::mesh_data>(std::move(geometry));
-        auto field = std::make_shared<std::optional<assets::mesh_distance_field>>();
-        auto job = std::make_shared<pending_job>();
-        job->run = [source, field] { *field = assets::build_mesh_distance_field(*source); };
-        job->complete = [asset, field]
+        m_surface_cards = enabled;
+    }
+
+    void asset_cache::queue_surface_data(const std::shared_ptr<mesh_asset>& asset,
+                                         assets::mesh_data geometry,
+                                         bool distance_field,
+                                         bool surface_cards)
+    {
+        struct built
         {
-            if (field->has_value())
+            std::optional<assets::mesh_distance_field> field;
+            std::vector<assets::surface_card> cards;
+        };
+        auto source = std::make_shared<assets::mesh_data>(std::move(geometry));
+        auto result = std::make_shared<built>();
+        auto job = std::make_shared<pending_job>();
+        job->run = [source, result, distance_field, surface_cards]
+        {
+            if (distance_field)
             {
-                asset->distance_field = std::make_shared<const assets::mesh_distance_field>(std::move(**field));
+                result->field = assets::build_mesh_distance_field(*source);
+            }
+            if (surface_cards)
+            {
+                result->cards = assets::build_mesh_surface_cards(*source);
+            }
+        };
+        job->complete = [asset, result]
+        {
+            if (result->field.has_value())
+            {
+                asset->distance_field = std::make_shared<const assets::mesh_distance_field>(std::move(*result->field));
+            }
+            if (!result->cards.empty())
+            {
+                asset->surface_cards =
+                    std::make_shared<const std::vector<assets::surface_card>>(std::move(result->cards));
             }
         };
         job->abandon = [] {};
@@ -1399,10 +1427,11 @@ namespace rendering_engine
                                 format == assets::vertex_format::position_color_normal ||
                                 format == assets::vertex_format::position_uv_normal ||
                                 format == assets::vertex_format::position_uv_normal_tangent;
-        if (m_distance_fields && asset->distance_field == nullptr && positioned && !data.indices.empty() &&
-            data.morph_targets.empty())
+        const bool field = m_distance_fields && asset->distance_field == nullptr;
+        const bool cards = m_surface_cards && asset->surface_cards == nullptr;
+        if ((field || cards) && positioned && !data.indices.empty() && data.morph_targets.empty())
         {
-            queue_distance_field(asset, std::move(data));
+            queue_surface_data(asset, std::move(data), field, cards);
         }
         return asset;
     }

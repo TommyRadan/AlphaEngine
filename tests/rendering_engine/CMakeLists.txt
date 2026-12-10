@@ -98,6 +98,7 @@ target_sources(alpha_tests PRIVATE
     subsurface_scattering_tests.cpp
     subsurface_tests.cpp
     surface_target_tests.cpp
+    surface_cache_tests.cpp
     taa_resolve_math_tests.cpp
     temporal_upscaler_tests.cpp
     terrain_tests.cpp

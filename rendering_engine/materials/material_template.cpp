@@ -265,6 +265,10 @@ namespace rendering_engine
             {
                 m_device->destroy(shaders.surface);
             }
+            if (shaders.capture.valid())
+            {
+                m_device->destroy(shaders.capture);
+            }
         }
         m_shaders.clear();
         if (m_record_group.valid())
@@ -397,6 +401,22 @@ namespace rendering_engine
                 shaders.surface = gpu::create_library_shader_module(*m_device, surface, gpu::shader_stage::fragment);
             }
             pipeline_descriptor.fragment_shader = shaders.surface;
+        }
+        if (key.capture)
+        {
+            if (!m_descriptor.surface_capture)
+            {
+                return {};
+            }
+            if (!shaders.capture.valid())
+            {
+                gpu::shader_variant capture = m_descriptor.fragment_shader;
+                capture.defines = variant_defines(key.keywords, m_descriptor.fragment_shader.defines);
+                capture.defines.emplace_back("AE_SURFACE_CAPTURE", "");
+                shaders.capture = gpu::create_library_shader_module(*m_device, capture, gpu::shader_stage::fragment);
+            }
+            pipeline_descriptor.fragment_shader = shaders.capture;
+            pipeline_descriptor.attachments = {surface_capture_attachments()};
         }
         if (!key.mesh)
         {

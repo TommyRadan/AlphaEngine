@@ -81,6 +81,16 @@ namespace rendering_engine
     /** @brief The lowercase name of @p mode (`off`, `auto`, `hdr10`, `scrgb`). */
     ALPHA_API const char* hdr_output_mode_name(hdr_output_mode mode) noexcept;
 
+    /** @brief Where the diffuse indirect light comes from (@ref graphics_settings::global_illumination). */
+    enum class global_illumination_mode
+    {
+        baked,   /**< Lightmaps, irradiance volumes and the environment, as baked or updated. */
+        dynamic, /**< The surface cache and the traces that read it, with no bake. */
+    };
+
+    /** @brief The lowercase name of @p mode (`baked`, `dynamic`). */
+    ALPHA_API const char* global_illumination_mode_name(global_illumination_mode mode) noexcept;
+
     /** @brief The temporal upscaler that resolves the scene to the output resolution (@ref graphics_settings). */
     enum class upscaler_kind
     {
@@ -394,6 +404,36 @@ namespace rendering_engine
          *        init.
          */
         unsigned int dynamic_gi_probe_budget{256};
+
+        /**
+         * @brief Where the diffuse indirect light comes from.
+         *
+         * @c baked, the default, keeps lightmaps, irradiance volumes and the environment. @c dynamic, on a device with
+         * compute, keeps a surface cache of the placed, rigid meshes: the asset cache places surface cards on every
+         * mesh that arrives without them (the cook gives cooked models theirs), and the renderer captures each card of
+         * each mesh proxy into an atlas of albedo, normal, emission and depth, @ref surface_cache_capture_budget cards
+         * a frame (@c rendering_engine::surface_cache). Read once during rendering-engine init.
+         */
+        global_illumination_mode global_illumination{global_illumination_mode::baked};
+
+        /** @brief The smallest and the largest edge @ref surface_cache_resolution takes. */
+        static constexpr uint32_t min_surface_cache_resolution = 256;
+        static constexpr uint32_t max_surface_cache_resolution = 8192;
+
+        /**
+         * @brief The edge of the surface cache's square atlas in texels, rounded down to a power of two; 1024 by
+         *        default (24 MiB). Read once during rendering-engine init.
+         */
+        uint32_t surface_cache_resolution{1024};
+
+        /** @brief The most cards @ref surface_cache_capture_budget takes. */
+        static constexpr uint32_t max_surface_cache_capture_budget = 4096;
+
+        /**
+         * @brief The most surface cards captured into the surface cache a frame, nearest the camera first; 64 by
+         *        default. Read once during rendering-engine init.
+         */
+        uint32_t surface_cache_capture_budget{64};
 
         /** @brief Upper bound of @ref local_light_budget. */
         static constexpr unsigned int max_local_light_budget = 65536;

@@ -485,6 +485,13 @@ namespace rendering_engine
         // clusters the GPU culling kept (see @ref material::mesh_pipeline).
         bool mesh{false};
 
+        // The pipeline captures a surface card into the surface cache's
+        // atlas (lighting/surface_cache.hpp, @ref surface_capture_variant):
+        // the template's fragment stage compiled with @c AE_SURFACE_CAPTURE
+        // writes the surface's albedo, normal and depth and emission into
+        // the atlas's three targets (@ref surface_capture_attachments).
+        bool capture{false};
+
         // The key as one 64-bit word: the keyword mask in the low 49
         // bits (the engine's and a template's own keywords, which never
         // reach the free bits above them), the fixed-function fields
@@ -528,6 +535,16 @@ namespace rendering_engine
     // The depth pre-pass twin of @p key that also draws the surface target:
     // @ref depth_prepass_variant with @c surface set.
     ALPHA_API pipeline_variant_key surface_prepass_variant(const pipeline_variant_key& key);
+
+    // The surface cache's capture twin of @p key: the same keywords (so the
+    // same vertex module and layout) and polygon mode, opaque, both faces
+    // drawn, depth-tested with @c less and written, with @c capture set.
+    ALPHA_API pipeline_variant_key surface_capture_variant(const pipeline_variant_key& key);
+
+    // The formats of the surface cache's atlas a capture draws into:
+    // albedo and coverage (rgba8), the normal and depth (rgba16f) and the
+    // emission (rgba16f), over a depth24 depth.
+    ALPHA_API gpu::attachment_formats surface_capture_attachments();
 
     // The scene-pass twin of @p key for geometry the depth pre-pass has
     // already laid down: the same state with depth writes off and the

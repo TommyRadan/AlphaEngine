@@ -385,6 +385,21 @@ ae_fragment_output ps_main(vertex_output input, bool front_facing : SV_IsFrontFa
 #endif
     return surface_target_texel(shading_normal(input, front_facing), roughness);
 #endif
+#ifdef AE_SURFACE_CAPTURE
+    // The surface cache's capture of a card: the albedo, the shading normal
+    // and the emission, no lighting (include/order_independent.hlsli).
+#ifdef ALPHA_TEST
+    if (cutOut)
+    {
+        discard;
+    }
+#endif
+    float3 capturedEmission = u_material.emissive.rgb * u_material.emissive.a;
+#ifdef USE_EMISSIVE_MAP
+    capturedEmission *= emissiveMap.Sample(emissiveMap_sampler, input.texCoord).rgb;
+#endif
+    return ae_surface_capture_result(albedo, shading_normal(input, front_facing), capturedEmission, input.position);
+#endif
 
     lit_surface surface;
     surface.albedo = albedo;

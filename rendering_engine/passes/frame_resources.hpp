@@ -332,6 +332,7 @@ namespace rendering_engine
     };
 
     struct particle_system;
+    struct surface_cache;
 
     /**
      * @brief The frame's GPU particles (see @c particles/particle_system.hpp):
@@ -342,6 +343,16 @@ namespace rendering_engine
     struct particle_data
     {
         particle_system* system{nullptr};
+    };
+
+    /**
+     * @brief The frame's surface cache (see @c lighting/surface_cache.hpp),
+     *        published while dynamic global illumination runs; the capture
+     *        pass draws its cards.
+     */
+    struct surface_cache_data
+    {
+        surface_cache* cache{nullptr};
     };
 
     class baked_lighting;
@@ -695,6 +706,11 @@ namespace rendering_engine
         // particle simulation pass moves them on and the particle pass draws
         // them.
         inline constexpr resource_key<particle_data> particles{"particles"};
+
+        // The renderer's surface cache, published at the top of every view
+        // while dynamic global illumination runs
+        // (lighting/surface_cache.hpp); the capture pass draws its cards.
+        inline constexpr resource_key<surface_cache_data> surface_cache{"surface_cache"};
 
         // The view's reflection history, published by the screen-space
         // reflection pass on a frame its settings are active: the scene

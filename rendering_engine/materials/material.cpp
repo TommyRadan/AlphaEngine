@@ -355,6 +355,7 @@ namespace rendering_engine
         m_mirrored_pipeline = {};
         m_depth_prepass_pipelines = {};
         m_surface_prepass_pipelines = {};
+        m_surface_capture_pipeline = {};
         m_depth_prepassed_pipelines = {};
         m_mesh_pipelines = {};
         return carried;
@@ -488,6 +489,16 @@ namespace rendering_engine
             twin = m_template->pipeline(surface_prepass_variant(facing_key(mirrored)));
         }
         return twin;
+    }
+
+    gpu::pipeline material::surface_capture_pipeline()
+    {
+        if (!m_surface_capture_pipeline.valid() && m_template->descriptor().surface_capture && !m_params.transparent &&
+            !is_skinned() && (m_key.keywords & keyword_bit(material_keyword::instanced)) == 0)
+        {
+            m_surface_capture_pipeline = m_template->pipeline(surface_capture_variant(facing_key(false)));
+        }
+        return m_surface_capture_pipeline;
     }
 
     gpu::pipeline material::depth_prepassed_pipeline(bool mirrored)
@@ -787,6 +798,7 @@ namespace rendering_engine
         m_mirrored_pipeline = {};
         m_depth_prepass_pipelines = {};
         m_surface_prepass_pipelines = {};
+        m_surface_capture_pipeline = {};
         m_depth_prepassed_pipelines = {};
         m_mesh_pipelines = {};
     }

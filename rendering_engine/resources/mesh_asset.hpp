@@ -110,6 +110,12 @@ namespace rendering_engine
         // from; null for geometry without one. Set and read on the main
         // thread only.
         std::shared_ptr<const assets::mesh_distance_field> distance_field;
+        // The cards the surface cache captures the full level in (copied
+        // from @c assets::mesh_data::surface_cards, or placed on the job
+        // pool and set by @c asset_cache::pump while the renderer's dynamic
+        // global illumination runs); null for geometry without them. Set
+        // and read on the main thread only.
+        std::shared_ptr<const std::vector<assets::surface_card>> surface_cards;
         // Where the clusters sit in the arena's cluster buffer
         // (@ref mesh_arena::cluster_buffer), for the GPU culling, and how
         // many: the whole @ref cluster_hierarchy where the geometry has one,
