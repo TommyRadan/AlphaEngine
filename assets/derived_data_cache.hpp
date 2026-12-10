@@ -79,6 +79,14 @@ namespace assets
         core::sha256 m_hasher;
     };
 
+    /**
+     * @brief Adds the glTF or GLB file @p gltf to @p key as the input
+     *        @c "source", and each file it reads besides (its buffers' and
+     *        images' URIs that are no data URIs, in the order it names them)
+     *        as @c "dependency:<uri>": what keys anything made from a model.
+     */
+    ALPHA_API void add_gltf_files(derived_data_key& key, const std::filesystem::path& gltf);
+
     /** @brief What @ref derived_data_cache::trim did. */
     struct derived_data_trim
     {

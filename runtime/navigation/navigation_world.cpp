@@ -21,6 +21,7 @@
 #include <DetourNavMesh.h>
 #include <DetourNavMeshQuery.h>
 
+#include <assets/derived_data_cache.hpp>
 #include <assets/navmesh_data.hpp>
 #include <core/log.hpp>
 #include <core/math/mat4.hpp>
@@ -269,6 +270,9 @@ namespace runtime::navigation
         std::set<std::pair<int, int>> dirty_tiles;
         std::uint64_t tiles_built{0};
         std::uint64_t tiles_loaded{0};
+        std::uint64_t tiles_cached{0};
+        // Where a full build keeps its tiles by signature; null for none.
+        assets::derived_data_cache* cache{nullptr};
         // The baked mesh whose tiles a full build takes while they match.
         std::shared_ptr<const assets::navmesh::baked_mesh> baked;
         std::vector<agent_state*> agents;
@@ -367,12 +371,39 @@ namespace runtime::navigation
             return true;
         }
 
-        void build_tile(const assets::navmesh::input_geometry& geometry, int x, int z)
+        // The key the tile (x, z), whose inputs have @p signature, is kept under in the derived data cache.
+        std::string tile_key(std::uint64_t signature, int x, int z) const
+        {
+            assets::derived_data_key key{"navmesh_tile", 1};
+            // The settings and the tiling as a bake writes them, with no tiles.
+            assets::navmesh::baked_mesh shape;
+            shape.settings = settings;
+            shape.layout = layout;
+            key.add("settings", assets::navmesh::write_baked_mesh(shape));
+            key.add("tile", std::to_string(x) + "," + std::to_string(z) + ":" + std::to_string(signature));
+            return key.finish();
+        }
+
+        // Builds the tile (x, z), or, given its @p signature and a cache, takes it from the cache when it holds it.
+        void build_tile(const assets::navmesh::input_geometry& geometry,
+                        int x,
+                        int z,
+                        const std::uint64_t* signature = nullptr)
         {
             const dtTileRef existing = mesh->getTileRefAt(x, z, 0);
             if (existing != 0)
             {
                 mesh->removeTile(existing, nullptr, nullptr);
+            }
+            const std::string key = cache != nullptr && signature != nullptr ? tile_key(*signature, x, z) : "";
+            if (!key.empty())
+            {
+                if (std::optional<std::vector<std::byte>> held = cache->get(key))
+                {
+                    add_tile(*held);
+                    ++tiles_cached;
+                    return;
+                }
             }
             std::string error;
             const std::vector<std::byte> data =
@@ -380,6 +411,10 @@ namespace runtime::navigation
             if (!error.empty())
             {
                 LOG_WRN("navigation: tile (%d, %d) was not built: %s", x, z, error.c_str());
+            }
+            else if (!key.empty())
+            {
+                cache->put(key, data);
             }
             add_tile(data);
             ++tiles_built;
@@ -433,9 +468,12 @@ namespace runtime::navigation
 
             std::vector<std::uint64_t> signatures;
             std::map<std::pair<int, int>, const assets::navmesh::baked_tile*> baked_tiles;
-            if (use_baked)
+            if (use_baked || cache != nullptr)
             {
                 signatures = assets::navmesh::tile_signatures(geometry, settings, layout);
+            }
+            if (use_baked)
+            {
                 for (const assets::navmesh::baked_tile& tile : baked->tiles)
                 {
                     baked_tiles[{tile.coordinate.x, tile.coordinate.z}] = &tile;
@@ -454,7 +492,10 @@ namespace runtime::navigation
                         ++loaded;
                         continue;
                     }
-                    build_tile(geometry, x, z);
+                    build_tile(geometry,
+                               x,
+                               z,
+                               signatures.empty() ? nullptr : &signatures[assets::navmesh::tile_index(layout, x, z)]);
                 }
             }
             tiles_loaded += loaded;
@@ -919,6 +960,16 @@ namespace runtime::navigation
     std::uint64_t world::tiles_loaded() const noexcept
     {
         return m_impl->tiles_loaded;
+    }
+
+    std::uint64_t world::tiles_cached() const noexcept
+    {
+        return m_impl->tiles_cached;
+    }
+
+    void world::set_derived_data_cache(assets::derived_data_cache* cache) noexcept
+    {
+        m_impl->cache = cache;
     }
 
     std::optional<assets::navmesh::baked_mesh> world::bake()

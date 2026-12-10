@@ -363,7 +363,8 @@ so the components reach it through `scene::world()` rather than a global.
   the pages a frame needs come from the active camera on the CPU through the same cut rule, `collect_cluster_page_demand`;
   geometry with lightmap UVs or morph targets keeps its whole hierarchy, and the cache logs at debug level which path each paged mesh took;
   `--stats-out` reports the residency as `streaming.clusters`),
-  and tools-build texture hot reload.
+  and tools-build texture hot reload;
+  a tools build keeps each loose glTF import (its lightmap UVs and clusters) in the engine's derived data cache in the cooked model format (`asset_cache::set_derived_data_cache`, `import_loose_gltf`), so a model is imported once while it and its meta stay the same.
   Every file loader also takes a `core::guid`, looked up in the `assets::asset_database` the engine installs (`set_database`), so a reference by GUID survives a rename;
   the path loaders stay.
   In cooked content (an asset manifest in place of the meta files, `assets/cook.hpp`) a texture or glTF load reads the cooked file the database maps its source path to —

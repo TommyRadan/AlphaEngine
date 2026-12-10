@@ -8,6 +8,7 @@ target_sources(alpha_tests PRIVATE
     ambient_occlusion_tests.cpp
     area_light_sampling_tests.cpp
     asset_cache_guid_tests.cpp
+    asset_cache_import_tests.cpp
     atmosphere_tests.cpp
     baked_lighting_tests.cpp
     bindless_tests.cpp

@@ -925,87 +925,6 @@ namespace assets
             return 0;
         }
 
-        // A URI as a relative path: percent escapes decoded.
-        std::string decode_uri(std::string_view uri)
-        {
-            std::string out;
-            for (std::size_t i = 0; i < uri.size(); ++i)
-            {
-                const auto hex = [](char c) -> int
-                {
-                    if (c >= '0' && c <= '9')
-                    {
-                        return c - '0';
-                    }
-                    if (c >= 'a' && c <= 'f')
-                    {
-                        return c - 'a' + 10;
-                    }
-                    if (c >= 'A' && c <= 'F')
-                    {
-                        return c - 'A' + 10;
-                    }
-                    return -1;
-                };
-                if (uri[i] == '%' && i + 2 < uri.size() && hex(uri[i + 1]) >= 0 && hex(uri[i + 2]) >= 0)
-                {
-                    out += static_cast<char>(hex(uri[i + 1]) * 16 + hex(uri[i + 2]));
-                    i += 2;
-                }
-                else
-                {
-                    out += uri[i];
-                }
-            }
-            return out;
-        }
-
-        // The files the glTF or GLB @p file reads besides itself (its buffers' and images' URIs that are no data
-        // URIs), each by its URI, in the order the file names them.
-        std::vector<std::pair<std::string, std::filesystem::path>> gltf_dependencies(const std::filesystem::path& file)
-        {
-            std::vector<std::byte> bytes;
-            if (!core::os::read_file(file, bytes))
-            {
-                return {};
-            }
-            std::string_view text{reinterpret_cast<const char*>(bytes.data()), bytes.size()};
-            // A GLB's JSON is its first chunk: a 12-byte header, then the chunk's length and type.
-            if (bytes.size() >= 20 && text.substr(0, 4) == "glTF" && text.substr(16, 4) == "JSON")
-            {
-                std::uint32_t length = 0;
-                for (int i = 0; i < 4; ++i)
-                {
-                    length |= static_cast<std::uint32_t>(std::to_integer<std::uint8_t>(bytes[12 + i])) << (8 * i);
-                }
-                text = text.substr(20, std::min<std::size_t>(length, bytes.size() - 20));
-            }
-            const nlohmann::json document = nlohmann::json::parse(text, nullptr, false);
-            std::vector<std::pair<std::string, std::filesystem::path>> files;
-            if (!document.is_object())
-            {
-                return files;
-            }
-            for (const char* list : {"buffers", "images"})
-            {
-                const auto entries = document.find(list);
-                if (entries == document.end() || !entries->is_array())
-                {
-                    continue;
-                }
-                for (const nlohmann::json& entry : *entries)
-                {
-                    const auto uri = entry.is_object() ? entry.find("uri") : entry.end();
-                    if (uri != entry.end() && uri->is_string() && !uri->get<std::string>().starts_with("data:"))
-                    {
-                        const std::string decoded = decode_uri(uri->get<std::string>());
-                        files.emplace_back(decoded, file.parent_path() / core::os::utf8_path(decoded));
-                    }
-                }
-            }
-            return files;
-        }
-
         // The operating system, keyed into what a processor makes through the C library's maths (see the file
         // comment of cook.hpp), so a cache shared across systems hands each one its own system's bytes.
         constexpr std::string_view k_platform =
@@ -1037,14 +956,14 @@ namespace assets
             {
                 key.add("platform", k_platform);
             }
-            key.add_file("source", file);
             if (processor == "model")
             {
                 key.add("cooked_model_version", std::to_string(cooked_model_version));
-                for (const auto& [uri, path] : gltf_dependencies(file))
-                {
-                    key.add_file("dependency:" + uri, path);
-                }
+                add_gltf_files(key, file);
+            }
+            else
+            {
+                key.add_file("source", file);
             }
             return key.finish();
         }

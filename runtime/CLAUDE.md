@@ -254,6 +254,7 @@ off-mesh links), builds again only the tiles a moved, added or removed collider 
 answers path queries (`find_path`, `nearest_point`, `raycast`) with Detour and steers the `nav_agent_component`s (`"nav_agent"`) as a DetourCrowd crowd, placing their nodes;
 in tools builds it draws the mesh, its links and the agents' paths (`set_debug_draw`);
 Lua reaches it through the `navigation` table and an agent's component methods.
+a full build takes a tile from the engine's derived data cache when it holds one of the same signature, settings and tiling (`world::set_derived_data_cache`, `tiles_cached`; tools builds over loose content);
 `world::bake` gives the mesh as a baked mesh (`assets/navmesh_data.hpp`),
 which Lua's `navigation.bake(path)` and the command line's `--bake-navmesh <file>` (at the end of the run, `diagnostics.bake_navmesh`;
 `--bake-navmesh-check` compares instead of writing, an error when the file is out of date, since the same scene bakes to the same bytes) write as a `.navmesh` file;

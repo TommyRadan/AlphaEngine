@@ -82,7 +82,8 @@ It holds:
   read as `engine:/<path>`, and `default_font_path`, the font a label that names none draws with);
 - the derived data cache (`derived_data_cache.hpp`: what a processor made, by the SHA-256 of its name, its version and every input, `derived_data_key`,
   in a local store kept under a size limit by trimming the entries used longest ago and an optional shared folder read on a local miss and written after a processor runs,
-  each entry checked against its own digest as it is read; the cook takes every processed asset's output from it, `cook_options::cache`, and counts hits and misses);
+  each entry checked against its own digest as it is read; the cook takes every processed asset's output from it, `cook_options::cache`, and counts hits and misses,
+  and a tools build keeps in it its loose glTF imports, `rendering_engine::import_loose_gltf`, and its navigation tiles by signature, `engine::derived_data`; `add_gltf_files` keys a model with the files it reads);
 - the cook step (`cook.hpp`: `cook_content` / `cook_project`, which the `alpha_cook` tool, `cook_main.cpp`, runs) that writes a project's content as a shipped build loads it —
   - each texture as KTX2 through `encode_ktx2_rgba8` (`ktx2_writer.hpp`: RGBA8 in the meta's colour space, with its mip chain),
   - each string table in its cooked form (`cooked/<guid>.astr`),
