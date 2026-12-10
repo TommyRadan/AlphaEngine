@@ -34,6 +34,7 @@ target_sources(alpha_tests PRIVATE
     draw_records_tests.cpp
     draw_sort_tests.cpp
     draw_state_tests.cpp
+    eye_material_tests.cpp
     film_effects_tests.cpp
     foliage_tests.cpp
     frame_graph_tests.cpp
