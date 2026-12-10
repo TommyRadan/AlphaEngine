@@ -98,7 +98,10 @@ namespace rendering_engine::debug_draw
         }
         else
         {
-            target.proxy = m_world->create_mesh(description, core::math::mat4{});
+            // The segments are in world space: the proxy places them in
+            // render space, and a move of the origin moves it with them.
+            target.proxy =
+                m_world->create_mesh(description, core::math::translate(-core::math::vec3{m_world->render_origin()}));
         }
     }
 } // namespace rendering_engine::debug_draw

@@ -530,8 +530,8 @@ namespace rendering_engine
         }
 
         // The pool holds this view's pages only when this view drew into it
-        // last.
-        if (m_pool_writer != &state)
+        // last, in the same render space.
+        if (m_pool_writer != &state || ctx.render_origin != m_pool_origin)
         {
             m_cache.invalidate_all();
             m_seen.clear();
@@ -539,6 +539,7 @@ namespace rendering_engine
             m_face_used.fill(false);
         }
         m_pool_writer = &state;
+        m_pool_origin = ctx.render_origin;
         ++m_frame;
 
         const light_proxy* sun = nullptr;

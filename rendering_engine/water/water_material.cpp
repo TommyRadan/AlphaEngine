@@ -109,9 +109,12 @@ namespace rendering_engine
         (void)mat.set_vector(names::foam, core::math::vec4{look.foam_width, look.foam_strength, 0.0f, 0.0f});
     }
 
-    void set_water_clock(material& mat, double seconds)
+    void set_water_clock(material& mat, double seconds, const core::math::dvec3& render_origin)
     {
         (void)mat.set_vector(water_material_names::clock,
-                             core::math::vec4{static_cast<float>(seconds), 0.0f, 0.0f, 0.0f});
+                             core::math::vec4{static_cast<float>(seconds),
+                                              static_cast<float>(render_origin.x),
+                                              static_cast<float>(render_origin.y),
+                                              0.0f});
     }
 } // namespace rendering_engine

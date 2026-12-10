@@ -846,6 +846,16 @@ void rendering_engine::renderer::render()
     }
 #endif
 
+    // Render space moved since the last frame (render_origin.hpp): the
+    // particles, which keep positions on the GPU from frame to frame, move
+    // them by the same step. The views' histories keep the origin they
+    // were drawn with and move themselves.
+    const core::math::vec3 origin_shift = m_world.take_origin_shift();
+    if (m_particles != nullptr)
+    {
+        m_particles->shift_origin(origin_shift);
+    }
+
     // HDR output: the encoding asked of the device, the display output
     // pass and the composition target follow graphics.hdr_output, before
     // the pass list is validated and the frame graph compiles.
@@ -975,6 +985,7 @@ void rendering_engine::renderer::render()
     frame.ui_draws = m_ui_draws.draws();
     frame.overlay = m_overlay;
     frame.world = &m_world;
+    frame.render_origin = m_world.render_origin();
     frame.frame_index = m_frame_index;
     // The engine clock ticked at the top of this frame. The frame is drawn
     // on real time, whatever the game's time scale, so the effects that
@@ -1077,7 +1088,7 @@ void rendering_engine::renderer::render()
             // applies the jitter on top of the camera's own matrices) and
             // the camera it came from. A no-camera frame leaves nothing to
             // reproject against.
-            resources.history().end(ctx.active_camera, ctx.active_camera_handle, ctx.jitter);
+            resources.history().end(ctx.active_camera, ctx.active_camera_handle, ctx.jitter, ctx.render_origin);
             resources.last_frame = m_frame_index;
             if (v.on_swapchain())
             {
@@ -1330,7 +1341,8 @@ void rendering_engine::renderer::begin_view(frame_context& ctx,
     // The view's previous unjittered view-projection is only meaningful
     // if its last frame was drawn by this same camera with no cut in
     // between.
-    const view_reprojection reprojection = resources.history().begin(ctx.active_camera, ctx.active_camera_handle);
+    const view_reprojection reprojection =
+        resources.history().begin(ctx.active_camera, ctx.active_camera_handle, ctx.render_origin);
     ctx.prev_jitter = reprojection.previous_jitter;
     ctx.has_prev_view_projection = reprojection.has_previous;
     ctx.prev_view_projection = reprojection.previous_view_projection;

@@ -17,6 +17,7 @@
 #include <rendering_engine/renderer.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
+#include <runtime/render_space.hpp>
 #include <runtime/scene.hpp>
 
 std::shared_ptr<const runtime::reflection_capture_asset>
@@ -64,7 +65,7 @@ void runtime::reflection_probe_component::on_attach(node& owner)
     }
     m_world = world;
     m_proxy = world->create_reflection_probe(rendering_engine::reflection_probe_proxy{});
-    m_placed_version = owner.world_version() + 1;
+    m_placed = render_pose_stamp{owner.world_version() + 1, world->origin_revision()};
     extract(owner);
 }
 
@@ -103,13 +104,17 @@ void runtime::reflection_probe_component::extract(const node& owner)
         return;
     }
 
-    // A move is a new capture point and a new box.
-    const uint64_t version = owner.world_version();
-    if (version != m_placed_version)
+    // A move is a new capture point and a new box; a move of the render
+    // origin alone places the same probe again, captured as it was.
+    const render_pose_stamp placed = render_pose_stamp_of(owner, *m_world);
+    if (placed != m_placed)
     {
-        proxy->world = owner.world_matrix();
-        m_placed_version = version;
-        ++m_revision;
+        proxy->world = render_matrix(owner, *m_world);
+        if (placed.world_version != m_placed.world_version)
+        {
+            ++m_revision;
+        }
+        m_placed = placed;
     }
     proxy->half_extents = m_size * 0.5f;
     proxy->blend_distance = m_blend_distance;

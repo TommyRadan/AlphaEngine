@@ -52,7 +52,7 @@ struct ParticleParams
     float4 planes[6];                        // that view's frustum, inside where dot(xyz, p) + w >= 0
     uint4 counts;                            // x blocks, y emitters, z collision width, w collision height
     uint4 mode;                              // a sort step's x mode, y k, z j
-    uint4 reserved;
+    float4 originShift;                      // xyz how far render space moved since the last simulation
 };
 
 #define PARTICLE_FLAG_RESET 1u

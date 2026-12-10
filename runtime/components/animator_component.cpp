@@ -128,6 +128,8 @@ namespace runtime
         {
             math::vec3 eye{0.0f, 0.0f, 0.0f};
             const math::frustum* frustum{nullptr};
+            // The render origin the camera's eye and frustum are relative to.
+            math::dvec3 origin{};
         };
 
         // The cameras of @p world that render: the active camera, and every
@@ -148,7 +150,8 @@ namespace runtime
                     continue;
                 }
                 views.push_back(animator_view{math::vec3{camera.world.m[12], camera.world.m[13], camera.world.m[14]},
-                                              &camera.frustum});
+                                              &camera.frustum,
+                                              world->render_origin()});
             }
         }
 
@@ -1744,8 +1747,10 @@ namespace runtime
             bool visible = false;
             for (const animator_view& view : views)
             {
-                nearest = std::min(nearest, distance_to(*box, view.eye));
-                visible = visible || view.frustum->intersects(*box);
+                // The box in the camera's render space.
+                const math::aabb seen = math::transform(*box, math::translate(-math::vec3{view.origin}));
+                nearest = std::min(nearest, distance_to(seen, view.eye));
+                visible = visible || view.frustum->intersects(seen);
             }
             return animation::update_interval(settings, nearest, visible);
         }

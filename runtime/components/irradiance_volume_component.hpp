@@ -36,6 +36,7 @@
 #include <core/export.hpp>
 #include <core/math/vec3.hpp>
 #include <rendering_engine/render_proxies.hpp>
+#include <runtime/render_pose_stamp.hpp>
 
 namespace rendering_engine
 {
@@ -140,6 +141,6 @@ namespace runtime
         std::shared_ptr<const assets::irradiance_volume> m_dynamic_probes{};
         rendering_engine::render_world* m_world{nullptr};
         rendering_engine::irradiance_volume_proxy_handle m_proxy{};
-        uint64_t m_placed_version{0};
+        render_pose_stamp m_placed{};
     };
 } // namespace runtime

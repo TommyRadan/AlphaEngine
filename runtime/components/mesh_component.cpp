@@ -26,6 +26,7 @@
 #include <rendering_engine/resources/mesh_asset.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
+#include <runtime/render_space.hpp>
 #include <runtime/scene.hpp>
 
 runtime::mesh_component::mesh_component(rendering_engine::gpu::device& device,
@@ -191,11 +192,11 @@ void runtime::mesh_component::extract(const node& owner)
         m_written_morph_revision = m_morph_revision;
     }
 
-    const uint64_t version = owner.world_version();
-    if (version != m_placed_version)
+    const render_pose_stamp placed = render_pose_stamp_of(owner, *m_world);
+    if (placed != m_placed)
     {
-        m_world->set_mesh_world(m_proxy, owner.world_matrix());
-        m_placed_version = version;
+        m_world->set_mesh_world(m_proxy, render_matrix(owner, *m_world));
+        m_placed = placed;
     }
 }
 
@@ -310,8 +311,8 @@ void runtime::mesh_component::create_proxy(const node& owner)
         return;
     }
 
-    m_proxy = m_world->create_mesh(describe(), owner.world_matrix());
-    m_placed_version = owner.world_version();
+    m_proxy = m_world->create_mesh(describe(), render_matrix(owner, *m_world));
+    m_placed = render_pose_stamp_of(owner, *m_world);
     // The first extraction hands a new proxy the current palette and
     // weights.
     m_written_joints_revision = 0;

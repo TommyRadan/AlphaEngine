@@ -1169,6 +1169,29 @@ jobs:
           shadow --screenshot area-shadow-on.png 2>&1 | tee area-shadow-on.log
           shadow --shadowed-area-lights 0 --screenshot area-shadow-off.png 2>&1 | tee area-shadow-off.log
           python3 tests/fixtures/area_shadow/check_shadow.py area-shadow-on.png area-shadow-off.png
+      # Double-precision positions (tests/fixtures/far_crate): a camera
+      # following a spinning crate 100 km out, and the same scene at the
+      # origin. The renderer draws the far one relative to a render origin
+      # on its 1024 m grid, 352 m from the crate, so it renders as the scene
+      # would 352 m from the world's origin: the two screenshots differ only
+      # where a polygon edge rounds the other way, up to 1 % of the pixels,
+      # where a float world position would put every vertex 8 mm apart.
+      - name: Check a scene 100 km out renders as at the origin
+        if: matrix.name == 'linux-gcc-tools'
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          game="build-consumer/bin/native_game/${{ matrix.configuration_dir }}alpha_consumer_native"
+          rm -rf far-crate
+          cp -r tests/fixtures/far_crate far-crate
+          crate() {
+            ${{ matrix.launcher }} "${game}" --width 640 --height 360 --frames 60 --frame-time 0.0166667 \
+              --fail-on-error "$@"
+          }
+          crate --project far-crate/project.json --screenshot far-crate-far.png 2>&1 | tee far-crate-far.log
+          crate --project far-crate/near.project.json --screenshot far-crate-near.png 2>&1 | tee far-crate-near.log
+          python3 scripts/compare_capture.py image far-crate-far.png far-crate-near.png --max-differing 0.01
       # HDR output's tonemap (tests/fixtures/hdr_output): float captures of
       # the frame with HDR output off and on (scRGB, a peak of 400 nits over
       # a paper white of 100), which check_hdr.py compares: the mid-grey box

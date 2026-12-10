@@ -109,6 +109,13 @@ namespace rendering_engine
          */
         void update(const render_world& world);
 
+        /**
+         * @brief Render space moved by @p shift (render_world::take_origin_shift):
+         *        the next simulation takes it off every live particle in
+         *        world space, and the kept collision depth follows it.
+         */
+        void shift_origin(const core::math::vec3& shift);
+
         /** @brief This frame's statistics (see @ref particle_stats). */
         const particle_stats& stats() const noexcept
         {
@@ -209,6 +216,8 @@ namespace rendering_engine
         gpu::buffer m_collision{};
         bool m_collision_valid{false};
         core::math::mat4 m_collision_view_projection{1.0f};
+        // What shift_origin gathered since the last simulation.
+        core::math::vec3 m_origin_shift{};
         core::math::mat4 m_collision_inverse_view_projection{1.0f};
 
         // The frame's tables (dynamic data, written by update) and the

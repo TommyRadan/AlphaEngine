@@ -149,7 +149,10 @@ namespace rendering_engine
         std::array<uint32_t, 4> counts{};
         // A sort step's mode, k and j (see @ref particle_sort_step).
         std::array<uint32_t, 4> mode{};
-        std::array<uint32_t, 4> reserved{};
+        // In xyz, how far render space moved since the last simulation
+        // (render_world::take_origin_shift), which the simulation takes
+        // off every live particle in world space; w unused.
+        core::math::vec4 origin_shift{};
     };
     static_assert(sizeof(gpu_particle_params) == 336);
 

@@ -20,6 +20,7 @@
 #include <runtime/components/terrain_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
+#include <runtime/render_space.hpp>
 #include <runtime/scene.hpp>
 #include <runtime/scene_assets.hpp>
 
@@ -420,7 +421,7 @@ void runtime::scatter_component::update_proxy(const engine_services* services)
     }
     if (!m_proxy.valid())
     {
-        m_proxy = m_world->create_mesh(m_source->describe(), core::math::mat4{1.0f});
+        m_proxy = m_world->create_mesh(in_render_space(m_source->describe(), *m_world), core::math::mat4{1.0f});
         // A new proxy's snapshot is empty: every record goes to it.
         m_source->set_instance_transforms(0, m_transforms);
         m_described_revision = 0;
@@ -428,7 +429,7 @@ void runtime::scatter_component::update_proxy(const engine_services* services)
     const uint64_t revision = m_source->revision();
     if (revision != m_described_revision)
     {
-        m_world->set_mesh_source(m_proxy, m_source->describe());
+        m_world->set_mesh_source(m_proxy, in_render_space(m_source->describe(), *m_world));
         m_source->write_instances(*m_world, m_proxy);
         m_described_revision = revision;
     }

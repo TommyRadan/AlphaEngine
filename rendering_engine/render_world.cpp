@@ -12,8 +12,10 @@
 #include <core/log.hpp>
 #include <core/math/aabb.hpp>
 #include <core/profiler.hpp>
+#include <rendering_engine/camera/camera.hpp>
 #include <rendering_engine/lighting/environment_probe.hpp>
 #include <rendering_engine/materials/material.hpp>
+#include <rendering_engine/render_origin.hpp>
 #include <rendering_engine/renderables/draw_data.hpp>
 #include <rendering_engine/renderables/vertex_format_check.hpp>
 #include <rendering_engine/resources/mesh_asset.hpp>
@@ -619,6 +621,94 @@ rendering_engine::camera_proxy_handle rendering_engine::render_world::main_camer
         }
     }
     return winner;
+}
+
+bool rendering_engine::render_world::update_render_origin(const core::math::dvec3& eye)
+{
+    const core::math::dvec3 next = next_render_origin(m_render_origin, eye);
+    if (next == m_render_origin)
+    {
+        return false;
+    }
+    set_render_origin(next);
+    return true;
+}
+
+void rendering_engine::render_world::set_render_origin(const core::math::dvec3& origin)
+{
+    if (origin == m_render_origin)
+    {
+        return;
+    }
+    const core::math::vec3 shift = core::math::relative_to(origin, m_render_origin);
+    m_pending_origin_shift += origin - m_render_origin;
+    m_render_origin = origin;
+    ++m_origin_revision;
+
+    // Render space moved by `shift`: every pose kept here moves the other
+    // way. Owners write theirs again relative to the new origin before the
+    // frame (they watch origin_revision), at the double's precision; this
+    // keeps what they do not write in its place, and the poses of the
+    // frame before in step with this frame's.
+    const core::math::mat4 back = core::math::translate(-shift);
+    const std::span<mesh_proxy> meshes = m_meshes.values();
+    for (std::size_t index = 0; index < meshes.size(); ++index)
+    {
+        mesh_proxy& proxy = meshes[index];
+        proxy.previous_world = back * proxy.previous_world;
+        set_mesh_world(m_meshes.handle_at(index), back * proxy.world);
+        if (!proxy.source.placed && proxy.source.bounds.has_value())
+        {
+            proxy.source.bounds = core::math::transform(*proxy.source.bounds, back);
+            proxy.world_bounds = *proxy.source.bounds;
+        }
+        mesh_instances& snapshot = proxy.instances;
+        for (mesh_instance& record : snapshot.records)
+        {
+            record.model.m[12] -= shift.x;
+            record.model.m[13] -= shift.y;
+            record.model.m[14] -= shift.z;
+        }
+        if (!snapshot.records.empty())
+        {
+            snapshot.dirty_begin = 0;
+            snapshot.dirty_end = static_cast<uint32_t>(snapshot.records.size());
+        }
+    }
+    for (particle_proxy& proxy : m_particle_effects.values())
+    {
+        proxy.world = back * proxy.world;
+        proxy.previous_world = back * proxy.previous_world;
+    }
+    for (light_proxy& proxy : m_lights.values())
+    {
+        proxy.position -= shift;
+    }
+    for (decal_proxy& proxy : m_decals.values())
+    {
+        place_decal(back * proxy.world, proxy);
+    }
+    for (camera_proxy& proxy : m_cameras.values())
+    {
+        proxy.world = back * proxy.world;
+        proxy.view = view_matrix_from_world(proxy.world);
+        proxy.frustum = core::math::frustum::from_view_projection(proxy.projection * proxy.view);
+    }
+    for (reflection_probe_proxy& proxy : m_reflection_probes.values())
+    {
+        proxy.world = back * proxy.world;
+    }
+    for (irradiance_volume_proxy& proxy : m_irradiance_volumes.values())
+    {
+        proxy.world = back * proxy.world;
+    }
+}
+
+core::math::vec3 rendering_engine::render_world::take_origin_shift() noexcept
+{
+    const core::math::vec3 shift = m_pending_origin_shift;
+    m_pending_origin_shift = core::math::dvec3{};
+    return shift;
 }
 
 void rendering_engine::render_world::set_drawable_aspect(float aspect_ratio)

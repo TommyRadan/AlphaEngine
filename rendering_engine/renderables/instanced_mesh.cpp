@@ -210,7 +210,24 @@ void rendering_engine::instanced_mesh::write_instances(render_world& world, mesh
     mesh_indirect_args args{};
     args.index_count = mesh() != nullptr ? mesh()->index_count : 0;
     args.instance_count = m_instance_count;
-    world.write_mesh_instances(proxy, m_instances, m_dirty_begin, m_dirty_end, args);
+    // The records place the instances in world space; the proxy holds them
+    // in render space (render_origin.hpp).
+    const core::math::vec3 origin = world.render_origin();
+    if (origin == core::math::vec3{})
+    {
+        world.write_mesh_instances(proxy, m_instances, m_dirty_begin, m_dirty_end, args);
+    }
+    else
+    {
+        m_shifted.assign(m_instances.begin(), m_instances.end());
+        for (mesh_instance& record : m_shifted)
+        {
+            record.model.m[12] -= origin.x;
+            record.model.m[13] -= origin.y;
+            record.model.m[14] -= origin.z;
+        }
+        world.write_mesh_instances(proxy, m_shifted, m_dirty_begin, m_dirty_end, args);
+    }
     m_dirty_begin = 0;
     m_dirty_end = 0;
 }

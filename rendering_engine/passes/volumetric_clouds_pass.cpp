@@ -385,14 +385,20 @@ namespace rendering_engine
             ground_height = ctx.atmosphere.model->settings().ground_height;
         }
         const cloud_lighting lighting = compute_cloud_lighting(clouds, ctx.atmosphere, *ctx.selected_lights);
-        const auto block = pack_cloud_block(clouds,
-                                            lighting,
-                                            planet_radius,
-                                            ground_height,
-                                            camera_position,
-                                            ctx.time_seconds,
-                                            static_cast<float>(ctx.frame_index % noise_frame_period),
-                                            inverse_view_projection);
+        auto block = pack_cloud_block(clouds,
+                                      lighting,
+                                      planet_radius,
+                                      ground_height,
+                                      camera_position,
+                                      ctx.time_seconds,
+                                      static_cast<float>(ctx.frame_index % noise_frame_period),
+                                      inverse_view_projection);
+        // The layer is a pattern of the world: the march's offset, which
+        // the camera's place in render space is added to, takes the render
+        // origin as well.
+        constexpr std::size_t march_offset_x = 12;
+        block[march_offset_x] += static_cast<float>(ctx.render_origin.x);
+        block[march_offset_x + 1] += static_cast<float>(ctx.render_origin.y);
         m_march_offset = gpu::upload(gpu, block.data(), block.size() * sizeof(float)).dynamic_offset();
 
         // The temporal block: this frame's view ray to its place in the

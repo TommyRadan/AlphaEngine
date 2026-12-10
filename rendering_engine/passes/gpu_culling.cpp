@@ -273,6 +273,17 @@ namespace rendering_engine
         m_groups_stale = true;
     }
 
+    void gpu_culling::set_render_origin(const core::math::dvec3& origin)
+    {
+        if (origin != m_previous_origin)
+        {
+            // A point at p now was at p + (origin - previous origin) then.
+            m_previous_view_projection =
+                m_previous_view_projection * core::math::translate(core::math::relative_to(origin, m_previous_origin));
+            m_previous_origin = origin;
+        }
+    }
+
     void gpu_culling::set_cluster_buffer(gpu::buffer clusters)
     {
         m_cluster_buffer = clusters;

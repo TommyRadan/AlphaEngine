@@ -7,6 +7,7 @@
 #include <core/math/math.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <runtime/node.hpp>
+#include <runtime/render_space.hpp>
 #include <runtime/scene.hpp>
 
 runtime::light_component::light_component(std::unique_ptr<rendering_engine::light> light) : m_light{std::move(light)} {}
@@ -31,8 +32,8 @@ void runtime::light_component::on_attach(node& owner)
     // direction: a spot light shines along +X, anything else straight down.
     proxy.direction = m_light->type() == rendering_engine::light_type::spot ? core::math::vec3{1.0f, 0.0f, 0.0f}
                                                                             : core::math::vec3{0.0f, 0.0f, -1.0f};
-    m_placed_version = owner.world_version();
-    rendering_engine::place_light(owner.world_matrix(), proxy);
+    m_placed = render_pose_stamp_of(owner, *world);
+    rendering_engine::place_light(render_matrix(owner, *world), proxy);
 
     m_world = world;
     m_proxy = world->create_light(proxy, m_light->is_enabled());
@@ -81,10 +82,10 @@ void runtime::light_component::extract(const node& owner)
     // rather than through the node.
     m_world->set_light_enabled(m_proxy, m_light->is_enabled());
 
-    const uint64_t version = owner.world_version();
-    if (version != m_placed_version)
+    const render_pose_stamp placed = render_pose_stamp_of(owner, *m_world);
+    if (placed != m_placed)
     {
-        rendering_engine::place_light(owner.world_matrix(), *proxy);
-        m_placed_version = version;
+        rendering_engine::place_light(render_matrix(owner, *m_world), *proxy);
+        m_placed = placed;
     }
 }

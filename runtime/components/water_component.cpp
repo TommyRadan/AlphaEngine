@@ -16,6 +16,7 @@
 #include <rendering_engine/renderer.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
+#include <runtime/render_space.hpp>
 #include <runtime/scene.hpp>
 
 namespace
@@ -187,9 +188,10 @@ void runtime::water_component::extract(const node& owner)
         const core::time& clock = *services->time;
         rendering_engine::set_water_clock(
             *m_material,
-            std::fmax(0.0, clock.fixed_time() - (1.0 - clock.interpolation_alpha()) * clock.fixed_delta_time()));
+            std::fmax(0.0, clock.fixed_time() - (1.0 - clock.interpolation_alpha()) * clock.fixed_delta_time()),
+            m_world->render_origin());
     }
-    const math::mat4 world = owner.world_matrix();
+    const math::mat4 world = render_matrix(owner, *m_world);
     rendering_engine::water_draw_settings settings{};
     settings.body = body;
     settings.size = size;

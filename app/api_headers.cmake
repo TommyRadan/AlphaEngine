@@ -279,6 +279,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/physics/ragdoll.hpp
     runtime/physics/soft_body.hpp
     runtime/reflection.hpp
+    runtime/render_pose_stamp.hpp
     runtime/replication/replicated_component.hpp
     runtime/replication/replication.hpp
     runtime/replication/replication_codec.hpp

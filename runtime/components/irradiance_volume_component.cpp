@@ -17,6 +17,7 @@
 #include <rendering_engine/render_world.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
+#include <runtime/render_space.hpp>
 #include <runtime/scene.hpp>
 
 std::shared_ptr<const runtime::irradiance_volume_asset> runtime::load_irradiance_volume(const std::string& path,
@@ -62,7 +63,7 @@ void runtime::irradiance_volume_component::on_attach(node& owner)
     }
     m_world = world;
     m_proxy = world->create_irradiance_volume(rendering_engine::irradiance_volume_proxy{});
-    m_placed_version = owner.world_version() + 1;
+    m_placed = render_pose_stamp{owner.world_version() + 1, world->origin_revision()};
     extract(owner);
 }
 
@@ -100,11 +101,11 @@ void runtime::irradiance_volume_component::extract(const node& owner)
     {
         return;
     }
-    const uint64_t version = owner.world_version();
-    if (version != m_placed_version)
+    const render_pose_stamp placed = render_pose_stamp_of(owner, *m_world);
+    if (placed != m_placed)
     {
-        proxy->world = owner.world_matrix();
-        m_placed_version = version;
+        proxy->world = render_matrix(owner, *m_world);
+        m_placed = placed;
     }
     proxy->enabled = m_active;
     // The probes, sharing the asset's ownership.

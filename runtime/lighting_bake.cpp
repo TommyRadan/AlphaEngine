@@ -748,7 +748,11 @@ namespace runtime
                 }
                 else
                 {
-                    lights.push_back(*light);
+                    // The proxy is placed in render space; the bake works in
+                    // the world's.
+                    rendering_engine::light_proxy placed = *light;
+                    placed.position += math::vec3{world->render_origin()};
+                    lights.push_back(placed);
                 }
             }
             if (!trace.sky_cube.valid() && !options.sky.has_value() && world->environment() != nullptr)

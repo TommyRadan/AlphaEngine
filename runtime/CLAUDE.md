@@ -118,7 +118,7 @@ The renderer sees a scene's meshes, lights and cameras only through **render ext
   whose height and normal over a world point `water_component::surface_at` and `height_at` (Lua's `node:water()`) find on the CPU at the simulation's clock,
   the game time the fixed steps have reached (`core::time::fixed_time`), as the water material draws them at the time the frame blends the bodies' poses at;
   a light's, camera's or decal's settings, and a particle effect's spawns, controls and world matrices this frame and last, every frame;
-  a pose (from the node's world matrix, for a camera composed with the component's `offset`) only when the node's world-matrix stamp (`node::world_version`) moved;
+  a pose (from the node's world matrix, for a camera composed with the component's `offset`), relative to the render world's origin (`runtime/render_space.hpp`), only when the node's world-matrix stamp (`node::world_version`) or the origin moved (`runtime::render_pose_stamp`);
   a `renderable_component`'s `rendering_engine::mesh_source` description, with an instanced source's changed instance records and draw arguments, only when the source's revision moved;
   a skinned mesh's joint palette, which `animator_component` hands the `mesh_component` (`set_joint_matrices`), only when a new one was set;
   and a `ui_element_component`'s `rendering_engine::ui_element` quads only when the element's revision moved.

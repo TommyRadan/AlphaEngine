@@ -12,6 +12,7 @@
 #include <rendering_engine/resources/asset_cache.hpp>
 #include <rendering_engine/resources/texture_asset.hpp>
 #include <runtime/node.hpp>
+#include <runtime/render_space.hpp>
 #include <runtime/scene.hpp>
 
 namespace
@@ -61,8 +62,8 @@ void runtime::decal_component::on_attach(node& owner)
     rendering_engine::decal_proxy proxy{};
     proxy.settings = m_settings;
     proxy.active = owner.is_effective_active();
-    rendering_engine::place_decal(owner.world_matrix(), proxy);
-    m_placed_version = owner.world_version();
+    rendering_engine::place_decal(render_matrix(owner, *world), proxy);
+    m_placed = render_pose_stamp_of(owner, *world);
     m_placed_size = m_settings.size;
 
     m_world = world;
@@ -105,11 +106,11 @@ void runtime::decal_component::extract(const node& owner)
     }
 
     proxy->settings = m_settings;
-    const uint64_t version = owner.world_version();
-    if (version != m_placed_version || m_settings.size != m_placed_size)
+    const render_pose_stamp placed = render_pose_stamp_of(owner, *m_world);
+    if (placed != m_placed || m_settings.size != m_placed_size)
     {
-        rendering_engine::place_decal(owner.world_matrix(), *proxy);
-        m_placed_version = version;
+        rendering_engine::place_decal(render_matrix(owner, *m_world), *proxy);
+        m_placed = placed;
         m_placed_size = m_settings.size;
     }
 }

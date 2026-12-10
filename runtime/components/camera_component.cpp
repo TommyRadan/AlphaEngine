@@ -14,7 +14,7 @@ runtime::camera_component::camera_component(std::unique_ptr<rendering_engine::ca
 {
 }
 
-core::math::mat4 runtime::camera_component::world_matrix(const node& owner) const
+core::math::dmat4 runtime::camera_component::world_matrix(const node& owner) const
 {
     return owner.world_matrix() * m_offset.get_transform_matrix();
 }
@@ -115,13 +115,16 @@ void runtime::camera_component::extract(const node& owner)
 
     const uint64_t node_version = owner.world_version();
     const uint64_t offset_version = m_offset.get_version();
-    const bool moved = node_version != m_node_version || offset_version != m_offset_version;
+    const uint64_t origin_revision = m_world->origin_revision();
+    const bool moved =
+        node_version != m_node_version || offset_version != m_offset_version || origin_revision != m_origin_revision;
     if (moved)
     {
-        proxy->world = world_matrix(owner);
+        proxy->world = core::math::relative_to(world_matrix(owner), m_world->render_origin());
         proxy->view = rendering_engine::view_matrix_from_world(proxy->world);
         m_node_version = node_version;
         m_offset_version = offset_version;
+        m_origin_revision = origin_revision;
     }
 
     // The camera caches its projection, so this is a copy unless the lens or
