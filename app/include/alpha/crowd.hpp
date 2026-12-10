@@ -22,8 +22,11 @@
  * are simulated more coarsely (@c alpha::crowd::lod_settings), and those
  * nearest can become full nodes, marked with an
  * @c alpha::crowd_agent_component, and go back
- * (@c alpha::crowd::promotion_settings). Scripts reach it as the @c crowd
- * table.
+ * (@c alpha::crowd::promotion_settings). An
+ * @c alpha::crowd_display_component draws the agents by their distance from
+ * the camera: an instanced mesh near, a lighter one farther and a card
+ * farther still (@c alpha::crowd::display_bands). Scripts reach it as the
+ * @c crowd table.
  *
  * @par Stability
  * Experimental: may change or go away in any release, without deprecation
@@ -35,14 +38,17 @@
 #pragma once
 
 #include <runtime/components/crowd_agent_component.hpp>
+#include <runtime/components/crowd_display_component.hpp>
 #include <runtime/components/crowd_lane_component.hpp>
 #include <runtime/crowd/crowd_world.hpp>
+#include <runtime/crowd/display_bands.hpp>
 #include <runtime/crowd/flow_field.hpp>
 #include <runtime/crowd/lane_network.hpp>
 
 namespace alpha
 {
     using runtime::crowd_agent_component;
+    using runtime::crowd_display_component;
     using runtime::crowd_lane_component;
 
     /// Mass crowds: archetypes, agents, goals and queries.

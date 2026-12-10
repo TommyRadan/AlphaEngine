@@ -1409,6 +1409,40 @@ namespace runtime::crowd
                 }
                 rendering_engine::debug_draw::sphere(target, core::math::vec3{field->goal} + lift, 0.5f, flow_color);
             }
+
+            // The levels of detail's bands: a ring around each viewer where the reduced and the minimal begin, and a
+            // mark over each agent (the first few thousand) in its level's colour.
+            const core::math::vec3 level_colors[3] = {{0.3f, 0.9f, 0.3f}, {0.9f, 0.8f, 0.2f}, {0.9f, 0.3f, 0.3f}};
+            constexpr int segments = 64;
+            for (const core::math::dvec3& viewer : self.viewers)
+            {
+                const float distances[2] = {self.lod.reduced_distance, self.lod.minimal_distance};
+                for (int ring = 0; ring < 2; ++ring)
+                {
+                    for (int segment = 0; segment < segments; ++segment)
+                    {
+                        const float a = 6.2831853f * static_cast<float>(segment) / segments;
+                        const float b = 6.2831853f * static_cast<float>(segment + 1) / segments;
+                        const core::math::vec3 center{viewer};
+                        rendering_engine::debug_draw::line(
+                            target,
+                            center +
+                                core::math::vec3{distances[ring] * std::cos(a), distances[ring] * std::sin(a), 0.1f},
+                            center +
+                                core::math::vec3{distances[ring] * std::cos(b), distances[ring] * std::sin(b), 0.1f},
+                            level_colors[ring + 1]);
+                    }
+                }
+            }
+            const std::size_t marked = std::min<std::size_t>(self.positions.size(), 4096);
+            for (std::size_t dense = 0; dense < marked; ++dense)
+            {
+                const core::math::vec3 foot{self.positions[dense]};
+                rendering_engine::debug_draw::line(target,
+                                                   foot,
+                                                   foot + core::math::vec3{0.0f, 0.0f, 2.0f},
+                                                   level_colors[static_cast<int>(self.levels[dense])]);
+            }
         }
     }
 } // namespace runtime::crowd

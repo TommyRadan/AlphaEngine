@@ -442,7 +442,12 @@ namespace runtime::crowd
         void set_debug_draw(bool enabled) noexcept;
         bool debug_draw() const noexcept;
 
-        /** @brief Draws the lanes, their junctions and the flow fields into @p target, when asked to. */
+        /**
+         * @brief Draws the lanes, their junctions, the flow fields and the
+         *        levels of detail's bands (a ring around each viewer where
+         *        each farther level begins, and a mark over each agent in its
+         *        level's colour) into @p target, when asked to.
+         */
         void draw_debug(rendering_engine::render_world& target) const;
 
     private:

@@ -9,6 +9,7 @@
 
 #include <rendering_engine/render_world.hpp>
 #include <runtime/components/camera_component.hpp>
+#include <runtime/components/crowd_display_component.hpp>
 #include <runtime/components/decal_component.hpp>
 #include <runtime/components/fluid_component.hpp>
 #include <runtime/components/foliage_component.hpp>
@@ -82,6 +83,8 @@ void runtime::extract_render_proxies(scene_manager& scenes)
         target.each<terrain_component>([](node& owner, terrain_component& terrain) { terrain.extract(owner); });
         // After the terrains, whose edits the copies follow in the same frame.
         target.each<scatter_component>([](node& owner, scatter_component& scatter) { scatter.extract(owner); });
+        target.each<crowd_display_component>([](node& owner, crowd_display_component& display)
+                                             { display.extract(owner); });
         // After the terrains, which the foliage's plants stand on.
         target.each<foliage_component>([](node& owner, foliage_component& foliage) { foliage.extract(owner); });
         // After the cameras too, whose eye an ocean is drawn around.

@@ -1,0 +1,386 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+#define LOG_CATEGORY "crowd"
+
+#include <runtime/components/crowd_display_component.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <optional>
+#include <utility>
+
+#include <assets/mesh_generators.hpp>
+#include <assets/vertex.hpp>
+#include <core/log.hpp>
+#include <rendering_engine/debug_draw/debug_draw.hpp>
+#include <rendering_engine/materials/material.hpp>
+#include <rendering_engine/render_world.hpp>
+#include <rendering_engine/renderables/instanced_mesh.hpp>
+#include <rendering_engine/resources/mesh_asset.hpp>
+#include <runtime/crowd/crowd_world.hpp>
+#include <runtime/engine_services.hpp>
+#include <runtime/node.hpp>
+#include <runtime/render_space.hpp>
+#include <runtime/scene.hpp>
+#include <runtime/scene_assets.hpp>
+
+namespace
+{
+    namespace math = core::math;
+    using runtime::crowd::display_band;
+
+    // A copy's transform: at the agent's feet, turned about +Z by yaw (+X forward), its origin at offset from them.
+    math::mat4 mesh_transform(const math::dvec3& position, float yaw, const math::vec3& offset)
+    {
+        return math::translate(math::vec3{position}) * math::rotate(yaw, math::vec3{0.0f, 0.0f, 1.0f}) *
+               math::translate(offset);
+    }
+
+    // A card's transform: the XY plane facing +Z stood up on the agent's feet, its face turned to the camera
+    // about +Z, width by height.
+    math::mat4 card_transform(const math::dvec3& position, const math::dvec3& camera, float width, float height)
+    {
+        math::vec3 toward = math::relative_to(camera, position);
+        toward.z = 0.0f;
+        const float length = std::sqrt(math::dot(toward, toward));
+        toward = length > 1.0e-4f ? toward * (1.0f / length) : math::vec3{1.0f, 0.0f, 0.0f};
+        const math::vec3 up{0.0f, 0.0f, 1.0f};
+        const math::vec3 right = math::cross(up, toward);
+        const math::vec3 center = math::vec3{position} + up * (0.5f * height);
+        math::mat4 out{1.0f};
+        float* m = out.data();
+        m[0] = right.x * width;
+        m[1] = right.y * width;
+        m[2] = right.z * width;
+        m[4] = up.x * height;
+        m[5] = up.y * height;
+        m[6] = up.z * height;
+        m[8] = toward.x;
+        m[9] = toward.y;
+        m[10] = toward.z;
+        m[12] = center.x;
+        m[13] = center.y;
+        m[14] = center.z;
+        return out;
+    }
+
+    // The active camera's world position, or nothing without one.
+    std::optional<math::dvec3> camera_position(const rendering_engine::render_world& world)
+    {
+        const rendering_engine::camera_proxy* camera = world.camera(world.active_camera());
+        if (camera == nullptr)
+        {
+            return std::nullopt;
+        }
+        const float* m = camera->world.data();
+        return world.render_origin() + math::dvec3{math::vec3{m[12], m[13], m[14]}};
+    }
+} // namespace
+
+runtime::crowd_display_component::crowd_display_component() = default;
+
+// The proxies go in on_destroy, which the scene calls before it frees the component.
+runtime::crowd_display_component::~crowd_display_component() = default;
+
+runtime::crowd_display_component::crowd_display_component(crowd_display_component&&) noexcept = default;
+runtime::crowd_display_component&
+runtime::crowd_display_component::operator=(crowd_display_component&&) noexcept = default;
+
+runtime::crowd_display_component runtime::crowd_display_component::clone() const
+{
+    crowd_display_component copy;
+    copy.archetype = archetype;
+    copy.bands = bands;
+    copy.mesh_offset = mesh_offset;
+    copy.impostor_width = impostor_width;
+    copy.impostor_height = impostor_height;
+    copy.max_instances = max_instances;
+    copy.m_near_mesh = m_near_mesh;
+    copy.m_near_material = m_near_material;
+    copy.m_mid_mesh = m_mid_mesh;
+    copy.m_mid_material = m_mid_material;
+    copy.m_impostor_material = m_impostor_material;
+    return copy;
+}
+
+void runtime::crowd_display_component::on_attach(node& owner)
+{
+    runtime::scene* scene = owner.scene();
+    m_world = scene != nullptr ? scene->world() : nullptr;
+    m_active = owner.is_effective_active();
+}
+
+void runtime::crowd_display_component::on_destroy()
+{
+    destroy_proxies();
+    m_near = band_draw{};
+    m_mid = band_draw{};
+    m_impostor = band_draw{};
+    m_world = nullptr;
+}
+
+void runtime::crowd_display_component::on_active_changed(node& /*owner*/, bool active)
+{
+    m_active = active;
+    if (!active)
+    {
+        destroy_proxies();
+    }
+}
+
+const std::shared_ptr<rendering_engine::mesh_asset>& runtime::crowd_display_component::near_mesh() const noexcept
+{
+    return m_near_mesh;
+}
+
+void runtime::crowd_display_component::set_near_mesh(std::shared_ptr<rendering_engine::mesh_asset> mesh)
+{
+    m_near_mesh = std::move(mesh);
+}
+
+const std::shared_ptr<rendering_engine::material>& runtime::crowd_display_component::near_material() const noexcept
+{
+    return m_near_material;
+}
+
+void runtime::crowd_display_component::set_near_material(std::shared_ptr<rendering_engine::material> material)
+{
+    m_near_material = std::move(material);
+}
+
+const std::shared_ptr<rendering_engine::mesh_asset>& runtime::crowd_display_component::mid_mesh() const noexcept
+{
+    return m_mid_mesh;
+}
+
+void runtime::crowd_display_component::set_mid_mesh(std::shared_ptr<rendering_engine::mesh_asset> mesh)
+{
+    m_mid_mesh = std::move(mesh);
+}
+
+const std::shared_ptr<rendering_engine::material>& runtime::crowd_display_component::mid_material() const noexcept
+{
+    return m_mid_material;
+}
+
+void runtime::crowd_display_component::set_mid_material(std::shared_ptr<rendering_engine::material> material)
+{
+    m_mid_material = std::move(material);
+}
+
+const std::shared_ptr<rendering_engine::material>& runtime::crowd_display_component::impostor_material() const noexcept
+{
+    return m_impostor_material;
+}
+
+void runtime::crowd_display_component::set_impostor_material(std::shared_ptr<rendering_engine::material> material)
+{
+    m_impostor_material = std::move(material);
+}
+
+std::uint32_t runtime::crowd_display_component::drawn(crowd::display_band band) const noexcept
+{
+    switch (band)
+    {
+    case display_band::near:
+        return static_cast<std::uint32_t>(m_near.transforms.size());
+    case display_band::mid:
+        return static_cast<std::uint32_t>(m_mid.transforms.size());
+    case display_band::impostor:
+        return static_cast<std::uint32_t>(m_impostor.transforms.size());
+    case display_band::hidden:
+        break;
+    }
+    return 0;
+}
+
+void runtime::crowd_display_component::extract(const node& owner)
+{
+    const engine_services* services = services_of(owner);
+    if (m_world == nullptr || services == nullptr || services->crowds == nullptr)
+    {
+        return;
+    }
+    const crowd::crowd_world& crowds = *services->crowds;
+    const std::optional<math::dvec3> camera = camera_position(*m_world);
+
+    std::optional<crowd::archetype_id> only;
+    if (!archetype.empty())
+    {
+        only = crowds.find_archetype(archetype);
+    }
+    m_near.transforms.clear();
+    m_mid.transforms.clear();
+    m_impostor.transforms.clear();
+    const bool cards = m_impostor_material != nullptr;
+    crowds.each(
+        [&](const crowd::agent_view& agent)
+        {
+            if (agent.promoted || (!archetype.empty() && (!only || agent.archetype != *only)))
+            {
+                return;
+            }
+            const std::uint32_t slot = agent.handle.slot;
+            if (slot >= m_band_of_slot.size())
+            {
+                m_band_of_slot.resize(slot + 1, display_band::near);
+                m_heading_of_slot.resize(slot + 1, 0.0f);
+            }
+            float& heading = m_heading_of_slot[slot];
+            if (agent.velocity.x * agent.velocity.x + agent.velocity.y * agent.velocity.y > 1.0e-4f)
+            {
+                heading = std::atan2(agent.velocity.y, agent.velocity.x);
+            }
+            display_band& band = m_band_of_slot[slot];
+            band = camera ? crowd::select_display_band(math::distance(agent.position, *camera), bands, band)
+                          : display_band::near;
+            switch (band)
+            {
+            case display_band::near:
+                if (m_near.transforms.size() < max_instances)
+                {
+                    m_near.transforms.push_back(mesh_transform(agent.position, heading, mesh_offset));
+                }
+                break;
+            case display_band::mid:
+                if (m_mid.transforms.size() < max_instances)
+                {
+                    m_mid.transforms.push_back(mesh_transform(agent.position, heading, mesh_offset));
+                }
+                break;
+            case display_band::impostor:
+                if (cards && camera && m_impostor.transforms.size() < max_instances)
+                {
+                    m_impostor.transforms.push_back(
+                        card_transform(agent.position, *camera, impostor_width, impostor_height));
+                }
+                break;
+            case display_band::hidden:
+                break;
+            }
+        });
+
+    if (!m_active)
+    {
+        return;
+    }
+    if (m_card == nullptr && cards && services->assets != nullptr)
+    {
+        m_card = resolve_mesh_reference(*services->assets,
+                                        assets::mesh_generators::cache_key(assets::mesh_generators::plane{}));
+    }
+    update_draw(m_near, m_near_mesh, m_near_material, true, services);
+    update_draw(m_mid,
+                m_mid_mesh != nullptr ? m_mid_mesh : m_near_mesh,
+                m_mid_material != nullptr ? m_mid_material : m_near_material,
+                true,
+                services);
+    update_draw(m_impostor, m_card, m_impostor_material, false, services);
+
+    if constexpr (rendering_engine::debug_draw::enabled)
+    {
+        if (crowds.debug_draw() && camera)
+        {
+            const math::vec3 center = math::vec3{*camera};
+            const math::vec3 colors[3] = {{0.3f, 0.9f, 0.3f}, {0.9f, 0.8f, 0.2f}, {0.9f, 0.3f, 0.3f}};
+            const float distances[3] = {bands.mid_distance, bands.impostor_distance, bands.max_distance};
+            constexpr int segments = 64;
+            for (int ring = 0; ring < 3; ++ring)
+            {
+                // A circle on the ground under the camera, a band's edge.
+                for (int segment = 0; segment < segments; ++segment)
+                {
+                    const float a = 6.2831853f * static_cast<float>(segment) / segments;
+                    const float b = 6.2831853f * static_cast<float>(segment + 1) / segments;
+                    const math::vec3 from{
+                        center.x + distances[ring] * std::cos(a), center.y + distances[ring] * std::sin(a), 0.1f};
+                    const math::vec3 to{
+                        center.x + distances[ring] * std::cos(b), center.y + distances[ring] * std::sin(b), 0.1f};
+                    rendering_engine::debug_draw::line(*m_world, from, to, colors[ring]);
+                }
+            }
+        }
+    }
+}
+
+void runtime::crowd_display_component::update_draw(band_draw& draw,
+                                                   const std::shared_ptr<rendering_engine::mesh_asset>& mesh,
+                                                   const std::shared_ptr<rendering_engine::material>& material,
+                                                   bool default_material,
+                                                   const engine_services* services)
+{
+    if (mesh == nullptr || (material == nullptr && !default_material))
+    {
+        destroy_proxy(m_world, draw);
+        draw.source.reset();
+        draw.mesh = nullptr;
+        draw.requested = nullptr;
+        draw.material = nullptr;
+        return;
+    }
+    // A change of the mesh or of the material asked for, a cleared one among them (back to the default), makes the
+    // draw again.
+    if (draw.mesh != mesh || draw.requested != material)
+    {
+        destroy_proxy(m_world, draw);
+        draw.source.reset();
+        draw.mesh = mesh;
+        draw.requested = material;
+        draw.material = material;
+        draw.material_failed = false;
+    }
+    if (draw.material == nullptr && !draw.material_failed)
+    {
+        if (services->renderer == nullptr)
+        {
+            return;
+        }
+        standard_material_description description;
+        description.instanced = true;
+        description.tangents = mesh->format == assets::vertex_format::position_uv_normal_tangent;
+        draw.material = acquire_standard_material(*services->renderer, description, services->assets);
+        draw.material_failed = draw.material == nullptr;
+    }
+    if (draw.material == nullptr)
+    {
+        return;
+    }
+    const auto count = static_cast<std::uint32_t>(draw.transforms.size());
+    if (draw.source == nullptr)
+    {
+        draw.source = rendering_engine::instanced_mesh::create(draw.material.get(), std::max(count, 1u));
+        draw.source->set_geometry(draw.mesh);
+    }
+    draw.source->reserve_instances(count);
+    draw.source->set_instance_transforms(0, draw.transforms);
+    draw.source->set_instance_count(count);
+    if (!draw.proxy.valid())
+    {
+        draw.proxy = m_world->create_mesh(in_render_space(draw.source->describe(), *m_world), core::math::mat4{1.0f});
+        draw.described_revision = 0;
+    }
+    const std::uint64_t revision = draw.source->revision();
+    if (revision != draw.described_revision)
+    {
+        m_world->set_mesh_source(draw.proxy, in_render_space(draw.source->describe(), *m_world));
+        draw.source->write_instances(*m_world, draw.proxy);
+        draw.described_revision = revision;
+    }
+}
+
+void runtime::crowd_display_component::destroy_proxies()
+{
+    destroy_proxy(m_world, m_near);
+    destroy_proxy(m_world, m_mid);
+    destroy_proxy(m_world, m_impostor);
+}
+
+void runtime::crowd_display_component::destroy_proxy(rendering_engine::render_world* world, band_draw& draw)
+{
+    if (world != nullptr && draw.proxy.valid())
+    {
+        world->destroy_mesh(draw.proxy);
+    }
+    draw.proxy = {};
+}
