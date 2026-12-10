@@ -32,7 +32,8 @@
  * perceivable, is forgotten at once.
  *
  * **The blackboard.** What a seer perceives goes into its node's behaviour
- * tree blackboard, under the keys its settings name: the nearest target it
+ * tree blackboard (or, on a node with no behaviour tree, its state tree's,
+ * runtime/ai/state_tree.hpp), under the keys its settings name: the nearest target it
  * sees (a node; erased when it sees none), where it last saw the target it
  * saw last (a vector; erased when it remembers none), where it heard the
  * noise it remembers and what made it (a vector and a node; erased once

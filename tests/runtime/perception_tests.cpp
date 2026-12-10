@@ -11,6 +11,7 @@
 #include <string_view>
 
 #include <assets/behavior_tree.hpp>
+#include <assets/state_tree.hpp>
 #include <core/event_engine.hpp>
 #include <core/job_pool.hpp>
 #include <core/math/vec3.hpp>
@@ -19,6 +20,7 @@
 #include <runtime/components/behavior_tree_component.hpp>
 #include <runtime/components/collider_component.hpp>
 #include <runtime/components/perception_component.hpp>
+#include <runtime/components/state_tree_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
 #include <runtime/physics/physics_world.hpp>
@@ -149,6 +151,24 @@ TEST_CASE("perception: a seer sees a target ahead of it, not one behind a wall, 
     fixture.seer->transform.set_rotation(math::vec3{0.0f, 0.0f, 3.14159265f});
     fixture.update();
     CHECK(fixture.sense().sees(thief));
+}
+
+TEST_CASE("perception: a seer with a state tree and no behaviour tree writes into the state tree's blackboard")
+{
+    perception_fixture fixture;
+    fixture.seer->remove_component<runtime::behavior_tree_component>();
+    std::string error;
+    const std::optional<assets::state_tree> tree = assets::parse_state_tree(
+        R"({"format": "alphaengine.state_tree", "version": 1, "root": {"name": "watch"}})", "test", &error);
+    REQUIRE_MESSAGE(tree.has_value(), error);
+    auto* states =
+        fixture.seer->add_component(runtime::state_tree_component{std::make_shared<const assets::state_tree>(*tree)});
+    REQUIRE(states != nullptr);
+    runtime::node& thief = fixture.add_target(math::vec3{8.0f, 0.0f, 0.0f});
+    fixture.update();
+    REQUIRE(states->board() != nullptr);
+    CHECK(states->board()->get_node("target") == &thief);
+    CHECK(states->board()->get_position("last_seen").has_value());
 }
 
 TEST_CASE("perception: a target out of sight is remembered for its memory, then forgotten")

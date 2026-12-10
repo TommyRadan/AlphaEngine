@@ -28,6 +28,7 @@
 #include <runtime/ai/behavior_tree.hpp>
 #include <runtime/ai/blackboard.hpp>
 #include <runtime/components/behavior_tree_component.hpp>
+#include <runtime/components/state_tree_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
 #include <runtime/reflection.hpp>
@@ -592,6 +593,13 @@ namespace runtime::ai
                 if (behavior_tree_component* tree = owner.get_component<behavior_tree_component>())
                 {
                     board = tree->board();
+                }
+                if (board == nullptr)
+                {
+                    if (state_tree_component* states = owner.get_component<state_tree_component>())
+                    {
+                        board = states->board();
+                    }
                 }
             }
             std::vector<std::string_view> names{query.generator.around};

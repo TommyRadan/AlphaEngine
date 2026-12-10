@@ -43,6 +43,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     assets/reflection_capture.hpp
     assets/sdf_font.hpp
     assets/sequence.hpp
+    assets/state_tree.hpp
     assets/string_table.hpp
     assets/tangent.hpp
     assets/texture_decode.hpp
@@ -217,6 +218,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/ai/behavior_tree.hpp
     runtime/ai/blackboard.hpp
     runtime/ai/env_query.hpp
+    runtime/ai/state_tree.hpp
     runtime/ai/perception.hpp
     runtime/animation/animation_clip.hpp
     runtime/animation/animation_graph.hpp
@@ -257,6 +259,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/components/rigidbody_component.hpp
     runtime/components/save_component.hpp
     runtime/components/sequence_player_component.hpp
+    runtime/components/state_tree_component.hpp
     runtime/components/soft_body_component.hpp
     runtime/components/spawn_point_component.hpp
     runtime/components/ui_document_component.hpp

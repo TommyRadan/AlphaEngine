@@ -573,7 +573,7 @@ namespace runtime::ai
 
         task_context context_for(std::uint32_t index)
         {
-            return task_context{*owner, board, tree->nodes[index], services, delta, *self};
+            return task_context{*owner, board, tree->nodes[index], services, delta, self};
         }
 
         void make_leaf(std::uint32_t index)

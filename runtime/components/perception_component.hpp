@@ -88,7 +88,7 @@ namespace runtime
      *        the engine's @c perception system looks for the
      *        @ref perceivable_component nodes of its scene and listens to the
      *        noises gameplay emits, and writes what it perceives into the
-     *        node's behaviour tree blackboard, under the keys its
+     *        node's behaviour tree blackboard (or else its state tree's), under the keys its
      *        @ref settings name. Registered as @c "perception"; with the
      *        engine's physics, whose raycasts are its lines of sight.
      */

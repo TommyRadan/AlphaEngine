@@ -44,6 +44,8 @@ target_sources(alpha_world PRIVATE
     renderable_component.hpp
     sequence_player_component.cpp
     sequence_player_component.hpp
+    state_tree_component.cpp
+    state_tree_component.hpp
     save_component.hpp
     scatter_component.cpp
     scatter_component.hpp

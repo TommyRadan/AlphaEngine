@@ -4,7 +4,9 @@
 /**
  * @file script_leaf.hpp
  * @brief Behaviour tree leaves written in Lua: a @c task or @c condition
- *        leaf that names a @c script (assets/behavior_tree.hpp).
+ *        leaf that names a @c script (assets/behavior_tree.hpp), which a
+ *        state tree's tasks, conditions and evaluators are as well
+ *        (assets/state_tree.hpp).
  *
  * The script returns a table, as a behaviour's does; each leaf of each tree
  * instance gets a @c self of its own over it (with the script's declared

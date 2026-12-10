@@ -322,10 +322,19 @@ what a leaf asks of its own tree while it ticks (a halt, the tree replaced or di
 a tree's live state, each node's last status, its running path and its blackboard, is what a tool reads (`tree_instance::node_states`, `active_path`, `board`);
 Lua reaches a tree through its component's methods and the `blackboard` handle.
 
+**State trees** (`runtime/ai/state_tree.hpp`):
+a `state_tree_component` (`"state_tree"`) runs a state tree asset (`assets/state_tree.hpp`, a `.statetree.json` read with `ai::load_state_tree`, shared while held) on its node through a `state_tree_instance` of its own,
+which the engine's `state_trees` system ticks every frame of game time, beside the behaviour trees:
+it selects from the root down to a leaf state, each the first child whose enter conditions hold, runs the evaluators and then the tasks along the active path,
+and takes the first transition that fires, the leaf's first (on success, failure, a condition, an event sent with `send_event`, or a delay), exiting the old states leaf first and entering the new ones root first;
+its tasks, conditions and evaluators are the behaviour trees' leaves, registered in C++ or written in Lua, handed a `task_context` whose `state_tree` is the instance;
+its live state, the active path, the time in the leaf state and the blackboard, is what a tool reads;
+Lua reaches it through its component's methods (`send_event`, `state`, `blackboard`, ...).
+
 **Environment queries** (`runtime/ai/env_query.hpp`): an `.envquery.json` asset (`assets/env_query.hpp`, read with `ai::load_env_query`, shared while held) generates candidates around a context
 — a grid, rings, points of the navigation mesh (`navigation::world::sample_points`) or the nodes carrying a component
 — and its tests (distance, path length and reachability, direction, a physics line of sight, overlap) filter them and score them by weight and normalisation;
-`ai::query_system`, owned as `engine::queries` (`engine_services::queries`), runs a query for a node (`run`, `run_now`), its contexts resolved as it starts from the names it is handed or the node's behaviour tree blackboard,
+`ai::query_system`, owned as `engine::queries` (`engine_services::queries`), runs a query for a node (`run`, `run_now`), its contexts resolved as it starts from the names it is handed or the node's behaviour tree (or else state tree) blackboard,
 and its `env_queries` system, after the trees, spends a budget of tests a frame over the queue (`set_tests_per_update`), so a query spreads over frames and answers what it would at once,
 then calls each finished query's callback with the best candidate or the sorted list;
 a query whose owner is destroyed is dropped without its callback, and every one before the Lua state closes;
@@ -339,7 +348,7 @@ each seen when a physics raycast on its sight layers, passing through the bodies
 hearing takes the noises gameplay made since the last update (`perception_world::emit_noise`, Lua's `perception.noise`;
 at most `ai::max_noises` wait) within their radius and its hearing range, with what made them;
 it remembers a lost target and a noise for its memory, and writes the nearest target, where it last saw one,
-where it heard one and what made the noise into its node's behaviour tree blackboard under the keys its settings name, each only when it perceives anew (a look that sees a target, a noise heard),
+where it heard one and what made the noise into its node's behaviour tree blackboard (or, without one, its state tree's) under the keys its settings name, each only when it perceives anew (a look that sees a target, a noise heard),
 so a tree may clear one;
 in tools builds it draws the cones of view and hearing (`set_debug_draw`).
 
@@ -523,7 +532,7 @@ The engine's systems (each named, with its order, in `runtime::engine_order`), s
    spawn the glTF models pending in `instantiate_gltf_when_ready`;
    run every scene's `on_update` hooks (`scene_manager::update`: every enabled `behavior::on_update`, in hierarchy order, and any other component's `on_update`);
    advance every sequence player (`sequences`, game time);
-   update what the AI agents see and hear (`perception`, game time, with the engine's physics), tick every behaviour tree (`behavior_trees`, game time)
+   update what the AI agents see and hear (`perception`, game time, with the engine's physics), tick every behaviour tree (`behavior_trees`, game time) and every state tree (`state_trees`, game time)
    and run the environment queries' tests under their budget (`env_queries`, game time);
    build again the navigation mesh's tiles the geometry's changes touched and step the crowd of agents (`navigation`, game time),
    and in tools builds draw the mesh (`navigation_debug`, also while paused);

@@ -91,6 +91,7 @@ namespace runtime::ai
     ALPHA_API std::string_view status_name(status value) noexcept;
 
     struct tree_instance;
+    struct state_tree_instance;
 
     /** @brief What a task or condition is handed when it runs. */
     struct ALPHA_API task_context
@@ -105,8 +106,10 @@ namespace runtime::ai
         const engine_services* services;
         /** @brief Seconds of game time since the tree's last tick. */
         float delta_seconds;
-        /** @brief The tree instance running it. */
-        tree_instance& tree;
+        /** @brief The behaviour tree instance running it; @c nullptr for a state tree's task or evaluator. */
+        tree_instance* tree{nullptr};
+        /** @brief The state tree instance running it (runtime/ai/state_tree.hpp); @c nullptr for a behaviour tree's. */
+        state_tree_instance* state_tree{nullptr};
 
         /** @brief The argument @p name of the leaf, or @c nullptr. */
         const assets::behavior_tree_value* arg(std::string_view name) const;
