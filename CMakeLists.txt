@@ -690,6 +690,12 @@ if(ALPHAENGINE_WITH_METAL)
     include(metal)
 endif()
 
+# WebGPU — the GPU backend at rendering_engine/gpu/backend/webgpu/, on
+# native Dawn (see cmake/webgpu.cmake).
+if(ALPHAENGINE_WITH_WEBGPU)
+    include(webgpu)
+endif()
+
 # Vulkan Memory Allocator — header-only, fetched from upstream and
 # pinned by release tag like the other dependencies. Its CMakeLists
 # exports the GPUOpen::VulkanMemoryAllocator interface target (an
@@ -1441,8 +1447,18 @@ endif()
 # The engine as an installable package a game finds with
 # find_package(AlphaEngine): the install component `sdk` (see
 # cmake/install_package.cmake), which a plain `cmake --install` leaves out.
+# A build with the WebGPU backend makes none: Dawn's static library and the
+# libraries it links are not part of the package.
+if(PROJECT_IS_TOP_LEVEL AND NOT ALPHAENGINE_WITH_WEBGPU)
+    set(alpha_install_package_default ON)
+else()
+    set(alpha_install_package_default OFF)
+endif()
 option(ALPHAENGINE_INSTALL_PACKAGE "Add the install rules of the engine's package (the sdk component)"
-    ${PROJECT_IS_TOP_LEVEL})
+    ${alpha_install_package_default})
+if(ALPHAENGINE_INSTALL_PACKAGE AND ALPHAENGINE_WITH_WEBGPU)
+    message(FATAL_ERROR "ALPHAENGINE_INSTALL_PACKAGE: the engine's package does not carry the WebGPU backend's Dawn")
+endif()
 if(ALPHAENGINE_INSTALL_PACKAGE)
     include(install_package)
 endif()
