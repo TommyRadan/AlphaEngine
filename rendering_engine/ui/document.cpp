@@ -189,7 +189,7 @@ namespace rendering_engine::ui
                        {"name",      "type",     "anchor",        "anchor_min", "anchor_max",   "pivot",    "position",
                         "size",      "rotation", "style",         "color",      "text",         "text_key", "font",
                         "font_size", "layout",   "clip_children", "classes",    "inline_style", "value",    "min",
-                        "max",       "step",     "image",         "children"},
+                        "max",       "step",     "image",         "items",      "children"},
                        where);
             widget result;
             if (!value.contains("name"))
@@ -209,7 +209,7 @@ namespace rendering_engine::ui
             {
                 fail(at + ".type",
                      "expected \"group\", \"panel\", \"label\", \"button\", \"toggle\", \"slider\", "
-                     "\"progress_bar\" or \"image\"");
+                     "\"progress_bar\", \"image\", \"scroll_view\", \"list_view\" or \"tab_view\"");
             }
             result.kind = *kind;
 
@@ -305,6 +305,14 @@ namespace rendering_engine::ui
             if (value.contains("image"))
             {
                 result.image = read_string(value["image"], at + ".image");
+            }
+            if (value.contains("items"))
+            {
+                if (!value["items"].is_number_integer() || value["items"].get<int>() < 0)
+                {
+                    fail(at + ".items", "expected a count of items");
+                }
+                result.items = value["items"].get<int>();
             }
             if (value.contains("classes"))
             {
@@ -473,6 +481,10 @@ namespace rendering_engine::ui
             if (!entry.image.empty())
             {
                 out["image"] = entry.image;
+            }
+            if (entry.items)
+            {
+                out["items"] = *entry.items;
             }
             if (!entry.classes.empty())
             {
@@ -1135,6 +1147,12 @@ namespace rendering_engine::ui
             return "progress_bar";
         case widget_kind::image:
             return "image";
+        case widget_kind::scroll_view:
+            return "scroll_view";
+        case widget_kind::list_view:
+            return "list_view";
+        case widget_kind::tab_view:
+            return "tab_view";
         }
         return "panel";
     }
@@ -1148,7 +1166,10 @@ namespace rendering_engine::ui
                                        widget_kind::toggle,
                                        widget_kind::slider,
                                        widget_kind::progress_bar,
-                                       widget_kind::image})
+                                       widget_kind::image,
+                                       widget_kind::scroll_view,
+                                       widget_kind::list_view,
+                                       widget_kind::tab_view})
         {
             if (kind_name(kind) == name)
             {

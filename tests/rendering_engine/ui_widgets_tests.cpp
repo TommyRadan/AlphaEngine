@@ -3,6 +3,7 @@
 
 #include <doctest/doctest.h>
 
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -192,4 +193,119 @@ TEST_CASE("ui widgets: the built-in look lays a slider's thumb out at its value 
             CHECK(entry.style.border_radius == 4.0f);
         }
     }
+}
+
+TEST_CASE("ui widgets: a scroll offset is held to the content's overflow, and inertia slows to a stop")
+{
+    CHECK(ui::clamp_scroll(-5.0f, 300.0f, 100.0f) == 0.0f);
+    CHECK(ui::clamp_scroll(250.0f, 300.0f, 100.0f) == 200.0f);
+    CHECK(ui::clamp_scroll(50.0f, 80.0f, 100.0f) == 0.0f);
+
+    ui::scroll_motion motion{10.0f, 400.0f};
+    CHECK(ui::step_scroll(motion, 0.1f, 1000.0f, 100.0f));
+    CHECK(motion.offset == doctest::Approx(50.0f));
+    CHECK(motion.velocity < 400.0f);
+    float before = motion.velocity;
+    for (int step = 0; step < 200 && motion.velocity != 0.0f; ++step)
+    {
+        before = motion.velocity;
+        ui::step_scroll(motion, 0.1f, 1000.0f, 100.0f);
+    }
+    CHECK(motion.velocity == 0.0f);
+    CHECK(before > 0.0f);
+    // An end stops it at once.
+    ui::scroll_motion fast{890.0f, 1000.0f};
+    ui::step_scroll(fast, 0.1f, 1000.0f, 100.0f);
+    CHECK(fast.offset == 900.0f);
+    CHECK(fast.velocity == 0.0f);
+}
+
+TEST_CASE("ui widgets: a list shows the rows at its offset, filling its rows to the end")
+{
+    CHECK(ui::visible_rows(0.0f, 20.0f, 100, 6) == ui::row_window{0, 6});
+    CHECK(ui::visible_rows(95.0f, 20.0f, 100, 6) == ui::row_window{4, 6});
+    CHECK(ui::visible_rows(1990.0f, 20.0f, 100, 6) == ui::row_window{94, 6});
+    CHECK(ui::visible_rows(0.0f, 20.0f, 3, 6) == ui::row_window{0, 3});
+    CHECK(ui::visible_rows(0.0f, 20.0f, 0, 6) == ui::row_window{});
+}
+
+TEST_CASE("ui widgets: a scroll view, a list view and a tab view are expanded into their parts")
+{
+    const ui::document expanded = ui::expand_widgets(document(R"([
+        { "name": "news", "type": "scroll_view", "size": [200, 100],
+          "children": [ { "name": "a", "type": "panel" }, { "name": "b", "type": "label", "text": "b" } ] },
+        { "name": "saves", "type": "list_view", "items": 40, "size": [200, 100],
+          "children": [ { "name": "slot", "type": "panel", "size": [200, 30],
+                          "children": [ { "name": "title", "type": "label" } ] } ] },
+        { "name": "menu", "type": "tab_view", "value": 1, "size": [300, 200],
+          "children": [ { "name": "video", "type": "group", "text": "Video" }, { "name": "audio", "type": "group" } ] }
+        ])"));
+
+    const ui::widget& scroll = expanded.widgets[0];
+    REQUIRE(scroll.children.size() == 2);
+    CHECK(scroll.children[0].name == "news/viewport");
+    CHECK(scroll.children[0].clip_children);
+    const ui::widget& content = scroll.children[0].children.at(0);
+    CHECK(content.name == "news/content");
+    REQUIRE(content.children.size() == 2);
+    CHECK(content.children[0].name == "a");
+    CHECK(scroll.children[1].name == "news/scrollbar");
+    CHECK(scroll.children[1].children.at(0).name == "news/scroll_thumb");
+
+    const ui::widget& list = expanded.widgets[1];
+    CHECK(ui::row_height(list) == 30.0f);
+    // A 100-point list of 30-point rows shows four at once, and makes one more.
+    CHECK(ui::row_slots(list) == 5);
+    const ui::widget& rows = list.children[0].children.at(0);
+    CHECK(inline_value(rows, "height") == "1200px");
+    REQUIRE(rows.children.size() == 5);
+    CHECK(rows.children[2].name == "saves/row_2");
+    CHECK(rows.children[2].children.at(0).name == "saves/row_2/title");
+    CHECK(inline_value(rows.children[2], "top") == "60px");
+
+    const ui::widget& tabs = expanded.widgets[2];
+    CHECK(ui::page_count(tabs) == 2);
+    CHECK(ui::widget_value(tabs) == 1.0f);
+    const ui::widget& bar = tabs.children.at(0);
+    REQUIRE(bar.children.size() == 2);
+    CHECK(bar.children[0].name == "menu/tab_0");
+    CHECK(bar.children[0].kind == ui::widget_kind::button);
+    // A tab is titled by its page's text, or its name.
+    CHECK(bar.children[0].children.at(0).text == "Video");
+    CHECK(bar.children[1].children.at(0).text == "audio");
+    const ui::widget& pages = tabs.children.at(1);
+    CHECK(inline_value(pages.children[0], "visibility") == "hidden");
+    CHECK(inline_value(pages.children[1], "visibility") == "visible");
+}
+
+TEST_CASE("ui widgets: a scroll view's content moves up by its offset and its thumb shows the share in view")
+{
+    ui::document expanded = ui::expand_widgets(document(R"([
+        { "name": "news", "type": "scroll_view", "position": [100, 100], "size": [200, 100],
+          "children": [ { "name": "a", "type": "panel", "size": [10, 150] },
+                        { "name": "b", "type": "panel", "size": [10, 150] } ] } ])"));
+    CHECK(ui::place_scroll(expanded.widgets[0], 50.0f, 300.0f, 100.0f));
+    CHECK_FALSE(ui::place_scroll(expanded.widgets[0], 50.0f, 300.0f, 100.0f));
+
+    ui::layout_context context;
+    context.drawable = math::vec2{1280.0f, 720.0f};
+    const std::vector<ui::placed_widget> placed = ui::place_document(expanded, ui::style_document(expanded), context);
+    const ui::rect drawable = ui::drawable_rect(context.drawable);
+    std::map<std::string, ui::rect> rects;
+    std::map<std::string, std::optional<ui::layout_rect>> clips;
+    for (const ui::placed_widget& entry : placed)
+    {
+        rects[entry.source->name] = entry.rect.resolve(drawable);
+        clips[entry.source->name] = entry.clip;
+    }
+    CHECK(rects["news/content"].min.y == doctest::Approx(50.0f));
+    CHECK(rects["news/content"].size().y == doctest::Approx(300.0f));
+    CHECK(rects["b"].min.y == doctest::Approx(200.0f));
+    // Clipped to the viewport.
+    REQUIRE(clips["b"].has_value());
+    CHECK(clips["b"]->resolve(drawable).min.y == doctest::Approx(100.0f));
+    // The thumb, a third of the bar, a sixth of the way down it.
+    const ui::rect bar = rects["news/scrollbar"];
+    CHECK(rects["news/scroll_thumb"].size().y == doctest::Approx(bar.size().y / 3.0f));
+    CHECK(rects["news/scroll_thumb"].min.y == doctest::Approx(bar.min.y + bar.size().y / 6.0f));
 }
