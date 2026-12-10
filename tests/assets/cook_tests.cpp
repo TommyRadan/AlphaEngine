@@ -636,6 +636,42 @@ TEST_CASE("cook: a world's cells get HLODs with fewer triangles than their meshe
         CHECK(document.primitives[0].geometry.indices.size() / 3 < source_triangles);
         CHECK(document.primitives[0].key.ends_with("#mesh0/prim0"));
 
+        // Its material draws with its baked textures, which the manifest maps to cooked KTX2 files: the base
+        // colour green, as the rocks are.
+        const std::string stem = glb.substr(0, glb.size() - std::string_view{".glb"}.size());
+        const nlohmann::json scene_file = nlohmann::json::parse(read(hlod));
+        const nlohmann::json& material = scene_file["nodes"][0]["components"][0]["fields"]["material"]["fields"];
+        CHECK(material["albedo_map"] == stem + ".base_color.png");
+        CHECK(material["normal_map"] == stem + ".normal.png");
+        CHECK(material["orm_map"] == stem + ".orm.png");
+        for (const char* kind : {".base_color.png", ".normal.png", ".orm.png"})
+        {
+            CAPTURE(kind);
+            const std::optional<std::string> texture = cooked.cooked_path_of(stem + kind);
+            REQUIRE(texture.has_value());
+            CHECK(texture->ends_with(".ktx2"));
+            CHECK(mount->exists(*texture));
+        }
+        const std::string albedo = read(*cooked.cooked_path_of(stem + ".base_color.png"));
+        const assets::decoded_texture decoded =
+            assets::decode_texture_bytes(reinterpret_cast<const std::byte*>(albedo.data()),
+                                         albedo.size(),
+                                         "albedo.ktx2",
+                                         assets::color_space::srgb,
+                                         assets::compressed_format_support{});
+        // The cooked texture holds its mip chain, RGBA8, every texel of its largest level green.
+        REQUIRE(decoded.has_levels());
+        REQUIRE(decoded.format == assets::texel_format::rgba8);
+        const std::vector<std::byte>& level = decoded.levels.front();
+        REQUIRE(level.size() == std::size_t{decoded.width} * decoded.height * 4);
+        bool green = true;
+        for (std::size_t at = 0; at < level.size(); at += 4)
+        {
+            green = green && std::to_integer<int>(level[at]) == 0 && std::to_integer<int>(level[at + 1]) == 255 &&
+                    std::to_integer<int>(level[at + 2]) == 0;
+        }
+        CHECK(green);
+
         // Every cook of the same content names the same model.
         if (first_model)
         {

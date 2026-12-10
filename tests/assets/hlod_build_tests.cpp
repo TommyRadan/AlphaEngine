@@ -3,16 +3,20 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cstdint>
+#include <cstring>
 #include <map>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include <assets/hlod_build.hpp>
+#include <assets/image.hpp>
 #include <assets/mesh_data.hpp>
 #include <assets/mesh_generators.hpp>
 #include <assets/vertex.hpp>
+#include <core/math/vec2.hpp>
 #include <core/math/vec3.hpp>
 #include <core/math/vec4.hpp>
 
@@ -226,4 +230,118 @@ TEST_CASE("hlod build: the reduction is held to (0, 1] and the triangles to the 
         text, generate, {}, assets::hlod_options{.reduction = 1.0f, .max_error = 1.0f, .max_triangles = 64});
     REQUIRE(capped.has_value());
     CHECK(capped->mesh.indices.size() / 3 <= 128);
+}
+
+namespace
+{
+    // A node of a unit box at (@p x, 0, 0), its albedo map @p map, white base colour.
+    std::string textured_box(int id, float x, const std::string& map)
+    {
+        const std::string box = assets::mesh_generators::cache_key(assets::mesh_generators::box{});
+        return R"({"id": )" + std::to_string(id) + R"(, "name": "box", "parent": null, "active": true,
+            "transform": {"position": [)" +
+               std::to_string(x) + R"(, 0, 0], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]},
+            "components": [{"type": "mesh", "fields": {"mesh": ")" +
+               box + R"(", "material": {"type": "standard", "fields": {"albedo_map": ")" + map +
+               R"(", "roughness": 0.5, "metalness": 0.25}}}}]})";
+    }
+
+    // The texel of @p texture at @p uv, nearest.
+    assets::color texel_at(const assets::image& texture, core::math::vec2 uv)
+    {
+        const auto x =
+            static_cast<std::uint32_t>(std::clamp(uv.x, 0.0f, 0.9999f) * static_cast<float>(texture.get_width()));
+        const auto y =
+            static_cast<std::uint32_t>(std::clamp(uv.y, 0.0f, 0.9999f) * static_cast<float>(texture.get_height()));
+        return texture.get_pixel(x, y);
+    }
+} // namespace
+
+TEST_CASE("hlod build: a red-textured box and a blue-textured one bake texels that match each box")
+{
+    const std::string text = scene(textured_box(1, -3.0f, "red.png") + "," + textured_box(2, 3.0f, "blue.png"));
+    const assets::image red{4, 4, assets::color{255, 0, 0, 255}};
+    const assets::image blue{4, 4, assets::color{0, 0, 255, 255}};
+    std::vector<std::string> asked;
+    const assets::hlod_texture_loader textures = [&](const std::string& path,
+                                                     const std::string&) -> const assets::image*
+    {
+        asked.push_back(path);
+        return path == "red.png" ? &red : path == "blue.png" ? &blue : nullptr;
+    };
+    std::string error;
+    const std::optional<assets::cell_hlod> hlod =
+        assets::build_textured_cell_hlod(text,
+                                         generate,
+                                         textures,
+                                         assets::hlod_options{.reduction = 1.0f, .max_error = 0.0f},
+                                         {.size = 64, .padding = 2},
+                                         &error);
+    REQUIRE_MESSAGE(hlod.has_value(), error);
+    REQUIRE(hlod->textures.has_value());
+    CHECK(hlod->textures->base_color.get_width() == 64);
+    CHECK(std::find(asked.begin(), asked.end(), "red.png") != asked.end());
+    // Half red, half blue on average.
+    CHECK(hlod->base_color.x == doctest::Approx(0.5f));
+    CHECK(hlod->base_color.z == doctest::Approx(0.5f));
+
+    // At each triangle's centre, the baked texel is the colour of the box the triangle belongs to, by its side.
+    REQUIRE(hlod->mesh.format == assets::vertex_format::position_uv_normal_tangent);
+    std::vector<assets::vertex_position_uv_normal_tangent> records(hlod->mesh.vertex_bytes.size() /
+                                                                   sizeof(assets::vertex_position_uv_normal_tangent));
+    std::memcpy(records.data(), hlod->mesh.vertex_bytes.data(), hlod->mesh.vertex_bytes.size());
+    std::size_t red_triangles = 0;
+    std::size_t blue_triangles = 0;
+    for (std::size_t t = 0; t + 2 < hlod->mesh.indices.size(); t += 3)
+    {
+        const auto& a = records[hlod->mesh.indices[t]];
+        const auto& b = records[hlod->mesh.indices[t + 1]];
+        const auto& c = records[hlod->mesh.indices[t + 2]];
+        const float x = (a.pos.x + b.pos.x + c.pos.x) / 3.0f;
+        const core::math::vec2 uv = (a.uv + b.uv + c.uv) / 3.0f;
+        const assets::color baked = texel_at(hlod->textures->base_color, uv);
+        CAPTURE(x);
+        if (x < 0.0f)
+        {
+            CHECK(baked.r == 255);
+            CHECK(baked.b == 0);
+            ++red_triangles;
+        }
+        else
+        {
+            CHECK(baked.r == 0);
+            CHECK(baked.b == 255);
+            ++blue_triangles;
+        }
+        // The flat faces bake the HLOD's own normal, and the material's roughness and metalness.
+        const assets::color normal = texel_at(hlod->textures->normal, uv);
+        CHECK(normal.b >= 250);
+        const assets::color orm = texel_at(hlod->textures->orm, uv);
+        CHECK(orm.g == 128);
+        CHECK(orm.b == 64);
+    }
+    CHECK(red_triangles == 12);
+    CHECK(blue_triangles == 12);
+}
+
+TEST_CASE("hlod build: the same inputs bake the same textures")
+{
+    const std::string text = scene(textured_box(1, -3.0f, "red.png") + "," + textured_box(2, 3.0f, "blue.png"));
+    const assets::image red{4, 4, assets::color{255, 0, 0, 255}};
+    const assets::hlod_texture_loader textures = [&](const std::string&, const std::string&) { return &red; };
+    const auto bake = [&]
+    { return assets::build_textured_cell_hlod(text, generate, textures, {}, {.size = 32, .padding = 2}); };
+    const std::optional<assets::cell_hlod> first = bake();
+    const std::optional<assets::cell_hlod> second = bake();
+    REQUIRE(first.has_value());
+    REQUIRE(second.has_value());
+    REQUIRE(first->textures.has_value());
+    CHECK(first->mesh.vertex_bytes == second->mesh.vertex_bytes);
+    CHECK(first->mesh.indices == second->mesh.indices);
+    CHECK(std::memcmp(first->textures->base_color.get_pixels(),
+                      second->textures->base_color.get_pixels(),
+                      32 * 32 * sizeof(assets::color)) == 0);
+    CHECK(std::memcmp(first->textures->normal.get_pixels(),
+                      second->textures->normal.get_pixels(),
+                      32 * 32 * sizeof(assets::color)) == 0);
 }

@@ -5,20 +5,23 @@
  * @file hlod_build.hpp
  * @brief A streamed world cell's HLOD: the static meshes of its scene file
  *        merged in world space into one mesh and simplified, with one
- *        colour that stands in for their materials.
+ *        colour that stands in for their materials, or with textures baked
+ *        from them.
  *
- * The cook builds one per cell of a world (assets/cook.hpp).
+ * The cook builds one per cell of a world, textured (assets/cook.hpp).
  */
 
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include <assets/image.hpp>
 #include <assets/mesh_data.hpp>
 #include <core/export.hpp>
 #include <core/math/mat4.hpp>
@@ -37,6 +40,30 @@ namespace assets
         std::size_t max_triangles{65536};
     };
 
+    /** @brief How @ref build_textured_cell_hlod lays out and bakes an HLOD's textures. */
+    struct hlod_bake_options
+    {
+        /** @brief The side of each square texture, in texels. */
+        std::uint32_t size{256};
+        /** @brief The empty texels kept around each chart of the HLOD's UVs, filled from its edge after the bake. */
+        std::uint32_t padding{4};
+    };
+
+    /**
+     * @brief An HLOD's baked textures, all @ref hlod_bake_options::size
+     *        square, laid out by the HLOD mesh's texture coordinates, which
+     *        the standard material samples.
+     */
+    struct hlod_textures
+    {
+        /** @brief sRGB: the source surface's base colour, its material's factor times its albedo map; alpha 255. */
+        image base_color;
+        /** @brief Linear: the source surface's normal in the HLOD's tangent space, encoded as @c n * 0.5 + 0.5. */
+        image normal;
+        /** @brief Linear, as the standard material's ORM map: occlusion (255), roughness and metalness. */
+        image orm;
+    };
+
     /** @brief A cell's HLOD: one mesh in world space, its colour and how many triangles it stands in for. */
     struct cell_hlod
     {
@@ -46,6 +73,13 @@ namespace assets
         core::math::vec4 base_color{1.0f, 1.0f, 1.0f, 1.0f};
         /** @brief The triangles of the meshes merged, before simplification. */
         std::size_t source_triangles{0};
+        /**
+         * @brief The textures @ref build_textured_cell_hlod baked; none from
+         *        @ref build_cell_hlod, or when the HLOD could not be
+         *        unwrapped. With them the mesh's UVs lay the textures out
+         *        and its tangents follow them.
+         */
+        std::optional<hlod_textures> textures;
     };
 
     /** @brief One mesh a cell's HLOD takes: its reference, where the node draws it and its material's colour. */
@@ -63,6 +97,14 @@ namespace assets
         std::string albedo_map;
         /** @brief The GUID the albedo map is named by, when the scene file gives one; empty otherwise. */
         std::string albedo_guid;
+        /** @brief The material's @c roughness, 1 when it names none. */
+        float roughness{1.0f};
+        /** @brief The material's @c metalness, 0 when it names none. */
+        float metalness{0.0f};
+        /** @brief The material's @c orm_map by path (roughness in green, metalness in blue); empty for none. */
+        std::string orm_map;
+        /** @brief The GUID the ORM map is named by, when the scene file gives one; empty otherwise. */
+        std::string orm_guid;
     };
 
     /**
@@ -120,4 +162,38 @@ namespace assets
                                                        const hlod_color_loader& load_color,
                                                        const hlod_options& options = {},
                                                        std::string* error = nullptr);
+
+    /**
+     * @brief The decoded image of the texture file a material names, by
+     *        path and GUID (an sRGB albedo map's texels as stored), or null
+     *        when it cannot be had. The image stays the loader's.
+     */
+    using hlod_texture_loader = std::function<const image*(const std::string& path, const std::string& guid)>;
+
+    /**
+     * @brief Builds the HLOD of the cell whose scene file holds @p scene_text
+     *        as @ref build_cell_hlod does, then bakes its materials into
+     *        textures (@ref hlod_textures).
+     *
+     * The simplified mesh is cut into charts and packed into the unit square
+     * (assets/lightmap_uv.hpp, at @p bake's size and padding), which become
+     * its texture coordinates, and its tangents are derived from them. Each
+     * texel a triangle covers takes the surface of the merged source meshes
+     * nearest its point: that triangle's material's base colour times its
+     * albedo map (from @p load_texture, sampled bilinearly, wrapping, at
+     * the source's own texture coordinates), its normal turned into the
+     * HLOD's tangent frame, and its roughness and metalness times its ORM
+     * map. Texels no triangle covers take the colour of the nearest covered
+     * one within the padding, so filtering never reaches an unbaked texel,
+     * and the HLOD's mean colour beyond it. The same inputs always bake the
+     * same texels. A mesh that cannot be unwrapped keeps its HLOD without
+     * textures. Its @c base_color is the mean colour, as @ref build_cell_hlod
+     * gives it.
+     */
+    ALPHA_API std::optional<cell_hlod> build_textured_cell_hlod(std::string_view scene_text,
+                                                                const hlod_mesh_loader& load_mesh,
+                                                                const hlod_texture_loader& load_texture,
+                                                                const hlod_options& options = {},
+                                                                const hlod_bake_options& bake = {},
+                                                                std::string* error = nullptr);
 } // namespace assets
