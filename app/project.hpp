@@ -52,6 +52,9 @@
  *   which cooks each plugin's content under @c <name>/ in the cooked
  *   content root, where the same paths read with no mount, and leaves it
  *   out of the cooked project. None when left out.
+ * - @c chunks names the content's parts besides the base one, which the cook
+ *   writes one content root each and the engine mounts as they are installed
+ *   (assets/content_chunks.hpp has the form); none when left out.
  * - @c settings holds default settings in the shape of @c settings.json.
  *   They sit between the compiled defaults and the user's settings file, so
  *   the settings file, the environment and the command line still override
@@ -110,6 +113,13 @@ namespace app
 
         /** @brief The project's default settings as a @c settings.json document; empty for none. */
         std::string settings;
+
+        /**
+         * @brief The project's content chunks besides the base one, as the
+         *        JSON of its @c chunks (assets/content_chunks.hpp); empty for
+         *        none.
+         */
+        std::string chunks;
     };
 
     /**

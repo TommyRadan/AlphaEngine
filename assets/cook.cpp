@@ -31,6 +31,7 @@
 #include <assets/cluster_hierarchy.hpp>
 #include <assets/cluster_pages.hpp>
 #include <assets/color.hpp>
+#include <assets/content_chunks.hpp>
 #include <assets/cooked_model.hpp>
 #include <assets/derived_data_cache.hpp>
 #include <assets/engine_content.hpp>
@@ -1084,6 +1085,68 @@ namespace assets
                    importer == "script" || importer == "shader" || importer == "model" || importer == "world";
         }
 
+        // The game's assets each asset of @p records references, by path: every asset of the content root its
+        // text names by path or GUID (a split scene's objects joined, assets/scene_objects.hpp), and the buffers
+        // and images a model reads. The engine's and the plugins' assets are named nowhere here: they stay in the
+        // base chunk.
+        std::map<std::string, std::set<std::string>> asset_references(const asset_database& database,
+                                                                      const std::vector<asset_record>& records)
+        {
+            std::vector<const asset_record*> game;
+            for (const asset_record& record : records)
+            {
+                if (record.path.find(":/") == std::string::npos)
+                {
+                    game.push_back(&record);
+                }
+            }
+            std::map<std::string, std::set<std::string>> references;
+            for (const asset_record* record : game)
+            {
+                const std::optional<std::filesystem::path> file = database.source_path(record->path);
+                if (!file.has_value() || !can_reference(record->importer))
+                {
+                    continue;
+                }
+                std::set<std::string>& named = references[record->path];
+                if (record->importer == "model")
+                {
+                    const std::filesystem::path directory = core::os::utf8_path(record->path).parent_path();
+                    for (const auto& [uri, path] : gltf_dependencies(*file))
+                    {
+                        const std::string target =
+                            core::os::generic_path_to_utf8((directory / core::os::utf8_path(uri)).lexically_normal());
+                        if (database.find(target) != nullptr)
+                        {
+                            named.insert(target);
+                        }
+                    }
+                }
+                std::optional<std::string> text;
+                if (record->importer == "scene")
+                {
+                    text = read_scene_source(*file);
+                }
+                else if (std::string read; core::os::read_text_file(*file, read))
+                {
+                    text = std::move(read);
+                }
+                if (!text.has_value())
+                {
+                    continue;
+                }
+                for (const asset_record* target : game)
+                {
+                    if (target != record && (text->find(target->path) != std::string::npos ||
+                                             text->find(target->guid.to_string()) != std::string::npos))
+                    {
+                        named.insert(target->path);
+                    }
+                }
+            }
+            return references;
+        }
+
         // Engine assets the engine loads on a game asset's behalf when its
         // bytes hold the marker, though they do not name the asset.
         struct implied_reference
@@ -1301,6 +1364,29 @@ namespace assets
                 scenes.insert(record.path);
             }
         }
+        // The chunk each asset is cooked into (assets/content_chunks.hpp), when the project names chunks; a
+        // reference into a chunk its asset's chunk does not require fails the cook, naming both.
+        std::map<std::string, std::string> chunk_of;
+        if (!options.chunks.empty() && !database.cooked())
+        {
+            const std::map<std::string, std::set<std::string>> references = asset_references(database, records);
+            chunk_of = assign_chunks(records, references, options.chunks);
+            for (const chunk_reference_error& error : check_chunk_references(references, chunk_of, options.chunks))
+            {
+                LOG_ERR("cook: %s (chunk '%s') references %s (chunk '%s'), a chunk '%s' does not require",
+                        error.from.c_str(),
+                        error.from_chunk.c_str(),
+                        error.to.c_str(),
+                        error.to_chunk.c_str(),
+                        error.from_chunk.c_str());
+                report.failed.push_back(error.from);
+            }
+        }
+        const auto chunk_name_of = [&](const std::string& path) -> std::string
+        {
+            const auto found = chunk_of.find(path);
+            return found != chunk_of.end() ? found->second : std::string{base_chunk};
+        };
         // An engine or plugin asset the game overrides with its own
         // <prefix>/<path> is not cooked: the manifest gives it the
         // override's cooked file, and the VFS reads the override's source
@@ -1340,6 +1426,8 @@ namespace assets
             }
             const std::optional<std::filesystem::path> source_file = database.source_path(record.path);
             const std::filesystem::path file = source_file.value_or(source_root / core::os::utf8_path(record.path));
+            // The content root of the asset's chunk: the output root for the base.
+            const std::filesystem::path record_root = chunk_root(output_root, chunk_name_of(record.path));
             const std::string& label = record.path;
             try
             {
@@ -1443,7 +1531,7 @@ namespace assets
                     }
                     const std::string cooked =
                         std::string{k_cooked_directory} + "/" + record.guid.to_string() + std::string{extension};
-                    if (!write_bytes(output_root / core::os::utf8_path(cooked), bytes.data(), bytes.size()))
+                    if (!write_bytes(record_root / core::os::utf8_path(cooked), bytes.data(), bytes.size()))
                     {
                         report.failed.push_back(record.path);
                         continue;
@@ -1460,7 +1548,7 @@ namespace assets
                     const std::string cooked =
                         std::string{k_cooked_directory} + "/" + record.guid.to_string() + std::string{audio->extension};
                     if (!write_bytes(
-                            output_root / core::os::utf8_path(cooked), audio->bytes.data(), audio->bytes.size()))
+                            record_root / core::os::utf8_path(cooked), audio->bytes.data(), audio->bytes.size()))
                     {
                         report.failed.push_back(record.path);
                         continue;
@@ -1470,8 +1558,16 @@ namespace assets
                 }
                 else if (record.importer == "world" && from == nullptr)
                 {
-                    std::optional<cooked_world> world = cook_world(file, record, database, source_root, output_root);
-                    if (!world || !write_bytes(output_root / core::os::utf8_path(record.path),
+                    std::optional<cooked_world> world = cook_world(file, record, database, source_root, record_root);
+                    if (world.has_value())
+                    {
+                        // A world's HLODs are its chunk's.
+                        for (const asset_record& hlod : world->records)
+                        {
+                            chunk_of[hlod.path] = chunk_name_of(record.path);
+                        }
+                    }
+                    if (!world || !write_bytes(record_root / core::os::utf8_path(record.path),
                                                world->text.data(),
                                                world->text.size()))
                     {
@@ -1506,14 +1602,14 @@ namespace assets
                         std::string error;
                         const std::optional<std::string> joined = read_scene_source(file, &error);
                         if (!joined.has_value() ||
-                            !write_bytes(output_root / core::os::utf8_path(copied), joined->data(), joined->size()))
+                            !write_bytes(record_root / core::os::utf8_path(copied), joined->data(), joined->size()))
                         {
                             LOG_ERR("cook: the split scene %s could not be joined: %s", label.c_str(), error.c_str());
                             report.failed.push_back(record.path);
                             continue;
                         }
                     }
-                    else if (!copy_asset(file, output_root / core::os::utf8_path(copied)))
+                    else if (!copy_asset(file, record_root / core::os::utf8_path(copied)))
                     {
                         report.failed.push_back(record.path);
                         continue;
@@ -1548,9 +1644,27 @@ namespace assets
             }
         }
 
-        if (!write_asset_manifest(output_root / std::filesystem::path{asset_manifest_name}, records))
+        // A manifest per chunk, each listing its chunk's assets; one for every chunk the project names, so each
+        // mounts as content even when it holds nothing.
+        std::map<std::string, std::vector<asset_record>> by_chunk;
+        by_chunk[std::string{base_chunk}];
+        for (const content_chunk& chunk : options.chunks)
         {
-            report.failed.emplace_back(asset_manifest_name);
+            by_chunk[chunk.name];
+        }
+        for (asset_record& record : records)
+        {
+            const std::string chunk = chunk_name_of(record.path);
+            by_chunk[chunk].push_back(std::move(record));
+        }
+        for (const auto& [chunk, chunk_records] : by_chunk)
+        {
+            const std::filesystem::path root = chunk_root(output_root, chunk);
+            if (!write_asset_manifest(root / std::filesystem::path{asset_manifest_name}, chunk_records))
+            {
+                report.failed.emplace_back(chunk == base_chunk ? std::string{asset_manifest_name}
+                                                               : chunk + "/" + std::string{asset_manifest_name});
+            }
         }
         LOG_INF("cook: %zu textures, %zu models, %zu encoded audio clips, %zu string tables, %zu navigation meshes, "
                 "%zu fractures, %zu IES profiles, %zu reflection probe captures, %zu world cell HLODs, %zu lightmaps, "
@@ -1645,6 +1759,19 @@ namespace assets
             }
             document.erase("plugin_content");
         }
+        // The project's chunks, each cooked into a content root of its own; the cooked project keeps them, as the
+        // engine mounts them by name.
+        if (const auto chunks = document.find("chunks"); chunks != document.end())
+        {
+            std::string error;
+            std::optional<std::vector<content_chunk>> parsed = parse_content_chunks(*chunks, error);
+            if (!parsed.has_value())
+            {
+                LOG_ERR("cook: %s: %s", label.c_str(), error.c_str());
+                return false;
+            }
+            project_options.chunks = std::move(*parsed);
+        }
 
         const cook_report cooked = cook_content(source_root, output_directory / "content", project_options);
         if (report != nullptr)
@@ -1655,19 +1782,34 @@ namespace assets
         document["content_root"] = "content";
         if (project_options.archive)
         {
-            const std::filesystem::path directory = output_directory / "content";
-            const std::filesystem::path archive = output_directory / "content.apak";
-            std::string error;
-            packed = core::write_archive_from_directory(directory, archive, error);
+            std::vector<std::string> chunks{std::string{base_chunk}};
+            for (const content_chunk& chunk : project_options.chunks)
+            {
+                chunks.push_back(chunk.name);
+            }
+            for (const std::string& chunk : chunks)
+            {
+                const std::filesystem::path directory = chunk_root(output_directory / "content", chunk);
+                const std::filesystem::path archive = chunk_root(output_directory / "content.apak", chunk);
+                std::string error;
+                if (core::write_archive_from_directory(directory, archive, error))
+                {
+                    std::filesystem::remove_all(directory, ec);
+                    LOG_INF("cook: packed %s into %s",
+                            chunk == base_chunk ? "the content" : ("the chunk '" + chunk + "'").c_str(),
+                            core::os::path_to_utf8(archive).c_str());
+                }
+                else
+                {
+                    LOG_ERR("cook: could not pack %s into an archive: %s",
+                            core::os::path_to_utf8(directory).c_str(),
+                            error.c_str());
+                    packed = false;
+                }
+            }
             if (packed)
             {
-                std::filesystem::remove_all(directory, ec);
                 document["content_root"] = "content.apak";
-                LOG_INF("cook: packed the content into %s", core::os::path_to_utf8(archive).c_str());
-            }
-            else
-            {
-                LOG_ERR("cook: could not pack the content into an archive: %s", error.c_str());
             }
         }
         const std::string written = document.dump(4) + "\n";

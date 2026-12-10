@@ -620,6 +620,16 @@ namespace assets
             record.path = path;
             record.importer = meta.importer;
             record.settings = meta.document.value("settings", nlohmann::json::object());
+            if (const auto labels = meta.document.find("labels"); labels != meta.document.end() && labels->is_array())
+            {
+                for (const nlohmann::json& label : *labels)
+                {
+                    if (label.is_string())
+                    {
+                        record.labels.push_back(label.get<std::string>());
+                    }
+                }
+            }
             m_records.push_back(std::move(record));
         };
 

@@ -28,8 +28,10 @@
  * a source asset into its runtime form; loading a source asset directly
  * does not read them. @c source_hash is the 64-bit FNV-1a digest of the
  * asset file's bytes, as 16 lowercase hex digits, which is what tells a
- * moved file from a new one (below). A key the format does not list is
- * kept when the meta is rewritten.
+ * moved file from a new one (below). An optional @c labels array of
+ * strings tags the asset for a project's content chunks
+ * (assets/content_chunks.hpp). A key the format does not list is kept when
+ * the meta is rewritten.
  *
  * **Scanning.** @ref asset_database::scan walks the content root (hidden
  * entries, whose name starts with a dot, are skipped) and, for every file
@@ -180,6 +182,12 @@ namespace assets
          *        the source itself is what loads.
          */
         std::string cooked;
+        /**
+         * @brief The labels its meta's @c "labels" holds (strings), which a
+         *        project's content chunks may claim assets by
+         *        (assets/content_chunks.hpp); none in cooked content.
+         */
+        std::vector<std::string> labels;
     };
 
     /** @brief The name of the asset manifest at the root of cooked content. */

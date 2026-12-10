@@ -137,7 +137,8 @@ There is no `docs/` tree: reference material lives in doxygen comments next to t
   `--engine-asset engine:/<path>` keeps one a native module loads),
   and an asset manifest in place of the `.meta` files — and writes a `project.json` beside it,
   so the game's executable runs the cooked build with `--project <output dir>` with no source model or image present;
-  `alpha_cook --archive` packs the cooked content into one archive, `<output dir>/content.apak`, which the engine mounts as its content root.
+  `alpha_cook --archive` packs the cooked content into one archive, `<output dir>/content.apak`, which the engine mounts as its content root;
+  a project's `chunks` (`assets/content_chunks.hpp`) cook each into a content root of its own beside it, `content.<chunk>` or `content.<chunk>.apak`, and a reference into a chunk the referencing asset's chunk does not require fails the cook, naming both.
   The cook is deterministic: the same sources and metas cooked by the same tool build on the same OS give the same bytes, wherever they lie;
   `alpha_cook --frozen`, what a build machine runs, writes no meta file and fails, naming the file, where a source has no meta or a meta would be rewritten;
   `scripts/compare_cook.py <a> <b>` lists the files two cooks differ in (inside an archive too).

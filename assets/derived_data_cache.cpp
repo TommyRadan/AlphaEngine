@@ -209,53 +209,53 @@ namespace assets
             return out;
         }
 
-        // The files the glTF or GLB @p file reads besides itself (its buffers' and images' URIs that are no data
-        // URIs), each by its URI, in the order the file names them.
-        std::vector<std::pair<std::string, std::filesystem::path>> gltf_dependencies(const std::filesystem::path& file)
+    } // namespace
+
+    // The files the glTF or GLB @p file reads besides itself (its buffers' and images' URIs that are no data
+    // URIs), each by its URI, in the order the file names them.
+    std::vector<std::pair<std::string, std::filesystem::path>> gltf_dependencies(const std::filesystem::path& file)
+    {
+        std::vector<std::byte> bytes;
+        if (!core::os::read_file(file, bytes))
         {
-            std::vector<std::byte> bytes;
-            if (!core::os::read_file(file, bytes))
+            return {};
+        }
+        std::string_view text{reinterpret_cast<const char*>(bytes.data()), bytes.size()};
+        // A GLB's JSON is its first chunk: a 12-byte header, then the chunk's length and type.
+        if (bytes.size() >= 20 && text.substr(0, 4) == "glTF" && text.substr(16, 4) == "JSON")
+        {
+            std::uint32_t length = 0;
+            for (int i = 0; i < 4; ++i)
             {
-                return {};
+                length |= static_cast<std::uint32_t>(std::to_integer<std::uint8_t>(bytes[12 + i])) << (8 * i);
             }
-            std::string_view text{reinterpret_cast<const char*>(bytes.data()), bytes.size()};
-            // A GLB's JSON is its first chunk: a 12-byte header, then the chunk's length and type.
-            if (bytes.size() >= 20 && text.substr(0, 4) == "glTF" && text.substr(16, 4) == "JSON")
-            {
-                std::uint32_t length = 0;
-                for (int i = 0; i < 4; ++i)
-                {
-                    length |= static_cast<std::uint32_t>(std::to_integer<std::uint8_t>(bytes[12 + i])) << (8 * i);
-                }
-                text = text.substr(20, std::min<std::size_t>(length, bytes.size() - 20));
-            }
-            const nlohmann::json document = nlohmann::json::parse(text, nullptr, false);
-            std::vector<std::pair<std::string, std::filesystem::path>> files;
-            if (!document.is_object())
-            {
-                return files;
-            }
-            for (const char* list : {"buffers", "images"})
-            {
-                const auto entries = document.find(list);
-                if (entries == document.end() || !entries->is_array())
-                {
-                    continue;
-                }
-                for (const nlohmann::json& entry : *entries)
-                {
-                    const auto uri = entry.is_object() ? entry.find("uri") : entry.end();
-                    if (uri != entry.end() && uri->is_string() && !uri->get<std::string>().starts_with("data:"))
-                    {
-                        const std::string decoded = decode_uri(uri->get<std::string>());
-                        files.emplace_back(decoded, file.parent_path() / core::os::utf8_path(decoded));
-                    }
-                }
-            }
+            text = text.substr(20, std::min<std::size_t>(length, bytes.size() - 20));
+        }
+        const nlohmann::json document = nlohmann::json::parse(text, nullptr, false);
+        std::vector<std::pair<std::string, std::filesystem::path>> files;
+        if (!document.is_object())
+        {
             return files;
         }
-
-    } // namespace
+        for (const char* list : {"buffers", "images"})
+        {
+            const auto entries = document.find(list);
+            if (entries == document.end() || !entries->is_array())
+            {
+                continue;
+            }
+            for (const nlohmann::json& entry : *entries)
+            {
+                const auto uri = entry.is_object() ? entry.find("uri") : entry.end();
+                if (uri != entry.end() && uri->is_string() && !uri->get<std::string>().starts_with("data:"))
+                {
+                    const std::string decoded = decode_uri(uri->get<std::string>());
+                    files.emplace_back(decoded, file.parent_path() / core::os::utf8_path(decoded));
+                }
+            }
+        }
+        return files;
+    }
 
     void add_gltf_files(derived_data_key& key, const std::filesystem::path& gltf)
     {

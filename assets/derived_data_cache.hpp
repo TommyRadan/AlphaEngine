@@ -43,6 +43,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <core/export.hpp>
@@ -86,6 +87,15 @@ namespace assets
      *        as @c "dependency:<uri>": what keys anything made from a model.
      */
     ALPHA_API void add_gltf_files(derived_data_key& key, const std::filesystem::path& gltf);
+
+    /**
+     * @brief The files the glTF or GLB file @p gltf reads besides itself —
+     *        its buffers' and images' URIs that are no data URIs, decoded —
+     *        each by its URI and its path beside @p gltf, in the order the
+     *        file names them; none when it cannot be read.
+     */
+    ALPHA_API std::vector<std::pair<std::string, std::filesystem::path>>
+    gltf_dependencies(const std::filesystem::path& gltf);
 
     /**
      * @brief A shared store a @ref derived_data_cache reaches through a

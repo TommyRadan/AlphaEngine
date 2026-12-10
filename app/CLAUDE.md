@@ -51,6 +51,7 @@ so a run with a frame limit (`--frames`), with `--fail-on-error` or marked unatt
 - `plugin_content` (the content directory of each plugin by plugin name, which the engine mounts read-only under the VFS prefix of the plugin's name, `<name>:/<path>`, and lists in its asset database,
   in place of one the executable registered under the same name: `alpha_add_game()` writes it into the project the packaging cooks, never into a game's source project,
   and the cook puts the plugins' content under `<name>/` in the cooked content root and leaves the key out of the cooked project),
+- `chunks` (the content's parts besides the base one, which the cook writes one content root each: `assets/content_chunks.hpp`),
 - `settings` (defaults in the shape of `settings.json`).
 
 `app::project_settings_layers` turns a project into the settings layers `core::load_settings` applies between the compiled defaults and the user's `settings.json`: the content root becomes the default of `content.root`,

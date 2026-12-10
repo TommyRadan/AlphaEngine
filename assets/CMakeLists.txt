@@ -17,6 +17,8 @@ target_sources(alpha_assets PRIVATE
     bvh.hpp
     cache_key.hpp
     color.hpp
+    content_chunks.cpp
+    content_chunks.hpp
     cluster_hierarchy.cpp
     cluster_hierarchy.hpp
     cluster_pages.cpp

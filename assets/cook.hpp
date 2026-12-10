@@ -175,6 +175,8 @@
 #include <string>
 #include <vector>
 
+#include <assets/content_chunks.hpp>
+
 namespace assets
 {
     class derived_data_cache;
@@ -285,6 +287,17 @@ namespace assets
          *        is cooked. Worlds and their HLODs are cooked every time.
          */
         derived_data_cache* cache{nullptr};
+
+        /**
+         * @brief The project's content chunks besides the base one
+         *        (assets/content_chunks.hpp): each asset is cooked into its
+         *        chunk's content root beside the output root, with a manifest
+         *        of its own, and a reference into a chunk its asset's chunk
+         *        does not require fails the cook. None cooks every asset into
+         *        the output root. @ref cook_project reads them from the
+         *        project's @c chunks.
+         */
+        std::vector<content_chunk> chunks;
     };
 
     /**
