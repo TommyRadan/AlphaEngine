@@ -12,11 +12,18 @@
 #include <alpha/config.hpp>
 #include <core/job_pool.hpp>
 
-TEST_CASE("job_pool: starts one worker per hardware thread besides the caller, and none in a build without threads")
+TEST_CASE("job_pool: starts one worker per hardware thread besides the caller, within the thread limit, and none in "
+          "a build without threads")
 {
     core::job_pool pool;
     const unsigned int hardware = std::max(std::thread::hardware_concurrency(), 1u);
-    CHECK(pool.worker_count() == (alpha::config::threads ? hardware - 1 : 0u));
+    unsigned int expected = alpha::config::threads ? hardware - 1 : 0u;
+    if (alpha::config::thread_limit > 0)
+    {
+        // One thread of the limit is the I/O thread's.
+        expected = std::min(expected, alpha::config::thread_limit - 1);
+    }
+    CHECK(pool.worker_count() == expected);
 }
 
 TEST_CASE("job_pool: parallel_for runs every index exactly once")

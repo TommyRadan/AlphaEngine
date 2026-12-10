@@ -52,9 +52,15 @@ core::job_pool::job_pool()
     // Leave one hardware thread for the main thread, which participates in
     // every wait. hardware_concurrency() can report 0 (unknown); treat that —
     // and a genuine single core — as "no workers, run everything inline".
-    // A build without threads (the single-threaded web build) has none.
+    // A build without threads (the single-threaded web build) has none, and
+    // one with a limit (the threaded web build's pool of web workers) leaves
+    // a thread of it for the I/O thread.
     const unsigned int hardware = alpha::config::threads ? std::thread::hardware_concurrency() : 0;
-    const unsigned int count = hardware > 1 ? hardware - 1 : 0;
+    unsigned int count = hardware > 1 ? hardware - 1 : 0;
+    if constexpr (alpha::config::thread_limit > 0)
+    {
+        count = std::min(count, alpha::config::thread_limit - 1);
+    }
 
     m_workers.reserve(count);
     for (unsigned int i = 0; i < count; ++i)
