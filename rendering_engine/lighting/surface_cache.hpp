@@ -41,6 +41,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <unordered_map>
 #include <vector>
 
@@ -49,6 +50,7 @@
 #include <core/math/vec3.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu/render_target.hpp>
+#include <rendering_engine/lighting/screen_probes.hpp>
 #include <rendering_engine/lighting/surface_cache_lighting.hpp>
 #include <rendering_engine/lighting/surface_cache_plan.hpp>
 #include <rendering_engine/renderables/draw_item.hpp>
@@ -170,6 +172,29 @@ namespace rendering_engine
             return m_captured;
         }
 
+        /**
+         * @brief Writes the records a ray reads the cache through
+         *        (lighting/screen_probes.hpp's @ref gpu_surface_instance_record
+         *        and @ref gpu_surface_card_record): one instance record per
+         *        key of @p instance_keys, in that order (the ray-tracing
+         *        scene's instance order), naming the cards of the instance
+         *        this frame's @ref update found captured, and none for any
+         *        other. Call after @ref update, before any view records.
+         */
+        void update_trace_records(std::span<const uint64_t> instance_keys);
+
+        /** @brief The instance records of @ref update_trace_records; invalid before it. */
+        gpu::buffer instance_records() const noexcept
+        {
+            return m_instance_buffer;
+        }
+
+        /** @brief The card records of @ref update_trace_records; invalid before it. */
+        gpu::buffer card_records() const noexcept
+        {
+            return m_card_buffer;
+        }
+
         /** @brief The bytes of the atlas's targets and the radiance atlas. */
         std::size_t memory_bytes() const noexcept;
 
@@ -201,6 +226,13 @@ namespace rendering_engine
         {
             uint64_t revision{0};
             core::math::mat4 world{};
+        };
+
+        // What a ray reads of an instance: its placement and its cards.
+        struct trace_source
+        {
+            core::math::mat4 world{};
+            const std::vector<assets::surface_card>* cards{nullptr};
         };
 
         // What prepare_capture prepared for one capture.
@@ -250,5 +282,15 @@ namespace rendering_engine
         std::array<uint32_t, 3> m_scene_offsets{};
         uint64_t m_lit_frame{~uint64_t{0}};
         uint32_t m_lit{0};
+
+        // The trace records: this frame's sources by key, the records and
+        // the buffers they are written to, grown as they need.
+        std::unordered_map<uint64_t, trace_source> m_trace_sources;
+        std::vector<gpu_surface_instance_record> m_instance_records;
+        std::vector<gpu_surface_card_record> m_card_records;
+        gpu::buffer m_instance_buffer{};
+        gpu::buffer m_card_buffer{};
+        std::size_t m_instance_capacity{0};
+        std::size_t m_card_capacity{0};
     };
 } // namespace rendering_engine

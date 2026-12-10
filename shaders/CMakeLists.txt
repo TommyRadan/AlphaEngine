@@ -67,6 +67,8 @@ set(ALPHAENGINE_SHADER_SOURCES
     include/shadows.hlsli
     include/sheen.hlsli
     include/subsurface.hlsli
+    include/surface_cache_lookup.hlsli
+    include/surface_cache_records.hlsli
     include/surface_target.hlsli
     include/texture_size.hlsli
     include/traced_lights.hlsli
@@ -156,6 +158,8 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/reflection_probe_store.hlsl
     passes/scene_color_copy.hlsl
     passes/scene_color_downsample.hlsl
+    passes/screen_probe_gather.hlsl
+    passes/screen_probe_trace.hlsl
     passes/screen_space_reflection_downsample.hlsl
     passes/screen_space_reflection_history.hlsl
     passes/shadow.hlsl

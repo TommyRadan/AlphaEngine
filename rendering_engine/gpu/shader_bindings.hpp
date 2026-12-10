@@ -260,6 +260,12 @@ namespace rendering_engine::gpu::shader_bindings
     constexpr uint32_t ray_traced_reflections = 50;
     constexpr uint32_t ray_traced_reflection_depth = 51;
 
+    // Set 0, owned by the scene pass: the irradiance dynamic global
+    // illumination's screen probes gathered into each pixel of the view
+    // (passes/screen_probe_pass.hpp, include/baked_lighting.hlsli), read
+    // texel by texel through no sampler.
+    constexpr uint32_t screen_probe_irradiance = 52;
+
     // Set 0 as well, owned by the scene pass: the copy of the view's opaque
     // scene colour with its mip chain, which the transmissive surfaces
     // refract and water sees through to, with the depth behind it

@@ -132,6 +132,7 @@ namespace rendering_engine
         // reflections.
         constexpr uint32_t ray_traced_reflections_binding = gpu::shader_bindings::ray_traced_reflections;
         constexpr uint32_t ray_traced_reflection_depth_binding = gpu::shader_bindings::ray_traced_reflection_depth;
+        constexpr uint32_t screen_probe_irradiance_binding = gpu::shader_bindings::screen_probe_irradiance;
 
         // The screen-space reflection pass's history; its settings ride in
         // the view_globals block.
@@ -225,6 +226,7 @@ namespace rendering_engine
         gpu::texture bound_light_functions{};
         gpu::texture bound_ray_traced_reflections{};
         gpu::texture bound_ray_traced_reflection_depth{};
+        gpu::texture bound_screen_probe_irradiance{};
         baked_lighting_data bound_baked{};
         light_cluster_data bound_clusters{};
         gpu::texture bound_reflection_history{};
@@ -342,7 +344,8 @@ namespace rendering_engine
         functions_entry.own_sampler = false;
         descriptor.entries.push_back(functions_entry);
         // So are the ray-traced reflections and their depth.
-        for (const uint32_t binding : {ray_traced_reflections_binding, ray_traced_reflection_depth_binding})
+        for (const uint32_t binding :
+             {ray_traced_reflections_binding, ray_traced_reflection_depth_binding, screen_probe_irradiance_binding})
         {
             gpu::bind_group_layout_entry reflection_entry{binding, gpu::binding_kind::texture};
             reflection_entry.own_sampler = false;
@@ -495,6 +498,10 @@ namespace rendering_engine
         const float no_traced_depth = 0.0f;
         gpu.write_texture(m_no_ray_traced_reflection_depth, &no_traced_depth, sizeof(no_traced_depth));
         gpu.set_debug_name(m_no_ray_traced_reflection_depth, "scene no ray-traced reflection depth");
+        // The screen probes' stand-in: 0 in alpha, which keeps the baked light.
+        m_no_screen_probe_irradiance = gpu.create_texture(no_reflections_descriptor);
+        gpu.write_texture(m_no_screen_probe_irradiance, no_reflection.data(), no_reflection.size());
+        gpu.set_debug_name(m_no_screen_probe_irradiance, "scene no screen probe irradiance");
 
         // The baked lighting's stand-ins, never read: no draw record is
         // lightmapped before the renderer publishes the pages and the data.
@@ -595,7 +602,8 @@ namespace rendering_engine
             gpu.destroy(m_no_light_functions);
             m_no_light_functions = {};
         }
-        for (gpu::texture* stand_in : {&m_no_ray_traced_reflections, &m_no_ray_traced_reflection_depth})
+        for (gpu::texture* stand_in :
+             {&m_no_ray_traced_reflections, &m_no_ray_traced_reflection_depth, &m_no_screen_probe_irradiance})
         {
             if (stand_in->valid())
             {
@@ -654,6 +662,7 @@ namespace rendering_engine
                                               gpu::texture light_functions,
                                               gpu::texture ray_traced_reflections,
                                               gpu::texture ray_traced_reflection_depth,
+                                              gpu::texture screen_probe_irradiance,
                                               gpu::texture scene_color_copy)
     {
         // The shadow maps (and the directional comparison sampler) this
@@ -695,9 +704,11 @@ namespace rendering_engine
             traced_reflections ? ray_traced_reflections : m_no_ray_traced_reflections;
         const gpu::texture reflection_depth =
             traced_reflections ? ray_traced_reflection_depth : m_no_ray_traced_reflection_depth;
+        const gpu::texture probe_irradiance =
+            screen_probe_irradiance.valid() ? screen_probe_irradiance : m_no_screen_probe_irradiance;
         if (state.frame_bind_group.valid() && occlusion == state.bound_ambient_occlusion &&
-            profiles == state.bound_light_profiles && functions == state.bound_light_functions &&
-            reflection_texture == state.bound_ray_traced_reflections &&
+            probe_irradiance == state.bound_screen_probe_irradiance && profiles == state.bound_light_profiles &&
+            functions == state.bound_light_functions && reflection_texture == state.bound_ray_traced_reflections &&
             reflection_depth == state.bound_ray_traced_reflection_depth && traced == state.bound_ray_traced_shadows &&
             color_copy == state.bound_scene_color_copy && baked.atlas == state.bound_baked.atlas &&
             baked.data == state.bound_baked.data && decal_array == state.bound_decal_atlas &&
@@ -886,6 +897,11 @@ namespace rendering_engine
         reflection_depth_slot.kind = gpu::binding_kind::texture;
         reflection_depth_slot.texture_value = reflection_depth;
         frame_bind_group_descriptor.entries.push_back(reflection_depth_slot);
+        gpu::binding_value probe_irradiance_slot{};
+        probe_irradiance_slot.binding = screen_probe_irradiance_binding;
+        probe_irradiance_slot.kind = gpu::binding_kind::texture;
+        probe_irradiance_slot.texture_value = probe_irradiance;
+        frame_bind_group_descriptor.entries.push_back(probe_irradiance_slot);
 
         state.frame_bind_group = gpu.create_bind_group(frame_bind_group_descriptor);
 
@@ -903,6 +919,7 @@ namespace rendering_engine
         state.bound_light_functions = functions;
         state.bound_ray_traced_reflections = reflection_texture;
         state.bound_ray_traced_reflection_depth = reflection_depth;
+        state.bound_screen_probe_irradiance = probe_irradiance;
         state.bound_baked = baked;
         state.bound_clusters = clusters;
         state.bound_reflection_history = reflection_history;
@@ -1137,6 +1154,7 @@ namespace rendering_engine
                                  functions != nullptr ? functions->texture : gpu::texture{},
                                  resources.get(frame_resources::ray_traced_reflections),
                                  resources.get(frame_resources::ray_traced_reflection_depth),
+                                 resources.get(frame_resources::screen_probe_irradiance),
                                  color_copy);
         m_frame_bind_group = state.frame_bind_group;
         m_culling = state.culling.get();

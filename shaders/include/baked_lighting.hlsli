@@ -22,11 +22,14 @@
 //   scene_diffuse_irradiance(worldPosition, N, BAKED_LIGHTING_COORD(input), environment)
 //                                       in the fragment stage: the light the
 //                                       albedo is multiplied by for the
-//                                       diffuse ambient term, the draw's
-//                                       lightmap where it has one, else the
-//                                       irradiance volume the fragment is in,
-//                                       else environment (the environment's
-//                                       irradiance, or the flat ambient).
+//                                       diffuse ambient term, dynamic global
+//                                       illumination's where its screen
+//                                       probes hold the fragment's pixel,
+//                                       else the draw's lightmap where it has
+//                                       one, else the irradiance volume the
+//                                       fragment is in, else environment (the
+//                                       environment's irradiance, or the
+//                                       flat ambient).
 //
 // The data's first element is a header, the irradiance volumes' count and
 // the index of their first record (rendering_engine::pack_irradiance_volume),
@@ -39,11 +42,17 @@
 #define AE_BAKED_LIGHTING_HLSLI
 
 #include "include/bindings.hlsli"
+#include "include/coordinates.hlsli"
 #include "include/per_draw.hlsli"
+#include "include/per_frame.hlsli"
 
 [[vk::binding(BINDING_BAKED_LIGHTING_ATLAS, 0)]] Texture2DArray bakedLightmaps;
 [[vk::binding(BINDING_BAKED_LIGHTING_ATLAS + BINDING_SAMPLER_OFFSET, 0)]] SamplerState bakedLightmaps_sampler;
 [[vk::binding(BINDING_BAKED_LIGHTING_DATA, 0)]] StructuredBuffer<float2> u_baked_lighting_uvs;
+// The screen probes' irradiance over pi at each pixel of the view, 1 in
+// alpha where they hold it (rendering_engine::screen_probe_pass), or one
+// texel of 0 while dynamic global illumination does not run.
+[[vk::binding(BINDING_SCREEN_PROBE_IRRADIANCE, 0)]] Texture2D<float4> screenProbeIrradiance;
 
 // draw_data_flags::lightmapped (renderables/draw_data.hpp).
 static const uint DRAW_FLAG_LIGHTMAPPED = 4u;
@@ -198,8 +207,34 @@ bool volume_irradiance(float3 worldPosition, float3 N, out float3 light)
 // inset by half a texel of the coarser level sampled, so filtering never
 // reaches a texel past it (rendering_engine::clamp_lightmap_uv is the C++
 // twin).
+// The screen probes' light at the pixel worldPosition projects to, with 1
+// in alpha where they hold it.
+float4 screen_probe_light(float3 worldPosition)
+{
+    uint width;
+    uint height;
+    screenProbeIrradiance.GetDimensions(width, height);
+    if (width <= 1u)
+    {
+        return float4(0.0, 0.0, 0.0, 0.0);
+    }
+    float4 clip = mul(u_frame.viewProjectionMatrix, float4(worldPosition, 1.0));
+    if (clip.w <= 0.0)
+    {
+        return float4(0.0, 0.0, 0.0, 0.0);
+    }
+    float2 uv = ndc_to_uv(clip.xy / clip.w);
+    int2 texel = int2(clamp(uv, 0.0, 1.0) * float2(width, height));
+    return screenProbeIrradiance.Load(int3(min(texel, int2(width, height) - 1), 0));
+}
+
 float3 scene_diffuse_irradiance(float3 worldPosition, float3 N, float4 bakedCoord, float3 environment)
 {
+    float4 screenLight = screen_probe_light(worldPosition);
+    if (screenLight.a > 0.5)
+    {
+        return screenLight.rgb;
+    }
     if (bakedCoord.z < 0.0)
     {
         float3 probed;

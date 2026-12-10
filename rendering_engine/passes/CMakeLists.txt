@@ -55,6 +55,8 @@ target_sources(alpha_render PRIVATE
     scene_color_copy.hpp
     scene_pass.cpp
     scene_pass.hpp
+    screen_probe_pass.cpp
+    screen_probe_pass.hpp
     screen_space_reflection_pass.cpp
     screen_space_reflection_pass.hpp
     screen_space_reflections.cpp

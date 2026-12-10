@@ -200,6 +200,13 @@ namespace rendering_engine
         {
             m_device->destroy(m_card_group);
         }
+        for (gpu::buffer* buffer : {&m_instance_buffer, &m_card_buffer})
+        {
+            if (buffer->valid())
+            {
+                m_device->destroy(*buffer);
+            }
+        }
         if (m_card_layout.valid())
         {
             m_device->destroy(m_card_layout);
@@ -238,6 +245,90 @@ namespace rendering_engine
         return index < m_textures.size() ? m_textures[index] : gpu::texture{};
     }
 
+    void surface_cache::update_trace_records(std::span<const uint64_t> instance_keys)
+    {
+        if (!m_supported)
+        {
+            return;
+        }
+        m_instance_records.assign(instance_keys.size(), gpu_surface_instance_record{});
+        m_card_records.clear();
+        for (std::size_t i = 0; i < instance_keys.size(); ++i)
+        {
+            const auto source = m_trace_sources.find(instance_keys[i]);
+            if (source == m_trace_sources.end() || source->second.cards == nullptr ||
+                !m_plan.captured(instance_keys[i]))
+            {
+                continue;
+            }
+            const std::span<const shadow_atlas_tile> tiles = m_plan.tiles(instance_keys[i]);
+            const std::vector<assets::surface_card>& cards = *source->second.cards;
+            if (tiles.size() != cards.size())
+            {
+                continue;
+            }
+            gpu_surface_instance_record& record = m_instance_records[i];
+            record.world_to_object = math::inverse(source->second.world);
+            record.first_card = static_cast<uint32_t>(m_card_records.size());
+            record.card_count = static_cast<uint32_t>(cards.size());
+            for (std::size_t card = 0; card < cards.size(); ++card)
+            {
+                gpu_surface_card_record out{};
+                out.object_to_card = surface_card_projection(cards[card]);
+                out.tile = {static_cast<float>(tiles[card].x),
+                            static_cast<float>(tiles[card].y),
+                            static_cast<float>(cards[card].width),
+                            static_cast<float>(cards[card].height)};
+                out.face = cards[card].face;
+                m_card_records.push_back(out);
+            }
+        }
+
+        // Each buffer holds at least one record, so it can be bound.
+        const auto write = [this](gpu::buffer& buffer,
+                                  std::size_t& capacity,
+                                  const void* data,
+                                  std::size_t count,
+                                  std::size_t stride,
+                                  const char* name)
+        {
+            const std::size_t needed = std::max<std::size_t>(count, 1);
+            if (needed > capacity || !buffer.valid())
+            {
+                if (buffer.valid())
+                {
+                    m_device->destroy(buffer);
+                }
+                gpu::buffer_descriptor descriptor{};
+                descriptor.size = std::bit_ceil(needed) * stride;
+                descriptor.usage = gpu::buffer_usage_storage;
+                descriptor.hint = gpu::buffer_usage_hint::dynamic_data;
+                buffer = m_device->create_buffer(descriptor);
+                capacity = buffer.valid() ? std::bit_ceil(needed) : 0;
+                if (buffer.valid())
+                {
+                    m_device->set_debug_name(buffer, name);
+                }
+            }
+            if (buffer.valid() && count > 0)
+            {
+                m_device->write_buffer(buffer, data, count * stride);
+            }
+        };
+        write(m_instance_buffer,
+              m_instance_capacity,
+              m_instance_records.data(),
+              m_instance_records.size(),
+              sizeof(gpu_surface_instance_record),
+              "surface cache instance records");
+        write(m_card_buffer,
+              m_card_capacity,
+              m_card_records.data(),
+              m_card_records.size(),
+              sizeof(gpu_surface_card_record),
+              "surface cache card records");
+    }
+
     std::size_t surface_cache::memory_bytes() const noexcept
     {
         // rgba8, three rgba16f (the normal and depth, the emission and the
@@ -251,6 +342,7 @@ namespace rendering_engine
         m_pending.clear();
         m_pending_lights.clear();
         m_instances.clear();
+        m_trace_sources.clear();
         m_captured = 0;
         m_lit = 0;
         if (!m_supported)
@@ -279,6 +371,7 @@ namespace rendering_engine
             const math::vec3 centre = (proxy.world_bounds.min + proxy.world_bounds.max) * 0.5f;
             instance.distance = math::length(centre - camera);
             by_key.emplace(instance.key, position);
+            m_trace_sources.emplace(instance.key, trace_source{proxy.world, proxy.source.mesh->surface_cards.get()});
             m_instances.push_back(instance);
         }
         m_plan.update(m_instances);
