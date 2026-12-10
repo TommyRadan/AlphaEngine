@@ -52,7 +52,8 @@ namespace core
     /** @brief Registers @ref audio_settings as the `audio` section of @p registry, backed by @p out. */
     ALPHA_API void register_settings(settings_registry& registry, audio_settings& out);
 
-    /** @brief Sets the built-in buses of @p mixer to the volumes @p settings holds, its spatialization and its voices. */
+    /** @brief Sets the built-in buses of @p mixer to the volumes @p settings holds, its spatialization and its voices.
+     */
     ALPHA_API void apply_settings(audio& mixer, const audio_settings& settings);
 
     /** @brief The volumes the built-in buses of @p mixer have now, its spatialization and its voices. */

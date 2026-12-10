@@ -70,8 +70,7 @@ namespace core
             .with_help("  --audio-spatialization <m>\n"
                        "                           spatial sound: panning (stereo, the default), or hrtf\n"
                        "                           (binaural, through a model of the head, for headphones)\n");
-        section
-            .add_count("max_voices", &audio_settings::max_voices, 1, static_cast<unsigned int>(audio::k_max_voices))
+        section.add_count("max_voices", &audio_settings::max_voices, 1, static_cast<unsigned int>(audio::k_max_voices))
             .with_env("ALPHAENGINE_AUDIO_MAX_VOICES")
             .with_cli("--audio-max-voices")
             .with_help("  --audio-max-voices <n>   the most voices mixed at once, 1 to 64 (default 32);\n"

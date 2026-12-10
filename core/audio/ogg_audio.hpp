@@ -52,9 +52,8 @@ namespace core
      *        checksum checked, that finishes a packet (its granule position
      *        is not -1); @c std::nullopt when they hold none.
      */
-    ALPHA_API std::optional<ogg_page_position> find_ogg_page(const std::byte* bytes,
-                                                             std::size_t size,
-                                                             std::uint32_t serial) noexcept;
+    ALPHA_API std::optional<ogg_page_position>
+    find_ogg_page(const std::byte* bytes, std::size_t size, std::uint32_t serial) noexcept;
 
     /** @brief Whether @p bytes start with an Ogg page. */
     ALPHA_API bool is_ogg(const std::byte* bytes, std::size_t size) noexcept;
@@ -163,7 +162,8 @@ namespace core
          *        (@ref find_ogg_page). The decoder decodes from there, learns
          *        where it is from the first page whose packets it finishes,
          *        and drops what comes before @p frame, so @ref decode returns
-         *        frames from @p frame on. False, changing nothing, before the
+         *        frames from @p frame on; from the first audio page
+         *        (@ref audio_offset) it knows where it is from the start. False, changing nothing, before the
          *        headers are decoded or after a failure.
          */
         bool seek(std::uint64_t byte_offset, std::uint64_t frame);

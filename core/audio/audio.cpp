@@ -551,8 +551,8 @@ namespace core
 
     std::size_t audio::real_voice_count() const noexcept
     {
-        return static_cast<std::size_t>(
-            std::count_if(m_slots.begin(), m_slots.end(), [](const voice_slot& slot) { return slot.owner != k_no_voice; }));
+        return static_cast<std::size_t>(std::count_if(
+            m_slots.begin(), m_slots.end(), [](const voice_slot& slot) { return slot.owner != k_no_voice; }));
     }
 
     float audio::distance_of(const voice_record& record) const noexcept
@@ -734,12 +734,11 @@ namespace core
             }
             const voice_record& chosen = m_voices[victim];
             // A new voice that would itself be the one chosen is refused.
-            const bool refused = rule == audio_limit_rule::refuse ||
-                                 (rule == audio_limit_rule::steal_quietest &&
-                                  audibility_of(incoming) < audibility_of(chosen)) ||
-                                 (rule == audio_limit_rule::steal_farthest &&
-                                  distance_of(incoming) > distance_of(chosen)) ||
-                                 (rule == audio_limit_rule::steal_lowest_priority && incoming.priority < chosen.priority);
+            const bool refused =
+                rule == audio_limit_rule::refuse ||
+                (rule == audio_limit_rule::steal_quietest && audibility_of(incoming) < audibility_of(chosen)) ||
+                (rule == audio_limit_rule::steal_farthest && distance_of(incoming) > distance_of(chosen)) ||
+                (rule == audio_limit_rule::steal_lowest_priority && incoming.priority < chosen.priority);
             if (refused)
             {
                 return false;
@@ -815,8 +814,8 @@ namespace core
             }
         }
 
-        auto free_record = std::find_if(m_voices.begin(), m_voices.end(), [](const voice_record& record)
-                                        { return !record.active; });
+        auto free_record =
+            std::find_if(m_voices.begin(), m_voices.end(), [](const voice_record& record) { return !record.active; });
         if (free_record == m_voices.end())
         {
             // Every voice is taken: the least important of no higher priority makes way.
@@ -2146,9 +2145,9 @@ namespace core
         // The fade of voice management: in or out across this block, by a
         // block's worth.
         v.fade_from = v.fade;
-        v.fade = v.fading_out ? 0.0f
-                              : std::min(1.0f,
-                                         v.fade + static_cast<float>(frame_count) / static_cast<float>(k_block_frames));
+        v.fade = v.fading_out
+                     ? 0.0f
+                     : std::min(1.0f, v.fade + static_cast<float>(frame_count) / static_cast<float>(k_block_frames));
         v.fade_to = v.fade;
         const bool binaural = begin_binaural(v, direction, binaural_gain, frame_count);
         if (binaural && v.binaural_wanted && listener.present)
