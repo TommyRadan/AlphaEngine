@@ -3,6 +3,7 @@
 
 #include <doctest/doctest.h>
 
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -10,6 +11,7 @@
 #include <regex>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -1660,6 +1662,56 @@ return loader
     CHECK(text(*loader, "loaded") == "level");
     CHECK(flag(*loader, "door"));
     CHECK(number(*loader, "scenes") == doctest::Approx(2.0f));
+}
+
+TEST_CASE("lua: an asynchronous scene load reports its progress and then the scene it loaded")
+{
+    engine_fixture fixture;
+    const std::string level = fixture.directory
+                                  .write_file("cave.scene.json", R"({
+    "format": "alphaengine.scene",
+    "version": 3,
+    "nodes": [{"id": 1, "name": "torch", "parent": null, "components": []}]
+})")
+                                  .string();
+    runtime::lua_behavior* loader = fixture.attach("loader", "async_loader.lua", R"(
+local loader = { properties = { level = "", name = "", progress = -1, done = false, torch = false, missing = "" } }
+function loader:on_update(dt)
+    if self.loading == nil then
+        self.loading = scenes.load_async(self.level, { additive = true })
+        self.name = self.loading.name
+        self.progress = self.loading.progress
+        local ok, message = pcall(scenes.load_async, "no/such.scene.json")
+        self.missing = ok and "" or message
+    elseif self.loading.done and not self.done then
+        self.done = true
+        self.progress = self.loading.progress
+        self.torch = not self.loading.failed and self.loading.error == nil and self.loading.scene:find("torch") ~= nil
+    end
+end
+return loader
+)");
+    REQUIRE(loader != nullptr);
+    REQUIRE(loader->set_property("level", runtime::field_value{level}));
+
+    fixture.frame();
+    CHECK_FALSE(loader->has_failed());
+    CHECK(text(*loader, "name") == "cave");
+    CHECK(number(*loader, "progress") == doctest::Approx(0.0f));
+    CHECK(text(*loader, "missing").find("no scene file 'no/such.scene.json'") != std::string::npos);
+
+    for (int attempt = 0; attempt < 5000 && fixture.engine.scenes->loads_pending() > 0; ++attempt)
+    {
+        fixture.engine.scenes->pump_loads();
+        std::this_thread::sleep_for(std::chrono::milliseconds{1});
+    }
+    REQUIRE(fixture.engine.scenes->loads_pending() == 0);
+    REQUIRE(fixture.engine.scenes->find(core::string_id{"cave"}) != nullptr);
+    fixture.frame();
+    CHECK_FALSE(loader->has_failed());
+    CHECK(flag(*loader, "done"));
+    CHECK(flag(*loader, "torch"));
+    CHECK(number(*loader, "progress") == doctest::Approx(1.0f));
 }
 
 TEST_CASE("lua: a prefab instantiated from a hook is returned at once and linked under its parent at the drain")
