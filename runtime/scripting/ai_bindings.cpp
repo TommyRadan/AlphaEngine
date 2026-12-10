@@ -7,7 +7,8 @@
  *        tree's blackboard through, and the behaviour tree leaves written
  *        in Lua (runtime/scripting/script_leaf.hpp), and, with the
  *        engine's physics, the @c perception table (noises and the seers'
- *        debug drawing). The @c behavior_tree and @c perception
+ *        debug drawing), and the @c ai table (environment queries). The
+ *        @c behavior_tree and @c perception
  *        components' methods are with the other components'
  *        (component_bindings.cpp).
  */
@@ -29,6 +30,7 @@
 #include <alpha/config.hpp>
 #include <core/log.hpp>
 #include <core/math/vec3.hpp>
+#include <runtime/ai/env_query.hpp>
 #include <runtime/engine_services.hpp>
 #if ALPHA_WITH_PHYSICS
 #include <runtime/ai/perception.hpp>
@@ -452,6 +454,62 @@ void runtime::scripting::bind_ai(script_host::state& host)
     perception["set_debug_draw"] = [world_of](bool enabled) { world_of().set_debug_draw(enabled); };
     perception["debug_draw"] = [world_of]() { return world_of().debug_draw(); };
 #endif
+
+    // ai: environment queries run for a node, answered to a callback.
+    const script_host::state* asker = &host;
+    sol::table ai_table = host.lua.create_named_table("ai");
+    const auto queries_of = [asker]() -> ai::query_system&
+    {
+        if (asker->services == nullptr || asker->services->queries == nullptr)
+        {
+            raise("there are no environment queries in this engine");
+        }
+        return *asker->services->queries;
+    };
+    ai_table["query"] =
+        [queries_of, asker](const std::string& path, const node_ref& owner, sol::protected_function done)
+    {
+        node& querier = owner.resolve();
+        std::string error;
+        std::shared_ptr<const assets::env_query> query =
+            ai::load_env_query(path, asker->services != nullptr ? asker->services->asset_database : nullptr, &error);
+        if (query == nullptr)
+        {
+            raise("ai.query: " + error);
+        }
+        ai::query_request request;
+        request.query = std::move(query);
+        request.owner = &querier;
+        return queries_of().run(std::move(request),
+                                [done = std::move(done), path](const ai::query_result& result)
+                                {
+                                    sol::state_view lua{done.lua_state()};
+                                    sol::table items = lua.create_table(static_cast<int>(result.items.size()), 0);
+                                    for (std::size_t i = 0; i < result.items.size(); ++i)
+                                    {
+                                        const ai::query_item& item = result.items[i];
+                                        sol::table entry = lua.create_table(0, 3);
+                                        entry["position"] = item.position;
+                                        if (node* found = item.node.get())
+                                        {
+                                            entry["node"] = make_node_ref(*found);
+                                        }
+                                        entry["score"] = item.score;
+                                        items[i + 1] = entry;
+                                    }
+                                    const sol::protected_function_result answer = done(items);
+                                    if (!answer.valid())
+                                    {
+                                        const sol::error failure = answer;
+                                        LOG_ERR(
+                                            "ai.query: the callback of %s failed: %s", path.c_str(), failure.what());
+                                    }
+                                });
+    };
+    ai_table["cancel"] = [queries_of](ai::query_id id) { return queries_of().cancel(id); };
+    ai_table["running"] = [queries_of](ai::query_id id) { return queries_of().running(id); };
+    ai_table["set_debug_draw"] = [queries_of](bool enabled) { queries_of().set_debug_draw(enabled); };
+    ai_table["debug_draw"] = [queries_of]() { return queries_of().debug_draw(); };
 
     sol::table types = host.lua.registry()["alphaengine.script_types"];
     sol::usertype<blackboard_ref> type = types.new_usertype<blackboard_ref>("blackboard", sol::no_constructor);

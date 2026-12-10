@@ -636,6 +636,17 @@
  *   @p source's own (a node; another value is an error);
  *   @c set_debug_draw(enabled) and @c debug_draw() (the seers' views and
  *   hearing, in tools builds).
+ * - @c ai — environment queries (runtime/ai/env_query.hpp):
+ *   @c query(path, owner, callback) runs the @c .envquery.json @p path
+ *   names for the node @p owner, its contexts read from @p owner's
+ *   behaviour tree blackboard, and returns its id; once its tests are done,
+ *   over the coming frames, @p callback is called with a list of
+ *   candidates, the best first, each a table of @c position, @c node (for
+ *   a node, else nil) and @c score (empty when it finds nothing); a query
+ *   whose owner is destroyed is dropped without a call. @c cancel(id) drops
+ *   one (false when it is not running), @c running(id) says whether it
+ *   still runs, and @c set_debug_draw(enabled) and @c debug_draw() draw the
+ *   candidates of each finished query in tools builds.
  * - @c events — @c on(name, function) subscribes @p function to the event
  *   @p name and returns the subscription's id; it is called from a hook, and
  *   the subscription belongs to that behaviour, so it goes when the
