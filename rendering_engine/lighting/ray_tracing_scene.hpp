@@ -213,6 +213,18 @@ namespace rendering_engine
             return m_built ? m_normals : gpu::buffer{};
         }
 
+        /**
+         * @brief The material of each instance of the top level built last,
+         *        by its instance ID (the order the instances were placed in),
+         *        for a tracer that shades what its rays hit by more than the
+         *        surfaces hold (the path tracer).
+         */
+        std::span<const material* const> instance_materials() const noexcept
+        {
+            return m_built ? std::span<const material* const>{m_instance_materials}
+                           : std::span<const material* const>{};
+        }
+
     private:
         struct geometry
         {
@@ -238,6 +250,7 @@ namespace rendering_engine
         std::unordered_map<const mesh_asset*, geometry> m_geometries;
         std::vector<gpu::acceleration_structure_instance> m_instances;
         std::vector<uint64_t> m_instance_keys;
+        std::vector<const material*> m_instance_materials;
         gpu::acceleration_structure m_top_level{};
         uint32_t m_capacity{0};
         uint32_t m_instance_count{0};

@@ -93,6 +93,20 @@ namespace rendering_engine
         return "unknown";
     }
 
+    const char* path_tracer_traversal_name(path_tracer_traversal_mode traversal) noexcept
+    {
+        switch (traversal)
+        {
+        case path_tracer_traversal_mode::automatic:
+            return "auto";
+        case path_tracer_traversal_mode::software:
+            return "software";
+        case path_tracer_traversal_mode::hardware:
+            return "hardware";
+        }
+        return "unknown";
+    }
+
     const char* upscaler_kind_name(upscaler_kind upscaler) noexcept
     {
         switch (upscaler)

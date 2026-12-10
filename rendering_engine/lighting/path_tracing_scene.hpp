@@ -80,6 +80,8 @@ namespace rendering_engine
     struct path_tracing_instance
     {
         const std::vector<assets::bvh_triangle>* triangles{nullptr};
+        /** @brief The geometry's identity (its mesh asset), which the signature holds. */
+        const void* geometry{nullptr};
         core::math::mat4 world{1.0f};
         path_tracing_material_record material{};
     };
@@ -106,10 +108,13 @@ namespace rendering_engine
      * @brief The instance @p proxy adds to the scene, or false, leaving
      *        @p out, where it adds none: hidden, drawn by the overlay or
      *        instanced, skinned or morphed (@p skinned_or_morphed counts
-     *        those), or its geometry kept no triangles.
+     *        those), or, with @p needs_triangles, its geometry kept no
+     *        triangles (a tracer that walks the hardware scene needs none).
      */
-    ALPHA_API bool
-    path_tracing_instance_of(const mesh_proxy& proxy, path_tracing_instance& out, uint32_t& skinned_or_morphed);
+    ALPHA_API bool path_tracing_instance_of(const mesh_proxy& proxy,
+                                            path_tracing_instance& out,
+                                            uint32_t& skinned_or_morphed,
+                                            bool needs_triangles = true);
 
     /** @brief A hash of everything @p instances hold, which changes whenever the traced image would. */
     ALPHA_API uint64_t path_tracing_signature(std::span<const path_tracing_instance> instances) noexcept;

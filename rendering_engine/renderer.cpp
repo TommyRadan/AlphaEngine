@@ -530,10 +530,20 @@ void rendering_engine::renderer::init(const render_services& services)
     const bool dynamic_global_illumination = graphics.global_illumination == global_illumination_mode::dynamic;
     const bool screen_probes = dynamic_global_illumination && ray_queries && !graphics.screen_probes_distance_field;
     const bool screen_probe_field = dynamic_global_illumination && !screen_probes && device.features().compute;
-    if (m_ray_traced_shadows || m_ray_traced_reflections || m_dynamic_gi || screen_probes)
+    // The path tracer walks the hardware scene, with its surfaces, where the
+    // device traces rays and the settings do not ask for the software one.
+    m_path_tracer_hardware = graphics.path_tracer > 0 && device.features().compute && ray_queries &&
+                             graphics.path_tracer_traversal != path_tracer_traversal_mode::software;
+    if (graphics.path_tracer > 0 && !ray_queries &&
+        graphics.path_tracer_traversal == path_tracer_traversal_mode::hardware)
     {
-        m_ray_tracing =
-            std::make_unique<ray_tracing_scene>(device, m_dynamic_gi || m_ray_traced_reflections || screen_probes);
+        LOG_WRN("renderer: the path tracer's hardware traversal asked for, but the device has no ray queries; its "
+                "rays walk the software hierarchy");
+    }
+    if (m_ray_traced_shadows || m_ray_traced_reflections || m_dynamic_gi || screen_probes || m_path_tracer_hardware)
+    {
+        m_ray_tracing = std::make_unique<ray_tracing_scene>(
+            device, m_dynamic_gi || m_ray_traced_reflections || screen_probes || m_path_tracer_hardware);
     }
     // The global distance field, on a device with compute; the asset cache
     // then builds the fields of the rigid meshes that arrive without one.
@@ -838,12 +848,16 @@ void rendering_engine::renderer::init(const render_services& services)
     {
         path_tracer_settings tracer{};
         tracer.samples = graphics.path_tracer;
-        auto path_tracer = std::make_unique<path_tracer_pass>(device, m_world, tracer);
+        auto path_tracer = std::make_unique<path_tracer_pass>(
+            device, m_world, tracer, m_path_tracer_hardware ? m_ray_tracing.get() : nullptr);
         if (path_tracer->supported())
         {
-            LOG_INF("renderer: path tracing the view to %u samples a pixel through a software hierarchy",
-                    graphics.path_tracer);
-            if (services.assets != nullptr)
+            LOG_INF("renderer: path tracing the view to %u samples a pixel through %s",
+                    graphics.path_tracer,
+                    path_tracer->uses_hardware() ? "the hardware ray-tracing scene" : "a software hierarchy");
+            // The software hierarchy is built from the meshes' triangles on
+            // the CPU's side; the hardware scene needs none.
+            if (services.assets != nullptr && !path_tracer->uses_hardware())
             {
                 services.assets->set_trace_geometry(true);
             }
@@ -1290,8 +1304,8 @@ void rendering_engine::renderer::render()
     // The scene's acceleration structures, built before any view traces
     // them: every frame while ray-traced shadows or reflections run, else
     // on a frame with a dynamic irradiance volume to update.
-    if (m_ray_tracing != nullptr &&
-        (m_ray_traced_shadows || m_ray_traced_reflections || m_screen_probes || dynamic_irradiance_runs()))
+    if (m_ray_tracing != nullptr && (m_ray_traced_shadows || m_ray_traced_reflections || m_screen_probes ||
+                                     m_path_tracer_hardware || dynamic_irradiance_runs()))
     {
         m_ray_tracing->update(m_world, *encoder, m_frame_index);
     }

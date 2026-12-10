@@ -131,7 +131,8 @@ its own helpers the same way (`<tests/support/test_support.hpp>`), and nothing f
 - `ui_animation` is a UI document whose card turns, grows, slides and changes colour in a looping keyframed animation, its child carried with it, beside a badge eased by a transition each time the loop's event comes round;
   run twice on one device with the same `--frame-time` (`--hdr-output scrgb --screenshot <file>.pfm`, which holds the UI), it gives the same capture byte for byte.
 - `path_tracer_furnace` is a white, lossless sphere (`specular_factor` 0) in a uniform sky, the path tracer's white furnace;
-  CI's `consumer` job path traces it twice (`--path-trace 16`) and `check_furnace.py` fails unless the sphere is as bright as the sky around it within a tolerance and the rerun is the same bytes.
+  CI's `consumer` job path traces it twice through the software hierarchy and once through the hardware ray-tracing scene (`--path-trace 16`, `--path-trace-traversal`) and `check_furnace.py` fails unless the sphere is as bright as the sky around it within a tolerance and the rerun is the same bytes;
+  the job then traces `area_shadow` through both traversals and fails unless the two images agree within a PSNR and SSIM (`scripts/compare_capture.py metric`).
 - `cook_determinism` is a project whose content gives every kind of output the cook writes, with a meta beside every asset:
   textures (one cut into a virtual texture's pages), the crate model with lightmap UVs and a dense sphere that cooks into clusters, their hierarchy and pages,
   a Vorbis and a looping Opus clip, a string table, a fracture, a baked navigation mesh, a world whose cell gets an HLOD, a scene and a script,

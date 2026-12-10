@@ -214,6 +214,7 @@
     {"path": "passes/tonemap.hlsl", "stage": "fragment", "defines": [["USE_FILM_EFFECTS", "1"]]},
     {"path": "passes/rasterization_rate_resolve.hlsl", "stage": "fragment", "defines": []},
     {"path": "passes/path_trace.hlsl", "stage": "compute", "defines": []},
+    {"path": "passes/path_trace.hlsl", "stage": "compute", "defines": [["PATH_TRACE_RAY_QUERY", "1"]]},
     {"path": "passes/path_trace_resolve.hlsl", "stage": "fragment", "defines": []},
     {"path": "passes/variable_rate_shading.hlsl", "stage": "compute", "defines": []},
     {"path": "passes/variable_rate_shading_overlay.hlsl", "stage": "fragment", "defines": []},

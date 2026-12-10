@@ -408,6 +408,7 @@ namespace rendering_engine
     {
         m_instances.clear();
         m_instance_keys.clear();
+        m_instance_materials.clear();
         m_surface_records.clear();
         const std::span<const mesh_proxy> proxies = world.meshes();
         for (std::size_t position = 0; position < proxies.size(); ++position)
@@ -442,6 +443,7 @@ namespace rendering_engine
             m_instances.push_back(instance);
             const mesh_proxy_handle handle = world.mesh_at(position);
             m_instance_keys.push_back((static_cast<uint64_t>(handle.generation) << 32u) | handle.index);
+            m_instance_materials.push_back(proxy.source.mat);
         }
 
         // Geometry no ray has seen for a while goes, with its structure.

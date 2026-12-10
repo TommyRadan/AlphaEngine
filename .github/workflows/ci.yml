@@ -1588,23 +1588,38 @@ jobs:
           shadow --shadowed-area-lights 0 --screenshot area-shadow-off.png 2>&1 | tee area-shadow-off.log
           python3 tests/fixtures/area_shadow/check_shadow.py area-shadow-on.png area-shadow-off.png
       # The path tracer's white furnace (tests/fixtures/path_tracer_furnace):
-      # a white, lossless sphere in a uniform sky, path traced twice;
-      # check_furnace.py fails unless the sphere is as bright as the sky
-      # within its tolerance and the rerun is the same bytes.
-      - name: Check the path tracer's white furnace
+      # a white, lossless sphere in a uniform sky, path traced twice through
+      # the software hierarchy and once through the hardware ray-tracing
+      # scene (lavapipe has ray queries); check_furnace.py fails unless the
+      # sphere is as bright as the sky within its tolerance and the rerun is
+      # the same bytes. The two traversals then trace the area shadow fixture,
+      # whose images must agree within a PSNR and SSIM.
+      - name: Check the path tracer's white furnace and its two traversals
         if: matrix.name == 'linux-gcc-tools'
-        timeout-minutes: 5
+        timeout-minutes: 10
         shell: bash
         run: |
           set -euo pipefail
           game="build-consumer/bin/native_game/${{ matrix.configuration_dir }}alpha_consumer_native"
-          furnace() {
-            ${{ matrix.launcher }} "${game}" --project tests/fixtures/path_tracer_furnace --width 320 --height 180 \
-              --frames 20 --frame-time 0.0166667 --path-trace 16 --fail-on-error "$@"
+          trace() {
+            ${{ matrix.launcher }} "${game}" --width 320 --height 180 --frame-time 0.0166667 --fail-on-error "$@"
           }
-          furnace --screenshot furnace-1.png 2>&1 | tee furnace-1.log
-          furnace --screenshot furnace-2.png 2>&1 | tee furnace-2.log
+          furnace() {
+            trace --project tests/fixtures/path_tracer_furnace --frames 20 --path-trace 16 "$@"
+          }
+          furnace --path-trace-traversal software --screenshot furnace-1.png 2>&1 | tee furnace-1.log
+          furnace --path-trace-traversal software --screenshot furnace-2.png 2>&1 | tee furnace-2.log
           python3 tests/fixtures/path_tracer_furnace/check_furnace.py furnace-1.png furnace-2.png
+          furnace --path-trace-traversal hardware --screenshot furnace-hardware.png 2>&1 | tee furnace-hardware.log
+          grep -q 'through the hardware ray-tracing scene' furnace-hardware.log
+          python3 tests/fixtures/path_tracer_furnace/check_furnace.py furnace-hardware.png
+          rm -rf traced-area-shadow
+          cp -r tests/fixtures/area_shadow traced-area-shadow
+          for traversal in software hardware; do
+            trace --project traced-area-shadow --frames 70 --path-trace 64 --path-trace-traversal "${traversal}" \
+              --screenshot "traced-${traversal}.png" 2>&1 | tee "traced-${traversal}.log"
+          done
+          python3 scripts/compare_capture.py metric traced-software.png traced-hardware.png --min-psnr 30 --min-ssim 0.9
       # Double-precision positions (tests/fixtures/far_crate): a camera
       # following a spinning crate 100 km out, and the same scene at the
       # origin. The renderer draws the far one relative to a render origin
