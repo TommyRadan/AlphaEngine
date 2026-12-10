@@ -1295,6 +1295,10 @@ namespace runtime
 
     void engine::pace_headless_frame()
     {
+#if defined(__EMSCRIPTEN__)
+        // In a browser the page's frame callback paces the frames; a sleep
+        // here would block the page.
+#else
         const unsigned int rate = settings->graphics.headless_frame_rate;
         if (rate == 0)
         {
@@ -1311,6 +1315,7 @@ namespace runtime
             PROFILE_SCOPE("headless frame pacing");
             std::this_thread::sleep_until(m_next_headless_frame);
         }
+#endif
     }
 
     void engine::tick()
@@ -1325,6 +1330,13 @@ namespace runtime
         // core::time), so frame one runs no fixed step and carries a zero
         // render delta; frame two carries frame one's real duration.
         time->perform_tick();
+
+        // Without an I/O thread, the reads and writes queued since the last
+        // frame are served here, between two frames.
+        if (io != nullptr)
+        {
+            io->serve_pending();
+        }
 
         // Input, every fixed step the clock drains, update, animation,
         // transform propagation and audio (see the list in engine.hpp).

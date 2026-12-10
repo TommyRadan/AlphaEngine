@@ -70,11 +70,19 @@
 set(ALPHAENGINE_FEATURE_NAMES physics audio scripting networking vulkan d3d12 metal webgpu tools)
 set_property(GLOBAL PROPERTY ALPHAENGINE_FEATURE_NAMES "${ALPHAENGINE_FEATURE_NAMES}")
 
+# The web build (Emscripten) has neither the network transport, which needs
+# UDP sockets, nor the native GPU backends, nor the tools: it runs on the
+# precompiled shader table in every configuration.
+if(EMSCRIPTEN)
+    set(alpha_feature_native_default OFF)
+else()
+    set(alpha_feature_native_default ON)
+endif()
 option(ALPHAENGINE_WITH_PHYSICS "Build rigid-body physics (Jolt Physics)" ON)
 option(ALPHAENGINE_WITH_AUDIO "Build audio: the mixer, its device and the audio components" ON)
 option(ALPHAENGINE_WITH_SCRIPTING "Build Lua scripting (Lua 5.4 and sol2)" ON)
-option(ALPHAENGINE_WITH_NETWORKING "Build the network transport (yojimbo)" ON)
-option(ALPHAENGINE_WITH_VULKAN "Build the Vulkan backend" ON)
+option(ALPHAENGINE_WITH_NETWORKING "Build the network transport (yojimbo)" ${alpha_feature_native_default})
+option(ALPHAENGINE_WITH_VULKAN "Build the Vulkan backend" ${alpha_feature_native_default})
 if(WIN32)
     set(alpha_feature_d3d12_default ON)
 else()
@@ -91,13 +99,21 @@ option(ALPHAENGINE_WITH_METAL "Build the Metal backend (Apple platforms)" ${alph
 # the desktop, where it is a second path to the same GPU and Dawn adds to
 # the build.
 option(ALPHAENGINE_WITH_WEBGPU "Build the WebGPU backend (native Dawn)" OFF)
-option(ALPHAENGINE_WITH_TOOLS "Build the tools in the Debug and Development configurations" ON)
+option(ALPHAENGINE_WITH_TOOLS "Build the tools in the Debug and Development configurations"
+    ${alpha_feature_native_default})
 
 if(ALPHAENGINE_WITH_D3D12 AND NOT WIN32)
     message(FATAL_ERROR "ALPHAENGINE_WITH_D3D12: the Direct3D 12 backend builds on Windows only")
 endif()
 if(ALPHAENGINE_WITH_METAL AND NOT APPLE)
     message(FATAL_ERROR "ALPHAENGINE_WITH_METAL: the Metal backend builds for Apple platforms only")
+endif()
+if(EMSCRIPTEN)
+    foreach(feature IN ITEMS NETWORKING VULKAN TOOLS)
+        if(ALPHAENGINE_WITH_${feature})
+            message(FATAL_ERROR "ALPHAENGINE_WITH_${feature}: the web build (Emscripten) does not have it")
+        endif()
+    endforeach()
 endif()
 if(NOT ALPHAENGINE_WITH_VULKAN AND NOT ALPHAENGINE_WITH_D3D12 AND NOT ALPHAENGINE_WITH_METAL
    AND NOT ALPHAENGINE_WITH_WEBGPU)
@@ -114,6 +130,14 @@ foreach(feature IN LISTS ALPHAENGINE_FEATURE_NAMES)
         set(ALPHA_WITH_${upper} 0)
     endif()
 endforeach()
+# Whether the engine starts threads of its own (the job pool's workers and
+# the I/O thread): everywhere but the single-threaded web build, which
+# runs jobs inline and serves I/O between frames.
+if(EMSCRIPTEN)
+    set(ALPHA_WITH_THREADS 0)
+else()
+    set(ALPHA_WITH_THREADS 1)
+endif()
 list(JOIN ALPHAENGINE_FEATURES ", " alpha_features_text)
 message(STATUS "AlphaEngine features: ${alpha_features_text}")
 # The project that adds the engine reads them as ALPHAENGINE_FEATURES, and
