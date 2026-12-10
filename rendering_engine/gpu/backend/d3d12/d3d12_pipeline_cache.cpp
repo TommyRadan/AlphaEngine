@@ -64,6 +64,25 @@ namespace rendering_engine::gpu::backend::d3d12
 #pragma warning(pop)
 #endif
 
+        // Diagnostic: whether the device is still there after a step of a
+        // pipeline's creation, every step of a mesh pipeline's and any
+        // step after which it is not.
+        void diag_step(ID3D12Device* device, const char* kind, const char* step, const std::wstring& name, bool always)
+        {
+            static int count = 0;
+            ++count;
+            const HRESULT reason = device->GetDeviceRemovedReason();
+            if (always || FAILED(reason))
+            {
+                LOG_WRN("diag: %s pipeline %ls (#%d) %s: device %s",
+                        kind,
+                        name.c_str(),
+                        count,
+                        step,
+                        FAILED(reason) ? "REMOVED" : "ok");
+            }
+        }
+
         std::wstring name_of(uint64_t digest)
         {
             wchar_t name[24];
@@ -216,18 +235,22 @@ namespace rendering_engine::gpu::backend::d3d12
             SUCCEEDED(m_library->LoadGraphicsPipeline(name.c_str(), &desc, IID_PPV_ARGS(&state))))
         {
             ++m_hits;
+            diag_step(m_device, "graphics", "loaded", name, false);
             return state;
         }
         ++m_misses;
         if (FAILED(m_device->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&state))))
         {
+            diag_step(m_device, "graphics", "FAILED", name, true);
             return nullptr;
         }
+        diag_step(m_device, "graphics", "created", name, false);
         if (m_library && m_names.count(name) == 0 && SUCCEEDED(m_library->StorePipeline(name.c_str(), state.Get())))
         {
             m_names.insert(name);
             m_dirty = true;
         }
+        diag_step(m_device, "graphics", "stored", name, false);
         return state;
     }
 
@@ -292,18 +315,23 @@ namespace rendering_engine::gpu::backend::d3d12
             SUCCEEDED(library1->LoadPipeline(name.c_str(), &stream_desc, IID_PPV_ARGS(&state))))
         {
             ++m_hits;
+            diag_step(m_device, "mesh", "loaded", name, true);
             return state;
         }
         ++m_misses;
+        diag_step(m_device, "mesh", "about to create", name, true);
         if (FAILED(device2->CreatePipelineState(&stream_desc, IID_PPV_ARGS(&state))))
         {
+            diag_step(m_device, "mesh", "FAILED", name, true);
             return nullptr;
         }
+        diag_step(m_device, "mesh", "created", name, true);
         if (m_library && m_names.count(name) == 0 && SUCCEEDED(m_library->StorePipeline(name.c_str(), state.Get())))
         {
             m_names.insert(name);
             m_dirty = true;
         }
+        diag_step(m_device, "mesh", "stored", name, true);
         return state;
     }
 
@@ -328,18 +356,22 @@ namespace rendering_engine::gpu::backend::d3d12
             SUCCEEDED(m_library->LoadComputePipeline(name.c_str(), &desc, IID_PPV_ARGS(&state))))
         {
             ++m_hits;
+            diag_step(m_device, "compute", "loaded", name, false);
             return state;
         }
         ++m_misses;
         if (FAILED(m_device->CreateComputePipelineState(&desc, IID_PPV_ARGS(&state))))
         {
+            diag_step(m_device, "compute", "FAILED", name, true);
             return nullptr;
         }
+        diag_step(m_device, "compute", "created", name, false);
         if (m_library && m_names.count(name) == 0 && SUCCEEDED(m_library->StorePipeline(name.c_str(), state.Get())))
         {
             m_names.insert(name);
             m_dirty = true;
         }
+        diag_step(m_device, "compute", "stored", name, false);
         return state;
     }
 } // namespace rendering_engine::gpu::backend::d3d12

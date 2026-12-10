@@ -12,6 +12,7 @@
 #include <rendering_engine/gpu/backend/d3d12/d3d12_device.hpp>
 
 #include <algorithm>
+#include <cstdlib>
 #include <stdexcept>
 #include <utility>
 
@@ -792,6 +793,29 @@ namespace rendering_engine::gpu::backend::d3d12
         if (m_frame.execute(lists) && wrote_swapchain)
         {
             m_swapchain_written = true;
+        }
+        // DIAGNOSTIC: wait for every submission and check the device.
+        static const bool diag_sync = std::getenv("ALPHAENGINE_DIAG_SYNC_PASSES") != nullptr;
+        static uint64_t diag_submissions = 0;
+        ++diag_submissions;
+        if (!diag_sync && FAILED(m_device->GetDeviceRemovedReason()))
+        {
+            LOG_WRN("diag: the device is removed right after submission %llu (%zu lists)",
+                    static_cast<unsigned long long>(diag_submissions),
+                    lists.size());
+        }
+        if (diag_sync)
+        {
+            const bool idle = m_frame.wait_idle();
+            const HRESULT reason = m_device->GetDeviceRemovedReason();
+            LOG_WRN("diag: submission %llu (%zu lists) %s",
+                    static_cast<unsigned long long>(diag_submissions),
+                    lists.size(),
+                    idle && SUCCEEDED(reason) ? "finished" : "REMOVED THE DEVICE");
+            if (!idle || FAILED(reason))
+            {
+                note_device_removed("a diagnostic submission");
+            }
         }
         m_messages.drain();
     }

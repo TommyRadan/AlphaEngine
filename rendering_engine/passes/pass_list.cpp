@@ -4,6 +4,7 @@
 #include <rendering_engine/passes/pass_list.hpp>
 
 #include <algorithm>
+#include <cstdlib>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -418,6 +419,12 @@ namespace rendering_engine
                     hooks->after_pass(encoder, i, name);
                 }
                 continue;
+            }
+            // DIAGNOSTIC
+            static const bool diag_sync = std::getenv("ALPHAENGINE_DIAG_SYNC_PASSES") != nullptr;
+            if (diag_sync)
+            {
+                LOG_WRN("diag: recording pass %zu '%s'", i, name);
             }
             // The debug group names the pass in a graphics debugger's
             // command tree; the hooks (the GPU profiler) bracket it.

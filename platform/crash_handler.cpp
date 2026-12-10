@@ -350,6 +350,8 @@ namespace
     void write_stack_trace(const report_file& file, const EXCEPTION_POINTERS* exception) noexcept
     {
         const HANDLE process = GetCurrentProcess();
+        // DIAGNOSTIC: the modules loaded after the handler was installed.
+        SymRefreshModuleList(process);
         std::array<DWORD64, k_max_frames> addresses{};
         int count = 0;
 #if defined(_M_X64)
@@ -406,6 +408,23 @@ namespace
             symbol->SizeOfStruct = sizeof(SYMBOL_INFO);
             symbol->MaxNameLen = MAX_SYM_NAME;
             DWORD64 displacement = 0;
+            {
+                // DIAGNOSTIC: the module the frame is in, and where in it.
+                HMODULE module = nullptr;
+                std::array<char, MAX_PATH> module_name{};
+                if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                                           GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                       reinterpret_cast<LPCSTR>(address),
+                                       &module) &&
+                    GetModuleFileNameA(module, module_name.data(), static_cast<DWORD>(module_name.size())) != 0)
+                {
+                    line.append(" [");
+                    line.append(module_name.data());
+                    line.append(" + ");
+                    line.append_hex(address - reinterpret_cast<DWORD64>(module));
+                    line.append("]");
+                }
+            }
             if (SymFromAddr(process, address, &displacement, symbol))
             {
                 line.append(" ");

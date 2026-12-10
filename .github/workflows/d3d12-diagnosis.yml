@@ -1,0 +1,219 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2015-2026 Tomislav Radanovic
+
+# Temporary: the consumer games on Direct3D 12 / WARP, with features
+# switched off one at a time.
+name: D3D12 WARP diagnosis
+
+on:
+  push:
+    branches: [ci/d3d12-warp-diagnosis]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  VULKAN_SDK_VERSION: "1.3.296.0"
+  SCCACHE_VERSION: "0.10.0"
+
+jobs:
+  warp:
+    name: consumer on d3d12 warp
+    runs-on: windows-latest
+    timeout-minutes: 150
+    env:
+      SCCACHE_DIR: ${{ github.workspace }}\.sccache
+      SCCACHE_CACHE_SIZE: 2G
+      SDL_AUDIO_DRIVER: dummy
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install the Direct3D 12 debug layer (Graphics Tools)
+        shell: pwsh
+        run: |
+          $name = "Tools.Graphics.DirectX~~~~0.0.1.0"
+          $capability = Get-WindowsCapability -Online -Name $name
+          Write-Host "Graphics Tools: $($capability.State)"
+          if ($capability.State -ne "Installed")
+          {
+            Add-WindowsCapability -Online -Name $name | Out-Host
+          }
+          $layer = Join-Path $env:SystemRoot "System32\d3d12SDKLayers.dll"
+          if (-not (Test-Path $layer)) { throw "The Direct3D 12 debug layer is missing: $layer" }
+          Write-Host "Found $layer"
+          Get-Item (Join-Path $env:SystemRoot "System32\d3d10warp.dll") | Format-List VersionInfo | Out-Host
+          Get-Item (Join-Path $env:SystemRoot "System32\D3D12Core.dll") | Format-List VersionInfo | Out-Host
+
+      - name: Install the Vulkan SDK
+        shell: pwsh
+        run: |
+          $version = "${env:VULKAN_SDK_VERSION}"
+          $url = "https://sdk.lunarg.com/sdk/download/$version/windows/VulkanSDK-$version-Installer.exe"
+          $maxAttempts = 4
+          for ($attempt = 1; $attempt -le $maxAttempts; $attempt++)
+          {
+            try
+            {
+              Invoke-WebRequest -Uri $url -OutFile VulkanSDK.exe -UseBasicParsing
+              break
+            }
+            catch
+            {
+              if ($attempt -eq $maxAttempts) { throw }
+              Start-Sleep -Seconds ([math]::Pow(2, $attempt))
+            }
+          }
+          Start-Process -FilePath .\VulkanSDK.exe `
+            -ArgumentList "--accept-licenses","--default-answer","--confirm-command","install" `
+            -Wait -NoNewWindow
+          $sdk = "C:\VulkanSDK\$version"
+          if (-not (Test-Path $sdk)) { throw "Vulkan SDK install failed: $sdk missing" }
+          "VULKAN_SDK=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "$sdk\Bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Install sccache
+        shell: pwsh
+        run: |
+          $version = "${env:SCCACHE_VERSION}"
+          $archive = "sccache-v$version-x86_64-pc-windows-msvc"
+          $url = "https://github.com/mozilla/sccache/releases/download/v$version/$archive.zip"
+          Invoke-WebRequest -Uri $url -OutFile sccache.zip -UseBasicParsing
+          Expand-Archive -Path sccache.zip -DestinationPath sccache-extracted
+          $sccacheDir = (Resolve-Path "sccache-extracted\$archive").Path
+          if (-not (Test-Path "$sccacheDir\sccache.exe")) { throw "sccache.exe missing after extraction" }
+          $sccacheDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Set up MSVC developer environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Cache FetchContent sources
+        uses: actions/cache@v4
+        with:
+          path: |
+            build-consumer/_deps/*-src
+            build-consumer/_deps/*-subbuild
+          key: fetchcontent-d3d12-diagnosis-${{ hashFiles('CMakeLists.txt', 'cmake/*.cmake') }}
+          restore-keys: fetchcontent-d3d12-diagnosis-
+
+      - name: Cache sccache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.SCCACHE_DIR }}
+          key: sccache-d3d12-diagnosis-${{ github.sha }}
+          restore-keys: sccache-d3d12-diagnosis-
+
+      - name: Configure (MSVC Debug)
+        shell: bash
+        run: |
+          cmake -S tests/consumer -B build-consumer -G Ninja \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl \
+            -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache \
+            -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded \
+            -DALPHAENGINE_WARNINGS_AS_ERRORS=ON
+
+      - name: Build the consumer games
+        shell: bash
+        run: |
+          cmake --build build-consumer --parallel 4 --target alpha_consumer_native alpha_consumer_lua
+          sccache --show-stats || true
+
+      - name: Run the variants (d3d12, WARP)
+        timeout-minutes: 100
+        shell: bash
+        run: |
+          set +e
+          set -u
+          mkdir -p diag
+          : > diag/summary.txt
+          limit=()
+          if timeout --version 2>/dev/null | grep -q coreutils; then
+            limit=(timeout 600)
+          fi
+          while IFS='|' read -r name game frames layer envs; do
+            [ -z "${name}" ] && continue
+            exe="build-consumer/bin/${game}_game/alpha_consumer_${game}.exe"
+            start=$(date +%s)
+            env ${envs} "${limit[@]}" "${exe}" --backend d3d12 --d3d12-adapter warp --d3d12-debug-layer "${layer}" \
+              --width 640 --height 360 --frames "${frames}" --fail-on-error > "diag/${name}.log" 2>&1
+            code=$?
+            end=$(date +%s)
+            {
+              echo "===== ${name} [${envs}] exit ${code} in $((end - start)) s"
+              grep -E "\[FTL\]|\[ERR\]|RemoveDevice|mesh shaders|adapter '|breadcrumb|state at removal|Frame limit|AlphaEngine: |pipeline cache|Shader cache" \
+                "diag/${name}.log" | sed -E 's/^[^|]*\| //' | cut -c1-400 | head -n 40
+              if grep -q "diag: " "diag/${name}.log"; then
+                echo "--- diagnostic lines: mesh pipelines and removals"
+                grep "diag: " "diag/${name}.log" | sed -E 's/^[^|]*\| //' | grep -E "mesh|REMOVED|removed" | head -n 60
+                echo "--- the last diagnostic lines"
+                grep "diag: " "diag/${name}.log" | sed -E 's/^[^|]*\| //' | tail -n 25
+              fi
+              if grep -qE "REMOVED|RemoveDevice" "diag/${name}.log"; then
+                echo "--- the log before the first removal"
+                first=$(grep -nE "REMOVED|RemoveDevice" "diag/${name}.log" | head -n 1 | cut -d: -f1)
+                head -n "${first}" "diag/${name}.log" | grep -vE "Create ID3D12|Destroy ID3D12" | tail -n 30 \
+                  | sed -E 's/^[^|]*\| //' | cut -c1-300
+              fi
+            } 2>&1 | tee -a diag/summary.txt
+          done <<'VARIANTS'
+          base|native|60|on|
+          mesh_off|native|60|on|ALPHAENGINE_MESH_SHADERS=off
+          shader_cache_off|native|60|on|ALPHAENGINE_SHADER_CACHE=off
+          base_again|native|60|on|
+          gpu_culling_off|native|60|on|ALPHAENGINE_GPU_CULLING=off
+          cluster_off|native|60|on|ALPHAENGINE_CLUSTER_CULLING=off
+          no_debug_layer|native|60|off|
+          lua|lua|60|on|
+          dynamic_gi_off|native|60|on|ALPHAENGINE_DYNAMIC_GI=off
+          probes_off|native|60|on|ALPHAENGINE_REFLECTION_PROBE_BUDGET=1
+          sync_passes|native|20|on|ALPHAENGINE_DIAG_SYNC_PASSES=1
+          gpu_validation|native|10|gpu|
+          VARIANTS
+          exit 0
+
+      - name: Crash reports
+        if: always()
+        shell: pwsh
+        run: |
+          $crashes = Join-Path $env:APPDATA "AlphaEngine\AlphaEngine\crashes"
+          if (Test-Path $crashes)
+          {
+            New-Item -ItemType Directory -Force -Path diag\crashes | Out-Null
+            Get-ChildItem $crashes -Filter *.txt | Sort-Object LastWriteTime | ForEach-Object {
+              Write-Host "===== $($_.Name)"
+              $lines = Get-Content $_.FullName
+              $lines | Where-Object { $_ -match '^(reason|command line):' } | Out-Host
+              $inStack = $false
+              foreach ($line in $lines)
+              {
+                if ($line -match '^--- stack trace') { $inStack = $true }
+                elseif ($line -match '^--- ') { $inStack = $false }
+                if ($inStack) { Write-Host $line }
+              }
+              Write-Host "--- the last log lines"
+              $lines | Where-Object { $_ -match '\[(INF|WRN|ERR|FTL)\]' } | Select-Object -Last 12 | Out-Host
+              Copy-Item $_.FullName diag\crashes\
+            }
+          }
+          else
+          {
+            Write-Host "No crash reports"
+          }
+
+      - name: Summary
+        if: always()
+        shell: bash
+        run: cat diag/summary.txt || true
+
+      - name: Upload the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: d3d12-warp-diagnosis
+          path: diag/
+          if-no-files-found: warn
+          retention-days: 7

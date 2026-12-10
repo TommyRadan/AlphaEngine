@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <utility>
 #include <vector>
 
@@ -1443,6 +1444,14 @@ void rendering_engine::renderer::record_passes(std::unique_ptr<gpu::command_enco
     if (m_split_submit && post_start > first && post_start < last)
     {
         breaks.emplace_back(post_start, 0);
+    }
+    // DIAGNOSTIC: one submission per pass, which the device waits for.
+    if (std::getenv("ALPHAENGINE_DIAG_SYNC_PASSES") != nullptr)
+    {
+        for (size_t pass = first + 1; pass < last; ++pass)
+        {
+            breaks.emplace_back(pass, 0);
+        }
     }
     std::sort(breaks.begin(), breaks.end());
     size_t from = first;
