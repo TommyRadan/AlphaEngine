@@ -18,6 +18,7 @@
 
 #include <core/hash.hpp>
 #include <core/log.hpp>
+#include <core/sha256.hpp>
 #include <rendering_engine/gpu/precompiled_shaders.hpp>
 #include <rendering_engine/gpu/shader_compiler_dxc.hpp>
 #include <rendering_engine/gpu/shader_library.hpp>
@@ -205,6 +206,8 @@ namespace rendering_engine::gpu
             // Where the cache goes when the environment names no directory.
             std::filesystem::path default_directory;
             shader_cache_stats stats;
+            // The store asked past the disk cache (set_shader_binary_store).
+            shader_binary_store* store{nullptr};
         };
 
         cache_state& cache()
@@ -351,6 +354,24 @@ namespace rendering_engine::gpu
         // Serves a compile from the disk cache, or runs it and stores the
         // result. configuration is the text the compile is driven with
         // besides the source (see cache_key).
+        // The words of a binary the store returned, or empty when they are no binary of @p target.
+        std::vector<uint32_t> words_of(const std::vector<std::byte>& bytes, shader_target target)
+        {
+            if (bytes.size() < 5 * sizeof(uint32_t) || bytes.size() % sizeof(uint32_t) != 0)
+            {
+                return {};
+            }
+            std::vector<uint32_t> words(bytes.size() / sizeof(uint32_t));
+            std::memcpy(words.data(), bytes.data(), bytes.size());
+            if (words.front() != magic_of(target))
+            {
+                return {};
+            }
+            return words;
+        }
+
+        // Serves a compile from the disk cache, then the binary store, or runs it and stores the result in both.
+        // configuration is the text the compile is driven with besides the source (see cache_key).
         template<typename Compile>
         std::vector<uint32_t> compile_cached(std::string_view source,
                                              shader_stage stage,
@@ -372,12 +393,39 @@ namespace rendering_engine::gpu
                     return cached;
                 }
             }
+            const std::string store_key =
+                state.store != nullptr ? shader_binary_key(source, stage, configuration, target) : std::string{};
+            if (state.store != nullptr)
+            {
+                if (std::optional<shader_binary_store::found> found = state.store->get(store_key); found.has_value())
+                {
+                    std::vector<uint32_t> stored = words_of(found->bytes, target);
+                    if (!stored.empty())
+                    {
+                        ++state.stats.hits;
+                        ++state.stats.store_hits;
+                        if (found->shared)
+                        {
+                            ++state.stats.shared_hits;
+                        }
+                        if (cache_enabled)
+                        {
+                            store_cached(key, target, stored);
+                        }
+                        return stored;
+                    }
+                }
+            }
             ++state.stats.misses;
 
             std::vector<uint32_t> spirv = std::forward<Compile>(compile)();
             if (cache_enabled)
             {
                 store_cached(key, target, spirv);
+            }
+            if (state.store != nullptr)
+            {
+                state.store->put(store_key, std::as_bytes(std::span{spirv}));
             }
             return spirv;
         }
@@ -742,5 +790,37 @@ namespace rendering_engine::gpu
     shader_cache_stats shader_cache_statistics()
     {
         return cache().stats;
+    }
+
+    void set_shader_binary_store(shader_binary_store* store)
+    {
+        cache().store = store;
+    }
+
+    std::string
+    shader_binary_key(std::string_view source, shader_stage stage, std::string_view configuration, shader_target target)
+    {
+        core::sha256 hasher;
+        const auto mix = [&hasher](std::string_view text)
+        {
+            hasher.update(text);
+            hasher.update(std::string_view{"\0", 1});
+        };
+        mix("alphaengine-shader-binary");
+        mix(cache_format_tag);
+        mix(detail::dxc_version());
+        mix(std::to_string(static_cast<int>(stage)));
+        mix(configuration);
+        mix(shader_target_name(target));
+        mix(source);
+        std::vector<std::string> seen;
+        visit_includes(source,
+                       seen,
+                       [&mix](std::string_view name, std::string_view included)
+                       {
+                           mix(name);
+                           mix(included);
+                       });
+        return core::sha256::to_hex(hasher.finish());
     }
 } // namespace rendering_engine::gpu

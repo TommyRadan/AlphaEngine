@@ -51,6 +51,8 @@ target_sources(alpha_world PRIVATE
     scene_state.hpp
     scheduler.cpp
     scheduler.hpp
+    shader_binary_cache.cpp
+    shader_binary_cache.hpp
     staged_files.cpp
     staged_files.hpp
     tool.cpp

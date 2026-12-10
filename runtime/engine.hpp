@@ -32,8 +32,9 @@
 // and destroyed.
 namespace runtime
 {
+    class shader_binary_cache;
     struct engine_settings;
-}
+} // namespace runtime
 namespace core
 {
     struct event_bus;
@@ -342,10 +343,13 @@ namespace runtime
         // by init once the root is mounted; the asset cache loads by GUID
         // through it. It writes missing meta files only in tools builds.
         std::unique_ptr<assets::asset_database> asset_database;
-        // What tools builds over loose content keep their loose model imports and navigation tiles in: the local
-        // store assets::derived_data_cache::default_local_directory names, shared with ALPHAENGINE_DDC_SHARED's
-        // when it is set. Null in other builds, over cooked content and where there is no local store.
+        // What tools builds keep their compiled shaders in (runtime/shader_binary_cache.hpp) and, over loose content,
+        // their loose model imports and navigation tiles: the local store
+        // assets::derived_data_cache::default_local_directory names, shared with ALPHAENGINE_DDC_SHARED's when it is
+        // set. Null in other builds and where there is no local store.
         std::unique_ptr<assets::derived_data_cache> derived_data;
+        // The shader compiler's binary store over derived_data, installed before the device comes up; null without it.
+        std::unique_ptr<runtime::shader_binary_cache> shader_binaries;
         std::unique_ptr<rendering_engine::renderer> renderer;
         // Rigid-body simulation, stepped once per fixed update. Outlives the
         // scenes so their physics components unregister against it.

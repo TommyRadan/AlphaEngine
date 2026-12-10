@@ -43,6 +43,7 @@ target_sources(alpha_tests PRIVATE
     scene_tests.cpp
     smart_objects_tests.cpp
     scheduler_tests.cpp
+    shader_binary_cache_tests.cpp
     standard_material_description_tests.cpp
     state_tree_tests.cpp
     terrain_component_tests.cpp
