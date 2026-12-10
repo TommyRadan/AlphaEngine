@@ -304,6 +304,18 @@ namespace platform
         void* native_handle() const noexcept;
 
         /**
+         * @brief The window's X11 display connection and window id on Linux, which a WebGPU surface is made for;
+         *        null and 0 elsewhere, on another window system and before @ref init.
+         */
+        void* native_display() const noexcept;
+
+        /** @copydoc native_display */
+        uint64_t native_window_id() const noexcept;
+
+        /** @brief The module instance (@c HINSTANCE) of the window on Windows; null elsewhere. */
+        void* native_instance() const noexcept;
+
+        /**
          * @brief Creates the Vulkan presentation surface for a window.
          * @param native_window The window's @ref sdl_window.
          * @param instance      The @c VkInstance to create it on.

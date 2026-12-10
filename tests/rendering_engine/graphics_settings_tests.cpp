@@ -302,6 +302,7 @@ TEST_CASE("gpu devices: a backend is available exactly when the build has it, an
     CHECK(backend_available(backend_type::vulkan) == alpha::config::vulkan);
     CHECK(backend_available(backend_type::d3d12) == alpha::config::d3d12);
     CHECK(backend_available(backend_type::metal) == alpha::config::metal);
+    CHECK(backend_available(backend_type::webgpu) == alpha::config::webgpu);
 #if !defined(_WIN32)
     CHECK_FALSE(backend_available(backend_type::d3d12));
 #endif
@@ -318,6 +319,9 @@ TEST_CASE("gpu devices: a backend is available exactly when the build has it, an
         break;
     case rendering_engine::graphics_backend::metal:
         CHECK(backend_available(backend_type::metal));
+        break;
+    case rendering_engine::graphics_backend::webgpu:
+        CHECK(backend_available(backend_type::webgpu));
         break;
     case rendering_engine::graphics_backend::null:
         // A build with no GPU backend.

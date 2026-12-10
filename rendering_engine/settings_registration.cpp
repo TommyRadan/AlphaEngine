@@ -81,8 +81,11 @@ namespace rendering_engine
         std::optional<graphics_backend> parse_graphics_backend(std::string_view text)
         {
             text = core::trim(text);
-            for (const graphics_backend backend :
-                 {graphics_backend::vulkan, graphics_backend::d3d12, graphics_backend::metal, graphics_backend::null})
+            for (const graphics_backend backend : {graphics_backend::vulkan,
+                                                   graphics_backend::d3d12,
+                                                   graphics_backend::metal,
+                                                   graphics_backend::webgpu,
+                                                   graphics_backend::null})
             {
                 if (core::equals_ignoring_case(text, graphics_backend_name(backend)))
                 {
@@ -282,12 +285,13 @@ namespace rendering_engine
                 [](std::string_view s) { return parse_graphics_backend(s).has_value(); },
                 [](graphics_settings& s, std::string_view text) { s.backend = *parse_graphics_backend(text); },
                 [](const graphics_settings& s) -> std::string { return graphics_backend_name(s.backend); },
-                "a supported graphics backend (vulkan, d3d12, metal, null)")
+                "a supported graphics backend (vulkan, d3d12, metal, webgpu, null)")
             .with_env("ALPHAENGINE_GRAPHICS_BACKEND")
             .with_cli("--backend")
             .with_help("  --backend <name>         gpu backend: vulkan, d3d12 on windows, metal on macos\n"
-                       "                           (the default there), or null: headless, no window,\n"
-                       "                           gpu or audio (a dedicated server)\n");
+                       "                           (the default there), webgpu (a build with it), or\n"
+                       "                           null: headless, no window, gpu or audio (a dedicated\n"
+                       "                           server)\n");
         graphics_section
             .add_choice(
                 "d3d12_adapter",

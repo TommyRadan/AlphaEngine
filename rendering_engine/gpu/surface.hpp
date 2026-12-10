@@ -61,6 +61,15 @@ namespace rendering_engine::gpu
          *        for. Null where the platform has none to offer.
          */
         void* native_handle{nullptr};
+        /**
+         * @brief The window system's connection the window belongs to, where a backend presents through it: the
+         *        X11 @c Display on Linux, which a WebGPU surface is made for; null elsewhere.
+         */
+        void* native_display{nullptr};
+        /** @brief The window's X11 window id on Linux, beside @ref native_display; 0 elsewhere. */
+        uint64_t native_window_id{0};
+        /** @brief The module instance (@c HINSTANCE) the window's class belongs to on Windows; null elsewhere. */
+        void* native_instance{nullptr};
 
         /** @brief Creates the Vulkan surface for @ref native_window. */
         create_vulkan_surface_fn create_vulkan_surface{nullptr};

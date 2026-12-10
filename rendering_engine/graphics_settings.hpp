@@ -21,6 +21,7 @@ namespace rendering_engine
         d3d12,  /**< Direct3D 12, on Windows. */
         metal,  /**< Metal, on Apple platforms. */
         null,   /**< No GPU: a headless engine (a dedicated server), which draws nothing. */
+        webgpu, /**< WebGPU, on native Dawn (a build with ALPHAENGINE_WITH_WEBGPU). */
     };
 
     /**
@@ -39,7 +40,7 @@ namespace rendering_engine
     inline constexpr graphics_backend default_graphics_backend = graphics_backend::null;
 #endif
 
-    /** @brief The lowercase name of @p backend (`vulkan`, `d3d12`, `metal`, `null`). */
+    /** @brief The lowercase name of @p backend (`vulkan`, `d3d12`, `metal`, `webgpu`, `null`). */
     ALPHA_API const char* graphics_backend_name(graphics_backend backend) noexcept;
 
     /** @brief The adapter the Direct3D 12 backend renders on (@ref graphics_settings::d3d12_adapter). */
