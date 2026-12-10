@@ -79,7 +79,7 @@ A node composes and caches its own world matrix (`node::world_matrix`, `node::wo
 positions are doubles (`core::transform`'s position, `node::world_matrix` as a `core::math::dmat4`, `world_position` and `set_world_position`), so a node far from the origin keeps its place,
 and code written against float positions narrows them implicitly;
 scene files, prefabs and save games write a position at the double's precision, Lua's `vec3` holds doubles (every float vector a binding takes or returns crosses through it, `runtime/scripting/lua_state.hpp`),
-physics and navigation take them as doubles, and audio and replication as floats;
+physics, navigation, the audio stage and perception take them as doubles, and replication as floats;
 `scene::propagate_transforms` settles every matrix in one pass over the walk, parents first, and skips it when no pose or link has changed since the previous pass.
 Code that keeps a node across frames without owning it — an animator's bound nodes, a pending glTF spawn's parent, a tool's selection, a script's node
 — holds a `runtime::node_handle` (`node::handle()`, `runtime/node_handle.hpp`),
@@ -546,7 +546,7 @@ The engine's systems (each named, with its order, in `runtime::engine_order`), s
    then every animator writes its pose, sampled between the last two fixed steps.
 5. **`transform_propagation`** — every scene settles its world matrices (`scene_manager::propagate_transforms`),
    then the camera manager places the gameplay camera at its view, blended between camera nodes (`gameplay::game_framework::update_camera`).
-6. **`audio`** — hand the listeners' and sources' settled poses to the mixer (`audio_poses`),
+6. **`audio`** — hand the listeners' and sources' settled poses to the mixer (`audio_poses`, `runtime::sync_audio_poses`), relative to the active listener, which the mix's origin follows (`core::audio::set_origin`), so its gains and pans keep their precision far from the world's origin,
    then, with the engine's physics, muffle each playing spatial source by the bodies between it and the active listener (`audio_occlusion`, `runtime/components/audio_occlusion.hpp`:
    five rays, the direct one and four aimed off the source, on the source's occlusion layers and passing through the listener's and the source's own bodies and their parents',
    whose blocked share the source eases to and hands its voice as a gain and a low-pass cutoff, on real time),

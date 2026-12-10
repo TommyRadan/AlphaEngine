@@ -14,6 +14,7 @@
 #include <span>
 
 #include <core/export.hpp>
+#include <core/math/dvec3.hpp>
 #include <core/math/vec3.hpp>
 
 namespace core
@@ -43,8 +44,8 @@ namespace runtime
      * block none. 0 for a source at the listener.
      */
     ALPHA_API float occlusion_amount(const physics::world& world,
-                                     const core::math::vec3& listener,
-                                     const core::math::vec3& source,
+                                     const core::math::dvec3& listener,
+                                     const core::math::dvec3& source,
                                      float radius,
                                      std::uint32_t layers,
                                      std::span<const node* const> ignore);

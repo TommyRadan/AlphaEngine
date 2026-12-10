@@ -6,6 +6,7 @@
 #include <cmath>
 #include <vector>
 
+#include <core/math/dvec3.hpp>
 #include <core/math/vec3.hpp>
 #include <runtime/components/audio_occlusion.hpp>
 #include <runtime/components/audio_source_component.hpp>
@@ -23,10 +24,13 @@ namespace
     constexpr std::uint32_t k_all = runtime::physics::world::all_layers;
 
     // A thin wall across x = 5, spanning y from @p y_min to 3 and z from -3 to 3, on @p layer.
-    void add_wall(tests::physics_fixture& fixture, float y_min, std::uint32_t layer = 0)
+    void add_wall(tests::physics_fixture& fixture,
+                  float y_min,
+                  std::uint32_t layer = 0,
+                  const math::dvec3& offset = math::dvec3{})
     {
         const float half_y = (3.0f - y_min) * 0.5f;
-        fixture.add_box(math::vec3{5.0f, y_min + half_y, 0.0f}, math::vec3{0.1f, half_y, 3.0f}, layer);
+        fixture.add_box(offset + math::dvec3{5.0, y_min + half_y, 0.0}, math::vec3{0.1f, half_y, 3.0f}, layer);
     }
 } // namespace
 
@@ -57,6 +61,23 @@ TEST_CASE("audio occlusion: a wall that covers part of the source occludes it pa
     add_wall(edge, 0.05f);
     edge.step(tests::physics_fixture::step_seconds);
     CHECK(runtime::occlusion_amount(edge.world, k_listener, k_source, k_radius, k_all, {}) == doctest::Approx(0.2f));
+}
+
+TEST_CASE("audio occlusion: a wall 100 km from the origin occludes as much as one at it")
+{
+    // The partly covering walls of the case above, moved 100 km out with the listener and the source.
+    const math::dvec3 offset{100000.37, -100000.81, 0.0};
+    const math::dvec3 listener = offset + math::dvec3{k_listener};
+    const math::dvec3 source = offset + math::dvec3{k_source};
+    tests::physics_fixture most;
+    add_wall(most, -0.05f, 0, offset);
+    most.step(tests::physics_fixture::step_seconds);
+    CHECK(runtime::occlusion_amount(most.world, listener, source, k_radius, k_all, {}) == doctest::Approx(0.8f));
+
+    tests::physics_fixture edge;
+    add_wall(edge, 0.05f, 0, offset);
+    edge.step(tests::physics_fixture::step_seconds);
+    CHECK(runtime::occlusion_amount(edge.world, listener, source, k_radius, k_all, {}) == doctest::Approx(0.2f));
 }
 
 TEST_CASE("audio occlusion: the listener's and the source's own bodies, and layers left out of the mask, block none")

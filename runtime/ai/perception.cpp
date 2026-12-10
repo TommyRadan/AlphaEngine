@@ -87,7 +87,7 @@ namespace runtime::ai
         }
     } // namespace
 
-    void perception_world::emit_noise(const core::math::vec3& position, float radius, node* source)
+    void perception_world::emit_noise(const core::math::dvec3& position, float radius, node* source)
     {
         noise made;
         made.position = position;
@@ -114,8 +114,10 @@ namespace runtime::ai
         const double delta = std::max(static_cast<double>(delta_seconds), 0.0);
         perception.m_clock += delta;
         const double now = perception.m_clock;
-        const math::vec3 position = owner.world_position();
-        const math::vec3 eye = position + math::world_up * settings.eye_height;
+        // Positions are doubles and differences floats, so a seer far from
+        // the world's origin sees and hears as one near it.
+        const math::dvec3 position = owner.world_position();
+        const math::dvec3 eye = position + math::dvec3{math::world_up * settings.eye_height};
 
         // Hearing: the nearest noise heard since the last update.
         std::optional<float> nearest_noise;
@@ -125,7 +127,7 @@ namespace runtime::ai
             {
                 continue;
             }
-            const float distance = math::length(made.position - position);
+            const float distance = math::length(math::vec3{made.position - position});
             if (distance <= made.radius && distance <= settings.hearing_range &&
                 (!nearest_noise.has_value() || distance < *nearest_noise))
             {
@@ -173,9 +175,9 @@ namespace runtime::ai
                     continue;
                 }
                 const perceivable_component* marker = target->get_component<perceivable_component>();
-                const math::vec3 aim =
-                    target->world_position() + math::world_up * (marker != nullptr ? marker->aim_height : 0.0f);
-                const math::vec3 offset = aim - eye;
+                const math::dvec3 aim = target->world_position() +
+                                        math::dvec3{math::world_up * (marker != nullptr ? marker->aim_height : 0.0f)};
+                const math::vec3 offset{aim - eye};
                 const float distance = math::length(offset);
                 if (distance > settings.sight_range || distance < 1e-4f)
                 {
@@ -190,7 +192,7 @@ namespace runtime::ai
                     m_ignore.resize(own_bodies);
                     append_hierarchy(*target, m_ignore);
                     const std::optional<physics::raycast_hit> hit = physics->raycast(
-                        math::ray{eye, offset / distance}, distance, false, settings.sight_layers, m_ignore);
+                        math::dray{eye, offset / distance}, distance, false, settings.sight_layers, m_ignore);
                     if (hit.has_value() && hit->distance < distance - 0.01f)
                     {
                         continue;

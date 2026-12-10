@@ -437,7 +437,7 @@ void runtime::scripting::bind_ai(script_host::state& host)
         }
         return *owner->services->perception;
     };
-    perception["noise"] = [world_of](const core::math::vec3& position, float radius, const sol::object& source)
+    perception["noise"] = [world_of](const core::math::dvec3& position, float radius, const sol::object& source)
     {
         node* made_by = nullptr;
         if (source.valid() && source.get_type() != sol::type::lua_nil && source.get_type() != sol::type::none)

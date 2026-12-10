@@ -52,7 +52,7 @@ void runtime::audio_source_component::sync(node& owner)
     {
         if (core::audio* audio = m_audio)
         {
-            audio->set_position(m_voice, m_position);
+            audio->set_position(m_voice, audio->local_position(m_position));
         }
     }
 }
@@ -101,7 +101,7 @@ void runtime::audio_source_component::play()
     params.loop = m_config.loop;
     params.pan = m_config.pan;
     params.spatial = m_config.spatial;
-    params.position = m_position;
+    params.position = audio->local_position(m_position);
     params.min_distance = m_config.min_distance;
     params.max_distance = m_config.max_distance;
     params.rolloff = m_config.rolloff;

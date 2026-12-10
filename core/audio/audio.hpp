@@ -28,6 +28,7 @@
 #include <core/audio/audio_hrtf.hpp>
 #include <core/audio/audio_types.hpp>
 #include <core/export.hpp>
+#include <core/math/dvec3.hpp>
 #include <core/math/vec3.hpp>
 #include <core/spsc_queue.hpp>
 
@@ -467,6 +468,38 @@ namespace core
         /** @brief @ref set_listener_transform with the engine's up axis (+Z) for the listener's. */
         void
         set_listener_transform(listener_token token, const core::math::vec3& position, const core::math::vec3& right);
+
+        // --- The mix's frame ----------------------------------------------
+        //
+        // The voices' and listeners' positions are floats, which hold about
+        // a centimetre 100 km from the world's origin. The mix works in a
+        // frame about an origin in doubles instead: whoever hands it
+        // positions takes them relative to @ref origin (@ref local_position),
+        // and moves the origin with the active listener (the engine's audio
+        // stage does, every frame, before it hands over the poses), so the
+        // gain, pan and head model see what they would at the world's origin.
+
+        /**
+         * @brief Sets the world position the positions handed to the mix
+         *        are relative to. The positions already handed over are not
+         *        moved: whoever sets it hands every pose over again.
+         */
+        void set_origin(const core::math::dvec3& origin) noexcept
+        {
+            m_origin = origin;
+        }
+
+        /** @brief The world position the mix's positions are relative to (see @ref set_origin). */
+        const core::math::dvec3& origin() const noexcept
+        {
+            return m_origin;
+        }
+
+        /** @brief @p world, a world position, in the mix's frame: relative to @ref origin. */
+        core::math::vec3 local_position(const core::math::dvec3& world) const noexcept
+        {
+            return core::math::vec3{world - m_origin};
+        }
 
         // --- Spatialization ----------------------------------------------
 
@@ -988,6 +1021,8 @@ namespace core
         bool m_voice_cap_warned{false};
         bool m_overflow_warned{false};
         std::vector<listener_record> m_listeners;
+        // The world position the mix's frame is about (see set_origin).
+        core::math::dvec3 m_origin{};
         listener_token m_next_listener_token{1};
         listener_pose m_posted_listener;
         float m_time_scale{1.0f};
