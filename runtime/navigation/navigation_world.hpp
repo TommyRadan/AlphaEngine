@@ -49,6 +49,17 @@
  * sizes, so a small agent walks where a large one does not fit. A bake holds
  * the first mesh; the others are built as the scene's mesh is.
  *
+ * **Flying.** A @ref nav_volume_component makes the space in a box at its
+ * node a navigation volume (assets/nav_volume.hpp: a sparse voxel octree of
+ * the free space around the same colliders the mesh is built from), built
+ * at the next update and again whenever the colliders in its box change;
+ * with a baked volume whose signature still matches, the build takes it in
+ * place of building. @ref world::find_flying_path finds a path through it,
+ * over and around what is in the way, and a flying agent
+ * (@ref agent_settings::flying) leaves the crowd and flies to its
+ * destination along such a path at up to its speed, planning again when the
+ * volume is built again; it does not steer around other agents.
+ *
  * **Queries** (@ref world::find_path, @ref world::nearest_point,
  * @ref world::raycast, @ref world::sample_points) take and give points in
  * world space, snapped to the mesh within @ref world::query_extents.
@@ -79,6 +90,7 @@
 #include <utility>
 #include <vector>
 
+#include <assets/nav_volume.hpp>
 #include <assets/navmesh_build.hpp>
 #include <assets/navmesh_data.hpp>
 #include <core/export.hpp>
@@ -135,6 +147,11 @@ namespace runtime::navigation
         bool avoid_others{true};
         /** @brief The mesh it walks and the polygons and costs its paths take. */
         query_filter filter;
+        /**
+         * @brief Whether it flies through a navigation volume (see the file notes) in place of walking the mesh:
+         *        it leaves the crowd and follows a path through the free space of the volume it is in.
+         */
+        bool flying{false};
     };
 
     struct world;
@@ -168,6 +185,35 @@ namespace runtime::navigation
         int crowd_index{-1};
         /** @brief The mesh whose crowd it is in; meaningful while @ref crowd_index is not -1. */
         int layer{-1};
+        /** @brief A flying agent's path, in world space, and the point of it it flies to next. */
+        std::vector<core::math::dvec3> flight_path;
+        std::size_t flight_next{0};
+    };
+
+    /**
+     * @brief Heap state owned by a @ref nav_volume_component, at a stable
+     *        address the world keeps while the component moves in its pool.
+     */
+    struct volume_state
+    {
+        /** @brief Half the size of the box of space it covers, about its node, along the world's axes. */
+        core::math::vec3 half_extents{10.0f, 10.0f, 10.0f};
+        assets::nav_volume::build_settings settings;
+        /** @brief The baked volume a build takes in place of building it while its signature matches. */
+        std::shared_ptr<const assets::nav_volume::volume> baked;
+        /** @brief The settings, the box or the bake changed since the world last built it. */
+        bool dirty{true};
+        /** @brief The volume's node; set while registered with a world. */
+        node_handle owner;
+        world* attached{nullptr};
+        /** @brief The volume as the world built it, about @ref origin; empty until it is built. */
+        assets::nav_volume::volume built;
+        /** @brief The world position @ref built is relative to: the point of the 1024 m grid nearest the box. */
+        core::math::dvec3 origin{};
+        /** @brief How many times it was built, or taken from its bake. */
+        std::uint64_t builds{0};
+        /** @brief Whether the last build took the bake. */
+        bool from_bake{false};
     };
 
     /** @brief See the file notes. */
@@ -358,9 +404,35 @@ namespace runtime::navigation
         /** @brief Removes the agent @p agent from the crowd and the world. */
         void remove_agent(agent_state& agent);
 
+        /** @brief Adds the navigation volume @p volume of @p owner; it is built at the next update. */
+        void add_volume(node& owner, volume_state& volume);
+
+        /** @brief Removes the navigation volume @p volume; its flying agents stop. */
+        void remove_volume(volume_state& volume);
+
+        /** @brief Whether a navigation volume is built that holds @p point (any volume when it is not given). */
+        bool volume_ready(const std::optional<core::math::dvec3>& point = std::nullopt) const;
+
+        /**
+         * @brief The path from @p from to @p to through the free space of the
+         *        navigation volume that holds both (the first @p from, the last
+         *        @p to), or empty when none holds both, either is in a blocked
+         *        cell or no path joins them (see the file notes).
+         */
+        std::vector<core::math::dvec3> find_flying_path(const core::math::dvec3& from,
+                                                        const core::math::dvec3& to) const;
+
+        /**
+         * @brief The navigation volume of @p owner's @ref nav_volume_component as it is now, built first if it is
+         *        out of date, with its scene's path, for writing with @c assets::nav_volume::write_volume;
+         *        @c std::nullopt when @p owner has no volume.
+         */
+        std::optional<assets::nav_volume::volume> bake_volume(const node& owner);
+
     private:
         // The drawing of draw_debug, in builds with the debug drawing.
         void draw_mesh() const;
+        void draw_volumes() const;
 
         struct impl;
         std::unique_ptr<impl> m_impl;

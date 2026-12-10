@@ -856,6 +856,10 @@ namespace
                 filter.has_value() ? runtime::scripting::read_query_filter(*filter)
                                    : runtime::navigation::query_filter{});
         };
+        agent["set_flying"] = [](const component_ref& self, bool flying)
+        { resolve_as<runtime::nav_agent_component>(self).set_flying(flying); };
+        agent["flying"] = [](const component_ref& self)
+        { return resolve_as<runtime::nav_agent_component>(self).flying(); };
         agent["filter"] = [](const component_ref& self, sol::this_state state) {
             return runtime::scripting::write_query_filter(state,
                                                           resolve_as<runtime::nav_agent_component>(self).filter());

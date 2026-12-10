@@ -30,6 +30,7 @@
 #include <runtime/components/nav_agent_component.hpp>
 #include <runtime/components/nav_area_component.hpp>
 #include <runtime/components/nav_link_component.hpp>
+#include <runtime/components/nav_volume_component.hpp>
 #include <runtime/components/navmesh_component.hpp>
 #include <runtime/components/perception_component.hpp>
 #include <runtime/components/ragdoll_component.hpp>
@@ -42,14 +43,17 @@
 
 namespace alpha
 {
+    using runtime::baked_nav_volume;
     using runtime::baked_navmesh;
     using runtime::character_controller_component;
     using runtime::collider_component;
     using runtime::joint_component;
+    using runtime::load_baked_nav_volume;
     using runtime::load_baked_navmesh;
     using runtime::nav_agent_component;
     using runtime::nav_area_component;
     using runtime::nav_link_component;
+    using runtime::nav_volume_component;
     using runtime::navmesh_component;
     using runtime::perceivable_component;
     using runtime::perceived_target;

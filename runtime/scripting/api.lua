@@ -462,8 +462,8 @@ function component:valid() end
 -- and handbrake 0 when left out), set_throttle(v), set_steering(v), set_brake(v), set_handbrake(v),
 -- set_gear(n), input(), is_simulated(), forward_speed(), engine_rpm(), gear(), wheel_count(),
 -- wheels_in_contact() and wheel(i) (a vehicle_wheel); a navigation agent set_destination(v), stop(), destination() (nil
--- without one), arrived(), velocity(), on_mesh(), set_filter(f) (a navigation_filter, nil for the default) and
--- filter(); a behaviour tree blackboard(), status(),
+-- without one), arrived(), velocity(), on_mesh(), set_filter(f) (a navigation_filter, nil for the default),
+-- filter(), set_flying(on) and flying(); a behaviour tree blackboard(), status(),
 -- active_path(), scores() (each named utility option's last score, by name) and halt(); a state tree blackboard(), state() (the active leaf state's name, nil
 -- when none is), in_state(name), state_time(), active_path(), send_event(name) and stop(); a perception component target(), sees(node), visible(), last_seen(),
 -- heard(), heard_source() and forget(); an audio source play(), stop() and is_playing(); an audio
@@ -1938,6 +1938,20 @@ function navigation.nearest(point, filter) end
 ---@param filter navigation_filter?
 ---@return vec3?
 function navigation.raycast(from, to, filter) end
+--- The points of a path through the navigation volume ("nav_volume" component) that holds both points, or nil.
+---@param from vec3
+---@param to vec3
+---@return vec3[]?
+function navigation.find_flying_path(from, to) end
+--- Whether a navigation volume is built: any, or one that holds the point.
+---@param point vec3?
+---@return boolean
+function navigation.volume_ready(point) end
+--- Writes the navigation volume of a node's "nav_volume" component, as built now, to a .navvolume file; its node count.
+---@param volume_node node
+---@param path string
+---@return integer
+function navigation.bake_volume(volume_node, path) end
 --- Builds the whole navigation mesh again now; false when there is nothing to build it from.
 ---@return boolean
 function navigation.rebuild() end

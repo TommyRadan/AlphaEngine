@@ -20,6 +20,7 @@
 #include <string>
 #include <vector>
 
+#include <assets/nav_volume.hpp>
 #include <assets/navmesh_data.hpp>
 #include <core/math/dvec3.hpp>
 #include <core/os/os.hpp>
@@ -172,6 +173,43 @@ void runtime::scripting::bind_navigation(script_host::state& host)
                                     const sol::optional<sol::table>& filter,
                                     sol::this_state state)
     { return point_or_nil(sol::state_view{state}, navigation_of(*owner).raycast(from, to, filter_argument(filter))); };
+    navigation["find_flying_path"] =
+        [owner](const math::dvec3& from, const math::dvec3& to, sol::this_state state) -> sol::object
+    {
+        const std::vector<math::dvec3> path = navigation_of(*owner).find_flying_path(from, to);
+        sol::state_view lua{state};
+        if (path.empty())
+        {
+            return sol::make_object(lua, sol::lua_nil);
+        }
+        sol::table points = lua.create_table(static_cast<int>(path.size()), 0);
+        for (const math::dvec3& point : path)
+        {
+            points.add(point);
+        }
+        return points;
+    };
+    navigation["volume_ready"] = [owner](const sol::optional<math::dvec3>& point)
+    {
+        return navigation_of(*owner).volume_ready(point.has_value() ? std::optional<math::dvec3>{*point}
+                                                                    : std::optional<math::dvec3>{});
+    };
+    navigation["bake_volume"] = [owner](const runtime::scripting::node_ref& volume_node, const std::string& path)
+    {
+        const std::optional<assets::nav_volume::volume> volume =
+            navigation_of(*owner).bake_volume(volume_node.resolve());
+        if (!volume)
+        {
+            raise("the node has no navigation volume to bake");
+        }
+        const std::vector<std::byte> bytes = assets::nav_volume::write_volume(*volume);
+        std::string error;
+        if (!core::default_vfs().write_file(core::os::utf8_path(path), bytes.data(), bytes.size(), &error))
+        {
+            raise("the baked navigation volume was not written to '" + path + "': " + error);
+        }
+        return static_cast<int>(volume->nodes.size());
+    };
     navigation["rebuild"] = [owner]() { return navigation_of(*owner).rebuild(); };
     navigation["set_debug_draw"] = [owner](bool enabled) { navigation_of(*owner).set_debug_draw(enabled); };
     navigation["debug_draw"] = [owner]() { return navigation_of(*owner).debug_draw(); };

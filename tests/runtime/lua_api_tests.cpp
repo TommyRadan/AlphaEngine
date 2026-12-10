@@ -2948,6 +2948,11 @@ function probe:on_update(dt)
         self.blocked = blocked == nil or (blocked[#blocked] - vec3(5, 0, 0)):length() > 2
         assert(navigation.raycast(vec3(-5, 0, 0), vec3(5, 0, 0), { exclude = { "door" } }) ~= nil)
         self.agent:set_filter({ exclude = { "door" }, costs = { door = 4 } })
+        assert(not navigation.volume_ready())
+        assert(navigation.find_flying_path(vec3(-5, 0, 1), vec3(5, 0, 1)) == nil)
+        self.agent:set_flying(true)
+        assert(self.agent:flying())
+        self.agent:set_flying(false)
         local filter = self.agent:filter()
         self.kept = filter.exclude[1] .. ":" .. tostring(filter.costs.door)
         self.stage = 1

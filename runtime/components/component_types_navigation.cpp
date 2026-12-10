@@ -11,7 +11,8 @@
  *   saved), the agent type whose mesh it walks, the flags its paths keep
  *   and leave out and the costs it puts on areas; @c "nav_link": a link's
  *   end, radius, direction and area; @c "nav_area": a box's area, centre and
- *   half extents.
+ *   half extents; @c "nav_volume": a flying volume's box, voxel size, agent
+ *   radius and baked volume; an agent's @c flying.
  */
 
 #include <runtime/components/component_types_areas.hpp>
@@ -29,6 +30,7 @@
 #include <runtime/components/nav_agent_component.hpp>
 #include <runtime/components/nav_area_component.hpp>
 #include <runtime/components/nav_link_component.hpp>
+#include <runtime/components/nav_volume_component.hpp>
 #include <runtime/components/navmesh_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/reflection.hpp>
@@ -184,7 +186,8 @@ namespace
             .field("height", &agent::height, &agent::set_height)
             .field("max_speed", &agent::max_speed, &agent::set_max_speed)
             .field("max_acceleration", &agent::max_acceleration, &agent::set_max_acceleration)
-            .field("avoid_others", &agent::avoid_others, &agent::set_avoid_others);
+            .field("avoid_others", &agent::avoid_others, &agent::set_avoid_others)
+            .field("flying", &agent::flying, &agent::set_flying);
         add_filter_field(
             agent_type,
             "agent_type",
@@ -212,6 +215,38 @@ namespace
             .field("radius", &link::radius)
             .field("bidirectional", &link::bidirectional)
             .field("area", &link::area);
+
+        using volume = runtime::nav_volume_component;
+        registry.register_component<volume>("nav_volume")
+            .field("half_extents", &volume::half_extents, &volume::set_half_extents)
+            .field("voxel_size", &volume::voxel_size, &volume::set_voxel_size)
+            .field("agent_radius", &volume::agent_radius, &volume::set_agent_radius)
+            .field(
+                "baked",
+                &volume::baked,
+                &volume::set_baked,
+                [](const std::shared_ptr<const runtime::baked_nav_volume>& baked)
+                { return baked != nullptr ? baked->path : std::string{}; },
+                [](const std::string& reference, const runtime::engine_services* services)
+                    -> std::optional<std::shared_ptr<const runtime::baked_nav_volume>>
+                {
+                    if (reference.empty())
+                    {
+                        return std::shared_ptr<const runtime::baked_nav_volume>{};
+                    }
+                    std::string error;
+                    std::shared_ptr<const runtime::baked_nav_volume> baked = runtime::load_baked_nav_volume(
+                        reference, services != nullptr ? services->asset_database : nullptr, &error);
+                    if (baked == nullptr)
+                    {
+                        LOG_WRN("runtime::nav_volume_component: baked volume '%s' was not read (%s); it is built",
+                                reference.c_str(),
+                                error.c_str());
+                        return std::nullopt;
+                    }
+                    return baked;
+                })
+            .asset("navvolume");
 
         using area = runtime::nav_area_component;
         registry.register_component<area>("nav_area")

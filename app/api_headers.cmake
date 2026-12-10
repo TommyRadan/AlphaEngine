@@ -39,6 +39,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     assets/mesh_generators.hpp
     assets/motion_database.hpp
     assets/music.hpp
+    assets/nav_volume.hpp
     assets/navmesh_build.hpp
     assets/navmesh_data.hpp
     assets/particle_effect.hpp
@@ -274,6 +275,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/components/nav_agent_component.hpp
     runtime/components/nav_area_component.hpp
     runtime/components/nav_link_component.hpp
+    runtime/components/nav_volume_component.hpp
     runtime/components/navmesh_component.hpp
     runtime/components/particle_component.hpp
     runtime/components/pawn_component.hpp

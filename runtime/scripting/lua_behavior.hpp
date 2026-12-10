@@ -426,7 +426,9 @@
  *   navigation agent (@c "nav_agent"),
  *   @c set_destination(v), @c stop(), @c destination() (@c nil without
  *   one), @c arrived(), @c velocity(), @c on_mesh(), @c set_filter(f) (a
- *   navigation filter, below; @c nil for the default) and @c filter(); for a behaviour
+ *   navigation filter, below; @c nil for the default), @c filter(),
+ *   @c set_flying(on) and @c flying() (whether it flies through a navigation
+ *   volume); for a behaviour
  *   tree (@c "behavior_tree"), @c blackboard() (its blackboard: @c get(key),
  *   @c set(key, value) — @c nil erases — @c has(key), @c clear([key]) and
  *   @c keys(), each value nil, a boolean, a number, a string, a @c vec3 or
@@ -661,7 +663,14 @@
  *   agent type whose mesh it walks), @c include and @c exclude (lists of
  *   flag names a polygon must carry one of, and may carry none of) and
  *   @c costs (area names to the cost each puts in place of the settings');
- *   @c rebuild(); @c set_debug_draw(enabled)
+ *   @c find_flying_path(from, to) (the points of a path through the
+ *   navigation volume that holds both, a @c "nav_volume" component's, or
+ *   @c nil); @c volume_ready([point]) (whether a volume is built, one that
+ *   holds @p point when it is given); @c bake_volume(node, path) (writes the
+ *   volume of @p node's @c "nav_volume" component, built as it is now, to the
+ *   VFS path @p path, a @c .navvolume its @c baked field names, and returns
+ *   its node count; an error when the node has none or the file is not
+ *   written); @c rebuild(); @c set_debug_draw(enabled)
  *   and @c debug_draw() (the mesh, its links and the agents' paths, in
  *   tools builds); @c bake(path) (writes the mesh, baked, to the VFS path
  *   @p path, a @c .navmesh a @c "navmesh" component's @c baked names, and

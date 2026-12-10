@@ -266,6 +266,8 @@ answers path queries (`find_path`, `nearest_point`, `raycast`) with Detour and s
 the ground inside a `nav_area_component`'s box (`"nav_area"`) and a link are of the area they name, whose cost and flags the `navigation` settings section gives (`runtime/navigation/navigation_settings.hpp`: its flags, its areas in id order and its agent types),
 and a query or an agent takes a `query_filter` (the agent type whose mesh it walks, the flags it keeps or leaves out, the costs it puts on areas), so a path takes a road over a shorter swamp and a door lets one kind of agent through and not another;
 the mesh is built for the `navmesh_component`'s agent and once more for each agent type of the settings, from the same geometry with that type's sizes;
+a `nav_volume_component` (`"nav_volume"`: a box about its node, a voxel size, an agent radius and a baked `.navvolume`) makes the space in its box a navigation volume, a sparse voxel octree of the free space around the same colliders (`assets/nav_volume.hpp`), built again when the colliders in its box change and taken from its bake while the bake's signature matches;
+`find_flying_path` finds a path through it, over and around what is in the way, and a `nav_agent` that is `flying` leaves the crowd and flies its path to its destination;
 Recast and Detour work in floats, so the mesh is built and baked relative to an origin in doubles, the point of a 1024 m grid nearest the `navmesh_component`'s node (`world::origin_near`, zero near the world's origin), and the queries and the agents take and give world positions in doubles;
 in tools builds it draws the mesh, its links and the agents' paths (`set_debug_draw`);
 Lua reaches it through the `navigation` table and an agent's component methods.

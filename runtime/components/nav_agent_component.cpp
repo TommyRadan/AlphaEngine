@@ -137,6 +137,18 @@ namespace runtime
         m_state->settings_dirty = true;
     }
 
+    bool nav_agent_component::flying() const noexcept
+    {
+        return m_state->settings.flying;
+    }
+
+    void nav_agent_component::set_flying(bool flying)
+    {
+        m_state->settings.flying = flying;
+        m_state->settings_dirty = true;
+        m_state->destination_dirty = m_state->destination_dirty || m_state->has_destination;
+    }
+
     void nav_agent_component::set_destination(const core::math::dvec3& destination)
     {
         m_state->destination = destination;
