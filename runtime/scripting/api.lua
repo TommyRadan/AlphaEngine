@@ -1131,7 +1131,7 @@ function audio_event:parameter(name) end
 ---@field scroll number a scroll or list view's scroll offset, in points from its content's top
 ---@field items integer a list view's number of items; setting it binds its rows again
 ---@field is_open boolean whether a dropdown shows its options, or a dialog shows; read only
----@field focused boolean whether a text field has the keyboard; read only
+---@field focused boolean whether it has the focus; read only
 local widget = {}
 ---@return boolean
 function widget:valid() end
@@ -1178,10 +1178,32 @@ function widget:click() end
 function widget:open() end
 --- Closes a dropdown or a dialog.
 function widget:close() end
---- Gives a text field the keyboard, taking it from the field that had it.
+--- Gives a control the focus (a text field, the keyboard), taking it from the widget that had it.
 function widget:focus() end
 --- Takes the keyboard from a text field that has it.
 function widget:blur() end
+
+--- The UI's input from code: what the navigation actions (ui_up, ui_down, ui_left, ui_right, ui_next, ui_previous,
+--- ui_submit, ui_cancel), the keyboard and the pointer do.
+ui = {}
+--- Moves the focus that way, to the widget a style's nav-* names or the nearest one; next and previous follow paint
+--- order. With nothing focused, focuses the first widget that takes the focus.
+---@param direction "up"|"down"|"left"|"right"|"next"|"previous"
+---@return boolean moved
+function ui.navigate(direction) end
+--- Presses the focused widget: a text field submits, any other widget is clicked.
+---@return boolean
+function ui.submit() end
+--- Closes the open dropdowns, or takes the focus away.
+---@return boolean
+function ui.cancel() end
+--- Presses and lets go of the pointer at a point of the drawable, in pixels.
+---@param x number
+---@param y number
+function ui.click(x, y) end
+--- The widget that has the focus, or nil.
+---@return widget?
+function ui.focused() end
 
 --- An input event of the UI as a handler of widget:on gets it, lent for the call.
 ---@class ui_input

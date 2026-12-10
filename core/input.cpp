@@ -1070,6 +1070,11 @@ namespace core
         apply_pending_action_rebind(id, name);
     }
 
+    bool input::has_action(std::string_view name) const
+    {
+        return !m_players.empty() && m_players.front().actions.contains(core::string_id{name});
+    }
+
     void input::bind_axis(const std::string& name, std::initializer_list<axis_binding> bindings)
     {
         bind_axis(name, std::span<const axis_binding>{bindings.begin(), bindings.size()});

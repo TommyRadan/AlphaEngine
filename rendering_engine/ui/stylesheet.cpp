@@ -515,6 +515,50 @@ namespace rendering_engine::ui
                      style.font_bold_italic = unquote(value);
                      return true;
                  }},
+                {"nav-up",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     const std::string name = unquote(value);
+                     if (name.size() < 2 || name.front() != '#')
+                     {
+                         return false;
+                     }
+                     style.nav_up = name.substr(1);
+                     return true;
+                 }},
+                {"nav-down",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     const std::string name = unquote(value);
+                     if (name.size() < 2 || name.front() != '#')
+                     {
+                         return false;
+                     }
+                     style.nav_down = name.substr(1);
+                     return true;
+                 }},
+                {"nav-left",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     const std::string name = unquote(value);
+                     if (name.size() < 2 || name.front() != '#')
+                     {
+                         return false;
+                     }
+                     style.nav_left = name.substr(1);
+                     return true;
+                 }},
+                {"nav-right",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     const std::string name = unquote(value);
+                     if (name.size() < 2 || name.front() != '#')
+                     {
+                         return false;
+                     }
+                     style.nav_right = name.substr(1);
+                     return true;
+                 }},
                 {"icon-atlas",
                  [](computed_style& style, std::string_view value)
                  {
@@ -1113,7 +1157,8 @@ namespace rendering_engine::ui
                a.grid_columns == b.grid_columns && a.grid_min_column_width == b.grid_min_column_width &&
                a.safe_area == b.safe_area && a.text_wrap == b.text_wrap && a.text_ellipsis == b.text_ellipsis &&
                a.font_bold == b.font_bold && a.font_italic == b.font_italic &&
-               a.font_bold_italic == b.font_bold_italic && a.icon_atlas == b.icon_atlas;
+               a.font_bold_italic == b.font_bold_italic && a.icon_atlas == b.icon_atlas && a.nav_up == b.nav_up &&
+               a.nav_down == b.nav_down && a.nav_left == b.nav_left && a.nav_right == b.nav_right;
     }
 
     std::optional<assets::color> parse_style_color(std::string_view text)

@@ -778,3 +778,107 @@ TEST_CASE("ui events: a focused text field hears keys, text and its focus before
     CHECK(heard ==
           std::vector<std::string>{"focus", "text", "text", "key_down", "submit", "key_down", "cancel", "blur"});
 }
+
+namespace
+{
+    // A column of buttons, a slider and a row of two buttons below it, the last one sent elsewhere by its style.
+    const char* const menu_document = R"({
+        "format": "alphaengine.ui", "version": 2,
+        "widgets": [
+            { "name": "play", "type": "button", "position": [10, 10], "size": [200, 40] },
+            { "name": "options", "type": "button", "position": [10, 60], "size": [200, 40] },
+            { "name": "volume", "type": "slider", "min": 0, "max": 10, "step": 1, "value": 5,
+              "position": [10, 110], "size": [200, 20] },
+            { "name": "back", "type": "button", "position": [10, 150], "size": [95, 40],
+              "inline_style": "nav-down: #play" },
+            { "name": "quit", "type": "button", "position": [115, 150], "size": [95, 40] },
+            { "name": "hidden", "type": "button", "position": [10, 200], "size": [200, 40],
+              "inline_style": "visibility: hidden" }
+        ] })";
+
+    std::string focused_name(fixture& test)
+    {
+        runtime::node* focused = test.pointer.focused().get();
+        for (const auto& [name, handle] : test.instance.widgets)
+        {
+            if (focused != nullptr && handle.get() == focused)
+            {
+                return name;
+            }
+        }
+        return {};
+    }
+} // namespace
+
+TEST_CASE("ui navigation: the focus walks a menu by direction, in the :focus state, and presses what it is on")
+{
+    fixture test{menu_document};
+    CHECK(focused_name(test).empty());
+    // The first move focuses the first widget that takes the focus.
+    CHECK(test.pointer.navigate(test.scenes, {0.0f, 1.0f}));
+    CHECK(focused_name(test) == "play");
+    CHECK((test.states("play") & ui::widget_state::focus) != 0);
+    test.pointer.navigate(test.scenes, {0.0f, 1.0f});
+    CHECK(focused_name(test) == "options");
+    CHECK((test.states("play") & ui::widget_state::focus) == 0);
+    test.pointer.navigate(test.scenes, {0.0f, 1.0f});
+    CHECK(focused_name(test) == "volume");
+    // A slider steps its value left and right, and keeps the focus.
+    test.pointer.navigate(test.scenes, {1.0f, 0.0f});
+    test.pointer.navigate(test.scenes, {1.0f, 0.0f});
+    CHECK(test.instance.value("volume") == doctest::Approx(7.0f));
+    test.pointer.navigate(test.scenes, {0.0f, 1.0f});
+    CHECK(focused_name(test) == "back");
+    test.pointer.navigate(test.scenes, {1.0f, 0.0f});
+    CHECK(focused_name(test) == "quit");
+    // Nothing that takes the focus lies below the quit button: the hidden one does not count.
+    CHECK_FALSE(test.pointer.navigate(test.scenes, {0.0f, 1.0f}));
+    CHECK(focused_name(test) == "quit");
+    // The back button's style sends the focus down to the play button.
+    test.pointer.navigate(test.scenes, {-1.0f, 0.0f});
+    test.pointer.navigate(test.scenes, {0.0f, 1.0f});
+    CHECK(focused_name(test) == "play");
+
+    test.events.clear();
+    CHECK(test.pointer.submit());
+    CHECK(test.events == std::vector<std::string>{"play click 0"});
+}
+
+TEST_CASE("ui navigation: the tab order follows paint order and wraps, and cancel lets the focus go")
+{
+    fixture test{menu_document};
+    test.pointer.focus_next(test.scenes, true);
+    CHECK(focused_name(test) == "play");
+    test.pointer.focus_next(test.scenes, false);
+    CHECK(focused_name(test) == "quit");
+    test.pointer.focus_next(test.scenes, true);
+    CHECK(focused_name(test) == "play");
+    test.pointer.focus_next(test.scenes, true);
+    CHECK(focused_name(test) == "options");
+
+    // A listener of the focused widget may refuse a move.
+    test.instance.listen(
+        "options", runtime::ui_input_type::navigate, [](runtime::ui_input& event) { event.prevent_default(); });
+    CHECK(test.pointer.navigate(test.scenes, {0.0f, 1.0f}));
+    CHECK(focused_name(test) == "options");
+
+    CHECK(test.pointer.cancel(test.scenes));
+    CHECK(focused_name(test).empty());
+    CHECK((test.states("options") & ui::widget_state::focus) == 0);
+    CHECK_FALSE(test.pointer.submit());
+}
+
+TEST_CASE("ui navigation: submit opens a dropdown, navigation reaches its options, and cancel closes it")
+{
+    fixture test{overlays_document};
+    test.pointer.focus(test.instance.find("mode")->handle());
+    test.pointer.submit();
+    REQUIRE(test.instance.document->find("mode")->open);
+    // The options show once the document is restyled, as before the next frame.
+    test.frame();
+    test.pointer.navigate(test.scenes, {0.0f, 1.0f});
+    CHECK(focused_name(test) == "mode/option_0");
+    test.pointer.cancel(test.scenes);
+    CHECK_FALSE(test.instance.document->find("mode")->open);
+    CHECK(focused_name(test) == "mode");
+}

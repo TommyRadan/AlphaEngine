@@ -46,6 +46,7 @@ target_sources(alpha_tests PRIVATE
     tool_tests.cpp
     transform_hierarchy_tests.cpp
     ui_instance_tests.cpp
+    ui_navigation_tests.cpp
     ui_pointer_tests.cpp
     water_component_tests.cpp
     world_streaming_tests.cpp
