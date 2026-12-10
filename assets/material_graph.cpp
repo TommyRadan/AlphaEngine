@@ -41,6 +41,7 @@ namespace assets
             camera_position,
             time,
             instance_tint,
+            light_direction,
             constant,
             parameter,
             texture,
@@ -106,6 +107,7 @@ namespace assets
             {"camera_position", node_type::camera_position, node_shape::source, ""},
             {"time", node_type::time, node_shape::source, ""},
             {"instance_tint", node_type::instance_tint, node_shape::source, ""},
+            {"light_direction", node_type::light_direction, node_shape::source, ""},
             {"constant", node_type::constant, node_shape::source, ""},
             {"parameter", node_type::parameter, node_shape::source, ""},
             {"texture", node_type::texture, node_shape::texture, ""},
@@ -219,12 +221,18 @@ namespace assets
             {"emissive", "emissive", 3},
             {"occlusion", "occlusion", 1},
             {"alpha_cutoff", "alpha_cutoff", 1},
+            {"light", "light", 3},
         };
+
+        // The place of the light function's output among output_slots.
+        constexpr std::size_t light_output = std::size(output_slots) - 1;
 
         struct parsed_graph
         {
             std::string name;
             bool alpha_test{false};
+            // Whether the graph is a light function (its domain).
+            bool light_function{false};
             std::vector<graph_node> nodes;
             std::array<value_ref, std::size(output_slots)> outputs{};
         };
@@ -479,6 +487,10 @@ namespace assets
             "INSTANCE_TINT",
             "L",
             "LIGHT_CLUSTERS_WRITE",
+            "LIGHT_FUNCTION_DIRECTIONAL",
+            "LIGHT_FUNCTION_POINT",
+            "LIGHT_FUNCTION_SIZE",
+            "LIGHT_FUNCTION_SPOT",
             "LIGHT_PROFILE_HEIGHT",
             "LIGHT_PROFILE_PI",
             "LIGHT_PROFILE_WIDTH",
@@ -881,6 +893,27 @@ namespace assets
             }
         }
 
+        // Whether a node of @p type may stand in a graph of the domain: a
+        // light function has no surface (no position, normal, view or
+        // instance) and only it has the light's direction.
+        bool in_domain(node_type type, bool light_function)
+        {
+            switch (type)
+            {
+            case node_type::world_position:
+            case node_type::world_normal:
+            case node_type::view_direction:
+            case node_type::camera_position:
+            case node_type::instance_tint:
+            case node_type::normal_map:
+                return !light_function;
+            case node_type::light_direction:
+                return light_function;
+            default:
+                return true;
+            }
+        }
+
         std::optional<parsed_graph> parse(std::string_view text, std::string& error)
         {
             const json document = json::parse(text, nullptr, false);
@@ -890,7 +923,7 @@ namespace assets
                 return std::nullopt;
             }
             if (!check_keys(document,
-                            {"format", "version", "name", "alpha_test", "nodes", "output", "editor"},
+                            {"format", "version", "name", "domain", "alpha_test", "nodes", "output", "editor"},
                             "the graph",
                             error))
             {
@@ -923,6 +956,22 @@ namespace assets
                     return std::nullopt;
                 }
                 graph.alpha_test = alpha_test->get<bool>();
+            }
+            if (const auto domain = document.find("domain"); domain != document.end())
+            {
+                const std::string name = domain->is_string() ? domain->get<std::string>() : std::string{};
+                if (name != material_graph_domain_surface && name != material_graph_domain_light_function)
+                {
+                    error = "its domain is not '" + std::string{material_graph_domain_surface} + "' or '" +
+                            std::string{material_graph_domain_light_function} + "'";
+                    return std::nullopt;
+                }
+                graph.light_function = name == material_graph_domain_light_function;
+            }
+            if (graph.light_function && graph.alpha_test)
+            {
+                error = "a light function is not alpha-tested";
+                return std::nullopt;
             }
 
             const json empty_array = json::array();
@@ -978,6 +1027,13 @@ namespace assets
                 {
                     return std::nullopt;
                 }
+                if (!in_domain(node.kind->type, graph.light_function))
+                {
+                    error = naming(where, " has the type", type) +
+                            (graph.light_function ? ", which a light function has not"
+                                                  : ", which only a light function has");
+                    return std::nullopt;
+                }
 
                 const shape_inputs shape = inputs_of(node.kind->shape);
                 const json empty_object = json::object();
@@ -1029,6 +1085,12 @@ namespace assets
                     return std::nullopt;
                 }
                 const auto index = static_cast<std::size_t>(slot - std::begin(output_slots));
+                if ((index == light_output) != graph.light_function)
+                {
+                    error = "the output '" + key + "' is not one " +
+                            (graph.light_function ? "a light function" : "a surface") + " has";
+                    return std::nullopt;
+                }
                 if (!read_ref(value, ids, "the output '" + key + "'", graph.outputs[index], error))
                 {
                     return std::nullopt;
@@ -1293,14 +1355,18 @@ namespace assets
         // clashes between the nodes that name them.
         bool declare(const parsed_graph& graph, material_graph_shader& shader, std::string& error)
         {
-            material_graph_parameter environment{};
-            environment.name = material_graph_environment::parameter;
-            environment.components = 4;
-            environment.default_value = {0.0f, 1.0f, 0.0f, 0.0f};
-            shader.parameters.push_back(environment);
-            shader.textures.push_back({std::string{material_graph_environment::irradiance}, true, {}});
-            shader.textures.push_back({std::string{material_graph_environment::prefiltered}, true, {}});
-            shader.textures.push_back({std::string{material_graph_environment::brdf_table}, false, {}});
+            // A light function lights no surface, so it has no environment.
+            if (!graph.light_function)
+            {
+                material_graph_parameter environment{};
+                environment.name = material_graph_environment::parameter;
+                environment.components = 4;
+                environment.default_value = {0.0f, 1.0f, 0.0f, 0.0f};
+                shader.parameters.push_back(environment);
+                shader.textures.push_back({std::string{material_graph_environment::irradiance}, true, {}});
+                shader.textures.push_back({std::string{material_graph_environment::prefiltered}, true, {}});
+                shader.textures.push_back({std::string{material_graph_environment::brdf_table}, false, {}});
+            }
 
             const auto add_keyword = [&shader](const std::string& keyword)
             {
@@ -1770,6 +1836,8 @@ namespace assets
                     return "graph_time()";
                 case node_type::instance_tint:
                     return "graph_instance_tint(input)";
+                case node_type::light_direction:
+                    return "input.direction";
                 case node_type::constant:
                     return vector_literal(node.value, node.components);
                 case node_type::parameter:
@@ -1809,6 +1877,7 @@ namespace assets
         material_graph_shader shader;
         shader.name = graph->name;
         shader.alpha_test = graph->alpha_test;
+        shader.light_function = graph->light_function;
         if (!declare(*graph, shader, error))
         {
             return std::nullopt;
@@ -1820,6 +1889,21 @@ namespace assets
         {
             error = "the graph generates a shader longer than " + std::to_string(max_body_size / 1024) + " KiB";
             return std::nullopt;
+        }
+        if (graph->light_function)
+        {
+            shader.source = "// The light function graph " + std::string{label} +
+                            ", generated by the engine (assets/material_graph.hpp).\n"
+                            "#include \"include/light_function.hlsli\"\n"
+                            "\n"
+                            "void evaluate_light_function(light_function_input input, inout light_function_output "
+                            "surface)\n"
+                            "{\n" +
+                            *body +
+                            "}\n"
+                            "\n"
+                            "#include \"include/light_function_stages.hlsli\"\n";
+            return shader;
         }
         shader.source = "// The material graph " + std::string{label} +
                         ", generated by the engine (assets/material_graph.hpp).\n"

@@ -647,6 +647,8 @@ function animator:update_count() end
 ---@field length number tube, along its node's +Y, between its caps' centres
 ---@field two_sided boolean rect and disc: emits from both faces
 ---@field ies_profile string point and spot: the path of the IES profile shaping it ("" for none), its nadir along its node's +X
+---@field light_function string spot, point and directional: the path of the light function graph its colour is multiplied by ("" for none)
+---@field light_function_size number directional: the metres of its plane one tile of its light function covers
 
 --- A projected box decal: it projects along its node's forward (+X), its image in the node's Y-Z plane.
 ---@class decal

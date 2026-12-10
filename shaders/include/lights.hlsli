@@ -13,13 +13,19 @@
 #define AE_LIGHTS_HLSLI
 
 #include "include/bindings.hlsli"
+#include "include/light_function_space.hlsli"
 
 static const int MAX_DIRECTIONAL = 4;
 
+// A directional light. One with a light function holds its layer of the
+// light-function atlas in function w (-1 for none), the tangent its
+// plane's tiles run along in function xyz and a tile's size in metres in
+// direction w.
 struct DirectionalLight
 {
-    float4 direction; // xyz normalized, w unused
+    float4 direction; // xyz normalized, w the light function's tile size
     float4 color;     // rgb radiance * intensity, a unused
+    float4 function;  // xyz the light function's tangent, w its layer (-1 for none)
 };
 
 // One point, spot or area light. A point light leaves direction and cone
@@ -31,14 +37,15 @@ struct DirectionalLight
 // same way; a tube its half axis in direction xyz and its radius in
 // cone x. A point or spot light shaped by an IES profile holds its layer
 // in profile w (-1 for none), its nadir in direction xyz and its
-// horizontal angle 0 in profile xyz.
+// horizontal angle 0 in profile xyz; one with a light function its layer
+// of the light-function atlas in cone z (-1 for none) and the same frame.
 struct LocalLight
 {
     float4 position;    // xyz world, w the first shadow tile (-1 for none)
     float4 direction;   // xyz normalized, from the light toward the scene (spot); first axis (area)
     float4 color;       // rgb radiance * intensity, a unused
     float4 attenuation; // x range, y constant, z linear, w quadratic
-    float4 cone;        // x cos(outer angle), y cos(inner angle) (spot); xyz second axis, w shape (area)
+    float4 cone;        // x cos(outer angle), y cos(inner angle) (spot), z light function layer; xyz second axis, w shape (area)
     float4 profile;     // xyz the IES profile's horizontal angle 0, w its layer (-1 for none)
 };
 
@@ -99,6 +106,83 @@ float range_window(float dist, float range)
     float ratio2 = ratio * ratio;
     float window = clamp(1.0 - ratio2 * ratio2, 0.0, 1.0);
     return window * window;
+}
+
+// The light functions' layers (lighting/light_functions.hpp), drawn this
+// frame, each over the light's space (include/light_function_space.hlsli),
+// read texel by texel through no sampler.
+[[vk::binding(BINDING_LIGHT_FUNCTIONS, 0)]] Texture2DArray<float4> light_functions;
+
+// A layer's size, rendering_engine::light_function_size.
+static const int LIGHT_FUNCTION_SIZE = 256;
+
+// The colour of layer `layer` at uv, filtered bilinearly between its four
+// nearest texels, repeating past its edges when `repeat` is set and clamped
+// to them otherwise.
+float3 light_function_fetch(int layer, float2 uv, bool repeat)
+{
+    float2 texel = uv * float(LIGHT_FUNCTION_SIZE) - 0.5;
+    float2 first = floor(texel);
+    float2 f = texel - first;
+    int2 a = int2(first);
+    int2 b = a + 1;
+    if (repeat)
+    {
+        a = ((a % LIGHT_FUNCTION_SIZE) + LIGHT_FUNCTION_SIZE) % LIGHT_FUNCTION_SIZE;
+        b = ((b % LIGHT_FUNCTION_SIZE) + LIGHT_FUNCTION_SIZE) % LIGHT_FUNCTION_SIZE;
+    }
+    else
+    {
+        a = clamp(a, 0, LIGHT_FUNCTION_SIZE - 1);
+        b = clamp(b, 0, LIGHT_FUNCTION_SIZE - 1);
+    }
+    float3 c00 = light_functions.Load(int4(a.x, a.y, layer, 0)).rgb;
+    float3 c10 = light_functions.Load(int4(b.x, a.y, layer, 0)).rgb;
+    float3 c01 = light_functions.Load(int4(a.x, b.y, layer, 0)).rgb;
+    float3 c11 = light_functions.Load(int4(b.x, b.y, layer, 0)).rgb;
+    return lerp(lerp(c00, c10, f.x), lerp(c01, c11, f.x), f.y);
+}
+
+// What a point or spot light's function multiplies its colour by toward a
+// point whose normalized fragment-to-light direction is L: 1 for a light
+// without one.
+float3 local_light_function(LocalLight light, float3 L, bool spot)
+{
+    if (light.cone.z < 0.0)
+    {
+        return ((float3)(1.0));
+    }
+    float3 forward = normalize(light.direction.xyz);
+    float3 tangent = light.profile.xyz;
+    float3 leaving = -L;
+    float3 d = float3(dot(leaving, forward), dot(leaving, tangent), dot(leaving, cross(forward, tangent)));
+    float cosOuter = clamp(light.cone.x, 1e-4, 1.0);
+    float tanOuter = sqrt(max(1.0 - cosOuter * cosOuter, 0.0)) / cosOuter;
+    int kind = spot ? LIGHT_FUNCTION_SPOT : LIGHT_FUNCTION_POINT;
+    return light_function_fetch(int(light.cone.z), light_function_uv(kind, d, tanOuter), false);
+}
+
+// A point or spot light's colour toward a point whose normalized
+// fragment-to-light direction is L, shaped by its light function.
+float3 local_light_color(LocalLight light, float3 L, bool spot)
+{
+    return light.color.rgb * local_light_function(light, L, spot);
+}
+
+// Directional light i's colour at worldPosition, shaped by its light
+// function: the tile of its plane the point falls in.
+float3 directional_light_color(int i, float3 worldPosition)
+{
+    DirectionalLight light = u_lights.directional[i];
+    if (light.function.w < 0.0)
+    {
+        return light.color.rgb;
+    }
+    float3 forward = normalize(light.direction.xyz);
+    float3 tangent = light.function.xyz;
+    float2 plane = float2(dot(worldPosition, tangent), dot(worldPosition, cross(forward, tangent))) /
+                   max(light.direction.w, 1e-3);
+    return light.color.rgb * light_function_fetch(int(light.function.w), frac(plane), true);
 }
 
 // How much of a light's radiance its IES profile lets leave toward a point

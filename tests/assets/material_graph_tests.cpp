@@ -634,3 +634,82 @@ TEST_CASE("material graph: the asset database lists a graph under its importer, 
     CHECK(std::filesystem::exists(output.path() / "shaders/good.matgraph.json"));
     CHECK_FALSE(std::filesystem::exists(output.path() / "shaders/broken.matgraph.json"));
 }
+
+TEST_CASE("material graph: a light function generates its own stages over the light's space")
+{
+    constexpr std::string_view checker = R"({
+        "format": "alphaengine.material_graph",
+        "version": 1,
+        "name": "checker_light",
+        "domain": "light_function",
+        "nodes": [
+            { "id": "uv", "type": "uv" },
+            { "id": "cells", "type": "parameter", "name": "cells", "value_type": "float", "default": 4 },
+            { "id": "scaled", "type": "multiply", "inputs": { "a": "uv", "b": "cells" } },
+            { "id": "cell", "type": "floor", "inputs": { "x": "scaled" } },
+            { "id": "sum", "type": "add", "inputs": { "a": "cell.x", "b": "cell.y" } },
+            { "id": "half", "type": "multiply", "inputs": { "a": "sum", "b": 0.5 } },
+            { "id": "parity", "type": "frac", "inputs": { "x": "half" } },
+            { "id": "pattern", "type": "multiply", "inputs": { "a": "parity", "b": 2 } },
+            { "id": "dir", "type": "light_direction" },
+            { "id": "tint", "type": "multiply", "inputs": { "a": "pattern", "b": "dir" } },
+            { "id": "map", "type": "texture", "slot": "gobo" }
+        ],
+        "output": { "light": "tint" }
+    })";
+    std::string error;
+    const std::optional<assets::material_graph_shader> shader = generate(checker, error);
+    INFO(error);
+    REQUIRE(shader.has_value());
+    CHECK(shader->light_function);
+    CHECK_FALSE(shader->alpha_test);
+    // No environment: the graph's own declarations alone.
+    REQUIRE(shader->parameters.size() == 1);
+    CHECK(shader->parameters[0].name == "cells");
+    CHECK(shader->textures.empty());
+    CHECK(shader->source.find("#include \"include/light_function.hlsli\"") != std::string::npos);
+    CHECK(shader->source.find("#include \"include/light_function_stages.hlsli\"") != std::string::npos);
+    CHECK(shader->source.find("evaluate_light_function(light_function_input input") != std::string::npos);
+    CHECK(shader->source.find("input.texCoord") != std::string::npos);
+    CHECK(shader->source.find("input.direction") != std::string::npos);
+    CHECK(shader->source.find("surface.light = ") != std::string::npos);
+    CHECK(shader->source.find("material_graph.hlsli") == std::string::npos);
+}
+
+TEST_CASE("material graph: a light function and a surface keep to their own nodes and outputs")
+{
+    const auto light_function = [](std::string_view nodes, std::string_view output)
+    {
+        return std::string{R"({"format": "alphaengine.material_graph", "version": 1, "name": "graph",)"
+                           R"( "domain": "light_function", "nodes": [)"} +
+               std::string{nodes} + R"(], "output": {)" + std::string{output} + "}}";
+    };
+    std::string error;
+    CHECK_FALSE(generate(light_function(R"({ "id": "p", "type": "world_position" })", R"("light": "p")"), error));
+    CHECK(error.find("which a light function has not") != std::string::npos);
+    CHECK_FALSE(generate(light_function(R"({ "id": "n", "type": "world_normal" })", R"("light": "n")"), error));
+    CHECK_FALSE(generate(light_function(R"({ "id": "u", "type": "uv" })", R"("base_color": "u.xxy")"), error));
+    CHECK(error.find("not one a light function has") != std::string::npos);
+
+    CHECK_FALSE(generate(document(R"({ "id": "d", "type": "light_direction" })", R"("base_color": "d")"), error));
+    CHECK(error.find("which only a light function has") != std::string::npos);
+    CHECK_FALSE(generate(document(R"({ "id": "u", "type": "uv" })", R"("light": "u.xxy")"), error));
+    CHECK(error.find("not one a surface has") != std::string::npos);
+
+    const std::string tested = R"({"format": "alphaengine.material_graph", "version": 1, "name": "graph",)"
+                               R"( "domain": "light_function", "alpha_test": true, "nodes": [], "output": {}})";
+    CHECK_FALSE(generate(tested, error));
+    CHECK(error.find("alpha-tested") != std::string::npos);
+    const std::string unknown = R"({"format": "alphaengine.material_graph", "version": 1, "name": "graph",)"
+                                R"( "domain": "decal", "nodes": [], "output": {}})";
+    CHECK_FALSE(generate(unknown, error));
+    CHECK(error.find("domain") != std::string::npos);
+
+    // A surface named as such generates as one with no domain does.
+    const std::string surface = R"({"format": "alphaengine.material_graph", "version": 1, "name": "graph",)"
+                                R"( "domain": "surface", "nodes": [], "output": {}})";
+    const std::optional<assets::material_graph_shader> plain = generate(surface, error);
+    REQUIRE(plain.has_value());
+    CHECK_FALSE(plain->light_function);
+    CHECK(plain->textures.size() == 3);
+}

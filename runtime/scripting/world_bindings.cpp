@@ -193,6 +193,25 @@ namespace
                       "' (the log has the reason)");
             }
         }
+
+        // Shapes the spot, point or directional light by the light function
+        // graph at @p path; "" clears it, and an error when it does not
+        // register.
+        void set_light_function(const std::string& path) const
+        {
+            const rendering_engine::light_type type = resolve().type();
+            if (type != rendering_engine::light_type::point && type != rendering_engine::light_type::spot &&
+                type != rendering_engine::light_type::directional)
+            {
+                raise("only a spot, point or directional light has a light_function");
+            }
+            runtime::node& target = owner.resolve();
+            if (!component().set_light_function(path, runtime::services_of(target)))
+            {
+                raise("the light of node '" + label(target) + "' could not take the light function '" + path +
+                      "' (the log has the reason)");
+            }
+        }
     };
 
     const char* light_kind(const rendering_engine::light& light)
@@ -660,6 +679,14 @@ namespace
         type["ies_profile"] =
             sol::property([](const light_ref& self) { return self.component().ies_profile_path(); },
                           [](const light_ref& self, const std::string& path) { self.set_ies_profile(path); });
+        // A spot, point or directional light's light function, by the path
+        // of its graph, and a directional light's tile size in metres.
+        type["light_function"] =
+            sol::property([](const light_ref& self) { return self.component().light_function_path(); },
+                          [](const light_ref& self, const std::string& path) { self.set_light_function(path); });
+        type["light_function_size"] =
+            sol::property([](const light_ref& self) { return self.component().light_function_size(); },
+                          [](const light_ref& self, float size) { self.component().set_light_function_size(size); });
     }
 
     void bind_decal(sol::table& types)

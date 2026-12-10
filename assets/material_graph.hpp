@@ -28,7 +28,8 @@
  * }
  * @endcode
  *
- * @c name is the name the material template is registered under, and
+ * @c name is the name the material template is registered under (its
+ * @c domain, @c "surface" when it is left out, is described below), and
  * @c alpha_test, @c false when it is left out, whether a new instance is
  * alpha-tested: it starts with the @c ALPHA_TEST keyword, under which the
  * surface is cut out where its @c opacity falls below its @c alpha_cutoff
@@ -54,6 +55,7 @@
  * | @c camera_position | | @c float3 |
  * | @c time | | seconds since the start, @c float |
  * | @c instance_tint | | an instanced draw's tint, else 1, @c float4 |
+ * | @c light_direction | | a light function's direction from the light, in the light's frame, @c float3 |
  * | @c constant | @c value: a literal | the literal |
  * | @c parameter | @c name, @c value_type (@c float to @c float4), @c default | a parameter of the material instance |
  * | @c texture | @c slot, @c dimension (@c 2d or @c cube), @c keyword; input @c uv or @c direction | @c float4 |
@@ -96,6 +98,25 @@
  * | @c emissive | @c float3 | 0 |
  * | @c occlusion | @c float, of the ambient light | 1 |
  * | @c alpha_cutoff | @c float, the @c opacity an alpha-tested variant cuts out below | 0.5 |
+ *
+ * **Light functions.** A graph whose @c domain is @c "light_function"
+ * (the default being @c "surface") shapes a light rather than a surface:
+ * its one output, @c light (@c float3, 1 by default), multiplies the
+ * colour of every light that names it (rendering_engine/lighting/
+ * light_functions.hpp). It is evaluated over the light's own space, which
+ * its @c uv node reads: a spot light's projection, the cone's square
+ * across @c [0, 1]; a point light's directions in the octahedral layout;
+ * a directional light's plane, @c [0, 1] across one tile of the light's
+ * size, repeated, which a graph scrolls with its @c time node. Its
+ * @c light_direction node is the direction from the light in the light's
+ * frame (x its forward axis, y its tangent, z the third axis), which a
+ * cube texture may be sampled along. A light function has no surface,
+ * so the @c world_position, @c world_normal, @c view_direction,
+ * @c camera_position, @c instance_tint and @c normal_map nodes and every
+ * surface output are errors in it, as @c light_direction and @c light are
+ * in a surface graph, and it is never alpha-tested; it declares no
+ * environment. Its generated shader draws a layer of the light-function
+ * atlas (shaders/include/light_function.hlsli).
  *
  * An output takes a scalar for a vector (widened) and a wider vector than
  * it holds (its leading components). Back faces, which a double-sided
@@ -142,6 +163,12 @@ namespace assets
 
     /** @brief The version of the material graph this engine reads. */
     inline constexpr unsigned int material_graph_version = 1;
+
+    /** @brief The @c domain of a graph that describes a surface, the default. */
+    inline constexpr std::string_view material_graph_domain_surface = "surface";
+
+    /** @brief The @c domain of a graph that describes a light function. */
+    inline constexpr std::string_view material_graph_domain_light_function = "light_function";
 
     /** @brief The end of a material graph's file name. */
     inline constexpr std::string_view material_graph_extension = ".matgraph.json";
@@ -247,6 +274,8 @@ namespace assets
         std::vector<std::string> keywords;
         /** @brief Whether the graph is alpha-tested: its @c alpha_test, which a new instance starts with. */
         bool alpha_test{false};
+        /** @brief Whether the graph is a light function (its @c domain), whose declarations hold no environment. */
+        bool light_function{false};
     };
 
     /**

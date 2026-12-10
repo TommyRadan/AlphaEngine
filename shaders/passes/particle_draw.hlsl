@@ -74,7 +74,7 @@ float3 particle_lighting(float3 position, float3 normal)
     {
         DirectionalLight directional = u_lights.directional[i];
         float facing = dot(normal, -directional.direction.xyz) * 0.5 + 0.5;
-        light += directional.color.rgb * facing;
+        light += directional_light_color(i, position) * facing;
     }
     uint2 cluster = light_cluster(position);
     int points = u_lights.counts.y;
@@ -92,7 +92,7 @@ float3 particle_lighting(float3 position, float3 normal)
         float3 direction = to_light / max(dist, 1e-4);
         float attenuation = index < points ? point_attenuation(local, direction, dist) : spot_attenuation(local, direction, dist);
         float facing = dot(normal, direction) * 0.5 + 0.5;
-        light += local.color.rgb * attenuation * facing;
+        light += local_light_color(local, direction, index >= points) * attenuation * facing;
     }
     return light;
 }

@@ -429,7 +429,9 @@
  *   area lights @c width and @c height (rect), @c radius (disc, tube),
  *   @c length (tube) and @c two_sided (rect, disc) and @c ies_profile
  *   (point, spot: the path of its IES profile, which assigning loads and
- *   "" clears) (where the kind has them); a camera: @c priority, @c main, @c enabled,
+ *   "" clears), @c light_function (spot, point, directional: the path of
+ *   its light function graph) and @c light_function_size (directional)
+ *   (where the kind has them); a camera: @c priority, @c main, @c enabled,
  *   @c viewport (a @c vec4: x, y, width and height as fractions of its
  *   target), @c target (a render texture, or @c nil for the window), and
  *   for a perspective camera @c field_of_view (vertical, in radians),

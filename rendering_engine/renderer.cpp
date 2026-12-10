@@ -29,6 +29,7 @@
 #include <rendering_engine/graphics_settings.hpp>
 #include <rendering_engine/lighting/baked_lighting.hpp>
 #include <rendering_engine/lighting/environment_probe.hpp>
+#include <rendering_engine/lighting/light_functions.hpp>
 #include <rendering_engine/lighting/light_profiles.hpp>
 #include <rendering_engine/lighting/ray_tracing_scene.hpp>
 #include <rendering_engine/lighting/reflection_probe_atlas.hpp>
@@ -457,6 +458,7 @@ void rendering_engine::renderer::init(const render_services& services)
     // size, at most the configured number of them.
     m_baked_lighting = std::make_unique<baked_lighting>(device, graphics.lightmap_page_size, graphics.lightmap_pages);
     m_light_profiles = std::make_unique<light_profile_atlas>(device);
+    m_light_functions = std::make_unique<light_function_atlas>(device);
     // A view draws at most the budget's decals, whose maps the atlas holds
     // in layers of the configured size.
     m_decals = std::make_unique<decal_state>(device, graphics.decal_atlas_size);
@@ -709,6 +711,7 @@ void rendering_engine::renderer::init(const render_services& services)
     m_passes.import_external(frame_resources::decal_atlas.name);
     m_passes.import_external(frame_resources::baked_lighting.name);
     m_passes.import_external(frame_resources::light_profiles.name);
+    m_passes.import_external(frame_resources::light_functions.name);
     m_passes.import_external(frame_resources::dynamic_irradiance.name);
     rebuild_pass_list();
 
@@ -775,6 +778,7 @@ void rendering_engine::renderer::quit()
     m_reflection_probes.reset();
     m_baked_lighting.reset();
     m_light_profiles.reset();
+    m_light_functions.reset();
     m_ray_tracing.reset();
     m_pass_list_changed = false;
     m_overlay = nullptr;
@@ -965,6 +969,10 @@ void rendering_engine::renderer::render()
     {
         m_light_profiles->update(m_frame_lights);
     }
+    if (m_light_functions != nullptr)
+    {
+        m_light_functions->update(m_frame_lights);
+    }
     frame_context frame{};
     frame.lights = m_frame_lights;
     frame.scene_draws = m_mesh_draws.scene_draws();
@@ -1041,6 +1049,11 @@ void rendering_engine::renderer::render()
     }
     // The decals' maps reach the atlas before any view samples it.
     resolve_decals(*encoder);
+    // So do the light functions, drawn at the frame's time.
+    if (m_light_functions != nullptr)
+    {
+        m_light_functions->draw(*encoder, frame.time_seconds);
+    }
     // The particle effects take their places in the particle buffer and
     // the frame's emitter tables are uploaded before any view simulates or
     // draws them.
@@ -1391,6 +1404,11 @@ void rendering_engine::renderer::begin_view(frame_context& ctx,
     {
         store.publish(frame_resources::light_profiles,
                       light_profile_data{m_light_profiles->texture(), &m_light_profiles->layers()});
+    }
+    if (m_light_functions != nullptr && m_light_functions->texture().valid())
+    {
+        store.publish(frame_resources::light_functions,
+                      light_function_data{m_light_functions->texture(), &m_light_functions->layers()});
     }
     if (const baked_lighting_data baked =
             m_baked_lighting != nullptr ? m_baked_lighting->data() : baked_lighting_data{};
