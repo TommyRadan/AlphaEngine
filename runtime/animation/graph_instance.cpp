@@ -10,8 +10,13 @@
 #include <string>
 #include <utility>
 
+#include <alpha/config.hpp>
 #include <core/log.hpp>
 #include <runtime/animation/ik.hpp>
+
+#if ALPHA_WITH_PHYSICS
+#include <runtime/physics/ragdoll.hpp>
+#endif
 
 namespace runtime::animation
 {
@@ -129,6 +134,7 @@ namespace runtime::animation
         {
             m_pelvis = joint_named(m_graph->foot_placement.pelvis, "pelvis");
         }
+        resolve_full_body(joint_named);
 
         m_layers.resize(m_graph->layers.size());
         for (std::size_t l = 0; l < m_layers.size(); ++l)
@@ -673,6 +679,17 @@ namespace runtime::animation
         m_fired.clear();
         const float dt = std::max(delta_seconds, 0.0f);
         m_clock += dt;
+        for (std::size_t i = 0; i < m_ik.size(); ++i)
+        {
+            ik_state& ik = m_ik[i];
+            const float blend_time = m_graph->ik[i].blend_time;
+            if (blend_time > 0.0f && ik.weight != ik.target_weight)
+            {
+                const float step = dt / blend_time;
+                ik.weight = ik.weight < ik.target_weight ? std::min(ik.weight + step, ik.target_weight)
+                                                         : std::max(ik.weight - step, ik.target_weight);
+            }
+        }
         for (std::size_t l = 0; l < m_layers.size(); ++l)
         {
             const graph_layer& source = m_graph->layers[l];
@@ -857,9 +874,84 @@ namespace runtime::animation
         {
             return false;
         }
-        m_ik[ik].target = target;
-        m_ik[ik].weight = std::clamp(weight, 0.0f, 1.0f);
+        ik_state& state = m_ik[ik];
+        const float wanted = std::clamp(weight, 0.0f, 1.0f);
+        state.target_weight = wanted;
+        if (m_graph->ik[ik].blend_time > 0.0f)
+        {
+            // Easing out keeps the target it eases out from.
+            if (wanted > 0.0f || state.weight <= 0.0f)
+            {
+                state.target = target;
+            }
+            return true;
+        }
+        state.target = target;
+        state.weight = wanted;
         return true;
+    }
+
+    bool graph_instance::set_ik_rotation(std::size_t ik, const math::quat* rotation) noexcept
+    {
+        if (ik >= m_ik.size())
+        {
+            return false;
+        }
+        m_ik[ik].has_rotation = rotation != nullptr;
+        if (rotation != nullptr)
+        {
+            m_ik[ik].rotation = math::normalize(*rotation);
+        }
+        return true;
+    }
+
+    void
+    graph_instance::resolve_full_body(const std::function<std::size_t(const std::string&, const char*)>& joint_named)
+    {
+        const bool any = std::any_of(m_graph->ik.begin(),
+                                     m_graph->ik.end(),
+                                     [](const ik_setting& setting) { return setting.kind == ik_kind::full_body; });
+        if (!any || !m_skeleton)
+        {
+            return;
+        }
+        const full_body_ik_settings& source = m_graph->full_body;
+        const std::size_t count = m_skeleton->joint_count();
+        const std::string& root = source.root.empty() ? m_graph->foot_placement.pelvis : source.root;
+        m_full_body.root = root.empty() ? no_joint : joint_named(root, "full-body root");
+        m_full_body.iterations = source.iterations;
+        m_full_body.stiffness.assign(count, 0.0f);
+        for (const joint_stiffness& stiffness : source.stiffness)
+        {
+            const std::size_t joint = joint_named(stiffness.joint, "full-body stiffness");
+            if (joint < count)
+            {
+                m_full_body.stiffness[joint] = stiffness.value;
+            }
+        }
+        for (const ik_setting& setting : m_graph->ik)
+        {
+            m_full_body_feet = m_full_body_feet || (setting.kind == ik_kind::full_body && setting.ground.enabled);
+        }
+        if (source.ragdoll.empty())
+        {
+            return;
+        }
+#if ALPHA_WITH_PHYSICS
+        const std::shared_ptr<const physics::ragdoll_asset> ragdoll = physics::load_ragdoll(source.ragdoll);
+        if (ragdoll)
+        {
+            m_full_body.limits = joint_limits_from_ragdoll(*m_skeleton, ragdoll->settings);
+        }
+        else
+        {
+            LOG_WRN("animation graph: its full-body ragdoll '%s' cannot be read; its joints turn freely",
+                    source.ragdoll.c_str());
+        }
+#else
+        LOG_WRN("animation graph: its full-body ragdoll '%s' needs the engine's physics; its joints turn freely",
+                source.ragdoll.c_str());
+#endif
     }
 
     float graph_instance::ik_weight(std::size_t ik) const noexcept
@@ -1259,7 +1351,8 @@ namespace runtime::animation
         }
         m_has_ik_sources = true;
 
-        if (m_pelvis < count && math::length(m_pelvis_offset) > weight_epsilon)
+        // A full-body solve whose feet stand on the ground moves the pelvis itself.
+        if (m_pelvis < count && !m_full_body_feet && math::length(m_pelvis_offset) > weight_epsilon)
         {
             const std::size_t parent = m_skeleton->joints()[m_pelvis].parent;
             const math::trs above = parent == no_joint ? math::trs{} : m_model[parent];
@@ -1267,6 +1360,7 @@ namespace runtime::animation
             pose[m_pelvis].translation += local / above.scale;
         }
 
+        m_effectors.clear();
         for (std::size_t i = 0; i < m_ik.size(); ++i)
         {
             const ik_state& ik = m_ik[i];
@@ -1277,6 +1371,24 @@ namespace runtime::animation
             }
             switch (setting.kind)
             {
+            case ik_kind::full_body:
+            {
+                full_body_effector effector{
+                    .joint = ik.joint, .offset = setting.offset, .position = ik.target, .weight = ik.weight};
+                if (setting.ground.align && ik.has_normal)
+                {
+                    // A foot laid along the ground's slope: its up turned to the normal.
+                    effector.has_rotation = true;
+                    effector.rotation = rotation_between(m_graph->foot_placement.up, ik.normal) * ik.source.rotation;
+                }
+                else if (ik.has_rotation)
+                {
+                    effector.has_rotation = true;
+                    effector.rotation = ik.rotation;
+                }
+                m_effectors.push_back(effector);
+                break;
+            }
             case ik_kind::two_bone:
                 if (solve_two_bone(*m_skeleton,
                                    pose,
@@ -1314,6 +1426,11 @@ namespace runtime::animation
                 }
                 break;
             }
+        }
+        // The full-body effectors, together, as the last step.
+        if (!m_effectors.empty())
+        {
+            solve_full_body(*m_skeleton, pose, m_effectors, m_full_body);
         }
     }
 

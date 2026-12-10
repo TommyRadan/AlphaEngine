@@ -6,6 +6,8 @@ target_sources(alpha_world PRIVATE
     animation_clip.hpp
     animation_graph.cpp
     animation_graph.hpp
+    full_body_ik.cpp
+    full_body_ik.hpp
     graph_instance.cpp
     graph_instance.hpp
     ik.cpp

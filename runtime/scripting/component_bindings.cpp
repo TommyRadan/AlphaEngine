@@ -344,7 +344,8 @@ namespace
         animator["set_ik_target"] = [](const component_ref& self,
                                        const std::string& name,
                                        const sol::object& target,
-                                       sol::optional<float> weight)
+                                       sol::optional<float> weight,
+                                       sol::optional<math::quat> rotation)
         {
             auto& component = resolve_as<runtime::animator_component>(self);
             const runtime::animation::graph_instance& graph = graph_of(self);
@@ -355,8 +356,10 @@ namespace
             if (target.get_type() == sol::type::lua_nil || target.get_type() == sol::type::none)
             {
                 component.clear_ik_target(name);
+                return;
             }
-            else if (target.is<node_ref>())
+            component.set_ik_rotation(name, rotation ? &*rotation : nullptr);
+            if (target.is<node_ref>())
             {
                 component.set_ik_target(name, target.as<node_ref>().resolve(), weight.value_or(1.0f));
             }

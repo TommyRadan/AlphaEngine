@@ -390,7 +390,10 @@ Lua's `set_root_motion`) as it applies it right after the step, in its transform
 its solvers (`ik_setting`) turning joints towards targets in the skeleton's model space that the animator hands it before each step on the main thread (`animator_component::prepare_ik`,
 run by `advance_animators`): world positions or nodes game code names (`set_ik_target`, Lua's `set_ik_target`),
 and, for a two-bone chain that stands on the ground, foot placement, which casts a ray down through the physics world under the foot, moves it by how far that ground lies from the character's floor,
-lays it along the slope and lowers the pelvis for the lowest foot (`foot_placement_settings`).
+lays it along the slope and lowers the pelvis for the lowest foot (`foot_placement_settings`);
+**full-body IK** (`full_body_ik.hpp`) solves the graph's `full_body` solvers together, after the others, as effectors on any joints (a position, an optional rotation, a weight eased over the solver's `blend_time`):
+a position-based solve over the chains from the effectors up to the pelvis that keeps every bone's length, moves the pelvis and spine by their stiffness and holds each joint to the cone or hinge of the skeleton's ragdoll asset where the graph names one (`full_body_ik_settings`),
+in a fixed number of passes, and a full-body foot that stands on the ground takes its target from foot placement with the pelvis left to the solve.
 
 **Retargeting** (`retarget.hpp`): a `retargeter` plays one skeleton's poses and clips on another of other proportions, joint names and joint axes through the humanoid rig both map,
 each shared bone turned in the target's model space by the turn its source bone makes from its bind pose, seen through the turn from the source's bind frame onto the target's,

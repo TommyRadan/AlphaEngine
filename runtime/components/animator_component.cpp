@@ -200,6 +200,8 @@ namespace runtime
             math::vec3 position{0.0f, 0.0f, 0.0f};
             node_handle target;
             float weight{1.0f};
+            // A world-space rotation for a full-body effector's joint.
+            std::optional<math::quat> rotation;
             float ground_offset{0.0f};
             std::optional<math::vec3> floor;
             node_handle ground;
@@ -1046,6 +1048,22 @@ namespace runtime
         }
         m_impl->ik_goals[ik].source = impl::ik_goal::kind::none;
         m_impl->ik_goals[ik].target = node_handle{};
+        m_impl->ik_goals[ik].rotation.reset();
+        return true;
+    }
+
+    bool animator_component::set_ik_rotation(std::string_view name, const core::math::quat* rotation)
+    {
+        const std::size_t ik = m_impl->graph.find_ik(name);
+        if (ik == animation::no_graph_index || ik >= m_impl->ik_goals.size())
+        {
+            return false;
+        }
+        m_impl->ik_goals[ik].rotation.reset();
+        if (rotation != nullptr)
+        {
+            m_impl->ik_goals[ik].rotation = math::normalize(*rotation);
+        }
         return true;
     }
 
@@ -1113,6 +1131,15 @@ namespace runtime
                         : goal.position;
                 graph.set_ik_target(i, transform_point(to_model, world), goal.weight);
                 graph.set_ik_normal(i, nullptr);
+                if (goal.rotation)
+                {
+                    const math::quat model = math::normalize(math::to_trs(to_model).rotation * *goal.rotation);
+                    graph.set_ik_rotation(i, &model);
+                }
+                else
+                {
+                    graph.set_ik_rotation(i, nullptr);
+                }
                 continue;
             }
 

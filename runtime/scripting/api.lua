@@ -452,7 +452,7 @@ function component:valid() end
 -- set_morph_weight(target, weight); an animator set_graph(path), has_graph(), set_float(name, v),
 -- set_int(name, v), set_bool(name, v), set_trigger(name), reset_trigger(name), parameter(name),
 -- state(layer), set_state(name, layer, fade, blend), inertialize(duration), layer_weight(layer), set_layer_weight(layer, w),
--- set_root_motion(target, mode), root_motion(), set_ik_target(name, target, weight), retarget(model, options),
+-- set_root_motion(target, mode), root_motion(), set_ik_target(name, target, weight, rotation), retarget(model, options),
 -- clip_names(), set_update_lod(on), update_lod(), update_interval() and update_count(); a rigidbody
 -- add_force(f), add_force_at(f, p), add_torque(t), add_impulse(i), add_impulse_at(i, p),
 -- add_angular_impulse(i), wake_up() and is_sleeping(); a
@@ -602,11 +602,13 @@ function animator:set_layer_weight(layer, weight) end
 ---@param mode "transform"|"character_controller"|"none"?
 function animator:set_root_motion(target, mode) end
 --- Aims the graph's IK solver at a world position or a node, reached by weight (1 by default); nil
---- turns it off (a foot-placement solver goes back to the ground).
+--- turns it off (a foot-placement solver goes back to the ground). A full-body effector also turns its
+--- joint to the world rotation, when given.
 ---@param name string
 ---@param target vec3|node?
 ---@param weight number?
-function animator:set_ik_target(name, target, weight) end
+---@param rotation quat?
+function animator:set_ik_target(name, target, weight, rotation) end
 --- The latest step's root motion in the target's local frame: how far it moved and turned.
 ---@return vec3 translation
 ---@return quat rotation

@@ -316,6 +316,17 @@ namespace runtime::animation
                 fail(where + " has the unknown blend '" + name + "'");
             }
 
+            // A point or a length along each axis: [x, y, z] as written.
+            static core::math::vec3 point_of(const json& value, const std::string& where)
+            {
+                if (!value.is_array() || value.size() != 3)
+                {
+                    fail(where + " is not [x, y, z]");
+                }
+                return core::math::vec3{
+                    number_of(value[0], where), number_of(value[1], where), number_of(value[2], where)};
+            }
+
             static core::math::vec3 vector_of(const json& value, const std::string& where)
             {
                 if (!value.is_array() || value.size() != 3)
@@ -354,6 +365,10 @@ namespace runtime::animation
                     ik.kind = ik_kind::fabrik;
                     ik.root = string_of(member(entry, "root", where), where + "'s root");
                 }
+                else if (type == "full_body")
+                {
+                    ik.kind = ik_kind::full_body;
+                }
                 else
                 {
                     fail(where + " has the unknown type '" + type + "'");
@@ -377,11 +392,26 @@ namespace runtime::animation
                     ik.iterations = static_cast<int>(number_of(entry["iterations"], where + "'s iterations"));
                 }
                 ik.tolerance = number_or(entry, "tolerance", ik.tolerance, where);
+                if (entry.contains("offset"))
+                {
+                    if (ik.kind != ik_kind::full_body)
+                    {
+                        fail(where + " has an offset, and only a full-body effector takes one");
+                    }
+                    ik.offset = point_of(entry["offset"], where + "'s offset");
+                }
+                ik.blend_time = number_or(entry, "blend_time", ik.blend_time, where);
+                if (ik.blend_time < 0.0f)
+                {
+                    fail(where + "'s blend_time is a time, not below zero");
+                }
                 if (const auto ground = entry.find("ground"); ground != entry.end())
                 {
-                    if (ik.kind != ik_kind::two_bone || !ground->is_object())
+                    if ((ik.kind != ik_kind::two_bone && ik.kind != ik_kind::full_body) || !ground->is_object())
                     {
-                        fail(where + "'s ground is an object, and only a two-bone chain stands on the ground");
+                        fail(where +
+                             "'s ground is an object, and only a two-bone chain or a full-body effector stands on "
+                             "the ground");
                     }
                     ik.ground.enabled = true;
                     ik.ground.ray_up = number_or(*ground, "ray_up", ik.ground.ray_up, where + "'s ground");
@@ -404,6 +434,52 @@ namespace runtime::animation
                     }
                 }
                 graph.ik.push_back(std::move(ik));
+            }
+
+            void read_full_body(const json& entry)
+            {
+                const std::string where = "the graph's full_body";
+                if (!entry.is_object())
+                {
+                    fail(where + " is not an object");
+                }
+                full_body_ik_settings& settings = graph.full_body;
+                if (entry.contains("root"))
+                {
+                    settings.root = string_of(entry["root"], where + "'s root");
+                }
+                if (entry.contains("iterations"))
+                {
+                    settings.iterations = static_cast<int>(number_of(entry["iterations"], where + "'s iterations"));
+                    if (settings.iterations < 1)
+                    {
+                        fail(where + "'s iterations are at least 1");
+                    }
+                }
+                if (const auto stiffness = entry.find("stiffness"); stiffness != entry.end())
+                {
+                    if (!stiffness->is_object())
+                    {
+                        fail(where + "'s stiffness is an object of joint names to values");
+                    }
+                    for (const auto& [joint, value] : stiffness->items())
+                    {
+                        std::string of = where;
+                        of += "'s stiffness of '";
+                        of += joint;
+                        of += "'";
+                        const float amount = number_of(value, of);
+                        if (amount < 0.0f || amount > 1.0f)
+                        {
+                            fail(of + " is not within 0 to 1");
+                        }
+                        settings.stiffness.push_back(joint_stiffness{joint, amount});
+                    }
+                }
+                if (entry.contains("ragdoll"))
+                {
+                    settings.ragdoll = string_of(entry["ragdoll"], where + "'s ragdoll");
+                }
             }
 
             void read_foot_placement(const json& entry)
@@ -786,6 +862,10 @@ namespace runtime::animation
             if (const auto feet = document.find("foot_placement"); feet != document.end())
             {
                 in.read_foot_placement(*feet);
+            }
+            if (const auto body = document.find("full_body"); body != document.end())
+            {
+                in.read_full_body(*body);
             }
             const json& layers = array_of(document, "layers", "the graph");
             if (layers.empty())
