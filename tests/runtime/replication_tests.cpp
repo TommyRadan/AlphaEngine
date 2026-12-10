@@ -593,7 +593,7 @@ TEST_CASE("replication: at 150 ms latency remote nodes show smoothly as they wer
         // What the client shows is where the server had it at the view time, and it only moves forward.
         CHECK(core::math::distance(seen.transform.get_position(), *then) < 0.05f);
         CHECK(seen.transform.get_position().x >= last_seen - 1e-4f);
-        last_seen = seen.transform.get_position().x;
+        last_seen = static_cast<float>(seen.transform.get_position().x);
         ++checked;
 
         // The client shoots from the origin at the target where it sees it.

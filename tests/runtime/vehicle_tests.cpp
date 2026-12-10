@@ -389,7 +389,7 @@ TEST_CASE("vehicles: a car accelerates, steers through a turn and brakes to a st
     CHECK(std::abs(state.forward_speed) < 0.2f);
     CHECK(math::dot(up_of(car), math::world_up) > 0.99f);
     CHECK(wheels_in_contact(state) == 4);
-    const float stopped_at = car.transform.get_position().x;
+    const auto stopped_at = static_cast<float>(car.transform.get_position().x);
     fixture.step(1.0);
     CHECK(car.transform.get_position().x == doctest::Approx(stopped_at).epsilon(0.001));
 }

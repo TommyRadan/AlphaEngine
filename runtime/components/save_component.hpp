@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include <core/math/dvec3.hpp>
 #include <core/math/quat.hpp>
 #include <core/math/vec3.hpp>
 
@@ -26,7 +27,7 @@ namespace runtime
     {
         /** @brief The node's save key as the level was loaded (see @ref save_component). */
         std::string key;
-        core::math::vec3 position{0.0f};
+        core::math::dvec3 position{0.0};
         core::math::quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
         core::math::vec3 scale{1.0f};
         /** @brief The node's own active flag. */

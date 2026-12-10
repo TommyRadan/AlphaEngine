@@ -48,6 +48,7 @@ namespace runtime::replication
         void u16(std::uint16_t value);
         void u32(std::uint32_t value);
         void f32(float value);
+        void f64(double value);
         /** @brief An unsigned integer in 7-bit groups, low first, the high bit set on every byte but the last. */
         void varint(std::uint64_t value);
         /** @brief A signed integer, zig-zag encoded so small negatives stay short. */
@@ -83,6 +84,7 @@ namespace runtime::replication
         bool u16(std::uint16_t& value) noexcept;
         bool u32(std::uint32_t& value) noexcept;
         bool f32(float& value) noexcept;
+        bool f64(double& value) noexcept;
         bool varint(std::uint64_t& value) noexcept;
         bool svarint(std::int64_t& value) noexcept;
         bool text(std::string& value);

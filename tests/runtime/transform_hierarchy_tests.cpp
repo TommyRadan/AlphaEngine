@@ -4,11 +4,13 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
 
+#include <core/math/dvec3.hpp>
 #include <core/math/vec3.hpp>
 #include <core/string_id.hpp>
 #include <runtime/node.hpp>
@@ -450,4 +452,31 @@ TEST_CASE("hierarchy: a pass with nothing changed since the last one leaves ever
     top.transform.set_position(core::math::vec3{5.0f, 0.0f, 0.0f});
     fixture.scene.propagate_transforms();
     CHECK(position_of(leaf) == core::math::vec3{5.0f, 1.0f, 0.0f});
+}
+
+TEST_CASE("hierarchy: a node 100 km out under three parents keeps its world position to within 0.1 mm")
+{
+    scene_fixture fixture;
+    runtime::node& region = fixture.node("region");
+    runtime::node& district = fixture.node("district", &region);
+    runtime::node& building = fixture.node("building", &district);
+    runtime::node& crate = fixture.node("crate", &building);
+
+    region.transform.set_position(core::math::dvec3{99000.0, 100000.0, 0.0});
+    district.transform.set_position(core::math::dvec3{900.0, -0.5, 0.0});
+    district.transform.set_rotation(core::math::vec3{0.0f, 0.0f, 0.0f});
+    building.transform.set_position(core::math::dvec3{99.5, 0.25, 10.0});
+    crate.transform.set_position(core::math::dvec3{0.4999, 0.2501, -9.0});
+    fixture.scene.propagate_transforms();
+
+    const core::math::dvec3 expected{99999.9999, 100000.0001, 1.0};
+    const core::math::dvec3 world = crate.world_position();
+    CHECK(std::abs(world.x - expected.x) < 1e-4);
+    CHECK(std::abs(world.y - expected.y) < 1e-4);
+    CHECK(std::abs(world.z - expected.z) < 1e-4);
+
+    // Placing it back at the same world position solves for the same local one.
+    crate.set_world_position(expected + core::math::dvec3{0.0001, 0.0, 0.0});
+    fixture.scene.propagate_transforms();
+    CHECK(std::abs(crate.world_position().x - 100000.0) < 1e-4);
 }

@@ -276,7 +276,7 @@ TEST_CASE("ragdoll component: recover stands the model up where the ragdoll lies
 
     fixture.step(0.25);
     CHECK(ragdoll.blend() == doctest::Approx(0.5f).epsilon(0.08));
-    const float rising_head = fixture.node("head").world_position().z;
+    const auto rising_head = static_cast<float>(fixture.node("head").world_position().z);
     CHECK(rising_head > lying_head + 0.2f);
     CHECK(rising_head < 1.6f);
 

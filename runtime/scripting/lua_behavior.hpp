@@ -92,7 +92,9 @@
  *   unary @c -, @c ==, @c tostring; @c dot, @c length, @c normalize,
  *   @c distance, @c lerp (and @c cross for @c vec3), callable as
  *   @c a:dot(b) or @c vec3.dot(a, b); @c vec3.world_up(),
- *   @c world_forward(), @c world_right(). Values, not references:
+ *   @c world_forward(), @c world_right(). A @c vec3 holds doubles, so
+ *   a position far from the origin keeps its place in a script; @c vec2
+ *   and @c vec4 hold floats. Values, not references:
  *   @c node.position.x = 1 changes a copy, @c node.position = p moves the
  *   node.
  * - @c quat — @c quat() (identity), @c quat(w, x, y, z); fields @c w @c x

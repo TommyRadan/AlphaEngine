@@ -784,11 +784,11 @@ namespace runtime
                     continue;
                 }
                 const node* parent = bound->parent();
-                const math::mat4 above = parent != nullptr ? parent->world_matrix() : math::mat4{1.0f};
+                const math::mat4 above = parent != nullptr ? math::mat4{parent->world_matrix()} : math::mat4{1.0f};
                 return above * math::to_mat4(binding.pre_rotation);
             }
             const node* owner_node = owner.get();
-            return owner_node != nullptr ? owner_node->world_matrix() : math::mat4{1.0f};
+            return owner_node != nullptr ? math::mat4{owner_node->world_matrix()} : math::mat4{1.0f};
         }
 
         std::size_t find_state(std::string_view name) const
@@ -1104,9 +1104,10 @@ namespace runtime
                     graph.set_ik_target(i, math::vec3{0.0f, 0.0f, 0.0f}, 0.0f);
                     continue;
                 }
-                const math::vec3 world = goal.source == impl::ik_goal::kind::node
-                                             ? transform_point(target->world_matrix(), math::vec3{0.0f, 0.0f, 0.0f})
-                                             : goal.position;
+                const math::vec3 world =
+                    goal.source == impl::ik_goal::kind::node
+                        ? math::vec3{transform_point(target->world_matrix(), math::vec3{0.0f, 0.0f, 0.0f})}
+                        : goal.position;
                 graph.set_ik_target(i, transform_point(to_model, world), goal.weight);
                 graph.set_ik_normal(i, nullptr);
                 continue;
@@ -1159,8 +1160,9 @@ namespace runtime
             if (hit && goal.floor)
             {
                 const node* under = goal.ground.get();
-                const math::vec3 point =
-                    under != nullptr ? transform_point(under->world_matrix(), goal.ground_local) : goal.ground_point;
+                const math::vec3 point = under != nullptr
+                                             ? math::vec3{transform_point(under->world_matrix(), goal.ground_local)}
+                                             : goal.ground_point;
                 // A plane nearly along the ray (a riser met at its edge)
                 // predicts its point's height.
                 const float facing = math::dot(goal.ground_normal, up);
@@ -1192,8 +1194,9 @@ namespace runtime
                 goal.floor = floor;
                 goal.ground = on != nullptr ? on->handle() : node_handle{};
                 goal.ground_point = hit->point;
-                goal.ground_local =
-                    on != nullptr ? transform_point(math::inverse(on->world_matrix()), hit->point) : hit->point;
+                goal.ground_local = on != nullptr
+                                        ? math::vec3{transform_point(math::inverse(on->world_matrix()), hit->point)}
+                                        : hit->point;
                 goal.ground_normal = math::normalize(hit->normal);
             }
             else
@@ -1609,7 +1612,7 @@ namespace runtime
         if (!m_impl || !m_impl->skeleton)
         {
             const node* owner = m_impl ? m_impl->owner.get() : nullptr;
-            return owner != nullptr ? owner->world_matrix() : core::math::mat4{1.0f};
+            return owner != nullptr ? core::math::mat4{owner->world_matrix()} : core::math::mat4{1.0f};
         }
         return m_impl->model_to_world(joint);
     }

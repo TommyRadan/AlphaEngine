@@ -19,7 +19,7 @@ namespace
 } // namespace
 
 core::transform::transform()
-    : m_is_transform_matrix_dirty{true}, m_position{0.0f, 0.0f, 0.0f}, m_rotation{0.0f, 0.0f, 0.0f},
+    : m_is_transform_matrix_dirty{true}, m_position{0.0, 0.0, 0.0}, m_rotation{0.0f, 0.0f, 0.0f},
       m_is_rotation_valid{true}, m_quaternion{}, m_scale{1.0f, 1.0f, 1.0f}, m_version{take_version()}
 {
 }
@@ -30,7 +30,7 @@ void core::transform::mark_local_dirty()
     m_version = take_version();
 }
 
-void core::transform::set_position(const core::math::vec3& position)
+void core::transform::set_position(const core::math::dvec3& position)
 {
     m_position = position;
     mark_local_dirty();
@@ -57,7 +57,7 @@ void core::transform::set_scale(const core::math::vec3& scale)
     mark_local_dirty();
 }
 
-core::math::vec3 core::transform::get_position() const
+core::math::dvec3 core::transform::get_position() const
 {
     return m_position;
 }
@@ -103,8 +103,10 @@ void core::transform::set_quaternion_exact(const core::math::quat& rotation)
     mark_local_dirty();
 }
 
-void core::transform::look_at(const core::math::vec3& target, const core::math::vec3& up)
+void core::transform::look_at(const core::math::dvec3& target, const core::math::vec3& up)
 {
+    // The direction in doubles, then narrowed: a small vector is precise
+    // as a float wherever the two points lie.
     const core::math::vec3 direction = target - m_position;
     if (core::math::length(direction) <= 0.0f)
     {
@@ -133,23 +135,14 @@ core::math::vec3 core::transform::get_up() const
     return core::math::normalize(m_quaternion * core::math::world_up);
 }
 
-core::math::mat4 core::transform::get_transform_matrix() const
+core::math::dmat4 core::transform::get_transform_matrix() const
 {
     if (!m_is_transform_matrix_dirty)
     {
         return m_transform_matrix;
     }
 
-    using core::math::mat4;
-    using core::math::scale;
-    using core::math::to_mat4;
-    using core::math::translate;
-
-    mat4 pos_matrix = translate(m_position);
-    mat4 rot_matrix = to_mat4(m_quaternion);
-    mat4 scale_matrix = scale(m_scale);
-
-    m_transform_matrix = pos_matrix * rot_matrix * scale_matrix;
+    m_transform_matrix = core::math::compose(m_position, m_quaternion, m_scale);
     m_is_transform_matrix_dirty = false;
     return m_transform_matrix;
 }

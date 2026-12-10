@@ -1723,7 +1723,7 @@ namespace
             sol::readonly_property([](const node_ref& self) { return self.resolve().is_destroy_pending(); });
 
         type["position"] = sol::property([](const node_ref& self) { return self.resolve().transform.get_position(); },
-                                         [](const node_ref& self, const math::vec3& position)
+                                         [](const node_ref& self, const math::dvec3& position)
                                          { self.resolve().transform.set_position(position); });
         type["rotation"] = sol::property([](const node_ref& self) { return self.resolve().transform.get_quaternion(); },
                                          [](const node_ref& self, const math::quat& rotation)
@@ -1735,10 +1735,10 @@ namespace
                                       [](const node_ref& self, const math::vec3& scale)
                                       { self.resolve().transform.set_scale(scale); });
         type["world_position"] = sol::property([](const node_ref& self) { return self.resolve().world_position(); },
-                                               [](const node_ref& self, const math::vec3& position)
+                                               [](const node_ref& self, const math::dvec3& position)
                                                { self.resolve().set_world_position(position); });
         type["world_matrix"] =
-            sol::readonly_property([](const node_ref& self) { return self.resolve().world_matrix(); });
+            sol::readonly_property([](const node_ref& self) { return math::mat4{self.resolve().world_matrix()}; });
         type["forward"] =
             sol::readonly_property([](const node_ref& self) { return self.resolve().transform.get_forward(); });
         type["right"] =
@@ -1746,8 +1746,8 @@ namespace
         type["up"] = sol::readonly_property([](const node_ref& self) { return self.resolve().transform.get_up(); });
         type["look_at"] = runtime::scripting::function_member(
             type.lua_state(),
-            sol::overload([](const node_ref& self, const math::vec3& target) { self.resolve().look_at(target); },
-                          [](const node_ref& self, const math::vec3& target, const math::vec3& up)
+            sol::overload([](const node_ref& self, const math::dvec3& target) { self.resolve().look_at(target); },
+                          [](const node_ref& self, const math::dvec3& target, const math::vec3& up)
                           { self.resolve().look_at(target, up); }));
 
         type["parent"] = sol::property([](const node_ref& self) { return optional_ref(self.resolve().parent()); },

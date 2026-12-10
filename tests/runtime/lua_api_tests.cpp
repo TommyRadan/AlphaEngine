@@ -3581,3 +3581,28 @@ return game
     CHECK(text(*game, "wrong_side").find("a client's") != std::string::npos);
 }
 #endif
+
+TEST_CASE("lua: a vec3 holds doubles, so a far position round-trips exactly through a node")
+{
+    engine_fixture fixture;
+    runtime::lua_behavior* far = fixture.attach("far", "far.lua", R"(
+local far = { properties = { exact = false, sum = false, text = "" } }
+function far:on_start()
+    local position = vec3(100000.0001, -2.5, 0.25)
+    self.node.position = position
+    local back = self.node.position
+    self.exact = back.x == 100000.0001 and back.y == -2.5 and back == position
+    self.sum = (back + vec3(0.0001, 0, 0)).x == 100000.0001 + 0.0001
+    self.text = tostring(back)
+end
+return far
+)");
+    REQUIRE(far != nullptr);
+    fixture.frame();
+
+    CHECK_FALSE(far->has_failed());
+    CHECK(flag(*far, "exact"));
+    CHECK(flag(*far, "sum"));
+    CHECK(text(*far, "text") == "vec3(100000.0001, -2.5, 0.25)");
+    CHECK(far->owner().transform.get_position() == core::math::dvec3{100000.0001, -2.5, 0.25});
+}

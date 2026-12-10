@@ -177,7 +177,7 @@ void runtime::reverb_zone_mixer::update(scene_manager& scenes, core::audio& mixe
 {
     state& self = *m_state;
     const node* listener = active_listener_node(scenes, mixer);
-    const math::vec3 position = listener != nullptr ? listener->world_position() : math::vec3{};
+    const math::vec3 position = listener != nullptr ? math::vec3{listener->world_position()} : math::vec3{};
 
     for (auto& [bus, zones] : self.zones)
     {

@@ -123,14 +123,14 @@ namespace runtime
          */
         node* find(core::string_id target);
 
-        /** @brief This node's world-space position (translation of @ref world_matrix). */
-        core::math::vec3 world_position() const;
+        /** @brief This node's world-space position (translation of @ref world_matrix), in doubles. */
+        core::math::dvec3 world_position() const;
 
         /**
          * @brief Places the node at @p world_position in world space by solving
          *        for the local position under the current parent.
          */
-        void set_world_position(const core::math::vec3& world_position);
+        void set_world_position(const core::math::dvec3& world_position);
 
         /**
          * @brief Orients the node so its forward (+X) axis points at @p target
@@ -138,7 +138,7 @@ namespace runtime
          *        reference up. Exact when ancestors are unrotated/unscaled;
          *        under a rotated parent the @p up handling is approximate.
          */
-        void look_at(const core::math::vec3& target, const core::math::vec3& up = core::math::world_up);
+        void look_at(const core::math::dvec3& target, const core::math::vec3& up = core::math::world_up);
 
         /** @brief This node's own active flag (ignores ancestors). */
         bool is_active() const noexcept;
@@ -245,8 +245,12 @@ namespace runtime
          * @c transform_propagation pass settles every node it walks, parents
          * first, so the reads after it are O(1)); otherwise the check climbs
          * to the first ancestor already checked since the latest change.
+         *
+         * Composed in doubles, so a node far from the origin keeps its
+         * place; code that draws it narrows the matrix relative to an origin
+         * near the camera (@c core::math::relative_to).
          */
-        core::math::mat4 world_matrix() const;
+        core::math::dmat4 world_matrix() const;
 
         /**
          * @brief A stamp of @ref world_matrix: settles it as
@@ -574,7 +578,7 @@ namespace runtime
         // the two "seen" stamps are the inputs it was computed from (the
         // parent's stamp is 0 for a root), and m_world_checked the change
         // epoch it was last checked at.
-        mutable core::math::mat4 m_world;
+        mutable core::math::dmat4 m_world;
         mutable uint64_t m_world_version;
         mutable uint64_t m_seen_local_version;
         mutable uint64_t m_seen_parent_version;

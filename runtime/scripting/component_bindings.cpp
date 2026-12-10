@@ -1077,6 +1077,8 @@ runtime::scripting::field_from_lua(const field_info& field, const sol::object& v
         return field_value{math_from_lua<math::vec2>(value, where, "vec2")};
     case field_kind::vec3:
         return field_value{math_from_lua<math::vec3>(value, where, "vec3")};
+    case field_kind::dvec3:
+        return field_value{math_from_lua<math::dvec3>(value, where, "vec3")};
     case field_kind::vec4:
         return field_value{math_from_lua<math::vec4>(value, where, "vec4")};
     case field_kind::quat:

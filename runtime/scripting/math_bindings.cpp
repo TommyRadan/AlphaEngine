@@ -16,6 +16,7 @@
 
 #include <runtime/scripting/lua_state.hpp>
 
+#include <charconv>
 #include <cstdio>
 #include <initializer_list>
 #include <string>
@@ -94,30 +95,71 @@ namespace
         type[sol::meta_function::to_string] = [](const vec2& value) { return describe("vec2", {value.x, value.y}); };
     }
 
+    // A double as a vec3's description shows it: as a float's would be
+    // shown when the double holds a float's value, so a script's output
+    // reads as it always has, and otherwise in the shortest form that reads
+    // back as the same double.
+    std::string describe_coordinate(double value)
+    {
+        char number[32];
+        if (static_cast<double>(static_cast<float>(value)) == value)
+        {
+            std::snprintf(number, sizeof(number), "%g", value);
+            return number;
+        }
+        const std::to_chars_result result = std::to_chars(number, number + sizeof(number), value);
+        return std::string{number, result.ptr};
+    }
+
+    // Lua's vec3 holds doubles (math::dvec3), so a script keeps a world
+    // position far from the origin; a float vec3 crossing into Lua widens
+    // to it and one crossing back narrows (runtime/scripting/lua_state.hpp).
     void bind_vec3(sol::state& lua)
     {
-        using math::vec3;
-        auto construct = sol::factories([] { return vec3{}; },
-                                        [](float scalar) { return vec3{scalar}; },
-                                        [](float x, float y, float z) { return vec3{x, y, z}; });
-        sol::usertype<vec3> type = lua.new_usertype<vec3>("vec3", sol::call_constructor, construct);
+        using math::dvec3;
+        auto construct = sol::factories([] { return dvec3{}; },
+                                        [](double scalar) { return dvec3{scalar}; },
+                                        [](double x, double y, double z) { return dvec3{x, y, z}; });
+        sol::usertype<dvec3> type = lua.new_usertype<dvec3>("vec3", sol::call_constructor, construct);
         type["new"] = runtime::scripting::function_member(type.lua_state(), construct);
-        type["x"] = component<vec3, &vec3::x>();
-        type["y"] = component<vec3, &vec3::y>();
-        type["z"] = component<vec3, &vec3::z>();
-        bind_vector(type);
+        type["x"] = sol::property([](const dvec3& value) { return value.x; },
+                                  [](dvec3& value, double component_value) { value.x = component_value; });
+        type["y"] = sol::property([](const dvec3& value) { return value.y; },
+                                  [](dvec3& value, double component_value) { value.y = component_value; });
+        type["z"] = sol::property([](const dvec3& value) { return value.z; },
+                                  [](dvec3& value, double component_value) { value.z = component_value; });
+        lua_State* state = type.lua_state();
+        type["dot"] =
+            runtime::scripting::function_member(state, [](const dvec3& a, const dvec3& b) { return math::dot(a, b); });
+        type["length"] =
+            runtime::scripting::function_member(state, [](const dvec3& value) { return math::length(value); });
+        type["normalize"] =
+            runtime::scripting::function_member(state, [](const dvec3& value) { return math::normalize(value); });
+        type["distance"] = runtime::scripting::function_member(
+            state, [](const dvec3& a, const dvec3& b) { return math::distance(a, b); });
+        type["lerp"] = runtime::scripting::function_member(
+            state, [](const dvec3& a, const dvec3& b, double t) { return math::lerp(a, b, t); });
         type["cross"] = runtime::scripting::function_member(
-            type.lua_state(), [](const vec3& a, const vec3& b) { return math::cross(a, b); });
-        type["world_up"] = runtime::scripting::function_member(type.lua_state(), [] { return math::world_up; });
-        type["world_forward"] =
-            runtime::scripting::function_member(type.lua_state(), [] { return math::world_forward; });
-        type["world_right"] = runtime::scripting::function_member(type.lua_state(), [] { return math::world_right; });
+            state, [](const dvec3& a, const dvec3& b) { return math::cross(a, b); });
+        type["world_up"] = runtime::scripting::function_member(state, [] { return dvec3{math::world_up}; });
+        type["world_forward"] = runtime::scripting::function_member(state, [] { return dvec3{math::world_forward}; });
+        type["world_right"] = runtime::scripting::function_member(state, [] { return dvec3{math::world_right}; });
+        type[sol::meta_function::addition] = [](const dvec3& a, const dvec3& b) { return a + b; };
+        type[sol::meta_function::subtraction] = [](const dvec3& a, const dvec3& b) { return a - b; };
+        type[sol::meta_function::unary_minus] = [](const dvec3& value) { return -value; };
+        type[sol::meta_function::equal_to] = [](const dvec3& a, const dvec3& b) { return a == b; };
+        type[sol::meta_function::division] =
+            sol::overload([](const dvec3& a, const dvec3& b) { return a / b; },
+                          [](const dvec3& value, double scalar) { return value / scalar; });
         type[sol::meta_function::multiplication] =
-            sol::overload([](const vec3& a, const vec3& b) { return a * b; },
-                          [](const vec3& value, float scalar) { return value * scalar; },
-                          [](float scalar, const vec3& value) { return scalar * value; });
-        type[sol::meta_function::to_string] = [](const vec3& value)
-        { return describe("vec3", {value.x, value.y, value.z}); };
+            sol::overload([](const dvec3& a, const dvec3& b) { return a * b; },
+                          [](const dvec3& value, double scalar) { return value * scalar; },
+                          [](double scalar, const dvec3& value) { return scalar * value; });
+        type[sol::meta_function::to_string] = [](const dvec3& value)
+        {
+            return "vec3(" + describe_coordinate(value.x) + ", " + describe_coordinate(value.y) + ", " +
+                   describe_coordinate(value.z) + ")";
+        };
     }
 
     void bind_vec4(sol::state& lua)

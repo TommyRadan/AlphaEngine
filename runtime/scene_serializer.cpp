@@ -133,6 +133,15 @@ namespace runtime
             return static_cast<double>(value);
         }
 
+        // A position as a file writes it: each coordinate as the shortest
+        // decimal that reads back as the same double, so a position keeps
+        // every bit across a save and a load wherever it lies (a float
+        // position written as a float field is would lose 100 km out).
+        json position_array(const core::math::dvec3& position)
+        {
+            return json::array({position.x, position.y, position.z});
+        }
+
         json number_array(std::initializer_list<float> values)
         {
             json out = json::array();
@@ -308,6 +317,10 @@ namespace runtime
                         }
                         return json(alternative);
                     }
+                    else if constexpr (std::is_same_v<alternative_type, core::math::dvec3>)
+                    {
+                        return position_array(alternative);
+                    }
                     else if constexpr (std::is_same_v<alternative_type, std::vector<core::math::vec3>>)
                     {
                         json out = json::array();
@@ -324,6 +337,18 @@ namespace runtime
                     // NOLINTEND(bugprone-branch-clone)
                 },
                 value);
+        }
+
+        // Three numbers read as doubles (a position, kept at the precision
+        // the file holds), or std::nullopt.
+        std::optional<core::math::dvec3> read_position(const json& value)
+        {
+            if (!value.is_array() || value.size() != 3 || !value[0].is_number() || !value[1].is_number() ||
+                !value[2].is_number())
+            {
+                return std::nullopt;
+            }
+            return core::math::dvec3{value[0].get<double>(), value[1].get<double>(), value[2].get<double>()};
         }
 
         // Exactly @p count numbers, or std::nullopt.
@@ -473,6 +498,13 @@ namespace runtime
                 if (const auto numbers = read_numbers(value, 3))
                 {
                     return field_value{core::math::vec3{(*numbers)[0], (*numbers)[1], (*numbers)[2]}};
+                }
+                problem = "is not an array of 3 numbers";
+                return std::nullopt;
+            case field_kind::dvec3:
+                if (const auto position = read_position(value))
+                {
+                    return field_value{*position};
                 }
                 problem = "is not an array of 3 numbers";
                 return std::nullopt;
@@ -881,12 +913,12 @@ namespace runtime
                 {
                     add("active", json(live.is_active()));
                 }
-                const core::math::vec3 position = live.transform.get_position();
+                const core::math::dvec3 position = live.transform.get_position();
                 const core::math::quat rotation = live.transform.get_quaternion();
                 const core::math::vec3 scale = live.transform.get_scale();
                 const json pose = original.value("transform", json::object());
                 const std::array<std::pair<const char*, json>, 3> parts = {{
-                    {"position", number_array({position.x, position.y, position.z})},
+                    {"position", position_array(position)},
                     {"rotation", number_array({rotation.w, rotation.x, rotation.y, rotation.z})},
                     {"scale", number_array({scale.x, scale.y, scale.z})},
                 }};
@@ -1006,11 +1038,11 @@ namespace runtime
                 }
             }
 
-            const core::math::vec3 position = root.transform.get_position();
+            const core::math::dvec3 position = root.transform.get_position();
             const core::math::quat rotation = root.transform.get_quaternion();
             const core::math::vec3 scale = root.transform.get_scale();
             json transform = json::object();
-            transform["position"] = number_array({position.x, position.y, position.z});
+            transform["position"] = position_array(position);
             transform["rotation"] = number_array({rotation.w, rotation.x, rotation.y, rotation.z});
             transform["scale"] = number_array({scale.x, scale.y, scale.z});
 
@@ -1046,11 +1078,11 @@ namespace runtime
             }
             const int64_t id = state.next_id++;
 
-            const core::math::vec3 position = target.transform.get_position();
+            const core::math::dvec3 position = target.transform.get_position();
             const core::math::quat rotation = target.transform.get_quaternion();
             const core::math::vec3 scale = target.transform.get_scale();
             json transform = json::object();
-            transform["position"] = number_array({position.x, position.y, position.z});
+            transform["position"] = position_array(position);
             transform["rotation"] = number_array({rotation.w, rotation.x, rotation.y, rotation.z});
             transform["scale"] = number_array({scale.x, scale.y, scale.z});
 
@@ -1309,9 +1341,17 @@ namespace runtime
                 return read;
             };
 
-            if (const auto position = numbers("position", 3))
+            if (const auto field = transform.find("position"); field != transform.end())
             {
-                target.transform.set_position(core::math::vec3{(*position)[0], (*position)[1], (*position)[2]});
+                if (const auto position = read_position(*field))
+                {
+                    target.transform.set_position(*position);
+                }
+                else
+                {
+                    LOG_WRN("scene load: node '%s': transform position is not an array of 3 numbers; ignored",
+                            node_label(target).c_str());
+                }
             }
             if (const auto rotation = numbers("rotation", 4))
             {

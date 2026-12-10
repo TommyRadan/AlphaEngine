@@ -296,7 +296,9 @@ namespace runtime::replication
     {
         if (property == "position")
         {
-            return field_value{target.transform.get_position()};
+            // Carried as a float, as the other vectors are: replicated
+            // positions keep the float's precision.
+            return field_value{core::math::vec3{target.transform.get_position()}};
         }
         if (property == "rotation")
         {
@@ -1794,7 +1796,7 @@ namespace runtime::replication
         }
         if (item.applied && item.position_index)
         {
-            const float moved = core::math::distance(predicted, target.transform.get_position());
+            const float moved = core::math::distance(predicted, core::math::vec3{target.transform.get_position()});
             if (moved > 1e-3f)
             {
                 ++m_stats.corrections;
