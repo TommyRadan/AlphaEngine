@@ -24,6 +24,8 @@
 #include <rendering_engine/lighting/reflection_probes.hpp>
 #include <rendering_engine/materials/material.hpp>
 #include <rendering_engine/materials/material_template.hpp>
+#include <rendering_engine/materials/pipeline_variant.hpp>
+#include <rendering_engine/passes/post/variable_rate_shading_pass.hpp>
 #include <rendering_engine/passes/scene_color_copy.hpp>
 #include <rendering_engine/passes/translucent_shadow.hpp>
 #include <rendering_engine/passes/view_globals.hpp>
@@ -1089,6 +1091,7 @@ namespace rendering_engine
         // The pre-pass draws the surface target beside the depth on a frame
         // that asks for it: each item's surface twin then lays it down.
         m_surface_prepassed = m_depth_prepassed && ctx.surface_target;
+        m_rate_image = m_rates != nullptr ? m_rates->rate_image(ctx) : gpu::texture{};
         const color_target& scene_color = resources.get(frame_resources::scene_color);
         m_target = scene_color.target;
         m_scene_color = scene_color.texture;
@@ -1517,6 +1520,9 @@ namespace rendering_engine
         descriptor.use_depth = true;
         descriptor.depth.load = m_depth_prepassed ? gpu::load_op::load : gpu::load_op::clear;
         descriptor.depth.clear_depth = 1.0f;
+        // The previous frame's classification, which the opaque draws take
+        // their rate from (apply_shading_rate).
+        descriptor.shading_rate_image = m_rate_image;
 
         // No camera, no scene — but the pass is still opened so the HDR
         // target gets cleared to black. Otherwise the tonemap would map
@@ -1672,11 +1678,34 @@ namespace rendering_engine
         pass_encoder->end();
     }
 
+    void scene_pass::apply_shading_rate(gpu::render_pass_encoder& pass_encoder,
+                                        const draw_item& item,
+                                        draw_phase phase,
+                                        bool& coarse_bound) const
+    {
+        // The opaque, not alpha-tested surfaces take the shading rate
+        // image's rate; every other draw shades at full rate. Without an
+        // image no call is made, so the pass records as it did before.
+        if (!m_rate_image.valid())
+        {
+            return;
+        }
+        const bool coarse = phase == draw_phase::shading && sort_key_queue(item.sort_key) == render_queue::opaque &&
+                            item.mat != nullptr &&
+                            (item.mat->keywords() & keyword_bit(material_keyword::alpha_test)) == 0u;
+        if (coarse != coarse_bound)
+        {
+            pass_encoder.set_shading_rate(gpu::shading_rate::r1x1, coarse);
+            coarse_bound = coarse;
+        }
+    }
+
     void scene_pass::dispatch(gpu::render_pass_encoder& pass_encoder, draw_phase phase, size_t first, size_t last) const
     {
         draw_state_tracker tracker;
         gpu::bind_group bound_draw_group{};
         bool first_iter = true;
+        bool coarse_bound = false;
         for (size_t i = first; i < last && i < m_items.size(); ++i)
         {
             const draw_item& item = m_items[i];
@@ -1718,6 +1747,8 @@ namespace rendering_engine
             {
                 item.mat->bind_groups(pass_encoder);
             }
+
+            apply_shading_rate(pass_encoder, item, phase, coarse_bound);
 
             // The draw's index into the frame's draw records is pushed, in
             // the pre-pass as in the shading pass, and the draw-data group
@@ -1890,6 +1921,7 @@ namespace rendering_engine
         gpu::bind_group bound_draw_group{};
         bool first_iter = true;
         bool mesh_bound = false;
+        bool coarse_bound = false;
 
         // The rest walks its batches (the second phase's survivors) before
         // the direct draws that follow the opaque queue.
@@ -1950,6 +1982,7 @@ namespace rendering_engine
                     item.mat->bind_groups(*pass_encoder);
                 }
                 mesh_bound = mesh;
+                apply_shading_rate(*pass_encoder, item, phase, coarse_bound);
 
                 if (mesh)
                 {

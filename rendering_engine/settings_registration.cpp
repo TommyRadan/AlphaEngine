@@ -413,6 +413,16 @@ namespace rendering_engine
             .with_cli("--distance-field-shadows", core::settings_cli_style::presence)
             .with_help("  --distance-field-shadows soft sun shadows from the global distance field past the\n"
                        "                           shadow maps\n");
+        graphics_section.add_flag("variable_rate_shading", &graphics_settings::variable_rate_shading)
+            .with_env("ALPHAENGINE_VARIABLE_RATE_SHADING")
+            .with_cli("--variable-rate-shading", core::settings_cli_style::presence)
+            .with_help("  --variable-rate-shading  shade flat, dark and moving parts of the scene at a coarser rate\n"
+                       "                           where the device reads a shading rate image\n");
+        graphics_section.add_flag("variable_rate_shading_overlay", &graphics_settings::variable_rate_shading_overlay)
+            .with_env("ALPHAENGINE_VARIABLE_RATE_SHADING_OVERLAY")
+            .with_cli("--variable-rate-shading-overlay", core::settings_cli_style::presence)
+            .with_help("  --variable-rate-shading-overlay\n"
+                       "                           tint the picture by its shading rates (tools builds)\n");
         graphics_section.add_flag("surface_target", &graphics_settings::surface_target)
             .with_env("ALPHAENGINE_SURFACE_TARGET")
             .with_cli("--surface-target", core::settings_cli_style::presence)
@@ -552,7 +562,7 @@ namespace rendering_engine
                     "reflection_probe_resolution=%u reflection_probe_budget=%u decal_budget=%u decal_atlas_size=%u "
                     "particle_budget=%u lightmap_page_size=%u lightmap_pages=%u hdr_output=%s paper_white=%.0f "
                     "hdr_peak=%.0f ray_traced_shadows=%s ray_traced_reflections=%s distance_fields=%s dynamic_gi=%s "
-                    "dynamic_gi_probe_budget=%u",
+                    "dynamic_gi_probe_budget=%u variable_rate_shading=%s",
                     graphics_backend_name(s.backend),
                     d3d12_adapter_name(s.adapter),
                     debug_layer_mode_name(s.debug_layer),
@@ -585,7 +595,8 @@ namespace rendering_engine
                     core::on_off(s.ray_traced_reflections),
                     core::on_off(s.distance_fields),
                     core::on_off(s.dynamic_gi),
-                    s.dynamic_gi_probe_budget);
+                    s.dynamic_gi_probe_budget,
+                    core::on_off(s.variable_rate_shading));
             });
 
         core::typed_section<camera_settings> camera_section = core::add_typed_section(registry, "camera", camera);

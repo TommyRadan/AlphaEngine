@@ -45,6 +45,8 @@ target_sources(alpha_render PRIVATE
     ui_proxy.hpp
     upscaler_selection.cpp
     upscaler_selection.hpp
+    variable_rate_shading.cpp
+    variable_rate_shading.hpp
     view.cpp
     view.hpp
     view_resources.cpp

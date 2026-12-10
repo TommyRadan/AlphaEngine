@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+#include <rendering_engine/variable_rate_shading.hpp>
+
+#include <algorithm>
+#include <cmath>
+
+namespace rendering_engine
+{
+    float vrs_perceptual_luma(float red, float green, float blue) noexcept
+    {
+        const float luminance = std::max(0.2126f * red + 0.7152f * green + 0.0722f * blue, 0.0f);
+        return std::sqrt(luminance / (1.0f + luminance));
+    }
+
+    gpu::shading_rate classify_shading_rate_tile(std::span<const float> luma,
+                                                 uint32_t width,
+                                                 uint32_t height,
+                                                 float motion_pixels,
+                                                 const vrs_classification& settings)
+    {
+        if (width == 0u || height == 0u || luma.size() < static_cast<size_t>(width) * height)
+        {
+            return gpu::shading_rate::r1x1;
+        }
+        float step_x = 0.0f;
+        float step_y = 0.0f;
+        for (uint32_t y = 0; y < height; ++y)
+        {
+            for (uint32_t x = 0; x < width; ++x)
+            {
+                const float here = luma[static_cast<size_t>(y) * width + x];
+                if (x + 1u < width)
+                {
+                    step_x = std::max(step_x, std::abs(luma[static_cast<size_t>(y) * width + x + 1u] - here));
+                }
+                if (y + 1u < height)
+                {
+                    step_y = std::max(step_y, std::abs(luma[static_cast<size_t>(y + 1u) * width + x] - here));
+                }
+            }
+        }
+        const float threshold =
+            settings.contrast_threshold * (1.0f + settings.motion_scale * std::max(motion_pixels, 0.0f));
+        const auto side = [&](float step) -> uint32_t
+        {
+            if (settings.allow_4x4 && step < 0.25f * threshold)
+            {
+                return 4u;
+            }
+            return step < threshold ? 2u : 1u;
+        };
+        return gpu::make_shading_rate(side(step_x), side(step_y));
+    }
+
+    std::array<float, vrs_param_floats>
+    pack_vrs_params(uint32_t tile, uint32_t width, uint32_t height, const vrs_classification& settings, bool has_motion)
+    {
+        std::array<float, vrs_param_floats> params{};
+        params[0] = static_cast<float>(tile);
+        params[1] = static_cast<float>(width);
+        params[2] = static_cast<float>(height);
+        params[3] = static_cast<float>(gpu::shading_rate_image_extent(width, tile));
+        params[4] = static_cast<float>(gpu::shading_rate_image_extent(height, tile));
+        params[5] = settings.contrast_threshold;
+        params[6] = settings.motion_scale;
+        params[7] = settings.allow_4x4 ? 1.0f : 0.0f;
+        params[8] = has_motion ? 1.0f : 0.0f;
+        return params;
+    }
+
+    std::array<float, 4> vrs_overlay_color(gpu::shading_rate rate) noexcept
+    {
+        // The shaded share of the block: 1 at full rate, 1/16 at 4x4.
+        const float pixels = static_cast<float>(gpu::shading_rate_width(rate) * gpu::shading_rate_height(rate));
+        if (pixels <= 1.0f)
+        {
+            return {0.0f, 0.0f, 0.0f, 0.0f};
+        }
+        // 2 pixels a fragment yellow, 4 orange, 8 and 16 red.
+        const float coarseness = std::min((pixels - 1.0f) / 7.0f, 1.0f);
+        return {1.0f, 1.0f - 0.85f * coarseness, 0.0f, 0.25f + 0.2f * coarseness};
+    }
+} // namespace rendering_engine

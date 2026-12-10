@@ -39,6 +39,8 @@ target_sources(alpha_render PRIVATE
     temporal_upscaler.hpp
     tonemap_pass.cpp
     tonemap_pass.hpp
+    variable_rate_shading_pass.cpp
+    variable_rate_shading_pass.hpp
     velocity_pass.cpp
     velocity_pass.hpp
     volumetric_fog_pass.cpp

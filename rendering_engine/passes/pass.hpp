@@ -75,6 +75,7 @@ namespace rendering_engine
         inline constexpr const char* particles = "particles";
         inline constexpr const char* reflection_history = "reflection_history";
         inline constexpr const char* velocity = "velocity";
+        inline constexpr const char* variable_rate_shading = "variable_rate_shading";
         inline constexpr const char* reactive_mask = "reactive_mask";
         inline constexpr const char* volumetric_fog = "volumetric_fog";
         inline constexpr const char* depth_of_field = "depth_of_field";
@@ -85,6 +86,8 @@ namespace rendering_engine
         inline constexpr const char* light_cluster_heatmap = "light_cluster_heatmap";
         // The global distance field's debug view after the tonemap (tools builds).
         inline constexpr const char* distance_field_debug = "distance_field_debug";
+        // The tools' overlay of the variable shading rates (tools builds).
+        inline constexpr const char* variable_rate_shading_overlay = "variable_rate_shading_overlay";
         inline constexpr const char* taa = "taa";
         // The editor's ground grid after the temporal-AA resolve (tools builds).
         inline constexpr const char* editor_grid = "editor_grid";
