@@ -38,7 +38,10 @@
  * mapped through a response curve: a behaviour tree's
  * @c utility_selector runs its best child, and a state tree state with
  * @c "selection": @c "utility" selects its best child state, both with
- * hysteresis and a cooldown; a game module adds inputs of its own with
+ * hysteresis and a cooldown; a @c .utility.json asset of options, each
+ * naming an action, reads as such a tree, which an
+ * @c alpha::behavior_tree_component runs; game code scores options of its
+ * own with @c alpha::ai::score_options and adds inputs with
  * @c alpha::ai::register_utility_input.
  *
  * A smart object (@c alpha::smart_object_component, with a
@@ -60,6 +63,7 @@
 #include <assets/env_query.hpp>
 #include <assets/state_tree.hpp>
 #include <assets/utility.hpp>
+#include <assets/utility_asset.hpp>
 #include <runtime/ai/behavior_tree.hpp>
 #include <runtime/ai/blackboard.hpp>
 #include <runtime/ai/env_query.hpp>
@@ -80,6 +84,7 @@ namespace alpha
     using assets::parse_behavior_tree;
     using assets::parse_env_query;
     using assets::parse_state_tree;
+    using assets::parse_utility_asset;
     using assets::state_transition;
     using assets::state_transition_trigger;
     using assets::state_tree;

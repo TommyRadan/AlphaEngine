@@ -431,7 +431,8 @@
  *   a node; an error once the tree is replaced or gone), @c status() (what
  *   the root answered last: @c "idle", @c "running", @c "success" or
  *   @c "failure"), @c active_path() (the running nodes' names, the root
- *   first) and @c halt(); for a state tree (@c "state_tree"),
+ *   first), @c scores() (the last score a utility selector gave each of
+ *   its named children, by name, runtime/ai/utility.hpp) and @c halt(); for a state tree (@c "state_tree"),
  *   @c blackboard() (as a behaviour tree's), @c state() (the active leaf
  *   state's name, or @c nil when none is), @c in_state(name) (whether the
  *   state named @p name is on the active path), @c state_time() (seconds
@@ -723,7 +724,17 @@
  *   whose owner is destroyed is dropped without a call. @c cancel(id) drops
  *   one (false when it is not running), @c running(id) says whether it
  *   still runs, and @c set_debug_draw(enabled) and @c debug_draw() draw the
- *   candidates of each finished query in tools builds.
+ *   candidates of each finished query in tools builds. Utility scoring
+ *   (runtime/ai/utility.hpp): @c score(owner, options[, board]) scores a
+ *   list of options, each a table of @c name, @c weight and
+ *   @c considerations as a utility asset's (assets/utility_asset.hpp), for
+ *   the node @p owner against its behaviour tree (or else state tree)
+ *   blackboard, or @p board, and returns the best option's name (nil when
+ *   none scores above 0) and a table of each one's score by name;
+ *   @c register_input(name, function) registers a utility input written in
+ *   Lua, called with the agent and its blackboard and returning a number,
+ *   a boolean or nil, which the host unregisters as it closes, and
+ *   @c unregister_input(name) removes one.
  * - @c events — @c on(name, function) subscribes @p function to the event
  *   @p name and returns the subscription's id; it is called from a hook, and
  *   the subscription belongs to that behaviour, so it goes when the

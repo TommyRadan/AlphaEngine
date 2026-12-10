@@ -28,6 +28,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -704,6 +705,25 @@ namespace
                 }
             }
             return path;
+        };
+        tree["scores"] = [](const component_ref& self, sol::this_state state)
+        {
+            sol::state_view view{state};
+            sol::table scores = view.create_table();
+            const runtime::ai::tree_instance* instance = resolve_as<runtime::behavior_tree_component>(self).instance();
+            if (instance != nullptr)
+            {
+                const std::span<const runtime::ai::node_state> states = instance->node_states();
+                for (std::size_t index = 0; index < states.size(); ++index)
+                {
+                    const assets::behavior_tree_node& node = instance->tree().nodes[index];
+                    if (states[index].score >= 0.0f && !node.name.empty())
+                    {
+                        scores[node.name] = states[index].score;
+                    }
+                }
+            }
+            return scores;
         };
         tree["halt"] = [](const component_ref& self) { resolve_as<runtime::behavior_tree_component>(self).halt(); };
         methods["behavior_tree"] = tree;

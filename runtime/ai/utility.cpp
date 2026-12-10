@@ -150,6 +150,30 @@ namespace runtime::ai
         return assets::combine_utility_scores(std::span<const float>{out}.subspan(first), option.weight);
     }
 
+    std::vector<float> score_options(std::span<const assets::utility_option> options, const utility_context& context)
+    {
+        std::vector<float> scores;
+        scores.reserve(options.size());
+        for (const assets::utility_option& option : options)
+        {
+            scores.push_back(score_option(option, context));
+        }
+        return scores;
+    }
+
+    std::optional<std::size_t> best_option(std::span<const float> scores) noexcept
+    {
+        std::optional<std::size_t> best;
+        for (std::size_t index = 0; index < scores.size(); ++index)
+        {
+            if (scores[index] > 0.0f && (!best.has_value() || scores[index] > scores[*best]))
+            {
+                best = index;
+            }
+        }
+        return best;
+    }
+
     std::size_t utility_selection::choose(std::span<const float> scores, float hysteresis, float cooldown, double now)
     {
         std::size_t best = none;

@@ -36,6 +36,7 @@
 #include <rendering_engine/ui/label.hpp>
 #include <runtime/ai/perception.hpp>
 #include <runtime/ai/smart_objects.hpp>
+#include <runtime/ai/utility.hpp>
 #include <runtime/animation/animation_clip.hpp>
 #include <runtime/animation/graph_instance.hpp>
 #include <runtime/animation/ik.hpp>
@@ -3879,4 +3880,51 @@ return probe
     CHECK(flag(*probe, "after"));
     CHECK(text(*probe, "heard") == "bonus");
     CHECK(text(*probe, "refused") == "false:the chunk 'extra' is not installed");
+}
+
+TEST_CASE("lua: a script scores options by utility, with an input of its own, which goes as the host closes")
+{
+    {
+        engine_fixture fixture;
+        const std::optional<assets::behavior_tree> tree = assets::parse_behavior_tree(
+            R"({"format": "alphaengine.behavior_tree", "version": 1, "blackboard": {"hunger": 75, "tired": 0.4},
+                "root": {"type": "wait", "seconds": 1}})",
+            "test");
+        REQUIRE(tree.has_value());
+        runtime::lua_behavior* scorer = fixture.attach("villager", "scorer.lua", R"(
+local scorer = { properties = { best = "", eat = -1, sleep = -1, empty = -1, failed = "" } }
+local options = {
+    { name = "eat", considerations = { { input = "blackboard", key = "hunger", range = { 0, 100 } } } },
+    { name = "sleep", weight = 2, considerations = { { input = "function", key = "tiredness" } } },
+}
+function scorer:on_start()
+    ai.register_input("tiredness", function(node, board) return board:get("tired") end)
+end
+function scorer:on_update(dt)
+    local best, scores = ai.score(self.node, options)
+    self.best = best
+    self.eat = scores.eat
+    self.sleep = scores.sleep
+    local none, nothing = ai.score(self.node, {})
+    self.empty = none == nil and next(nothing) == nil and 1 or 0
+    local ok, message = pcall(ai.score, self.node, { { considerations = {} } })
+    self.failed = ok and "" or tostring(message)
+end
+return scorer
+)");
+        REQUIRE(scorer != nullptr);
+        fixture.scene()
+            .find(core::string_id{"villager"})
+            ->add_component(runtime::behavior_tree_component{std::make_shared<const assets::behavior_tree>(*tree)});
+        fixture.frame();
+        fixture.frame();
+        CHECK_FALSE(scorer->has_failed());
+        CHECK(runtime::ai::has_utility_input("tiredness"));
+        CHECK(text(*scorer, "best") == "sleep");
+        CHECK(number(*scorer, "eat") == doctest::Approx(0.75f));
+        CHECK(number(*scorer, "sleep") == doctest::Approx(0.8f));
+        CHECK(number(*scorer, "empty") == doctest::Approx(1.0f));
+        CHECK(text(*scorer, "failed").find("is not a table with a name") != std::string::npos);
+    }
+    CHECK_FALSE(runtime::ai::has_utility_input("tiredness"));
 }

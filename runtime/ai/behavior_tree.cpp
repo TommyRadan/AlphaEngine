@@ -16,6 +16,7 @@
 
 #include <alpha/config.hpp>
 #include <assets/asset_database.hpp>
+#include <assets/utility_asset.hpp>
 #include <core/guid.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
@@ -1234,7 +1235,9 @@ namespace runtime::ai
         {
             return fail("cannot read " + path + ": " + problem);
         }
-        std::optional<assets::behavior_tree> tree = assets::parse_behavior_tree(text, path, &problem);
+        std::optional<assets::behavior_tree> tree = assets::is_utility_asset_path(path)
+                                                        ? assets::parse_utility_asset(text, path, &problem)
+                                                        : assets::parse_behavior_tree(text, path, &problem);
         if (!tree.has_value())
         {
             return fail(path + " is not a behaviour tree: " + problem);

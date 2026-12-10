@@ -468,6 +468,9 @@ namespace runtime
         /** @brief The @c blackboard handle type and the behaviour tree leaves written in Lua. */
         void bind_ai(script_host::state& host);
 
+        /** @brief Unregisters the utility input functions @p host's scripts registered (@c ai.register_input). */
+        void forget_utility_inputs(script_host::state& host);
+
         /**
          * @brief Registers the @c gameplay table and the player and game
          *        state handle types over @p host's gameplay framework, adds
@@ -786,6 +789,13 @@ namespace runtime
 
         /** @brief The host's subscriptions to the engine's event bus. */
         std::vector<core::subscription> bus_subscriptions;
+
+        /**
+         * @brief The utility input functions scripts registered
+         *        (@c ai.register_input), which the host unregisters as it
+         *        closes, unless C++ registered another under the name since.
+         */
+        std::vector<std::string> utility_inputs;
 
         /** @brief Subscribes @p function, owned by @p owner, to the event @p name; returns its id. */
         std::uint64_t subscribe(const std::string& name, lua_behavior& owner, sol::object function);
