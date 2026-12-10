@@ -617,6 +617,19 @@ namespace assets
                 }
             }
             write_paging(out, geometry.cluster_pages);
+            out.put<uint8_t>(geometry.distance_field.has_value() ? 1 : 0);
+            if (const std::optional<mesh_distance_field>& field = geometry.distance_field)
+            {
+                out.put(field->origin);
+                out.put(field->voxel_size);
+                for (const uint32_t bricks : field->bricks)
+                {
+                    out.put(bricks);
+                }
+                out.put(field->band);
+                out.values(field->brick_table);
+                out.values(field->samples);
+            }
         }
 
         cluster_paging read_paging(reader& in, const mesh_data& geometry)
@@ -788,6 +801,32 @@ namespace assets
             if (version >= 11)
             {
                 geometry.cluster_pages = read_paging(in, geometry);
+            }
+            if (version >= 12 && in.get<uint8_t>() != 0)
+            {
+                mesh_distance_field field;
+                field.origin = in.get<core::math::vec3>();
+                field.voxel_size = in.get<float>();
+                for (uint32_t& bricks : field.bricks)
+                {
+                    bricks = in.get<uint32_t>();
+                }
+                field.band = in.get<float>();
+                field.brick_table = in.values<uint32_t>();
+                field.samples = in.values<uint8_t>();
+                const uint64_t bricks = static_cast<uint64_t>(field.bricks[0]) * field.bricks[1] * field.bricks[2];
+                if (bricks != field.brick_table.size() || field.samples.size() % distance_field_brick_size != 0)
+                {
+                    throw std::runtime_error{"the distance field's bricks do not match its grid"};
+                }
+                for (const uint32_t entry : field.brick_table)
+                {
+                    if ((entry & distance_field_uniform_brick) == 0 && entry >= field.kept_bricks())
+                    {
+                        throw std::runtime_error{"a distance field brick lies past its samples"};
+                    }
+                }
+                geometry.distance_field = std::move(field);
             }
             return primitive;
         }

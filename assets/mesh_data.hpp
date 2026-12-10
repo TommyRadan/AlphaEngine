@@ -20,6 +20,7 @@
 #include <utility>
 #include <vector>
 
+#include <assets/mesh_distance_field.hpp>
 #include <assets/vertex.hpp>
 #include <core/export.hpp>
 #include <core/math/aabb.hpp>
@@ -287,6 +288,9 @@ namespace assets
         // (assets/cluster_pages.hpp); empty for geometry without a hierarchy,
         // or whose hierarchy is not paged.
         cluster_paging cluster_pages;
+        // The signed distance field of the full level, when the geometry has
+        // one (the cook step builds it, assets/mesh_distance_field.hpp).
+        std::optional<mesh_distance_field> distance_field;
 
         /**
          * @brief Bounds of the positions in @ref vertex_bytes, reading a

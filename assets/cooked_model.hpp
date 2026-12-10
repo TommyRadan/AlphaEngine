@@ -12,7 +12,8 @@
  * (@ref mesh_data::lods), morph targets (@ref mesh_data::morph_targets),
  * lightmap UVs (@ref mesh_data::lightmap_uvs), clusters
  * (@ref mesh_data::clusters) and cluster hierarchy
- * (@ref mesh_data::cluster_hierarchy),
+ * (@ref mesh_data::cluster_hierarchy) and signed distance field
+ * (@ref mesh_data::distance_field),
  * the materials, the textures with their samplers, the skins and the
  * animation tracks with their weight curves and events, each animation as
  * its curves or compressed (assets/animation_compression.hpp) — as
@@ -56,10 +57,12 @@ namespace assets
      *        clusters, @ref mesh_data::clusters, versions 1 to 7 no
      *        animation events or compressed animations, versions 1 to 8
      *        no cluster hierarchy, @ref mesh_data::cluster_hierarchy, nor
-     *        the clusters' errors, versions 1 to 9 no humanoid rig, and
-     *        versions 1 to 10 no cluster pages, @ref mesh_data::cluster_pages).
+     *        the clusters' errors, versions 1 to 9 no humanoid rig,
+     *        versions 1 to 10 no cluster pages, @ref mesh_data::cluster_pages,
+     *        and versions 1 to 11 no distance fields,
+     *        @ref mesh_data::distance_field).
      */
-    inline constexpr uint32_t cooked_model_version = 11;
+    inline constexpr uint32_t cooked_model_version = 12;
 
     /**
      * @brief The bytes a cooked model with cluster pages ends in: where its

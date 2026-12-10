@@ -34,6 +34,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     assets/ktx2_layout.hpp
     assets/lightmap.hpp
     assets/mesh_data.hpp
+    assets/mesh_distance_field.hpp
     assets/mesh_generators.hpp
     assets/navmesh_build.hpp
     assets/navmesh_data.hpp

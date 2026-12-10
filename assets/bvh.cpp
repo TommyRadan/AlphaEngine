@@ -321,4 +321,174 @@ namespace assets
         }
         return nearest;
     }
+
+    core::math::vec3 closest_point_on_triangle(const bvh_triangle& t, const core::math::vec3& point) noexcept
+    {
+        const math::vec3 ab = t.b - t.a;
+        const math::vec3 ac = t.c - t.a;
+        const math::vec3 ap = point - t.a;
+        const float d1 = math::dot(ab, ap);
+        const float d2 = math::dot(ac, ap);
+        if (d1 <= 0.0f && d2 <= 0.0f)
+        {
+            return t.a;
+        }
+        const math::vec3 bp = point - t.b;
+        const float d3 = math::dot(ab, bp);
+        const float d4 = math::dot(ac, bp);
+        if (d3 >= 0.0f && d4 <= d3)
+        {
+            return t.b;
+        }
+        const float vc = d1 * d4 - d3 * d2;
+        if (vc <= 0.0f && d1 >= 0.0f && d3 <= 0.0f)
+        {
+            const float v = d1 / (d1 - d3);
+            return t.a + ab * v;
+        }
+        const math::vec3 cp = point - t.c;
+        const float d5 = math::dot(ab, cp);
+        const float d6 = math::dot(ac, cp);
+        if (d6 >= 0.0f && d5 <= d6)
+        {
+            return t.c;
+        }
+        const float vb = d5 * d2 - d1 * d6;
+        if (vb <= 0.0f && d2 >= 0.0f && d6 <= 0.0f)
+        {
+            const float w = d2 / (d2 - d6);
+            return t.a + ac * w;
+        }
+        const float va = d3 * d6 - d5 * d4;
+        if (va <= 0.0f && (d4 - d3) >= 0.0f && (d5 - d6) >= 0.0f)
+        {
+            const float w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+            return t.b + (t.c - t.b) * w;
+        }
+        const float denominator = va + vb + vc;
+        if (!(std::fabs(denominator) > 0.0f))
+        {
+            // A degenerate triangle: its nearest corner stands in.
+            const float da = math::dot(ap, ap);
+            const float db = math::dot(bp, bp);
+            const float dc = math::dot(cp, cp);
+            return da <= db && da <= dc ? t.a : (db <= dc ? t.b : t.c);
+        }
+        const float v = vb / denominator;
+        const float w = vc / denominator;
+        return t.a + ab * v + ac * w;
+    }
+
+    std::optional<bvh_nearest> nearest_bvh(const bvh& tree,
+                                           std::span<const bvh_triangle> triangles,
+                                           const core::math::vec3& point,
+                                           float max_distance)
+    {
+        if (tree.nodes.empty())
+        {
+            return std::nullopt;
+        }
+        // The squared distance from the point to a node's box, which bounds
+        // the distance to every triangle under it.
+        const auto box_distance_squared = [&point](const bvh_node& node)
+        {
+            const float dx = std::max({node.min.x - point.x, 0.0f, point.x - node.max.x});
+            const float dy = std::max({node.min.y - point.y, 0.0f, point.y - node.max.y});
+            const float dz = std::max({node.min.z - point.z, 0.0f, point.z - node.max.z});
+            return dx * dx + dy * dy + dz * dz;
+        };
+        std::optional<bvh_nearest> nearest;
+        float best = max_distance * max_distance;
+        // A leaf lies at most bvh_options::max_depth deep, and each step down
+        // leaves at most one sibling behind.
+        std::array<uint32_t, 2 * bvh_default_max_depth + 2> stack{};
+        std::size_t size = 0;
+        stack[size++] = 0;
+        while (size != 0)
+        {
+            const bvh_node& node = tree.nodes[stack[--size]];
+            if (box_distance_squared(node) > best)
+            {
+                continue;
+            }
+            if (node.count == 0)
+            {
+                // The nearer child last, so it is walked first and narrows
+                // the search for the other.
+                const float first = box_distance_squared(tree.nodes[node.first]);
+                const float second = box_distance_squared(tree.nodes[node.first + 1]);
+                if (size + 2 > stack.size())
+                {
+                    continue;
+                }
+                if (first <= second)
+                {
+                    stack[size++] = node.first + 1;
+                    stack[size++] = node.first;
+                }
+                else
+                {
+                    stack[size++] = node.first;
+                    stack[size++] = node.first + 1;
+                }
+                continue;
+            }
+            for (uint32_t i = node.first; i < node.first + node.count; ++i)
+            {
+                const uint32_t triangle = tree.triangles[i];
+                const math::vec3 closest = closest_point_on_triangle(triangles[triangle], point);
+                const math::vec3 offset = closest - point;
+                const float squared = math::dot(offset, offset);
+                if (squared < best || (!nearest.has_value() && squared <= best))
+                {
+                    best = squared;
+                    nearest = bvh_nearest{triangle, std::sqrt(squared), closest};
+                }
+            }
+        }
+        return nearest;
+    }
+
+    uint32_t count_bvh_crossings(const bvh& tree,
+                                 std::span<const bvh_triangle> triangles,
+                                 const core::math::vec3& origin,
+                                 const core::math::vec3& direction)
+    {
+        if (tree.nodes.empty())
+        {
+            return 0;
+        }
+        const auto inverse_of = [](float value) { return value != 0.0f ? 1.0f / value : 1e30f; };
+        const math::vec3 inverse{inverse_of(direction.x), inverse_of(direction.y), inverse_of(direction.z)};
+        constexpr float far = std::numeric_limits<float>::max();
+        uint32_t crossings = 0;
+        std::array<uint32_t, 2 * bvh_default_max_depth + 2> stack{};
+        std::size_t size = 0;
+        stack[size++] = 0;
+        while (size != 0)
+        {
+            const bvh_node& node = tree.nodes[stack[--size]];
+            if (!hits_box(node, origin, inverse, 0.0f, far))
+            {
+                continue;
+            }
+            if (node.count == 0)
+            {
+                if (size + 2 <= stack.size())
+                {
+                    stack[size++] = node.first + 1;
+                    stack[size++] = node.first;
+                }
+                continue;
+            }
+            for (uint32_t i = node.first; i < node.first + node.count; ++i)
+            {
+                if (hit_distance(triangles[tree.triangles[i]], origin, direction) > 0.0f)
+                {
+                    ++crossings;
+                }
+            }
+        }
+        return crossings;
+    }
 } // namespace assets

@@ -227,6 +227,9 @@ namespace assets
             const bool clusters = settings.value("clusters", true);
             const bool cluster_lods = settings.value("cluster_lods", true);
             const bool cluster_pages = settings.value("cluster_pages", true);
+            const bool distance_field = settings.value("distance_field", true);
+            distance_field_options field_options;
+            field_options.voxels_per_unit = settings.value("distance_field_density", field_options.voxels_per_unit);
             for (gltf_primitive& primitive : document.primitives)
             {
                 if (optimize)
@@ -248,6 +251,10 @@ namespace assets
                             build_cluster_pages(primitive.geometry);
                         }
                     }
+                }
+                if (distance_field)
+                {
+                    primitive.geometry.distance_field = build_mesh_distance_field(primitive.geometry, field_options);
                 }
             }
             // Each animation is compressed within the meta's error bound (or
@@ -1124,7 +1131,7 @@ namespace assets
             static constexpr versioned versions[] = {
                 {"texture", 1},
                 {"virtual_texture", 1},
-                {"model", 2},
+                {"model", 3},
                 {"strings", 1},
                 {"reflection_capture", 1},
                 {"lightmap", 1},
