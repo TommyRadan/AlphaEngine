@@ -252,6 +252,12 @@ namespace rendering_engine::gpu::backend::vulkan
         m_limits.max_compute_workgroup_invocations = limits.maxComputeWorkGroupInvocations;
         m_limits.max_storage_buffer_range = limits.maxStorageBufferRange;
         m_limits.max_push_constants_size = limits.maxPushConstantsSize;
+        m_limits.max_sampled_textures_per_stage = limits.maxPerStageDescriptorSampledImages;
+        m_limits.max_samplers_per_stage = limits.maxPerStageDescriptorSamplers;
+        m_limits.max_storage_buffers_per_stage = limits.maxPerStageDescriptorStorageBuffers;
+        m_limits.max_storage_textures_per_stage = limits.maxPerStageDescriptorStorageImages;
+        m_limits.max_uniform_buffers_per_stage = limits.maxPerStageDescriptorUniformBuffers;
+        m_limits.max_uniform_buffer_range = limits.maxUniformBufferRange;
 
         // The bindless tables are sized from the descriptor-indexing
         // limits; a device whose limits cannot hold a useful table goes

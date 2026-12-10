@@ -72,6 +72,7 @@ target_sources(alpha_tests PRIVATE
     path_tracing_brdf_tests.cpp
     path_tracing_scene_tests.cpp
     pipeline_cache_sharing_tests.cpp
+    pipeline_limits_tests.cpp
     pipeline_variant_tests.cpp
     procedural_sky_tests.cpp
     range_allocator_tests.cpp

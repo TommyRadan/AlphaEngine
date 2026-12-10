@@ -26,6 +26,7 @@
 #include <core/log.hpp>
 #include <rendering_engine/gpu/backend/vulkan/vk_negotiate.hpp>
 #include <rendering_engine/gpu/backend/vulkan/vk_translate.hpp>
+#include <rendering_engine/gpu/pipeline_limits.hpp>
 
 namespace rendering_engine::gpu::backend::vulkan
 {
@@ -420,7 +421,8 @@ namespace rendering_engine::gpu::backend::vulkan
                 binding_mismatches(descriptor.bind_group_layouts, stages, descriptor.push_constant_ranges);
             !problems.empty())
         {
-            LOG_ERR("vk_device::create_pipeline: the bind-group layouts do not match the shaders; the pipeline is "
+            LOG_ERR("vk_device::create_pipeline: the shaders do not match the bind-group layouts or the device's "
+                    "limits; the pipeline is "
                     "not created:\n%s",
                     problems.c_str());
             return {};
@@ -746,7 +748,8 @@ namespace rendering_engine::gpu::backend::vulkan
                 descriptor.bind_group_layouts, std::span<const shader_module>{&descriptor.compute_shader, 1}, {});
             !problems.empty())
         {
-            LOG_ERR("vk_device::create_compute_pipeline: the bind-group layouts do not match the shader; the pipeline "
+            LOG_ERR("vk_device::create_compute_pipeline: the shader does not match the bind-group layouts or the "
+                    "device's limits; the pipeline "
                     "is not created:\n%s",
                     problems.c_str());
             return {};
@@ -810,6 +813,10 @@ namespace rendering_engine::gpu::backend::vulkan
             const reflected_stage stage{record->stage, &*record->reflection};
             problems +=
                 check_pipeline_bindings(std::span<const reflected_stage>{&stage, 1}, groups, push_constant_bytes);
+            // And no more bindings of a kind than the device lets one stage reach.
+            const stage_binding_counts counts = count_stage_bindings(record->stage, *record->reflection);
+            problems +=
+                check_pipeline_limits("the pipeline", std::span<const stage_binding_counts>{&counts, 1}, m_limits);
         }
         return problems;
     }
@@ -1015,7 +1022,8 @@ namespace rendering_engine::gpu::backend::vulkan
                             record.compute_layouts, std::span<const shader_module>{&record.compute_shader, 1}, {});
                         !problems.empty())
                     {
-                        LOG_ERR("vk_device: a reloaded compute shader does not match its pipeline's layouts:\n%s",
+                        LOG_ERR("vk_device: a reloaded compute shader does not match its pipeline's layouts or the "
+                                "device's limits:\n%s",
                                 problems.c_str());
                         failed = true;
                         return;
@@ -1038,7 +1046,8 @@ namespace rendering_engine::gpu::backend::vulkan
                         record.descriptor.bind_group_layouts, stages, record.descriptor.push_constant_ranges);
                     !problems.empty())
                 {
-                    LOG_ERR("vk_device: a reloaded shader does not match its pipeline's layouts:\n%s",
+                    LOG_ERR("vk_device: a reloaded shader does not match its pipeline's layouts or the device's "
+                            "limits:\n%s",
                             problems.c_str());
                     failed = true;
                     return;

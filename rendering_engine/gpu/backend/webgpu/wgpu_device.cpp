@@ -292,6 +292,13 @@ namespace rendering_engine::gpu::backend::webgpu
         m_limits.max_compute_workgroup_count[2] = limits.maxComputeWorkgroupsPerDimension;
         m_limits.max_compute_workgroup_invocations = limits.maxComputeInvocationsPerWorkgroup;
         m_limits.max_storage_buffer_range = limits.maxStorageBufferBindingSize;
+        m_limits.max_sampled_textures_per_stage = limits.maxSampledTexturesPerShaderStage;
+        m_limits.max_samplers_per_stage = limits.maxSamplersPerShaderStage;
+        m_limits.max_storage_buffers_per_stage = limits.maxStorageBuffersPerShaderStage;
+        m_limits.max_storage_textures_per_stage = limits.maxStorageTexturesPerShaderStage;
+        m_limits.max_uniform_buffers_per_stage = limits.maxUniformBuffersPerShaderStage;
+        m_limits.max_buffer_size = limits.maxBufferSize;
+        m_limits.max_uniform_buffer_range = limits.maxUniformBufferBindingSize;
         // Push constants live in a uniform slot of the ring.
         m_limits.max_push_constants_size = min_push_constants_size;
 
