@@ -311,7 +311,14 @@ TEST_CASE("profiler: counters keep their samples in order, wrap their ring, stop
     {
         core::profiler::record_counter("test rtt", static_cast<double>(index));
     }
-    const std::uint64_t later = core::profiler::now_ns();
+    // A coarse clock (Windows') can give the last of those samples the same time as a read right after it, so the
+    // time a snapshot is taken from is read once the clock has passed it.
+    const std::uint64_t last_in_ring = core::profiler::snapshot().counters[1].samples.back().time_ns;
+    std::uint64_t later = core::profiler::now_ns();
+    while (later <= last_in_ring)
+    {
+        later = core::profiler::now_ns();
+    }
     core::profiler::record_counter("test rtt", -1.0);
     recorded = core::profiler::snapshot();
     REQUIRE(recorded.counters[1].samples.size() == core::profiler::counter_samples_kept);
