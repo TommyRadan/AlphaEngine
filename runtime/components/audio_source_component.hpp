@@ -16,6 +16,7 @@
 #include <core/audio/audio_attenuation.hpp>
 #include <core/audio/audio_types.hpp>
 #include <core/export.hpp>
+#include <core/math/dvec3.hpp>
 #include <core/math/vec3.hpp>
 
 namespace core
@@ -249,8 +250,8 @@ namespace runtime
             return m_occlusion;
         }
 
-        /** @brief The node position the last @ref sync took, which a spatial voice plays at. */
-        const core::math::vec3& position() const noexcept
+        /** @brief The node's world position the last @ref sync took, which a spatial voice plays at. */
+        const core::math::dvec3& position() const noexcept
         {
             return m_position;
         }
@@ -267,7 +268,7 @@ namespace runtime
         // on_attach; null before that, or without one.
         core::audio* m_audio{nullptr};
         core::audio_voice_id m_voice;
-        core::math::vec3 m_position;
+        core::math::dvec3 m_position;
         // The occlusion eased to so far, and the one last handed to the voice (-1 for none yet).
         float m_occlusion{0.0f};
         float m_posted_occlusion{-1.0f};

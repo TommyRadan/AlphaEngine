@@ -10,6 +10,7 @@
 #include <vector>
 
 #include <core/audio/audio.hpp>
+#include <core/math/dvec3.hpp>
 #include <core/math/math.hpp>
 #include <core/math/ray.hpp>
 #include <runtime/components/audio_reverb_zone_component.hpp>
@@ -38,31 +39,31 @@ namespace
 
     // Whether a body on @p layers blocks the ray from @p from to @p to.
     bool blocked(const runtime::physics::world& world,
-                 const math::vec3& from,
-                 const math::vec3& to,
+                 const math::dvec3& from,
+                 const math::dvec3& to,
                  std::uint32_t layers,
                  std::span<const runtime::node* const> ignore)
     {
-        const math::vec3 offset = to - from;
+        const math::vec3 offset{to - from};
         const float length = math::length(offset);
         if (!(length > k_end_tolerance))
         {
             return false;
         }
         const std::optional<runtime::physics::raycast_hit> hit =
-            world.raycast(math::ray{from, offset / length}, length, false, layers, ignore);
+            world.raycast(math::dray{from, offset / length}, length, false, layers, ignore);
         return hit.has_value() && hit->distance < length - k_end_tolerance;
     }
 } // namespace
 
 float runtime::occlusion_amount(const physics::world& world,
-                                const math::vec3& listener,
-                                const math::vec3& source,
+                                const math::dvec3& listener,
+                                const math::dvec3& source,
                                 float radius,
                                 std::uint32_t layers,
                                 std::span<const node* const> ignore)
 {
-    const math::vec3 offset = source - listener;
+    const math::vec3 offset{source - listener};
     const float length = math::length(offset);
     if (!(length > k_end_tolerance))
     {
@@ -76,15 +77,15 @@ float runtime::occlusion_amount(const physics::world& world,
     const math::vec3 other = math::cross(direction, across);
     const float spread = std::isfinite(radius) ? std::max(radius, 0.0f) : 0.0f;
 
-    const std::array<math::vec3, 5> targets{
+    const std::array<math::dvec3, 5> targets{
         source,
-        source + across * spread,
-        source - across * spread,
-        source + other * spread,
-        source - other * spread,
+        source + math::dvec3{across * spread},
+        source - math::dvec3{across * spread},
+        source + math::dvec3{other * spread},
+        source - math::dvec3{other * spread},
     };
     int count = 0;
-    for (const math::vec3& target : targets)
+    for (const math::dvec3& target : targets)
     {
         count += blocked(world, listener, target, layers, ignore) ? 1 : 0;
     }

@@ -14,6 +14,7 @@
 #include <assets/state_tree.hpp>
 #include <core/event_engine.hpp>
 #include <core/job_pool.hpp>
+#include <core/math/dvec3.hpp>
 #include <core/math/vec3.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <runtime/ai/perception.hpp>
@@ -73,7 +74,7 @@ namespace
             return scenes.persistent_scene();
         }
 
-        runtime::node& add_target(const math::vec3& position, const char* name = "thief")
+        runtime::node& add_target(const math::dvec3& position, const char* name = "thief")
         {
             runtime::node& made = scene().create_node(core::string_id{name});
             made.transform.set_position(position);
@@ -81,7 +82,7 @@ namespace
             return made;
         }
 
-        runtime::node& add_wall(const math::vec3& position, const math::vec3& half_extents)
+        runtime::node& add_wall(const math::dvec3& position, const math::vec3& half_extents)
         {
             runtime::node& made = scene().create_node(core::string_id{"wall"});
             made.transform.set_position(position);
@@ -151,6 +152,31 @@ TEST_CASE("perception: a seer sees a target ahead of it, not one behind a wall, 
     fixture.seer->transform.set_rotation(math::vec3{0.0f, 0.0f, 3.14159265f});
     fixture.update();
     CHECK(fixture.sense().sees(thief));
+}
+
+TEST_CASE("perception: a seer 100 km from the origin sees and hears as one at it")
+{
+    const math::dvec3 offset{100000.37, -100000.81, 0.0};
+    perception_fixture fixture;
+    fixture.seer->transform.set_position(offset);
+    runtime::node& thief = fixture.add_target(offset + math::dvec3{8.0, 0.0, 0.0});
+    fixture.update();
+    CHECK(fixture.sense().sees(thief));
+    CHECK(fixture.board().get_position("last_seen")->x == doctest::Approx(offset.x + 8.0).epsilon(1e-7));
+
+    // A wall between them blocks the look; one beside the line of sight does not.
+    runtime::node& wall = fixture.add_wall(offset + math::dvec3{4.0, 0.0, 1.5}, math::vec3{0.25f, 3.0f, 1.5f});
+    fixture.update();
+    CHECK_FALSE(fixture.sense().sees(thief));
+    fixture.scene().destroy_node(wall);
+    fixture.add_wall(offset + math::dvec3{4.0, 3.5, 1.5}, math::vec3{0.25f, 3.0f, 1.5f});
+    fixture.update();
+    CHECK(fixture.sense().sees(thief));
+
+    // A noise just within its hearing range is heard.
+    fixture.perception.emit_noise(offset + math::dvec3{-5.0, 0.0, 0.0}, 20.0f);
+    fixture.update();
+    CHECK(fixture.board().get_position("heard")->x == doctest::Approx(offset.x - 5.0).epsilon(1e-7));
 }
 
 TEST_CASE("perception: a seer with a state tree and no behaviour tree writes into the state tree's blackboard")

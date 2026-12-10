@@ -1170,13 +1170,7 @@ namespace runtime
             "audio_poses",
             order::audio_poses,
             always,
-            [this](const frame_time&)
-            {
-                each_visited<audio_listener_component>(
-                    *scenes, [](node& owner, audio_listener_component& listener) { listener.sync(owner); });
-                each_visited<audio_source_component>(
-                    *scenes, [](node& owner, audio_source_component& source) { source.sync(owner); });
-            });
+            [this](const frame_time&) { sync_audio_poses(*scenes, *audio); });
         // The reverb zones and the occlusion shape the mixer's sound; a
         // middleware does its own.
         if (m_services.audio_middleware == nullptr)

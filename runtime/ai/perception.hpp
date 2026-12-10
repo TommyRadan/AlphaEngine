@@ -59,6 +59,7 @@
 #include <vector>
 
 #include <core/export.hpp>
+#include <core/math/dvec3.hpp>
 #include <core/math/vec3.hpp>
 #include <runtime/node_handle.hpp>
 
@@ -79,7 +80,8 @@ namespace runtime::ai
     /** @brief A noise gameplay made (see the file notes). */
     struct noise
     {
-        core::math::vec3 position{};
+        /** @brief Where it was made, in world space. */
+        core::math::dvec3 position{};
         /** @brief How far, in metres, it is heard. */
         float radius{10.0f};
         /** @brief What made it; a seer does not hear its own. */
@@ -96,7 +98,7 @@ namespace runtime::ai
          * @brief Makes a noise at @p position heard within @p radius metres,
          *        made by @p source when non-null, heard at the next update.
          */
-        void emit_noise(const core::math::vec3& position, float radius, node* source = nullptr);
+        void emit_noise(const core::math::dvec3& position, float radius, node* source = nullptr);
 
         /** @brief The noises made since the last update, the oldest first. */
         std::span<const noise> noises() const noexcept

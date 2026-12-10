@@ -177,7 +177,9 @@ void runtime::reverb_zone_mixer::update(scene_manager& scenes, core::audio& mixe
 {
     state& self = *m_state;
     const node* listener = active_listener_node(scenes, mixer);
-    const math::vec3 position = listener != nullptr ? math::vec3{listener->world_position()} : math::vec3{};
+    // Each zone is measured in a frame about the listener, so its weight keeps
+    // its precision far from the world's origin.
+    const math::dvec3 position = listener != nullptr ? listener->world_position() : math::dvec3{};
 
     for (auto& [bus, zones] : self.zones)
     {
@@ -201,7 +203,9 @@ void runtime::reverb_zone_mixer::update(scene_manager& scenes, core::audio& mixe
                     }
                     return;
                 }
-                const float weight = listener != nullptr ? zone.weight(owner.world_matrix(), position) : 0.0f;
+                const float weight = listener != nullptr
+                                         ? zone.weight(math::relative_to(owner.world_matrix(), position), math::vec3{})
+                                         : 0.0f;
                 self.zones[bus].push_back({zone.settings(), weight});
             });
     }

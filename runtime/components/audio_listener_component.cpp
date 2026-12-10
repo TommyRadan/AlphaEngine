@@ -3,10 +3,16 @@
 
 #include <runtime/components/audio_listener_component.hpp>
 
+#include <cstddef>
+
 #include <core/audio/audio.hpp>
 #include <core/math/math.hpp>
+#include <runtime/components/audio_reverb_zone_component.hpp>
+#include <runtime/components/audio_source_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
+#include <runtime/scene.hpp>
+#include <runtime/scene_manager.hpp>
 
 namespace
 {
@@ -40,7 +46,8 @@ namespace
     void push_transform(core::audio& audio, core::audio::listener_token token, const runtime::node& owner)
     {
         const core::math::mat4 world = owner.world_matrix();
-        audio.set_listener_transform(token, owner.world_position(), world_right_axis(world), world_up_axis(world));
+        audio.set_listener_transform(
+            token, audio.local_position(owner.world_position()), world_right_axis(world), world_up_axis(world));
     }
 } // namespace
 
@@ -91,5 +98,23 @@ void runtime::audio_listener_component::on_active_changed(node& owner, bool acti
     if (core::audio* audio = m_audio)
     {
         audio->set_listener_enabled(m_token, active);
+    }
+}
+
+void runtime::sync_audio_poses(scene_manager& scenes, core::audio& mixer)
+{
+    if (const node* listener = active_listener_node(scenes, mixer); listener != nullptr)
+    {
+        mixer.set_origin(listener->world_position());
+    }
+    for (std::size_t index = 0; index < scenes.scene_count(); ++index)
+    {
+        scenes.scene_at(index).each_visited<audio_listener_component>(
+            [](node& owner, audio_listener_component& listener) { listener.sync(owner); });
+    }
+    for (std::size_t index = 0; index < scenes.scene_count(); ++index)
+    {
+        scenes.scene_at(index).each_visited<audio_source_component>([](node& owner, audio_source_component& source)
+                                                                    { source.sync(owner); });
     }
 }

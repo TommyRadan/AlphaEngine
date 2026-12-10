@@ -54,6 +54,7 @@ if(ALPHAENGINE_WITH_AUDIO)
     target_sources(alpha_tests PRIVATE
         audio_middleware_tests.cpp
         audio_reverb_zone_tests.cpp
+        large_world_audio_tests.cpp
     )
 endif()
 if(ALPHAENGINE_WITH_PHYSICS)

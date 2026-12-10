@@ -20,6 +20,7 @@ namespace core
 namespace runtime
 {
     struct node;
+    struct scene_manager;
 
     /**
      * @brief Gives a node a candidate audio listener.
@@ -81,4 +82,14 @@ namespace runtime
         core::audio* m_audio{nullptr};
         std::uint32_t m_token{0}; // a core::audio::listener_token; 0 names none
     };
+
+    /**
+     * @brief Hands @p mixer the settled poses of every listener and source in
+     *        @p scenes: what the engine's @c audio_poses system does each
+     *        frame. The mix's origin moves to the active listener first
+     *        (@c core::audio::set_origin), and every position is handed over
+     *        relative to it, so a listener far from the world's origin hears
+     *        the same gains and pans as one at it.
+     */
+    ALPHA_API void sync_audio_poses(scene_manager& scenes, core::audio& mixer);
 } // namespace runtime
