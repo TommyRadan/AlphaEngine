@@ -463,6 +463,24 @@ namespace
                 return self.owner.resolve().get_component<runtime::ui_element_component>()->text_key();
             },
             [](const widget_ref& self, const std::string& key) { set_text_key(self.owner.resolve(), key); });
+        type["rich"] = sol::property(
+            [](const widget_ref& self) { return self.label("rich").is_rich(); },
+            [](const widget_ref& self, bool rich)
+            {
+                ui::label& target = self.label("rich");
+                target.set_rich(rich);
+                // A document's label takes its style's bold and italic faces and icon atlas as it turns rich.
+                runtime::node& owner = self.owner.resolve();
+                runtime::ui_document_state* document = runtime::find_ui_document(owner);
+                runtime::ui_document_state::widget_entry* entry = document != nullptr ? document->find(owner) : nullptr;
+                if (entry != nullptr)
+                {
+                    entry->styled_fonts.clear();
+                    entry->icon_atlas_path.clear();
+                    runtime::apply_ui_style(
+                        *entry, entry->style, document->default_font, runtime::services_of(owner), entry->scale);
+                }
+            });
         type["font_size"] =
             sol::property([](const widget_ref& self) { return self.label("font_size").get_font_size(); },
                           [](const widget_ref& self, float size)

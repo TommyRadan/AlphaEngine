@@ -84,6 +84,7 @@ namespace runtime
             entry.font_path = font;
             auto label = std::make_unique<ui::label>(
                 std::move(face), &services.renderer->get_ui_text_material(), placed.font_size, text);
+            label->set_rich(placed.source->rich);
             label->set_anchor(placed.rect.anchor_min);
             label->set_pivot(placed.rect.pivot);
             label->set_position(placed.rect.position);

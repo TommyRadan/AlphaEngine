@@ -1081,7 +1081,8 @@ namespace assets
         bool can_reference(const std::string& importer)
         {
             return importer == "scene" || importer == "prefab" || importer == "ui" || importer == "ui_style" ||
-                   importer == "script" || importer == "shader" || importer == "model" || importer == "world";
+                   importer == "icon_atlas" || importer == "script" || importer == "shader" || importer == "model" ||
+                   importer == "world";
         }
 
         // Engine assets the engine loads on a game asset's behalf when its

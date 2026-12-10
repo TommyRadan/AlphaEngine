@@ -724,7 +724,9 @@
  *   @c pivot and @c rotation; a panel's @c size; a label's @c text
  *   (setting it stops the label following its text key), @c text_key
  *   (setting it shows the key's text and follows the locale; @c "" stops
- *   following), @c font_size and @c width (read only); @c node
+ *   following), @c font_size, @c rich (the text read as markup:
+ *   @c [b], @c [i], @c [color=...], @c [size=...], @c [icon=...],
+ *   rendering_engine/ui/rich_text.hpp) and @c width (read only); @c node
  *   and @c valid();
  *   @c set_clip(rect) clips the widget to a rect of the drawable placed as
  *   a top-level widget is (@c anchor, @c pivot, @c position and @c size),

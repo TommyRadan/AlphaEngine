@@ -185,13 +185,13 @@ namespace rendering_engine::ui
             {
                 fail(where, "expected an object");
             }
-            check_keys(value,
-                       {"name",         "type",    "anchor",      "anchor_min", "anchor_max",    "pivot",
-                        "position",     "size",    "rotation",    "style",      "color",         "text",
-                        "text_key",     "font",    "font_size",   "layout",     "clip_children", "classes",
-                        "inline_style", "value",   "min",         "max",        "step",          "image",
-                        "items",        "tooltip", "placeholder", "max_length", "password",      "children"},
-                       where);
+            check_keys(
+                value,
+                {"name",          "type",    "anchor",       "anchor_min", "anchor_max", "pivot", "position",  "size",
+                 "rotation",      "style",   "color",        "text",       "text_key",   "font",  "font_size", "layout",
+                 "clip_children", "classes", "inline_style", "value",      "min",        "max",   "step",      "image",
+                 "items",         "tooltip", "placeholder",  "max_length", "password",   "rich",  "children"},
+                where);
             widget result;
             if (!value.contains("name"))
             {
@@ -323,6 +323,14 @@ namespace rendering_engine::ui
                     fail(at + ".max_length", "expected a count of characters");
                 }
                 result.max_length = value["max_length"].get<int>();
+            }
+            if (value.contains("rich"))
+            {
+                if (!value["rich"].is_boolean())
+                {
+                    fail(at + ".rich", "expected true or false");
+                }
+                result.rich = value["rich"].get<bool>();
             }
             if (value.contains("password"))
             {
@@ -527,6 +535,10 @@ namespace rendering_engine::ui
             if (entry.password)
             {
                 out["password"] = true;
+            }
+            if (entry.rich)
+            {
+                out["rich"] = true;
             }
             if (!entry.classes.empty())
             {

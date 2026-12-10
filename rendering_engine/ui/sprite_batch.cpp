@@ -53,6 +53,8 @@ namespace rendering_engine::ui
                                                     max_y ? quad.corner_max_anchor.y : quad.corner_min_anchor.y};
             vertex.corner_offset = core::math::vec2{max_x ? quad.corner_max_offset.x : quad.corner_min_offset.x,
                                                     max_y ? quad.corner_max_offset.y : quad.corner_min_offset.y};
+            // A slanted quad's top edge leans right of its bottom edge.
+            vertex.corner_offset.x += max_y ? 0.0f : quad.skew;
             vertex.rotation = rotation;
             vertex.uv = core::math::vec2{max_x ? quad.uv_max.x : quad.uv_min.x, max_y ? quad.uv_max.y : quad.uv_min.y};
             vertex.color = quad.color;

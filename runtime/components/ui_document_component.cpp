@@ -16,6 +16,7 @@
 #include <utility>
 
 #include <assets/color.hpp>
+#include <assets/icon_atlas.hpp>
 #include <assets/text_shaping.hpp>
 #include <core/clipboard.hpp>
 #include <core/event.hpp>
@@ -113,6 +114,75 @@ namespace runtime
             panel.set_border(style.border_width * scale, faded(style.border_color.value_or(style.color), opacity));
         }
 
+        // A font of a rich label's bold or italic runs, or null for none (or one that did not load).
+        std::shared_ptr<rendering_engine::font_asset>
+        load_styled_font(const std::string& path, const engine_services* services, const std::string& widget)
+        {
+            if (path.empty() || services == nullptr || services->assets == nullptr)
+            {
+                return nullptr;
+            }
+            try
+            {
+                return services->assets->load_font(core::os::utf8_path(path));
+            }
+            catch (const std::exception& error)
+            {
+                LOG_WRN("label '%s': font '%s' did not load: %s", widget.c_str(), path.c_str(), error.what());
+                return nullptr;
+            }
+        }
+
+        // Gives a rich label the faces of its bold and italic runs and the icon atlas its style names, loading
+        // what changed.
+        void apply_rich_style(ui_document_state::widget_entry& entry,
+                              ui::label& label,
+                              const ui::computed_style& style,
+                              const engine_services* services)
+        {
+            const std::string fonts = style.font_bold + "\n" + style.font_italic + "\n" + style.font_bold_italic;
+            if (fonts != entry.styled_fonts)
+            {
+                entry.styled_fonts = fonts;
+                label.set_styled_fonts(load_styled_font(style.font_bold, services, entry.name),
+                                       load_styled_font(style.font_italic, services, entry.name),
+                                       load_styled_font(style.font_bold_italic, services, entry.name));
+            }
+            if (style.icon_atlas == entry.icon_atlas_path)
+            {
+                return;
+            }
+            entry.icon_atlas_path = style.icon_atlas;
+            std::shared_ptr<const assets::icon_atlas> atlas;
+            std::shared_ptr<rendering_engine::texture_asset> texture;
+            if (!style.icon_atlas.empty())
+            {
+                std::string text;
+                std::string error;
+                if (!core::default_vfs().read_text_file(core::os::utf8_path(style.icon_atlas), text, &error))
+                {
+                    LOG_WRN("label '%s': icon atlas '%s' could not be read: %s",
+                            entry.name.c_str(),
+                            style.icon_atlas.c_str(),
+                            error.c_str());
+                }
+                else if (std::optional<assets::icon_atlas> parsed = assets::parse_icon_atlas(text, error))
+                {
+                    texture = load_image(parsed->texture, services, entry.name);
+                    atlas = std::make_shared<const assets::icon_atlas>(std::move(*parsed));
+                }
+                else
+                {
+                    LOG_WRN("label '%s': '%s' is no icon atlas: %s",
+                            entry.name.c_str(),
+                            style.icon_atlas.c_str(),
+                            error.c_str());
+                }
+            }
+            entry.icons = atlas;
+            label.set_icons(std::move(atlas), std::move(texture));
+        }
+
         void apply_to_label(ui_document_state::widget_entry& entry,
                             ui::label& label,
                             const ui::computed_style& style,
@@ -122,6 +192,11 @@ namespace runtime
         {
             label.set_color(faded(style.color, style.effective_opacity));
             label.set_font_size(style.font_size * scale);
+            label.set_point_scale(scale);
+            if (label.is_rich())
+            {
+                apply_rich_style(entry, label, style, services);
+            }
             const std::string& path = style.font.empty() ? default_font : style.font;
             if (path.empty() || path == entry.font_path || services == nullptr || services->assets == nullptr)
             {
@@ -189,6 +264,9 @@ namespace runtime
                 const bool sized = placed.in_flow || placed.style.width.kind == ui::style_length::unit::points ||
                                    placed.style.width.kind == ui::style_length::unit::percent;
                 label->set_wrap_width(placed.style.text_wrap && sized ? placed.rect.size.x : 0.0f);
+                // A line that does not wrap and does not fit ends in an ellipsis, where its style asks for one.
+                label->set_ellipsis_width(
+                    placed.style.text_ellipsis && !placed.style.text_wrap && sized ? placed.rect.size.x : 0.0f);
                 label->set_anchor(placed.rect.anchor_min);
                 label->set_pivot(placed.rect.pivot);
                 label->set_position(placed.rect.position);
