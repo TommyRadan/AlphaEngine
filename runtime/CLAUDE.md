@@ -560,6 +560,13 @@ it loads a container by path or GUID through the VFS, once while held, and the c
 An `audio_source_component` plays its `sound` in place of its clip, with its parameters and switches (`set_parameter`, `set_switch`), a sequence's audio key that names a `sound` plays it through the target's source,
 and Lua plays one with `audio.play_sound`.
 
+**Interactive music** (`runtime/music_player.hpp`, with the engine's audio): `runtime::music_player`, owned as `engine::music` (`engine_services::music`), plays one piece of music (`assets/music.hpp`) at a time on the mixer's music bus,
+scheduled on the mix's clock (`core::audio::mix_frame`): every stem of a segment starts on the same mix frame, the next segment is scheduled for the frame the last ends on a lookahead before the mix gets there,
+and a state change (`set_state`) lands on the boundary its transition names, on the grid of the segment playing then, the old segment fading out or ending there and the new one, or a transition segment first, starting there;
+a stem following a parameter (`set_parameter`) is turned up and down within its range, and a stinger (`play_stinger`) starts on the next beat or bar;
+each beat and bar the mix reaches goes onto the event bus as a `music_beat` and a `music_bar`, which scripts hear as `"music_beat"` and `"music_bar"`;
+it loads music by path or GUID through the VFS, once while held, and Lua reaches it as the `music` table.
+
 **Audio middleware** (`runtime/audio_middleware.hpp`, with the engine's audio): a plugin puts a sound engine such as FMOD Studio or Wwise in place of the engine's mixer by implementing `runtime::audio_middleware` (banks loaded through the VFS, event instances made, started, stopped, paused, released, given a volume, parameters and 3D attributes, global parameters, the listener, a per-frame update) and offering it by name from its registration function (`app::application::add_audio_middleware`);
 the project's settings choose one (`audio_middleware.name`, `--audio-middleware`, `ALPHAENGINE_AUDIO_MIDDLEWARE`),
 the application makes it and hands it over (`engine::set_audio_middleware`) before `init`,
@@ -614,6 +621,7 @@ The engine's systems (each named, with its order, in `runtime::engine_order`), s
 6. **`audio`** — hand the listeners' and sources' settled poses to the mixer (`audio_poses`, `runtime::sync_audio_poses`), relative to the active listener, which the mix's origin follows (`core::audio::set_origin`), so its gains and pans keep their precision far from the world's origin,
    with each spatial source's facing and each one's velocity, measured from its movement over real time (`runtime::audio_velocity_tracker`, which the audio middleware's driver shares; an explicit one or a reset for a teleport through the components), for the mixer's Doppler,
    start the sound containers' delayed and chained voices and set their blended voices' gains (`sound_containers`, `runtime::sound_player::update`),
+   schedule the music's next segments, set its stems' gains and emit the beats and bars the mix reached (`music`, `runtime::music_player::update`),
    then, with the engine's physics, muffle each playing spatial source by the bodies between it and the active listener (`audio_occlusion`, `runtime/components/audio_occlusion.hpp`:
    five rays, the direct one and four aimed off the source, on the source's occlusion layers and passing through the listener's and the source's own bodies and their parents',
    whose blocked share the source eases to and hands its voice as a gain and a low-pass cutoff, on real time),

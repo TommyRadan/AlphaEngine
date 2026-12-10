@@ -143,6 +143,7 @@ namespace assets
      * @c env_query (.envquery.json, assets/env_query.hpp),
      * @c motion_database (.motiondb.json, assets/motion_database.hpp),
      * @c sound (.sound.json, a sound container, assets/sound_container.hpp),
+     * @c music (.music.json, interactive music, assets/music.hpp),
      * @c state_tree (.statetree.json, assets/state_tree.hpp),
      * @c animation_graph (.animgraph.json,
      * runtime/animation/animation_graph.hpp), @c world (.world.json, a

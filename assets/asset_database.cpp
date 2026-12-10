@@ -204,6 +204,7 @@ namespace assets
             {".envquery.json", "env_query"},
             {".motiondb.json", "motion_database"},
             {".sound.json", "sound"},
+            {".music.json", "music"},
             {".statetree.json", "state_tree"},
             {".probe.ktx2", "reflection_capture"},
             {".lightmap.ktx2", "lightmap"},

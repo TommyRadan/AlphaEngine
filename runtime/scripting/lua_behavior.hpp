@@ -737,8 +737,15 @@
  *   @c layout_key), @c "mouse_down" and @c "mouse_up" (@c button,
  *   @c x, @c y in window points), in the frame's input stage, and
  *   @c "scene_loaded" (see @c scenes), @c "locale_changed"
- *   (@c locale, @c previous; see @c localization) and @c "chunk_mounted"
- *   (@c name; see @c content); a script cannot emit those.
+ *   (@c locale, @c previous; see @c localization), @c "chunk_mounted"
+ *   (@c name; see @c content), and @c "music_beat" and @c "music_bar"
+ *   (@c state, @c bar, @c beat for a beat, @c frame; see @c music); a
+ *   script cannot emit those.
+ * - @c music (with the engine's audio) — interactive music
+ *   (runtime/music_player.hpp): @c play(path, state), @c set_state(state),
+ *   @c state(), @c playing(), @c stop([seconds]), @c set_parameter(name,
+ *   value), @c parameter(name), @c stinger(name) (the mix frame it starts
+ *   on, or @c nil), @c beat_frames() and @c frame() (the mix's clock).
  * - @c net (with the engine's networking) — servers and clients on the
  *   network transport (core/net/transport.hpp), made by the engine's
  *   network hub with the project's @c networking settings (the shared key,

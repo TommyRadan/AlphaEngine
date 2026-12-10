@@ -52,6 +52,7 @@ namespace runtime
     struct save_games;
     struct scene_manager;
     class audio_middleware;
+    class music_player;
     class sound_player;
     struct scheduler;
     struct script_host;
@@ -123,6 +124,9 @@ namespace runtime
          *        audio.
          */
         runtime::sound_player* sounds{nullptr};
+        /** @brief Plays interactive music on the music bus (runtime/music_player.hpp); null in a build without audio.
+         */
+        runtime::music_player* music{nullptr};
         /** @brief Actions and axes, polled from behaviours. */
         core::input* input{nullptr};
         /** @brief The window. */

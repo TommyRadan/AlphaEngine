@@ -30,6 +30,7 @@
 #include <runtime/audio_middleware.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/engine_settings.hpp>
+#include <runtime/music_player.hpp>
 #include <runtime/sound_player.hpp>
 
 namespace
@@ -466,6 +467,39 @@ void runtime::scripting::bind_audio(script_host::state& host)
         }
         return sound_ref{&player, id};
     };
+    // Interactive music (runtime/music_player.hpp).
+    const auto music_of = [owner]() -> runtime::music_player&
+    {
+        if (owner->services == nullptr || owner->services->music == nullptr)
+        {
+            raise("there is no music player");
+        }
+        return *owner->services->music;
+    };
+    sol::table music = lua.create_named_table("music");
+    music["play"] = [music_of](const std::string& reference, const std::string& state)
+    {
+        runtime::music_player& player = music_of();
+        return player.play(player.load(reference), state);
+    };
+    music["set_state"] = [music_of](const std::string& state) { return music_of().set_state(state); };
+    music["state"] = [music_of] { return music_of().state(); };
+    music["playing"] = [music_of] { return music_of().is_playing(); };
+    music["stop"] = [music_of](sol::optional<double> fade) { music_of().stop(fade.value_or(0.0)); };
+    music["set_parameter"] = [music_of](const std::string& name, float value)
+    { music_of().set_parameter(name, value); };
+    music["parameter"] = [music_of](const std::string& name) { return music_of().parameter(name); };
+    music["stinger"] = [music_of](const std::string& name) -> sol::optional<std::uint64_t>
+    {
+        const std::uint64_t frame = music_of().play_stinger(name);
+        if (frame == 0)
+        {
+            return sol::nullopt;
+        }
+        return frame;
+    };
+    music["beat_frames"] = [music_of] { return music_of().beat_frames(); };
+    music["frame"] = [owner] { return mixer_of(*owner).mix_frame(); };
     audio["set_switch"] = [owner](const std::string& name, const std::string& value)
     { sounds_of(*owner).set_global_switch(name, value); };
     audio["switch"] = [owner](const std::string& name) { return sounds_of(*owner).global_switch(name); };
