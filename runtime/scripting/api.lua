@@ -2219,6 +2219,12 @@ function ai.register_input(name, fn) end
 ---@return boolean
 function ai.unregister_input(name) end
 
+--- Logs text about node in the AI recorder, on the frame being recorded (tools builds). Whether a recorder took it.
+---@param node node
+---@param text string
+---@return boolean
+function ai.log(node, text) end
+
 events = {}
 --- Subscribes from a hook; the subscription belongs to that behaviour. Engine events: "quit", "key_down",
 --- "key_up", "mouse_down", "mouse_up", "scene_loaded", "locale_changed", "chunk_mounted", "data_layer_streamed"

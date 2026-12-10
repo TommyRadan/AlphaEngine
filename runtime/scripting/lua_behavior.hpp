@@ -740,7 +740,10 @@
  *   @c register_input(name, function) registers a utility input written in
  *   Lua, called with the agent and its blackboard and returning a number,
  *   a boolean or nil, which the host unregisters as it closes, and
- *   @c unregister_input(name) removes one.
+ *   @c unregister_input(name) removes one. @c log(node, text)
+ *   logs a line about @p node in the engine's AI recorder
+ *   (runtime/ai/ai_recorder.hpp), on the frame being recorded, and returns
+ *   whether a recorder took it (one runs in tools builds alone).
  * - @c events — @c on(name, function) subscribes @p function to the event
  *   @p name and returns the subscription's id; it is called from a hook, and
  *   the subscription belongs to that behaviour, so it goes when the

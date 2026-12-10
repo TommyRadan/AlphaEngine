@@ -352,6 +352,12 @@ each scored node's or state's last score is in its tree's live state (`node_stat
 a `.utility.json` asset (`assets/utility_asset.hpp`: options, each an action leaf with a weight and considerations) reads as a behaviour tree of a `utility_selector` over its actions, which `ai::load_behavior_tree` loads and a `behavior_tree_component` runs;
 game code scores options of its own with `ai::score_options` and `ai::best_option`, and Lua with `ai.score`, its inputs written in Lua with `ai.register_input`.
 
+**The AI recorder** (`runtime/ai/ai_recorder.hpp`, tools builds): `ai::ai_recorder`, owned as `engine::ai_recorder` (`engine_services::ai_recorder`, null outside tools builds), keeps what each agent did over the last `diagnostics.ai_record_seconds` of game time (30 by default), oldest frames dropped first:
+its `ai_recorder` system, after the navigation, captures every node with a behaviour tree, a state tree, a perception component or a navigation agent in the enabled scenes
+— the tree's active path, its nodes' statuses and its blackboard, the state tree's active states, the target perception sees, the agent's destination and the path to it
+— as the changes since the frame before (`ai::agent_delta`), with the lines and shapes of the frame (what perception saw, lost and heard, an environment query's answer and candidates, a smart object's claim, use and release, the `log` task, Lua's `ai.log`, `ai::record_log` and `ai::record_shape`), each part of a category switched on and off;
+`ai::ai_recording::frame_of` rebuilds any frame kept, `to_json` and `from_json` write and read it, and `--ai-record <file>` (`diagnostics.ai_record`) writes the run's as it ends, for a tool to scrub through.
+
 **Environment queries** (`runtime/ai/env_query.hpp`): an `.envquery.json` asset (`assets/env_query.hpp`, read with `ai::load_env_query`, shared while held) generates candidates around a context
 — a grid, rings, points of the navigation mesh (`navigation::world::sample_points`), the nodes carrying a component or the offered slots of smart objects
 — and its tests (distance, path length and reachability, direction, a physics line of sight, overlap) filter them and score them by weight and normalisation;
@@ -621,6 +627,7 @@ The engine's systems (each named, with its order, in `runtime::engine_order`), s
    update what the AI agents see and hear (`perception`, game time, with the engine's physics), tick every behaviour tree (`behavior_trees`, game time) and every state tree (`state_trees`, game time)
    and release the smart objects' claims whose nodes went (`smart_objects`, game time) and run the environment queries' tests under their budget (`env_queries`, game time);
    build again the navigation mesh's tiles the geometry's changes touched and step the crowd of agents (`navigation`, game time),
+   in tools builds record what the AI agents did on the frame (`ai_recorder`, game time),
    and in tools builds draw the mesh (`navigation_debug`, also while paused);
    apply the deferred commands again;
    then stream the world's cells (`world_streaming`, also while paused:

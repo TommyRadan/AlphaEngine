@@ -51,6 +51,12 @@
  * emitting an @c alpha::ai::smart_object_event on the event bus for each,
  * and a tree uses one with its built-in @c use_smart_object task.
  *
+ * In tools builds the engine records what each agent did over the last
+ * seconds of game time (@c alpha::ai::ai_recorder,
+ * @c engine_services::ai_recorder), which a tool scrubs through and
+ * @c --ai-record writes as the run ends; game code adds lines and shapes of
+ * its own with @c alpha::ai::record_log and @c alpha::ai::record_shape.
+ *
  * @par Stability
  * Unstable: may change in a minor release (app/CLAUDE.md).
  *
@@ -64,6 +70,7 @@
 #include <assets/state_tree.hpp>
 #include <assets/utility.hpp>
 #include <assets/utility_asset.hpp>
+#include <runtime/ai/ai_recorder.hpp>
 #include <runtime/ai/behavior_tree.hpp>
 #include <runtime/ai/blackboard.hpp>
 #include <runtime/ai/env_query.hpp>

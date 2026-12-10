@@ -155,6 +155,7 @@ namespace runtime
         inline constexpr int smart_objects = 494;  ///< The smart objects' claims, after the trees that claim them.
         inline constexpr int env_queries = 495;    ///< The environment queries' tests, after the trees that start them.
         inline constexpr int navigation = 500;     ///< The navigation mesh's changed tiles and the crowd's agents.
+        inline constexpr int ai_recorder = 505;    ///< Tools builds: what the AI agents did on the frame is recorded.
         inline constexpr int navigation_debug = 510;    ///< The navigation mesh's debug drawing (tools builds).
         inline constexpr int particles = 600;           ///< Every particle effect's emitters spawn on game time.
         inline constexpr int world_streaming = 1050;    ///< The streamed world's cells (runtime/world_streaming.hpp).

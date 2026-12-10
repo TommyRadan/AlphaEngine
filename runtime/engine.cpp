@@ -40,6 +40,7 @@
 #include <rendering_engine/gpu/surface.hpp>
 #include <rendering_engine/renderer.hpp>
 #include <rendering_engine/resources/asset_cache.hpp>
+#include <runtime/ai/ai_recorder.hpp>
 #include <runtime/ai/env_query.hpp>
 #include <runtime/ai/smart_objects.hpp>
 #include <runtime/components/animator_component.hpp>
@@ -421,6 +422,9 @@ namespace runtime
         queries = std::make_unique<runtime::ai::query_system>();
         smart_objects = std::make_unique<runtime::ai::smart_objects>();
         smart_objects->set_event_bus(events.get());
+#if ALPHAENGINE_TOOLS
+        ai_recorder = std::make_unique<runtime::ai::ai_recorder>();
+#endif
 #if ALPHA_WITH_SCRIPTING
         scripts = std::make_unique<runtime::script_host>();
 #endif
@@ -452,6 +456,9 @@ namespace runtime
         m_services.audio = audio.get();
         m_services.sounds = sounds.get();
         m_services.music = music.get();
+#endif
+#if ALPHAENGINE_TOOLS
+        m_services.ai_recorder = ai_recorder.get();
 #endif
 #if ALPHA_WITH_PHYSICS
         m_services.physics = physics.get();
@@ -555,6 +562,7 @@ namespace runtime
 #endif
         m_quit_subscription.reset();
         m_window_hdr_subscription.reset();
+        m_ai_recorder_subscription.reset();
         events.reset();
         // Cancels the reads it has not started and joins the I/O thread; a
         // completion it runs may hand work to the pool, which is still up.
@@ -875,6 +883,18 @@ namespace runtime
                     m_quit_requested = true;
                 }
             });
+#if ALPHAENGINE_TOOLS
+        // The recorder keeps the seconds the diagnostics settings ask for, and
+        // hears the smart objects' claims, uses and releases on the bus.
+        ai_recorder->set_seconds(settings->diagnostics.ai_record_seconds);
+        m_ai_recorder_subscription = events->subscribe<runtime::ai::smart_object_event>(
+            [this](const runtime::ai::smart_object_event& event) { ai_recorder->smart_object(event); });
+#else
+        if (!settings->diagnostics.ai_record_path.empty())
+        {
+            LOG_WRN("--ai-record needs a tools build (Debug or Development); no AI recording will be written");
+        }
+#endif
         // The device completes what its graphics API reports about the
         // display from the window system's report; the window announces a
         // change (the system's HDR mode toggled, a move to another display).
@@ -907,6 +927,7 @@ namespace runtime
         m_engine_systems.clear();
         // The navigation mesh is baked while its scenes are still up.
         bake_navmesh();
+        write_ai_recording();
         // The saves in flight finish first: a write reaches its slot, and a
         // read is applied to the scenes, which are still up.
         saves->quit();
@@ -997,9 +1018,35 @@ namespace runtime
 #endif
         m_quit_subscription.reset();
         m_window_hdr_subscription.reset();
+        m_ai_recorder_subscription.reset();
         events->quit();
         // What the quit wrote to the preferences (the settings written back) persists.
         platform::sync_preferences();
+    }
+
+    void engine::write_ai_recording()
+    {
+        const std::string& path = settings->diagnostics.ai_record_path;
+#if ALPHAENGINE_TOOLS
+        if (path.empty() || !ai_recorder)
+        {
+            return;
+        }
+        std::string error;
+        if (ai_recorder->save(path, &error))
+        {
+            LOG_INF("Wrote the AI recording of %zu frames and %zu agents to %s",
+                    ai_recorder->recording().frames.size(),
+                    ai_recorder->recording().agents.size(),
+                    path.c_str());
+        }
+        else
+        {
+            LOG_ERR("Cannot write the AI recording to %s: %s", path.c_str(), error.c_str());
+        }
+#else
+        (void)path;
+#endif
     }
 
     bool engine::bake_lighting(scene& scene)
@@ -1280,6 +1327,15 @@ namespace runtime
             order::navigation_debug,
             always,
             [this](const frame_time&) { navigation->draw_debug(); });
+#endif
+#if ALPHAENGINE_TOOLS
+        // What the AI agents did on the frame, once the trees, the queries
+        // and the navigation have run, on game time.
+        add(stage::update,
+            "ai_recorder",
+            order::ai_recorder,
+            game,
+            [this](const frame_time& frame) { ai_recorder->capture(*scenes, frame.delta); });
 #endif
         // The particle effects' emitters spawn on game time, after the
         // frame's scripts played, stopped and steered them; a paused game

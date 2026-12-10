@@ -29,7 +29,9 @@
  * **Built-in leaves.** Tasks: @c set (sets @c key to @c value), @c clear
  * (erases @c key), @c log (logs @c message each time it is reached, at trace
  * level, or at the @c level its argument names: @c debug, @c info or
- * @c warning, for a leaf a tree reaches once in a while), @c run_query
+ * @c warning, for a leaf a tree reaches once in a while, and hands it to the
+ * engine's AI recorder as a line about the node,
+ * runtime/ai/ai_recorder.hpp), @c run_query
  * (runs the environment query its @c query argument names and writes the
  * best candidate under @c key, runtime/ai/env_query.hpp),
  * @c use_smart_object (claims, walks to and uses a smart object's slot,

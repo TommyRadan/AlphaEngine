@@ -80,6 +80,16 @@ namespace runtime
                 .with_env("ALPHAENGINE_TRACE_OUT")
                 .with_cli("--trace-out")
                 .with_help("  --trace-out <file>       write the CPU profiler's zones as a Chrome trace at exit\n");
+            diagnostics_section.add_text("ai_record", &diagnostics_settings::ai_record_path)
+                .with_env("ALPHAENGINE_AI_RECORD")
+                .with_cli("--ai-record")
+                .with_help("  --ai-record <file>       write what the AI agents did over the run's last seconds "
+                           "as the run ends (tools builds)\n");
+            diagnostics_section.add_count("ai_record_seconds", &diagnostics_settings::ai_record_seconds, 1, 3600)
+                .with_env("ALPHAENGINE_AI_RECORD_SECONDS")
+                .with_cli("--ai-record-seconds")
+                .with_help("  --ai-record-seconds <n>  seconds of game time the AI recorder keeps (30 by "
+                           "default)\n");
             diagnostics_section.add_text("bake_navmesh", &diagnostics_settings::bake_navmesh_path)
                 .with_env("ALPHAENGINE_BAKE_NAVMESH")
                 .with_cli("--bake-navmesh")
