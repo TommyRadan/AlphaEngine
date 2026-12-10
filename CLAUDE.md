@@ -129,12 +129,14 @@ There is no `docs/` tree: reference material lives in doxygen comments next to t
   with WebAssembly threads (`ALPHAENGINE_WEB_THREADS`, on by default: `-pthread`, the job pool's workers and the I/O thread on the `ALPHAENGINE_WEB_THREAD_POOL` web workers the page makes as it loads, the most threads the engine starts, `alpha::config::thread_limit`; a cross-origin-isolated page)
   or single-threaded (`OFF`: the job pool starts no worker and the I/O requests are served between frames, `ALPHA_WITH_THREADS` 0, on any page),
   with WebAssembly exceptions, and without networking, the native GPU backends or the tools, so every configuration runs on the precompiled shader table and no Vulkan SDK or DXC is needed;
+  it renders through the WebGPU backend on the browser's WebGPU (`ALPHAENGINE_WITH_WEBGPU`, on by default there; emdawnwebgpu, the port Emscripten carries, `cmake/webgpu.cmake`),
+  the page requesting the device before `main()` runs (`cmake/web/webgpu.js`), from the table's WGSL, which the host `alpha_shaderc` built with the WebGPU backend writes;
   the crash handler, run-time library loading and the shader compiler are compiled out.
-  The host tools run on the build machine: `ALPHAENGINE_HOST_TOOLS` names a directory holding a native `alpha_cook` and `alpha_shaderc`,
+  The host tools run on the build machine: `ALPHAENGINE_HOST_TOOLS` names a directory holding a native `alpha_cook` and `alpha_shaderc` (with WebGPU, one built with `ALPHAENGINE_WITH_WEBGPU`),
   else a native build of them runs as an external project (`ALPHAENGINE_HOST_C_COMPILER`, `ALPHAENGINE_HOST_CXX_COMPILER`).
   `alpha_add_game()` writes `<game>.html`, `.js`, `.wasm` and `.data`, the last the project's content cooked into Emscripten's preloaded file package, mounted at `/` where the page's executable finds its `project.json`;
   the page's URL query is the command line (`<game>.html?--frames=60&--backend=null`), and `SERVER` is refused.
-  `node scripts/run_web_game.mjs <game>.html [--isolated] -- <options>` runs a game in headless Chromium and exits with its exit code;
+  `node scripts/run_web_game.mjs <game>.html [--isolated] -- <options>` runs a game in headless Chromium, with WebGPU on SwiftShader, and exits with its exit code;
   the unit tests run under Node (`node Binaries/alpha_tests.js`; threaded, `main` on a worker of its own, `PROXY_TO_PTHREAD`).
 - **Running a game:** a game's executable (`alpha_add_game()`) runs the project whose `project.json` the build wrote beside it,
   or `--project <path>` (a project file, or the directory holding its `project.json`; `ALPHAENGINE_PROJECT` does the same).
@@ -181,7 +183,7 @@ There is no `docs/` tree: reference material lives in doxygen comments next to t
   both set up by `cmake/metal.cmake`; see `rendering_engine/gpu/CLAUDE.md`);
   and a build with `ALPHAENGINE_WITH_WEBGPU` has the WebGPU backend at `rendering_engine/gpu/backend/webgpu/`, on native Dawn (`cmake/webgpu.cmake`; see `rendering_engine/gpu/CLAUDE.md`);
   `rendering_engine::graphics_settings::backend` — the engine's `settings->graphics.backend` — the `ALPHAENGINE_GRAPHICS_BACKEND` env var,
-  or `--backend` pick one (`vulkan`, `d3d12`, `metal`, `webgpu`), and a backend the build does not have falls back to the build's default backend (`rendering_engine::default_graphics_backend`: Metal, else Vulkan, else Direct3D 12, of those it has) with a warning.
+  or `--backend` pick one (`vulkan`, `d3d12`, `metal`, `webgpu`), and a backend the build does not have falls back to the build's default backend (`rendering_engine::default_graphics_backend`: Metal, else Vulkan, else Direct3D 12, else WebGPU, of those it has) with a warning.
   `graphics.d3d12_adapter` (`--d3d12-adapter hardware|warp`, `ALPHAENGINE_D3D12_ADAPTER`) puts the Direct3D 12 device on WARP, Windows' software rasterizer, and `graphics.d3d12_debug_layer` (`--d3d12-debug-layer auto|off|on|gpu`, `ALPHAENGINE_D3D12_DEBUG_LAYER`) turns its debug layer on (`auto`: in Debug builds; `gpu` adds GPU-based validation),
   whose messages reach the log as `[ERR]` / `[WRN]` lines.
 - SDL3,
@@ -294,7 +296,7 @@ There is no `docs/` tree: reference material lives in doxygen comments next to t
   - `ALPHAENGINE_WITH_SCRIPTING` (Lua and sol2, `runtime/scripting`)
   - `ALPHAENGINE_WITH_TOOLS` (off, Debug and Development build without the tools, as Release does, and `AlphaEngine::imgui` links nothing, so a tool such as the editor has none of its tools)
   - `ALPHAENGINE_WITH_VULKAN`
-  - `ALPHAENGINE_WITH_WEBGPU` (off by default: the WebGPU backend on native Dawn, fetched with its dependencies, `cmake/webgpu.cmake`; a build with it makes no `sdk` package)
+  - `ALPHAENGINE_WITH_WEBGPU` (off by default on the desktop: the WebGPU backend on native Dawn, fetched with its dependencies, `cmake/webgpu.cmake`; a build with it makes no `sdk` package; on by default in the web build, on the browser's WebGPU)
 
   A feature that is off leaves its sources, its third-party library and the components, systems, bindings and tests built on it out of the build;
   the engine's members of it (`engine::physics`, ...) are compiled out and its `engine_services` pointer stays null;
@@ -561,8 +563,8 @@ its include check (`cmake/module_includes.cmake`) resolves every first-party hea
   — builds the engine alone without LTO, installs its `sdk` component, uploads it as `AlphaEngine-sdk-<os>-<configuration>.tar.gz`, unpacks it elsewhere, moves the engine's checkout and build directory away,
   then builds `tests/consumer/` against the package with `find_package(AlphaEngine)` in the same configuration and runs both games 60 frames with `--fail-on-error`,
   checking that a tools build carries the DXC library beside each.
-- **`web`** (Linux, the pinned emsdk; matrix: threaded, single-threaded) — builds the host tools natively, the engine and its unit tests with Emscripten (the `web` preset, warnings as errors) and runs the tests under Node,
-  then builds `tests/consumer/` for the web, its host tools built by the external project, and runs each game 60 frames in headless Chromium on the null backend with `--fail-on-error` (`scripts/run_web_game.mjs`),
+- **`web`** (Linux, the pinned emsdk; matrix: threaded, single-threaded) — builds the host tools natively (`alpha_shaderc` with the WebGPU backend on native Dawn), the engine and its unit tests with Emscripten (the `web` preset, warnings as errors) and runs the tests under Node,
+  then builds `tests/consumer/` for the web with the same host tools, and runs each game 60 frames in headless Chromium, on the null backend and on WebGPU over SwiftShader, with `--fail-on-error` (`scripts/run_web_game.mjs`),
   the threaded build on a cross-origin-isolated page and the single-threaded one on a page without the headers.
 - **`samples`**
   — AlphaSamples' own workflow (`TommyRadan/AlphaSamples/.github/workflows/ci.yml@main`, called with `workflow_call`), run on its `main` with this engine commit in place of the engine its submodule pins: its runner built with GCC, Clang + libc++, MSVC and Apple Clang in each configuration,
