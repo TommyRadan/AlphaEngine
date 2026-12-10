@@ -149,6 +149,70 @@ namespace rendering_engine::ui
             return parse_number(text);
         }
 
+        // An angle in radians: degrees (deg), radians (rad) or turns (turn); a bare 0 is none.
+        std::optional<float> parse_angle(std::string_view text)
+        {
+            text = trim(text);
+            constexpr float pi = 3.14159265358979f;
+            const std::string name = lower(text);
+            const auto suffix = [&name](std::string_view unit)
+            { return name.size() > unit.size() && name.compare(name.size() - unit.size(), unit.size(), unit) == 0; };
+            if (suffix("deg"))
+            {
+                const std::optional<float> value = parse_number(text.substr(0, text.size() - 3));
+                return value ? std::optional<float>{*value * pi / 180.0f} : std::nullopt;
+            }
+            if (suffix("rad"))
+            {
+                return parse_number(text.substr(0, text.size() - 3));
+            }
+            if (suffix("turn"))
+            {
+                const std::optional<float> value = parse_number(text.substr(0, text.size() - 4));
+                return value ? std::optional<float>{*value * 2.0f * pi} : std::nullopt;
+            }
+            const std::optional<float> value = parse_number(text);
+            return value && *value == 0.0f ? value : std::nullopt;
+        }
+
+        // A time in seconds: seconds (s) or milliseconds (ms), never negative.
+        std::optional<float> parse_time(std::string_view text)
+        {
+            text = trim(text);
+            const std::string name = lower(text);
+            std::optional<float> value;
+            if (name.size() > 2 && name.compare(name.size() - 2, 2, "ms") == 0)
+            {
+                value = parse_number(text.substr(0, text.size() - 2));
+                value = value ? std::optional<float>{*value / 1000.0f} : std::nullopt;
+            }
+            else if (name.size() > 1 && name.back() == 's')
+            {
+                value = parse_number(text.substr(0, text.size() - 1));
+            }
+            return value && *value >= 0.0f ? value : std::nullopt;
+        }
+
+        // A transition's curve: CSS's names, or an engine curve's (out-back, in_out_sine).
+        std::optional<core::math::easing> parse_easing(std::string_view text)
+        {
+            std::string name = lower(trim(text));
+            if (name == "ease" || name == "ease-out")
+            {
+                return core::math::easing::out_cubic;
+            }
+            if (name == "ease-in")
+            {
+                return core::math::easing::in_cubic;
+            }
+            if (name == "ease-in-out")
+            {
+                return core::math::easing::in_out_cubic;
+            }
+            std::replace(name.begin(), name.end(), '-', '_');
+            return core::math::easing_from_name(name);
+        }
+
         std::vector<std::string_view> split_spaces(std::string_view text)
         {
             std::vector<std::string_view> parts;
@@ -784,6 +848,101 @@ namespace rendering_engine::ui
                                       [](std::string_view text)
                                       { return parse_keyword<bool>(text, {{"normal", true}, {"nowrap", false}}); });
                  }},
+                {"translate",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     const std::vector<std::string_view> parts = split_spaces(value);
+                     if (parts.empty() || parts.size() > 2)
+                     {
+                         return false;
+                     }
+                     const std::optional<float> x = parse_length(parts[0]);
+                     const std::optional<float> y =
+                         parts.size() > 1 ? parse_length(parts[1]) : std::optional<float>{0.0f};
+                     if (!x || !y)
+                     {
+                         return false;
+                     }
+                     style.translate_x = *x;
+                     style.translate_y = *y;
+                     return true;
+                 }},
+                {"scale",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     const std::vector<std::string_view> parts = split_spaces(value);
+                     if (parts.empty() || parts.size() > 2)
+                     {
+                         return false;
+                     }
+                     const std::optional<float> x = parse_number(parts[0]);
+                     const std::optional<float> y = parts.size() > 1 ? parse_number(parts[1]) : x;
+                     if (!x || !y)
+                     {
+                         return false;
+                     }
+                     style.scale_x = *x;
+                     style.scale_y = *y;
+                     return true;
+                 }},
+                {"rotate",
+                 [](computed_style& style, std::string_view value)
+                 { return set_field(style.rotate, value, parse_angle); }},
+                {"transition",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     std::vector<style_transition> transitions;
+                     std::size_t start = 0;
+                     while (start <= value.size())
+                     {
+                         const std::size_t comma = value.find(',', start);
+                         const std::string_view item = value.substr(
+                             start, comma == std::string_view::npos ? std::string_view::npos : comma - start);
+                         const std::vector<std::string_view> parts = split_spaces(item);
+                         if (parts.size() < 2 || parts.size() > 4)
+                         {
+                             return false;
+                         }
+                         style_transition transition;
+                         transition.property = lower(parts[0]);
+                         const auto names = transitioned_properties();
+                         if (transition.property != "all" && transition.property != "transform" &&
+                             std::find(names.begin(), names.end(), transition.property) == names.end())
+                         {
+                             return false;
+                         }
+                         const std::optional<float> duration = parse_time(parts[1]);
+                         if (!duration)
+                         {
+                             return false;
+                         }
+                         transition.duration = *duration;
+                         // A curve and a delay follow in either order, as CSS reads them.
+                         for (std::size_t index = 2; index < parts.size(); ++index)
+                         {
+                             if (const std::optional<float> delay = parse_time(parts[index]))
+                             {
+                                 transition.delay = *delay;
+                             }
+                             else if (const std::optional<core::math::easing> curve = parse_easing(parts[index]))
+                             {
+                                 transition.curve = *curve;
+                             }
+                             else
+                             {
+                                 return false;
+                             }
+                         }
+                         transitions.push_back(std::move(transition));
+                         if (comma == std::string_view::npos)
+                         {
+                             break;
+                         }
+                         start = comma + 1;
+                     }
+                     style.transitions = std::move(transitions);
+                     return true;
+                 }},
                 {"visibility",
                  [](computed_style& style, std::string_view value)
                  {
@@ -1158,7 +1317,27 @@ namespace rendering_engine::ui
                a.safe_area == b.safe_area && a.text_wrap == b.text_wrap && a.text_ellipsis == b.text_ellipsis &&
                a.font_bold == b.font_bold && a.font_italic == b.font_italic &&
                a.font_bold_italic == b.font_bold_italic && a.icon_atlas == b.icon_atlas && a.nav_up == b.nav_up &&
-               a.nav_down == b.nav_down && a.nav_left == b.nav_left && a.nav_right == b.nav_right;
+               a.nav_down == b.nav_down && a.nav_left == b.nav_left && a.nav_right == b.nav_right &&
+               a.translate_x == b.translate_x && a.translate_y == b.translate_y && a.scale_x == b.scale_x &&
+               a.scale_y == b.scale_y && a.rotate == b.rotate && a.transitions == b.transitions;
+    }
+
+    std::span<const std::string_view> transitioned_properties()
+    {
+        static constexpr std::array<std::string_view, 13> names = {"opacity",
+                                                                   "color",
+                                                                   "background-color",
+                                                                   "background-tint",
+                                                                   "border-color",
+                                                                   "border-width",
+                                                                   "border-radius",
+                                                                   "padding",
+                                                                   "width",
+                                                                   "height",
+                                                                   "translate",
+                                                                   "scale",
+                                                                   "rotate"};
+        return names;
     }
 
     std::optional<assets::color> parse_style_color(std::string_view text)

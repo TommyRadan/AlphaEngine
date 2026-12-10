@@ -31,6 +31,8 @@
 #include <rendering_engine/ui/label.hpp>
 #include <rendering_engine/ui/panel.hpp>
 #include <rendering_engine/ui/text_edit.hpp>
+#include <rendering_engine/ui/transitions.hpp>
+#include <rendering_engine/ui/widget_transform.hpp>
 #include <rendering_engine/ui/widgets.hpp>
 #include <runtime/components/ui_element_component.hpp>
 #include <runtime/engine_services.hpp>
@@ -195,8 +197,8 @@ namespace runtime
                             float scale)
         {
             label.set_color(faded(style.color, style.effective_opacity));
-            label.set_font_size(style.font_size * scale);
-            label.set_point_scale(scale);
+            label.set_font_size(style.font_size * scale * entry.text_scale);
+            label.set_point_scale(scale * entry.text_scale);
             if (label.is_rich())
             {
                 apply_rich_style(entry, label, style, services);
@@ -831,8 +833,22 @@ namespace runtime
         place_scrolled(*this, entry);
     }
 
+    void ui_document_state::advance_transitions(float seconds)
+    {
+        for (widget_entry& entry : widgets)
+        {
+            if (entry.transitions != nullptr && entry.transitions->active())
+            {
+                entry.transitions->advance(seconds);
+                // The step after the last one still shows: the restyle samples the transition that just ended.
+                animating = true;
+            }
+        }
+    }
+
     void ui_document_state::tick(float seconds, const node_handle& held)
     {
+        advance_transitions(seconds);
         for (widget_entry& entry : widgets)
         {
             if (entry.edit != nullptr && (entry.states & ui::widget_state::focus) != 0)
@@ -1153,18 +1169,72 @@ namespace runtime
                       now.safe_area != context.safe_area || now.safe_area_margin != context.safe_area_margin;
 
         std::vector<ui::computed_style> styles;
-        if (dirty || force || scale_changed)
+        const bool recompute = dirty || force || scale_changed;
+        if (recompute || animating)
         {
             dirty = false;
-            styles = compute();
+            // The cascade's styles are the targets; a widget shows its target with its transitions' values in flight.
+            if (recompute)
+            {
+                styles = compute();
+                for (std::size_t index = 0; index < widgets.size() && index < styles.size(); ++index)
+                {
+                    widget_entry& entry = widgets[index];
+                    if (entry.styled && styles[index] != entry.target)
+                    {
+                        if (entry.transitions == nullptr && !styles[index].transitions.empty())
+                        {
+                            entry.transitions = std::make_shared<ui::style_transitions>();
+                        }
+                        if (entry.transitions != nullptr)
+                        {
+                            entry.transitions->retarget(entry.style, entry.target, styles[index]);
+                        }
+                    }
+                    entry.target = styles[index];
+                    entry.styled = true;
+                }
+            }
+            else
+            {
+                styles.reserve(widgets.size());
+                for (const widget_entry& entry : widgets)
+                {
+                    styles.push_back(entry.target);
+                }
+            }
+            bool running = false;
+            bool moving = false;
+            for (std::size_t index = 0; index < widgets.size() && index < styles.size(); ++index)
+            {
+                const widget_entry& entry = widgets[index];
+                if (entry.transitions != nullptr && entry.transitions->active())
+                {
+                    styles[index] = entry.transitions->sample(styles[index]);
+                    running = true;
+                    moving = moving || entry.transitions->moves_layout();
+                }
+            }
+            if (running || animating)
+            {
+                // An opacity in flight dims its subtree: the drawn opacity is multiplied down from the shown ones.
+                for (std::size_t index = 0; index < widgets.size() && index < styles.size(); ++index)
+                {
+                    const std::size_t parent = widgets[index].parent;
+                    const float above = parent < index ? styles[parent].effective_opacity : 1.0f;
+                    styles[index].effective_opacity = styles[index].opacity * above;
+                }
+            }
             for (std::size_t index = 0; index < widgets.size() && index < styles.size(); ++index)
             {
                 widget_entry& entry = widgets[index];
                 if (force || scale_changed || styles[index] != entry.style)
                 {
+                    layout = layout || moving || animating;
                     apply_ui_style(entry, styles[index], default_font, services, now.scale);
                 }
             }
+            animating = running;
         }
         else
         {
@@ -1207,8 +1277,10 @@ namespace runtime
             const widget_entry& entry = widgets[index];
             if (const ui::label* label = label_of(entry))
             {
-                const float wrap = entry.style.text_wrap && width ? *width * scale : 0.0f;
-                return label->measure(wrap) / scale;
+                // A label drawn under a scaling transform is measured as the layout sees it, unscaled.
+                const float text_scale = entry.text_scale > 0.0f ? entry.text_scale : 1.0f;
+                const float wrap = entry.style.text_wrap && width ? *width * scale * text_scale : 0.0f;
+                return label->measure(wrap) / (scale * text_scale);
             }
             if (entry.image != nullptr && entry.image->width > 0 && entry.image->height > 0)
             {
@@ -1226,13 +1298,29 @@ namespace runtime
             }
             return std::nullopt;
         };
-        const std::vector<ui::placed_widget> placed = ui::place_document(doc, styles, measured);
+        std::vector<ui::placed_widget> placed = ui::place_document(doc, styles, measured);
+        // Each widget's transform, its parents' with it, moves the rect the layout gave it.
+        std::vector<ui::affine_2d> transforms;
+        ui::apply_widget_transforms(placed, now.drawable, scale, &transforms);
         for (std::size_t index = 0; index < widgets.size() && index < placed.size(); ++index)
         {
             widget_entry& entry = widgets[index];
             node* target = entry.node.get();
             auto* component = target != nullptr ? target->get_component<ui_element_component>() : nullptr;
             ui::element* element = component != nullptr ? component->get() : nullptr;
+            // A label's text grows and shrinks with the transforms that scale its box.
+            if (auto* label = element != nullptr ? dynamic_cast<ui::label*>(element) : nullptr;
+                label != nullptr && index < transforms.size())
+            {
+                const ui::affine_2d& map = transforms[index];
+                const float text_scale = std::sqrt(std::fabs(map.a * map.d - map.b * map.c));
+                if (text_scale != entry.text_scale)
+                {
+                    entry.text_scale = text_scale;
+                    label->set_font_size(entry.style.font_size * scale * text_scale);
+                    label->set_point_scale(scale * text_scale);
+                }
+            }
             if (placed[index].rect != entry.rect || force)
             {
                 entry.rect = placed[index].rect;

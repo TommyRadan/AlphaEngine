@@ -28,7 +28,11 @@ target_sources(alpha_render PRIVATE
     stylesheet.hpp
     text_edit.cpp
     text_edit.hpp
+    transitions.cpp
+    transitions.hpp
     ui_settings.hpp
+    widget_transform.cpp
+    widget_transform.hpp
     widgets.cpp
     widgets.hpp
 )
