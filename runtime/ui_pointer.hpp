@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string_view>
@@ -20,6 +22,7 @@
 #include <core/subscription.hpp>
 #include <runtime/components/ui_document_component.hpp>
 #include <runtime/node_handle.hpp>
+#include <runtime/ui_navigation.hpp>
 
 namespace runtime
 {
@@ -159,20 +162,58 @@ namespace runtime
             return m_pressed;
         }
 
-        /** @brief The text field that has the keyboard; empty for none. */
+        /** @brief The widget that has the focus (and a text field, the keyboard); empty for none. */
         const node_handle& focused() const noexcept
         {
             return m_focused;
         }
 
         /**
-         * @brief Gives the keyboard to the text field whose node is
-         *        @p field, taking it from the one that had it; an empty
-         *        handle, or a node of another widget, takes it from every
-         *        field. While a field has it the window takes text input,
-         *        its input method's candidates beside the caret.
+         * @brief Gives the focus to the widget whose node is @p widget, a
+         *        control that is not disabled and shows (@ref is_focusable),
+         *        putting it in the @c :focus state and taking it from the one
+         *        that had it; an empty handle, or a node of another widget,
+         *        takes it from every widget. While a text field has it the
+         *        window takes text input, its input method's candidates
+         *        beside the caret.
          */
-        void focus(const node_handle& field);
+        void focus(const node_handle& widget);
+
+        /** @brief Whether @p entry takes the focus: a control that is not disabled, whose node is active and whose
+         * element shows. */
+        static bool is_focusable(const ui_document_state::widget_entry& entry);
+
+        /**
+         * @brief Moves the focus by @p direction (x right, y down): to the
+         *        widget its style names (@c nav-down: #quit), else to the
+         *        nearest one that way (@ref navigate_rects); a slider steps
+         *        its value left and right instead. With nothing focused it
+         *        focuses the first widget that takes the focus. The focused
+         *        widget hears it first as a @c navigate event, which may
+         *        prevent it. False when the focus did not move.
+         */
+        bool navigate(scene_manager& scenes, const core::math::vec2& direction);
+
+        /** @brief Moves the focus to the next (@p forward) or the previous widget in paint order, wrapping. */
+        bool focus_next(scene_manager& scenes, bool forward);
+
+        /**
+         * @brief Presses the focused widget, after it hears a @c submit
+         *        event: a text field emits @c submit, any other widget is
+         *        clicked. False with nothing focused.
+         */
+        bool submit();
+
+        /**
+         * @brief Backs out, after the focused widget hears a @c cancel
+         *        event: closes the open dropdowns (focusing the dropdown
+         *        whose option had the focus), or takes the focus away.
+         */
+        bool cancel(scene_manager& scenes);
+
+        /** @brief Seconds a navigation direction is held before it repeats, and between repeats. */
+        static constexpr float navigation_repeat_delay = 0.4f;
+        static constexpr float navigation_repeat_interval = 0.1f;
 
         /** @brief A key pressed: Shift, Ctrl and Cmd are held, any other key edits the focused text field. */
         void key_down(core::key_code key);
@@ -213,6 +254,27 @@ namespace runtime
         // Sets the slider whose node is @p slider to the value under @p point along its track.
         static void drag(const node_handle& slider, const core::math::vec2& point, const core::math::vec2& drawable);
 
+        // The navigation actions (ui_up, ui_down, ui_left, ui_right, ui_next, ui_previous, ui_submit, ui_cancel).
+        static constexpr std::size_t navigation_action_count = 8;
+
+        // A widget that takes the focus, its document and index there, and its rect in drawable pixels.
+        struct focus_candidate
+        {
+            node_handle node;
+            ui_document_state* document{nullptr};
+            std::size_t index{0};
+            rendering_engine::ui::rect rect;
+        };
+
+        // Every widget that takes the focus, in paint order.
+        static std::vector<focus_candidate> focusables(scene_manager& scenes);
+
+        // The focused widget's entry when it is a text field, else null.
+        ui_document_state::widget_entry* focused_text_field() const;
+
+        // Presses, and repeats while held, the navigation actions held this frame.
+        void poll_navigation(scene_manager& scenes, float seconds);
+
         // Tells the window where the focused field's caret is, for an input method's candidates.
         void place_text_input();
 
@@ -245,5 +307,8 @@ namespace runtime
         bool m_selecting{false};
         bool m_shift{false};
         bool m_command{false};
+        // Whether each navigation action was down at the last update, and how long a direction has been held.
+        std::array<bool, navigation_action_count> m_navigation_down{};
+        std::array<float, navigation_action_count> m_navigation_held{};
     };
 } // namespace runtime

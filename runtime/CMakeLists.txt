@@ -56,6 +56,8 @@ target_sources(alpha_world PRIVATE
     ui_events.hpp
     ui_instance.cpp
     ui_instance.hpp
+    ui_navigation.cpp
+    ui_navigation.hpp
     ui_pointer.cpp
     ui_pointer.hpp
     world_streaming.cpp

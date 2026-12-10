@@ -4,9 +4,13 @@
 #include <runtime/ui_pointer.hpp>
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include <core/event.hpp>
 #include <core/event_engine.hpp>
@@ -22,6 +26,7 @@
 #include <runtime/scene.hpp>
 #include <runtime/scene_manager.hpp>
 #include <runtime/ui_events.hpp>
+#include <runtime/ui_navigation.hpp>
 
 namespace runtime
 {
@@ -150,7 +155,49 @@ namespace runtime
                     const std::optional<math::vec2> point = to_pixels(position.x, position.y, drawable);
                     return point && claims(*m_services->scenes, *point, drawable);
                 });
-            services.input->set_key_claim([this](core::key_code) { return m_focused.get() != nullptr; });
+            services.input->set_key_claim([this](core::key_code) { return focused_text_field() != nullptr; });
+            // The navigation actions, where the game has not bound its own: the arrows, Tab, Enter, Space and
+            // Escape, the gamepad's d-pad, left stick, shoulders and face buttons.
+            using binding = core::action_binding;
+            const auto stick = [](core::gamepad_axis_code axis, core::axis_sign sign)
+            { return binding::from_gamepad_axis(axis, sign); };
+            const std::array<std::pair<const char*, std::vector<binding>>, navigation_action_count> defaults{{
+                {"ui_up",
+                 {binding::from_key(core::key_code::up),
+                  binding::from_gamepad_button(core::gamepad_button_code::dpad_up),
+                  stick(core::gamepad_axis_code::left_y, core::axis_sign::negative)}},
+                {"ui_down",
+                 {binding::from_key(core::key_code::down),
+                  binding::from_gamepad_button(core::gamepad_button_code::dpad_down),
+                  stick(core::gamepad_axis_code::left_y, core::axis_sign::positive)}},
+                {"ui_left",
+                 {binding::from_key(core::key_code::left),
+                  binding::from_gamepad_button(core::gamepad_button_code::dpad_left),
+                  stick(core::gamepad_axis_code::left_x, core::axis_sign::negative)}},
+                {"ui_right",
+                 {binding::from_key(core::key_code::right),
+                  binding::from_gamepad_button(core::gamepad_button_code::dpad_right),
+                  stick(core::gamepad_axis_code::left_x, core::axis_sign::positive)}},
+                {"ui_next",
+                 {binding::from_key(core::key_code::tab),
+                  binding::from_gamepad_button(core::gamepad_button_code::right_shoulder)}},
+                {"ui_previous", {binding::from_gamepad_button(core::gamepad_button_code::left_shoulder)}},
+                {"ui_submit",
+                 {binding::from_key(core::key_code::enter),
+                  binding::from_key(core::key_code::keypad_enter),
+                  binding::from_key(core::key_code::space),
+                  binding::from_gamepad_button(core::gamepad_button_code::south)}},
+                {"ui_cancel",
+                 {binding::from_key(core::key_code::escape),
+                  binding::from_gamepad_button(core::gamepad_button_code::east)}},
+            }};
+            for (const auto& [name, bindings] : defaults)
+            {
+                if (!services.input->has_action(name))
+                {
+                    services.input->bind_action(name, std::span<const binding>{bindings});
+                }
+            }
         }
         m_subscriptions.push_back(services.events->subscribe<core::mouse_wheel>(
             [this](const core::mouse_wheel& event)
@@ -525,7 +572,7 @@ namespace runtime
     void ui_pointer::focus(const node_handle& field)
     {
         auto [document, entry] = resolve(field);
-        const node_handle wanted = entry != nullptr && entry->edit != nullptr ? field : node_handle{};
+        const node_handle wanted = entry != nullptr && is_focusable(*entry) ? field : node_handle{};
         if (wanted == m_focused)
         {
             return;
@@ -533,13 +580,16 @@ namespace runtime
         const node_handle previous = m_focused;
         if (auto [old_document, old_entry] = resolve(previous); old_entry != nullptr)
         {
+            // A text field shows its caret while it has the focus; any widget is :focus.
             old_document->set_focused(*old_entry, false);
+            old_document->set_state(*old_entry, ui::widget_state::focus, false);
         }
         m_focused = wanted;
         m_selecting = false;
         if (entry != nullptr && wanted.get() != nullptr)
         {
             document->set_focused(*entry, true);
+            document->set_state(*entry, ui::widget_state::focus, true);
         }
         ui_input blur = input_of(ui_input_type::blur, m_last_point, 0);
         dispatch(previous, blur);
@@ -547,7 +597,7 @@ namespace runtime
         dispatch(m_focused, focused);
         if (m_services != nullptr && m_services->window != nullptr && m_services->window->is_open())
         {
-            m_services->window->set_text_input(m_focused.get() != nullptr);
+            m_services->window->set_text_input(focused_text_field() != nullptr);
         }
         place_text_input();
     }
@@ -595,7 +645,15 @@ namespace runtime
         {
             return;
         }
-        // The focused widget hears the key, and Enter as a submit and Escape as a cancel, before it reacts.
+        if (focused_text_field() == nullptr)
+        {
+            // Any other focused widget hears the key; the navigation actions move and press it (update).
+            ui_input pressed = input_of(ui_input_type::key_down, m_last_point, 0);
+            pressed.key = key;
+            dispatch(m_focused, pressed);
+            return;
+        }
+        // The focused text field hears the key, and Enter as a submit and Escape as a cancel, before it reacts.
         ui_input pressed = input_of(ui_input_type::key_down, m_last_point, 0);
         pressed.key = key;
         dispatch(m_focused, pressed);
@@ -647,7 +705,7 @@ namespace runtime
 
     void ui_pointer::type(std::string_view text)
     {
-        if (m_focused.get() == nullptr || m_command)
+        if (focused_text_field() == nullptr || m_command)
         {
             return;
         }
@@ -715,5 +773,260 @@ namespace runtime
             }
         }
         each_document(scenes, [this, seconds](ui_document_state& document) { document.tick(seconds, m_dragged); });
+        poll_navigation(scenes, seconds);
+    }
+
+    void ui_pointer::poll_navigation(scene_manager& scenes, float seconds)
+    {
+        if (m_services == nullptr || m_services->input == nullptr)
+        {
+            return;
+        }
+        static constexpr std::array<const char*, navigation_action_count> names{
+            "ui_up", "ui_down", "ui_left", "ui_right", "ui_next", "ui_previous", "ui_submit", "ui_cancel"};
+        for (std::size_t action = 0; action < names.size(); ++action)
+        {
+            const bool down = m_services->input->is_action_down(names[action]);
+            const bool pressed = down && !m_navigation_down[action];
+            m_navigation_down[action] = down;
+            // A direction held repeats after a delay.
+            bool repeat = false;
+            if (down && action < 4)
+            {
+                m_navigation_held[action] = pressed ? 0.0f : m_navigation_held[action] + seconds;
+                if (m_navigation_held[action] >= navigation_repeat_delay)
+                {
+                    m_navigation_held[action] -= navigation_repeat_interval;
+                    repeat = true;
+                }
+            }
+            if (!pressed && !repeat)
+            {
+                continue;
+            }
+            // A text field keeps the keys it edits with: only the tab order moves the focus out of it.
+            if (focused_text_field() != nullptr && action != 4 && action != 5)
+            {
+                continue;
+            }
+            switch (action)
+            {
+            case 0:
+                navigate(scenes, math::vec2{0.0f, -1.0f});
+                break;
+            case 1:
+                navigate(scenes, math::vec2{0.0f, 1.0f});
+                break;
+            case 2:
+                navigate(scenes, math::vec2{-1.0f, 0.0f});
+                break;
+            case 3:
+                navigate(scenes, math::vec2{1.0f, 0.0f});
+                break;
+            case 4:
+                focus_next(scenes, !m_shift);
+                break;
+            case 5:
+                focus_next(scenes, false);
+                break;
+            case 6:
+                submit();
+                break;
+            default:
+                cancel(scenes);
+                break;
+            }
+        }
+    }
+
+    bool ui_pointer::is_focusable(const ui_document_state::widget_entry& entry)
+    {
+        node* target = entry.node.get();
+        const auto* component = target != nullptr ? target->get_component<ui_element_component>() : nullptr;
+        const ui::element* element = component != nullptr ? component->get() : nullptr;
+        return target != nullptr && ui::is_interactive(entry.kind) &&
+               (entry.states & ui::widget_state::disabled) == 0 && target->is_effective_active() &&
+               element != nullptr && element->is_visible();
+    }
+
+    std::vector<ui_pointer::focus_candidate> ui_pointer::focusables(scene_manager& scenes)
+    {
+        std::vector<focus_candidate> out;
+        each_document(scenes,
+                      [&out](ui_document_state& document)
+                      {
+                          const ui::rect area = ui::drawable_rect(document.context.drawable);
+                          for (std::size_t index = 0; index < document.widgets.size(); ++index)
+                          {
+                              const ui_document_state::widget_entry& entry = document.widgets[index];
+                              if (is_focusable(entry))
+                              {
+                                  out.push_back(
+                                      focus_candidate{entry.node, &document, index, entry.rect.resolve(area)});
+                              }
+                          }
+                      });
+        return out;
+    }
+
+    ui_document_state::widget_entry* ui_pointer::focused_text_field() const
+    {
+        auto [document, entry] = resolve(m_focused);
+        return entry != nullptr && entry->edit != nullptr ? entry : nullptr;
+    }
+
+    bool ui_pointer::navigate(scene_manager& scenes, const math::vec2& direction)
+    {
+        const std::vector<focus_candidate> candidates = focusables(scenes);
+        const auto current =
+            std::find_if(candidates.begin(),
+                         candidates.end(),
+                         [this](const focus_candidate& candidate) { return candidate.node == m_focused; });
+        if (current == candidates.end())
+        {
+            // With nothing focused, a move focuses the first widget that takes the focus.
+            if (candidates.empty())
+            {
+                return false;
+            }
+            focus(candidates.front().node);
+            return true;
+        }
+        ui_input moved = input_of(ui_input_type::navigate, m_last_point, 0);
+        moved.direction = direction;
+        dispatch(m_focused, moved);
+        if (moved.default_prevented())
+        {
+            return true;
+        }
+        ui_document_state& document = *current->document;
+        ui_document_state::widget_entry& entry = document.widgets[current->index];
+        const bool horizontal = std::abs(direction.x) >= std::abs(direction.y);
+        // A slider steps its value left and right.
+        if (entry.kind == ui::widget_kind::slider && horizontal)
+        {
+            if (const ui::widget* source = ui::find_widget(document.doc, entry.name))
+            {
+                const ui::value_range range = ui::range_of(*source);
+                const float step = range.step > 0.0f ? range.step : (range.max - range.min) / 10.0f;
+                document.set_value(entry, document.value(entry) + (direction.x < 0.0f ? -step : step));
+            }
+            return true;
+        }
+        // A style's override names where the focus goes, else the nearest widget that way.
+        const std::string& named = horizontal ? (direction.x < 0.0f ? entry.style.nav_left : entry.style.nav_right)
+                                              : (direction.y < 0.0f ? entry.style.nav_up : entry.style.nav_down);
+        if (!named.empty())
+        {
+            if (const ui_document_state::widget_entry* target = document.find(named);
+                target != nullptr && is_focusable(*target))
+            {
+                focus(target->node);
+                return true;
+            }
+        }
+        std::vector<ui::rect> rects;
+        rects.reserve(candidates.size());
+        for (const focus_candidate& candidate : candidates)
+        {
+            rects.push_back(candidate.rect);
+        }
+        const std::optional<std::size_t> next =
+            navigate_rects(rects, static_cast<std::size_t>(current - candidates.begin()), direction);
+        if (!next)
+        {
+            return false;
+        }
+        focus(candidates[*next].node);
+        return true;
+    }
+
+    bool ui_pointer::focus_next(scene_manager& scenes, bool forward)
+    {
+        const std::vector<focus_candidate> candidates = focusables(scenes);
+        if (candidates.empty())
+        {
+            return false;
+        }
+        const auto current =
+            std::find_if(candidates.begin(),
+                         candidates.end(),
+                         [this](const focus_candidate& candidate) { return candidate.node == m_focused; });
+        std::size_t index = 0;
+        if (current != candidates.end())
+        {
+            const std::size_t at = static_cast<std::size_t>(current - candidates.begin());
+            index = forward ? (at + 1) % candidates.size() : (at + candidates.size() - 1) % candidates.size();
+        }
+        else if (!forward)
+        {
+            index = candidates.size() - 1;
+        }
+        focus(candidates[index].node);
+        return true;
+    }
+
+    bool ui_pointer::submit()
+    {
+        auto [document, entry] = resolve(m_focused);
+        if (entry == nullptr)
+        {
+            return false;
+        }
+        ui_input pressed = input_of(ui_input_type::submit, m_last_point, 0);
+        dispatch(m_focused, pressed);
+        if (pressed.default_prevented())
+        {
+            return true;
+        }
+        // A text field submits its text; any other widget is clicked.
+        if (entry->edit != nullptr)
+        {
+            document->emit(*entry, ui_event_type::submit);
+        }
+        else
+        {
+            document->click(*entry);
+        }
+        return true;
+    }
+
+    bool ui_pointer::cancel(scene_manager& scenes)
+    {
+        ui_input backed = input_of(ui_input_type::cancel, m_last_point, 0);
+        dispatch(m_focused, backed);
+        if (backed.default_prevented())
+        {
+            return true;
+        }
+        // Backing out closes an open dropdown first, and gives up the focus after.
+        bool closed = false;
+        each_document(scenes,
+                      [&closed](ui_document_state& document)
+                      {
+                          for (ui_document_state::widget_entry& entry : document.widgets)
+                          {
+                              closed = closed || entry.open;
+                          }
+                          document.close_dropdowns();
+                      });
+        if (closed)
+        {
+            // The focus goes back to the dropdown an option of which had it.
+            if (auto [document, entry] = resolve(m_focused); entry != nullptr)
+            {
+                if (const std::size_t at = entry->name.rfind("/option_"); at != std::string::npos)
+                {
+                    if (const ui_document_state::widget_entry* owner = document->find(entry->name.substr(0, at)))
+                    {
+                        focus(owner->node);
+                    }
+                }
+            }
+            return true;
+        }
+        const bool had = m_focused.get() != nullptr;
+        focus(node_handle{});
+        return had;
     }
 } // namespace runtime
