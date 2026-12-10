@@ -34,6 +34,8 @@
     {"path": "materials/standard.hlsl", "stage": "fragment", "defines": [["HAS_TANGENTS", ""], ["AE_MATERIAL_BY_INDEX", ""]]},
     {"path": "materials/standard.hlsl", "stage": "fragment", "defines": [["HAS_TANGENTS", ""], ["AE_SURFACE_PREPASS", ""]]},
     {"path": "materials/standard.hlsl", "stage": "fragment", "defines": [["HAS_TANGENTS", ""], ["AE_MATERIAL_BY_INDEX", ""], ["AE_SURFACE_PREPASS", ""]]},
+    {"path": "materials/standard.hlsl", "stage": "fragment", "defines": [["HAS_TANGENTS", ""], ["AE_SURFACE_CAPTURE", ""]]},
+    {"path": "materials/standard.hlsl", "stage": "fragment", "defines": [["HAS_TANGENTS", ""], ["AE_MATERIAL_BY_INDEX", ""], ["AE_SURFACE_CAPTURE", ""]]},
     {"path": "materials/standard.hlsl", "stage": "fragment", "defines": [["HAS_TANGENTS", ""], ["INSTANCED", ""]]},
     {"path": "materials/standard.hlsl", "stage": "fragment", "defines": [["HAS_TANGENTS", ""], ["INSTANCED", ""], ["AE_MATERIAL_BY_INDEX", ""]]},
     {"path": "materials/standard.hlsl", "stage": "fragment", "defines": [["HAS_TANGENTS", ""], ["ORDER_INDEPENDENT", ""]]},

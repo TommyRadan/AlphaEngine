@@ -235,6 +235,17 @@ namespace rendering_engine
          */
         bool enable_dynamic_volumes();
 
+        /**
+         * @brief Lights with the dynamic volumes alone from the next
+         *        @ref update on (dynamic global illumination): no lightmap
+         *        and no volume's baked probes take a page, so the draws that
+         *        name them take their diffuse light from elsewhere.
+         */
+        void set_dynamic_only(bool dynamic_only) noexcept
+        {
+            m_dynamic_only = dynamic_only;
+        }
+
         /** @brief The frame's dynamic volumes that hold a page, after @ref update. */
         const std::vector<dynamic_irradiance_slot>& dynamic_volumes() const noexcept
         {
@@ -276,6 +287,7 @@ namespace rendering_engine
         std::vector<float> m_volume_records;
         // Whether the volumes light with their dynamic probes.
         bool m_dynamic{false};
+        bool m_dynamic_only{false};
         std::vector<dynamic_irradiance_slot> m_dynamic_slots;
         // How many times each held page's content was uploaded.
         std::unordered_map<const assets::lightmap*, uint64_t> m_uploads;

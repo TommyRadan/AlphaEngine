@@ -228,7 +228,7 @@ namespace rendering_engine
             const mesh_description& source = proxy.source;
             // A mesh still loading names its lightmap before it has geometry
             // to draw it with; it is drawn with it once it does.
-            if (source.lightmap == nullptr || source.mesh == nullptr || m_failed)
+            if (source.lightmap == nullptr || source.mesh == nullptr || m_failed || m_dynamic_only)
             {
                 continue;
             }
@@ -278,7 +278,7 @@ namespace rendering_engine
         {
             const bool dynamic = m_dynamic && proxy.dynamic != nullptr;
             const std::shared_ptr<const assets::irradiance_volume>& probes = dynamic ? proxy.dynamic : proxy.volume;
-            if (!proxy.enabled || probes == nullptr || m_failed)
+            if (!proxy.enabled || probes == nullptr || m_failed || (m_dynamic_only && !dynamic))
             {
                 continue;
             }
