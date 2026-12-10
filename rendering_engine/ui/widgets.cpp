@@ -41,6 +41,7 @@ slider:hover .thumb, slider:pressed .thumb { background-color: #ffffff; }
 progress_bar { display: flex; background-color: #2a2f39; border-radius: 3px; }
 progress_bar .fill { position: absolute; left: 0; top: 0; bottom: 0; background-color: #3080ff; border-radius: 3px; }
 image { background-color: transparent; }
+shape { shape: rect; background-color: transparent; }
 scroll_view, list_view { display: flex; background-color: #14161c; border-radius: 4px; }
 scroll_view .viewport, list_view .viewport { display: flex; flex-grow: 1; }
 scroll_view .content { position: absolute; left: 0; top: 0; right: 0; height: auto; display: flex;
@@ -188,6 +189,10 @@ text_field .composition { position: absolute; bottom: 4px; height: 1px; backgrou
                 {
                     set_inline(*fill, "width", share);
                 }
+            }
+            else if (entry.kind == widget_kind::shape)
+            {
+                set_inline(entry, "shape-value", share);
             }
             else if (entry.kind == widget_kind::dropdown)
             {
@@ -404,8 +409,9 @@ text_field .composition { position: absolute; bottom: 4px; height: 1px; backgrou
                     entry.children.push_back(std::move(tooltip));
                 }
                 if (entry.kind == widget_kind::slider || entry.kind == widget_kind::progress_bar ||
-                    entry.kind == widget_kind::toggle || entry.kind == widget_kind::tab_view ||
-                    entry.kind == widget_kind::dropdown || entry.kind == widget_kind::dialog)
+                    (entry.kind == widget_kind::shape && entry.value) || entry.kind == widget_kind::toggle ||
+                    entry.kind == widget_kind::tab_view || entry.kind == widget_kind::dropdown ||
+                    entry.kind == widget_kind::dialog)
                 {
                     entry.value = widget_value(entry);
                     place_value_parts(entry);
@@ -643,6 +649,7 @@ text_field .composition { position: absolute; bottom: 4px; height: 1px; backgrou
         case widget_kind::slider:
             return snap_value(value, range.min, range.max, range.step);
         case widget_kind::progress_bar:
+        case widget_kind::shape:
             return std::clamp(value, 0.0f, 1.0f);
         case widget_kind::tab_view:
             return std::clamp(std::round(value), 0.0f, static_cast<float>(std::max(page_count(entry) - 1, 0)));

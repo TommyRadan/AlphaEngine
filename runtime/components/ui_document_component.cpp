@@ -132,6 +132,7 @@ namespace runtime
             entry.image = std::move(image);
             panel.set_corner_radius(style.border_radius * scale);
             panel.set_border_gradient(style.border_gradient);
+            panel.set_shape(style.shape);
             std::vector<ui::style_shadow> shadows = style.box_shadows;
             for (ui::style_shadow& shadow : shadows)
             {
@@ -1128,10 +1129,10 @@ namespace runtime
     bool ui_document_state::set_value(widget_entry& entry, float value)
     {
         ui::widget* source = ui::find_widget(doc, entry.name);
-        if (source == nullptr ||
-            (entry.kind != ui::widget_kind::toggle && entry.kind != ui::widget_kind::slider &&
-             entry.kind != ui::widget_kind::progress_bar && entry.kind != ui::widget_kind::tab_view &&
-             entry.kind != ui::widget_kind::dropdown && entry.kind != ui::widget_kind::dialog))
+        if (source == nullptr || (entry.kind != ui::widget_kind::toggle && entry.kind != ui::widget_kind::slider &&
+                                  entry.kind != ui::widget_kind::progress_bar &&
+                                  entry.kind != ui::widget_kind::tab_view && entry.kind != ui::widget_kind::dropdown &&
+                                  entry.kind != ui::widget_kind::dialog && entry.kind != ui::widget_kind::shape))
         {
             return false;
         }
