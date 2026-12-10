@@ -41,8 +41,12 @@
  * the store: it depends on @c core alone.
  *
  * The compiler is initialised lazily on first use and torn down at
- * process exit; callers may invoke it from any thread-confined context
- * the engine already runs on (today: the main thread).
+ * process exit. Compiles may run on several threads at once (a build
+ * tool's, @c alpha_shaderc @c --jobs): each thread keeps a DXC compiler of
+ * its own, the disk cache's state and statistics, the shader library's
+ * lookups and the variant recording are guarded, and the binary store is
+ * called from each. The setters (@ref set_shader_cache_directory,
+ * @ref set_shader_binary_store, ...) are for before the compiles start.
  */
 
 #pragma once
@@ -241,7 +245,8 @@ namespace rendering_engine::gpu
      * @brief A store of compiled shader binaries beyond the per-machine disk
      *        cache, which the engine installs (a tools build's derived data
      *        cache, assets/derived_data_cache.hpp). Called on the thread that
-     *        compiles; a failure to read or write is a miss, not an error.
+     *        compiles, from several at once where several compile, so it is
+     *        thread-safe; a failure to read or write is a miss, not an error.
      */
     class ALPHA_API shader_binary_store
     {

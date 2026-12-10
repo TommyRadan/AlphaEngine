@@ -28,6 +28,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <memory>
+#include <mutex>
 #include <string_view>
 
 #include <rendering_engine/gpu/shader_compiler.hpp>
@@ -71,8 +72,9 @@ namespace runtime
         void put(std::string_view key, std::span<const std::byte> bytes) override;
 
         /** @brief Binaries the seed served, each then put into the cache. */
-        std::size_t seeded() const noexcept
+        std::size_t seeded() const
         {
+            const std::lock_guard lock{m_mutex};
             return m_seeded;
         }
 
@@ -80,5 +82,7 @@ namespace runtime
         assets::derived_data_cache& m_cache;
         std::unique_ptr<assets::derived_data_cache> m_seed;
         std::size_t m_seeded{0};
+        // Compiles on several threads call it at once (gpu/shader_compiler.hpp).
+        mutable std::mutex m_mutex;
     };
 } // namespace runtime

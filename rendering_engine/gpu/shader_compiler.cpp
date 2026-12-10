@@ -9,9 +9,12 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <functional>
 #include <mutex>
 #include <stdexcept>
+#include <string>
 #include <system_error>
+#include <thread>
 #include <utility>
 
 #include <nlohmann/json.hpp>
@@ -199,8 +202,11 @@ namespace rendering_engine::gpu
 
         // -- disk cache --------------------------------------------------
 
+        // What the compiles share. The mutex guards every member: compiles run on several threads at once (a build
+        // tool's), each reading the directory and the store and counting into the statistics under it.
         struct cache_state
         {
+            std::mutex mutex;
             bool resolved{false};
             std::filesystem::path directory;
             // Where the cache goes when the environment names no directory.
@@ -245,6 +251,7 @@ namespace rendering_engine::gpu
         void resolve_cache_directory()
         {
             cache_state& state = cache();
+            const std::lock_guard lock{state.mutex};
             if (state.resolved)
             {
                 return;
@@ -277,21 +284,21 @@ namespace rendering_engine::gpu
             }
         }
 
-        std::filesystem::path cache_file(uint64_t key, shader_target target)
+        std::filesystem::path cache_file(const std::filesystem::path& directory, uint64_t key, shader_target target)
         {
             char name[32];
             std::snprintf(name,
                           sizeof(name),
                           target == shader_target::dxil ? "%016llx.dxil" : "%016llx.spv",
                           static_cast<unsigned long long>(key));
-            return cache().directory / name;
+            return directory / name;
         }
 
         // A cached blob for key, or empty. Anything that does not start
         // with the target's magic word is treated as a miss and overwritten.
-        std::vector<uint32_t> load_cached(uint64_t key, shader_target target)
+        std::vector<uint32_t> load_cached(const std::filesystem::path& directory, uint64_t key, shader_target target)
         {
-            const std::filesystem::path file = cache_file(key, target);
+            const std::filesystem::path file = cache_file(directory, key, target);
             std::ifstream in{file, std::ios::binary | std::ios::ate};
             if (!in)
             {
@@ -314,11 +321,15 @@ namespace rendering_engine::gpu
         // Writes the blob next to its siblings through a temporary so a
         // crash mid-write never leaves a truncated .spv behind. Failure
         // only costs a recompile next launch, so it is logged, not thrown.
-        void store_cached(uint64_t key, shader_target target, const std::vector<uint32_t>& words)
+        void store_cached(const std::filesystem::path& directory,
+                          uint64_t key,
+                          shader_target target,
+                          const std::vector<uint32_t>& words)
         {
-            const std::filesystem::path file = cache_file(key, target);
+            const std::filesystem::path file = cache_file(directory, key, target);
+            // A temporary of the writing thread's own, since two threads may compile the same variant at once.
             std::filesystem::path temp = file;
-            temp += ".tmp";
+            temp += ".tmp" + std::to_string(std::hash<std::thread::id>{}(std::this_thread::get_id()));
             {
                 std::ofstream out{temp, std::ios::binary | std::ios::trunc};
                 if (!out.write(reinterpret_cast<const char*>(words.data()),
@@ -381,51 +392,67 @@ namespace rendering_engine::gpu
         {
             resolve_cache_directory();
             cache_state& state = cache();
-            const bool cache_enabled = !state.directory.empty();
+            std::filesystem::path directory;
+            shader_binary_store* store = nullptr;
+            {
+                const std::lock_guard lock{state.mutex};
+                directory = state.directory;
+                store = state.store;
+            }
+            const auto count = [&state](const auto& bump)
+            {
+                const std::lock_guard lock{state.mutex};
+                bump(state.stats);
+            };
+            const bool cache_enabled = !directory.empty();
             const uint64_t key = cache_enabled ? cache_key(source, stage, configuration) : 0;
 
             if (cache_enabled)
             {
-                std::vector<uint32_t> cached = load_cached(key, target);
+                std::vector<uint32_t> cached = load_cached(directory, key, target);
                 if (!cached.empty())
                 {
-                    ++state.stats.hits;
+                    count([](shader_cache_stats& stats) { ++stats.hits; });
                     return cached;
                 }
             }
             const std::string store_key =
-                state.store != nullptr ? shader_binary_key(source, stage, configuration, target) : std::string{};
-            if (state.store != nullptr)
+                store != nullptr ? shader_binary_key(source, stage, configuration, target) : std::string{};
+            if (store != nullptr)
             {
-                if (std::optional<shader_binary_store::found> found = state.store->get(store_key); found.has_value())
+                if (std::optional<shader_binary_store::found> found = store->get(store_key); found.has_value())
                 {
                     std::vector<uint32_t> stored = words_of(found->bytes, target);
                     if (!stored.empty())
                     {
-                        ++state.stats.hits;
-                        ++state.stats.store_hits;
-                        if (found->shared)
-                        {
-                            ++state.stats.shared_hits;
-                        }
+                        count(
+                            [shared = found->shared](shader_cache_stats& stats)
+                            {
+                                ++stats.hits;
+                                ++stats.store_hits;
+                                if (shared)
+                                {
+                                    ++stats.shared_hits;
+                                }
+                            });
                         if (cache_enabled)
                         {
-                            store_cached(key, target, stored);
+                            store_cached(directory, key, target, stored);
                         }
                         return stored;
                     }
                 }
             }
-            ++state.stats.misses;
+            count([](shader_cache_stats& stats) { ++stats.misses; });
 
             std::vector<uint32_t> spirv = std::forward<Compile>(compile)();
             if (cache_enabled)
             {
-                store_cached(key, target, spirv);
+                store_cached(directory, key, target, spirv);
             }
-            if (state.store != nullptr)
+            if (store != nullptr)
             {
-                state.store->put(store_key, std::as_bytes(std::span{spirv}));
+                store->put(store_key, std::as_bytes(std::span{spirv}));
             }
             return spirv;
         }
@@ -770,12 +797,15 @@ namespace rendering_engine::gpu
 
     void set_default_shader_cache_directory(const std::filesystem::path& directory)
     {
-        cache().default_directory = directory;
+        cache_state& state = cache();
+        const std::lock_guard lock{state.mutex};
+        state.default_directory = directory;
     }
 
     void set_shader_cache_directory(const std::filesystem::path& directory)
     {
         cache_state& state = cache();
+        const std::lock_guard lock{state.mutex};
         state.resolved = true;
         state.directory = directory;
         prepare_cache_directory();
@@ -789,12 +819,16 @@ namespace rendering_engine::gpu
 
     shader_cache_stats shader_cache_statistics()
     {
-        return cache().stats;
+        cache_state& state = cache();
+        const std::lock_guard lock{state.mutex};
+        return state.stats;
     }
 
     void set_shader_binary_store(shader_binary_store* store)
     {
-        cache().store = store;
+        cache_state& state = cache();
+        const std::lock_guard lock{state.mutex};
+        state.store = store;
     }
 
     shader_binary_store* shader_binary_store_in_use() noexcept

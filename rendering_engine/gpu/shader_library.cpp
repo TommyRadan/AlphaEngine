@@ -11,6 +11,7 @@
 #include <functional>
 #include <iterator>
 #include <map>
+#include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -119,6 +120,14 @@ namespace rendering_engine::gpu::shader_library
         {
             static library_state instance;
             return instance;
+        }
+
+        // Guards the library's state: its lookups fill caches, and compiles call them from several threads at once.
+        // Recursive, since a generator a lookup runs may look shaders up itself.
+        std::recursive_mutex& state_mutex()
+        {
+            static std::recursive_mutex mutex;
+            return mutex;
         }
 
         // The generator that serves path, or null.
@@ -324,6 +333,7 @@ namespace rendering_engine::gpu::shader_library
 
     std::string_view source(std::string_view path)
     {
+        const std::lock_guard lock{state_mutex()};
         const resolved_shader found = resolve(path);
         if (found.from != shader_origin::none)
         {
@@ -339,6 +349,7 @@ namespace rendering_engine::gpu::shader_library
 
     shader_origin origin(std::string_view path)
     {
+        const std::lock_guard lock{state_mutex()};
         // A generated shader's source is looked for, not generated.
         if (!is_generated(path) && find_generator(path) != nullptr && stamp_asset(asset_path(path)).present)
         {
@@ -349,6 +360,7 @@ namespace rendering_engine::gpu::shader_library
 
     void register_generator(std::string_view shader_ending, std::string_view source_ending, shader_generator generate)
     {
+        const std::lock_guard lock{state_mutex()};
         library_state& library = state();
         auto& generators = library.generators;
         generators.erase(std::remove_if(generators.begin(),
@@ -389,6 +401,7 @@ namespace rendering_engine::gpu::shader_library
     void set_override_root(const std::filesystem::path& root)
     {
 #if defined(ALPHAENGINE_TOOLS)
+        const std::lock_guard lock{state_mutex()};
         library_state& library = state();
         library.override_resolved = true;
         library.override_root = root;
@@ -404,6 +417,7 @@ namespace rendering_engine::gpu::shader_library
 
     void refresh(std::string_view path)
     {
+        const std::lock_guard lock{state_mutex()};
         library_state& library = state();
         if (const auto cached = library.asset_files.find(path); cached != library.asset_files.end())
         {
@@ -419,6 +433,7 @@ namespace rendering_engine::gpu::shader_library
 
     std::vector<std::string> changed_asset_paths()
     {
+        const std::lock_guard lock{state_mutex()};
         std::vector<std::string> changed;
         for (auto& [path, stamp] : state().asset_stamps)
         {
@@ -435,6 +450,7 @@ namespace rendering_engine::gpu::shader_library
     const std::filesystem::path& override_root()
     {
 #if defined(ALPHAENGINE_TOOLS)
+        const std::lock_guard lock{state_mutex()};
         resolve_override_root();
         return state().override_root;
 #else

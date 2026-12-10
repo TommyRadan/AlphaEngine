@@ -13,6 +13,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 #include <core/vfs/vfs.hpp>
@@ -312,6 +313,64 @@ TEST_CASE("shader compiler: the disk cache serves a repeated HLSL compile and ke
     CHECK(first != third);
     CHECK(after.hits - before.hits == 1);
     CHECK(after.misses - before.misses == 2);
+}
+
+TEST_CASE("shader compiler: compiles on several threads at once give what one thread gives, each counted once")
+{
+    const tests::temporary_directory cache_directory;
+    gpu::set_shader_cache_directory(cache_directory.path());
+
+    // Each compile includes a library header, so the threads share the shader library's lookups too.
+    const std::string_view source = "#include \"include/constants.hlsli\"\n"
+                                    "float4 ps_main() : SV_Target0 { return VALUE; }\n";
+    constexpr std::size_t count = 16;
+    constexpr std::size_t threads = 8;
+    const auto compile = [source](std::size_t index)
+    {
+        gpu::shader_compile_options options{};
+        options.defines = {{"VALUE", std::to_string(index)}};
+        return gpu::compile_hlsl_to_spirv(source, gpu::shader_stage::fragment, options);
+    };
+
+    const gpu::shader_cache_stats before = gpu::shader_cache_statistics();
+    std::vector<std::vector<uint32_t>> compiled(count);
+    {
+        std::vector<std::thread> workers;
+        for (std::size_t thread = 0; thread < threads; ++thread)
+        {
+            workers.emplace_back(
+                [&compiled, &compile, thread]
+                {
+                    for (std::size_t index = thread; index < count; index += threads)
+                    {
+                        compiled[index] = compile(index);
+                    }
+                });
+        }
+        for (std::thread& worker : workers)
+        {
+            worker.join();
+        }
+    }
+    const gpu::shader_cache_stats parallel = gpu::shader_cache_statistics();
+
+    // Again on this thread, from the disk cache the threads wrote.
+    std::vector<std::vector<uint32_t>> again;
+    for (std::size_t index = 0; index < count; ++index)
+    {
+        again.push_back(compile(index));
+    }
+    const gpu::shader_cache_stats after = gpu::shader_cache_statistics();
+    gpu::set_shader_cache_directory({});
+
+    CHECK(parallel.misses - before.misses == count);
+    CHECK(parallel.hits - before.hits == 0);
+    CHECK(after.hits - parallel.hits == count);
+    CHECK(after.misses - parallel.misses == 0);
+    CHECK(again == compiled);
+    REQUIRE(compiled[0].size() >= 5);
+    CHECK(compiled[0].front() == spirv_magic);
+    CHECK(compiled[0] != compiled[1]);
 }
 
 TEST_CASE("shader compiler: HLSL buffers follow the std140 layout the C++ side writes")
