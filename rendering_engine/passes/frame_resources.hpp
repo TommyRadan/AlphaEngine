@@ -398,6 +398,22 @@ namespace rendering_engine
         const ray_tracing_scene* scene{nullptr};
     };
 
+    struct volume_proxy;
+    struct volume_grid_pack;
+
+    /**
+     * @brief The frame's sparse volumes as the renderer publishes them (see
+     *        @c volumes/volume_grids.hpp): the buffer of every drawn volume's
+     *        grids, where each grid lies in it, and the drawn volumes, which
+     *        each view selects its own from (@c volumes/packed_volumes.hpp).
+     */
+    struct volume_data
+    {
+        gpu::buffer grids{};
+        const volume_grid_pack* pack{nullptr};
+        const std::vector<const volume_proxy*>* drawn{nullptr};
+    };
+
     /**
      * @brief The IES profile atlas as the renderer publishes it (see
      *        @c lighting/light_profiles.hpp): the texture array and which
@@ -634,6 +650,11 @@ namespace rendering_engine
         // normal, surface), published by the renderer while a decal needs
         // it, drawn before any pass records; the scene pass binds it.
         inline constexpr resource_key<gpu::texture> decal_atlas{"decal_atlas"};
+
+        // The sparse volumes (volumes/volume_grids.hpp), published by the
+        // renderer while a volume is drawn; the volumetric fog pass marches
+        // them.
+        inline constexpr resource_key<volume_data> volumes{"volumes"};
 
         // The IES profile atlas (lighting/light_profiles.hpp), published by
         // the renderer while a light names a profile; the scene pass packs

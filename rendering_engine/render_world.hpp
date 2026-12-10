@@ -31,6 +31,7 @@
 #include <rendering_engine/render_proxies.hpp>
 #include <rendering_engine/scene_index.hpp>
 #include <rendering_engine/ui_proxy.hpp>
+#include <rendering_engine/volumes/volume.hpp>
 
 namespace rendering_engine
 {
@@ -51,6 +52,8 @@ namespace rendering_engine
      *   are packed into the lights UBO in (@ref enabled_lights);
      * - the decal proxies (@ref decal_proxy), in creation order, which
      *   orders decals of equal sort order (@ref decals);
+     * - the volume proxies (@ref volume_proxy), in creation order, which
+     *   orders volumes equally far from a view;
      * - the particle effect proxies (@ref particle_proxy), in creation
      *   order, the order their emitters are simulated and drawn in
      *   (@ref particle_effects);
@@ -376,6 +379,25 @@ namespace rendering_engine
          */
         void collect_drawn_decals(std::vector<const decal_proxy*>& out) const;
 
+        /** @brief Adds a volume proxy holding @p proxy and returns its handle. It is the last in creation order. */
+        volume_proxy_handle create_volume(const volume_proxy& proxy);
+
+        /** @brief Removes the volume proxy @p volume names. No-op for a stale handle. */
+        void destroy_volume(volume_proxy_handle volume);
+
+        /** @brief The proxy @p volume names, or @c nullptr for a stale handle. */
+        volume_proxy* volume(volume_proxy_handle volume) noexcept;
+
+        /** @copydoc volume(volume_proxy_handle) */
+        const volume_proxy* volume(volume_proxy_handle volume) const noexcept;
+
+        /**
+         * @brief Replaces @p out with the volumes that are drawn
+         *        (@ref volume_drawn), in creation order. The pointers stay
+         *        valid until a volume proxy is created or destroyed.
+         */
+        void collect_drawn_volumes(std::vector<const volume_proxy*>& out) const;
+
         /**
          * @brief Adds a particle effect proxy holding @p proxy, under an
          *        @c id no proxy of this world had before, and returns its
@@ -689,6 +711,7 @@ namespace rendering_engine
         core::dense_pool<light_proxy, light_proxy_tag> m_lights;
         std::vector<light_proxy_handle> m_enabled_lights;
         core::dense_pool<decal_proxy, decal_proxy_tag> m_decals;
+        core::dense_pool<volume_proxy, volume_proxy_tag> m_volumes;
         core::dense_pool<particle_proxy, particle_proxy_tag> m_particle_effects;
         // The id the next particle effect proxy gets.
         uint64_t m_next_particle_effect_id{1};

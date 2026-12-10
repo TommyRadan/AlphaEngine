@@ -85,6 +85,7 @@
 #include <rendering_engine/resources/asset_cache.hpp>
 #include <rendering_engine/resources/texture_asset.hpp>
 #include <rendering_engine/upscaler_selection.hpp>
+#include <rendering_engine/volumes/volume_grids.hpp>
 
 #include <algorithm>
 #include <cassert>
@@ -468,6 +469,7 @@ void rendering_engine::renderer::init(const render_services& services)
     m_baked_lighting = std::make_unique<baked_lighting>(device, graphics.lightmap_page_size, graphics.lightmap_pages);
     m_light_profiles = std::make_unique<light_profile_atlas>(device);
     m_light_functions = std::make_unique<light_function_atlas>(device);
+    m_volumes = std::make_unique<volume_grid_buffer>(device);
     // A view draws at most the budget's decals, whose maps the atlas holds
     // in layers of the configured size.
     m_decals = std::make_unique<decal_state>(device, graphics.decal_atlas_size);
@@ -899,6 +901,7 @@ void rendering_engine::renderer::init(const render_services& services)
     m_passes.import_external(frame_resources::baked_lighting.name);
     m_passes.import_external(frame_resources::light_profiles.name);
     m_passes.import_external(frame_resources::light_functions.name);
+    m_passes.import_external(frame_resources::volumes.name);
     m_passes.import_external(frame_resources::dynamic_irradiance.name);
     rebuild_pass_list();
 
@@ -966,6 +969,7 @@ void rendering_engine::renderer::quit()
     m_baked_lighting.reset();
     m_light_profiles.reset();
     m_light_functions.reset();
+    m_volumes.reset();
     m_ray_tracing.reset();
     m_global_distance_field.reset();
     m_surface_cache.reset();
@@ -1176,6 +1180,10 @@ void rendering_engine::renderer::render()
     if (m_light_functions != nullptr)
     {
         m_light_functions->update(m_frame_lights);
+    }
+    if (m_volumes != nullptr)
+    {
+        m_volumes->update(m_world);
     }
     frame_context frame{};
     frame.lights = m_frame_lights;
@@ -1658,6 +1666,11 @@ void rendering_engine::renderer::begin_view(frame_context& ctx,
     {
         store.publish(frame_resources::light_profiles,
                       light_profile_data{m_light_profiles->texture(), &m_light_profiles->layers()});
+    }
+    if (m_volumes != nullptr && m_volumes->buffer().valid() && !m_volumes->drawn().empty())
+    {
+        store.publish(frame_resources::volumes,
+                      volume_data{m_volumes->buffer(), &m_volumes->pack(), &m_volumes->drawn()});
     }
     if (m_light_functions != nullptr && m_light_functions->texture().valid())
     {

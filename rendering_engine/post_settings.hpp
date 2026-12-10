@@ -139,6 +139,11 @@ namespace rendering_engine
 
         /// Scale on the in-scattered light (not on the extinction).
         float intensity{1.0f};
+
+        /// The steps a ray takes at least through each sparse volume it
+        /// crosses (volumes/volume.hpp), clamped to [1, 128] by the pass;
+        /// no step is shorter than the volume's smallest voxel.
+        int volume_steps{48};
     };
 
     /**

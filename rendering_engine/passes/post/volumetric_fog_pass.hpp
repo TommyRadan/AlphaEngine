@@ -5,11 +5,13 @@
 
 #include <array>
 #include <cstdint>
+#include <vector>
 
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/passes/frame_resources.hpp>
 #include <rendering_engine/passes/pass.hpp>
 #include <rendering_engine/passes/transient_pool.hpp>
+#include <rendering_engine/volumes/packed_volumes.hpp>
 
 namespace rendering_engine
 {
@@ -56,10 +58,19 @@ namespace rendering_engine
      * the march's max distance (see @ref volumetric_fog_active), so the
      * two never attenuate the same stretch twice.
      *
-     * Always in the pass list, but @ref record draws nothing unless
-     * @ref frame_context::post enables it, a camera is active and the
-     * height fog has a density, so with the default settings the frame
-     * is unchanged. A degenerate backbuffer leaves the pass disabled.
+     * Beside it the march crosses the view's sparse volumes
+     * (@c volumes/volume.hpp): the renderer publishes the drawn volumes and
+     * the buffer of their grids (@ref frame_resources::volumes), and
+     * @ref prepare packs the records of those the view sees
+     * (@ref pack_view_volumes) into a buffer the view keeps, bound at slot 1
+     * with the grids. A volume is marched whatever the volumetric settings
+     * say, through at least @ref volumetric_fog_settings::volume_steps steps.
+     *
+     * Always in the pass list, but @ref record draws nothing unless a
+     * camera is active and there is a medium: the height fog, while
+     * @ref frame_context::post enables it and it has a density, or a volume
+     * in view; so with the default settings and no volume the frame is
+     * unchanged. A degenerate backbuffer leaves the pass disabled.
      */
     struct volumetric_fog_pass : pass
     {
@@ -101,6 +112,7 @@ namespace rendering_engine
             io.read_optional(frame_resources::scene_view);
             io.read_optional(frame_resources::directional_shadow);
             io.read_optional(frame_resources::local_shadows);
+            io.read_optional(frame_resources::volumes);
             io.read(frame_resources::scene_color);
             io.write(frame_resources::scene_color, gpu::resource_state::render_target);
             // The march at half resolution, rounded up so every
@@ -127,18 +139,22 @@ namespace rendering_engine
         // keeping its offset in @ref m_params_offset. prepare() calls it
         // once per drawn frame, before the stages that read it are
         // recorded.
-        void upload_params(const frame_context& ctx);
+        void upload_params(const frame_context& ctx, bool height_fog, uint32_t volume_count);
 
         // Builds @p state's march, upsample and composite bind groups
-        // against @p scene_depth and its transients, remembering the depth
-        // handle.
-        void rebuild_bind_groups(view_state& state, gpu::texture scene_depth);
+        // against @p scene_depth, its transients, its volume records and
+        // @p grids, remembering the depth and grid handles.
+        void rebuild_bind_groups(view_state& state, gpu::texture scene_depth, gpu::buffer grids);
 
         gpu::shader_module m_vertex_shader{};
         gpu::shader_module m_march_shader{};
         gpu::shader_module m_upsample_shader{};
         gpu::shader_module m_composite_shader{};
         gpu::buffer m_vertex_buffer{};
+        // What the march binds for the volumes' grids while the view has none.
+        gpu::buffer m_no_volume_grids{};
+        // The records of the volumes this view marches, packed by prepare().
+        std::vector<gpu_volume> m_volume_records;
 
         // This frame's params block in the device's upload buffer, which
         // the march and the upsample share; uploaded every drawn frame by
@@ -146,7 +162,8 @@ namespace rendering_engine
         uint32_t m_params_offset{0};
 
         // March slot 1: {params @ volumetric_fog_params, scene depth @
-        // volumetric_fog_depth}, numbered from the shader binding table
+        // volumetric_fog_depth, volume records @ volumetric_fog_volumes,
+        // volume grids @ volumetric_fog_volume_grids}, numbered from the shader binding table
         // because slot 0 is the scene's per-frame set. The upsample and
         // composite bind nothing of the scene's and number locally:
         // {march @0, scene depth @1, params @2} and {upsampled fog @0}.

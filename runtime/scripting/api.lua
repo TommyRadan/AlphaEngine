@@ -269,6 +269,8 @@ function node:camera() end
 function node:decal() end
 ---@return terrain?
 function node:terrain() end
+---@return volume?
+function node:volume() end
 --- The node's particle effect, the handle get_component("particles") gives.
 ---@return particles?
 function node:particles() end
@@ -717,6 +719,17 @@ function animator:update_count() end
 ---@field albedo_map string path; assigning loads it, "" clears it
 ---@field normal_map string path; assigning loads it, "" clears it
 ---@field surface_map string path (glTF ORM: G roughness, B metalness); assigning loads it
+
+--- A sparse volume: a NanoVDB file's density grid, and temperature grid where it has one, placed by its node
+--- and marched by the volumetric fog pass.
+---@class volume
+---@field volume string path of the .nvdb file; assigning loads it, "" clears it
+---@field density_scale number extinction per world unit at a density of 1
+---@field albedo vec3 the share of the extinguished light the medium scatters, per channel
+---@field emission_strength number light emitted per world unit at 1500 K; 0 emits nothing
+---@field temperature_scale number kelvin per temperature value
+---@field temperature_offset number kelvin at a temperature value of 0
+---@field enabled boolean
 
 --- A heightmap terrain centred on its node, rising along its +Z, drawn in tiles finer near the camera.
 ---@class terrain

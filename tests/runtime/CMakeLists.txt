@@ -63,6 +63,7 @@ target_sources(alpha_tests PRIVATE
     ui_screens_tests.cpp
     ui_transitions_tests.cpp
     utility_tests.cpp
+    volume_component_tests.cpp
     water_component_tests.cpp
     world_streaming_tests.cpp
 )
