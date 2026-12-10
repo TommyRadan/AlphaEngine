@@ -1161,7 +1161,8 @@ namespace
     }
 } // namespace
 
-TEST_CASE("cook: two copies of a project at different paths cook to the same bytes, loose and archived")
+TEST_CASE("cook: two copies of a project at different paths, one asset at a time and eight at once, cook to the "
+          "same bytes, loose and archived")
 {
     // The fixture gives every kind of output the cook writes, with a meta beside every asset, so it cooks frozen.
     const std::filesystem::path fixture =
@@ -1190,8 +1191,12 @@ TEST_CASE("cook: two copies of a project at different paths cook to the same byt
             assets::cook_report report;
             {
                 const tests::scoped_log_level quiet{core::logging::verbosity::error};
+                // The first copy is cooked one unit at a time, the second eight at once.
                 REQUIRE(assets::cook_project(
-                    project, output, &report, assets::cook_options{.archive = archive, .frozen = true}));
+                    project,
+                    output,
+                    &report,
+                    assets::cook_options{.archive = archive, .frozen = true, .jobs = index == 0 ? 1u : 8u}));
             }
             REQUIRE(report.ok());
             // Every kind of output the cook writes is among them.

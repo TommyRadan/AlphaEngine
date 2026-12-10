@@ -324,6 +324,16 @@ namespace assets
         derived_data_cache* cache{nullptr};
 
         /**
+         * @brief How many assets are cooked at once, each a unit of its own on
+         *        a thread of the cook's: the hardware's threads when 0, one at
+         *        a time when 1 (or in a build without threads). A world waits
+         *        for every other asset and the worlds cook one after another.
+         *        The output and the report are the same whatever the number;
+         *        only the log lines of units running at once interleave.
+         */
+        unsigned int jobs{0};
+
+        /**
          * @brief The project's content chunks besides the base one
          *        (assets/content_chunks.hpp): each asset is cooked into its
          *        chunk's content root beside the output root, with a manifest

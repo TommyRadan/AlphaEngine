@@ -5,6 +5,8 @@
 
 #include <assets/cook.hpp>
 
+#include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -19,6 +21,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
 #include <unordered_map>
 #include <utility>
 
@@ -1666,6 +1669,70 @@ namespace assets
             }
             return ok;
         }
+
+        // Runs @p run for every index of @p units, @p jobs at once (the hardware's threads when 0), the calling thread
+        // among them; one at a time in a build without threads. A unit's exception is its own to catch: one that
+        // escapes is logged and its unit left as it stands.
+        void
+        run_units(const std::vector<std::size_t>& units, unsigned int jobs, const std::function<void(std::size_t)>& run)
+        {
+            unsigned int count = jobs != 0 ? jobs : std::max(1u, std::thread::hardware_concurrency());
+            if constexpr (!alpha::config::threads)
+            {
+                count = 1;
+            }
+            count = static_cast<unsigned int>(std::min<std::size_t>(count, units.size()));
+            std::atomic<std::size_t> next{0};
+            const auto work = [&]
+            {
+                for (std::size_t at = next.fetch_add(1); at < units.size(); at = next.fetch_add(1))
+                {
+                    try
+                    {
+                        run(units[at]);
+                    }
+                    catch (const std::exception& error)
+                    {
+                        LOG_ERR("cook: a unit failed: %s", error.what());
+                    }
+                }
+            };
+            std::vector<std::thread> threads;
+            for (unsigned int i = 1; i < count; ++i)
+            {
+                threads.emplace_back(work);
+            }
+            work();
+            for (std::thread& thread : threads)
+            {
+                thread.join();
+            }
+        }
+
+        // Adds what one unit's cook did, @p unit, to @p into.
+        void add_report(cook_report& into, const cook_report& unit)
+        {
+            into.textures += unit.textures;
+            into.models += unit.models;
+            into.audio += unit.audio;
+            into.string_tables += unit.string_tables;
+            into.navmeshes += unit.navmeshes;
+            into.nav_volumes += unit.nav_volumes;
+            into.fractures += unit.fractures;
+            into.ies_profiles += unit.ies_profiles;
+            into.motion_databases += unit.motion_databases;
+            into.reflection_captures += unit.reflection_captures;
+            into.hlods += unit.hlods;
+            into.lightmaps += unit.lightmaps;
+            into.irradiance_volumes += unit.irradiance_volumes;
+            into.copied += unit.copied;
+            into.cache_hits += unit.cache_hits;
+            into.cache_misses += unit.cache_misses;
+            into.lightmapped_meshes += unit.lightmapped_meshes;
+            into.engine_assets.insert(into.engine_assets.end(), unit.engine_assets.begin(), unit.engine_assets.end());
+            into.plugin_assets.insert(into.plugin_assets.end(), unit.plugin_assets.begin(), unit.plugin_assets.end());
+            into.failed.insert(into.failed.end(), unit.failed.begin(), unit.failed.end());
+        }
     } // namespace
 
     cook_report cook_content(const std::filesystem::path& source,
@@ -1831,19 +1898,34 @@ namespace assets
         std::vector<overridden_asset> overridden;
         // The HLOD models the worlds' cells were given, recorded once every asset is cooked.
         std::vector<asset_record> hlod_records;
+        // Every asset is a unit of its own, cooked into a report of its own: an override as the units are planned, a
+        // world once every other unit is done, one after another (it writes its cells' scenes and builds their HLODs
+        // from them), and the rest at once, on options.jobs threads. The reports are summed in record order, so the
+        // report reads as it would from a cook of one unit at a time.
+        std::vector<cook_report> unit_reports(records.size());
+        std::vector<std::size_t> parallel_units;
+        std::vector<std::size_t> world_units;
         for (std::size_t index = 0; index < records.size(); ++index)
         {
-            asset_record& record = records[index];
+            const asset_record& record = records[index];
             const added_root* from = added_of(record.path);
-            const bool engine = from != nullptr && from->engine;
-            std::vector<std::string>& kept = engine ? report.engine_assets : report.plugin_assets;
             if (std::string game_path = override_of(record); !game_path.empty())
             {
                 LOG_INF("cook: %s is overridden by the game's %s", record.path.c_str(), game_path.c_str());
                 overridden.push_back(overridden_asset{index, std::move(game_path)});
-                kept.push_back(record.path);
+                (from->engine ? unit_reports[index].engine_assets : unit_reports[index].plugin_assets)
+                    .push_back(record.path);
                 continue;
             }
+            (record.importer == "world" && from == nullptr ? world_units : parallel_units).push_back(index);
+        }
+        const auto cook_unit = [&](std::size_t index)
+        {
+            asset_record& record = records[index];
+            cook_report& unit = unit_reports[index];
+            const added_root* from = added_of(record.path);
+            const bool engine = from != nullptr && from->engine;
+            std::vector<std::string>& kept = engine ? unit.engine_assets : unit.plugin_assets;
             const std::optional<std::filesystem::path> source_file = database.source_path(record.path);
             const std::filesystem::path file = source_file.value_or(source_root / core::os::utf8_path(record.path));
             // The content root of the asset's chunk: the output root for the base.
@@ -1866,13 +1948,13 @@ namespace assets
                         processor = "virtual_texture";
                         make = [&] { return cook_virtual_texture(file, label, record.settings); };
                         extension = ".vtex";
-                        count = &report.textures;
+                        count = &unit.textures;
                     }
                     else if (record.importer == "texture")
                     {
                         make = [&] { return cook_texture(file, label, record.settings); };
                         extension = ".ktx2";
-                        count = &report.textures;
+                        count = &unit.textures;
                     }
                     else if (record.importer == "model")
                     {
@@ -1883,52 +1965,52 @@ namespace assets
                                               from != nullptr ? std::string_view{from->prefix} : std::string_view{},
                                               label,
                                               record.settings,
-                                              report.lightmapped_meshes);
+                                              unit.lightmapped_meshes);
                         };
                         extension = ".amodel";
-                        count = &report.models;
+                        count = &unit.models;
                     }
                     else if (record.importer == "strings")
                     {
                         make = [&] { return cook_string_table(file, label); };
                         extension = ".astr";
-                        count = &report.string_tables;
+                        count = &unit.string_tables;
                     }
                     else if (record.importer == "reflection_capture")
                     {
                         make = [&] { return cook_reflection_capture(file, label); };
                         extension = ".probe.ktx2";
-                        count = &report.reflection_captures;
+                        count = &unit.reflection_captures;
                     }
                     else if (record.importer == "lightmap")
                     {
                         make = [&] { return cook_lightmap(file, label); };
                         extension = ".lightmap.ktx2";
-                        count = &report.lightmaps;
+                        count = &unit.lightmaps;
                     }
                     else if (record.importer == "irradiance_volume")
                     {
                         make = [&] { return cook_irradiance_volume(file, label); };
                         extension = ".irradiance.ktx2";
-                        count = &report.irradiance_volumes;
+                        count = &unit.irradiance_volumes;
                     }
                     else if (record.importer == "fracture")
                     {
                         make = [&] { return cook_fracture(file, label); };
                         extension = ".afrac";
-                        count = &report.fractures;
+                        count = &unit.fractures;
                     }
                     else if (record.importer == "ies_profile")
                     {
                         make = [&] { return cook_ies_profile(file, label); };
                         extension = ".aies";
-                        count = &report.ies_profiles;
+                        count = &unit.ies_profiles;
                     }
                     else if (record.importer == "motion_database")
                     {
                         make = [&] { return cook_motion_database(file, label, database, source_root); };
                         extension = ".amdb";
-                        count = &report.motion_databases;
+                        count = &unit.motion_databases;
                     }
                     else if (record.importer == "navvolume")
                     {
@@ -1941,7 +2023,7 @@ namespace assets
 #endif
                         };
                         extension = ".anvv";
-                        count = &report.nav_volumes;
+                        count = &unit.nav_volumes;
                     }
                     else
                     {
@@ -1954,11 +2036,11 @@ namespace assets
 #endif
                         };
                         extension = ".anav";
-                        count = &report.navmeshes;
+                        count = &unit.navmeshes;
                     }
                     std::vector<std::byte> bytes = through_cache(
                         options.cache,
-                        report,
+                        unit,
                         options.cache != nullptr
                             ? derived_key(processor,
                                           record,
@@ -1989,22 +2071,22 @@ namespace assets
                         make);
                     if (bytes.empty())
                     {
-                        report.failed.push_back(record.path);
-                        continue;
+                        unit.failed.push_back(record.path);
+                        return;
                     }
                     const std::string cooked =
                         std::string{k_cooked_directory} + "/" + record.guid.to_string() + std::string{extension};
                     if (!write_bytes(record_root / core::os::utf8_path(cooked), bytes.data(), bytes.size()))
                     {
-                        report.failed.push_back(record.path);
-                        continue;
+                        unit.failed.push_back(record.path);
+                        return;
                     }
                     record.cooked = cooked;
                     ++*count;
                 }
                 else if (std::optional<cooked_audio> audio =
                              record.importer == "audio"
-                                 ? cook_audio_through_cache(options.cache, report, record, file, label)
+                                 ? cook_audio_through_cache(options.cache, unit, record, file, label)
                                  : std::nullopt;
                          audio.has_value())
                 {
@@ -2013,11 +2095,11 @@ namespace assets
                     if (!write_bytes(
                             record_root / core::os::utf8_path(cooked), audio->bytes.data(), audio->bytes.size()))
                     {
-                        report.failed.push_back(record.path);
-                        continue;
+                        unit.failed.push_back(record.path);
+                        return;
                     }
                     record.cooked = cooked;
-                    ++report.audio;
+                    ++unit.audio;
                 }
                 else if (record.importer == "world" && from == nullptr)
                 {
@@ -2034,21 +2116,21 @@ namespace assets
                                                world->text.data(),
                                                world->text.size()))
                     {
-                        report.failed.push_back(record.path);
-                        continue;
+                        unit.failed.push_back(record.path);
+                        return;
                     }
-                    report.hlods += world->hlods;
+                    unit.hlods += world->hlods;
                     hlod_records.insert(hlod_records.end(),
                                         std::make_move_iterator(world->records.begin()),
                                         std::make_move_iterator(world->records.end()));
-                    ++report.copied;
+                    ++unit.copied;
                 }
                 else
                 {
                     if (!check_asset(file, label, record.importer))
                     {
-                        report.failed.push_back(record.path);
-                        continue;
+                        unit.failed.push_back(record.path);
+                        return;
                     }
                     // An engine or plugin asset is copied to
                     // <prefix>/<path>, where the VFS reads <prefix>:/<path>
@@ -2068,16 +2150,16 @@ namespace assets
                             !write_bytes(record_root / core::os::utf8_path(copied), joined->data(), joined->size()))
                         {
                             LOG_ERR("cook: the split scene %s could not be joined: %s", label.c_str(), error.c_str());
-                            report.failed.push_back(record.path);
-                            continue;
+                            unit.failed.push_back(record.path);
+                            return;
                         }
                     }
                     else if (!copy_asset(file, record_root / core::os::utf8_path(copied)))
                     {
-                        report.failed.push_back(record.path);
-                        continue;
+                        unit.failed.push_back(record.path);
+                        return;
                     }
-                    ++report.copied;
+                    ++unit.copied;
                 }
                 if (from != nullptr)
                 {
@@ -2087,8 +2169,17 @@ namespace assets
             catch (const std::exception& error)
             {
                 LOG_ERR("cook: %s could not be cooked: %s", label.c_str(), error.what());
-                report.failed.push_back(record.path);
+                unit.failed.push_back(record.path);
             }
+        };
+        run_units(parallel_units, options.jobs, cook_unit);
+        for (const std::size_t index : world_units)
+        {
+            cook_unit(index);
+        }
+        for (const cook_report& unit : unit_reports)
+        {
+            add_report(report, unit);
         }
 
         records.insert(

@@ -425,7 +425,8 @@ jobs:
           fi
 
       # Each fixture cooked frozen from two copies at different paths, loose
-      # and archived, must give the same bytes.
+      # and archived, one asset at a time and eight at once, must give the
+      # same bytes.
       - name: Cook twice and compare
         if: matrix.name == 'plain'
         run: |
@@ -437,8 +438,8 @@ jobs:
             for archive in "" --archive; do
               kind=${archive:-loose}
               kind=${kind#--}
-              ./Binaries/alpha_cook --frozen --no-ddc ${archive} "tests/fixtures/${fixture}" "${twice}/${fixture}-${kind}-a"
-              ./Binaries/alpha_cook --frozen --no-ddc ${archive} "${twice}/elsewhere/${fixture}" "${twice}/${fixture}-${kind}-b"
+              ./Binaries/alpha_cook --frozen --no-ddc --jobs 1 ${archive} "tests/fixtures/${fixture}" "${twice}/${fixture}-${kind}-a"
+              ./Binaries/alpha_cook --frozen --no-ddc --jobs 8 ${archive} "${twice}/elsewhere/${fixture}" "${twice}/${fixture}-${kind}-b"
               python3 scripts/compare_cook.py "${twice}/${fixture}-${kind}-a" "${twice}/${fixture}-${kind}-b"
             done
           done

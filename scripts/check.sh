@@ -369,7 +369,8 @@ if [ "$built" = 1 ]; then
     fi
 
     # The minimal game and the fixture made to cover every kind of output the cook writes (tests/fixtures/), each
-    # cooked frozen from two copies at different paths, loose and archived, and compared byte for byte.
+    # cooked frozen from two copies at different paths, loose and archived, one asset at a time and eight at once,
+    # and compared byte for byte.
     section "cook twice"
     twice_dir="$repo_root/$build_dir/cook-twice"
     rm -rf "$twice_dir"
@@ -381,9 +382,9 @@ if [ "$built" = 1 ]; then
         for archive in "" --archive; do
             kind=${archive:-loose}
             kind=${kind#--}
-            if ! ./Binaries/alpha_cook --frozen --no-ddc $archive "tests/fixtures/$fixture" "$twice_dir/$fixture-$kind-a" \
-                >> "$log_dir/cook-twice.log" 2>&1 ||
-                ! ./Binaries/alpha_cook --frozen --no-ddc $archive "$twice_dir/elsewhere/$fixture" \
+            if ! ./Binaries/alpha_cook --frozen --no-ddc --jobs 1 $archive "tests/fixtures/$fixture" \
+                "$twice_dir/$fixture-$kind-a" >> "$log_dir/cook-twice.log" 2>&1 ||
+                ! ./Binaries/alpha_cook --frozen --no-ddc --jobs 8 $archive "$twice_dir/elsewhere/$fixture" \
                     "$twice_dir/$fixture-$kind-b" >> "$log_dir/cook-twice.log" 2>&1; then
                 twice_result="a cook failed"
             elif ! python3 scripts/compare_cook.py "$twice_dir/$fixture-$kind-a" "$twice_dir/$fixture-$kind-b" \
