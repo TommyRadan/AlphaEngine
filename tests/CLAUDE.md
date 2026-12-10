@@ -20,7 +20,7 @@ The engine logs at `error` while the tests run, since several of them feed it ma
   `scoped_log_level` and `read_file`, all in namespace `tests`.
 - `consumer/` — not a unit test:
   - two minimal games that add the engine with `add_subdirectory()` and define their executables with `alpha_add_game()`,
-    `lua_game/` (a scene and Lua scripts, no native code, with a label drawn in the engine's built-in font) and `native_game/` (a game module in C++), each with its `project.json` and `content/`;
+    `lua_game/` (a scene and Lua scripts, no native code, with a label drawn in the engine's built-in font and a downloadable chunk, `bonus`, whose script it runs when the chunk is mounted) and `native_game/` (a game module in C++), each with its `project.json` and `content/`;
   - `plugins/consumer_greeter/`, a minimal plugin (`cmake/plugins.cmake`) outside any game's directory,
     which the native game names in its `PLUGINS` and finds through `ALPHAENGINE_PLUGIN_PATH`: a game module that loads a scene from the plugin's content (`consumer_greeter:/`) and logs the message of the plugin's settings section,
     which the native game's project sets, and a game module library of the plugin's;
@@ -39,6 +39,7 @@ The engine logs at `error` while the tests run, since several of them feed it ma
 - `cmake/` — checks of the engine's CMake helpers in CMake's script mode, which `scripts/check.sh` and CI's `tests` job run,
   each given a scratch directory (`cmake -DWORK_DIR=<dir> -P tests/cmake/<file>`):
   - `plugin_manifest_tests.cmake`, with no build, the rules of a plugin's manifest and of the engine versions it supports;
+  - `package_dlc_tests.cmake`, with no build, the packaging of a game's chunks that do not ship, each taken out of its install folder and zipped on its own (`cmake/package_dlc.cmake`);
   - `runtime_files_tests.cmake`, which configures and builds a project of stub executables with Ninja (it needs ninja and a C compiler) to check that each run-time file `alpha_add_game()` copies reaches a directory several executables share through one build command,
     in the configurations that copy it alone, in a single-config and a multi-config build.
 - `module/` — the test modules (outside Windows): shared libraries built with `alpha_tests` that link no engine library and bind, as a test loads them, to the engine in `alpha_tests`,

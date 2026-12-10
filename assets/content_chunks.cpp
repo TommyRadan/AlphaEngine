@@ -236,13 +236,14 @@ namespace assets
     std::vector<chunk_reference_error>
     check_chunk_references(const std::map<std::string, std::set<std::string>>& references,
                            const std::map<std::string, std::string>& chunk_of,
-                           const std::vector<content_chunk>& chunks)
+                           const std::vector<content_chunk>& chunks,
+                           const std::set<std::string>& checked_at_run_time)
     {
         std::vector<chunk_reference_error> errors;
         for (const auto& [from, targets] : references)
         {
             const auto from_chunk = chunk_of.find(from);
-            if (from_chunk == chunk_of.end())
+            if (from_chunk == chunk_of.end() || checked_at_run_time.contains(from))
             {
                 continue;
             }

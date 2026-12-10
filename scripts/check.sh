@@ -415,6 +415,20 @@ if [ -z "$game_dir" ]; then
     fi
 fi
 
+# ---- downloadable chunks ------------------------------------------------
+# The packaging of a game's chunks that do not ship, each taken out of its install folder and zipped on its own
+# (cmake/package_dlc.cmake), in CMake's script mode.
+if [ -z "$game_dir" ]; then
+    section "downloadable chunks"
+    dlc_dir="$repo_root/$build_dir/package-dlc"
+    mkdir -p "$dlc_dir"
+    if cmake -DWORK_DIR="$dlc_dir" -P tests/cmake/package_dlc_tests.cmake > "$log_dir/package-dlc.log" 2>&1; then
+        record "downloadable chunks" pass
+    else
+        record "downloadable chunks" FAIL "see ${log_dir#"$repo_root"/}/package-dlc.log"
+    fi
+fi
+
 # ---- run-time files -----------------------------------------------------
 # The copies of the run-time files beside executables (cmake/AlphaEngineGame.cmake), each reaching a directory several
 # executables share through one build command: a project of stub executables configured and built with Ninja, from

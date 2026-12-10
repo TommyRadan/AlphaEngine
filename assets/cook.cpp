@@ -1467,13 +1467,23 @@ namespace assets
             }
         }
         // The chunk each asset is cooked into (assets/content_chunks.hpp), when the project names chunks; a
-        // reference into a chunk its asset's chunk does not require fails the cook, naming both.
+        // reference into a chunk its asset's chunk does not require fails the cook, naming both, unless a script
+        // makes it, which asks whether the chunk is mounted before it loads from it.
         std::map<std::string, std::string> chunk_of;
         if (!options.chunks.empty() && !database.cooked())
         {
             const std::map<std::string, std::set<std::string>> references = asset_references(database, records);
             chunk_of = assign_chunks(records, references, options.chunks);
-            for (const chunk_reference_error& error : check_chunk_references(references, chunk_of, options.chunks))
+            std::set<std::string> scripts;
+            for (const asset_record& record : records)
+            {
+                if (record.importer == "script")
+                {
+                    scripts.insert(record.path);
+                }
+            }
+            for (const chunk_reference_error& error :
+                 check_chunk_references(references, chunk_of, options.chunks, scripts))
             {
                 LOG_ERR("cook: %s (chunk '%s') references %s (chunk '%s'), a chunk '%s' does not require",
                         error.from.c_str(),
