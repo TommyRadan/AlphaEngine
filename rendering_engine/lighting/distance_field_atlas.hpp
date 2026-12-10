@@ -73,7 +73,9 @@ namespace rendering_engine
         float scale{1.0f};
         /** @brief The record of its mesh's field. */
         uint32_t record{0};
-        std::array<uint32_t, 2> pad{};
+        /** @brief Its proxy's handle index plus one, which the field's cells it is nearest to name; 0 for none. */
+        uint32_t proxy{0};
+        uint32_t pad{0};
     };
     static_assert(sizeof(gpu_distance_field_instance) == 64, "an instance mirrors the kernels' std430 struct");
 

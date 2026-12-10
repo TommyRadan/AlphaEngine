@@ -141,10 +141,25 @@ TEST_CASE("screen probes: each frame's rotation is a rotation, and changes from 
     CHECK(std::fabs(a.m[0] - b.m[0]) + std::fabs(a.m[5] - b.m[5]) + std::fabs(a.m[10] - b.m[10]) > 1e-3f);
 }
 
-TEST_CASE("screen probes: without ray queries the pass builds nothing and never runs")
+TEST_CASE("screen probes: without compute the pass builds nothing and never runs")
 {
     rendering_engine::gpu::backend::null::null_device device;
+    REQUIRE_FALSE(device.features().compute);
+    re::screen_probe_pass pass{device};
+    CHECK(std::string{pass.name()} == re::builtin_passes::screen_probes);
+    CHECK(device.pipeline_errors().empty());
+}
+
+TEST_CASE("screen probes: without ray queries the trace through the distance field and the gather are made against "
+          "their layouts")
+{
+    rendering_engine::gpu::backend::null::null_device device;
+    device.set_runs_compute(true);
     REQUIRE_FALSE(device.features().ray_query);
     re::screen_probe_pass pass{device};
+    for (const std::string& error : device.pipeline_errors())
+    {
+        FAIL_CHECK(error);
+    }
     CHECK(std::string{pass.name()} == re::builtin_passes::screen_probes);
 }

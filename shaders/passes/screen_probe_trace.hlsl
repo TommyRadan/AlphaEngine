@@ -13,9 +13,17 @@
 // it hit nothing. The rays' radiance is projected on the order-one
 // spherical harmonics and blended into the probe's harmonics of the frame
 // before. A tile with no surface at its centre writes an empty probe.
+//
+// Compiled with AE_SCREEN_PROBE_FIELD, for a device without ray queries, the
+// rays are sphere traced through the global distance field instead
+// (include/global_distance_field.hlsli): a hit's proxy is the one the
+// field's instance texture names at the hit's cell, its normal the field's
+// gradient, and where the surface cache holds no card for it the hit takes
+// the ambient times a neutral albedo.
 
 #include "include/bindings.hlsli"
 #include "include/coordinates.hlsli"
+#include "include/global_distance_field_layout.hlsli"
 #include "include/surface_cache_records.hlsli"
 #include "include/surface_target.hlsli"
 
@@ -36,8 +44,11 @@ struct ProbeParams
     // rgb the ambient radiance a ray that hits nothing brings back,
     // w 1 where the environment's irradiance adds to it.
     float4 sky;
-    // x 1 while the probes of the frame before may be read.
+    // x 1 while the probes of the frame before may be read, y the instance
+    // records the trace through the field may read.
     float4 history;
+    // The global distance field's levels, which the field's trace reads.
+    GlobalDistanceFieldParams field;
 };
 
 struct Surface
@@ -64,9 +75,23 @@ struct Probe
 [[vk::binding(0, 0)]] ConstantBuffer<ProbeParams> u_params;
 [[vk::binding(1, 0)]] Texture2D<float4> sceneDepth;
 [[vk::binding(2, 0)]] Texture2D<float4> surfaceTarget;
+#ifdef AE_SCREEN_PROBE_FIELD
+[[vk::binding(13, 0)]] Texture3D<float> gdf_level0;
+[[vk::binding(14, 0)]] Texture3D<float> gdf_level1;
+[[vk::binding(15, 0)]] Texture3D<float> gdf_level2;
+[[vk::binding(16, 0)]] Texture3D<float> gdf_level3;
+[[vk::binding(17, 0)]] Texture3D<uint> gdf_instance0;
+[[vk::binding(18, 0)]] Texture3D<uint> gdf_instance1;
+[[vk::binding(19, 0)]] Texture3D<uint> gdf_instance2;
+[[vk::binding(20, 0)]] Texture3D<uint> gdf_instance3;
+#define u_gdf u_params.field
+#define GDF_INSTANCES
+#include "include/global_distance_field.hlsli"
+#else
 [[vk::binding(3, 0)]] RaytracingAccelerationStructure u_scene;
 [[vk::binding(4, 0)]] StructuredBuffer<Surface> u_surfaces;
 [[vk::binding(5, 0)]] StructuredBuffer<float4> u_normals;
+#endif
 [[vk::binding(6, 0)]] StructuredBuffer<InstanceRecord> surfaceInstances;
 [[vk::binding(7, 0)]] StructuredBuffer<CardRecord> surfaceCards;
 [[vk::binding(8, 0)]] Texture2D<float4> cacheNormalDepth;
@@ -114,6 +139,64 @@ float view_depth(float3 p)
     return abs(mul(u_params.view, float4(p, 1.0)).z);
 }
 
+#ifdef AE_SCREEN_PROBE_FIELD
+// The albedo a hit the surface cache holds no card for is lit with.
+static const float FIELD_FALLBACK_ALBEDO = 0.5;
+// The most steps a ray takes through the field.
+static const uint FIELD_STEPS = 64u;
+
+// The radiance a ray from surface point p (normal n) along direction brings
+// back, sphere traced through the global distance field.
+float3 field_ray_radiance(float3 p, float3 n, float3 direction)
+{
+    uint level;
+    global_distance(p, level);
+    if (level >= GDF_LEVELS)
+    {
+        return ambient_along(direction);
+    }
+    // Off the surface by two of its level's cells, which the field cannot
+    // tell apart from it.
+    float cell = u_gdf.windows[level].w;
+    float3 origin = p + n * (2.0 * cell);
+    float t = 0.0;
+    for (uint step = 0u; step < FIELD_STEPS; ++step)
+    {
+        float3 q = origin + direction * t;
+        uint at;
+        float d = global_distance(q, at);
+        if (at >= GDF_LEVELS)
+        {
+            break;
+        }
+        float voxel = u_gdf.windows[at].w;
+        if (d < 0.25 * voxel)
+        {
+            float3 worldNormal = global_distance_normal(q, at);
+            // Onto the surface along the gradient, as near as the field
+            // tells it.
+            q -= worldNormal * d;
+            uint proxy = global_distance_instance(q, at);
+            if (proxy != 0u && float(proxy) <= u_params.history.y)
+            {
+                InstanceRecord record = surfaceInstances[proxy - 1u];
+                // The world normal into the mesh's object space, as a
+                // rotation and a uniform scale carry it.
+                float3 objectNormal = normalize(mul((float3x3)record.worldToObject, worldNormal));
+                float3 cached;
+                if (surface_cache_radiance(proxy - 1u, q, objectNormal, voxel, cached))
+                {
+                    return cached;
+                }
+            }
+            return FIELD_FALLBACK_ALBEDO * ambient_along(worldNormal);
+        }
+        t += max(d, 0.25 * voxel);
+    }
+    return ambient_along(direction);
+}
+#endif
+
 [numthreads(RAYS, 1, 1)]
 void cs_main(uint3 group : SV_GroupID, uint thread : SV_GroupIndex)
 {
@@ -146,6 +229,9 @@ void cs_main(uint3 group : SV_GroupID, uint thread : SV_GroupIndex)
     float3 origin = p + n * (0.02 + 0.005 * probeDepth);
 
     float3 direction = mul((float3x3)u_params.rotation, fibonacci_direction(thread, RAYS));
+#ifdef AE_SCREEN_PROBE_FIELD
+    float3 radiance = field_ray_radiance(p, n, direction);
+#else
     RayDesc ray;
     ray.Origin = origin;
     ray.Direction = direction;
@@ -173,7 +259,7 @@ void cs_main(uint3 group : SV_GroupID, uint thread : SV_GroupIndex)
         }
         float3 q = origin + direction * query.CommittedRayT();
         float3 cached;
-        if (surface_cache_radiance(instance, q, objectNormal, cached))
+        if (surface_cache_radiance(instance, q, objectNormal, 0.0, cached))
         {
             radiance = cached;
         }
@@ -182,6 +268,7 @@ void cs_main(uint3 group : SV_GroupID, uint thread : SV_GroupIndex)
             radiance = hit.emission + hit.albedo * ambient_along(worldNormal);
         }
     }
+#endif
     g_rays[thread] = float4(radiance, 0.0);
     g_directions[thread] = direction;
     GroupMemoryBarrierWithGroupSync();

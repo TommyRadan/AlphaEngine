@@ -41,6 +41,7 @@
 #include <core/export.hpp>
 #include <core/math/mat4.hpp>
 #include <core/math/vec3.hpp>
+#include <rendering_engine/lighting/global_distance_field.hpp>
 
 namespace rendering_engine
 {
@@ -135,10 +136,19 @@ namespace rendering_engine
          *        rgb; w 1 where the environment's irradiance adds to it.
          */
         std::array<float, 4> sky{};
-        /** @brief x 1 while the probes of the frame before may be read. */
+        /**
+         * @brief x 1 while the probes of the frame before may be read; y the
+         *        instance records the trace through the field may read.
+         */
         std::array<float, 4> history{};
+        /**
+         * @brief The global distance field's levels as
+         *        @c pack_global_distance_field_params writes them, which
+         *        the trace through the field reads.
+         */
+        std::array<float, 8 * global_distance_field_levels> field{};
     };
-    static_assert(sizeof(gpu_screen_probe_params) == 240);
+    static_assert(sizeof(gpu_screen_probe_params) == 368);
 
     /**
      * @brief One card of the surface cache as the probes' rays read it (the

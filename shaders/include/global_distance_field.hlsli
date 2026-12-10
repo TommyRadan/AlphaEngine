@@ -101,4 +101,30 @@ float3 global_distance_normal(float3 p, uint level)
     return length2 > 1e-12 ? n * rsqrt(length2) : float3(0.0, 0.0, 1.0);
 }
 
+#ifdef GDF_INSTANCES
+// The handle index plus one of the proxy whose surface is nearest the cell
+// of level `level` holding p, 0 for none. A shader that defines
+// GDF_INSTANCES declares the levels' instance textures first, as
+// gdf_instance0 to gdf_instance3 (Texture3D<uint>).
+uint global_distance_instance(float3 p, uint level)
+{
+    uint l = min(level, GDF_LEVELS - 1);
+    int3 cell = int3(floor(p / u_gdf.windows[l].w));
+    uint3 texel = gdf_texel(cell);
+    if (l == 0)
+    {
+        return gdf_instance0.Load(int4(texel, 0));
+    }
+    if (l == 1)
+    {
+        return gdf_instance1.Load(int4(texel, 0));
+    }
+    if (l == 2)
+    {
+        return gdf_instance2.Load(int4(texel, 0));
+    }
+    return gdf_instance3.Load(int4(texel, 0));
+}
+#endif
+
 #endif // AE_GLOBAL_DISTANCE_FIELD_HLSLI

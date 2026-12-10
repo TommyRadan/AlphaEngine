@@ -5,7 +5,8 @@
 // (rendering_engine::global_distance_field_volume): one workgroup per chunk
 // of one level, 8x8x8 cells, each cell the least distance of the chunk's
 // instances' fields at its centre, clamped to the level's reach, written at
-// its world cell wrapped by the level's resolution.
+// its world cell wrapped by the level's resolution, beside the handle index
+// plus one of the proxy that gave it (0 where none is within reach).
 
 #include "include/global_distance_field_layout.hlsli"
 
@@ -31,6 +32,7 @@ struct Chunk
 [[vk::binding(5, 0)]] StructuredBuffer<uint> df_tables;
 [[vk::binding(6, 0)]] StructuredBuffer<uint> df_bricks;
 [[vk::binding(7, 0)]] [[vk::image_format("r32f")]] RWTexture3D<float> level;
+[[vk::binding(8, 0)]] [[vk::image_format("r32ui")]] RWTexture3D<uint> nearestInstance;
 
 #include "include/mesh_distance_field.hlsli"
 
@@ -41,10 +43,17 @@ void cs_main(uint3 group : SV_GroupID, uint3 local : SV_GroupThreadID)
     int3 cell = chunk.chunk.xyz * int(GDF_CHUNK) + int3(local);
     float3 centre = (float3(cell) + 0.5) * u_level.voxel;
     float distance = u_level.reach;
+    uint nearest = 0u;
     for (uint i = 0; i < chunk.run.y; ++i)
     {
         DistanceFieldInstance instance = instances[instanceList[chunk.run.x + i]];
-        distance = min(distance, instance_field_distance(instance, centre));
+        float d = instance_field_distance(instance, centre);
+        if (d < distance)
+        {
+            distance = d;
+            nearest = instance.proxy;
+        }
     }
     level[gdf_texel(cell)] = clamp(distance, -u_level.reach, u_level.reach);
+    nearestInstance[gdf_texel(cell)] = nearest;
 }

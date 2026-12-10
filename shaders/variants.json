@@ -142,6 +142,7 @@
     {"path": "passes/dynamic_irradiance.hlsl", "stage": "compute", "defines": []},
     {"path": "passes/screen_probe_gather.hlsl", "stage": "compute", "defines": []},
     {"path": "passes/screen_probe_trace.hlsl", "stage": "compute", "defines": []},
+    {"path": "passes/screen_probe_trace.hlsl", "stage": "compute", "defines": [["AE_SCREEN_PROBE_FIELD", "1"]]},
     {"path": "passes/ibl_brdf_lut.hlsl", "stage": "compute", "defines": []},
     {"path": "passes/ibl_irradiance.hlsl", "stage": "compute", "defines": []},
     {"path": "passes/ibl_prefilter.hlsl", "stage": "compute", "defines": []},

@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <memory>
 #include <span>
 #include <string>
@@ -286,5 +287,76 @@ TEST_CASE("surface cache lighting: with nothing changing every card is lit withi
     for (const re::surface_cache_lit_card& card : schedule.lit())
     {
         CHECK(card.key == 1);
+    }
+}
+
+TEST_CASE("surface cache: the trace records name each captured instance's cards, by ray-tracing order or by proxy")
+{
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+    re::gpu::backend::null::null_device device;
+    tests::material_layouts layouts{device};
+    re::material_library library;
+    layouts.init(library);
+    re::surface_cache cache{device, layouts.scene_frame_layout(), 512, 4, 8};
+    REQUIRE(cache.supported());
+    std::unique_ptr<re::material> standard = library.create_material("standard");
+    REQUIRE(standard != nullptr);
+
+    re::render_world world;
+    auto mesh = std::make_shared<re::mesh_asset>(device);
+    mesh->vertex_buffer.id = 1;
+    mesh->index_buffer.id = 2;
+    mesh->vertex_count = 24;
+    mesh->index_count = 36;
+    mesh->format = assets::vertex_format::position_uv_normal_tangent;
+    mesh->vertex_stride = sizeof(assets::vertex_position_uv_normal_tangent);
+    const assets::mesh_data box = assets::mesh_generators::generate(assets::mesh_generators::box{});
+    mesh->surface_cards =
+        std::make_shared<const std::vector<assets::surface_card>>(assets::build_mesh_surface_cards(box));
+    const auto card_count = static_cast<uint32_t>(mesh->surface_cards->size());
+    re::mesh_description description{};
+    description.mesh = mesh;
+    description.mat = standard.get();
+    // A proxy the cache does not hold first, so the held one's handle index is 1.
+    re::mesh_description uncached = description;
+    uncached.mat = nullptr;
+    const re::mesh_proxy_handle other = world.create_mesh(uncached, math::mat4{1.0f});
+    const re::mesh_proxy_handle held = world.create_mesh(description, math::translate(math::vec3{3.0f, 0.0f, 0.0f}));
+    REQUIRE(held.index == other.index + 1);
+    const uint64_t held_key = (static_cast<uint64_t>(held.generation) << 32u) | held.index;
+    const uint64_t other_key = (static_cast<uint64_t>(other.generation) << 32u) | other.index;
+
+    // A budget of 4 captures the first four cards the first frame.
+    cache.update(world, math::vec3{0.0f, 0.0f, 0.0f});
+    const std::vector<uint64_t> order{other_key, held_key};
+    cache.update_trace_records(order);
+    REQUIRE(cache.instance_record_count() == 2);
+    REQUIRE(cache.instance_records().valid());
+    REQUIRE(cache.card_records().valid());
+    std::array<re::gpu_surface_instance_record, 2> records{};
+    device.read_buffer(cache.instance_records(), records.data(), sizeof(records));
+    CHECK(records[0].card_count == 0);
+    CHECK(records[1].first_card == 0);
+    CHECK(records[1].card_count == 4);
+    // The record carries the instance back into its mesh's object space.
+    CHECK(records[1].world_to_object.m[12] == doctest::Approx(-3.0f));
+
+    // The next frame captures the rest, and the records by proxy put the
+    // held instance at its handle index.
+    cache.update(world, math::vec3{0.0f, 0.0f, 0.0f});
+    cache.update_trace_records_by_proxy();
+    REQUIRE(cache.instance_record_count() == held.index + 1);
+    std::vector<re::gpu_surface_instance_record> by_proxy(held.index + 1);
+    device.read_buffer(
+        cache.instance_records(), by_proxy.data(), by_proxy.size() * sizeof(re::gpu_surface_instance_record));
+    CHECK(by_proxy[other.index].card_count == 0);
+    CHECK(by_proxy[held.index].card_count == card_count);
+    std::vector<re::gpu_surface_card_record> cards(card_count);
+    device.read_buffer(cache.card_records(), cards.data(), cards.size() * sizeof(re::gpu_surface_card_record));
+    for (uint32_t i = 0; i < card_count; ++i)
+    {
+        CHECK(cards[i].face == (*mesh->surface_cards)[i].face);
+        CHECK(cards[i].tile[2] == static_cast<float>((*mesh->surface_cards)[i].width));
+        CHECK(cards[i].tile[3] == static_cast<float>((*mesh->surface_cards)[i].height));
     }
 }

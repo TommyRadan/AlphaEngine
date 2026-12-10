@@ -525,8 +525,11 @@ void rendering_engine::renderer::init(const render_services& services)
     // and need the scene's surfaces to.
     // Dynamic global illumination's screen probes trace the scene and its
     // surfaces too, where the device has ray queries and keeps the surface
-    // cache they read.
-    const bool screen_probes = graphics.global_illumination == global_illumination_mode::dynamic && ray_queries;
+    // cache they read; elsewhere, or when the settings ask, they trace the
+    // global distance field, which then runs whatever its own setting says.
+    const bool dynamic_global_illumination = graphics.global_illumination == global_illumination_mode::dynamic;
+    const bool screen_probes = dynamic_global_illumination && ray_queries && !graphics.screen_probes_distance_field;
+    const bool screen_probe_field = dynamic_global_illumination && !screen_probes && device.features().compute;
     if (m_ray_traced_shadows || m_ray_traced_reflections || m_dynamic_gi || screen_probes)
     {
         m_ray_tracing =
@@ -534,7 +537,7 @@ void rendering_engine::renderer::init(const render_services& services)
     }
     // The global distance field, on a device with compute; the asset cache
     // then builds the fields of the rigid meshes that arrive without one.
-    if (graphics.distance_fields)
+    if (graphics.distance_fields || screen_probe_field)
     {
         if (device.features().compute)
         {
@@ -606,11 +609,17 @@ void rendering_engine::renderer::init(const render_services& services)
             LOG_WRN("renderer: dynamic global illumination asked for, but the device cannot keep a surface cache; "
                     "the lighting stays baked");
         }
-        m_screen_probes = m_surface_cache != nullptr && m_ray_tracing != nullptr && m_ray_tracing->has_surfaces();
-        if (m_surface_cache != nullptr && !m_screen_probes)
+        m_screen_probes =
+            m_surface_cache != nullptr && screen_probes && m_ray_tracing != nullptr && m_ray_tracing->has_surfaces();
+        m_screen_probe_field = m_surface_cache != nullptr && !m_screen_probes && m_global_distance_field != nullptr;
+        if (m_screen_probe_field)
         {
-            LOG_WRN("renderer: the device has no ray queries; the screen probes of dynamic global illumination do "
-                    "not run and the lighting stays baked");
+            LOG_INF("renderer: the screen probes of dynamic global illumination trace the global distance field");
+        }
+        else if (m_surface_cache != nullptr && !m_screen_probes)
+        {
+            LOG_WRN("renderer: the device can trace neither rays nor the global distance field; the screen probes "
+                    "of dynamic global illumination do not run and the lighting stays baked");
         }
     }
     // The skybox composites the environment cube map into the HDR target
@@ -1309,6 +1318,10 @@ void rendering_engine::renderer::render()
         {
             m_surface_cache->update_trace_records(m_ray_tracing->instance_keys());
         }
+        else if (m_screen_probe_field)
+        {
+            m_surface_cache->update_trace_records_by_proxy();
+        }
     }
     // The particle effects take their places in the particle buffer and
     // the frame's emitter tables are uploaded before any view simulates or
@@ -1523,7 +1536,7 @@ void rendering_engine::renderer::begin_view(frame_context& ctx,
     // So do ray-traced shadows, which trace from that depth.
     // The surface target is drawn while a pass asks for it, or the
     // settings do, beside the depth the pre-pass then lays down.
-    ctx.surface_target = m_surface_target || m_ray_traced_reflections || m_screen_probes;
+    ctx.surface_target = m_surface_target || m_ray_traced_reflections || m_screen_probes || m_screen_probe_field;
     ctx.depth_prepass = m_depth_prepass_enabled ||
                         (ambient_occlusion_active(ctx.post.ambient_occlusion) && gpu.features().compute) ||
                         m_ray_traced_shadows || ctx.surface_target || m_distance_field_lighting;
@@ -1670,6 +1683,13 @@ void rendering_engine::renderer::begin_view(frame_context& ctx,
                                                                        m_ray_tracing->surfaces(),
                                                                        m_ray_tracing->normals()},
                                               m_surface_cache.get()});
+    }
+    if (m_screen_probe_field)
+    {
+        screen_probe_scene_data traced{};
+        traced.cache = m_surface_cache.get();
+        traced.field = true;
+        store.publish(frame_resources::screen_probe_scene, traced);
     }
     if (dynamic_irradiance_runs())
     {

@@ -465,6 +465,13 @@ namespace rendering_engine
          */
         unsigned int path_tracer{0};
 
+        /**
+         * @brief Whether the screen probes of dynamic global illumination trace through the global distance field
+         *        even on a device with ray queries, as they do on one without (@c rendering_engine::screen_probe_pass);
+         *        off by default. Read once during rendering-engine init.
+         */
+        bool screen_probes_distance_field{false};
+
         /** @brief Upper bound of @ref local_light_budget. */
         static constexpr unsigned int max_local_light_budget = 65536;
 
