@@ -123,7 +123,8 @@
                         "range": 8.0,
                         "constant_attenuation": 1.0,
                         "linear_attenuation": 0.0,
-                        "quadratic_attenuation": 1.0
+                        "quadratic_attenuation": 1.0,
+                        "ies_profile": ""
                     }
                 }
             ]

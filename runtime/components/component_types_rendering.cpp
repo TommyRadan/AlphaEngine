@@ -20,8 +20,10 @@
  *   roughness and metalness it writes, the sort order, the angle and
  *   distance fades and the enabled flag. The decal is placed by its node.
  * - @c "light": kind (none / ambient / directional / point / spot), colour,
- *   intensity, shadow casting, range, attenuation and cone angles. The light
- *   is placed by its node, so it has no position or direction of its own.
+ *   intensity, shadow casting, range, attenuation and cone angles, and a
+ *   point or spot light's IES profile as an asset reference (its @c .ies
+ *   file). The light is placed by its node, so it has no position or
+ *   direction of its own.
  * - @c "particles": the particle effect as an asset reference (its
  *   @c .particles.json file), whether it plays as it attaches, the effect's
  *   particle budget and its seed. The effect is placed by its node; its
@@ -1449,6 +1451,13 @@ namespace
                 [](light_component& c, float value) { light_as<rendering_engine::spot_light>(c)->outer_angle = value; })
             .angle()
             .when(is_spot)
+            .field(
+                "ies_profile",
+                [](const light_component& c) { return c.ies_profile_path(); },
+                [](light_component& c, const std::string& path, const runtime::engine_services* services)
+                { c.set_ies_profile(path, services); })
+            .asset("ies_profile")
+            .when(is_point_or_spot)
             .field(
                 "width",
                 [](const light_component& c) { return light_as<rendering_engine::rect_light>(c)->width; },

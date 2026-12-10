@@ -437,8 +437,9 @@
  * - typed component handles — a light: @c kind, @c color, @c intensity,
  *   @c cast_shadow, @c range, @c inner_angle, @c outer_angle, and for the
  *   area lights @c width and @c height (rect), @c radius (disc, tube),
- *   @c length (tube) and @c two_sided (rect, disc) (where the kind has
- *   them); a camera: @c priority, @c main, @c enabled,
+ *   @c length (tube) and @c two_sided (rect, disc) and @c ies_profile
+ *   (point, spot: the path of its IES profile, which assigning loads and
+ *   "" clears) (where the kind has them); a camera: @c priority, @c main, @c enabled,
  *   @c viewport (a @c vec4: x, y, width and height as fractions of its
  *   target), @c target (a render texture, or @c nil for the window), and
  *   for a perspective camera @c field_of_view (vertical, in radians),

@@ -209,6 +209,9 @@ namespace rendering_engine
             // The lit materials blend the decals of their fragment's cluster
             // from it, while a decal needs it.
             io.read_optional(frame_resources::decal_atlas, gpu::resource_state::shader_read);
+            // The lit materials shape the point and spot lights by their IES
+            // profiles from it, while a light names one.
+            io.read_optional(frame_resources::light_profiles);
             // The lit materials read their diffuse ambient from the lightmaps,
             // while a drawn mesh names one.
             io.read_optional(frame_resources::baked_lighting);
@@ -311,7 +314,8 @@ namespace rendering_engine
         // texel of no occlusion, null
         // @p reflection_probes no probes, an invalid @p decal_atlas the
         // pass's empty array, a null @p reflections the texel of no history
-        // and a null @p baked_lighting the pass's empty pages and data.
+        // and a null @p baked_lighting the pass's empty pages and data, and an
+        // invalid @p light_profiles the pass's one-layer stand-in.
         // Called by @ref prepare.
         void update_frame_bind_groups(view_state& state,
                                       const light_cluster_data& clusters,
@@ -323,6 +327,7 @@ namespace rendering_engine
                                       gpu::texture decal_atlas,
                                       const screen_space_reflection_data* reflections,
                                       const baked_lighting_data* baked_lighting,
+                                      gpu::texture light_profiles,
                                       gpu::texture scene_color_copy);
 
         // Makes @p state's copy of the opaque scene colour, at the view's
@@ -446,6 +451,12 @@ namespace rendering_engine
         // What the per-frame group binds as the decal atlas before any
         // decal needed one: a one-layer array no cluster's decal names.
         gpu::texture m_no_decal_atlas{};
+        // The light profile array bound while no light names a profile, a
+        // layer no light reads.
+        gpu::texture m_no_light_profiles{};
+        // Which layer of the published profile atlas holds which profile,
+        // for this frame's packing; null while none is published.
+        const light_profile_layers* m_light_profile_layers{nullptr};
         // The lightmap pages and baked lighting data bound while the renderer
         // publishes none.
         gpu::texture m_no_lightmaps{};

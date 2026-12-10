@@ -38,6 +38,7 @@
 #include <assets/fracture.hpp>
 #include <assets/gltf_importer.hpp>
 #include <assets/hlod_build.hpp>
+#include <assets/ies_profile.hpp>
 #include <assets/image.hpp>
 #include <assets/irradiance_volume.hpp>
 #include <assets/ktx2_writer.hpp>
@@ -536,6 +537,26 @@ namespace assets
         }
 #endif
 
+        // The IES light profile at @p source baked into its table, in its
+        // cooked form; empty on failure.
+        std::vector<std::byte> cook_ies_profile(const std::filesystem::path& source, const std::string& label)
+        {
+            std::string text;
+            if (!core::os::read_text_file(source, text))
+            {
+                LOG_ERR("cook: could not read %s", label.c_str());
+                return {};
+            }
+            std::string error;
+            const std::optional<ies_profile> profile = parse_ies_profile(text, label, &error);
+            if (!profile.has_value())
+            {
+                LOG_ERR("cook: %s is not an IES profile: %s", label.c_str(), error.c_str());
+                return {};
+            }
+            return write_cooked_ies_table(bake_ies_table(*profile));
+        }
+
         // The fracture asset at @p source cut into its pieces, in their
         // cooked form; empty on failure.
         std::vector<std::byte> cook_fracture(const std::filesystem::path& source, const std::string& label)
@@ -920,6 +941,7 @@ namespace assets
                 {"lightmap", 1},
                 {"irradiance_volume", 1},
                 {"fracture", 1},
+                {"ies_profile", 1},
                 {"navmesh", 1},
                 {"audio", 1},
             };
@@ -1324,7 +1346,7 @@ namespace assets
                 if (record.importer == "texture" || record.importer == "model" || record.importer == "strings" ||
                     record.importer == "reflection_capture" || record.importer == "lightmap" ||
                     record.importer == "irradiance_volume" || record.importer == "fracture" ||
-                    (alpha::config::physics && record.importer == "navmesh"))
+                    record.importer == "ies_profile" || (alpha::config::physics && record.importer == "navmesh"))
                 {
                     std::string_view processor = record.importer;
                     std::string_view extension;
@@ -1386,6 +1408,12 @@ namespace assets
                         make = [&] { return cook_fracture(file, label); };
                         extension = ".afrac";
                         count = &report.fractures;
+                    }
+                    else if (record.importer == "ies_profile")
+                    {
+                        make = [&] { return cook_ies_profile(file, label); };
+                        extension = ".aies";
+                        count = &report.ies_profiles;
                     }
                     else
                     {
@@ -1525,7 +1553,7 @@ namespace assets
             report.failed.emplace_back(asset_manifest_name);
         }
         LOG_INF("cook: %zu textures, %zu models, %zu encoded audio clips, %zu string tables, %zu navigation meshes, "
-                "%zu fractures, %zu reflection probe captures, %zu world cell HLODs, %zu lightmaps, "
+                "%zu fractures, %zu IES profiles, %zu reflection probe captures, %zu world cell HLODs, %zu lightmaps, "
                 "%zu irradiance volumes and %zu other assets "
                 "(%zu of them the engine's, %zu the plugins') from %s into %s%s",
                 report.textures,
@@ -1534,6 +1562,7 @@ namespace assets
                 report.string_tables,
                 report.navmeshes,
                 report.fractures,
+                report.ies_profiles,
                 report.reflection_captures,
                 report.hlods,
                 report.lightmaps,

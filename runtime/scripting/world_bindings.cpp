@@ -172,6 +172,28 @@ namespace
             }
             return *light;
         }
+
+        runtime::light_component& component() const
+        {
+            return component_of<runtime::light_component>(owner, "light");
+        }
+
+        // Shapes the point or spot light by the IES profile at @p path; ""
+        // clears it, and an error when it does not load.
+        void set_ies_profile(const std::string& path) const
+        {
+            const rendering_engine::light_type type = resolve().type();
+            if (type != rendering_engine::light_type::point && type != rendering_engine::light_type::spot)
+            {
+                raise("only a point or spot light has an ies_profile");
+            }
+            runtime::node& target = owner.resolve();
+            if (!component().set_ies_profile(path, runtime::services_of(target)))
+            {
+                raise("the light of node '" + label(target) + "' could not load the IES profile '" + path +
+                      "' (the log has the reason)");
+            }
+        }
     };
 
     const char* light_kind(const rendering_engine::light& light)
@@ -634,6 +656,11 @@ namespace
         type["two_sided"] =
             sol::property([](const light_ref& self) { return two_sided_of(self.resolve()); },
                           [](const light_ref& self, bool two_sided) { two_sided_of(self.resolve()) = two_sided; });
+        // A point or spot light's IES profile, by the path it was loaded
+        // from; assigning one loads it, and "" clears it.
+        type["ies_profile"] =
+            sol::property([](const light_ref& self) { return self.component().ies_profile_path(); },
+                          [](const light_ref& self, const std::string& path) { self.set_ies_profile(path); });
     }
 
     void bind_decal(sol::table& types)

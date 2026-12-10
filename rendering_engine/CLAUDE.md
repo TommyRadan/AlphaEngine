@@ -418,6 +418,12 @@ so the components reach it through `scene::world()` rather than a global.
     the order the shadow passes pick theirs in) and hands every pass as `frame_context::selected_lights`,
   - its GPU layout (`packed_lights.hpp`: the std140 lights block with the ambient term, the counts and the directional lights,
     and the std430 local lights the scene pass writes into a storage buffer of its per-frame group, the points first, then the spots, then the area lights, each with its shape),
+  - the **IES profiles** a point or spot light is shaped by (`light_profiles.hpp`: `light_proxy::ies_profile`, an `assets::ies_table` shared by every light naming it,
+    oriented along the light's direction, its nadir, and its tangent, its horizontal angle 0, which `place_light` gives a point light too from its node's +X and +Y axes;
+    `light_profile_layers`, device-free and unit-tested, gives each distinct table of the frame's enabled lights a layer of the renderer's `light_profile_atlas`, an `r32_float` 2D array of up to `max_light_profiles` layers made with the first profile,
+    uploaded as it takes the layer and freed the first frame no light names it;
+    the renderer publishes it as `frame_resources::light_profiles`, the packing writes each light's layer and frame into its record and the scene pass binds the array,
+    and `light_profile` in `shaders/include/lights.hlsli` multiplies the table into the point and spot lights' attenuation, `point_attenuation` and `spot_attenuation`, for `standard`, `phong`, material graphs, the particles and the volumetric fog),
   - the clustered forward lighting over them (`light_clusters.hpp`: the view frustum cut into 16×9 screen tiles by 24 exponential depth slices,
     mapped from a view-space position through the camera's unjittered projection by the same functions in C++ and in `shaders/include/light_clusters.hlsli`;
     the `light_cluster_pass` at the head of the scene stage assigns every local light whose bounding sphere meets a cluster's view-space box to it in a compute dispatch,

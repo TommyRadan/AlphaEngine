@@ -20,6 +20,7 @@ target_sources(alpha_tests PRIVATE
     gltf_importer_tests.cpp
     glyph_cache_tests.cpp
     hlod_build_tests.cpp
+    ies_profile_tests.cpp
     irradiance_volume_tests.cpp
     ktx2_layout_tests.cpp
     lightmap_bake_tests.cpp

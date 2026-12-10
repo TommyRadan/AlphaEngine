@@ -47,6 +47,8 @@ target_sources(alpha_assets PRIVATE
     hlod_build.hpp
     humanoid_rig.cpp
     humanoid_rig.hpp
+    ies_profile.cpp
+    ies_profile.hpp
     image.cpp
     image.hpp
     ktx2_layout.cpp
