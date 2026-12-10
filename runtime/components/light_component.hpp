@@ -14,6 +14,7 @@
 #include <core/export.hpp>
 #include <rendering_engine/lighting/light.hpp>
 #include <rendering_engine/render_proxies.hpp>
+#include <runtime/render_pose_stamp.hpp>
 
 namespace rendering_engine
 {
@@ -109,6 +110,6 @@ namespace runtime
         rendering_engine::light_proxy_handle m_proxy{};
 
         // The world-matrix stamp of the node the proxy was last placed from.
-        uint64_t m_placed_version{0};
+        render_pose_stamp m_placed{};
     };
 } // namespace runtime

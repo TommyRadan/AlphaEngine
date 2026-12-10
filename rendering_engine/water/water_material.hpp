@@ -46,6 +46,7 @@
 #include <string_view>
 
 #include <core/export.hpp>
+#include <core/math/dvec3.hpp>
 #include <core/math/vec3.hpp>
 #include <core/math/vec4.hpp>
 #include <rendering_engine/gpu/handle.hpp>
@@ -88,7 +89,12 @@ namespace rendering_engine
          */
         inline constexpr std::string_view surface = "surface";
 
-        /** @brief The clock (@c float4): the seconds the waves have moved for, in @c x. */
+        /**
+         * @brief The clock (@c float4): the seconds the waves have moved
+         *        for, in @c x, and the render origin's X and Y in @c y and
+         *        @c z, which the waves are evaluated at the world position
+         *        with.
+         */
         inline constexpr std::string_view clock = "clock";
 
         /** @brief What a metre of the water absorbs of each colour (@c float4, @c rgb). */
@@ -169,7 +175,10 @@ namespace rendering_engine
     /**
      * @brief Sets the time the water instance @p mat draws its waves at, in
      *        seconds: what keeps time with them, as the bodies floating on
-     *        them do, reads the same clock.
+     *        them do, reads the same clock. @p render_origin is the origin
+     *        the instance's draws are placed relative to
+     *        (render_world::render_origin), so the waves stay where they are
+     *        in the world when it moves.
      */
-    ALPHA_API void set_water_clock(material& mat, double seconds);
+    ALPHA_API void set_water_clock(material& mat, double seconds, const core::math::dvec3& render_origin = {});
 } // namespace rendering_engine

@@ -1711,6 +1711,7 @@ namespace rendering_engine
         // The culling tests against the view the pass rasterises with,
         // jitter included: its frustum is the one the draws are clipped to.
         m_culling->set_history_slots(history_slots);
+        m_culling->set_render_origin(ctx.render_origin);
         const cull_eye eye = camera_cull_eye(
             ctx.active_camera->world, ctx.active_camera->projection, ctx.viewport_height, ctx.lod_error_pixels, true);
         m_culling->set_cluster_buffer(cluster_buffer);

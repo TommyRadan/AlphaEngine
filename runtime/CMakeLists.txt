@@ -33,6 +33,8 @@ target_sources(alpha_world PRIVATE
     reflection.hpp
     render_extraction.cpp
     render_extraction.hpp
+    render_pose_stamp.hpp
+    render_space.hpp
     save_game.cpp
     save_game.hpp
     scene.cpp

@@ -30,6 +30,7 @@
 #include <rendering_engine/terrain/terrain_virtual_texture.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
+#include <runtime/render_space.hpp>
 #include <runtime/scene.hpp>
 
 namespace
@@ -796,7 +797,7 @@ void runtime::terrain_component::extract(const node& owner)
     {
         return;
     }
-    const core::math::mat4 world = owner.world_matrix();
+    const core::math::mat4 world = render_matrix(owner, *m_world);
     rendering_engine::terrain_draw_settings settings{};
     settings.lod_distance = lod_distance;
     settings.casts_shadow = casts_shadow;

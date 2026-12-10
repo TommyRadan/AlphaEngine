@@ -27,6 +27,7 @@
 #include <runtime/components/terrain_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
+#include <runtime/render_space.hpp>
 #include <runtime/scene.hpp>
 #include <runtime/scene_assets.hpp>
 
@@ -607,7 +608,7 @@ void runtime::foliage_component::extract(node& owner)
         m_applied_wind = wind;
     }
 
-    const core::math::mat4 world = owner.world_matrix();
+    const core::math::mat4 world = render_matrix(owner, *m_world);
     m_renderer.update(*m_world, viewer_of(*m_world, world), world, m_draws, rendering_engine::layer_default);
 }
 

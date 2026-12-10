@@ -16,6 +16,7 @@
 #include <core/export.hpp>
 #include <core/math/mat4.hpp>
 #include <rendering_engine/decals/decal.hpp>
+#include <runtime/render_pose_stamp.hpp>
 
 namespace rendering_engine
 {
@@ -151,7 +152,7 @@ namespace runtime
 
         // The world-matrix stamp of the node, and the size, the box was last
         // placed from.
-        uint64_t m_placed_version{0};
+        render_pose_stamp m_placed{};
         core::math::vec3 m_placed_size{};
     };
 } // namespace runtime

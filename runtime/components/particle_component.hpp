@@ -18,6 +18,7 @@
 
 #include <assets/particle_effect.hpp>
 #include <core/export.hpp>
+#include <core/math/dmat4.hpp>
 #include <core/math/mat4.hpp>
 #include <core/math/vec4.hpp>
 #include <rendering_engine/particles/particle_proxy.hpp>
@@ -274,7 +275,7 @@ namespace runtime
 
         // The node's world matrix at the last extraction, which new
         // particles spawn between it and this frame's.
-        core::math::mat4 m_previous_world{1.0f};
+        core::math::dmat4 m_previous_world{1.0};
         bool m_has_previous_world{false};
     };
 } // namespace runtime

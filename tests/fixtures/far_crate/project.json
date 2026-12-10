@@ -1,0 +1,7 @@
+{
+    "format": "alphaengine.project",
+    "version": 1,
+    "name": "Crate 100 km out",
+    "content_root": "content",
+    "startup_scene": "scenes/far.scene.json"
+}

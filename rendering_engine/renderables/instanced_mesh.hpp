@@ -153,5 +153,9 @@ namespace rendering_engine
         // instance transform, the instance count or the geometry changed.
         mutable core::math::aabb m_world_bounds{};
         mutable bool m_world_bounds_dirty{true};
+
+        // The records shifted into render space for a capture while the
+        // render origin is away from zero (see write_instances).
+        std::vector<mesh_instance> m_shifted;
     };
 } // namespace rendering_engine

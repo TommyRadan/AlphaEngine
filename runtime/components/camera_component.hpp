@@ -118,7 +118,7 @@ namespace runtime
         }
 
         /** @brief The camera's world matrix under @p owner: the node's world matrix times the offset. */
-        core::math::mat4 world_matrix(const node& owner) const;
+        core::math::dmat4 world_matrix(const node& owner) const;
 
         /**
          * @brief Marks a camera cut: the view jumps (a cutscene shot, a
@@ -154,6 +154,7 @@ namespace runtime
         // the proxy's view was last derived from, and the aspect ratio the
         // camera was last handed (0 for none).
         uint64_t m_node_version{0};
+        uint64_t m_origin_revision{0};
         uint64_t m_offset_version{0};
         float m_applied_aspect{0.0f};
 

@@ -17,6 +17,7 @@
 #include <core/dense_pool.hpp>
 #include <core/export.hpp>
 #include <core/math/aabb.hpp>
+#include <core/math/dvec3.hpp>
 #include <core/math/frustum.hpp>
 #include <core/math/mat4.hpp>
 #include <rendering_engine/debug_draw/draw_list.hpp>
@@ -518,6 +519,53 @@ namespace rendering_engine
         }
 
         /**
+         * @brief The world position render space is relative to
+         *        (rendering_engine/render_origin.hpp): every proxy's pose is
+         *        written relative to it.
+         */
+        const core::math::dvec3& render_origin() const noexcept
+        {
+            return m_render_origin;
+        }
+
+        /**
+         * @brief Advances whenever @ref render_origin moves, so a proxy's
+         *        owner writes its pose again relative to the new origin.
+         */
+        uint64_t origin_revision() const noexcept
+        {
+            return m_origin_revision;
+        }
+
+        /**
+         * @brief Moves the render origin to where @ref next_render_origin
+         *        puts it for a camera at @p eye (a world position), and
+         *        returns whether it moved.
+         *
+         * A move shifts every proxy's pose by the move, so what is not
+         * written again before the frame still draws in its place, and
+         * shifts the poses the proxies were drawn with the frame before,
+         * so the motion vectors see no motion where nothing moved; the
+         * shift is kept for the renderer (@ref take_origin_shift), which
+         * moves what it keeps from frame to frame in render space.
+         */
+        bool update_render_origin(const core::math::dvec3& eye);
+
+        /**
+         * @brief Sets the render origin to @p origin, as
+         *        @ref update_render_origin does when it moves.
+         */
+        void set_render_origin(const core::math::dvec3& origin);
+
+        /**
+         * @brief How far render space moved since the last call (the new
+         *        origin less the old, summed over the moves between), and
+         *        resets it: what the renderer subtracts from the positions
+         *        it kept from the frame before.
+         */
+        core::math::vec3 take_origin_shift() noexcept;
+
+        /**
          * @brief What the debug-draw functions (debug_draw/debug_draw.hpp)
          *        recorded into this world and has not yet expired.
          *
@@ -637,6 +685,11 @@ namespace rendering_engine
         core::dense_pool<reflection_probe_proxy, reflection_probe_proxy_tag> m_reflection_probes;
         core::dense_pool<irradiance_volume_proxy, irradiance_volume_proxy_tag> m_irradiance_volumes;
         debug_draw::draw_list m_debug_draw;
+
+        // See render_origin, origin_revision and take_origin_shift.
+        core::math::dvec3 m_render_origin{};
+        uint64_t m_origin_revision{0};
+        core::math::dvec3 m_pending_origin_shift{};
 
         // The last value handed to set_drawable_aspect; 0 when none is
         // known yet (see drawable_aspect).

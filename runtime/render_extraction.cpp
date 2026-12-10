@@ -3,8 +3,11 @@
 
 #include <runtime/render_extraction.hpp>
 
+#include <algorithm>
 #include <cstddef>
+#include <vector>
 
+#include <rendering_engine/render_world.hpp>
 #include <runtime/components/camera_component.hpp>
 #include <runtime/components/decal_component.hpp>
 #include <runtime/components/foliage_component.hpp>
@@ -23,8 +26,38 @@
 #include <runtime/scene.hpp>
 #include <runtime/scene_manager.hpp>
 
+namespace
+{
+    // Moves each render world's origin near the camera its main view
+    // renders with (rendering_engine/render_origin.hpp), before any proxy is
+    // written, so this frame's poses are written relative to it. The camera
+    // is the one the last extraction left active, at the place it was
+    // written: an origin a frame behind the camera is still near it.
+    void update_render_origins(runtime::scene_manager& scenes)
+    {
+        std::vector<rendering_engine::render_world*> updated;
+        for (std::size_t index = 0; index < scenes.scene_count(); ++index)
+        {
+            rendering_engine::render_world* world = scenes.scene_at(index).world();
+            if (world == nullptr || std::find(updated.begin(), updated.end(), world) != updated.end())
+            {
+                continue;
+            }
+            updated.push_back(world);
+            const rendering_engine::camera_proxy* camera = world->camera(world->active_camera());
+            if (camera == nullptr)
+            {
+                continue;
+            }
+            const core::math::vec3 eye{camera->world.m[12], camera->world.m[13], camera->world.m[14]};
+            world->update_render_origin(world->render_origin() + eye);
+        }
+    }
+} // namespace
+
 void runtime::extract_render_proxies(scene_manager& scenes)
 {
+    update_render_origins(scenes);
     for (std::size_t index = 0; index < scenes.scene_count(); ++index)
     {
         runtime::scene& target = scenes.scene_at(index);

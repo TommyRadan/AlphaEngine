@@ -196,6 +196,8 @@ namespace rendering_engine
         // into the pool.
         virtual_shadow_page_cache m_cache{};
         const view_state* m_pool_writer{nullptr};
+        // The render origin the pool's pages were drawn relative to.
+        core::math::dvec3 m_pool_origin{};
         virtual_shadow_clipmap m_clipmap{};
         bool m_has_sun{false};
         std::vector<caster_record> m_seen;

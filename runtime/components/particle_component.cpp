@@ -16,6 +16,7 @@
 #include <rendering_engine/resources/mesh_asset.hpp>
 #include <rendering_engine/resources/texture_asset.hpp>
 #include <runtime/node.hpp>
+#include <runtime/render_space.hpp>
 #include <runtime/scene.hpp>
 #include <runtime/scene_assets.hpp>
 
@@ -80,7 +81,7 @@ void runtime::particle_component::on_attach(node& owner)
 
     rendering_engine::particle_proxy proxy{};
     proxy.active = owner.is_effective_active();
-    proxy.world = owner.world_matrix();
+    proxy.world = render_matrix(owner, *world);
     proxy.previous_world = proxy.world;
     m_world = world;
     m_proxy = world->create_particle_effect(proxy);
@@ -143,12 +144,14 @@ void runtime::particle_component::extract(const node& owner)
         return;
     }
 
-    const core::math::mat4 world = owner.world_matrix();
+    // Both frames' poses relative to this frame's render origin, so a move
+    // of the origin between them spawns nothing along the move.
+    const core::math::dmat4 world = owner.world_matrix();
     proxy->effect = m_effect;
     proxy->textures = m_textures;
     proxy->meshes = m_meshes;
-    proxy->previous_world = m_has_previous_world ? m_previous_world : world;
-    proxy->world = world;
+    proxy->previous_world = to_render_space(m_has_previous_world ? m_previous_world : world, *m_world);
+    proxy->world = to_render_space(world, *m_world);
     proxy->delta_seconds = static_cast<float>(m_pending_seconds);
     proxy->max_particles = m_max_particles;
     proxy->seed = m_seed;

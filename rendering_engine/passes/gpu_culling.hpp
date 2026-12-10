@@ -17,6 +17,7 @@
 #include <vector>
 
 #include <core/export.hpp>
+#include <core/math/dvec3.hpp>
 #include <core/math/mat4.hpp>
 #include <core/math/vec3.hpp>
 #include <core/math/vec4.hpp>
@@ -181,6 +182,15 @@ namespace rendering_engine
             return m_cull_pipeline.valid() && m_compact_pipeline.valid() && m_clusters_pipeline.valid();
         }
 
+        /**
+         * @brief Names the render origin this frame's views are relative to
+         *        (frame_context::render_origin): the view-projection kept
+         *        from the frame before, which the first phase tests the
+         *        previous pyramid through, moves into this frame's render
+         *        space when the origin moved.
+         */
+        void set_render_origin(const core::math::dvec3& origin);
+
         /** @brief Makes room for history words of draw records [0, @p slots). */
         void set_history_slots(std::size_t slots);
 
@@ -292,6 +302,8 @@ namespace rendering_engine
         // that frame, and whether that was the frame before this one.
         gpu::texture m_previous_pyramid{};
         core::math::mat4 m_previous_view_projection{};
+        // The render origin m_previous_view_projection is relative to.
+        core::math::dvec3 m_previous_origin{};
         bool m_pyramid_built_this_frame{false};
         bool m_previous_pyramid_valid{false};
         // A 1x1 pyramid bound when the dispatch tests none.

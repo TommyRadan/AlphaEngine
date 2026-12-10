@@ -539,6 +539,14 @@ namespace rendering_engine
         }
     }
 
+    void particle_system::shift_origin(const core::math::vec3& shift)
+    {
+        m_origin_shift += shift;
+        // The collision depth was kept in the render space of its frame.
+        m_collision_view_projection = m_collision_view_projection * core::math::translate(shift);
+        m_collision_inverse_view_projection = core::math::translate(-shift) * m_collision_inverse_view_projection;
+    }
+
     void particle_system::update(const render_world& world)
     {
         ++m_frame_counter;
@@ -670,12 +678,14 @@ namespace rendering_engine
                          static_cast<uint32_t>(m_frame.emitters.size()),
                          m_collision_valid ? particle_collision_width : 0u,
                          m_collision_valid ? particle_collision_height : 0u};
+        params.origin_shift = core::math::vec4{m_origin_shift, 0.0f};
         const gpu::upload_allocation uploaded = gpu::upload(device, &params, sizeof(params));
         if (!uploaded.valid())
         {
             return false;
         }
         m_simulate_offset = uploaded.dynamic_offset();
+        m_origin_shift = core::math::vec3{};
 
         // This frame slot's read-back buffer, for the live counts.
         readback_slot& slot = m_readback[device.frame_slot()];

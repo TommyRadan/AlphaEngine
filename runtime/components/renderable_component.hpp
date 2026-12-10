@@ -16,6 +16,7 @@
 #include <core/export.hpp>
 #include <rendering_engine/render_proxies.hpp>
 #include <rendering_engine/renderables/mesh_source.hpp>
+#include <runtime/render_pose_stamp.hpp>
 
 namespace rendering_engine
 {
@@ -130,7 +131,7 @@ namespace runtime
 
         // The node's world-matrix stamp and the source's revision the proxy
         // was last written from.
-        uint64_t m_placed_version{0};
+        render_pose_stamp m_placed{};
         uint64_t m_described_revision{0};
     };
 } // namespace runtime

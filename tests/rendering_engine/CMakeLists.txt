@@ -67,6 +67,7 @@ target_sources(alpha_tests PRIVATE
     range_allocator_tests.cpp
     ray_traced_shadows_tests.cpp
     reflection_probe_tests.cpp
+    render_origin_tests.cpp
     resource_state_tests.cpp
     sampler_cache_tests.cpp
     scene_color_copy_tests.cpp

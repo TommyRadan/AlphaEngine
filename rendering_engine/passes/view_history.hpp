@@ -22,6 +22,7 @@
 #include <cstdint>
 
 #include <core/export.hpp>
+#include <core/math/dvec3.hpp>
 #include <core/math/mat4.hpp>
 #include <core/math/vec2.hpp>
 #include <rendering_engine/render_proxies.hpp>
@@ -51,19 +52,30 @@ namespace rendering_engine
     public:
         /**
          * @brief The previous frame as seen by a frame drawn through
-         *        @p camera (null for none), whose proxy @p handle names.
+         *        @p camera (null for none), whose proxy @p handle names, in
+         *        the render space of @p render_origin
+         *        (rendering_engine/render_origin.hpp): a previous frame drawn
+         *        relative to another origin has its view-projection moved
+         *        into this one's.
          */
-        view_reprojection begin(const camera_proxy* camera, camera_proxy_handle handle) const;
+        view_reprojection begin(const camera_proxy* camera,
+                                camera_proxy_handle handle,
+                                const core::math::dvec3& render_origin = {}) const;
 
         /**
          * @brief Records the frame just drawn through @p camera (null for
-         *        none), named by @p handle, rasterised with @p jitter.
+         *        none), named by @p handle, rasterised with @p jitter, in
+         *        the render space of @p render_origin.
          */
-        void end(const camera_proxy* camera, camera_proxy_handle handle, const core::math::vec2& jitter);
+        void end(const camera_proxy* camera,
+                 camera_proxy_handle handle,
+                 const core::math::vec2& jitter,
+                 const core::math::dvec3& render_origin = {});
 
     private:
         core::math::mat4 m_view_projection{};
         core::math::vec2 m_jitter{0.0f, 0.0f};
+        core::math::dvec3 m_render_origin{};
         camera_proxy_handle m_camera{};
         uint64_t m_cut_revision{0};
         bool m_valid{false};

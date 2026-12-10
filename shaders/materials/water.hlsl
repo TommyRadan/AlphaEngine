@@ -182,7 +182,9 @@ vertex_output vs_main(vertex_input input)
 {
     vertex_output output = lit_vertex(input);
     ae_material_fragment(output);
-    float2 still = output.worldPosition.xy;
+    // The waves are a pattern of the world: evaluated at the world
+    // position, the render origin added back.
+    float2 still = output.worldPosition.xy + material_param(clock).yz;
     water_sums sums = water_waves(still, material_param(clock).x, max(input.uv.x, 1e-3));
     float3 world = output.worldPosition + sums.offset;
     output.worldPosition = world;

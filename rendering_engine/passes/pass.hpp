@@ -188,6 +188,14 @@ namespace rendering_engine
         // a process. Never null once the renderer is up.
         const render_world* world{nullptr};
 
+        // The world position render space is relative to
+        // (render_world::render_origin): every position a pass reads from
+        // a proxy, a draw or a camera is relative to it. A pass that keeps
+        // positions from one frame to the next keeps the origin they were
+        // relative to beside them, and a pass that reads the world's own
+        // coordinates (a pattern fixed in the world) adds it back.
+        core::math::dvec3 render_origin{};
+
         // The frame's resource store: the renderer's targets (the
         // swapchain, the HDR scene colour and its depth, the LDR target,
         // the grading table) and whatever the passes before this one

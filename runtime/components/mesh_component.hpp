@@ -23,6 +23,7 @@
 #include <core/math/mat4.hpp>
 #include <core/math/vec4.hpp>
 #include <rendering_engine/render_proxies.hpp>
+#include <runtime/render_pose_stamp.hpp>
 
 namespace assets
 {
@@ -367,7 +368,7 @@ namespace runtime
 
         // The node's world-matrix stamp and the palette and weight stamps
         // the proxy was last written from.
-        uint64_t m_placed_version{0};
+        render_pose_stamp m_placed{};
         uint64_t m_written_joints_revision{0};
         uint64_t m_written_morph_revision{0};
     };

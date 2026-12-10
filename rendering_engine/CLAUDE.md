@@ -123,6 +123,14 @@ records the other passes as usual, and submits the graphics encoder right before
 - `camera_proxy` (world matrix, view, projection, frustum, culling mask, priority, main tag, enabled flag, its own ambient occlusion and its lens),
   over which the world arbitrates the active camera (highest priority, then the main tag, then the most recently created).
 
+Every pose a proxy holds is in **render space**: world space shifted by the world's render origin (`render_world::render_origin`, `render_origin.hpp`, device-free and unit-tested),
+a point of a 1024 m grid that stays at zero while the active camera is within 2048 m of it along X and Y and otherwise moves to the point nearest the camera, at height 0,
+so the GPU's floats stay precise far from the world's origin and a scene near it renders exactly as without one;
+the render extraction moves it before it writes the proxies (from the camera the last extraction left active) and writes each pose relative to it (`runtime/render_space.hpp`),
+a move shifts every proxy the world keeps, the poses of the frame before and the instance records with it, so what is not written again stays in place,
+and the renderer hands the move to what keeps positions from frame to frame on the GPU (`render_world::take_origin_shift`: the particles),
+while a view's history, the GPU culling's previous view-projection and the virtual shadow map's pages keep the origin they were drawn with (`frame_context::render_origin`)
+and the patterns fixed in the world (the water's waves, the clouds) add it back.
 Whoever owns a proxy creates, enables and destroys it through the world's handle API and writes it before the frame;
 the passes read only proxies, never the objects they were copied from — the active camera and the enabled lights reach them through `frame_context`, and so do the mesh proxies,
 as the frame's draw lists (`frame_context::scene_draws`, one `mesh_draw` per scene proxy that each pass culls by view and pass kind, and `frame_context::overlay_draws`,

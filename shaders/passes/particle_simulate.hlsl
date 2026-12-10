@@ -219,6 +219,12 @@ void cs_main(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
         p.velocityLifetime.w = 0.0;
         p.positionAge = float4(0.0, 0.0, 0.0, 0.0);
     }
+    else if ((e.info.z & PARTICLE_FLAG_LOCAL) == 0u)
+    {
+        // A particle in world space stays where it is in the world when
+        // the render origin moves under it.
+        p.positionAge.xyz -= u_params.originShift.xyz;
+    }
     float step = dt;
     uint k = (slot + capacity - e.ring.z) % capacity;
     if (k < e.ring.w)
