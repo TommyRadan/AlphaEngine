@@ -113,6 +113,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/exposure_downsample.hlsl
     passes/exposure_luminance.hlsl
     passes/exposure_store.hlsl
+    passes/fluid_simulation.hlsl
     passes/fsr2_accumulate.hlsl
     passes/fsr2_depth_clip.hlsl
     passes/fsr2_lock.hlsl

@@ -86,6 +86,7 @@
 #include <rendering_engine/resources/asset_cache.hpp>
 #include <rendering_engine/resources/texture_asset.hpp>
 #include <rendering_engine/upscaler_selection.hpp>
+#include <rendering_engine/volumes/fluid_simulator.hpp>
 #include <rendering_engine/volumes/volume_grids.hpp>
 
 #include <algorithm>
@@ -471,6 +472,7 @@ void rendering_engine::renderer::init(const render_services& services)
     m_light_profiles = std::make_unique<light_profile_atlas>(device);
     m_light_functions = std::make_unique<light_function_atlas>(device);
     m_volumes = std::make_unique<volume_grid_buffer>(device);
+    m_fluids = std::make_unique<fluid_simulator>(device);
     // A view draws at most the budget's decals, whose maps the atlas holds
     // in layers of the configured size.
     m_decals = std::make_unique<decal_state>(device, graphics.decal_atlas_size);
@@ -950,6 +952,7 @@ void rendering_engine::renderer::init(const render_services& services)
     m_passes.import_external(frame_resources::light_profiles.name);
     m_passes.import_external(frame_resources::light_functions.name);
     m_passes.import_external(frame_resources::volumes.name);
+    m_passes.import_external(frame_resources::fluids.name);
     m_passes.import_external(frame_resources::dynamic_irradiance.name);
     rebuild_pass_list();
 
@@ -1018,6 +1021,7 @@ void rendering_engine::renderer::quit()
     m_light_profiles.reset();
     m_light_functions.reset();
     m_volumes.reset();
+    m_fluids.reset();
     m_ray_tracing.reset();
     m_global_distance_field.reset();
     m_surface_cache.reset();
@@ -1340,6 +1344,11 @@ void rendering_engine::renderer::render()
         {
             m_surface_cache->update_trace_records_by_proxy();
         }
+    }
+    // The grid fluids step before any view marches them.
+    if (m_fluids != nullptr)
+    {
+        m_fluids->update(m_world, *encoder);
     }
     // The particle effects take their places in the particle buffer and
     // the frame's emitter tables are uploaded before any view simulates or
@@ -1726,6 +1735,10 @@ void rendering_engine::renderer::begin_view(frame_context& ctx,
     {
         store.publish(frame_resources::light_profiles,
                       light_profile_data{m_light_profiles->texture(), &m_light_profiles->layers()});
+    }
+    if (m_fluids != nullptr && !m_fluids->frame().empty())
+    {
+        store.publish(frame_resources::fluids, fluid_data{&m_fluids->frame()});
     }
     if (m_volumes != nullptr && m_volumes->buffer().valid() && !m_volumes->drawn().empty())
     {

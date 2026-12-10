@@ -61,6 +61,7 @@ namespace rendering_engine
     class reflection_probe_atlas;
     struct particle_system;
     struct volume_grid_buffer;
+    class fluid_simulator;
 
     namespace debug_draw
     {
@@ -728,6 +729,11 @@ namespace rendering_engine
         // gathered and uploaded once per frame, which the volumetric fog
         // pass marches; created at init, released in quit.
         std::unique_ptr<volume_grid_buffer> m_volumes;
+
+        // The grid fluids (volumes/fluid_simulator.hpp), stepped on the
+        // frame's encoder before any view records; created at init,
+        // released in quit.
+        std::unique_ptr<fluid_simulator> m_fluids;
 
         // The scene's acceleration structures (lighting/ray_tracing_scene.hpp),
         // built at the head of every frame while ray-traced shadows run or

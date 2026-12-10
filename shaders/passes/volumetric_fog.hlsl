@@ -34,7 +34,8 @@
 //
 // Beside the height fog it marches the view's sparse volumes
 // (volumes/packed_volumes.hpp): NanoVDB grids read through PNanoVDB from one
-// buffer of 32-bit words, each placed in render space by its record's
+// buffer of 32-bit words, and the nearest simulated fluid, its density and
+// heat read from a 3D texture, each placed in render space by its record's
 // matrix. Where the ray crosses a volume's box it steps through it in at
 // least its share of the volume steps and no finer than its smallest voxel,
 // and jumps the empty stretches between media. A volume's density times its
@@ -98,6 +99,10 @@ struct VolumeRecord
 
 [[vk::binding(BINDING_VOLUMETRIC_FOG_VOLUMES, 1)]] StructuredBuffer<VolumeRecord> volumes;
 [[vk::binding(BINDING_VOLUMETRIC_FOG_VOLUME_GRIDS, 1)]] StructuredBuffer<uint> volumeGrids;
+// The density (x) and heat (y, kelvin over the ambient) of the simulated
+// fluid the view marches, whose record names VOLUME_FLUID for its grids.
+[[vk::binding(BINDING_VOLUMETRIC_FOG_FLUID, 1)]] Texture3D fluidScalars;
+[[vk::binding(BINDING_VOLUMETRIC_FOG_FLUID + BINDING_SAMPLER_OFFSET, 1)]] SamplerState fluidScalars_sampler;
 
 // Bounds that keep a pixel's cost fixed however many lights the scene
 // has: only the first few point, spot and area lights scatter into the fog.
@@ -110,6 +115,7 @@ static const int VOLUME_MAX_RECORDS = 8;
 static const int VOLUME_MAX_ITERATIONS = 256;
 static const int VOLUME_SHADOW_STEPS = 6;
 static const uint VOLUME_NO_GRID = 0xffffffffu;
+static const uint VOLUME_FLUID = 0xfffffffeu;
 
 // Interleaved gradient noise (Jimenez 2014) in [0, 1): neighbouring
 // pixels differ strongly, so a step offset drawn from it dithers the
@@ -195,7 +201,28 @@ float volume_density(VolumeRecord v, float3 p, out float3 gridPoint)
     {
         return 0.0;
     }
+    if (v.grids.x == VOLUME_FLUID)
+    {
+        float3 uvw = (gridPoint - v.boundsMin.xyz) / max(v.boundsMax.xyz - v.boundsMin.xyz, (float3)(1e-6));
+        return max(fluidScalars.SampleLevel(fluidScalars_sampler, uvw, 0.0).x, 0.0) * v.boundsMin.w;
+    }
     return max(volume_grid_sample(v.grids.x, gridPoint), 0.0) * v.boundsMin.w;
+}
+
+// Volume v's temperature in kelvin at the grid-space point gridPoint.
+float volume_kelvin(VolumeRecord v, float3 gridPoint)
+{
+    float value;
+    if (v.grids.y == VOLUME_FLUID)
+    {
+        float3 uvw = (gridPoint - v.boundsMin.xyz) / max(v.boundsMax.xyz - v.boundsMin.xyz, (float3)(1e-6));
+        value = fluidScalars.SampleLevel(fluidScalars_sampler, uvw, 0.0).y;
+    }
+    else
+    {
+        value = volume_grid_sample(v.grids.y, gridPoint);
+    }
+    return value * v.temperature.x + v.temperature.y;
 }
 
 // The linear Rec. 709 colour of a blackbody, of luminance 1: Kim et al.'s
@@ -537,8 +564,7 @@ float4 march_with_volumes(float3 origin,
             scattering += density * record.albedo.rgb;
             if (record.grids.y != VOLUME_NO_GRID && density > 0.0)
             {
-                float kelvin = volume_grid_sample(record.grids.y, gridPoint) * record.temperature.x + record.temperature.y;
-                emission += volume_emission(kelvin, record.albedo.w);
+                emission += volume_emission(volume_kelvin(record, gridPoint), record.albedo.w);
             }
         }
 

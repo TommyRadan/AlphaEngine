@@ -25,6 +25,7 @@ target_sources(alpha_tests PRIVATE
     crowd_lod_tests.cpp
     crowd_tests.cpp
     decal_component_tests.cpp
+    fluid_component_tests.cpp
     env_query_tests.cpp
     eye_material_description_tests.cpp
     foliage_component_tests.cpp

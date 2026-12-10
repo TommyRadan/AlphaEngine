@@ -50,6 +50,7 @@
 #include <runtime/components/behavior_component.hpp>
 #include <runtime/components/camera_component.hpp>
 #include <runtime/components/decal_component.hpp>
+#include <runtime/components/fluid_component.hpp>
 #include <runtime/components/foliage_component.hpp>
 #include <runtime/components/irradiance_volume_component.hpp>
 #include <runtime/components/light_component.hpp>
@@ -364,6 +365,26 @@ namespace
         rendering_engine::volume_settings& settings() const
         {
             return resolve().settings();
+        }
+    };
+
+    struct fluid_ref
+    {
+        node_ref owner;
+
+        runtime::fluid_component& resolve() const
+        {
+            return component_of<runtime::fluid_component>(owner, "fluid");
+        }
+
+        rendering_engine::fluid_source& source(int index) const
+        {
+            if (index < 1 || index > static_cast<int>(rendering_engine::max_fluid_sources))
+            {
+                raise("a fluid's source is numbered 1 to " + std::to_string(rendering_engine::max_fluid_sources) +
+                      ", not " + std::to_string(index));
+            }
+            return resolve().settings().sources[static_cast<std::size_t>(index - 1)];
         }
     };
 
@@ -708,6 +729,49 @@ namespace
         type["light_function_size"] =
             sol::property([](const light_ref& self) { return self.component().light_function_size(); },
                           [](const light_ref& self, float size) { self.component().set_light_function_size(size); });
+    }
+
+    void bind_fluid(sol::table& types)
+    {
+        sol::usertype<fluid_ref> type = types.new_usertype<fluid_ref>("fluid", sol::no_constructor);
+        type["play"] = [](const fluid_ref& self) { self.resolve().play(); };
+        type["pause"] = [](const fluid_ref& self) { self.resolve().pause(); };
+        type["reset"] = [](const fluid_ref& self) { self.resolve().reset(); };
+        type["playing"] = sol::property([](const fluid_ref& self) { return self.resolve().playing(); },
+                                        [](const fluid_ref& self, bool value) { self.resolve().set_playing(value); });
+        type["steps"] =
+            sol::property([](const fluid_ref& self) { return static_cast<double>(self.resolve().steps_run()); });
+        type["enabled"] = sol::property([](const fluid_ref& self) { return self.resolve().enabled; },
+                                        [](const fluid_ref& self, bool value) { self.resolve().enabled = value; });
+        type["density_scale"] =
+            sol::property([](const fluid_ref& self) { return self.resolve().look().density_scale; },
+                          [](const fluid_ref& self, float value) { self.resolve().look().density_scale = value; });
+        type["albedo"] =
+            sol::property([](const fluid_ref& self) { return self.resolve().look().albedo; },
+                          [](const fluid_ref& self, const math::vec3& value) { self.resolve().look().albedo = value; });
+        type["emission_strength"] =
+            sol::property([](const fluid_ref& self) { return self.resolve().look().emission_strength; },
+                          [](const fluid_ref& self, float value) { self.resolve().look().emission_strength = value; });
+        type["buoyancy"] =
+            sol::property([](const fluid_ref& self) { return self.resolve().settings().buoyancy; },
+                          [](const fluid_ref& self, float value) { self.resolve().settings().buoyancy = value; });
+        type["vorticity"] =
+            sol::property([](const fluid_ref& self) { return self.resolve().settings().vorticity; },
+                          [](const fluid_ref& self, float value) { self.resolve().settings().vorticity = value; });
+        type["cooling"] =
+            sol::property([](const fluid_ref& self) { return self.resolve().settings().cooling; },
+                          [](const fluid_ref& self, float value) { self.resolve().settings().cooling = value; });
+        type["source_rates"] = [](const fluid_ref& self, int index)
+        {
+            const rendering_engine::fluid_source& source = self.source(index);
+            return std::make_tuple(source.density_rate, source.temperature_rate);
+        };
+        type["set_source_rates"] = [](const fluid_ref& self, int index, float density_rate, float temperature_rate)
+        {
+            rendering_engine::fluid_source& source = self.source(index);
+            source.density_rate = density_rate;
+            source.temperature_rate = temperature_rate;
+        };
     }
 
     void bind_volume(sol::table& types)
@@ -2081,6 +2145,9 @@ namespace
         type["decal"] = runtime::scripting::function_member(
             type.lua_state(),
             [](const node_ref& self) { return component_ref<runtime::decal_component, decal_ref>(self); });
+        type["fluid"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const node_ref& self) { return component_ref<runtime::fluid_component, fluid_ref>(self); });
         type["volume"] = runtime::scripting::function_member(
             type.lua_state(),
             [](const node_ref& self) { return component_ref<runtime::volume_component, volume_ref>(self); });
@@ -2547,6 +2614,7 @@ void runtime::scripting::bind_world(sol::state& lua,
     bind_camera(types);
     bind_decal(types);
     bind_volume(types);
+    bind_fluid(types);
     bind_terrain(types);
     bind_foliage(types);
     bind_water(types);

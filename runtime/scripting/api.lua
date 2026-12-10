@@ -271,6 +271,8 @@ function node:decal() end
 function node:terrain() end
 ---@return volume?
 function node:volume() end
+---@return fluid?
+function node:fluid() end
 --- The node's particle effect, the handle get_component("particles") gives.
 ---@return particles?
 function node:particles() end
@@ -734,6 +736,35 @@ function animator:update_count() end
 ---@field albedo_map string path; assigning loads it, "" clears it
 ---@field normal_map string path; assigning loads it, "" clears it
 ---@field surface_map string path (glTF ORM: G roughness, B metalness); assigning loads it
+
+--- A grid fluid, smoke and fire simulated on the GPU in a box of cells standing on its node.
+---@class fluid
+---@field playing boolean whether the simulation runs
+---@field steps number the steps run since it was made or last reset (read only)
+---@field enabled boolean
+---@field density_scale number extinction per world unit at a density of 1
+---@field albedo vec3 the share of the extinguished light the smoke scatters, per channel
+---@field emission_strength number light emitted per world unit at 1500 K; 0 emits nothing
+---@field buoyancy number upward acceleration per kelvin of heat
+---@field vorticity number vorticity confinement's strength
+---@field cooling number the exponential rate heat is lost at, per second
+local fluid = {}
+--- Starts or resumes the simulation.
+function fluid:play() end
+--- Holds the simulation where it is.
+function fluid:pause() end
+--- Clears the grid to rest, empty, before its next step.
+function fluid:reset() end
+--- The density and temperature rates of a source, numbered 1 to 4.
+---@param index integer
+---@return number density_rate
+---@return number temperature_rate
+function fluid:source_rates(index) end
+--- Sets the density and temperature rates of a source, numbered 1 to 4.
+---@param index integer
+---@param density_rate number
+---@param temperature_rate number
+function fluid:set_source_rates(index, density_rate, temperature_rate) end
 
 --- A sparse volume: a NanoVDB file's density grid, and temperature grid where it has one, placed by its node
 --- and marched by the volumetric fog pass.

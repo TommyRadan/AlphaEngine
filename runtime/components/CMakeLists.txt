@@ -23,6 +23,8 @@ target_sources(alpha_world PRIVATE
     crowd_lane_component.hpp
     decal_component.cpp
     decal_component.hpp
+    fluid_component.cpp
+    fluid_component.hpp
     drawn_bounds.cpp
     drawn_bounds.hpp
     foliage_component.cpp
