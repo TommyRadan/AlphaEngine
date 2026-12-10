@@ -9,6 +9,7 @@
 #include <assets/color.hpp>
 #include <core/export.hpp>
 #include <core/math/vec2.hpp>
+#include <core/math/vec4.hpp>
 #include <rendering_engine/gpu/bind_group.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/materials/material.hpp>
@@ -57,9 +58,12 @@ namespace rendering_engine
         // x: the corner radius, y: the border width, in pixels.
         core::math::vec2 shape{0.0f, 0.0f};
         assets::color border_color{0, 0, 0, 0};
+        // The quad's gradient (rendering_engine/ui/gradient.hpp, gradient_vertex_parameters): x its mode, 0 for none,
+        // and the gradient's direction or centre in the rest. Its ramp is the quad's texture.
+        core::math::vec4 gradient{0.0f, 0.0f, 0.0f, 0.0f};
     };
 
-    static_assert(sizeof(ui_vertex) == 96, "ui_vertex must be packed vec2s and two RGBA8 colours");
+    static_assert(sizeof(ui_vertex) == 112, "ui_vertex must be packed vec2s, two RGBA8 colours and a vec4");
 
     // What a ui material does with the texture it samples.
     enum class ui_shading

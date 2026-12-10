@@ -14,6 +14,8 @@ target_sources(alpha_render PRIVATE
     element.hpp
     flex_layout.cpp
     flex_layout.hpp
+    gradient.cpp
+    gradient.hpp
     label.cpp
     label.hpp
     layout_rect.cpp

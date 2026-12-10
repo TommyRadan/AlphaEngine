@@ -108,6 +108,17 @@ namespace rendering_engine::ui
         const assets::color& get_border_color() const;
 
         /**
+         * @brief Fills the panel along @p gradient (rendering_engine/ui/gradient.hpp)
+         *        in place of a flat colour, tinted by the panel's colour,
+         *        over its background colour if it has one; nothing for a
+         *        flat fill. The panel uploads the gradient's ramp itself.
+         */
+        void set_background_gradient(const std::optional<style_gradient>& gradient);
+
+        /** @brief Draws the border along @p gradient, tinted by its colour, in place of a flat colour. */
+        void set_border_gradient(const std::optional<style_gradient>& gradient);
+
+        /**
          * @brief Draws the texture as a 9-slice: @p slice is the width of
          *        each border in pixels of both the image, which is
          *        @p image_size pixels large, and the panel; all zero draws
@@ -142,6 +153,10 @@ namespace rendering_engine::ui
 
     private:
         void release_owned_texture();
+        // Uploads @p gradient's ramp into @p ramp, releasing the one it held, or only releases it for none.
+        void set_ramp(gpu::texture& ramp,
+                      std::optional<style_gradient>& held,
+                      const std::optional<style_gradient>& gradient);
         // Queues the image's quads: one stretched over the panel, or nine of a 9-slice.
         void add_image(const sprite_quad& base);
 
@@ -160,6 +175,11 @@ namespace rendering_engine::ui
         float m_corner_radius{0.0f};
         float m_border_width{0.0f};
         assets::color m_border_color{0, 0, 0, 0};
+        std::optional<style_gradient> m_background_gradient;
+        std::optional<style_gradient> m_border_gradient;
+        // The gradients' ramps, uploaded and freed here.
+        gpu::texture m_background_ramp{};
+        gpu::texture m_border_ramp{};
         box_sides m_slice;
         core::math::vec2 m_image_size{0.0f, 0.0f};
         // Whether the batch's quad is out of date.

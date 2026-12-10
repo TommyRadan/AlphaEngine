@@ -19,6 +19,7 @@
 #include <rendering_engine/ui/layout_rect.hpp>
 #include <rendering_engine/ui/rich_text.hpp>
 #include <rendering_engine/ui/sprite_batch.hpp>
+#include <rendering_engine/ui/stylesheet.hpp>
 
 namespace assets
 {
@@ -183,6 +184,15 @@ namespace rendering_engine::ui
         void set_color(const assets::color& color);
         const assets::color& get_color() const;
 
+        /**
+         * @brief Draws the text along @p gradient (rendering_engine/ui/gradient.hpp)
+         *        across the box its glyphs cover, each glyph's corners
+         *        coloured where they fall along it, at the text colour's
+         *        opacity; nothing for the text colour. A rich run's own
+         *        colour and an icon keep theirs.
+         */
+        void set_text_gradient(const std::optional<style_gradient>& gradient);
+
         // Placement; see @ref layout_rect. @ref set_anchor pins both
         // anchors to @p anchor (text does not stretch).
         void set_position(const core::math::vec2& position);
@@ -269,6 +279,7 @@ namespace rendering_engine::ui
         std::uint64_t m_content_revision{1};
         layout_rect m_rect;
         assets::color m_color{255, 255, 255, 255};
+        std::optional<style_gradient> m_text_gradient;
         std::vector<glyph_quad> m_glyphs;
         // Whether the batch's quads are out of date.
         bool m_dirty{true};

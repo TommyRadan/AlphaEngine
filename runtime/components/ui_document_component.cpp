@@ -114,12 +114,28 @@ namespace runtime
                 {
                     panel.set_texture(rendering_engine::gpu::texture{});
                 }
-                panel.set_background(std::nullopt);
-                panel.set_color(faded(style.background_color.value_or(assets::color{255, 255, 255, 255}), opacity));
+                if (style.background_gradient)
+                {
+                    // The gradient is the fill, over the background colour when the style gives one too.
+                    panel.set_background(style.background_color
+                                             ? std::optional<assets::color>{faded(*style.background_color, opacity)}
+                                             : std::nullopt);
+                    panel.set_color(faded(assets::color{255, 255, 255, 255}, opacity));
+                }
+                else
+                {
+                    panel.set_background(std::nullopt);
+                    panel.set_color(faded(style.background_color.value_or(assets::color{255, 255, 255, 255}), opacity));
+                }
             }
+            panel.set_background_gradient(image == nullptr ? style.background_gradient : std::nullopt);
             entry.image = std::move(image);
             panel.set_corner_radius(style.border_radius * scale);
-            panel.set_border(style.border_width * scale, faded(style.border_color.value_or(style.color), opacity));
+            panel.set_border_gradient(style.border_gradient);
+            panel.set_border(style.border_width * scale,
+                             faded(style.border_gradient ? assets::color{255, 255, 255, 255}
+                                                         : style.border_color.value_or(style.color),
+                                   opacity));
         }
 
         // A font of a rich label's bold or italic runs, or null for none (or one that did not load).
@@ -199,6 +215,7 @@ namespace runtime
                             float scale)
         {
             label.set_color(faded(style.color, style.effective_opacity));
+            label.set_text_gradient(style.text_gradient);
             label.set_font_size(style.font_size * scale * entry.text_scale);
             label.set_point_scale(scale * entry.text_scale);
             if (label.is_rich())

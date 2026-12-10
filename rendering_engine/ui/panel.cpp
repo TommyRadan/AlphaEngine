@@ -6,9 +6,11 @@
 #include <array>
 #include <cstddef>
 #include <memory>
+#include <vector>
 
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/resources/texture_formats.hpp>
+#include <rendering_engine/ui/gradient.hpp>
 
 rendering_engine::ui::panel::panel(gpu::device& device, ui_material* mat, const core::math::vec2& size)
     : m_device{&device}, m_batch{mat},
@@ -19,6 +21,60 @@ rendering_engine::ui::panel::panel(gpu::device& device, ui_material* mat, const 
 rendering_engine::ui::panel::~panel()
 {
     release_owned_texture();
+    for (gpu::texture* ramp : {&m_background_ramp, &m_border_ramp})
+    {
+        if (ramp->valid())
+        {
+            m_device->destroy(*ramp);
+        }
+    }
+}
+
+void rendering_engine::ui::panel::set_ramp(gpu::texture& ramp,
+                                           std::optional<style_gradient>& held,
+                                           const std::optional<style_gradient>& gradient)
+{
+    if (held == gradient)
+    {
+        return;
+    }
+    held = gradient;
+    // As for an image, the device defers the release past any frame still reading the old ramp.
+    if (ramp.valid())
+    {
+        m_device->destroy(ramp);
+        ramp = {};
+    }
+    if (gradient)
+    {
+        const std::vector<assets::color> texels = bake_gradient_ramp(*gradient);
+        gpu::texture_descriptor descriptor{};
+        descriptor.dimension = gpu::texture_dimension::d2;
+        // The ramp's bytes are drawn as a flat colour's are, as UI images are: no decode.
+        descriptor.format = rgba8_format(assets::color_space::linear);
+        descriptor.width = static_cast<std::uint32_t>(texels.size());
+        descriptor.height = 1;
+        descriptor.mipmaps = false;
+        descriptor.min_filter = gpu::filter_mode::linear;
+        descriptor.mag_filter = gpu::filter_mode::linear;
+        descriptor.address_u = gpu::address_mode::clamp_edge;
+        descriptor.address_v = gpu::address_mode::clamp_edge;
+        descriptor.address_w = gpu::address_mode::clamp_edge;
+        ramp = m_device->create_texture(descriptor);
+        m_device->write_texture(ramp, texels.data(), texels.size() * sizeof(assets::color));
+    }
+    m_dirty = true;
+    changed();
+}
+
+void rendering_engine::ui::panel::set_background_gradient(const std::optional<style_gradient>& gradient)
+{
+    set_ramp(m_background_ramp, m_background_gradient, gradient);
+}
+
+void rendering_engine::ui::panel::set_border_gradient(const std::optional<style_gradient>& gradient)
+{
+    set_ramp(m_border_ramp, m_border_gradient, gradient);
 }
 
 void rendering_engine::ui::panel::release_owned_texture()
@@ -203,13 +259,32 @@ rendering_engine::ui_element_data rendering_engine::ui::panel::capture_quads()
         m_batch.clear();
         sprite_quad base = sprite_batch::quad_for(m_rect);
         base.corner_radius = m_corner_radius;
+        const bool border_gradient = m_border_ramp.valid() && m_border_width > 0.0f;
         if (!m_texture.valid())
         {
+            // A gradient fill draws over the background colour, if the panel has one.
+            if (m_background_ramp.valid() && m_background)
+            {
+                sprite_quad under = base;
+                under.color = *m_background;
+                m_batch.add(gpu::texture{}, under);
+            }
             sprite_quad fill = base;
             fill.color = m_color;
-            fill.border_width = m_border_width;
-            fill.border_color = m_border_color;
-            m_batch.add(gpu::texture{}, fill);
+            if (!border_gradient)
+            {
+                fill.border_width = m_border_width;
+                fill.border_color = m_border_color;
+            }
+            if (m_background_ramp.valid())
+            {
+                fill.gradient = gradient_vertex_parameters(*m_background_gradient, false);
+                m_batch.add(m_background_ramp, fill, true);
+            }
+            else
+            {
+                m_batch.add(gpu::texture{}, fill);
+            }
         }
         else
         {
@@ -220,7 +295,7 @@ rendering_engine::ui_element_data rendering_engine::ui::panel::capture_quads()
                 m_batch.add(gpu::texture{}, fill);
             }
             add_image(base);
-            if (m_border_width > 0.0f)
+            if (m_border_width > 0.0f && !border_gradient)
             {
                 // The border over the image: a transparent quad of the panel's shape, in a group drawn last.
                 sprite_quad border = base;
@@ -229,6 +304,16 @@ rendering_engine::ui_element_data rendering_engine::ui::panel::capture_quads()
                 border.border_color = m_border_color;
                 m_batch.add(gpu::texture{}, border, true);
             }
+        }
+        if (border_gradient)
+        {
+            // The border along its gradient, over everything else: a transparent quad of the panel's shape.
+            sprite_quad border = base;
+            border.color = assets::color{0, 0, 0, 0};
+            border.border_width = m_border_width;
+            border.border_color = m_border_color;
+            border.gradient = gradient_vertex_parameters(*m_border_gradient, true);
+            m_batch.add(m_border_ramp, border, true);
         }
         m_dirty = false;
     }
