@@ -79,4 +79,19 @@ namespace core
         }
         return os::write_file(target, data, size, &error);
     }
+
+    void directory_mount::list(const std::string& relative, std::vector<std::string>& names) const
+    {
+        os::list_files(relative.empty() ? m_root : native_path(relative), names);
+    }
+
+    bool directory_mount::remove(const std::string& relative, std::string& error)
+    {
+        if (!m_writable)
+        {
+            error = "the mount is read-only";
+            return false;
+        }
+        return os::remove_file(native_path(relative), &error);
+    }
 } // namespace core

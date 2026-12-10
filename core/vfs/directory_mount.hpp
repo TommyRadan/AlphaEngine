@@ -43,6 +43,9 @@ namespace core
         /** @brief Whether files may be written under the root, which is created on demand. */
         bool writable() const override;
         bool write(const std::string& relative, const void* data, std::size_t size, std::string& error) override;
+        void list(const std::string& relative, std::vector<std::string>& names) const override;
+        /** @brief Deletes the file, refused for a read-only mount. */
+        bool remove(const std::string& relative, std::string& error) override;
 
     private:
         std::filesystem::path m_root;

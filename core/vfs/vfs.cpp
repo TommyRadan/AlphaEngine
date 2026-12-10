@@ -397,6 +397,91 @@ namespace core
         return write_file(path, text.data(), text.size(), error);
     }
 
+    std::vector<std::string> vfs::list_directory(const std::filesystem::path& path) const
+    {
+        std::vector<std::string> names;
+        const bool root = path.empty() || path == ".";
+        if (!root && is_native(path))
+        {
+            os::list_files(path, names);
+        }
+        else
+        {
+            const std::optional<virtual_location> location =
+                root ? std::optional<virtual_location>{virtual_location{}} : mount_relative(path);
+            if (!location.has_value())
+            {
+                return names;
+            }
+            {
+                std::shared_lock lock{m_mutex};
+                for (const mount_entry& entry : m_mounts)
+                {
+                    if (root)
+                    {
+                        if (entry.prefix.empty())
+                        {
+                            entry.mount->list({}, names);
+                        }
+                    }
+                    else if (std::optional<std::string> held = path_in(entry, *location); held.has_value())
+                    {
+                        entry.mount->list(*held, names);
+                    }
+                }
+            }
+            if (names.empty() && location->prefix.empty())
+            {
+                os::list_files(root ? std::filesystem::path{"."} : path, names);
+            }
+        }
+        std::sort(names.begin(), names.end());
+        names.erase(std::unique(names.begin(), names.end()), names.end());
+        return names;
+    }
+
+    bool vfs::remove_file(const std::filesystem::path& path, std::string* error)
+    {
+        std::string reason;
+        bool ok = false;
+        if (is_native(path))
+        {
+            ok = os::remove_file(path, &reason);
+        }
+        else if (const std::optional<virtual_location> location = mount_relative(path); !location.has_value())
+        {
+            reason = "path escapes the mount";
+        }
+        else
+        {
+            bool held_by_mount = false;
+            {
+                std::shared_lock lock{m_mutex};
+                if (auto [mount, held] = find_locked(*location); mount != nullptr)
+                {
+                    held_by_mount = true;
+                    ok = mount->remove(held, reason);
+                }
+            }
+            if (!held_by_mount)
+            {
+                if (location->prefix.empty())
+                {
+                    ok = os::remove_file(path, &reason);
+                }
+                else
+                {
+                    reason = "no mount holds " + os::generic_path_to_utf8(path);
+                }
+            }
+        }
+        if (!ok && error != nullptr)
+        {
+            *error = reason;
+        }
+        return ok;
+    }
+
     std::optional<std::string> vfs::virtual_path(const std::filesystem::path& native) const
     {
         const std::string target = canonical_form(native);

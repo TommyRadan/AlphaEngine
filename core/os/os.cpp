@@ -232,6 +232,41 @@ namespace core::os
         return std::filesystem::is_regular_file(path, error);
     }
 
+    void list_files(const std::filesystem::path& directory, std::vector<std::string>& names)
+    {
+        std::error_code error;
+        for (std::filesystem::directory_iterator it{directory, error}, end; !error && it != end; it.increment(error))
+        {
+            std::error_code type_error;
+            if (it->is_regular_file(type_error))
+            {
+                names.push_back(path_to_utf8(it->path().filename()));
+            }
+        }
+    }
+
+    bool remove_file(const std::filesystem::path& path, std::string* error)
+    {
+        std::error_code failure;
+        if (!std::filesystem::is_regular_file(path, failure))
+        {
+            if (error != nullptr)
+            {
+                *error = "no such file: " + path_to_utf8(path);
+            }
+            return false;
+        }
+        if (!std::filesystem::remove(path, failure))
+        {
+            if (error != nullptr)
+            {
+                *error = "cannot delete " + path_to_utf8(path) + ": " + failure.message();
+            }
+            return false;
+        }
+        return true;
+    }
+
     std::optional<std::filesystem::file_time_type> last_write_time(const std::filesystem::path& path)
     {
         std::error_code error;

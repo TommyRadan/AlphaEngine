@@ -133,6 +133,20 @@ namespace core::os
     /** @brief Whether a regular file exists at @p path. Never throws. */
     ALPHA_API bool file_exists(const std::filesystem::path& path);
 
+    /**
+     * @brief Appends to @p names the UTF-8 name of each regular file directly
+     *        in the directory @p directory, in no set order; nothing when it
+     *        is no directory. Never throws.
+     */
+    ALPHA_API void list_files(const std::filesystem::path& directory, std::vector<std::string>& names);
+
+    /**
+     * @brief Deletes the regular file at @p path.
+     * @param error When non-null, receives a one-line reason on failure.
+     * @return false when there is no such file or it cannot be deleted. Never throws.
+     */
+    ALPHA_API bool remove_file(const std::filesystem::path& path, std::string* error = nullptr);
+
     /** @brief The last modification time of @p path, or @c std::nullopt when it cannot be read. Never throws. */
     ALPHA_API std::optional<std::filesystem::file_time_type> last_write_time(const std::filesystem::path& path);
 } // namespace core::os

@@ -263,6 +263,19 @@ namespace core
         return "archive " + os::path_to_utf8(m_archive) + " (" + std::to_string(m_entries.size()) + " files)";
     }
 
+    void archive_mount::list(const std::string& relative, std::vector<std::string>& names) const
+    {
+        const std::string lead = relative.empty() ? std::string{} : relative + "/";
+        for (auto it = m_entries.lower_bound(lead); it != m_entries.end() && it->first.starts_with(lead); ++it)
+        {
+            const std::string_view rest = std::string_view{it->first}.substr(lead.size());
+            if (!rest.empty() && rest.find('/') == std::string_view::npos)
+            {
+                names.emplace_back(rest);
+            }
+        }
+    }
+
     bool archive_mount::exists(const std::string& relative) const
     {
         return find(relative) != nullptr;

@@ -103,6 +103,30 @@ namespace core
             error = "the mount is read-only";
             return false;
         }
+
+        /**
+         * @brief Appends to @p names the name of each file directly in the
+         *        directory @p relative (empty for the mount's root), in no set
+         *        order; subdirectories are not listed. The default lists
+         *        nothing, for a mount that cannot enumerate its files.
+         */
+        virtual void list(const std::string& relative, std::vector<std::string>& names) const
+        {
+            (void)relative;
+            (void)names;
+        }
+
+        /**
+         * @brief Deletes the file at @p relative.
+         * @return false with @p error set when it cannot be deleted; the
+         *         default refuses, for a read-only mount.
+         */
+        virtual bool remove(const std::string& relative, std::string& error)
+        {
+            (void)relative;
+            error = "the mount is read-only";
+            return false;
+        }
     };
 
     /**
@@ -229,6 +253,28 @@ namespace core
 
         /** @brief @ref write_file of @p text. */
         bool write_text_file(const std::filesystem::path& path, std::string_view text, std::string* error = nullptr);
+
+        /**
+         * @brief The names of the files directly in the directory @p path,
+         *        sorted and each once: a native directory's when @p path is
+         *        absolute, otherwise those of every mount that can hold the
+         *        path (a file shadowed in one mount is still listed once),
+         *        falling back to the directory relative to the working
+         *        directory, as reads do, when no mount lists any for an
+         *        unprefixed path. Subdirectories are not listed.
+         */
+        std::vector<std::string> list_directory(const std::filesystem::path& path) const;
+
+        /**
+         * @brief Deletes the file @p path names: the native file when
+         *        absolute, otherwise the one the highest-priority mount
+         *        holding it holds, which must be writable, or the file
+         *        relative to the working directory when no mount holds an
+         *        unprefixed path.
+         * @param error When non-null, receives a one-line reason on failure.
+         * @return false when there is no such file or it cannot be deleted.
+         */
+        bool remove_file(const std::filesystem::path& path, std::string* error = nullptr);
 
         /**
          * @brief The mount-relative path that reaches the native file
