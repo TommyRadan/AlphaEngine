@@ -42,6 +42,7 @@ The engine logs at `error` while the tests run, since several of them feed it ma
   - `plugin_manifest_tests.cmake`, with no build, the rules of a plugin's manifest and of the engine versions it supports;
   - `package_dlc_tests.cmake`, with no build, the packaging of a game's chunks that do not ship, each taken out of its install folder and zipped on its own (`cmake/package_dlc.cmake`);
   - `package_patch_tests.cmake`, with no build, the packaging of a game's content patches, taken out of its install folder and zipped on their own (`cmake/package_patch.cmake`);
+  - `package_web_tests.cmake`, with no build and no Emscripten, the finishing of a web game's install folder (`cmake/package_web.cmake`): its `_headers` for a threaded and a single-threaded build, its `index.html`, and the folders it refuses;
   - `runtime_files_tests.cmake`, which configures and builds a project of stub executables with Ninja (it needs ninja and a C compiler) to check that each run-time file `alpha_add_game()` copies reaches a directory several executables share through one build command,
     in the configurations that copy it alone, in a single-config and a multi-config build.
 - `scripts/` — tests of the engine's scripts in Python's `unittest`, which `scripts/check.sh` and CI's `tests` job run: `serve_web_tests.py`, the web package server (`scripts/serve_web.py`) over a real socket, its headers, ranges and folder boundary.

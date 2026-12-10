@@ -114,6 +114,8 @@ endforeach()
 # The page a game's executable is written into (<game>.html): its canvas, its
 # console output, and the command line it hands the engine, taken from the
 # page's URL query (?--frames=60&--backend=null).
+# A game names a page of its own by setting ALPHAENGINE_WEB_SHELL before
+# alpha_add_game(), which reads it in the game's directory.
 set(ALPHAENGINE_WEB_SHELL "${CMAKE_CURRENT_LIST_DIR}/web/shell.html" CACHE INTERNAL
     "The page alpha_add_game() writes a web game into")
 set(ALPHAENGINE_WEB_PRE_JS "${CMAKE_CURRENT_LIST_DIR}/web/arguments.js" CACHE INTERNAL

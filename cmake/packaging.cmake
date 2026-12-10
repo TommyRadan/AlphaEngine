@@ -73,6 +73,15 @@
 # Release folder, which is what gets distributed, never carries a
 # development tool.
 #
+# A web game's folder (the web build, cmake/web.cmake) is what a web host
+# serves: the page <game>.html, again as index.html, its <game>.js,
+# <game>.wasm and <game>.data, project.json and the content cooked into
+# content.apak, which the engine reads by range over HTTP (the web package
+# is always archived), with the chunks and patches handled as on the
+# desktop, and a _headers file naming the headers the host sends
+# (package_web.cmake), which also fails the install on a folder lacking one
+# of those files or carrying a shader compiler or a native library.
+#
 # Each game's files are installed under a component of its name, so a
 # build with several games stages one with `cmake --install <build>
 # --component <game>`; without a prefix given on the command line the
@@ -131,13 +140,10 @@ function(alpha_package_game game)
     if(NOT TARGET ${game})
         message(FATAL_ERROR "alpha_package_game(${game}): no target ${game}; define it with alpha_add_game() first")
     endif()
-    # A web game is its page, script, module and preloaded content beside
-    # one another in the build (cmake/web.cmake); nothing is installed or
-    # zipped for it.
+    # The web build reads its content from one archive over HTTP
+    # (platform/web_content.hpp), so its package is always archived.
     if(EMSCRIPTEN)
-        message(STATUS "alpha_package_game(${game}): the web build packages no game; "
-            "serve ${game}.html, .js, .wasm and .data from its build directory")
-        return()
+        set(arg_ARCHIVE ON)
     endif()
     get_property(packaged GLOBAL PROPERTY ALPHAENGINE_PACKAGED_GAMES)
     if(game IN_LIST packaged)
@@ -166,131 +172,147 @@ function(alpha_package_game game)
         set(CMAKE_INSTALL_PREFIX "${CMAKE_BINARY_DIR}/install" CACHE PATH "Install directory" FORCE)
     endif()
 
-    # The RPATH of the executable, and of the shared engine, is their own
-    # directory ($ORIGIN, @loader_path): the shared engine and SDL's shared
-    # library are installed there (ALPHAENGINE_SHARED; every other
-    # dependency but the system's is linked statically), and on macOS the
-    # Vulkan loader, under the name the executable asks for.
-    # An installed engine package's shared engine is an imported target,
-    # installed from the package as it is.
-    set(installed_targets ${game})
-    set(shared_imported OFF)
-    if(TARGET AlphaEngine::engine_shared)
-        get_target_property(shared_imported AlphaEngine::engine_shared IMPORTED)
-        if(NOT shared_imported)
-            list(APPEND installed_targets alpha_engine_shared)
-        endif()
-    endif()
-    if(APPLE)
-        set_target_properties(${installed_targets} PROPERTIES INSTALL_RPATH "@loader_path")
-        get_property(vulkan_loader GLOBAL PROPERTY ALPHAENGINE_VULKAN_LOADER)
-        if(vulkan_loader)
-            install(FILES "${vulkan_loader}" DESTINATION . RENAME libvulkan.1.dylib COMPONENT ${game})
-        endif()
-    elseif(UNIX)
-        set_target_properties(${installed_targets} PROPERTIES INSTALL_RPATH "$ORIGIN")
-    endif()
-    # The shared engine and SDL's shared library beside the executable;
-    # their import libraries (on Windows) are no part of the game.
-    if(shared_imported)
-        install(IMPORTED_RUNTIME_ARTIFACTS AlphaEngine::engine_shared AlphaEngine::SDL3-shared
-            RUNTIME DESTINATION . COMPONENT ${game}
-            LIBRARY DESTINATION . COMPONENT ${game})
-    elseif(TARGET AlphaEngine::engine_shared)
-        install(TARGETS alpha_engine_shared SDL3-shared
-            RUNTIME DESTINATION . COMPONENT ${game}
-            LIBRARY DESTINATION . COMPONENT ${game}
-            ARCHIVE DESTINATION lib COMPONENT ${game}_development EXCLUDE_FROM_ALL)
-    endif()
-
-    if(WIN32)
-        # The DLLs the executable loads, found at install time by walking
-        # its imports and resolving them through PATH: what a MinGW (MSYS2)
-        # toolchain links dynamically, and any shared dependency added
-        # later. The OS's own DLLs (API sets, System32, SysWOW64) and the
-        # Vulkan loader, which comes with the GPU driver, are left out,
-        # matched case-insensitively and with either slash, and so are the
-        # shared engine and SDL's shared library, installed above.
-        install(TARGETS ${game}
-            RUNTIME_DEPENDENCIES
-                PRE_EXCLUDE_REGEXES "^[Aa][Pp][Ii]-[Mm][Ss]-" "^[Ee][Xx][Tt]-[Mm][Ss]-" "^[Vv][Uu][Ll][Kk][Aa][Nn]-1\\.[Dd][Ll][Ll]$"
-                    "^[Aa][Ll][Pp][Hh][Aa][Ee][Nn][Gg][Ii][Nn][Ee]\\.[Dd][Ll][Ll]$" "^[Ss][Dd][Ll]3\\.[Dd][Ll][Ll]$"
-                POST_EXCLUDE_REGEXES "[/\\\\][Ss][Yy][Ss][Tt][Ee][Mm]32[/\\\\]" "[/\\\\][Ss][Yy][Ss][Ww][Oo][Ww]64[/\\\\]"
-            RUNTIME DESTINATION . COMPONENT ${game})
-
-        # The MSVC runtime (vcruntime, msvcp, ...), which lives in System32
-        # on a machine that has it and so is excluded above. Every
-        # configuration but Debug (Development included) uses the
-        # redistributable runtime; a Debug executable uses the debug
-        # runtime, which is not redistributable and comes with Visual
-        # Studio.
-        if(MSVC)
-            set(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP TRUE)
-            include(InstallRequiredSystemLibraries)
-            if(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS)
-                install(PROGRAMS ${CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS}
-                    DESTINATION .
-                    CONFIGURATIONS Development Release RelWithDebInfo MinSizeRel
-                    COMPONENT ${game})
+    if(EMSCRIPTEN)
+        # The page, its script, its module and the package of the files it
+        # preloads (cmake/web.cmake); the content is cooked below, as on the
+        # desktop.
+        install(FILES
+                "$<TARGET_FILE:${game}>"
+                "$<TARGET_FILE_DIR:${game}>/$<TARGET_FILE_BASE_NAME:${game}>.js"
+                "$<TARGET_FILE_DIR:${game}>/$<TARGET_FILE_BASE_NAME:${game}>.wasm"
+            DESTINATION .
+            COMPONENT ${game})
+        install(FILES "$<TARGET_FILE_DIR:${game}>/$<TARGET_FILE_BASE_NAME:${game}>.data"
+            DESTINATION .
+            COMPONENT ${game}
+            OPTIONAL)
+    else()
+        # The RPATH of the executable, and of the shared engine, is their own
+        # directory ($ORIGIN, @loader_path): the shared engine and SDL's shared
+        # library are installed there (ALPHAENGINE_SHARED; every other
+        # dependency but the system's is linked statically), and on macOS the
+        # Vulkan loader, under the name the executable asks for.
+        # An installed engine package's shared engine is an imported target,
+        # installed from the package as it is.
+        set(installed_targets ${game})
+        set(shared_imported OFF)
+        if(TARGET AlphaEngine::engine_shared)
+            get_target_property(shared_imported AlphaEngine::engine_shared IMPORTED)
+            if(NOT shared_imported)
+                list(APPEND installed_targets alpha_engine_shared)
             endif()
         endif()
-    else()
-        install(TARGETS ${game} RUNTIME DESTINATION . COMPONENT ${game})
-    endif()
+        if(APPLE)
+            set_target_properties(${installed_targets} PROPERTIES INSTALL_RPATH "@loader_path")
+            get_property(vulkan_loader GLOBAL PROPERTY ALPHAENGINE_VULKAN_LOADER)
+            if(vulkan_loader)
+                install(FILES "${vulkan_loader}" DESTINATION . RENAME libvulkan.1.dylib COMPONENT ${game})
+            endif()
+        elseif(UNIX)
+            set_target_properties(${installed_targets} PROPERTIES INSTALL_RPATH "$ORIGIN")
+        endif()
+        # The shared engine and SDL's shared library beside the executable;
+        # their import libraries (on Windows) are no part of the game.
+        if(shared_imported)
+            install(IMPORTED_RUNTIME_ARTIFACTS AlphaEngine::engine_shared AlphaEngine::SDL3-shared
+                RUNTIME DESTINATION . COMPONENT ${game}
+                LIBRARY DESTINATION . COMPONENT ${game})
+        elseif(TARGET AlphaEngine::engine_shared)
+            install(TARGETS alpha_engine_shared SDL3-shared
+                RUNTIME DESTINATION . COMPONENT ${game}
+                LIBRARY DESTINATION . COMPONENT ${game}
+                ARCHIVE DESTINATION lib COMPONENT ${game}_development EXCLUDE_FROM_ALL)
+        endif()
 
-    install(FILES
-            "$<TARGET_FILE_DIR:${game}>/VkLayer_khronos_validation.json"
-            "$<TARGET_FILE_DIR:${game}>/${CMAKE_SHARED_LIBRARY_PREFIX}VkLayer_khronos_validation${CMAKE_SHARED_LIBRARY_SUFFIX}"
-        DESTINATION .
-        CONFIGURATIONS Debug Development
-        COMPONENT ${game}
-        OPTIONAL)
+        if(WIN32)
+            # The DLLs the executable loads, found at install time by walking
+            # its imports and resolving them through PATH: what a MinGW (MSYS2)
+            # toolchain links dynamically, and any shared dependency added
+            # later. The OS's own DLLs (API sets, System32, SysWOW64) and the
+            # Vulkan loader, which comes with the GPU driver, are left out,
+            # matched case-insensitively and with either slash, and so are the
+            # shared engine and SDL's shared library, installed above.
+            install(TARGETS ${game}
+                RUNTIME_DEPENDENCIES
+                    PRE_EXCLUDE_REGEXES "^[Aa][Pp][Ii]-[Mm][Ss]-" "^[Ee][Xx][Tt]-[Mm][Ss]-" "^[Vv][Uu][Ll][Kk][Aa][Nn]-1\\.[Dd][Ll][Ll]$"
+                        "^[Aa][Ll][Pp][Hh][Aa][Ee][Nn][Gg][Ii][Nn][Ee]\\.[Dd][Ll][Ll]$" "^[Ss][Dd][Ll]3\\.[Dd][Ll][Ll]$"
+                    POST_EXCLUDE_REGEXES "[/\\\\][Ss][Yy][Ss][Tt][Ee][Mm]32[/\\\\]" "[/\\\\][Ss][Yy][Ss][Ww][Oo][Ww]64[/\\\\]"
+                RUNTIME DESTINATION . COMPONENT ${game})
 
-    # The shader compiler's library, which a tools build (Debug,
-    # Development) loads from its own directory to compile shaders at run
-    # time (see cmake/dxc.cmake), and on Windows its validator, which
-    # alpha_add_game() copies beside the executable in such a build. Every
-    # other configuration runs on the variants alpha_shaderc precompiled,
-    # each DXIL one carrying the reflection the Direct3D 12 backend reads,
-    # so it carries neither; without the tools (ALPHAENGINE_WITH_TOOLS,
-    # features.cmake) no configuration does.
-    get_property(dxc_library_name GLOBAL PROPERTY ALPHAENGINE_DXC_LIBRARY_NAME)
-    get_property(dxc_validator GLOBAL PROPERTY ALPHAENGINE_DXC_VALIDATOR_FILE)
-    get_property(engine_features GLOBAL PROPERTY ALPHAENGINE_FEATURES)
-    if(dxc_library_name AND "tools" IN_LIST engine_features)
-        install(FILES "$<TARGET_FILE_DIR:${game}>/${dxc_library_name}"
+            # The MSVC runtime (vcruntime, msvcp, ...), which lives in System32
+            # on a machine that has it and so is excluded above. Every
+            # configuration but Debug (Development included) uses the
+            # redistributable runtime; a Debug executable uses the debug
+            # runtime, which is not redistributable and comes with Visual
+            # Studio.
+            if(MSVC)
+                set(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP TRUE)
+                include(InstallRequiredSystemLibraries)
+                if(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS)
+                    install(PROGRAMS ${CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS}
+                        DESTINATION .
+                        CONFIGURATIONS Development Release RelWithDebInfo MinSizeRel
+                        COMPONENT ${game})
+                endif()
+            endif()
+        else()
+            install(TARGETS ${game} RUNTIME DESTINATION . COMPONENT ${game})
+        endif()
+
+        install(FILES
+                "$<TARGET_FILE_DIR:${game}>/VkLayer_khronos_validation.json"
+                "$<TARGET_FILE_DIR:${game}>/${CMAKE_SHARED_LIBRARY_PREFIX}VkLayer_khronos_validation${CMAKE_SHARED_LIBRARY_SUFFIX}"
             DESTINATION .
             CONFIGURATIONS Debug Development
-            COMPONENT ${game})
-        if(dxc_validator)
-            install(FILES "$<TARGET_FILE_DIR:${game}>/dxil.dll"
+            COMPONENT ${game}
+            OPTIONAL)
+
+        # The shader compiler's library, which a tools build (Debug,
+        # Development) loads from its own directory to compile shaders at run
+        # time (see cmake/dxc.cmake), and on Windows its validator, which
+        # alpha_add_game() copies beside the executable in such a build. Every
+        # other configuration runs on the variants alpha_shaderc precompiled,
+        # each DXIL one carrying the reflection the Direct3D 12 backend reads,
+        # so it carries neither; without the tools (ALPHAENGINE_WITH_TOOLS,
+        # features.cmake) no configuration does.
+        get_property(dxc_library_name GLOBAL PROPERTY ALPHAENGINE_DXC_LIBRARY_NAME)
+        get_property(dxc_validator GLOBAL PROPERTY ALPHAENGINE_DXC_VALIDATOR_FILE)
+        get_property(engine_features GLOBAL PROPERTY ALPHAENGINE_FEATURES)
+        if(dxc_library_name AND "tools" IN_LIST engine_features)
+            install(FILES "$<TARGET_FILE_DIR:${game}>/${dxc_library_name}"
                 DESTINATION .
                 CONFIGURATIONS Debug Development
                 COMPONENT ${game})
+            if(dxc_validator)
+                install(FILES "$<TARGET_FILE_DIR:${game}>/dxil.dll"
+                    DESTINATION .
+                    CONFIGURATIONS Debug Development
+                    COMPONENT ${game})
+            endif()
         endif()
-    endif()
 
-    # The game module libraries the game runs, its own and its plugins'
-    # (alpha_add_game(... MODULE_LIBRARIES / PLUGINS)): with the shared
-    # engine, beside the executable, where the application finds a library
-    # the project names by its name alone; with the static engine they are
-    # linked into the executable, and nothing is installed for them.
-    get_target_property(module_libraries ${game} ALPHAENGINE_MODULE_LIBRARIES)
-    if(NOT module_libraries)
-        set(module_libraries "")
+        # The game module libraries the game runs, its own and its plugins'
+        # (alpha_add_game(... MODULE_LIBRARIES / PLUGINS)): with the shared
+        # engine, beside the executable, where the application finds a library
+        # the project names by its name alone; with the static engine they are
+        # linked into the executable, and nothing is installed for them.
+        get_target_property(module_libraries ${game} ALPHAENGINE_MODULE_LIBRARIES)
+        if(NOT module_libraries)
+            set(module_libraries "")
+        endif()
+        foreach(module_library IN LISTS module_libraries)
+            get_target_property(module_library_type ${module_library} TYPE)
+            if(NOT module_library_type STREQUAL "MODULE_LIBRARY")
+                continue()
+            endif()
+            if(APPLE)
+                set_target_properties(${module_library} PROPERTIES INSTALL_RPATH "@loader_path")
+            elseif(UNIX)
+                set_target_properties(${module_library} PROPERTIES INSTALL_RPATH "$ORIGIN")
+            endif()
+            install(TARGETS ${module_library} LIBRARY DESTINATION . COMPONENT ${game})
+        endforeach()
     endif()
-    foreach(module_library IN LISTS module_libraries)
-        get_target_property(module_library_type ${module_library} TYPE)
-        if(NOT module_library_type STREQUAL "MODULE_LIBRARY")
-            continue()
-        endif()
-        if(APPLE)
-            set_target_properties(${module_library} PROPERTIES INSTALL_RPATH "@loader_path")
-        elseif(UNIX)
-            set_target_properties(${module_library} PROPERTIES INSTALL_RPATH "$ORIGIN")
-        endif()
-        install(TARGETS ${module_library} LIBRARY DESTINATION . COMPONENT ${game})
-    endforeach()
 
     # The cooked content and the project.json that names it, which
     # alpha_cook writes into the install folder.
@@ -353,6 +375,26 @@ function(alpha_package_game game)
                 RESULT_VARIABLE alpha_patch_result)
             if(NOT alpha_patch_result EQUAL 0)
                 message(FATAL_ERROR \"Packaging the content patch of ${project} failed (exit \${alpha_patch_result})\")
+            endif()"
+            COMPONENT ${game})
+    endif()
+
+    # The web package's index.html and _headers, and the check of what the
+    # folder holds (package_web.cmake).
+    if(EMSCRIPTEN)
+        if(ALPHAENGINE_WEB_THREADS)
+            set(web_threads ON)
+        else()
+            set(web_threads OFF)
+        endif()
+        install(CODE "
+            execute_process(
+                COMMAND \"${CMAKE_COMMAND}\" \"-DFOLDER=\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}\"
+                    \"-DPAGE=$<TARGET_FILE_NAME:${game}>\" -DTHREADS=${web_threads}
+                    -P \"${CMAKE_CURRENT_FUNCTION_LIST_DIR}/package_web.cmake\"
+                RESULT_VARIABLE alpha_web_result)
+            if(NOT alpha_web_result EQUAL 0)
+                message(FATAL_ERROR \"Packaging ${game} for the web failed (exit \${alpha_web_result})\")
             endif()"
             COMPONENT ${game})
     endif()

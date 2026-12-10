@@ -444,6 +444,20 @@ if [ -z "$game_dir" ]; then
     fi
 fi
 
+# ---- web packages -------------------------------------------------------
+# The finishing of a web game's install folder, its _headers and index.html and the check of what it holds
+# (cmake/package_web.cmake), in CMake's script mode.
+if [ -z "$game_dir" ]; then
+    section "web packages"
+    web_package_dir="$repo_root/$build_dir/package-web"
+    mkdir -p "$web_package_dir"
+    if cmake -DWORK_DIR="$web_package_dir" -P tests/cmake/package_web_tests.cmake > "$log_dir/package-web.log" 2>&1; then
+        record "web packages" pass
+    else
+        record "web packages" FAIL "see ${log_dir#"$repo_root"/}/package-web.log"
+    fi
+fi
+
 # ---- web package server -------------------------------------------------
 # The server of a web game's package folder (scripts/serve_web.py): its headers, ranges and folder boundary.
 if [ -z "$game_dir" ]; then
