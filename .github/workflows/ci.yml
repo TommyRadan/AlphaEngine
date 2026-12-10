@@ -317,8 +317,9 @@ jobs:
   # paths, loose and archived, and fails unless each pair of cooks is the
   # same bytes (scripts/compare_cook.py), checks the rules of a plugin's
   # manifest (tests/cmake/plugin_manifest_tests.cmake, in CMake's script
-  # mode), the packaging of a game's downloadable chunks
-  # (tests/cmake/package_dlc_tests.cmake, likewise) and the copies of the run-time files beside executables, each
+  # mode), the packaging of a game's downloadable chunks and content
+  # patches (tests/cmake/package_dlc_tests.cmake and
+  # package_patch_tests.cmake, likewise) and the copies of the run-time files beside executables, each
   # reaching a directory several executables share through one build
   # command (tests/cmake/runtime_files_tests.cmake, a project of stub
   # executables it builds with Ninja). The sanitizer entry's leak check
@@ -449,6 +450,10 @@ jobs:
       - name: Downloadable chunk packaging
         if: matrix.name == 'plain'
         run: cmake -DWORK_DIR="${RUNNER_TEMP}/package-dlc" -P tests/cmake/package_dlc_tests.cmake
+
+      - name: Content patch packaging
+        if: matrix.name == 'plain'
+        run: cmake -DWORK_DIR="${RUNNER_TEMP}/package-patch" -P tests/cmake/package_patch_tests.cmake
 
       - name: Run-time file copies
         if: matrix.name == 'plain'

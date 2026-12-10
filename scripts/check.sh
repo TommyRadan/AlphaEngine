@@ -429,6 +429,20 @@ if [ -z "$game_dir" ]; then
     fi
 fi
 
+# ---- content patches ----------------------------------------------------
+# The packaging of a game's content patches, taken out of its install folder and zipped on their own
+# (cmake/package_patch.cmake), in CMake's script mode.
+if [ -z "$game_dir" ]; then
+    section "content patches"
+    patch_dir="$repo_root/$build_dir/package-patch"
+    mkdir -p "$patch_dir"
+    if cmake -DWORK_DIR="$patch_dir" -P tests/cmake/package_patch_tests.cmake > "$log_dir/package-patch.log" 2>&1; then
+        record "content patches" pass
+    else
+        record "content patches" FAIL "see ${log_dir#"$repo_root"/}/package-patch.log"
+    fi
+fi
+
 # ---- run-time files -----------------------------------------------------
 # The copies of the run-time files beside executables (cmake/AlphaEngineGame.cmake), each reaching a directory several
 # executables share through one build command: a project of stub executables configured and built with Ninja, from

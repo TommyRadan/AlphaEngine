@@ -54,6 +54,48 @@ namespace assets
         return true;
     }
 
+    std::string patch_archive_name(std::string_view chunk, std::string_view version)
+    {
+        std::string name = "content.";
+        if (!chunk.empty() && chunk != "base")
+        {
+            name.append(chunk).append(".");
+        }
+        name.append("patch.").append(version).append(".apak");
+        return name;
+    }
+
+    std::optional<content_patch_info> read_content_patch_info(std::string_view asset_manifest_text)
+    {
+        const nlohmann::json document = nlohmann::json::parse(asset_manifest_text, nullptr, false);
+        if (!document.is_object())
+        {
+            return std::nullopt;
+        }
+        const auto patch = document.find(content_patch_key);
+        if (patch == document.end() || !patch->is_object())
+        {
+            return std::nullopt;
+        }
+        content_patch_info info;
+        for (const auto& [key, field] : {std::pair{"content_version", &info.content_version},
+                                         std::pair{"base_version", &info.base_version},
+                                         std::pair{"chunk", &info.chunk}})
+        {
+            const auto value = patch->find(key);
+            if (value == patch->end() || !value->is_string())
+            {
+                return std::nullopt;
+            }
+            *field = value->get<std::string>();
+        }
+        if (!valid_content_version(info.content_version) || !valid_content_version(info.base_version))
+        {
+            return std::nullopt;
+        }
+        return info;
+    }
+
     std::optional<std::map<std::string, release_entry>> release_entries_of(const std::filesystem::path& root)
     {
         std::map<std::string, release_entry> entries;
