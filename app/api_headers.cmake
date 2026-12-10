@@ -200,6 +200,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     rendering_engine/scene_index.hpp
     rendering_engine/ui/document.hpp
     rendering_engine/ui/element.hpp
+    rendering_engine/ui/flex_layout.hpp
     rendering_engine/ui/label.hpp
     rendering_engine/ui/layout_rect.hpp
     rendering_engine/ui/panel.hpp

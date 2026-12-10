@@ -99,6 +99,7 @@
 #include <assets/color.hpp>
 #include <core/export.hpp>
 #include <core/math/vec2.hpp>
+#include <rendering_engine/ui/flex_layout.hpp>
 #include <rendering_engine/ui/layout_rect.hpp>
 #include <rendering_engine/ui/stylesheet.hpp>
 
@@ -240,6 +241,12 @@ namespace rendering_engine::ui
         float font_size{16.0f};
         /** @brief Every property of the widget's style, its cascade resolved. */
         computed_style style;
+        /**
+         * @brief Whether its parent's flex or grid layout placed it: its rect
+         *        is the box the layout gave it, pinned to the parent's
+         *        top-left corner, rather than its own.
+         */
+        bool in_flow{false};
 
         static constexpr std::size_t npos = static_cast<std::size_t>(-1);
     };
@@ -259,6 +266,38 @@ namespace rendering_engine::ui
      *        document's own cascade.
      */
     ALPHA_API std::vector<placed_widget> place_document(const document& doc, std::span<const computed_style> styles);
+
+    /** @brief What a document is laid out against besides its styles. */
+    struct layout_context
+    {
+        /** @brief The drawable, in pixels; zero lays out against 1280 by 720. */
+        core::math::vec2 drawable{0.0f, 0.0f};
+        /** @brief Pixels per UI point: the display's scale times the game's @c ui.scale. */
+        float scale{1.0f};
+        /** @brief The pixels of each edge of the drawable outside the display's safe area. */
+        box_sides safe_area;
+        /** @brief Points a @c safe-area widget keeps from the safe area's edges besides. */
+        float safe_area_margin{0.0f};
+        /** @brief Each widget's content size, by its paint-order index; empty: each in flow takes its rect's size. */
+        layout_measure measure;
+    };
+
+    /**
+     * @brief @ref place_document with @p styles, laid out against
+     *        @p context: the flex and grid containers lay out their
+     *        children (rendering_engine/ui/flex_layout.hpp) at the size the
+     *        drawable gives them, a widget whose style sets a @c width or
+     *        @c height takes it on each axis its anchors pin, a
+     *        @c safe-area widget is placed in its parent inset by the safe
+     *        area, and every rect, its document's sizes and positions being
+     *        points, is scaled to pixels by @c context.scale. Without a
+     *        container, a scale of 1 and no @c safe-area widget, the rects
+     *        are what they are without a context, and as affine in the
+     *        drawable's size; a container's children are placed for
+     *        @c context.drawable, and are laid out again when it changes.
+     */
+    ALPHA_API std::vector<placed_widget>
+    place_document(const document& doc, std::span<const computed_style> styles, const layout_context& context);
 
     /** @brief Every widget of @p doc in paint order (as @ref place_document lists them). */
     ALPHA_API std::vector<const widget*> document_widgets(const document& doc);

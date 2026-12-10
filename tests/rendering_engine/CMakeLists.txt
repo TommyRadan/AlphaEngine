@@ -96,6 +96,7 @@ target_sources(alpha_tests PRIVATE
     translucent_shadow_tests.cpp
     ui_clip_tests.cpp
     ui_document_tests.cpp
+    ui_flex_layout_tests.cpp
     ui_layout_tests.cpp
     ui_paint_order_tests.cpp
     ui_stylesheet_tests.cpp

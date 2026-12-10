@@ -526,41 +526,147 @@ namespace rendering_engine::ui
             }
         }
 
-        void place(const std::vector<widget>& widgets,
+        // The state of one place_document call.
+        struct placement
+        {
+            std::span<const computed_style> styles;
+            const layout_context* context{nullptr};
+            std::vector<layout_node> nodes;
+            std::vector<std::optional<layout_box>> flow;
+            math::vec2 drawable{0.0f, 0.0f};
+            computed_style fallback;
+
+            const computed_style& style(std::size_t index) const
+            {
+                return index < styles.size() ? styles[index] : fallback;
+            }
+        };
+
+        // A rect filling the drawable: composing a top-level rect into it changes nothing.
+        layout_rect drawable_fill()
+        {
+            return layout_rect::stretched(anchor::top_left, anchor::bottom_right);
+        }
+
+        // @p rect sized on each axis its anchors pin by @p style's width and height: points, or a percentage of
+        // @p parent_size.
+        void apply_size(layout_rect& rect, const computed_style& style, const math::vec2& parent_size)
+        {
+            const auto size_of = [](const style_length& length, float parent) -> std::optional<float>
+            {
+                if (length.kind == style_length::unit::points)
+                {
+                    return length.value;
+                }
+                if (length.kind == style_length::unit::percent)
+                {
+                    return parent * length.value / 100.0f;
+                }
+                return std::nullopt;
+            };
+            if (rect.anchor_min.x == rect.anchor_max.x)
+            {
+                rect.size.x = size_of(style.width, parent_size.x).value_or(rect.size.x);
+            }
+            if (rect.anchor_min.y == rect.anchor_max.y)
+            {
+                rect.size.y = size_of(style.height, parent_size.y).value_or(rect.size.y);
+            }
+        }
+
+        void place(placement& state,
+                   const std::vector<widget>& widgets,
                    const std::optional<layout_rect>& parent_rect,
                    std::size_t parent_index,
                    const widget_layout& layout,
                    const std::optional<layout_rect>& clip,
-                   std::span<const computed_style> styles,
                    std::vector<std::size_t>& path,
                    std::vector<placed_widget>& out)
         {
+            const rect drawable = drawable_rect(state.drawable);
             float cursor = layout.padding;
             for (std::size_t index = 0; index < widgets.size(); ++index)
             {
                 const widget& entry = widgets[index];
+                const std::size_t own_index = out.size();
+                const computed_style& style = state.style(own_index);
                 path.push_back(index);
 
                 placed_widget placed;
                 placed.source = &entry;
                 placed.parent = parent_index;
                 placed.path = path;
-                const layout_rect local = laid_out(entry, layout, cursor);
-                placed.rect = parent_rect ? compose(*parent_rect, local) : local;
                 placed.clip = clip;
-                if (out.size() < styles.size())
+                placed.style = style;
+                if (const std::optional<layout_box>& box = state.flow[own_index]; box && parent_rect)
                 {
-                    placed.style = styles[out.size()];
+                    placed.rect =
+                        compose(*parent_rect,
+                                layout_rect::anchored(anchor::top_left, anchor::top_left, box->position, box->size));
+                    placed.in_flow = true;
                 }
-                const computed_style& style = placed.style;
-                placed.color = entry.kind == widget_kind::label
-                                   ? style.color
-                                   : style.background_color.value_or(assets::color{255, 255, 255, 255});
-                placed.font = style.font;
-                placed.font_size = style.font_size;
-                const box_sides padding = style.padding;
+                else
+                {
+                    layout_rect local = laid_out(entry, layout, cursor);
+                    std::optional<layout_rect> within = parent_rect;
+                    if (within && parent_index != placed_widget::npos)
+                    {
+                        within = inset_rect(*within, state.style(parent_index).padding);
+                    }
+                    if (style.safe_area)
+                    {
+                        const float margin = state.context->safe_area_margin;
+                        const float scale = state.context->scale;
+                        const box_sides& safe = state.context->safe_area;
+                        within = inset_rect(within.value_or(drawable_fill()),
+                                            box_sides{safe.top / scale + margin,
+                                                      safe.right / scale + margin,
+                                                      safe.bottom / scale + margin,
+                                                      safe.left / scale + margin});
+                    }
+                    const math::vec2 parent_size = within ? within->resolve(drawable).size() : drawable.size();
+                    apply_size(local, style, parent_size);
+                    placed.rect = within ? compose(*within, local) : local;
 
-                const std::size_t own_index = out.size();
+                    // A container placed by its own rect is the root of a layout of its children.
+                    if (is_layout_container(style))
+                    {
+                        const math::vec2 resolved = placed.rect.resolve(drawable).size();
+                        const bool pinned_x = placed.rect.anchor_min.x == placed.rect.anchor_max.x;
+                        const bool pinned_y = placed.rect.anchor_min.y == placed.rect.anchor_max.y;
+                        const bool auto_width = pinned_x && style.width.kind == style_length::unit::automatic;
+                        const bool auto_height = pinned_y && style.height.kind == style_length::unit::automatic;
+                        const std::vector<std::optional<layout_box>> boxes =
+                            layout_container(state.nodes,
+                                             own_index,
+                                             auto_width ? std::nullopt : std::optional<float>{resolved.x},
+                                             auto_height ? std::nullopt : std::optional<float>{resolved.y},
+                                             state.context->measure,
+                                             state.context->scale);
+                        if (boxes[own_index] && auto_width)
+                        {
+                            placed.rect.size.x = boxes[own_index]->size.x;
+                        }
+                        if (boxes[own_index] && auto_height)
+                        {
+                            placed.rect.size.y = boxes[own_index]->size.y;
+                        }
+                        for (std::size_t box = own_index + 1; box < boxes.size(); ++box)
+                        {
+                            if (boxes[box])
+                            {
+                                state.flow[box] = boxes[box];
+                            }
+                        }
+                    }
+                }
+                const computed_style& own = placed.style;
+                placed.color = entry.kind == widget_kind::label
+                                   ? own.color
+                                   : own.background_color.value_or(assets::color{255, 255, 255, 255});
+                placed.font = own.font;
+                placed.font_size = own.font_size;
+
                 const layout_rect own_rect = placed.rect;
                 out.push_back(std::move(placed));
 
@@ -569,16 +675,17 @@ namespace rendering_engine::ui
                 {
                     child_clip = own_rect;
                 }
-                place(entry.children,
-                      inset_rect(own_rect, padding),
-                      own_index,
-                      entry.layout,
-                      child_clip,
-                      styles,
-                      path,
-                      out);
+                place(state, entry.children, own_rect, own_index, entry.layout, child_clip, path, out);
                 path.pop_back();
             }
+        }
+
+        // @p rect with its offsets scaled by @p scale: the rect of points as pixels.
+        layout_rect scaled(layout_rect rect, float scale)
+        {
+            rect.position = rect.position * scale;
+            rect.size = rect.size * scale;
+            return rect;
         }
 
         std::string format_float(float value)
@@ -786,9 +893,48 @@ namespace rendering_engine::ui
 
     std::vector<placed_widget> place_document(const document& doc, std::span<const computed_style> styles)
     {
+        return place_document(doc, styles, layout_context{});
+    }
+
+    std::vector<placed_widget>
+    place_document(const document& doc, std::span<const computed_style> styles, const layout_context& context)
+    {
+        placement state;
+        state.styles = styles;
+        state.context = &context;
+        const float scale = context.scale > 0.0f ? context.scale : 1.0f;
+        const math::vec2 pixels =
+            context.drawable.x > 0.0f && context.drawable.y > 0.0f ? context.drawable : math::vec2{1280.0f, 720.0f};
+        state.drawable = pixels / scale;
+
+        std::vector<const widget*> widgets;
+        std::vector<std::size_t> parents;
+        flatten(doc.widgets, placed_widget::npos, widgets, parents);
+        state.nodes.reserve(widgets.size());
+        for (std::size_t index = 0; index < widgets.size(); ++index)
+        {
+            layout_node node;
+            node.parent = parents[index];
+            node.style = &state.style(index);
+            node.size = widgets[index]->rect.size;
+            state.nodes.push_back(node);
+        }
+        state.flow.resize(widgets.size());
+
         std::vector<placed_widget> out;
         std::vector<std::size_t> path;
-        place(doc.widgets, std::nullopt, placed_widget::npos, widget_layout{}, std::nullopt, styles, path, out);
+        place(state, doc.widgets, std::nullopt, placed_widget::npos, widget_layout{}, std::nullopt, path, out);
+        if (scale != 1.0f)
+        {
+            for (placed_widget& placed : out)
+            {
+                placed.rect = scaled(placed.rect, scale);
+                if (placed.clip)
+                {
+                    placed.clip = scaled(*placed.clip, scale);
+                }
+            }
+        }
         return out;
     }
 

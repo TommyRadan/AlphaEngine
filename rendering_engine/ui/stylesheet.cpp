@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <functional>
+#include <initializer_list>
 #include <tuple>
 #include <utility>
 
@@ -341,6 +342,66 @@ namespace rendering_engine::ui
             return path;
         }
 
+        std::optional<style_length> parse_style_length(std::string_view text, bool allow_auto)
+        {
+            text = trim(text);
+            if (allow_auto && lower(text) == "auto")
+            {
+                return style_length::automatic();
+            }
+            if (!text.empty() && text.back() == '%')
+            {
+                const std::optional<float> number = parse_number(text.substr(0, text.size() - 1));
+                return number ? std::optional<style_length>{style_length::percent(*number)} : std::nullopt;
+            }
+            const std::optional<float> length = parse_length(text);
+            return length ? std::optional<style_length>{style_length::points(*length)} : std::nullopt;
+        }
+
+        template<typename E>
+        std::optional<E> parse_keyword(std::string_view text,
+                                       std::initializer_list<std::pair<std::string_view, E>> words)
+        {
+            const std::string name = lower(trim(text));
+            for (const auto& [word, value] : words)
+            {
+                if (name == word)
+                {
+                    return value;
+                }
+            }
+            return std::nullopt;
+        }
+
+        std::optional<flex_align> parse_align(std::string_view text)
+        {
+            return parse_keyword<flex_align>(text,
+                                             {{"auto", flex_align::automatic},
+                                              {"flex-start", flex_align::flex_start},
+                                              {"start", flex_align::flex_start},
+                                              {"center", flex_align::center},
+                                              {"flex-end", flex_align::flex_end},
+                                              {"end", flex_align::flex_end},
+                                              {"stretch", flex_align::stretch},
+                                              {"baseline", flex_align::baseline},
+                                              {"space-between", flex_align::space_between},
+                                              {"space-around", flex_align::space_around},
+                                              {"space-evenly", flex_align::space_evenly}});
+        }
+
+        // A setter of a field of computed_style from a value its parser reads.
+        template<typename T, typename Parse>
+        bool set_field(T& field, std::string_view value, Parse parse)
+        {
+            const auto parsed = parse(value);
+            if (!parsed)
+            {
+                return false;
+            }
+            field = *parsed;
+            return true;
+        }
+
         // Applies @p value (variables resolved) to the property @p property of @p style; false when the property
         // does not take it.
         using property_setter = std::function<bool(computed_style&, std::string_view)>;
@@ -443,6 +504,209 @@ namespace rendering_engine::ui
                      const bool valid = length && *length > 0.0f;
                      style.font_size = valid ? *length : style.font_size;
                      return valid;
+                 }},
+                {"display",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     return set_field(style.display,
+                                      value,
+                                      [](std::string_view text)
+                                      {
+                                          return parse_keyword<display_mode>(text,
+                                                                             {{"block", display_mode::block},
+                                                                              {"flex", display_mode::flex},
+                                                                              {"grid", display_mode::grid}});
+                                      });
+                 }},
+                {"flex-direction",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     return set_field(style.direction,
+                                      value,
+                                      [](std::string_view text)
+                                      {
+                                          return parse_keyword<flex_direction>(
+                                              text,
+                                              {{"row", flex_direction::row},
+                                               {"row-reverse", flex_direction::row_reverse},
+                                               {"column", flex_direction::column},
+                                               {"column-reverse", flex_direction::column_reverse}});
+                                      });
+                 }},
+                {"flex-wrap",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     return set_field(style.wrap,
+                                      value,
+                                      [](std::string_view text)
+                                      {
+                                          return parse_keyword<flex_wrap>(text,
+                                                                          {{"nowrap", flex_wrap::no_wrap},
+                                                                           {"wrap", flex_wrap::wrap},
+                                                                           {"wrap-reverse", flex_wrap::wrap_reverse}});
+                                      });
+                 }},
+                {"justify-content",
+                 [](computed_style& style, std::string_view value)
+                 { return set_field(style.justify_content, value, parse_align); }},
+                {"align-items",
+                 [](computed_style& style, std::string_view value)
+                 { return set_field(style.align_items, value, parse_align); }},
+                {"align-self",
+                 [](computed_style& style, std::string_view value)
+                 { return set_field(style.align_self, value, parse_align); }},
+                {"align-content",
+                 [](computed_style& style, std::string_view value)
+                 { return set_field(style.align_content, value, parse_align); }},
+                {"flex-grow",
+                 [](computed_style& style, std::string_view value)
+                 { return set_field(style.grow, value, parse_number); }},
+                {"flex-shrink",
+                 [](computed_style& style, std::string_view value)
+                 { return set_field(style.shrink, value, parse_number); }},
+                {"flex-basis",
+                 [](computed_style& style, std::string_view value) {
+                     return set_field(
+                         style.basis, value, [](std::string_view text) { return parse_style_length(text, true); });
+                 }},
+                {"gap",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     const std::vector<std::string_view> parts = split_spaces(value);
+                     if (parts.empty() || parts.size() > 2)
+                     {
+                         return false;
+                     }
+                     const std::optional<float> row = parse_length(parts[0]);
+                     const std::optional<float> column = parse_length(parts.back());
+                     if (!row || !column)
+                     {
+                         return false;
+                     }
+                     style.row_gap = *row;
+                     style.column_gap = *column;
+                     return true;
+                 }},
+                {"row-gap",
+                 [](computed_style& style, std::string_view value)
+                 { return set_field(style.row_gap, value, parse_length); }},
+                {"column-gap",
+                 [](computed_style& style, std::string_view value)
+                 { return set_field(style.column_gap, value, parse_length); }},
+                {"margin",
+                 [](computed_style& style, std::string_view value)
+                 { return set_field(style.margin, value, parse_sides); }},
+                {"width",
+                 [](computed_style& style, std::string_view value) {
+                     return set_field(
+                         style.width, value, [](std::string_view text) { return parse_style_length(text, true); });
+                 }},
+                {"height",
+                 [](computed_style& style, std::string_view value) {
+                     return set_field(
+                         style.height, value, [](std::string_view text) { return parse_style_length(text, true); });
+                 }},
+                {"min-width",
+                 [](computed_style& style, std::string_view value) {
+                     return set_field(
+                         style.min_width, value, [](std::string_view text) { return parse_style_length(text, false); });
+                 }},
+                {"min-height",
+                 [](computed_style& style, std::string_view value) {
+                     return set_field(style.min_height,
+                                      value,
+                                      [](std::string_view text) { return parse_style_length(text, false); });
+                 }},
+                {"max-width",
+                 [](computed_style& style, std::string_view value) {
+                     return set_field(
+                         style.max_width, value, [](std::string_view text) { return parse_style_length(text, false); });
+                 }},
+                {"max-height",
+                 [](computed_style& style, std::string_view value) {
+                     return set_field(style.max_height,
+                                      value,
+                                      [](std::string_view text) { return parse_style_length(text, false); });
+                 }},
+                {"position",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     return set_field(style.position,
+                                      value,
+                                      [](std::string_view text)
+                                      {
+                                          return parse_keyword<position_mode>(text,
+                                                                              {{"relative", position_mode::relative},
+                                                                               {"absolute", position_mode::absolute}});
+                                      });
+                 }},
+                {"left",
+                 [](computed_style& style, std::string_view value) {
+                     return set_field(
+                         style.left, value, [](std::string_view text) { return parse_style_length(text, false); });
+                 }},
+                {"top",
+                 [](computed_style& style, std::string_view value) {
+                     return set_field(
+                         style.top, value, [](std::string_view text) { return parse_style_length(text, false); });
+                 }},
+                {"right",
+                 [](computed_style& style, std::string_view value) {
+                     return set_field(
+                         style.right, value, [](std::string_view text) { return parse_style_length(text, false); });
+                 }},
+                {"bottom",
+                 [](computed_style& style, std::string_view value) {
+                     return set_field(
+                         style.bottom, value, [](std::string_view text) { return parse_style_length(text, false); });
+                 }},
+                {"aspect-ratio",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     const std::vector<std::string_view> parts = split_top_level(value, '/');
+                     if (parts.size() > 2)
+                     {
+                         return false;
+                     }
+                     const std::optional<float> width = parse_number(parts[0]);
+                     const std::optional<float> height =
+                         parts.size() == 2 ? parse_number(parts[1]) : std::optional<float>{1.0f};
+                     if (!width || !height || !(*width > 0.0f) || !(*height > 0.0f))
+                     {
+                         return false;
+                     }
+                     style.aspect_ratio = *width / *height;
+                     return true;
+                 }},
+                {"grid-columns",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     const std::optional<float> count = parse_number(value);
+                     if (!count || *count < 1.0f || *count != std::floor(*count))
+                     {
+                         return false;
+                     }
+                     style.grid_columns = static_cast<int>(*count);
+                     return true;
+                 }},
+                {"grid-min-column-width",
+                 [](computed_style& style, std::string_view value)
+                 { return set_field(style.grid_min_column_width, value, parse_length); }},
+                {"safe-area",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     return set_field(style.safe_area,
+                                      value,
+                                      [](std::string_view text)
+                                      { return parse_keyword<bool>(text, {{"true", true}, {"false", false}}); });
+                 }},
+                {"white-space",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     return set_field(style.text_wrap,
+                                      value,
+                                      [](std::string_view text)
+                                      { return parse_keyword<bool>(text, {{"normal", true}, {"nowrap", false}}); });
                  }},
                 {"visibility",
                  [](computed_style& style, std::string_view value)
@@ -806,7 +1070,16 @@ namespace rendering_engine::ui
                a.border_width == b.border_width && same_optional(a.border_color, b.border_color) &&
                a.border_radius == b.border_radius && a.padding == b.padding && a.opacity == b.opacity &&
                a.effective_opacity == b.effective_opacity && same(a.color, b.color) && a.font == b.font &&
-               a.font_size == b.font_size && a.visible == b.visible;
+               a.font_size == b.font_size && a.visible == b.visible && a.display == b.display &&
+               a.direction == b.direction && a.wrap == b.wrap && a.justify_content == b.justify_content &&
+               a.align_items == b.align_items && a.align_self == b.align_self && a.align_content == b.align_content &&
+               a.grow == b.grow && a.shrink == b.shrink && a.basis == b.basis && a.row_gap == b.row_gap &&
+               a.column_gap == b.column_gap && a.margin == b.margin && a.width == b.width && a.height == b.height &&
+               a.min_width == b.min_width && a.min_height == b.min_height && a.max_width == b.max_width &&
+               a.max_height == b.max_height && a.position == b.position && a.left == b.left && a.top == b.top &&
+               a.right == b.right && a.bottom == b.bottom && a.aspect_ratio == b.aspect_ratio &&
+               a.grid_columns == b.grid_columns && a.grid_min_column_width == b.grid_min_column_width &&
+               a.safe_area == b.safe_area && a.text_wrap == b.text_wrap;
     }
 
     bool is_style_property(std::string_view property)

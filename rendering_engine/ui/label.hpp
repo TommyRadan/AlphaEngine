@@ -4,8 +4,10 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <assets/color.hpp>
@@ -25,6 +27,16 @@ namespace rendering_engine
 namespace rendering_engine::ui
 {
     /**
+     * @brief The lines @p text breaks into at a width of @p max_width:
+     *        each @c '\n' starts a line, and a line longer than the width
+     *        breaks at the last space that keeps it within it, as measured
+     *        by @p width_of. A word longer than the width keeps a line of
+     *        its own.
+     */
+    ALPHA_API std::vector<std::string>
+    wrap_lines(std::string_view text, float max_width, const std::function<float(std::string_view)>& width_of);
+
+    /**
      * @brief A block of text at any pixel size, drawn from a font's
      *        distance-field glyph cache.
      *
@@ -41,6 +53,12 @@ namespace rendering_engine::ui
      * codepoint no face of the chain has is skipped (logged once per label).
      * Glyphs are rasterized into their font's cache the first time any text
      * needs them, whatever script they belong to.
+     *
+     * With a wrap width (@ref set_wrap_width), a line longer than it breaks
+     * at its last space that keeps it within it (@ref wrap_lines), each
+     * line measured as it is shaped, so a right-to-left line breaks the same
+     * way; @ref measure gives the size the text takes at a width without
+     * laying it out.
      *
      * Every glyph is a quad on the label's own @ref sprite_batch, sampling
      * the cache page its field was packed into, so a label is one draw per
@@ -86,6 +104,19 @@ namespace rendering_engine::ui
         /** @brief Lays the text out again in @p font; a null font is refused. */
         void set_font(std::shared_ptr<font_asset> font);
         const std::shared_ptr<font_asset>& get_font() const;
+
+        /** @brief Wraps the text to @p width pixels; 0 breaks lines only at @c '\n'. */
+        void set_wrap_width(float width);
+        float get_wrap_width() const;
+
+        /** @brief The pixel size the text takes wrapped to @p wrap_width (0: at @c '\n' only), in its font and size. */
+        core::math::vec2 measure(float wrap_width) const;
+
+        /** @brief Advances whenever what the text measures may have changed: its text, font, size or wrap width. */
+        std::uint64_t content_revision() const noexcept
+        {
+            return m_content_revision;
+        }
 
         /** @brief The text's pixel height, ascent minus descent; positive. */
         void set_font_size(float font_size);
@@ -147,6 +178,8 @@ namespace rendering_engine::ui
         sprite_batch m_batch;
         std::string m_text;
         float m_font_size{16.0f};
+        float m_wrap_width{0.0f};
+        std::uint64_t m_content_revision{1};
         layout_rect m_rect;
         assets::color m_color{255, 255, 255, 255};
         std::vector<glyph_quad> m_glyphs;
