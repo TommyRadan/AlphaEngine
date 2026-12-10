@@ -97,6 +97,15 @@ namespace rendering_engine::gpu::backend::vulkan
         PFN_vkCmdDrawMeshTasksEXT cmd_draw_mesh_tasks() const noexcept;
         PFN_vkCmdDrawMeshTasksIndirectEXT cmd_draw_mesh_tasks_indirect() const noexcept;
         PFN_vkCmdDrawMeshTasksIndirectCountEXT cmd_draw_mesh_tasks_indirect_count() const noexcept;
+        // VK_KHR_fragment_shading_rate's dynamic rate, null without it
+        // (@c device_features::variable_rate_shading); every graphics
+        // pipeline then takes the rate as dynamic state.
+        PFN_vkCmdSetFragmentShadingRateKHR cmd_set_fragment_shading_rate() const noexcept;
+        // Whether a render pass may read a shading rate image as its
+        // fragment shading rate attachment
+        // (@c device_features::shading_rate_image); every graphics
+        // pipeline is then made able to.
+        bool shading_rate_attachment_enabled() const noexcept;
         PFN_vkQueueSubmit2 queue_submit2() const noexcept;
 
         // True once a queue operation reported VK_ERROR_DEVICE_LOST.
@@ -134,6 +143,9 @@ namespace rendering_engine::gpu::backend::vulkan
         PFN_vkCmdDrawMeshTasksIndirectEXT m_cmd_draw_mesh_tasks_indirect{nullptr};
         PFN_vkCmdDrawMeshTasksIndirectCountEXT m_cmd_draw_mesh_tasks_indirect_count{nullptr};
         bool m_mesh_shader_enabled{false};
+        PFN_vkCmdSetFragmentShadingRateKHR m_cmd_set_fragment_shading_rate{nullptr};
+        bool m_fragment_shading_rate_enabled{false};
+        bool m_shading_rate_attachment_enabled{false};
         PFN_vkCmdPipelineBarrier2 m_cmd_pipeline_barrier2{nullptr};
         PFN_vkQueueSubmit2 m_queue_submit2{nullptr};
         PFN_vkGetDeviceFaultInfoEXT m_get_device_fault_info{nullptr};

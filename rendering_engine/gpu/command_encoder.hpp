@@ -24,6 +24,7 @@
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu/render_target.hpp>
 #include <rendering_engine/gpu/resource_state.hpp>
+#include <rendering_engine/gpu/shading_rate.hpp>
 #include <rendering_engine/gpu/texture.hpp>
 #include <rendering_engine/gpu/types.hpp>
 
@@ -190,6 +191,16 @@ namespace rendering_engine::gpu
                                                     size_t count_offset,
                                                     uint32_t max_draw_count,
                                                     uint32_t stride);
+
+        // The rate the draws after this call shade at (gpu/shading_rate.hpp):
+        // @p rate, or, with @p use_image on a pass that has a
+        // @c render_pass_descriptor::shading_rate_image, the rate of the
+        // image's tile under each fragment in its place. A pass starts at
+        // 1x1 without the image. On a device without
+        // @c device_features::variable_rate_shading it does nothing; a
+        // rate above 2x2 on one without @c shading_rate_4x4 shades at
+        // 2x2.
+        virtual void set_shading_rate(shading_rate rate, bool use_image);
 
         // Parallel recording. On a pass begun with
         // @c render_pass_descriptor::parallel, opens one secondary

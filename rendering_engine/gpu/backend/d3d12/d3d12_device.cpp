@@ -226,6 +226,29 @@ namespace rendering_engine::gpu::backend::d3d12
                 static_cast<int>(mesh_model.HighestShaderModel) & 0xf,
                 m_software_adapter ? ", the software adapter" : "");
 
+        // Variable-rate shading (gpu/shading_rate.hpp): tier 1 a rate per
+        // draw, tier 2 the screen-space image and its tile size, through
+        // the command list interface that sets them.
+        D3D12_FEATURE_DATA_D3D12_OPTIONS6 options6{};
+        com_ptr<ID3D12Device2> device_for_rates;
+        if (SUCCEEDED(m_device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS6, &options6, sizeof(options6))) &&
+            SUCCEEDED(m_device.As(&device_for_rates)))
+        {
+            m_features.variable_rate_shading = options6.VariableShadingRateTier >= D3D12_VARIABLE_SHADING_RATE_TIER_1;
+            m_features.shading_rate_4x4 =
+                m_features.variable_rate_shading && options6.AdditionalShadingRatesSupported != FALSE;
+            const uint32_t tile = static_cast<uint32_t>(options6.ShadingRateImageTileSize);
+            m_features.shading_rate_image =
+                options6.VariableShadingRateTier >= D3D12_VARIABLE_SHADING_RATE_TIER_2 && tile != 0u;
+            m_features.shading_rate_tile_size = m_features.shading_rate_image ? tile : 0u;
+        }
+        LOG_INF("d3d12: variable-rate shading %s (variable shading rate tier %d, tile %u)",
+                m_features.shading_rate_image      ? "per draw and per tile"
+                : m_features.variable_rate_shading ? "per draw"
+                                                   : "off",
+                static_cast<int>(options6.VariableShadingRateTier),
+                static_cast<unsigned>(options6.ShadingRateImageTileSize));
+
         m_limits = device_limits{};
         m_limits.max_texture_size_2d = D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION;
         m_limits.max_texture_size_3d = D3D12_REQ_TEXTURE3D_U_V_OR_W_DIMENSION;
@@ -579,6 +602,11 @@ namespace rendering_engine::gpu::backend::d3d12
             {
                 out |= texture_usage_storage_atomic;
             }
+        }
+        // Tier 2 reads any r8_uint texture as a shading rate image.
+        if (format == texture_format::r8_uint && m_features.shading_rate_image)
+        {
+            out |= texture_usage_shading_rate;
         }
         return out;
     }

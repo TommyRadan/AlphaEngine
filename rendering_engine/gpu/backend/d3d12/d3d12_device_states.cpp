@@ -178,7 +178,8 @@ namespace rendering_engine::gpu::backend::d3d12
                                                           resource_state_tracker& states,
                                                           const d3d12_render_target& target,
                                                           const render_pass_descriptor& descriptor,
-                                                          bool use_depth)
+                                                          bool use_depth,
+                                                          bool use_shading_rate_image)
     {
         // Whatever an earlier pass or dispatch of this list left out of rest
         // goes back now, in the barrier that opens this pass's attachments.
@@ -224,6 +225,16 @@ namespace rendering_engine::gpu::backend::d3d12
                                        resource_state::depth_write,
                                        discards(descriptor.depth.load));
                 }
+            }
+        }
+        if (use_shading_rate_image)
+        {
+            if (const d3d12_texture* tex = m_textures.lookup(descriptor.shading_rate_image.id))
+            {
+                states.use_texture(descriptor.shading_rate_image.id,
+                                   tex->track_desc(),
+                                   single_subresource(0, 0),
+                                   resource_state::shading_rate);
             }
         }
         record_transitions(list, states);

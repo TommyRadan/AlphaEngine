@@ -42,6 +42,8 @@ namespace rendering_engine::gpu
         LOG_ERR("draw_mesh_tasks_indirect_count: this device has no mesh shaders");
     }
 
+    void render_pass_encoder::set_shading_rate(shading_rate /*rate*/, bool /*use_image*/) {}
+
     compute_pass_encoder::~compute_pass_encoder() = default;
 
     command_encoder::~command_encoder() = default;

@@ -130,6 +130,7 @@ namespace rendering_engine::gpu
         bc7_rgba_srgb,
         astc_4x4_unorm,
         astc_4x4_srgb,
+        r8_uint,
     };
 
     // Index buffer element width.
@@ -310,6 +311,12 @@ namespace rendering_engine::gpu
     constexpr texture_usage texture_usage_storage_read = 1u << 5;
     constexpr texture_usage texture_usage_storage_atomic = 1u << 6;
 
+    // A shading rate image (@c render_pass_descriptor::shading_rate_image,
+    // gpu/shading_rate.hpp): an @c r8_uint texture a render pass reads its
+    // tiles' rates from, on a device with
+    // @c device_features::shading_rate_image.
+    constexpr texture_usage texture_usage_shading_rate = 1u << 7;
+
     // Native size of one texel of @p format in bytes: the block the
     // copy commands (@c copy_texture_to_buffer, @c copy_buffer_to_texture)
     // and @c device::read_texture move, and what a tightly packed buffer
@@ -341,6 +348,7 @@ namespace rendering_engine::gpu
         case texture_format::rgb8_unorm:
             return 3;
         case texture_format::r8_unorm:
+        case texture_format::r8_uint:
             return 1;
         case texture_format::rg8_unorm:
         case texture_format::r16_float:

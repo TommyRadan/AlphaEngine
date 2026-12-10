@@ -32,6 +32,8 @@ namespace rendering_engine::gpu::backend::webgpu
             return wgpu::TextureFormat::R16Float;
         case texture_format::r32_uint:
             return wgpu::TextureFormat::R32Uint;
+        case texture_format::r8_uint:
+            return wgpu::TextureFormat::R8Uint;
         case texture_format::rg32_float:
             return wgpu::TextureFormat::RG32Float;
         case texture_format::depth24:

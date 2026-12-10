@@ -22,6 +22,7 @@
 #include <rendering_engine/gpu/backend/vulkan/vk_instance.hpp>
 #include <rendering_engine/gpu/backend/vulkan/vk_negotiate.hpp>
 #include <rendering_engine/gpu/backend/vulkan/vk_physical_device.hpp>
+#include <rendering_engine/gpu/shading_rate.hpp>
 
 namespace rendering_engine::gpu::backend::vulkan
 {
@@ -74,11 +75,20 @@ namespace rendering_engine::gpu::backend::vulkan
         // VK_EXT_mesh_shader.
         VkPhysicalDeviceMeshShaderFeaturesEXT mesh_query{};
         mesh_query.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT;
+        // The fragment shading rate's pipeline and attachment rates,
+        // asked about where the GPU lists VK_KHR_fragment_shading_rate.
+        VkPhysicalDeviceFragmentShadingRateFeaturesKHR shading_rate_query{};
+        shading_rate_query.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADING_RATE_FEATURES_KHR;
         void** query_tail = &vulkan12_query.pNext;
         if (m_physical_device.has_mesh_shader_extension())
         {
             *query_tail = &mesh_query;
             query_tail = &mesh_query.pNext;
+        }
+        if (m_physical_device.has_fragment_shading_rate_extension())
+        {
+            *query_tail = &shading_rate_query;
+            query_tail = &shading_rate_query.pNext;
         }
         if (m_physical_device.has_device_fault())
         {
@@ -192,6 +202,26 @@ namespace rendering_engine::gpu::backend::vulkan
         {
             LOG_INF("Vulkan mesh shaders unavailable on this device; clusters are drawn through indirect draws");
         }
+        // Variable-rate shading: the pipeline rate, set as dynamic state,
+        // and, where the device has it and can read an r8_uint image as
+        // one, the attachment rate (gpu/shading_rate.hpp).
+        m_fragment_shading_rate_enabled = m_physical_device.has_fragment_shading_rate_extension() &&
+                                          shading_rate_query.pipelineFragmentShadingRate == VK_TRUE;
+        if (m_fragment_shading_rate_enabled)
+        {
+            device_extensions.push_back(VK_KHR_FRAGMENT_SHADING_RATE_EXTENSION_NAME);
+            VkFormatProperties rate_format{};
+            vkGetPhysicalDeviceFormatProperties(m_physical_device.handle(), VK_FORMAT_R8_UINT, &rate_format);
+            m_shading_rate_attachment_enabled =
+                shading_rate_query.attachmentFragmentShadingRate == VK_TRUE &&
+                (rate_format.optimalTilingFeatures & VK_FORMAT_FEATURE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR) != 0u;
+        }
+        else
+        {
+            m_shading_rate_attachment_enabled = false;
+            LOG_INF("Vulkan variable-rate shading unavailable on this device (no VK_KHR_fragment_shading_rate); "
+                    "every draw shades at full rate");
+        }
         if (m_physical_device.has_portability_subset())
         {
             // A device that lists the portability subset is a layered
@@ -223,9 +253,17 @@ namespace rendering_engine::gpu::backend::vulkan
         driver_properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES;
         VkPhysicalDeviceAccelerationStructurePropertiesKHR acceleration_properties{};
         acceleration_properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR;
+        VkPhysicalDeviceFragmentShadingRatePropertiesKHR shading_rate_properties{};
+        shading_rate_properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADING_RATE_PROPERTIES_KHR;
+        void** properties_tail = &driver_properties.pNext;
         if (m_ray_query_enabled)
         {
-            driver_properties.pNext = &acceleration_properties;
+            *properties_tail = &acceleration_properties;
+            properties_tail = &acceleration_properties.pNext;
+        }
+        if (m_fragment_shading_rate_enabled)
+        {
+            *properties_tail = &shading_rate_properties;
         }
         VkPhysicalDeviceProperties2 properties2{};
         properties2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
@@ -233,6 +271,21 @@ namespace rendering_engine::gpu::backend::vulkan
         vkGetPhysicalDeviceProperties2(m_physical_device.handle(), &properties2);
         m_scratch_offset_alignment =
             std::max<VkDeviceSize>(acceleration_properties.minAccelerationStructureScratchOffsetAlignment, 1);
+        if (m_fragment_shading_rate_enabled)
+        {
+            grants.variable_rate_shading = true;
+            grants.shading_rate_4x4 = shading_rate_properties.maxFragmentSize.width >= 4u &&
+                                      shading_rate_properties.maxFragmentSize.height >= 4u;
+            const VkExtent2D& smallest = shading_rate_properties.minFragmentShadingRateAttachmentTexelSize;
+            const VkExtent2D& largest = shading_rate_properties.maxFragmentShadingRateAttachmentTexelSize;
+            const uint32_t tile =
+                m_shading_rate_attachment_enabled
+                    ? shading_rate_square_tile(smallest.width, smallest.height, largest.width, largest.height)
+                    : 0u;
+            m_shading_rate_attachment_enabled = tile != 0u;
+            grants.shading_rate_image = m_shading_rate_attachment_enabled;
+            grants.shading_rate_tile_size = tile;
+        }
         grants.draw_indirect_count = vulkan12_query.drawIndirectCount == VK_TRUE;
         if (grants.draw_indirect_count && !draw_indirect_count_usable(driver_properties.driverID))
         {
@@ -286,6 +339,19 @@ namespace rendering_engine::gpu::backend::vulkan
             // features when it is there.
             void** mesh_tail = m_ray_query_enabled ? &ray_query_feature.pNext : feature_tail;
             *mesh_tail = &mesh_feature;
+        }
+        VkPhysicalDeviceFragmentShadingRateFeaturesKHR shading_rate_feature{};
+        shading_rate_feature.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADING_RATE_FEATURES_KHR;
+        shading_rate_feature.pipelineFragmentShadingRate = VK_TRUE;
+        shading_rate_feature.attachmentFragmentShadingRate = m_shading_rate_attachment_enabled ? VK_TRUE : VK_FALSE;
+        if (m_fragment_shading_rate_enabled)
+        {
+            // At the end of the chain: after the mesh shader features, else
+            // the ray query chain, else the device fault's.
+            void** shading_rate_tail = m_mesh_shader_enabled ? &mesh_feature.pNext
+                                       : m_ray_query_enabled ? &ray_query_feature.pNext
+                                                             : feature_tail;
+            *shading_rate_tail = &shading_rate_feature;
         }
         VkPhysicalDeviceFeatures2 features2{};
         features2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
@@ -357,6 +423,21 @@ namespace rendering_engine::gpu::backend::vulkan
                 grants.mesh_shader = false;
             }
         }
+        if (m_fragment_shading_rate_enabled)
+        {
+            m_cmd_set_fragment_shading_rate = reinterpret_cast<PFN_vkCmdSetFragmentShadingRateKHR>(
+                vkGetDeviceProcAddr(m_device, "vkCmdSetFragmentShadingRateKHR"));
+            if (m_cmd_set_fragment_shading_rate == nullptr)
+            {
+                LOG_ERR("Vulkan fragment shading rate entry point missing; variable-rate shading left off");
+                m_fragment_shading_rate_enabled = false;
+                m_shading_rate_attachment_enabled = false;
+                grants.variable_rate_shading = false;
+                grants.shading_rate_image = false;
+                grants.shading_rate_tile_size = 0;
+                grants.shading_rate_4x4 = false;
+            }
+        }
         m_set_hdr_metadata =
             hdr_metadata
                 ? reinterpret_cast<PFN_vkSetHdrMetadataEXT>(vkGetDeviceProcAddr(m_device, "vkSetHdrMetadataEXT"))
@@ -366,7 +447,7 @@ namespace rendering_engine::gpu::backend::vulkan
             "Vulkan logical device created (memory_budget: %s, device_fault: %s, "
             "portability_subset: %s; features: fillModeNonSolid %s, geometryShader %s, tessellationShader %s, "
             "multiDrawIndirect %s, drawIndirectCount %s, samplerAnisotropy %s, depthBiasClamp %s, independentBlend %s, "
-            "descriptor indexing %s, ray queries %s, mesh shaders %s)",
+            "descriptor indexing %s, ray queries %s, mesh shaders %s, variable-rate shading %s)",
             m_memory_budget_enabled ? "on" : "off",
             m_device_fault_enabled ? "on" : "off",
             grants.portability_subset ? "on" : "off",
@@ -380,7 +461,10 @@ namespace rendering_engine::gpu::backend::vulkan
             grants.independent_blend ? "on" : "off",
             grants.bindless ? "on" : "off",
             grants.ray_query ? "on" : "off",
-            grants.mesh_shader ? "on" : "off");
+            grants.mesh_shader ? "on" : "off",
+            grants.shading_rate_image      ? "per draw and per tile"
+            : grants.variable_rate_shading ? "per draw"
+                                           : "off");
     }
 
     bool vk_logical_device::load_ray_query_functions()
@@ -471,6 +555,9 @@ namespace rendering_engine::gpu::backend::vulkan
             m_device = VK_NULL_HANDLE;
         }
         m_set_hdr_metadata = nullptr;
+        m_cmd_set_fragment_shading_rate = nullptr;
+        m_fragment_shading_rate_enabled = false;
+        m_shading_rate_attachment_enabled = false;
     }
 
     void vk_logical_device::mark_device_lost(const char* what)
@@ -605,6 +692,14 @@ namespace rendering_engine::gpu::backend::vulkan
     PFN_vkCmdDrawMeshTasksEXT vk_logical_device::cmd_draw_mesh_tasks() const noexcept
     {
         return m_cmd_draw_mesh_tasks;
+    }
+    PFN_vkCmdSetFragmentShadingRateKHR vk_logical_device::cmd_set_fragment_shading_rate() const noexcept
+    {
+        return m_cmd_set_fragment_shading_rate;
+    }
+    bool vk_logical_device::shading_rate_attachment_enabled() const noexcept
+    {
+        return m_shading_rate_attachment_enabled;
     }
     PFN_vkCmdDrawMeshTasksIndirectEXT vk_logical_device::cmd_draw_mesh_tasks_indirect() const noexcept
     {

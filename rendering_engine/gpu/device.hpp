@@ -164,6 +164,24 @@ namespace rendering_engine::gpu
         // Without it a mesh pipeline is refused and a caller draws through
         // vertex pipelines.
         bool mesh_shader{false};
+        // Variable-rate shading (shading_rate.hpp): a rate per draw
+        // (@c render_pass_encoder::set_shading_rate), Vulkan's
+        // pipelineFragmentShadingRate of VK_KHR_fragment_shading_rate,
+        // Direct3D 12's variable-rate shading tier 1. Without it every
+        // draw shades at full rate and the call does nothing.
+        bool variable_rate_shading{false};
+        // A rate per tile of the screen, from an @c r8_uint image of one
+        // texel per @ref shading_rate_tile_size square of pixels
+        // (@c render_pass_descriptor::shading_rate_image): Vulkan's
+        // attachmentFragmentShadingRate, Direct3D 12's tier 2. Implies
+        // @ref variable_rate_shading.
+        bool shading_rate_image{false};
+        // The side, in pixels, of the square a shading rate image's texel
+        // covers; 0 without @ref shading_rate_image.
+        uint32_t shading_rate_tile_size{0};
+        // Whether the rates above 2x2 (2x4, 4x2, 4x4) are there; a device
+        // without them shades those at 2x2.
+        bool shading_rate_4x4{false};
     };
 
     // Numeric limits of the device, filled beside @ref device_features.

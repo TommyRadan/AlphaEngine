@@ -330,15 +330,24 @@ namespace rendering_engine::gpu::backend::vulkan
             // one would have to be set in the command buffer before its
             // first draw, which may come before any vertex buffer is
             // bound there. The stencil reference is dynamic on every
-            // pipeline so one pipeline serves any mask value.
-            const std::array<VkDynamicState, 4> dyn_states{VK_DYNAMIC_STATE_VIEWPORT,
-                                                           VK_DYNAMIC_STATE_SCISSOR,
-                                                           VK_DYNAMIC_STATE_STENCIL_REFERENCE,
-                                                           VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE};
+            // pipeline so one pipeline serves any mask value, and so is the
+            // fragment shading rate where the device has variable-rate
+            // shading, which every render pass sets as it begins
+            // (render_pass_encoder::set_shading_rate).
+            std::array<VkDynamicState, 5> dyn_states{
+                VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR, VK_DYNAMIC_STATE_STENCIL_REFERENCE};
+            uint32_t dyn_count = 3;
+            if (features.variable_rate_shading)
+            {
+                dyn_states[dyn_count++] = VK_DYNAMIC_STATE_FRAGMENT_SHADING_RATE_KHR;
+            }
+            if (!vk_bindings.empty())
+            {
+                dyn_states[dyn_count++] = VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE;
+            }
             VkPipelineDynamicStateCreateInfo dyn{};
             dyn.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
-            dyn.dynamicStateCount =
-                static_cast<uint32_t>(vk_bindings.empty() ? dyn_states.size() - 1 : dyn_states.size());
+            dyn.dynamicStateCount = dyn_count;
             dyn.pDynamicStates = dyn_states.data();
 
             // The attachments the pipeline renders into under dynamic
@@ -368,6 +377,12 @@ namespace rendering_engine::gpu::backend::vulkan
             gpi.pDynamicState = &dyn;
             gpi.layout = layout;
             gpi.renderPass = VK_NULL_HANDLE;
+            // A pass that reads a shading rate image may draw with any
+            // pipeline, which dynamic rendering then requires to say so.
+            if (features.shading_rate_image)
+            {
+                gpi.flags |= VK_PIPELINE_CREATE_RENDERING_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR;
+            }
 
             VkPipeline result = VK_NULL_HANDLE;
             const VkResult r = vkCreateGraphicsPipelines(dev, cache, 1, &gpi, nullptr, &result);

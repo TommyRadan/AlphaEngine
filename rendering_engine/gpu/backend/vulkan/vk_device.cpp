@@ -322,7 +322,15 @@ namespace rendering_engine::gpu::backend::vulkan
         }
         VkFormatProperties props{};
         vkGetPhysicalDeviceFormatProperties(m_physical_device.handle(), vk_format_for(format), &props);
-        return to_texture_usage(props.optimalTilingFeatures, is_depth_format(format));
+        texture_usage usage = to_texture_usage(props.optimalTilingFeatures, is_depth_format(format));
+        // A shading rate image where the device reads one as its fragment
+        // shading rate attachment.
+        if (m_features.shading_rate_image &&
+            (props.optimalTilingFeatures & VK_FORMAT_FEATURE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR) != 0u)
+        {
+            usage |= texture_usage_shading_rate;
+        }
+        return usage;
     }
 
     // -- Swapchain -------------------------------------------------------
@@ -869,6 +877,10 @@ namespace rendering_engine::gpu::backend::vulkan
     PFN_vkCmdDrawMeshTasksEXT vk_device::cmd_draw_mesh_tasks() const noexcept
     {
         return m_device.cmd_draw_mesh_tasks();
+    }
+    PFN_vkCmdSetFragmentShadingRateKHR vk_device::cmd_set_fragment_shading_rate() const noexcept
+    {
+        return m_device.cmd_set_fragment_shading_rate();
     }
     PFN_vkCmdDrawMeshTasksIndirectEXT vk_device::cmd_draw_mesh_tasks_indirect() const noexcept
     {

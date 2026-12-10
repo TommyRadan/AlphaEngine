@@ -336,6 +336,9 @@ namespace rendering_engine::gpu::backend::vulkan
         PFN_vkCmdDrawMeshTasksEXT cmd_draw_mesh_tasks() const noexcept;
         PFN_vkCmdDrawMeshTasksIndirectEXT cmd_draw_mesh_tasks_indirect() const noexcept;
         PFN_vkCmdDrawMeshTasksIndirectCountEXT cmd_draw_mesh_tasks_indirect_count() const noexcept;
+        // VK_KHR_fragment_shading_rate's dynamic rate; null without
+        // variable-rate shading.
+        PFN_vkCmdSetFragmentShadingRateKHR cmd_set_fragment_shading_rate() const noexcept;
         // The VK_EXT_debug_utils label entry points, null when the
         // extension was not enabled (the encoder then records no
         // labels).
@@ -406,7 +409,8 @@ namespace rendering_engine::gpu::backend::vulkan
                                                 gpu::resource_state_tracker& states,
                                                 const vk_render_target& target,
                                                 const render_pass_descriptor& descriptor,
-                                                bool use_depth);
+                                                bool use_depth,
+                                                bool use_shading_rate_image);
         // Before a dispatch reads @p group: move the textures and
         // buffers it binds into the states a compute shader uses them
         // in (a storage image's bound level to storage, a sampled
