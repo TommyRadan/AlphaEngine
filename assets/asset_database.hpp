@@ -144,6 +144,7 @@ namespace assets
      * @c motion_database (.motiondb.json, assets/motion_database.hpp),
      * @c sound (.sound.json, a sound container, assets/sound_container.hpp),
      * @c music (.music.json, interactive music, assets/music.hpp),
+     * @c dialogue (.dialogue.json, spoken lines, assets/dialogue.hpp),
      * @c state_tree (.statetree.json, assets/state_tree.hpp),
      * @c animation_graph (.animgraph.json,
      * runtime/animation/animation_graph.hpp), @c world (.world.json, a

@@ -206,6 +206,7 @@ namespace assets
             {".motiondb.json", "motion_database"},
             {".sound.json", "sound"},
             {".music.json", "music"},
+            {".dialogue.json", "dialogue"},
             {".statetree.json", "state_tree"},
             {".probe.ktx2", "reflection_capture"},
             {".lightmap.ktx2", "lightmap"},

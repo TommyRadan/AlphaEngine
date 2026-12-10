@@ -42,6 +42,7 @@
 #include <runtime/content_chunks.hpp>
 #include <runtime/localization.hpp>
 #if ALPHA_WITH_AUDIO
+#include <runtime/dialogue.hpp>
 #include <runtime/music_player.hpp>
 #endif
 #include <runtime/node.hpp>
@@ -51,7 +52,7 @@ namespace
     using runtime::scripting::raise;
 
     // The events the engine emits; a script listens to them but cannot emit them.
-    constexpr std::array<std::string_view, 12> k_engine_events = {
+    constexpr std::array<std::string_view, 15> k_engine_events = {
         "quit",
         "key_down",
         "key_up",
@@ -64,6 +65,9 @@ namespace
         "chunk_mounted",
         "music_beat",
         "music_bar",
+        "dialogue_line_started",
+        "dialogue_line_finished",
+        "dialogue_line_interrupted",
     };
 
     bool is_engine_event(std::string_view name)
@@ -264,6 +268,43 @@ void runtime::scripting::bind_events(script_host::state& host)
                                     payload["frame"] = event.frame;
                                     return sol::object{payload};
                                 });
+    forward<runtime::dialogue_line_started>(host,
+                                            "dialogue_line_started",
+                                            [](sol::state_view& view, const runtime::dialogue_line_started& event)
+                                            {
+                                                sol::table payload = view.create_table(0, 8);
+                                                payload["id"] = event.id;
+                                                payload["line"] = event.line;
+                                                payload["channel"] = event.channel;
+                                                payload["speaker"] = event.speaker;
+                                                payload["text"] = event.text;
+                                                payload["duration"] = event.duration;
+                                                payload["elapsed"] = event.elapsed;
+                                                payload["relocalized"] = event.relocalized;
+                                                return sol::object{payload};
+                                            });
+    forward<runtime::dialogue_line_finished>(host,
+                                             "dialogue_line_finished",
+                                             [](sol::state_view& view, const runtime::dialogue_line_finished& event)
+                                             {
+                                                 sol::table payload = view.create_table(0, 3);
+                                                 payload["id"] = event.id;
+                                                 payload["line"] = event.line;
+                                                 payload["channel"] = event.channel;
+                                                 return sol::object{payload};
+                                             });
+    forward<runtime::dialogue_line_interrupted>(
+        host,
+        "dialogue_line_interrupted",
+        [](sol::state_view& view, const runtime::dialogue_line_interrupted& event)
+        {
+            sol::table payload = view.create_table(0, 4);
+            payload["id"] = event.id;
+            payload["line"] = event.line;
+            payload["channel"] = event.channel;
+            payload["by"] = event.by;
+            return sol::object{payload};
+        });
 #endif
     forward<core::quit_requested>(host,
                                   "quit",

@@ -34,6 +34,7 @@
 #include <assets/content_chunks.hpp>
 #include <assets/cooked_model.hpp>
 #include <assets/derived_data_cache.hpp>
+#include <assets/dialogue.hpp>
 #include <assets/engine_content.hpp>
 #include <assets/env_query.hpp>
 #include <assets/fracture.hpp>
@@ -478,14 +479,15 @@ namespace assets
         // (an engine's or a plugin's, which is copied rather than given
         // HLODs), a particle effect and a physics material (with the
         // engine's physics) are parsed, as are a sequence, a sound
-        // container and music, a material graph
+        // container, music and dialogue, a material graph
         // has to generate its shader and a visual script its Lua; every
         // other asset passes.
         bool check_asset(const std::filesystem::path& file, const std::string& label, const std::string& importer)
         {
             if (importer == "behavior_tree" || importer == "env_query" || importer == "state_tree" ||
                 importer == "world" || importer == "material_graph" || importer == "visual_script" ||
-                importer == "sequence" || importer == "particle_effect" || importer == "sound" || importer == "music")
+                importer == "sequence" || importer == "particle_effect" || importer == "sound" || importer == "music" ||
+                importer == "dialogue")
             {
                 std::string text;
                 std::string error;
@@ -517,6 +519,11 @@ namespace assets
                     return false;
                 }
                 if (importer == "music" && !parse_music(text, label, error).has_value())
+                {
+                    LOG_ERR("cook: %s", error.c_str());
+                    return false;
+                }
+                if (importer == "dialogue" && !parse_dialogue(text, label, error).has_value())
                 {
                     LOG_ERR("cook: %s", error.c_str());
                     return false;

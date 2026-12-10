@@ -24,6 +24,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     assets/asset_database.hpp
     assets/behavior_tree.hpp
     assets/color.hpp
+    assets/dialogue.hpp
     assets/env_query.hpp
     assets/gltf_importer.hpp
     assets/glyph_cache.hpp
@@ -284,6 +285,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/components/ui_element_component.hpp
     runtime/components/vehicle_component.hpp
     runtime/content_chunks.hpp
+    runtime/dialogue.hpp
     runtime/engine_services.hpp
     runtime/engine_settings.hpp
     runtime/game_module.hpp

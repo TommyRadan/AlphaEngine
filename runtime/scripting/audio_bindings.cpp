@@ -31,6 +31,7 @@
 #include <core/math/dvec3.hpp>
 #include <core/os/os.hpp>
 #include <runtime/audio_middleware.hpp>
+#include <runtime/dialogue.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/engine_settings.hpp>
 #include <runtime/music_player.hpp>
@@ -567,6 +568,61 @@ void runtime::scripting::bind_audio(script_host::state& host)
     };
     music["beat_frames"] = [music_of] { return music_of().beat_frames(); };
     music["frame"] = [owner] { return mixer_of(*owner).mix_frame(); };
+    // Spoken lines (runtime/dialogue.hpp).
+    const auto dialogue_of = [owner]() -> runtime::dialogue_system&
+    {
+        if (owner->services == nullptr || owner->services->dialogue == nullptr)
+        {
+            raise("there is no dialogue system");
+        }
+        return *owner->services->dialogue;
+    };
+    sol::table dialogue = lua.create_named_table("dialogue");
+    dialogue["say"] = [dialogue_of](const std::string& id,
+                                    sol::optional<sol::table> options) -> sol::optional<std::uint64_t>
+    {
+        runtime::dialogue_say_options say;
+        if (options.has_value())
+        {
+            const sol::table& table = *options;
+            if (const auto speaker = table.get<sol::optional<runtime::scripting::node_ref>>("node"))
+            {
+                say.speaker = &speaker->resolve();
+            }
+            say.channel = table.get_or("channel", std::string{});
+            say.gain = table.get_or("gain", say.gain);
+            say.min_distance = table.get_or("min_distance", say.min_distance);
+            say.max_distance = table.get_or("max_distance", say.max_distance);
+        }
+        const std::uint64_t handle = dialogue_of().say(id, say);
+        if (handle == 0)
+        {
+            return sol::nullopt;
+        }
+        return handle;
+    };
+    dialogue["stop"] = [dialogue_of](sol::optional<std::string> channel)
+    {
+        if (channel.has_value())
+        {
+            dialogue_of().stop(*channel);
+        }
+        else
+        {
+            dialogue_of().stop_all();
+        }
+    };
+    dialogue["current"] = [dialogue_of](const sol::optional<std::string>& channel) -> sol::optional<std::string>
+    {
+        std::string line = dialogue_of().current(channel.value_or("main"));
+        if (line.empty())
+        {
+            return sol::nullopt;
+        }
+        return line;
+    };
+    dialogue["queued"] = [dialogue_of](const sol::optional<std::string>& channel)
+    { return dialogue_of().queued(channel.value_or("main")); };
     audio["set_switch"] = [owner](const std::string& name, const std::string& value)
     { sounds_of(*owner).set_global_switch(name, value); };
     audio["switch"] = [owner](const std::string& name) { return sounds_of(*owner).global_switch(name); };

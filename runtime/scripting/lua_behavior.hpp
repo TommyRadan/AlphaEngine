@@ -751,14 +751,26 @@
  *   @c x, @c y in window points), in the frame's input stage, and
  *   @c "scene_loaded" (see @c scenes), @c "locale_changed"
  *   (@c locale, @c previous; see @c localization), @c "chunk_mounted"
- *   (@c name; see @c content), and @c "music_beat" and @c "music_bar"
- *   (@c state, @c bar, @c beat for a beat, @c frame; see @c music); a
+ *   (@c name; see @c content), @c "music_beat" and @c "music_bar"
+ *   (@c state, @c bar, @c beat for a beat, @c frame; see @c music), and
+ *   @c "dialogue_line_started" (@c id, @c line, @c channel, @c speaker,
+ *   @c text, @c duration, @c elapsed, @c relocalized),
+ *   @c "dialogue_line_finished" (@c id, @c line, @c channel) and
+ *   @c "dialogue_line_interrupted" (those and @c by; see @c dialogue); a
  *   script cannot emit those.
  * - @c music (with the engine's audio) — interactive music
  *   (runtime/music_player.hpp): @c play(path, state), @c set_state(state),
  *   @c state(), @c playing(), @c stop([seconds]), @c set_parameter(name,
  *   value), @c parameter(name), @c stinger(name) (the mix frame it starts
  *   on, or @c nil), @c beat_frames() and @c frame() (the mix's clock).
+ * - @c dialogue (with the engine's audio) — spoken lines
+ *   (runtime/dialogue.hpp): @c say(id[, options]) says a line, from
+ *   @c options.node (spatially) or in no place, on @c options.channel or the
+ *   line's own, at @c options.gain, within @c options.min_distance and
+ *   @c options.max_distance, and returns the play's id (@c nil for a line
+ *   dropped); @c stop([channel]) fades out a channel's line and drops its
+ *   queue (every channel's without one); @c current([channel]) and
+ *   @c queued([channel]) read a channel (@c "main" by default).
  * - @c net (with the engine's networking) — servers and clients on the
  *   network transport (core/net/transport.hpp), made by the engine's
  *   network hub with the project's @c networking settings (the shared key,

@@ -1478,6 +1478,29 @@ function music.beat_frames() end
 --- The mix's clock: the frames it has rendered so far.
 ---@return integer
 function music.frame() end
+
+--- Spoken lines (.dialogue.json files): each line's audio in the locale shown, one line at a time on each channel by
+--- priority, on the mixer's voice bus. Its subtitles reach events.on as "dialogue_line_started" (sent again,
+--- relocalized, when the locale changes), "dialogue_line_finished" and "dialogue_line_interrupted".
+dialogue = {}
+--- Says the line id: spoken from options' node (spatially, following it) or in no place, on options' channel or the
+--- line's own. A higher priority interrupts the channel's line, an equal or lower one waits (a droppable lower one is
+--- dropped). The play's id, which its events carry, or nil for a line dropped.
+---@param id string
+---@param options? { node: node?, channel: string?, gain: number?, min_distance: number?, max_distance: number? }
+---@return integer?
+function dialogue.say(id, options) end
+--- Fades out the line channel plays and drops the lines waiting on it; every channel without one.
+---@param channel? string
+function dialogue.stop(channel) end
+--- The id of the line channel ("main" by default) plays, or nil.
+---@param channel? string
+---@return string?
+function dialogue.current(channel) end
+--- The lines waiting on channel ("main" by default).
+---@param channel? string
+---@return integer
+function dialogue.queued(channel) end
 --- The voices playing now: those the mix plays and those virtual, silent until one is important enough.
 ---@return {real: integer, virtual: integer}
 function audio.voice_counts() end
@@ -2186,7 +2209,9 @@ function ai.unregister_input(name) end
 events = {}
 --- Subscribes from a hook; the subscription belongs to that behaviour. Engine events: "quit", "key_down",
 --- "key_up", "mouse_down", "mouse_up", "scene_loaded", "locale_changed", "chunk_mounted", "music_beat" and "music_bar"
---- (state, bar, beat (music_beat only) and the mix frame they land on).
+--- (state, bar, beat (music_beat only) and the mix frame they land on), "dialogue_line_started" (id, line, channel,
+--- speaker, text, duration, elapsed, relocalized), "dialogue_line_finished" (id, line, channel) and
+--- "dialogue_line_interrupted" (id, line, channel and by, the line that interrupted it or empty for a stop).
 ---@param name string
 ---@param listener fun(payload: any)
 ---@return integer id

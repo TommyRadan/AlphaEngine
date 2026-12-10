@@ -28,6 +28,7 @@
 #include <runtime/scene_manager.hpp>
 #if ALPHA_WITH_AUDIO
 #include <runtime/components/audio_source_component.hpp>
+#include <runtime/dialogue.hpp>
 #include <runtime/sound_player.hpp>
 #endif
 
@@ -329,6 +330,29 @@ namespace runtime
                     {
                         services->events->emit<sequence_event>(sequence_event{&owner, key->name, key->time});
                     }
+                    continue;
+                }
+                if (track.kind == assets::sequence_track_kind::dialogue)
+                {
+#if ALPHA_WITH_AUDIO
+                    const engine_services* services = services_of(owner);
+                    if (services != nullptr && services->dialogue != nullptr)
+                    {
+                        dialogue_say_options options;
+                        if (!track.target.empty())
+                        {
+                            options.speaker = find_target(owner, track.target);
+                            if (options.speaker == nullptr)
+                            {
+                                LOG_WRN("sequence on '%s': no node '%s' to say '%s' from; it is said in no place",
+                                        owner.name().c_str(),
+                                        track.target.c_str(),
+                                        key->name.c_str());
+                            }
+                        }
+                        services->dialogue->say(key->name, options);
+                    }
+#endif
                     continue;
                 }
                 node* target = find_target(owner, track.target);

@@ -172,9 +172,10 @@ namespace runtime
         inline constexpr int gameplay_camera = 100;     ///< The gameplay camera goes to its view target's settled pose.
 
         // stage::audio
-        inline constexpr int audio_poses = -100;       ///< Listener and source poses are handed to the mixer.
-        inline constexpr int sound_containers = -75;   ///< The sound containers' delays, chains and blends.
-        inline constexpr int music = -70;              ///< The music's next segments, stems' gains and beat events.
+        inline constexpr int audio_poses = -100;     ///< Listener and source poses are handed to the mixer.
+        inline constexpr int sound_containers = -75; ///< The sound containers' delays, chains and blends.
+        inline constexpr int music = -70;            ///< The music's next segments, stems' gains and beat events.
+        inline constexpr int dialogue = -65; ///< The spoken lines end, start from their queues and follow speakers.
         inline constexpr int audio_occlusion = -50;    ///< Each spatial source's occlusion, from physics raycasts.
         inline constexpr int audio_reverb_zones = -25; ///< The buses' reverbs, from the zones around the listener.
         inline constexpr int audio_sync = 0;        ///< The time scale and the listener pose go to the mixer's thread.

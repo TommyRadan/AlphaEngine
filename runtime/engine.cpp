@@ -74,6 +74,7 @@
 #include <runtime/components/audio_listener_component.hpp>
 #include <runtime/components/audio_reverb_zone_component.hpp>
 #include <runtime/components/audio_source_component.hpp>
+#include <runtime/dialogue.hpp>
 #include <runtime/music_player.hpp>
 #include <runtime/sound_player.hpp>
 #endif
@@ -471,6 +472,21 @@ namespace runtime
         localization->set_scenes(scenes.get());
         m_services.localization = localization.get();
         m_services.content = content.get();
+#if ALPHA_WITH_AUDIO
+        // A line's audio is there when the asset database lists it (cooked
+        // content too, where the cooked file stands in for it) or the VFS
+        // holds it.
+        dialogue = std::make_unique<runtime::dialogue_system>(
+            audio.get(),
+            events.get(),
+            localization.get(),
+            [this](const std::string& path)
+            {
+                return (asset_database != nullptr && asset_database->guid_of(path).has_value()) ||
+                       core::default_vfs().exists(core::os::utf8_path(path));
+            });
+        m_services.dialogue = dialogue.get();
+#endif
         ui_pointer = std::make_unique<runtime::ui_pointer>();
         m_services.ui_pointer = ui_pointer.get();
         ui_screens = std::make_unique<runtime::ui_screens>();
@@ -499,6 +515,11 @@ namespace runtime
         ui_screens.reset();
         m_services.ui_pointer = nullptr;
         ui_pointer.reset();
+#if ALPHA_WITH_AUDIO
+        // The dialogue reads the localization's text.
+        m_services.dialogue = nullptr;
+        dialogue.reset();
+#endif
         localization.reset();
         saves.reset();
         scenes.reset();
@@ -709,6 +730,7 @@ namespace runtime
         localization->set_default_locale(settings->localization.default_locale);
         localization->set_locale(settings->localization.locale);
 #if ALPHA_WITH_AUDIO
+        dialogue->load(*asset_database);
         init_audio_middleware();
 #endif
 
@@ -954,6 +976,7 @@ namespace runtime
         }
         sounds->stop_all();
         music->stop(0.0);
+        dialogue->stop_all();
         audio->quit();
 #endif
         m_quit_subscription.reset();
@@ -1328,6 +1351,11 @@ namespace runtime
             always,
             [this](const frame_time& frame) { sounds->update(frame.unscaled_delta); });
         add(stage::audio, "music", order::music, always, [this](const frame_time&) { music->update(); });
+        add(stage::audio,
+            "dialogue",
+            order::dialogue,
+            always,
+            [this](const frame_time& frame) { dialogue->update(frame.unscaled_delta); });
         add(stage::audio,
             "audio_sync",
             order::audio_sync,
