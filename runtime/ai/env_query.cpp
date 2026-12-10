@@ -25,6 +25,7 @@
 #include <core/os/os.hpp>
 #include <core/vfs/vfs.hpp>
 #include <rendering_engine/debug_draw/debug_draw.hpp>
+#include <runtime/ai/ai_recorder.hpp>
 #include <runtime/ai/behavior_tree.hpp>
 #include <runtime/ai/blackboard.hpp>
 #include <runtime/ai/smart_objects.hpp>
@@ -125,6 +126,17 @@ namespace runtime::ai
         {
             const node* owner = query.owner.get();
             return owner != nullptr ? services_of(*owner) : nullptr;
+        }
+
+        // Hands the recorder of the owner's engine what @p query answered (runtime/ai/ai_recorder.hpp).
+        static void record(const running_query& query, const query_result& result)
+        {
+            node* owner = query.owner.get();
+            const engine_services* with = owner != nullptr ? services_of(*owner) : nullptr;
+            if (with != nullptr && with->ai_recorder != nullptr)
+            {
+                with->ai_recorder->query_finished(*owner, result);
+            }
         }
 
         static void warn_missing(running_query& query, std::size_t test, const char* what)
@@ -718,6 +730,7 @@ namespace runtime::ai
         impl::step(*made, budget);
         query_result result = impl::finish(*made);
         m_impl->draw(*made, result);
+        impl::record(*made, result);
         return result;
     }
 
@@ -784,6 +797,7 @@ namespace runtime::ai
             {
                 query_result result = impl::finish(*it);
                 self.draw(*it, result);
+                impl::record(*it, result);
                 finished.emplace_back(std::move(*it), std::move(result));
                 it = self.queue.erase(it);
             }

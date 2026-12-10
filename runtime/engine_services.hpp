@@ -73,6 +73,7 @@ namespace runtime::navigation
 }
 namespace runtime::ai
 {
+    struct ai_recorder;
     struct perception_world;
     struct query_system;
     struct smart_objects;
@@ -161,6 +162,8 @@ namespace runtime
         ai::query_system* queries{nullptr};
         /** @brief The smart objects' slots and their claims (runtime/ai/smart_objects.hpp). */
         ai::smart_objects* smart_objects{nullptr};
+        /** @brief What the AI agents did, frame by frame (runtime/ai/ai_recorder.hpp); tools builds only, else null. */
+        ai::ai_recorder* ai_recorder{nullptr};
         /** @brief The pieces of the broken destructible nodes (runtime/debris_pool.hpp; with the engine's physics). */
         debris_pool* debris{nullptr};
         /** @brief The Lua state scripted behaviours run in. */

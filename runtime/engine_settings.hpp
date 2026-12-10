@@ -137,6 +137,22 @@ namespace runtime
         std::string trace_path;
 
         /**
+         * @brief Where to write, as the run ends, what the AI agents did over its last
+         *        @ref ai_record_seconds of game time (runtime/ai/ai_recorder.hpp), a recording a tool opens to
+         *        scrub through. Tools builds only (the recorder runs there alone). Empty (the default) writes
+         *        none. Set from @c diagnostics.ai_record in settings.json, @c ALPHAENGINE_AI_RECORD or
+         *        @c --ai-record.
+         */
+        std::string ai_record_path;
+
+        /**
+         * @brief The seconds of game time the AI recorder keeps, the oldest frames dropped first (30 by
+         *        default). Set from @c diagnostics.ai_record_seconds in settings.json,
+         *        @c ALPHAENGINE_AI_RECORD_SECONDS or @c --ai-record-seconds.
+         */
+        unsigned int ai_record_seconds{30};
+
+        /**
          * @brief Where to write, as the run ends, the navigation mesh baked
          *        (@c runtime::navigation::world::bake, assets/navmesh_data.hpp): a @c .navmesh file a
          *        @c "navmesh" component's @c baked field names. With @ref frame_limit, the run ends after that many

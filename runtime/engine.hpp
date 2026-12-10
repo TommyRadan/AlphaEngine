@@ -112,6 +112,7 @@ namespace runtime::navigation
 }
 namespace runtime::ai
 {
+    struct ai_recorder;
     struct perception_world;
     struct query_system;
     struct smart_objects;
@@ -377,6 +378,11 @@ namespace runtime
         // The smart objects' claims. Outlives the scenes, so the tasks using a
         // slot release it as they go.
         std::unique_ptr<runtime::ai::smart_objects> smart_objects;
+#if ALPHAENGINE_TOOLS
+        // What the AI agents did over the last seconds of game time, which a
+        // tool scrubs through and --ai-record writes as the run ends.
+        std::unique_ptr<runtime::ai::ai_recorder> ai_recorder;
+#endif
         // The Lua state scripted behaviours run in. Outlives the scenes, so
         // every scripted behaviour is gone before the state closes.
 #if ALPHA_WITH_SCRIPTING
@@ -420,6 +426,10 @@ namespace runtime
         // settings ask for it (diagnostics_settings::bake_navmesh_path).
         void bake_navmesh();
 
+        // Writes the AI recorder's recording, at quit, when the diagnostics
+        // settings ask for it (diagnostics_settings::ai_record_path).
+        void write_ai_recording();
+
         // The services view of the subsystems above (see services); filled
         // in the constructor, before the scene manager that hands it out.
         engine_services m_services;
@@ -440,6 +450,9 @@ namespace runtime
         // Hands the GPU device the window's HDR state as it changes;
         // dropped with m_quit_subscription.
         core::subscription m_window_hdr_subscription;
+        // Hands the AI recorder the smart objects' claims (tools builds);
+        // dropped with m_quit_subscription.
+        core::subscription m_ai_recorder_subscription;
         // Frames rendered so far (every frame, headless), for
         // diagnostics.frame_limit and the capture.
         unsigned int m_frames_rendered{0};

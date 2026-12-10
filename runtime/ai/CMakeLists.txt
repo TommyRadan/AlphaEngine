@@ -8,6 +8,8 @@
 # use walks with a navigation agent only with the engine's physics; utility
 # scoring, whose perception inputs read nothing without the engine's physics.
 target_sources(alpha_world PRIVATE
+    ai_recorder.cpp
+    ai_recorder.hpp
     behavior_tree.cpp
     behavior_tree.hpp
     blackboard.cpp

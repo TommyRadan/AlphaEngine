@@ -32,6 +32,7 @@
 #include <core/log.hpp>
 #include <core/math/vec3.hpp>
 #include <nlohmann/json.hpp>
+#include <runtime/ai/ai_recorder.hpp>
 #include <runtime/ai/env_query.hpp>
 #include <runtime/ai/smart_objects.hpp>
 #include <runtime/ai/utility.hpp>
@@ -634,6 +635,18 @@ void runtime::scripting::bind_ai(script_host::state& host)
     ai_table["running"] = [queries_of](ai::query_id id) { return queries_of().running(id); };
     ai_table["set_debug_draw"] = [queries_of](bool enabled) { queries_of().set_debug_draw(enabled); };
     ai_table["debug_draw"] = [queries_of]() { return queries_of().debug_draw(); };
+    // ai.log(node, text): a line about node in the AI recorder (tools builds); whether one took it.
+    ai_table["log"] = [](const node_ref& agent, const std::string& text)
+    {
+        node& about = agent.resolve();
+        const engine_services* services = services_of(about);
+        if (services == nullptr || services->ai_recorder == nullptr)
+        {
+            return false;
+        }
+        services->ai_recorder->log(about, text);
+        return true;
+    };
 
     // ai.score(owner, options[, board]): the best option's name (nil when none scores above 0) and each one's score.
     ai_table["score"] = [](const node_ref& owner,

@@ -21,8 +21,10 @@
 #include <core/log.hpp>
 #include <core/os/os.hpp>
 #include <core/vfs/vfs.hpp>
+#include <runtime/ai/ai_recorder.hpp>
 #include <runtime/ai/env_query.hpp>
 #include <runtime/ai/smart_objects.hpp>
+#include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
 #if ALPHA_WITH_PHYSICS
 #include <runtime/components/nav_agent_component.hpp>
@@ -114,6 +116,10 @@ namespace runtime::ai
                 else
                 {
                     LOG_TRC("behaviour tree of '%s': %s", owner, message.c_str());
+                }
+                if (context.services != nullptr && context.services->ai_recorder != nullptr)
+                {
+                    context.services->ai_recorder->log(context.owner, message);
                 }
                 return status::success;
             }
