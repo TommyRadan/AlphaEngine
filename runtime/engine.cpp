@@ -329,7 +329,7 @@ namespace runtime
         std::unique_ptr<core::audio_output> audio_output;
         if (!m_headless)
         {
-            audio_output = std::make_unique<platform::sdl_audio_output>();
+            audio_output = platform::make_audio_output();
         }
         audio = std::make_unique<core::audio>(std::move(audio_output), std::make_unique<platform::sdl_audio_decoder>());
         // A container or a clip it names may be referenced by its asset's

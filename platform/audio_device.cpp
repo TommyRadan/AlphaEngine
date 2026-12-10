@@ -9,6 +9,11 @@
 #include <SDL3/SDL_audio.h>
 #include <SDL3/SDL_init.h>
 
+#include <alpha/config.hpp>
+#if defined(__EMSCRIPTEN__) && ALPHA_WITH_THREADS
+#include <platform/web_audio_output.hpp>
+#endif
+
 #if defined(__EMSCRIPTEN__)
 #include <emscripten/em_js.h>
 
@@ -215,9 +220,20 @@ namespace platform
         return true;
     }
 
+    std::unique_ptr<core::audio_output> make_audio_output()
+    {
+#if defined(__EMSCRIPTEN__) && ALPHA_WITH_THREADS
+        return make_web_audio_output();
+#else
+        return std::make_unique<sdl_audio_output>();
+#endif
+    }
+
     bool audio_output_unlocked() noexcept
     {
-#if defined(__EMSCRIPTEN__)
+#if defined(__EMSCRIPTEN__) && ALPHA_WITH_THREADS
+        return alpha_audio_context_running() != 0 && web_audio_output_running();
+#elif defined(__EMSCRIPTEN__)
         return alpha_audio_context_running() != 0;
 #else
         return true;
