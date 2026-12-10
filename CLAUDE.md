@@ -131,7 +131,8 @@ There is no `docs/` tree: reference material lives in doxygen comments next to t
   with WebAssembly exceptions, and without networking, the native GPU backends or the tools, so every configuration runs on the precompiled shader table and no Vulkan SDK or DXC is needed;
   it renders through the WebGPU backend on the browser's WebGPU (`ALPHAENGINE_WITH_WEBGPU`, on by default there; emdawnwebgpu, the port Emscripten carries, `cmake/webgpu.cmake`),
   the page requesting the device before `main()` runs (`cmake/web/webgpu.js`), from the table's WGSL, which the host `alpha_shaderc` built with the WebGPU backend writes;
-  the crash handler, run-time library loading and the shader compiler are compiled out.
+  the crash handler, run-time library loading and the shader compiler are compiled out;
+  the preference directory, with the save games, the settings and the input bindings, persists in the browser's IndexedDB (`cmake/web/preferences.js`), without the shader cache or the `engine.log` mirror.
   The host tools run on the build machine: `ALPHAENGINE_HOST_TOOLS` names a directory holding a native `alpha_cook` and `alpha_shaderc` (with WebGPU, one built with `ALPHAENGINE_WITH_WEBGPU`),
   else a native build of them runs as an external project (`ALPHAENGINE_HOST_C_COMPILER`, `ALPHAENGINE_HOST_CXX_COMPILER`).
   `alpha_add_game()` writes `<game>.html`, `.js`, `.wasm` and `.data`, the last the project's content cooked into Emscripten's preloaded file package, mounted at `/` where the page's executable finds its `project.json`;
