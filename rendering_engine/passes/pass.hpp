@@ -80,6 +80,8 @@ namespace rendering_engine
         inline constexpr const char* auto_exposure = "auto_exposure";
         inline constexpr const char* tonemap = "tonemap";
         inline constexpr const char* light_cluster_heatmap = "light_cluster_heatmap";
+        // The global distance field's debug view after the tonemap (tools builds).
+        inline constexpr const char* distance_field_debug = "distance_field_debug";
         inline constexpr const char* taa = "taa";
         // The editor's ground grid after the temporal-AA resolve (tools builds).
         inline constexpr const char* editor_grid = "editor_grid";

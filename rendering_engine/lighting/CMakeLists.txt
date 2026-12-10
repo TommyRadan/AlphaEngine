@@ -16,10 +16,16 @@ target_sources(alpha_render PRIVATE
     directional_light.hpp
     disc_light.cpp
     disc_light.hpp
+    distance_field_atlas.cpp
+    distance_field_atlas.hpp
     dynamic_irradiance.cpp
     dynamic_irradiance.hpp
     environment_probe.cpp
     environment_probe.hpp
+    global_distance_field.cpp
+    global_distance_field.hpp
+    global_distance_field_volume.cpp
+    global_distance_field_volume.hpp
     light.cpp
     light.hpp
     light_clusters.cpp

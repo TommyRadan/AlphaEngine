@@ -187,6 +187,14 @@ While `graphics_settings::ray_traced_reflections` is on (`--ray-traced-reflectio
 accumulates the rays over the frames before by the camera's reprojection (`ray_traced_reflection_temporal.hlsl`) and filters them by depth, normal and roughness (`ray_traced_reflection_spatial.hlsl`);
 the scene pass binds the result and the depth it was traced at, and the lit materials take it in place of the screen-space reflections below the cutoff, the probes and the environment keeping what the rays missed (`shaders/include/ray_traced_reflections.hlsli`);
 without ray queries the renderer warns once and the reflections stay as they are.
+While `graphics_settings::distance_fields` is on (`--distance-fields`), on a device with compute, the renderer keeps a **global distance field** around the primary view's camera (`lighting/global_distance_field_volume.hpp`):
+the asset cache builds, on the job pool, the signed distance field of every rigid mesh that arrives without one (`asset_cache::set_distance_fields`, `assets/mesh_distance_field.hpp`; the cook gives cooked models theirs), `mesh_asset::distance_field`;
+each frame, before any view records, the renderer places the fields of the world's placed, rigid mesh proxies in the **distance field atlas** (`lighting/distance_field_atlas.hpp`: storage buffers of the bricks, `graphics_settings::distance_field_bricks` of them, the brick tables and a record per field, freed once the mesh goes),
+and composes, in compute (`shaders/passes/global_distance_field.hlsl`), a budget of chunks of a clipmap of four camera-centred `r32_float` 3D textures of 64³ cells, each level twice the extent of the one before, each cell the least distance of the instances whose fields reach it, clamped to the level's reach;
+the plan (`lighting/global_distance_field.hpp`, device-free and unit-tested) keeps each level's window and addresses its chunks toroidally, so a camera that moves a chunk composes only the slab it exposes, and an instance that moves, changes or goes only the chunks its bounds reach;
+the renderer publishes the levels, their windows and which are ready as `frame_resources::global_distance_field`, which a pass reads through `shaders/include/global_distance_field.hlsli`;
+in tools builds the `distance_field_debug` pass (`passes/post/distance_field_debug_pass.hpp`), disabled until `graphics_settings::distance_field_debug` (`--distance-field-debug`) turns it on, sphere-traces the field from the camera over the tonemapped image,
+and `--stats-out` reports its memory, fields, bricks, instances and pending chunks as `distance_fields`.
 Beside it, the **screen-space reflections** (`passes/screen_space_reflection_pass.hpp`;
 the trace, its clip, the blur and the blend weight device-free and unit-tested in `passes/screen_space_reflections.hpp`,
 with HLSL twins in `shaders/include/screen_space_reflection_trace.hlsli`), while `post_settings::screen_space_reflections` turns them on: the `screen_space_reflections` pass,

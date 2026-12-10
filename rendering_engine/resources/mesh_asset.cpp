@@ -108,6 +108,10 @@ namespace rendering_engine
             }
         }
         asset->vertex_count = static_cast<uint32_t>(data.vertex_bytes.size() / data.vertex_stride);
+        if (data.distance_field.has_value())
+        {
+            asset->distance_field = std::make_shared<const assets::mesh_distance_field>(*data.distance_field);
+        }
 
         // Object-space bounds for frustum culling: trust the builder's box
         // when it supplied one (an importer's record may not lead with the

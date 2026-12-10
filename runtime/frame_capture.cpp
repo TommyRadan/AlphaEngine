@@ -15,6 +15,7 @@
 #include <rendering_engine/display_output.hpp>
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/gpu/texture.hpp>
+#include <rendering_engine/lighting/global_distance_field_volume.hpp>
 #include <rendering_engine/renderer.hpp>
 #include <rendering_engine/resources/texture_streamer.hpp>
 #include <rendering_engine/resources/virtual_texture.hpp>
@@ -150,6 +151,29 @@ void runtime::frame_capture::after_frame(unsigned int frame_number,
                 {"budget", particles.budget},
                 {"reserved", particles.reserved},
                 {"alive", particles.alive},
+            };
+        }
+
+        // The global distance field, while it runs: the memory of its
+        // clipmap and its atlas, the fields and bricks the atlas holds, the
+        // instances it was composed from, the chunks left to compose (and
+        // of them those that hold nothing of their chunk yet) and the
+        // levels ready.
+        if (const rendering_engine::global_distance_field_volume* field = renderer.global_distance_field())
+        {
+            std::uint32_t ready = 0;
+            for (std::uint32_t level = 0; level < rendering_engine::global_distance_field_levels; ++level)
+            {
+                ready += field->plan().ready(level) ? 1 : 0;
+            }
+            line["distance_fields"] = {
+                {"memory_bytes", field->memory_bytes()},
+                {"fields", field->atlas().fields()},
+                {"bricks", field->atlas().used_bricks()},
+                {"instances", field->instance_count()},
+                {"pending_chunks", field->plan().pending_chunks()},
+                {"missing_chunks", field->plan().missing_chunks()},
+                {"ready_levels", ready},
             };
         }
 
