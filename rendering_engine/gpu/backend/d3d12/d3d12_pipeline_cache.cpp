@@ -11,6 +11,7 @@
 
 #include <core/hash.hpp>
 #include <core/log.hpp>
+#include <rendering_engine/gpu/pipeline_cache_sharing.hpp>
 
 namespace rendering_engine::gpu::backend::d3d12
 {
@@ -72,7 +73,9 @@ namespace rendering_engine::gpu::backend::d3d12
         }
     } // namespace
 
-    void d3d12_pipeline_cache::create(ID3D12Device* device, const std::filesystem::path& directory)
+    void d3d12_pipeline_cache::create(ID3D12Device* device,
+                                      const std::filesystem::path& directory,
+                                      const std::string& identity)
     {
         m_device = device;
         m_library.Reset();
@@ -90,6 +93,17 @@ namespace rendering_engine::gpu::backend::d3d12
         m_file = directory / "d3d12_pipelines.bin";
         m_index_file = directory / "d3d12_pipelines.idx";
         m_names.clear();
+        // A teammate's library for this adapter and driver, where this machine has none; the library's own check
+        // below refuses one another driver wrote.
+        m_shared_library_key = shared_pipeline_cache_key("d3d12-library", identity);
+        m_shared_index_key = shared_pipeline_cache_key("d3d12-index", identity);
+        if (fetch_shared_pipeline_cache_file(m_file, m_shared_library_key))
+        {
+            std::error_code stale;
+            std::filesystem::remove(m_index_file, stale);
+            fetch_shared_pipeline_cache_file(m_index_file, m_shared_index_key);
+            LOG_INF("d3d12: the pipeline cache starts from the shared copy");
+        }
         if (std::ifstream in{m_file, std::ios::binary | std::ios::ate})
         {
             const std::streamoff size = in.tellg();
@@ -157,11 +171,15 @@ namespace rendering_engine::gpu::backend::d3d12
                 }
                 if (written && !error)
                 {
-                    std::ofstream index{m_index_file, std::ios::trunc};
-                    for (const std::wstring& name : m_names)
                     {
-                        index << std::string(name.begin(), name.end()) << '\n';
+                        std::ofstream index{m_index_file, std::ios::trunc};
+                        for (const std::wstring& name : m_names)
+                        {
+                            index << std::string(name.begin(), name.end()) << '\n';
+                        }
                     }
+                    share_pipeline_cache_file(m_file, m_shared_library_key);
+                    share_pipeline_cache_file(m_index_file, m_shared_index_key);
                 }
                 if (!written || error)
                 {

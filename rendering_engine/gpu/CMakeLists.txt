@@ -23,6 +23,8 @@ target_sources(alpha_rhi PRIVATE
     overlay_renderer.hpp
     pipeline.cpp
     pipeline.hpp
+    pipeline_cache_sharing.cpp
+    pipeline_cache_sharing.hpp
     precompiled_shaders.hpp
     render_target.hpp
     resource_state.cpp

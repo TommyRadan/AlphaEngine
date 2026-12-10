@@ -55,6 +55,25 @@ namespace rendering_engine::gpu::backend::d3d12
             return narrow(desc.Description);
         }
 
+        // The identity a pipeline library is shared under: the adapter's vendor, device, subsystem and revision and
+        // its user-mode driver's version, which a library's data is only good for.
+        std::string pipeline_cache_identity(IDXGIAdapter1* adapter)
+        {
+            DXGI_ADAPTER_DESC1 desc{};
+            if (FAILED(adapter->GetDesc1(&desc)))
+            {
+                return "d3d12:unknown";
+            }
+            LARGE_INTEGER driver{};
+            if (FAILED(adapter->CheckInterfaceSupport(__uuidof(IDXGIDevice), &driver)))
+            {
+                driver.QuadPart = 0;
+            }
+            return "d3d12:" + std::to_string(desc.VendorId) + ":" + std::to_string(desc.DeviceId) + ":" +
+                   std::to_string(desc.SubSysId) + ":" + std::to_string(desc.Revision) + ":" +
+                   std::to_string(driver.QuadPart);
+        }
+
         bool adapter_supports_d3d12(IDXGIAdapter1* adapter)
         {
             return SUCCEEDED(D3D12CreateDevice(adapter, minimum_feature_level, __uuidof(ID3D12Device), nullptr));
@@ -319,7 +338,7 @@ namespace rendering_engine::gpu::backend::d3d12
             throw std::runtime_error{"d3d12_device::init: allocator creation failed"};
         }
         m_transfer.create(m_device.Get(), m_allocator, m_frame);
-        m_pipeline_cache.create(m_device.Get(), shader_cache_directory());
+        m_pipeline_cache.create(m_device.Get(), shader_cache_directory(), pipeline_cache_identity(m_adapter.Get()));
 
         // The views an unset slot is written with.
         m_null_cbv = m_view_cpu_heap.allocate();

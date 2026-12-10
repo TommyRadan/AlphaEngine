@@ -23,6 +23,13 @@
  * ignored and the cache starts empty, rather than handing the driver
  * data it may not validate itself. Writes go through a temporary and a
  * rename so a crash mid-write never leaves a torn file behind.
+ *
+ * The cache is also shared with other machines through the binary store
+ * the engine installs (gpu/pipeline_cache_sharing.hpp), under the GPU's
+ * identity (@ref pipeline_cache_identity): at create the shared copy, when
+ * its Vulkan header matches this GPU and driver, is merged into the cache
+ * seeded from the file, and at quit the cache's data is shared again
+ * whenever it differs from what was fetched.
  */
 
 #pragma once
@@ -30,6 +37,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <span>
+#include <string>
 #include <vector>
 
 #include <vulkan/vulkan.h>
@@ -76,6 +85,16 @@ namespace rendering_engine::gpu::backend::vulkan
     // whether the cache changed since it was read.
     uint64_t pipeline_cache_digest(const std::vector<uint8_t>& data);
 
+    // The identity of the GPU and driver @p properties describe that a cache
+    // is shared under: its vendor ID, device ID, driver version and
+    // pipelineCacheUUID.
+    std::string pipeline_cache_identity(const VkPhysicalDeviceProperties& properties);
+
+    // The shared copy @p shared when its Vulkan header says this GPU and
+    // driver wrote it, else empty: a cache from another GPU is ignored.
+    std::vector<uint8_t> shared_pipeline_cache_seed(std::span<const std::byte> shared,
+                                                    const VkPhysicalDeviceProperties& properties);
+
     // The pipeline cache every graphics and compute pipeline is created
     // through, owned by vk_device from init to quit.
     class vk_pipeline_cache
@@ -96,6 +115,9 @@ namespace rendering_engine::gpu::backend::vulkan
         VkPipelineCache handle() const noexcept;
 
     private:
+        // Merges the shared copy of this GPU's cache into the cache, when there is one and its header matches.
+        void merge_shared(VkDevice device, const VkPhysicalDeviceProperties& properties);
+
         // m_pipeline_cache_file is empty when the shader cache directory
         // is disabled; m_pipeline_cache_digest is the digest of the data
         // read from it (0 when nothing was), so quit skips rewriting an
@@ -103,5 +125,9 @@ namespace rendering_engine::gpu::backend::vulkan
         VkPipelineCache m_pipeline_cache{VK_NULL_HANDLE};
         std::filesystem::path m_pipeline_cache_file;
         uint64_t m_pipeline_cache_digest{0};
+        // The key the cache is shared under and the digest of the copy fetched (0 for none), so quit shares only
+        // data that differs from it.
+        std::string m_shared_key;
+        uint64_t m_shared_digest{0};
     };
 } // namespace rendering_engine::gpu::backend::vulkan

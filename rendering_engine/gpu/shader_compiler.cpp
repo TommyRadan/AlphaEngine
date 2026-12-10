@@ -797,6 +797,11 @@ namespace rendering_engine::gpu
         cache().store = store;
     }
 
+    shader_binary_store* shader_binary_store_in_use() noexcept
+    {
+        return cache().store;
+    }
+
     std::string
     shader_binary_key(std::string_view source, shader_stage stage, std::string_view configuration, shader_target target)
     {

@@ -6,6 +6,8 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -14,6 +16,7 @@
 #include <core/hash.hpp>
 #include <core/log.hpp>
 #include <rendering_engine/gpu/backend/vulkan/vk_check.hpp>
+#include <rendering_engine/gpu/pipeline_cache_sharing.hpp>
 #include <rendering_engine/gpu/shader_compiler.hpp>
 
 namespace rendering_engine::gpu::backend::vulkan
@@ -176,6 +179,31 @@ namespace rendering_engine::gpu::backend::vulkan
         return true;
     }
 
+    std::string pipeline_cache_identity(const VkPhysicalDeviceProperties& properties)
+    {
+        static constexpr char hex[] = "0123456789abcdef";
+        std::string identity = "vulkan:" + std::to_string(properties.vendorID) + ":" +
+                               std::to_string(properties.deviceID) + ":" + std::to_string(properties.driverVersion) +
+                               ":";
+        for (const uint8_t byte : properties.pipelineCacheUUID)
+        {
+            identity += hex[byte >> 4u];
+            identity += hex[byte & 0xfu];
+        }
+        return identity;
+    }
+
+    std::vector<uint8_t> shared_pipeline_cache_seed(std::span<const std::byte> shared,
+                                                    const VkPhysicalDeviceProperties& properties)
+    {
+        const auto* const data = reinterpret_cast<const uint8_t*>(shared.data());
+        if (shared.empty() || !pipeline_cache_header_matches(data, shared.size(), properties))
+        {
+            return {};
+        }
+        return {data, data + shared.size()};
+    }
+
     void vk_pipeline_cache::create(VkPhysicalDevice physical_device, VkDevice device)
     {
         VkPhysicalDeviceProperties properties{};
@@ -185,6 +213,8 @@ namespace rendering_engine::gpu::backend::vulkan
         m_pipeline_cache = VK_NULL_HANDLE;
         m_pipeline_cache_digest = 0;
         m_pipeline_cache_file.clear();
+        m_shared_key = gpu::shared_pipeline_cache_key("vulkan", pipeline_cache_identity(properties));
+        m_shared_digest = 0;
         // The shader cache switch covers this cache too: with the
         // SPIR-V cache off, every pipeline is built from scratch.
         const std::filesystem::path& directory = gpu::shader_cache_directory();
@@ -235,7 +265,50 @@ namespace rendering_engine::gpu::backend::vulkan
                     vk_result_to_string(result));
             m_pipeline_cache = VK_NULL_HANDLE;
             m_pipeline_cache_file.clear();
+            return;
         }
+        merge_shared(device, properties);
+    }
+
+    void vk_pipeline_cache::merge_shared(VkDevice device, const VkPhysicalDeviceProperties& properties)
+    {
+        const std::optional<std::vector<std::byte>> shared = gpu::fetch_shared_pipeline_cache(m_shared_key);
+        if (!shared.has_value())
+        {
+            return;
+        }
+        const std::vector<uint8_t> seed = shared_pipeline_cache_seed(*shared, properties);
+        if (seed.empty())
+        {
+            LOG_INF("Vulkan pipeline cache: the shared copy was written by another GPU or driver; ignoring it");
+            return;
+        }
+        m_shared_digest = pipeline_cache_digest(seed);
+        if (m_shared_digest == m_pipeline_cache_digest)
+        {
+            return;
+        }
+        VkPipelineCacheCreateInfo info{};
+        info.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO;
+        info.initialDataSize = seed.size();
+        info.pInitialData = seed.data();
+        VkPipelineCache shared_cache = VK_NULL_HANDLE;
+        VkResult result = vkCreatePipelineCache(device, &info, nullptr, &shared_cache);
+        if (result == VK_SUCCESS)
+        {
+            result = vkMergePipelineCaches(device, m_pipeline_cache, 1, &shared_cache);
+            vkDestroyPipelineCache(device, shared_cache, nullptr);
+        }
+        if (result != VK_SUCCESS)
+        {
+            LOG_WRN("Vulkan pipeline cache: the shared copy could not be merged (%s); ignoring it",
+                    vk_result_to_string(result));
+            m_shared_digest = 0;
+            return;
+        }
+        // The cache holds more than the file: write it back at quit even if this run compiles nothing.
+        m_pipeline_cache_digest = 0;
+        LOG_INF("Vulkan pipeline cache: merged %zu shared bytes", seed.size());
     }
 
     void vk_pipeline_cache::save_and_destroy(VkDevice device, bool device_lost)
@@ -275,6 +348,10 @@ namespace rendering_engine::gpu::backend::vulkan
             else if (write_pipeline_cache(m_pipeline_cache_file, data))
             {
                 LOG_INF("Vulkan pipeline cache: wrote %zu bytes to %s", data.size(), file.c_str());
+            }
+            if (result == VK_SUCCESS && !data.empty() && pipeline_cache_digest(data) != m_shared_digest)
+            {
+                gpu::share_pipeline_cache(m_shared_key, std::as_bytes(std::span{data}));
             }
         }
         vkDestroyPipelineCache(device, m_pipeline_cache, nullptr);

@@ -36,8 +36,14 @@ namespace rendering_engine::gpu::backend::d3d12
     class d3d12_pipeline_cache
     {
     public:
-        /** @brief Opens the cache over @p directory's library file; an empty directory leaves it off. */
-        void create(ID3D12Device* device, const std::filesystem::path& directory);
+        /**
+         * @brief Opens the cache over @p directory's library file; an empty
+         *        directory leaves it off. Where the directory has none, the
+         *        copy shared under the adapter's @p identity is fetched
+         *        first (gpu/pipeline_cache_sharing.hpp), and @ref destroy
+         *        shares what it writes back.
+         */
+        void create(ID3D12Device* device, const std::filesystem::path& directory, const std::string& identity);
 
         /** @brief Writes the library back when it gained a state, and closes it. */
         void destroy();
@@ -83,6 +89,9 @@ namespace rendering_engine::gpu::backend::d3d12
         std::vector<char> m_data;
         std::filesystem::path m_file;
         std::filesystem::path m_index_file;
+        // The keys the library and its index are shared under.
+        std::string m_shared_library_key;
+        std::string m_shared_index_key;
         std::unordered_set<std::wstring> m_names;
         std::mutex m_mutex;
         bool m_dirty{false};
