@@ -46,6 +46,11 @@ namespace rendering_engine::gpu
         return nullptr;
     }
 
+    bool device::map_rasterization_rate(const rasterization_rate_map& /*map*/, rasterization_rate_layout& /*layout*/)
+    {
+        return false;
+    }
+
 #if defined(ALPHAENGINE_TOOLS)
     bool device::reload_shader_modules(const std::vector<shader_module_update>& /*updates*/)
     {

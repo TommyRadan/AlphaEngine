@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 namespace rendering_engine
 {
@@ -68,6 +69,41 @@ namespace rendering_engine
         params[7] = settings.allow_4x4 ? 1.0f : 0.0f;
         params[8] = has_motion ? 1.0f : 0.0f;
         return params;
+    }
+
+    gpu::rasterization_rate_map vrs_rasterization_rate_map(
+        std::span<const uint32_t> rate_words, uint32_t tiles_x, uint32_t tiles_y, uint32_t width, uint32_t height)
+    {
+        gpu::rasterization_rate_map map;
+        if (tiles_x == 0 || tiles_y == 0 || width == 0 || height == 0)
+        {
+            return map;
+        }
+        map.screen_width = width;
+        map.screen_height = height;
+        // The narrowest side asked for along each column and row of tiles.
+        std::vector<uint32_t> column_side(tiles_x, 4u);
+        std::vector<uint32_t> row_side(tiles_y, 4u);
+        for (uint32_t y = 0; y < tiles_y; ++y)
+        {
+            for (uint32_t x = 0; x < tiles_x; ++x)
+            {
+                const gpu::shading_rate rate = vrs_unpack_rate(rate_words, y * tiles_x + x);
+                column_side[x] = std::min(column_side[x], gpu::shading_rate_width(rate));
+                row_side[y] = std::min(row_side[y], gpu::shading_rate_height(rate));
+            }
+        }
+        map.columns.reserve(tiles_x);
+        for (const uint32_t side : column_side)
+        {
+            map.columns.push_back(gpu::rasterization_rate_quality(side));
+        }
+        map.rows.reserve(tiles_y);
+        for (const uint32_t side : row_side)
+        {
+            map.rows.push_back(gpu::rasterization_rate_quality(side));
+        }
+        return map;
     }
 
     std::array<float, 4> vrs_overlay_color(gpu::shading_rate rate) noexcept

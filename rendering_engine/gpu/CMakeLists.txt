@@ -26,6 +26,8 @@ target_sources(alpha_rhi PRIVATE
     pipeline_cache_sharing.cpp
     pipeline_cache_sharing.hpp
     precompiled_shaders.hpp
+    rasterization_rate.cpp
+    rasterization_rate.hpp
     render_target.hpp
     resource_state.cpp
     resource_state.hpp

@@ -47,6 +47,10 @@ The backend-agnostic RHI:
   the Vulkan backend's is `VK_KHR_fragment_shading_rate`, the rate dynamic state on every graphics pipeline (each pass starts at 1x1) and the image the dynamic-rendering instance's fragment shading rate attachment, the smallest square texel size the device allows, every graphics pipeline made able to read one;
   the Direct3D 12 backend's are its variable shading rate tiers, tier 1 `RSSetShadingRate` and tier 2 `RSSetShadingRateImage` at the device's `ShadingRateImageTileSize`, set again with each pass and each new list of one;
   Metal, WebGPU and the null device report neither, and their draws shade at full rate,
+- rasterization rate maps (`rasterization_rate.hpp`, device-free and unit-tested but for the device's mapping: a quality in (0, 1] per column zone and per row zone of the screen, the zones merged keeping each group's finest, and the map's hash), which a render pass draws through into attachments of the map's physical size, smaller than the screen, its viewport and scissor staying in screen coordinates (`render_pass_descriptor::rasterization_rate`, `device_features::rasterization_rate_map`);
+  `device::map_rasterization_rate` gives the physical size and the physical position of every screen pixel column and row, the mapping being separable, for what reads the pass's result afterwards;
+  the Metal backend's are `MTL::RasterizationRateMap`s where the device supports a map of one layer, made from a description at most 32 zones along each axis and cached by it (`mtl_device::rate_map`), mapped through `physicalSize` and `mapScreenToPhysicalCoordinates`;
+  Vulkan, Direct3D 12, WebGPU and the null device report none, and their passes draw one to one,
 - draw-count indirect draws (`render_pass_encoder::draw_indexed_indirect_count`, `device_features::draw_indirect_count`;
   without it every record up to the maximum is issued, and the writer zeroes the ones past the count),
 - readback of what a finished frame copied into a `stream_data` buffer (`device::read_buffer`), hardware ray tracing (`acceleration_structure.hpp`,
