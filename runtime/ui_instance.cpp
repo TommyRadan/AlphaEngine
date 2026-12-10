@@ -272,6 +272,57 @@ namespace runtime
         return entry != nullptr ? document->text(*entry) : std::string{};
     }
 
+    bool ui_instance::play(std::string_view name,
+                           const ui::ui_play_options& options,
+                           std::function<void(const std::string&)> on_event,
+                           std::function<void()> on_finished) const
+    {
+        return document != nullptr && document->play(name, options, std::move(on_event), std::move(on_finished));
+    }
+
+    bool ui_instance::stop(std::string_view name) const
+    {
+        return document != nullptr && document->stop(name);
+    }
+
+    bool ui_instance::is_playing(std::string_view name) const
+    {
+        return document != nullptr && document->is_playing(name);
+    }
+
+    bool ui_instance::load_animations(const std::string& path, std::string& error) const
+    {
+        if (document == nullptr)
+        {
+            error = "the UI instance has no document";
+            return false;
+        }
+        std::optional<std::vector<ui::ui_animation>> animations = load_ui_animations(path, error);
+        if (!animations)
+        {
+            return false;
+        }
+        document->add_animations(std::move(*animations));
+        return true;
+    }
+
+    std::optional<std::vector<ui::ui_animation>> load_ui_animations(const std::string& path, std::string& error)
+    {
+        std::string text;
+        std::string read_error;
+        if (!core::default_vfs().read_text_file(core::os::utf8_path(path), text, &read_error))
+        {
+            error = "'" + path + "' could not be read: " + read_error;
+            return std::nullopt;
+        }
+        std::optional<std::vector<ui::ui_animation>> animations = ui::parse_ui_animations(text, read_error);
+        if (!animations)
+        {
+            error = "'" + path + "' is not a UI animation file: " + read_error;
+        }
+        return animations;
+    }
+
     void ui_instance::set_view_model(std::shared_ptr<ui_view_model> model) const
     {
         if (document != nullptr)
@@ -412,6 +463,7 @@ namespace runtime
             }
             state->stylesheets.push_back(std::move(sheet));
         }
+        state->add_animations(state->doc.animations);
         // A container whose rows a collection builds keeps its template out of the live document.
         state->take_row_templates();
         for (const ui::widget* entry : ui::document_widgets(state->doc))
