@@ -373,7 +373,7 @@ namespace rendering_engine
             }
             m_frame.push_back({proxy, state.scalars_a});
         }
-        // A fluid no longer drawn lets go of its textures.
+        // A fluid that no view drew this frame lets go of its textures.
         for (auto it = m_instances.begin(); it != m_instances.end();)
         {
             if (!(*it)->seen)
