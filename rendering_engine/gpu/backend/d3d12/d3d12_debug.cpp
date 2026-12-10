@@ -6,9 +6,12 @@
 #include <rendering_engine/gpu/backend/d3d12/d3d12_debug.hpp>
 
 #include <cstdlib>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include <core/log.hpp>
+#include <rendering_engine/gpu/backend/d3d12/d3d12_breadcrumbs.hpp>
 
 namespace rendering_engine::gpu::backend::d3d12
 {
@@ -52,6 +55,23 @@ namespace rendering_engine::gpu::backend::d3d12
                 break;
             }
             return "other";
+        }
+
+        const char* dred_device_state_name(D3D12_DRED_DEVICE_STATE state)
+        {
+            switch (state)
+            {
+            case D3D12_DRED_DEVICE_STATE_HUNG:
+                return "hung";
+            case D3D12_DRED_DEVICE_STATE_FAULT:
+                return "fault";
+            case D3D12_DRED_DEVICE_STATE_PAGEFAULT:
+                return "page fault";
+            case D3D12_DRED_DEVICE_STATE_UNKNOWN:
+            default:
+                break;
+            }
+            return "unknown";
         }
     } // namespace
 
@@ -106,16 +126,36 @@ namespace rendering_engine::gpu::backend::d3d12
         }
         settings->SetAutoBreadcrumbsEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
         settings->SetPageFaultEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
-        LOG_DBG("d3d12: device-removal breadcrumbs enabled");
+        // The strings of BeginEvent and SetMarker beside the breadcrumbs, so
+        // a removal names the pass (the debug group) it happened in.
+        com_ptr<ID3D12DeviceRemovedExtendedDataSettings1> contexts;
+        const bool named = SUCCEEDED(settings.As(&contexts));
+        if (named)
+        {
+            contexts->SetBreadcrumbContextEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
+        }
+        LOG_DBG("d3d12: device-removal breadcrumbs enabled%s", named ? ", with the debug groups they ran in" : "");
         return true;
     }
 
-    void report_device_removal(ID3D12Device* device)
+    void report_device_removal(ID3D12Device* device, bool recorded)
     {
-        com_ptr<ID3D12DeviceRemovedExtendedData> dred;
+        if (!recorded)
+        {
+            LOG_FTL("d3d12: no device-removal breadcrumbs were recorded; they are with the debug layer "
+                    "(--d3d12-debug-layer on)");
+            return;
+        }
+        com_ptr<ID3D12DeviceRemovedExtendedData1> dred;
         if (device == nullptr || FAILED(device->QueryInterface(IID_PPV_ARGS(&dred))))
         {
+            LOG_FTL("d3d12: the runtime offers no device-removal breadcrumbs");
             return;
+        }
+        com_ptr<ID3D12DeviceRemovedExtendedData2> dred2;
+        if (SUCCEEDED(dred.As(&dred2)))
+        {
+            LOG_FTL("d3d12: the device's state at removal: %s", dred_device_state_name(dred2->GetDeviceState()));
         }
         const auto name_of = [](const wchar_t* wide, const char* narrow_name)
         {
@@ -123,39 +163,78 @@ namespace rendering_engine::gpu::backend::d3d12
             {
                 return narrow(wide);
             }
-            return std::string{narrow_name != nullptr ? narrow_name : "unnamed"};
+            return std::string{narrow_name != nullptr ? narrow_name : ""};
         };
-        D3D12_DRED_AUTO_BREADCRUMBS_OUTPUT breadcrumbs{};
-        if (SUCCEEDED(dred->GetAutoBreadcrumbsOutput(&breadcrumbs)))
+        D3D12_DRED_AUTO_BREADCRUMBS_OUTPUT1 breadcrumbs{};
+        const HRESULT read = dred->GetAutoBreadcrumbsOutput1(&breadcrumbs);
+        if (FAILED(read))
         {
-            for (const D3D12_AUTO_BREADCRUMB_NODE* node = breadcrumbs.pHeadAutoBreadcrumbNode; node != nullptr;
+            LOG_FTL("d3d12: the device-removal breadcrumbs could not be read (%s)", hresult_name(read).c_str());
+        }
+        else
+        {
+            std::vector<breadcrumb_trail> trails;
+            for (const D3D12_AUTO_BREADCRUMB_NODE1* node = breadcrumbs.pHeadAutoBreadcrumbNode; node != nullptr;
                  node = node->pNext)
             {
-                const UINT32 count = node->BreadcrumbCount;
-                const UINT32 done = node->pLastBreadcrumbValue != nullptr ? *node->pLastBreadcrumbValue : 0;
-                if (count == 0 || done >= count)
+                breadcrumb_trail trail;
+                trail.list_name = name_of(node->pCommandListDebugNameW, node->pCommandListDebugNameA);
+                trail.queue_name = name_of(node->pCommandQueueDebugNameW, node->pCommandQueueDebugNameA);
+                if (node->pCommandHistory != nullptr)
                 {
-                    continue;
+                    trail.operations.reserve(node->BreadcrumbCount);
+                    for (UINT32 i = 0; i < node->BreadcrumbCount; ++i)
+                    {
+                        trail.operations.push_back(static_cast<int32_t>(node->pCommandHistory[i]));
+                    }
                 }
-                LOG_FTL("d3d12: command list '%s' on queue '%s' stopped after %u of %u operations; the next was "
-                        "operation %d",
-                        name_of(node->pCommandListDebugNameW, node->pCommandListDebugNameA).c_str(),
-                        name_of(node->pCommandQueueDebugNameW, node->pCommandQueueDebugNameA).c_str(),
-                        done,
-                        count,
-                        node->pCommandHistory != nullptr ? static_cast<int>(node->pCommandHistory[done]) : -1);
+                trail.finished = node->pLastBreadcrumbValue != nullptr ? *node->pLastBreadcrumbValue : 0;
+                if (node->pBreadcrumbContexts != nullptr)
+                {
+                    for (UINT i = 0; i < node->BreadcrumbContextsCount; ++i)
+                    {
+                        const D3D12_DRED_BREADCRUMB_CONTEXT& context = node->pBreadcrumbContexts[i];
+                        trail.contexts.push_back(
+                            {context.BreadcrumbIndex,
+                             context.pContextString != nullptr ? narrow(context.pContextString) : std::string{}});
+                    }
+                }
+                trails.push_back(std::move(trail));
+            }
+            bool stopped = false;
+            for (const breadcrumb_trail& trail : trails)
+            {
+                if (breadcrumb_trail_stopped(trail))
+                {
+                    stopped = true;
+                    LOG_FTL("d3d12: %s", describe_unfinished(trail).c_str());
+                }
+            }
+            if (!stopped)
+            {
+                LOG_FTL("d3d12: %s", describe_breadcrumb_summary(trails).c_str());
+                // The first list the GPU had not started, where it would have
+                // gone on.
+                for (const breadcrumb_trail& trail : trails)
+                {
+                    if (trail.finished == 0 && !trail.operations.empty())
+                    {
+                        LOG_FTL("d3d12: the first not started: %s", describe_unfinished(trail).c_str());
+                        break;
+                    }
+                }
             }
         }
-        D3D12_DRED_PAGE_FAULT_OUTPUT fault{};
-        if (SUCCEEDED(dred->GetPageFaultAllocationOutput(&fault)) && fault.PageFaultVA != 0)
+        D3D12_DRED_PAGE_FAULT_OUTPUT1 fault{};
+        if (SUCCEEDED(dred->GetPageFaultAllocationOutput1(&fault)) && fault.PageFaultVA != 0)
         {
             LOG_FTL("d3d12: page fault at GPU address 0x%llx", static_cast<unsigned long long>(fault.PageFaultVA));
-            for (const D3D12_DRED_ALLOCATION_NODE* node = fault.pHeadExistingAllocationNode; node != nullptr;
+            for (const D3D12_DRED_ALLOCATION_NODE1* node = fault.pHeadExistingAllocationNode; node != nullptr;
                  node = node->pNext)
             {
                 LOG_FTL("d3d12:   near a live allocation '%s'", name_of(node->ObjectNameW, node->ObjectNameA).c_str());
             }
-            for (const D3D12_DRED_ALLOCATION_NODE* node = fault.pHeadRecentFreedAllocationNode; node != nullptr;
+            for (const D3D12_DRED_ALLOCATION_NODE1* node = fault.pHeadRecentFreedAllocationNode; node != nullptr;
                  node = node->pNext)
             {
                 LOG_FTL("d3d12:   near a recently freed allocation '%s'",

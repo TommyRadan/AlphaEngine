@@ -41,6 +41,8 @@ namespace rendering_engine::gpu::backend::d3d12
             return "DXGI_ERROR_INVALID_CALL";
         case DXGI_ERROR_NOT_FOUND:
             return "DXGI_ERROR_NOT_FOUND";
+        case DXGI_ERROR_NOT_CURRENTLY_AVAILABLE:
+            return "DXGI_ERROR_NOT_CURRENTLY_AVAILABLE";
         case DXGI_ERROR_UNSUPPORTED:
             return "DXGI_ERROR_UNSUPPORTED";
         case DXGI_ERROR_WAS_STILL_DRAWING:
