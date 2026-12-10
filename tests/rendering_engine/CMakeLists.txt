@@ -112,6 +112,7 @@ target_sources(alpha_tests PRIVATE
     virtual_texture_residency_tests.cpp
     virtual_texture_tests.cpp
     water_tests.cpp
+    wgsl_tests.cpp
 )
 
 # The tests of the optional features the build has (cmake/features.cmake).
