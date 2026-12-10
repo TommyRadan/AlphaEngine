@@ -445,6 +445,8 @@ namespace rendering_engine::gpu::backend::d3d12
         m_upload_buffer = {};
         m_upload_data = nullptr;
         m_instance_index_buffer = {};
+        m_copy_scratch = {};
+        m_copy_scratch_size = 0;
         m_swapchain.destroy();
         // The deferred releases run as the frame goes, while the heaps
         // and the allocator they return to are still there.

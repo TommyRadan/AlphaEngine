@@ -271,6 +271,19 @@ namespace rendering_engine::gpu::backend::d3d12
             ensure_host_region_current(record);
         }
 
+        /**
+         * @brief A buffer of at least @p size bytes in device memory for a
+         *        copy recorded now to write and read back again: the placed
+         *        footprint a texture copy passes through on its way to rows a
+         *        footprint cannot take (d3d12_copy_footprint.hpp). Every such
+         *        copy shares it, moving it through the copy states and back to
+         *        rest in its own tracker, so its barriers order it after the
+         *        copies recorded before it; a larger one replaces it, the old
+         *        one released once the GPU is done with it. Invalid when none
+         *        could be made.
+         */
+        buffer copy_scratch(size_t size);
+
         /** @brief Records a fill of @p size bytes of @p record at @p offset with @p value, on @p list. */
         bool fill_buffer(ID3D12GraphicsCommandList* list,
                          resource_state_tracker& states,
@@ -478,6 +491,10 @@ namespace rendering_engine::gpu::backend::d3d12
         D3D12_CPU_DESCRIPTOR_HANDLE m_null_uav{0};
         buffer m_instance_index_buffer{};
         D3D12_VERTEX_BUFFER_VIEW m_instance_index_view{};
+        // The scratch of the texture copies a placed footprint cannot take
+        // directly (copy_scratch), and its size.
+        buffer m_copy_scratch{};
+        size_t m_copy_scratch_size{0};
         std::mutex m_host_region_mutex;
         memory_usage m_memory{};
         // The base level of each layer of a mipmapped texture, as uploaded,

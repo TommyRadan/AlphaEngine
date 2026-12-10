@@ -127,7 +127,9 @@ a removed device is logged fatally once and raised from the next `end_frame`, as
 Memory comes from the D3D12 Memory Allocator (D3D12MA, fetched on Windows): static buffers and textures in default-heap memory, filled through `d3d12_transfer`
 (staging pages and a command list executed ahead of every submission), dynamic and stream buffers in write-combined custom-heap memory the GPU may also write,
 a read-back target in cached memory, and a dynamic buffer once per frame slot as on Vulkan;
-Direct3D 12 has no blit, so a mip chain is built on the CPU from the base level uploaded.
+Direct3D 12 has no blit, so a mip chain is built on the CPU from the base level uploaded;
+a texture copied into tightly packed rows that a placed footprint cannot take (rows not a multiple of 256 bytes, or a start off a 512-byte boundary)
+goes through a scratch buffer laid out as one and is moved into place a row at a time (`d3d12_copy_footprint.hpp`, device-free and unit-tested).
 `d3d12_translate` maps formats (depth formats typeless, `rgb8_unorm` widened) and states;
 `d3d12_device_states.cpp` turns the resource-state tracker's transitions into resource barriers.
 The binding model maps as `bind_group.hpp` states: per group a CBV/SRV/UAV descriptor table in register space `g`, a root view per storage buffer (an SRV or a UAV,
