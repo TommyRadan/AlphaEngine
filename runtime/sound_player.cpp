@@ -9,9 +9,11 @@
 #include <cmath>
 #include <utility>
 
+#include <assets/audio_graph.hpp>
 #include <assets/sound_container.hpp>
 #include <core/audio/audio.hpp>
 #include <core/audio/audio_clip.hpp>
+#include <core/audio/audio_graph_voice.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
 #include <core/vfs/vfs.hpp>
@@ -292,6 +294,66 @@ namespace runtime
         auto container = std::make_shared<const assets::sound_container>(std::move(*parsed));
         m_containers[key] = container;
         return container;
+    }
+
+    std::shared_ptr<const core::audio_graph_program> sound_player::load_graph(const std::string& reference)
+    {
+        const std::string path = path_of(reference);
+        if (path.empty())
+        {
+            LOG_WRN("sound player: '%s' names no audio graph", reference.c_str());
+            return nullptr;
+        }
+        const std::string key = core::default_vfs().canonical_key(core::os::utf8_path(path));
+        if (const auto cached = m_graphs.find(key); cached != m_graphs.end())
+        {
+            if (std::shared_ptr<const core::audio_graph_program> held = cached->second.lock())
+            {
+                return held;
+            }
+        }
+        std::string text;
+        std::string error;
+        if (!core::default_vfs().read_text_file(core::os::utf8_path(path), text, &error))
+        {
+            LOG_ERR("sound player: cannot read the audio graph '%s': %s", path.c_str(), error.c_str());
+            return nullptr;
+        }
+        std::optional<core::audio_graph_program> compiled = assets::load_audio_graph_program(text, path, error);
+        if (!compiled.has_value())
+        {
+            LOG_ERR("sound player: %s", error.c_str());
+            return nullptr;
+        }
+        compiled->key = key;
+        auto program = std::make_shared<const core::audio_graph_program>(std::move(*compiled));
+        m_graphs[key] = program;
+        return program;
+    }
+
+    std::shared_ptr<core::audio_graph_instance>
+    sound_player::instantiate_graph(const std::shared_ptr<const core::audio_graph_program>& program)
+    {
+        if (program == nullptr)
+        {
+            return nullptr;
+        }
+        std::vector<std::shared_ptr<core::audio_clip>> clips;
+        clips.reserve(program->clips.size());
+        for (const std::string& reference : program->clips)
+        {
+            std::shared_ptr<core::audio_clip> clip = m_mixer->load_clip(core::os::utf8_path(path_of(reference)));
+            if (clip != nullptr && clip->stream.has_value())
+            {
+                LOG_WRN(
+                    "sound player: the audio graph's clip '%s' streams, which a graph cannot play; it plays silence",
+                    reference.c_str());
+                clip = nullptr;
+            }
+            clips.push_back(std::move(clip));
+        }
+        m_seed = m_seed * 6364136223846793005ULL + 1442695040888963407ULL;
+        return std::make_shared<core::audio_graph_instance>(program, std::move(clips), m_seed >> 11);
     }
 
     sound_player::container_state&

@@ -13,6 +13,7 @@
 
 #include <core/audio/audio_clip.hpp>
 #include <core/audio/audio_convolution.hpp>
+#include <core/audio/audio_graph_voice.hpp>
 #include <core/audio/audio_stream.hpp>
 #include <core/audio/ogg_audio.hpp>
 #include <core/audio/wav.hpp>
@@ -85,6 +86,18 @@ namespace core
         {
             const float along = static_cast<float>(frame + 1) / static_cast<float>(std::max<std::size_t>(frames, 1));
             return static_cast<double>(v.doppler_from + (v.doppler_to - v.doppler_from) * along);
+        }
+
+        // Whether a voice of the mix plays one channel, which the head model may place: a mono clip's, or a mono
+        // graph's.
+        template<typename Voice>
+        bool is_mono(const Voice& v) noexcept
+        {
+            if (v.graph != nullptr)
+            {
+                return !v.graph->program().stereo;
+            }
+            return v.clip != nullptr && v.clip->source_channels == 1;
         }
 
         bool same_pose(const core::math::vec3& a, const core::math::vec3& b) noexcept
@@ -567,12 +580,15 @@ namespace core
         {
             slot.clip.reset();
             slot.stream.reset();
+            slot.graph.reset();
         }
         else
         {
-            m_retired_clips.push_back({m_commands_posted, std::move(slot.clip), std::move(slot.stream)});
+            m_retired_clips.push_back(
+                {m_commands_posted, std::move(slot.clip), std::move(slot.stream), std::move(slot.graph)});
             slot.clip = nullptr;
             slot.stream = nullptr;
+            slot.graph = nullptr;
         }
         if (++slot.generation == 0)
         {
@@ -683,7 +699,7 @@ namespace core
         voice_slot& slot = m_slots[slot_index];
         record.slot = static_cast<std::uint32_t>(slot_index);
         record.stream = nullptr;
-        if (record.clip->stream.has_value())
+        if (record.clip != nullptr && record.clip->stream.has_value())
         {
             // A ring of two seconds at the file's rate, starting at the
             // voice's place, its first chunk read now so the voice starts
@@ -702,11 +718,13 @@ namespace core
         slot.owner = static_cast<std::uint32_t>(index);
         slot.clip = record.clip;
         slot.stream = record.stream;
+        slot.graph = record.graph;
 
         command change;
         change.kind = command_kind::play;
         change.clip = record.clip.get();
         change.stream = record.stream.get();
+        change.graph = record.graph.get();
         change.cursor = record.stream != nullptr ? std::floor(record.cursor) : record.cursor;
         change.fade_in = fade_in;
         change.start_frame = record.start_frame;
@@ -726,6 +744,15 @@ namespace core
         change.occlusion_cutoff = record.occlusion_cutoff;
         change.bus = record.bus;
         post_voice(record, change);
+        // A graph voice takes up its parameters where they were set.
+        for (std::size_t parameter = 0; parameter < record.graph_parameters.size(); ++parameter)
+        {
+            command value;
+            value.kind = command_kind::set_graph_parameter;
+            value.graph_index = static_cast<std::uint32_t>(parameter);
+            value.graph_value = record.graph_parameters[parameter];
+            post_voice(record, value);
+        }
         return true;
     }
 
@@ -744,7 +771,7 @@ namespace core
         {
             record.cursor = m_cursors[slot_index].load(std::memory_order_relaxed);
         }
-        const double frames = static_cast<double>(record.clip->frame_count);
+        const double frames = record.clip != nullptr ? static_cast<double>(record.clip->frame_count) : 0.0;
         if (record.loop && frames > 0.0)
         {
             record.cursor = std::fmod(record.cursor, frames);
@@ -833,7 +860,8 @@ namespace core
 
     audio_voice_id audio::play(const audio_play_params& params)
     {
-        if (params.clip == nullptr || params.clip->frame_count == 0)
+        const bool graph = params.graph != nullptr;
+        if (!graph && (params.clip == nullptr || params.clip->frame_count == 0))
         {
             return {};
         }
@@ -841,7 +869,15 @@ namespace core
         reap_finished_voices();
 
         voice_record incoming;
-        incoming.clip = params.clip;
+        incoming.clip = graph ? nullptr : params.clip;
+        incoming.graph = params.graph;
+        if (graph)
+        {
+            for (std::size_t parameter = 0; parameter < params.graph->program().parameters.size(); ++parameter)
+            {
+                incoming.graph_parameters.push_back(params.graph->parameter(parameter));
+            }
+        }
         incoming.gain = params.gain;
         incoming.pitch = sanitized_pitch(params.pitch);
         incoming.pan = params.pan;
@@ -865,18 +901,22 @@ namespace core
         incoming.concurrency = concurrency(params.concurrency) != nullptr ? params.concurrency : 0;
         incoming.audibility = audibility_of(incoming);
 
-        // Where it starts, in source frames.
-        const double frames = static_cast<double>(params.clip->frame_count);
-        double cursor = std::isfinite(params.start_offset) && params.start_offset > 0.0
-                            ? params.start_offset * static_cast<double>(params.clip->sample_rate)
-                            : 0.0;
-        if (params.loop)
+        // Where it starts, in source frames; a graph renders from its start.
+        double cursor = 0.0;
+        if (!graph)
         {
-            cursor = std::fmod(cursor, frames);
-        }
-        else if (cursor >= frames)
-        {
-            return {};
+            const double frames = static_cast<double>(params.clip->frame_count);
+            cursor = std::isfinite(params.start_offset) && params.start_offset > 0.0
+                         ? params.start_offset * static_cast<double>(params.clip->sample_rate)
+                         : 0.0;
+            if (params.loop)
+            {
+                cursor = std::fmod(cursor, frames);
+            }
+            else if (cursor >= frames)
+            {
+                return {};
+            }
         }
         incoming.cursor = cursor;
         incoming.start_frame = params.start_frame;
@@ -1121,7 +1161,8 @@ namespace core
                 free_voice(index);
                 continue;
             }
-            if (record.paused || record.start_frame > now)
+            // A graph has no place to keep: it renders on from where it is once real again.
+            if (record.paused || record.start_frame > now || record.graph != nullptr)
             {
                 continue;
             }
@@ -1305,6 +1346,34 @@ namespace core
         change.kind = command_kind::set_doppler;
         change.doppler = sane;
         post(change);
+    }
+
+    void audio::set_graph_parameter(audio_voice_id id, std::size_t index, float value)
+    {
+        voice_record* record = resolve(id);
+        if (record == nullptr || index >= record->graph_parameters.size() || !std::isfinite(value))
+        {
+            return;
+        }
+        record->graph_parameters[index] = value;
+        command change;
+        change.kind = command_kind::set_graph_parameter;
+        change.graph_index = static_cast<std::uint32_t>(index);
+        change.graph_value = value;
+        post_voice(*record, change);
+    }
+
+    void audio::fire_graph_trigger(audio_voice_id id, std::size_t index)
+    {
+        voice_record* record = resolve(id);
+        if (record == nullptr || record->graph == nullptr || index >= record->graph->program().triggers.size())
+        {
+            return;
+        }
+        command change;
+        change.kind = command_kind::fire_graph_trigger;
+        change.graph_index = static_cast<std::uint32_t>(index);
+        post_voice(*record, change);
     }
 
     void audio::set_attenuation(audio_voice_id id, float min_distance, float max_distance, float rolloff)
@@ -2108,6 +2177,7 @@ namespace core
             v.generation = change.generation;
             v.clip = change.clip;
             v.stream = change.stream;
+            v.graph = change.graph;
             v.cursor = change.cursor;
             v.start_frame = change.start_frame;
             v.stop_frame = change.stop_frame;
@@ -2142,8 +2212,7 @@ namespace core
             // A voice that starts through the head model starts in it, from
             // silence; one that moves into it later fades in.
             v.binaural.reset();
-            v.binaural_wanted = m_mixer.spatialization == audio_spatialization::hrtf && v.spatial &&
-                                v.clip != nullptr && v.clip->source_channels == 1;
+            v.binaural_wanted = m_mixer.spatialization == audio_spatialization::hrtf && v.spatial && is_mono(v);
             v.binaural_fed = v.binaural_wanted;
             v.binaural_share = v.binaural_wanted ? 1.0f : 0.0f;
             return;
@@ -2159,6 +2228,7 @@ namespace core
         {
         case command_kind::stop:
             v.active = false;
+            v.graph = nullptr;
             v.clip = nullptr;
             v.stream = nullptr;
             break;
@@ -2199,6 +2269,18 @@ namespace core
             break;
         case command_kind::set_shape:
             v.spatial_shape = change.shape;
+            break;
+        case command_kind::set_graph_parameter:
+            if (v.graph != nullptr)
+            {
+                v.graph->set_parameter(change.graph_index, change.graph_value);
+            }
+            break;
+        case command_kind::fire_graph_trigger:
+            if (v.graph != nullptr)
+            {
+                v.graph->fire(change.graph_index);
+            }
             break;
         case command_kind::play:
         case command_kind::set_doppler:
@@ -2246,6 +2328,7 @@ namespace core
         v.active = false;
         v.clip = nullptr;
         v.stream = nullptr;
+        v.graph = nullptr;
         m_finished[index].store(v.generation, std::memory_order_release);
     }
 
@@ -2350,13 +2433,51 @@ namespace core
         }
     }
 
+    void audio::mix_graph(voice& v,
+                          std::size_t index,
+                          float left_gain,
+                          float right_gain,
+                          bool binaural,
+                          float centre_gain,
+                          float* out,
+                          std::size_t begin,
+                          std::size_t end,
+                          std::size_t frame_count) noexcept
+    {
+        (void)index;
+        // The graph renders the whole block, its frames before the voice's start discarded. Doppler plays it as a
+        // clip's would: a block rendered at the mixer's rate over the ratio, so its every frequency and time shift
+        // by the ratio, taken at the block's middle since a graph's state does not resample within one.
+        const float doppler = 0.5f * (v.doppler_from + v.doppler_to);
+        const float sample_rate =
+            static_cast<float>(k_mixer_sample_rate) / (std::isfinite(doppler) && doppler > 0.0f ? doppler : 1.0f);
+        std::array<float, k_block_frames> left{};
+        std::array<float, k_block_frames> right{};
+        v.graph->render(left.data(), right.data(), frame_count, sample_rate);
+        for (std::size_t i = begin; i < end; ++i)
+        {
+            float l = left[i];
+            float r = right[i];
+            v.shape(l, r, i);
+            if (binaural)
+            {
+                v.place_binaurally(l, r, i, left_gain, right_gain, centre_gain, out + i * 2);
+            }
+            else
+            {
+                out[i * 2 + 0] += l * left_gain;
+                out[i * 2 + 1] += r * right_gain;
+            }
+        }
+    }
+
     void audio::mix_voice(voice& v, std::size_t index, float* out, std::size_t frame_count) noexcept
     {
         const listener_pose& listener = m_mixer.listener;
         // The voice's playback rate: its pitch at the game's time scale. At 0
         // it holds its place and contributes nothing.
         const double rate = static_cast<double>(v.pitch) * static_cast<double>(m_mixer.time_scale);
-        if (!v.active || v.clip == nullptr)
+        if (!v.active || (v.clip == nullptr && v.graph == nullptr))
         {
             return;
         }
@@ -2477,6 +2598,17 @@ namespace core
             return;
         }
 
+        if (v.graph != nullptr)
+        {
+            mix_graph(v, index, left_gain, right_gain, binaural, centre_gain, out, begin, end, frame_count);
+            if (stopping && v.active)
+            {
+                finish(v, index);
+            }
+            end_block(v, index);
+            return;
+        }
+
         const std::vector<float>& samples = v.clip->samples;
         const std::size_t clip_frames = v.clip->frame_count;
         // The clip plays at its own rate, resampled to the mixer's, and
@@ -2549,8 +2681,7 @@ namespace core
 
     bool audio::begin_binaural(voice& v, const hrtf_direction& direction, float gain, std::size_t frame_count) noexcept
     {
-        v.binaural_wanted =
-            m_mixer.spatialization == audio_spatialization::hrtf && v.spatial && v.clip->source_channels == 1;
+        v.binaural_wanted = m_mixer.spatialization == audio_spatialization::hrtf && v.spatial && is_mono(v);
         if (!v.binaural_wanted && v.binaural_share <= 0.0f)
         {
             // Panned alone: the head model rests, and starts from silence

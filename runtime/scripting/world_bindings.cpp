@@ -63,6 +63,7 @@
 #include <alpha/config.hpp>
 #if ALPHA_WITH_AUDIO
 #include <assets/sound_container.hpp>
+#include <core/audio/audio_graph_voice.hpp>
 #include <runtime/components/audio_event_component.hpp>
 #include <runtime/components/audio_source_component.hpp>
 #include <runtime/scene_assets.hpp>
@@ -1694,6 +1695,33 @@ namespace
             type.lua_state(),
             [](const audio_source_ref& self, const std::string& name, const std::string& value)
             { self.resolve().set_switch(name, value); });
+        type["graph"] = sol::property(
+            [](const audio_source_ref& self)
+            {
+                const std::shared_ptr<const core::audio_graph_program>& graph = self.resolve().graph();
+                return graph != nullptr ? runtime::file_reference(graph->key) : std::string{};
+            },
+            [](const audio_source_ref& self, const std::string& reference)
+            {
+                runtime::audio_source_component& source = self.resolve();
+                if (reference.empty())
+                {
+                    source.set_graph(nullptr);
+                    return;
+                }
+                const runtime::engine_services* services = runtime::services_of(self.owner.resolve());
+                std::shared_ptr<const core::audio_graph_program> graph =
+                    services != nullptr && services->sounds != nullptr ? services->sounds->load_graph(reference)
+                                                                       : nullptr;
+                if (graph == nullptr)
+                {
+                    raise("'" + reference + "' is no audio graph");
+                }
+                source.set_graph(std::move(graph));
+            });
+        type["trigger"] = runtime::scripting::function_member(type.lua_state(),
+                                                              [](const audio_source_ref& self, const std::string& name)
+                                                              { self.resolve().trigger(name); });
         type["pitch"] =
             sol::property([](const audio_source_ref& self) { return self.resolve().pitch(); },
                           [](const audio_source_ref& self, float pitch) { self.resolve().set_pitch(pitch); });

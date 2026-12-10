@@ -590,6 +590,8 @@ a switch reads the instance's value, else the global one (`set_global_switch`, L
 it loads a container by path or GUID through the VFS, once while held, and the clips it names through the mixer.
 An `audio_source_component` plays its `sound` in place of its clip, with its parameters and switches (`set_parameter`, `set_switch`), a sequence's audio key that names a `sound` plays it through the target's source,
 and Lua plays one with `audio.play_sound`.
+The sound player also loads audio graphs (`assets/audio_graph.hpp`), compiled once while held (`load_graph`), and makes an instance of one for a voice with its clips loaded (`instantiate_graph`);
+an `audio_source_component` plays its `graph` in place of its clip and sound, its `set_parameter` reaching the graph's parameters and its `trigger` the graph's triggers, and Lua plays one with `audio.play_graph`.
 
 **Interactive music** (`runtime/music_player.hpp`, with the engine's audio): `runtime::music_player`, owned as `engine::music` (`engine_services::music`), plays one piece of music (`assets/music.hpp`) at a time on the mixer's music bus,
 scheduled on the mix's clock (`core::audio::mix_frame`): every stem of a segment starts on the same mix frame, the next segment is scheduled for the frame the last ends on a lookahead before the mix gets there,

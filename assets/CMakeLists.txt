@@ -160,6 +160,8 @@ if(ALPHAENGINE_WITH_AUDIO)
     target_sources(alpha_assets PRIVATE
         audio_encode.cpp
         audio_encode.hpp
+        audio_graph.cpp
+        audio_graph.hpp
     )
 endif()
 

@@ -13,6 +13,7 @@
 
 #include <core/audio/audio.hpp>
 #include <core/audio/audio_clip.hpp>
+#include <core/audio/audio_graph_voice.hpp>
 #include <core/log.hpp>
 #include <core/math/constants.hpp>
 #include <core/math/dmat4.hpp>
@@ -177,6 +178,29 @@ void runtime::audio_source_component::on_active_changed(node& owner, bool active
 
 void runtime::audio_source_component::play()
 {
+    if (m_config.graph != nullptr)
+    {
+        core::audio* audio = m_audio;
+        if (audio == nullptr || m_sounds == nullptr)
+        {
+            return;
+        }
+        stop();
+        core::audio_play_params params = play_params(*audio);
+        params.clip = nullptr;
+        params.graph = m_sounds->instantiate_graph(m_config.graph);
+        // It starts with the parameters set on the source.
+        for (const auto& [name, value] : m_controls.parameters)
+        {
+            if (const int index = m_config.graph->parameter_index(name); index >= 0)
+            {
+                params.graph->set_parameter(static_cast<std::size_t>(index), value);
+            }
+        }
+        m_voice = audio->play(params);
+        m_posted_occlusion = -1.0f;
+        return;
+    }
     if (m_config.sound != nullptr)
     {
         play_sound(m_config.sound);
@@ -218,6 +242,24 @@ void runtime::audio_source_component::set_parameter(const std::string& name, flo
     if (m_instance.valid() && m_sounds != nullptr)
     {
         m_sounds->set_parameter(m_instance, name, value);
+    }
+    if (m_config.graph != nullptr && m_voice.valid() && m_audio != nullptr)
+    {
+        if (const int index = m_config.graph->parameter_index(name); index >= 0)
+        {
+            m_audio->set_graph_parameter(m_voice, static_cast<std::size_t>(index), value);
+        }
+    }
+}
+
+void runtime::audio_source_component::trigger(const std::string& name)
+{
+    if (m_config.graph != nullptr && m_voice.valid() && m_audio != nullptr)
+    {
+        if (const int index = m_config.graph->trigger_index(name); index >= 0)
+        {
+            m_audio->fire_graph_trigger(m_voice, static_cast<std::size_t>(index));
+        }
     }
 }
 

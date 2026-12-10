@@ -22,6 +22,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     app/linked_module_libraries.hpp
     app/project.hpp
     assets/asset_database.hpp
+    assets/audio_graph.hpp
     assets/behavior_tree.hpp
     assets/color.hpp
     assets/dialogue.hpp
@@ -64,6 +65,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     core/audio/audio_backend.hpp
     core/audio/audio_clip.hpp
     core/audio/audio_effects.hpp
+    core/audio/audio_graph_voice.hpp
     core/audio/audio_hrtf.hpp
     core/audio/audio_settings.hpp
     core/audio/audio_spatial.hpp
