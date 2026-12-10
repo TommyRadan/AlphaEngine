@@ -133,6 +133,8 @@ namespace rendering_engine::gpu::backend::d3d12
         std::array<D3D12_CPU_DESCRIPTOR_HANDLE, max_color_attachments> rtvs{};
         uint32_t rtv_count{0};
         D3D12_CPU_DESCRIPTOR_HANDLE dsv{0};
+        // The shading rate image the pass reads (tier 2), or null.
+        ID3D12Resource* shading_rate_image{nullptr};
     };
 
     class d3d12_render_pass_encoder final : public render_pass_encoder
@@ -166,6 +168,7 @@ namespace rendering_engine::gpu::backend::d3d12
         void set_viewport(int x, int y, int width, int height) override;
         void set_scissor(int x, int y, int width, int height) override;
         void set_stencil_reference(uint32_t reference) override;
+        void set_shading_rate(shading_rate rate, bool use_image) override;
         void
         draw(uint32_t vertex_count, uint32_t instance_count, uint32_t first_vertex, uint32_t first_instance) override;
         void draw_indexed(uint32_t index_count,
@@ -234,6 +237,10 @@ namespace rendering_engine::gpu::backend::d3d12
         // m_list as the interface that launches mesh tasks; null when the
         // runtime has none.
         ID3D12GraphicsCommandList6* mesh_list();
+        // Sets the pass's shading rate and image on m_list
+        // (RSSetShadingRate, RSSetShadingRateImage), where the device has
+        // variable-rate shading.
+        void apply_shading_rate();
 
         d3d12_device& m_device;
         d3d12_command_encoder* m_owner{nullptr};
@@ -250,6 +257,10 @@ namespace rendering_engine::gpu::backend::d3d12
         ID3D12RootSignature* m_root{nullptr};
         d3d12_root_bindings m_bindings{};
         uint32_t m_stencil_reference{0};
+        // The rate set_shading_rate last set, which a new list of the pass
+        // takes again.
+        shading_rate m_shading_rate{shading_rate::r1x1};
+        bool m_use_shading_rate_image{false};
         bool m_ended{false};
         // m_list's ID3D12GraphicsCommandList6, queried on the first mesh
         // launch into that list.

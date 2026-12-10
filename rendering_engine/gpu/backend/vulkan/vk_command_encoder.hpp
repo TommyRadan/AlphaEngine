@@ -66,6 +66,7 @@ namespace rendering_engine::gpu::backend::vulkan
         void set_viewport(int x, int y, int width, int height) override;
         void set_scissor(int x, int y, int width, int height) override;
         void set_stencil_reference(uint32_t reference) override;
+        void set_shading_rate(shading_rate rate, bool use_image) override;
         void
         draw(uint32_t vertex_count, uint32_t instance_count, uint32_t first_vertex, uint32_t first_instance) override;
         void draw_indexed(uint32_t index_count,
@@ -158,6 +159,9 @@ namespace rendering_engine::gpu::backend::vulkan
         // declares it dynamic, so it is supplied after each bind and
         // whenever set_stencil_reference changes it.
         uint32_t m_stencil_reference{0};
+        // Whether the pass reads a shading rate image as its fragment
+        // shading rate attachment.
+        bool m_has_shading_rate_image{false};
         // Bind-group handles set_bind_group has already reported as
         // not live, so a broken handle logs once per pass rather than
         // once per draw.

@@ -30,6 +30,8 @@ namespace rendering_engine::gpu::backend::d3d12
             return DXGI_FORMAT_R16_FLOAT;
         case texture_format::r32_uint:
             return DXGI_FORMAT_R32_UINT;
+        case texture_format::r8_uint:
+            return DXGI_FORMAT_R8_UINT;
         case texture_format::rg32_float:
             return DXGI_FORMAT_R32G32_FLOAT;
         case texture_format::depth24:
@@ -134,6 +136,10 @@ namespace rendering_engine::gpu::backend::d3d12
         if (has(resource_state::indirect_buffer))
         {
             out |= D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT;
+        }
+        if (has(resource_state::shading_rate))
+        {
+            out |= D3D12_RESOURCE_STATE_SHADING_RATE_SOURCE;
         }
         // present is COMMON.
         return out;

@@ -65,6 +65,9 @@ namespace rendering_engine::gpu::backend::vulkan
                 return {VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT_KHR, VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT_KHR};
             case resource_state::host_read:
                 return {VK_PIPELINE_STAGE_2_HOST_BIT_KHR, VK_ACCESS_2_HOST_READ_BIT_KHR};
+            case resource_state::shading_rate:
+                return {VK_PIPELINE_STAGE_2_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR,
+                        VK_ACCESS_2_FRAGMENT_SHADING_RATE_ATTACHMENT_READ_BIT_KHR};
             case resource_state::undefined:
                 // Nothing was written, but a semaphore wait may guard the
                 // image (a swapchain image's acquire, waited at the
@@ -117,6 +120,8 @@ namespace rendering_engine::gpu::backend::vulkan
             return VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
         case resource_state::present:
             return VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+        case resource_state::shading_rate:
+            return VK_IMAGE_LAYOUT_FRAGMENT_SHADING_RATE_ATTACHMENT_OPTIMAL_KHR;
         case resource_state::undefined:
         default:
             return VK_IMAGE_LAYOUT_UNDEFINED;

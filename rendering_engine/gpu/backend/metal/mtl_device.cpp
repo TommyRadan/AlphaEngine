@@ -704,6 +704,7 @@ namespace rendering_engine::gpu::backend::metal
         case texture_format::rgba32_float:
         case texture_format::r16_float:
         case texture_format::r8_unorm:
+        case texture_format::r8_uint:
             return writable | tier2_read;
         case texture_format::r32_float:
         case texture_format::r32_uint:

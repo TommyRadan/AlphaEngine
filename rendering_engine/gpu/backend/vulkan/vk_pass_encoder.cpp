@@ -186,6 +186,31 @@ namespace rendering_engine::gpu::backend::vulkan
             return;
         }
 
+        // The shading rate image, where the device reads one and it covers
+        // the target in tiles of the device's size (gpu/shading_rate.hpp).
+        VkImageView shading_rate_view = VK_NULL_HANDLE;
+        const uint32_t tile = device.features().shading_rate_tile_size;
+        if (descriptor.shading_rate_image.valid() && device.features().shading_rate_image)
+        {
+            vk_texture* rate = device.lookup_texture(descriptor.shading_rate_image);
+            if (rate == nullptr || (rate->usage & texture_usage_shading_rate) == 0u ||
+                rate->format != texture_format::r8_uint ||
+                rate->width < shading_rate_image_extent(target->width, tile) ||
+                rate->height < shading_rate_image_extent(target->height, tile))
+            {
+                LOG_ERR("vk_render_pass_encoder: the shading rate image is not an r8_uint texture made with "
+                        "texture_usage_shading_rate that covers the target in %ux%u tiles; the pass shades at full "
+                        "rate",
+                        tile,
+                        tile);
+            }
+            else
+            {
+                shading_rate_view = device.attachment_image_view(*rate, 0, 0);
+            }
+        }
+        m_has_shading_rate_image = shading_rate_view != VK_NULL_HANDLE;
+
         m_formats = device.rendering_formats(*target, use_depth);
         m_target_width = target->width;
         m_target_height = target->height;
@@ -198,7 +223,8 @@ namespace rendering_engine::gpu::backend::vulkan
         // orders it against its previous use, here, outside the pass,
         // and the next use of each orders itself against the pass's
         // writes the same way.
-        device.transition_render_pass_attachments(m_cmd, states, *target, descriptor, use_depth);
+        device.transition_render_pass_attachments(
+            m_cmd, states, *target, descriptor, use_depth, m_has_shading_rate_image);
 
         std::array<VkRenderingAttachmentInfo, max_color_attachments> color_attachments{};
         for (uint32_t i = 0; i < color_count; ++i)
@@ -239,6 +265,15 @@ namespace rendering_engine::gpu::backend::vulkan
         rendering.pColorAttachments = color_attachments.data();
         rendering.pDepthAttachment = use_depth ? &depth_attachment : nullptr;
         rendering.pStencilAttachment = use_depth && target->has_stencil ? &depth_attachment : nullptr;
+        VkRenderingFragmentShadingRateAttachmentInfoKHR shading_rate_attachment{};
+        shading_rate_attachment.sType = VK_STRUCTURE_TYPE_RENDERING_FRAGMENT_SHADING_RATE_ATTACHMENT_INFO_KHR;
+        shading_rate_attachment.imageView = shading_rate_view;
+        shading_rate_attachment.imageLayout = VK_IMAGE_LAYOUT_FRAGMENT_SHADING_RATE_ATTACHMENT_OPTIMAL_KHR;
+        shading_rate_attachment.shadingRateAttachmentTexelSize = {tile, tile};
+        if (m_has_shading_rate_image)
+        {
+            rendering.pNext = &shading_rate_attachment;
+        }
         vkCmdBeginRendering(m_cmd, &rendering);
         m_in_pass = true;
         if (m_secondary_contents)
@@ -253,6 +288,9 @@ namespace rendering_engine::gpu::backend::vulkan
         const VkRect2D scissor =
             make_scissor(0, 0, static_cast<int32_t>(target->width), static_cast<int32_t>(target->height));
         vkCmdSetScissor(m_cmd, 0, 1, &scissor);
+        // Every pipeline takes the fragment shading rate as dynamic state
+        // where the device has it: the pass starts at full rate.
+        set_shading_rate(shading_rate::r1x1, false);
     }
 
     vk_render_pass_encoder::vk_render_pass_encoder(vk_device& device,
@@ -265,6 +303,7 @@ namespace rendering_engine::gpu::backend::vulkan
         m_target_width = primary.m_target_width;
         m_target_height = primary.m_target_height;
         m_is_swapchain = primary.m_is_swapchain;
+        m_has_shading_rate_image = primary.m_has_shading_rate_image;
         m_secondary = true;
         if (cmd == VK_NULL_HANDLE)
         {
@@ -305,6 +344,7 @@ namespace rendering_engine::gpu::backend::vulkan
         const VkRect2D scissor =
             make_scissor(0, 0, static_cast<int32_t>(m_target_width), static_cast<int32_t>(m_target_height));
         vkCmdSetScissor(m_cmd, 0, 1, &scissor);
+        set_shading_rate(shading_rate::r1x1, false);
     }
 
     vk_render_pass_encoder::~vk_render_pass_encoder()
@@ -619,6 +659,24 @@ namespace rendering_engine::gpu::backend::vulkan
         {
             vkCmdSetStencilReference(m_cmd, VK_STENCIL_FACE_FRONT_AND_BACK, reference);
         }
+    }
+
+    void vk_render_pass_encoder::set_shading_rate(shading_rate rate, bool use_image)
+    {
+        const PFN_vkCmdSetFragmentShadingRateKHR set_rate = m_device.cmd_set_fragment_shading_rate();
+        if (set_rate == nullptr || !inline_recording())
+        {
+            return;
+        }
+        const shading_rate held = supported_shading_rate(rate, m_device.features().shading_rate_4x4);
+        const VkExtent2D fragment{shading_rate_width(held), shading_rate_height(held)};
+        // The pipeline's rate stands (no per-primitive rate is written);
+        // the image's, where the draw takes it, replaces it.
+        const std::array<VkFragmentShadingRateCombinerOpKHR, 2> combiners{
+            VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR,
+            use_image && m_has_shading_rate_image ? VK_FRAGMENT_SHADING_RATE_COMBINER_OP_REPLACE_KHR
+                                                  : VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR};
+        set_rate(m_cmd, &fragment, combiners.data());
     }
 
     void vk_render_pass_encoder::draw(uint32_t vertex_count,

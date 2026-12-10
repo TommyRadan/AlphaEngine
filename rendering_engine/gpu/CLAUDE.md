@@ -42,6 +42,11 @@ The backend-agnostic RHI:
   the Metal backend's are object and mesh functions, on a device of the Metal 3 family, translated from the task and mesh stages' SPIR-V (`mtl_shader_translate.hpp`, with the object function's payload size),
   built into a mesh render pipeline state and launched with `drawMeshThreadgroups`, one indirect record a call, every record up to the maximum (`mtl_mesh_dispatch.hpp`,
   device-free and unit-tested: the render stages a bound resource is used in, a layout's vertex stage standing for the object and mesh stages, and where each indirect record is)),
+- variable-rate shading (`shading_rate.hpp`, device-free and unit-tested: the rates 1x1 to 4x4, encoded as both APIs encode a shading rate image's texels, and the tile arithmetic):
+  a rate per draw (`render_pass_encoder::set_shading_rate`, `device_features::variable_rate_shading`) and, where `device_features::shading_rate_image` says so, a rate per tile of `shading_rate_tile_size` pixels read from an `r8_uint` texture made with `texture_usage_shading_rate` (`render_pass_descriptor::shading_rate_image`, read in `resource_state::shading_rate`), which a draw takes in place of its own rate when `set_shading_rate` asks;
+  the Vulkan backend's is `VK_KHR_fragment_shading_rate`, the rate dynamic state on every graphics pipeline (each pass starts at 1x1) and the image the dynamic-rendering instance's fragment shading rate attachment, the smallest square texel size the device allows, every graphics pipeline made able to read one;
+  the Direct3D 12 backend's are its variable shading rate tiers, tier 1 `RSSetShadingRate` and tier 2 `RSSetShadingRateImage` at the device's `ShadingRateImageTileSize`, set again with each pass and each new list of one;
+  Metal, WebGPU and the null device report neither, and their draws shade at full rate,
 - draw-count indirect draws (`render_pass_encoder::draw_indexed_indirect_count`, `device_features::draw_indirect_count`;
   without it every record up to the maximum is issued, and the writer zeroes the ones past the count),
 - readback of what a finished frame copied into a `stream_data` buffer (`device::read_buffer`), hardware ray tracing (`acceleration_structure.hpp`,

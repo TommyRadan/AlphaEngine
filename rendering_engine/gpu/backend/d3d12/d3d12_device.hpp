@@ -249,7 +249,8 @@ namespace rendering_engine::gpu::backend::d3d12
                                                 resource_state_tracker& states,
                                                 const d3d12_render_target& target,
                                                 const render_pass_descriptor& descriptor,
-                                                bool use_depth);
+                                                bool use_depth,
+                                                bool use_shading_rate_image);
 
         /** @brief The buffer the vertex stage's instance index is read from, bound beside every pipeline that needs it.
          */

@@ -77,6 +77,9 @@ namespace rendering_engine::gpu::backend::vulkan
         // The GPU lists VK_EXT_mesh_shader; the logical device enables it
         // where the GPU also reports the meshShader and taskShader features.
         bool has_mesh_shader_extension() const noexcept;
+        // The GPU lists VK_KHR_fragment_shading_rate; the logical device
+        // enables it where the GPU also reports its pipeline rate.
+        bool has_fragment_shading_rate_extension() const noexcept;
         // Offset alignment of every staging-ring reservation: the
         // device's optimalBufferCopyOffsetAlignment rounded up to a
         // power of two, at least 16 so any texel block of the engine's
@@ -99,6 +102,7 @@ namespace rendering_engine::gpu::backend::vulkan
         bool m_has_portability_subset{false};
         bool m_has_ray_query_extensions{false};
         bool m_has_mesh_shader_extension{false};
+        bool m_has_fragment_shading_rate_extension{false};
         VkDeviceSize m_copy_offset_alignment{16};
         // Resolved depth formats, indexed depth24 / depth32_float /
         // depth24_stencil8; see vk_format_for.

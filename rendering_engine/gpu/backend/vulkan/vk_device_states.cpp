@@ -88,7 +88,8 @@ namespace rendering_engine::gpu::backend::vulkan
                                                        gpu::resource_state_tracker& states,
                                                        const vk_render_target& target,
                                                        const render_pass_descriptor& descriptor,
-                                                       bool use_depth)
+                                                       bool use_depth,
+                                                       bool use_shading_rate_image)
     {
         // Nothing can be sampled while it is an attachment, and nothing
         // can be transitioned once the pass is open: whatever an earlier
@@ -141,6 +142,18 @@ namespace rendering_engine::gpu::backend::vulkan
                                        gpu::resource_state::depth_write,
                                        discards(descriptor.depth.load));
                 }
+            }
+        }
+        // The shading rate image is read, at its one level, by the
+        // pass's rasterisation.
+        if (use_shading_rate_image)
+        {
+            if (const vk_texture* tex = m_textures.lookup(descriptor.shading_rate_image.id))
+            {
+                states.use_texture(descriptor.shading_rate_image.id,
+                                   track_desc(*tex),
+                                   gpu::single_subresource(0, 0),
+                                   gpu::resource_state::shading_rate);
             }
         }
         record_transitions(cmd, states);

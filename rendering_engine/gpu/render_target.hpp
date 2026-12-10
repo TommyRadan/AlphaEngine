@@ -265,5 +265,15 @@ namespace rendering_engine::gpu
         // the pass and splices the secondaries in; a draw recorded on it
         // directly is reported and dropped.
         bool parallel{false};
+
+        // The shading rate image the pass's draws take their rate from
+        // where @c render_pass_encoder::set_shading_rate applies it
+        // (gpu/shading_rate.hpp): an @c r8_uint texture made with
+        // @c texture_usage_shading_rate, a texel per
+        // @c device_features::shading_rate_tile_size square of the
+        // target, at least as many as cover it. A null handle, the
+        // default, or a device without @c device_features::shading_rate_image
+        // leaves every draw at the rate it sets alone.
+        texture shading_rate_image{};
     };
 } // namespace rendering_engine::gpu

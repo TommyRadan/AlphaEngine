@@ -6,6 +6,7 @@
 #include <rendering_engine/gpu/backend/d3d12/d3d12_command_encoder.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <utility>
 
@@ -14,6 +15,7 @@
 #include <rendering_engine/gpu/backend/d3d12/d3d12_device.hpp>
 #include <rendering_engine/gpu/backend/d3d12/d3d12_mesh_dispatch.hpp>
 #include <rendering_engine/gpu/backend/d3d12/d3d12_translate.hpp>
+#include <rendering_engine/gpu/shading_rate.hpp>
 
 namespace rendering_engine::gpu::backend::d3d12
 {
@@ -246,9 +248,30 @@ namespace rendering_engine::gpu::backend::d3d12
                                                                target->height,
                                                                descriptor.parallel);
         }
-        m_device.transition_render_pass_attachments(cmd, m_states, *target, descriptor, use_depth);
-
+        // The shading rate image, where the device reads one (tier 2) and it
+        // covers the target in the device's tiles (gpu/shading_rate.hpp).
         d3d12_pass_targets targets{};
+        if (descriptor.shading_rate_image.valid() && m_device.features().shading_rate_image)
+        {
+            const uint32_t tile = m_device.features().shading_rate_tile_size;
+            const d3d12_texture* rate = m_device.lookup_texture(descriptor.shading_rate_image);
+            if (rate == nullptr || rate->resource == nullptr || rate->format != texture_format::r8_uint ||
+                rate->width < shading_rate_image_extent(target->width, tile) ||
+                rate->height < shading_rate_image_extent(target->height, tile))
+            {
+                LOG_ERR("d3d12: the shading rate image is not an r8_uint texture that covers the target in %ux%u "
+                        "tiles; the pass shades at full rate",
+                        tile,
+                        tile);
+            }
+            else
+            {
+                targets.shading_rate_image = rate->resource;
+            }
+        }
+        m_device.transition_render_pass_attachments(
+            cmd, m_states, *target, descriptor, use_depth, targets.shading_rate_image != nullptr);
+
         std::array<D3D12_CPU_DESCRIPTOR_HANDLE, max_color_attachments>& rtvs = targets.rtvs;
         uint32_t& rtv_count = targets.rtv_count;
         D3D12_CPU_DESCRIPTOR_HANDLE& dsv = targets.dsv;
@@ -645,6 +668,44 @@ namespace rendering_engine::gpu::backend::d3d12
         m_list->RSSetViewports(1, &m_viewport);
         m_list->RSSetScissorRects(1, &m_scissor);
         m_list->OMSetStencilRef(m_stencil_reference);
+        apply_shading_rate();
+    }
+
+    void d3d12_render_pass_encoder::set_shading_rate(shading_rate rate, bool use_image)
+    {
+        m_shading_rate = rate;
+        m_use_shading_rate_image = use_image;
+        apply_shading_rate();
+    }
+
+    void d3d12_render_pass_encoder::apply_shading_rate()
+    {
+        const device_features& features = m_device.features();
+        if (m_list == nullptr || !features.variable_rate_shading)
+        {
+            return;
+        }
+        ID3D12GraphicsCommandList5* list = mesh_list();
+        if (list == nullptr)
+        {
+            return;
+        }
+        const shading_rate rate = supported_shading_rate(m_shading_rate, features.shading_rate_4x4);
+        if (!features.shading_rate_image)
+        {
+            // Tier 1: the draw's rate alone, its combiners passing it through.
+            list->RSSetShadingRate(static_cast<D3D12_SHADING_RATE>(shading_rate_texel(rate)), nullptr);
+            return;
+        }
+        // Tier 2: the per-primitive rate passes the draw's through, and the
+        // image's tile, where the draw takes it, overrides the result. Every
+        // pass sets its own image, so a later pass never reads this one's.
+        const bool image = m_use_shading_rate_image && m_targets.shading_rate_image != nullptr;
+        const std::array<D3D12_SHADING_RATE_COMBINER, D3D12_RS_SET_SHADING_RATE_COMBINER_COUNT> combiners{
+            D3D12_SHADING_RATE_COMBINER_PASSTHROUGH,
+            image ? D3D12_SHADING_RATE_COMBINER_OVERRIDE : D3D12_SHADING_RATE_COMBINER_PASSTHROUGH};
+        list->RSSetShadingRate(static_cast<D3D12_SHADING_RATE>(shading_rate_texel(rate)), combiners.data());
+        list->RSSetShadingRateImage(m_targets.shading_rate_image);
     }
 
     void d3d12_render_pass_encoder::set_pipeline(pipeline pipeline_handle)

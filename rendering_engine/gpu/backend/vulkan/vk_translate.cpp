@@ -322,6 +322,8 @@ namespace rendering_engine::gpu::backend::vulkan
             return VK_FORMAT_R16_SFLOAT;
         case texture_format::r32_uint:
             return VK_FORMAT_R32_UINT;
+        case texture_format::r8_uint:
+            return VK_FORMAT_R8_UINT;
         case texture_format::rg32_float:
             return VK_FORMAT_R32G32_SFLOAT;
         // The depth cases are the *preferred* format only. Neither
@@ -460,6 +462,10 @@ namespace rendering_engine::gpu::backend::vulkan
         if ((usage & texture_usage_storage) != 0u)
         {
             out |= VK_IMAGE_USAGE_STORAGE_BIT;
+        }
+        if ((usage & texture_usage_shading_rate) != 0u)
+        {
+            out |= VK_IMAGE_USAGE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR;
         }
         return out;
     }

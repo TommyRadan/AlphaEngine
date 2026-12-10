@@ -106,6 +106,7 @@ namespace rendering_engine::gpu
         uniform_buffer = 1u << 10,  /**< Uniform reads by any shader stage. */
         indirect_buffer = 1u << 11, /**< Indirect draw or dispatch arguments. */
         host_read = 1u << 12,       /**< Read back by the host once the queue has finished. */
+        shading_rate = 1u << 13,    /**< A render pass's shading rate image (gpu/shading_rate.hpp). */
     };
 
     constexpr resource_state operator|(resource_state a, resource_state b) noexcept
