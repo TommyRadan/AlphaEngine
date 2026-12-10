@@ -17,6 +17,7 @@
 #include <core/input.hpp>
 #include <platform/window.hpp>
 #include <rendering_engine/render_world.hpp>
+#include <rendering_engine/ui/label.hpp>
 #include <rendering_engine/ui/layout_rect.hpp>
 #include <rendering_engine/ui/panel.hpp>
 #include <rendering_engine/ui/widgets.hpp>
@@ -789,6 +790,33 @@ namespace runtime
         each_document(
             scenes, [this, seconds](ui_document_state& document) { document.tick(seconds, m_dragged); }, true);
         poll_navigation(scenes, seconds);
+        // A prompt shows the control of the device the player used last: a change of device or of a binding lays
+        // the rich labels holding one out again.
+        if (m_services != nullptr && m_services->input != nullptr &&
+            m_services->input->prompt_revision() != m_prompt_revision)
+        {
+            m_prompt_revision = m_services->input->prompt_revision();
+            refresh_prompts(scenes);
+        }
+    }
+
+    void ui_pointer::refresh_prompts(scene_manager& scenes) const
+    {
+        each_document(
+            scenes,
+            [](ui_document_state& document)
+            {
+                for (const ui_document_state::widget_entry& entry : document.widgets)
+                {
+                    node* target = entry.node.get();
+                    auto* component = target != nullptr ? target->get_component<ui_element_component>() : nullptr;
+                    if (auto* label = component != nullptr ? component->get_as<ui::label>() : nullptr)
+                    {
+                        label->refresh_prompts();
+                    }
+                }
+            },
+            true);
     }
 
     void ui_pointer::poll_navigation(scene_manager& scenes, float seconds)

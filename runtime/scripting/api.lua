@@ -2039,6 +2039,19 @@ input = {}
 ---@param name string
 ---@return boolean
 function input.is_action_down(name) end
+--- The icon a prompt for the action shows: its binding on the device the player used last, as an icon atlas names it
+--- ("key_space", "mouse_left", "xbox_south", "playstation_left_y_negative"); "" for an action with no binding. A rich
+--- label's [action=name] shows it and follows the device and the bindings.
+---@param name string
+---@param player integer?
+---@return string
+function input.prompt(name, player) end
+--- The device the player used last, "keyboard_mouse" or "gamepad", and its family: "xbox", "playstation",
+--- "nintendo" or "gamepad".
+---@param player integer?
+---@return string device
+---@return string family
+function input.last_device(player) end
 ---@param name string
 ---@return boolean
 function input.was_action_pressed(name) end

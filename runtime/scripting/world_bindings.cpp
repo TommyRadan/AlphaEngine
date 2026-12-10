@@ -2125,6 +2125,16 @@ namespace
 
         sol::table input = lua.create_named_table("input");
         input["is_action_down"] = [source](const std::string& name) { return source->is_action_down(name); };
+        // The prompt for an action: the icon of the control the player uses for it, on the device used last.
+        input["prompt"] = [source](const std::string& name, sol::optional<int> player)
+        { return source->prompt(player.value_or(0), name); };
+        input["last_device"] = [source](sol::optional<int> player)
+        {
+            const core::last_input_device last = source->last_device(player.value_or(0));
+            return std::make_tuple(
+                std::string{last.device == core::input_device::gamepad ? "gamepad" : "keyboard_mouse"},
+                std::string{core::gamepad_family_name(last.family)});
+        };
         input["was_action_pressed"] = [source](const std::string& name) { return source->was_action_pressed(name); };
         input["was_action_released"] = [source](const std::string& name) { return source->was_action_released(name); };
         input["get_axis"] = [source](const std::string& name) { return source->get_axis(name); };

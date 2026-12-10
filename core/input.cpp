@@ -513,6 +513,41 @@ namespace core
         return mouse_key_code_name(code);
     }
 
+    std::string_view gamepad_family_name(gamepad_family family)
+    {
+        switch (family)
+        {
+        case gamepad_family::xbox:
+            return "xbox";
+        case gamepad_family::playstation:
+            return "playstation";
+        case gamepad_family::nintendo:
+            return "nintendo";
+        case gamepad_family::unknown:
+            break;
+        }
+        return "gamepad";
+    }
+
+    std::string prompt_icon(const action_binding& binding, gamepad_family family)
+    {
+        switch (binding.source)
+        {
+        case action_source::key:
+            return "key_" + key_name(binding.key_value).value_or("unknown");
+        case action_source::mouse_button:
+            return "mouse_" + mouse_key_code_name(binding.mouse_value).value_or("unknown");
+        case action_source::gamepad_button:
+            return std::string{gamepad_family_name(family)} + "_" +
+                   gamepad_button_name(binding.gamepad_button_value).value_or("unknown");
+        case action_source::gamepad_axis:
+            return std::string{gamepad_family_name(family)} + "_" +
+                   gamepad_axis_name(binding.gamepad_axis_value).value_or("unknown") +
+                   (binding.sign == axis_sign::negative ? "_negative" : "_positive");
+        }
+        return {};
+    }
+
     std::optional<action_binding> parse_action_binding(std::string_view text)
     {
         return parse_action_token(text);
@@ -585,6 +620,7 @@ namespace core
         m_binding_overrides = settings.bindings;
         const unsigned int player_count = std::max(1u, settings.max_players);
         m_players.assign(player_count, player_data{});
+        m_last_devices.assign(player_count, last_input_device{});
         m_keyboard_player = k_default_player;
         m_mouse_player = k_default_player;
 
@@ -1068,6 +1104,72 @@ namespace core
             player.actions[id] = state;
         }
         apply_pending_action_rebind(id, name);
+        ++m_prompt_revision;
+    }
+
+    void input::note_device(int player, last_input_device device)
+    {
+        if (!valid_player(player) || m_last_devices.size() <= static_cast<std::size_t>(player))
+        {
+            return;
+        }
+        last_input_device& last = m_last_devices[static_cast<std::size_t>(player)];
+        if (last != device)
+        {
+            last = device;
+            ++m_prompt_revision;
+        }
+    }
+
+    gamepad_family input::family_of(std::uint32_t gamepad) const
+    {
+        const auto found = m_gamepad_families.find(gamepad);
+        return found != m_gamepad_families.end() ? found->second : gamepad_family::unknown;
+    }
+
+    last_input_device input::last_device(int player) const
+    {
+        return valid_player(player) && static_cast<std::size_t>(player) < m_last_devices.size()
+                   ? m_last_devices[static_cast<std::size_t>(player)]
+                   : last_input_device{};
+    }
+
+    std::optional<action_binding> input::binding_for(int player, std::string_view action, input_device device) const
+    {
+        if (!valid_player(player))
+        {
+            return std::nullopt;
+        }
+        const player_data& data = m_players[static_cast<std::size_t>(player)];
+        const auto it = data.actions.find(core::string_id{action});
+        if (it == data.actions.end())
+        {
+            return std::nullopt;
+        }
+        for (const binding_slot& slot : it->second.bindings)
+        {
+            const bool pad =
+                slot.value.source == action_source::gamepad_button || slot.value.source == action_source::gamepad_axis;
+            if (pad == (device == input_device::gamepad))
+            {
+                return slot.value;
+            }
+        }
+        return std::nullopt;
+    }
+
+    std::string input::prompt(int player, std::string_view action) const
+    {
+        const last_input_device last = last_device(player);
+        std::optional<action_binding> binding = binding_for(player, action, last.device);
+        if (!binding)
+        {
+            binding = binding_for(player,
+                                  action,
+                                  last.device == input_device::gamepad ? input_device::keyboard_mouse
+                                                                       : input_device::gamepad);
+        }
+        return binding ? prompt_icon(*binding, last.family) : std::string{};
     }
 
     bool input::has_action(std::string_view name) const
@@ -1093,6 +1195,7 @@ namespace core
 
     void input::rebind_action(int player, std::string_view name, const std::vector<action_binding>& bindings)
     {
+        ++m_prompt_revision;
         if (!valid_player(player))
         {
             LOG_WRN("input: rebind_action: player %d is out of range (max %d)", player, max_players());
@@ -1668,6 +1771,10 @@ namespace core
 
     void input::mark_key_edge(int player, key_code code, bool pressed)
     {
+        if (pressed)
+        {
+            note_device(player, last_input_device{});
+        }
         if (!valid_player(player))
         {
             return;
@@ -1687,6 +1794,10 @@ namespace core
 
     void input::mark_mouse_edge(int player, mouse_key_code code, bool pressed)
     {
+        if (pressed)
+        {
+            note_device(player, last_input_device{});
+        }
         if (!valid_player(player))
         {
             return;
@@ -1805,6 +1916,7 @@ namespace core
     void input::on_gamepad_connected(const gamepad_connected& event)
     {
         m_gamepad_devices[event.m_id] = gamepad_device_state{};
+        m_gamepad_families[event.m_id] = event.m_family;
         if (!event.m_device_key.empty())
         {
             m_gamepad_device_keys[event.m_id] = event.m_device_key;
@@ -1885,6 +1997,10 @@ namespace core
         const auto owner_it = m_gamepad_owner.find(event.m_id);
         if (owner_it != m_gamepad_owner.end())
         {
+            if (event.m_pressed)
+            {
+                note_device(owner_it->second, last_input_device{input_device::gamepad, family_of(event.m_id)});
+            }
             mark_gamepad_button_edge(owner_it->second, event.m_button, event.m_pressed);
         }
     }
@@ -1910,6 +2026,10 @@ namespace core
             return;
         }
         const int player = owner_it->second;
+        if (std::abs(event.m_value) > 0.5f)
+        {
+            note_device(player, last_input_device{input_device::gamepad, family_of(event.m_id)});
+        }
         for (auto& entry : m_players[static_cast<std::size_t>(player)].actions)
         {
             action_state& state = entry.second;

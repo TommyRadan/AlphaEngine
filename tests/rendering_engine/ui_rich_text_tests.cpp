@@ -147,3 +147,15 @@ TEST_CASE("ui rich text: a document's label keeps its rich flag through a save")
                                    error)
                     .has_value());
 }
+
+TEST_CASE("ui rich text: a prompt is the icon its resolver names for the action")
+{
+    const ui::prompt_resolver prompts = [](std::string_view action)
+    { return action == "jump" ? std::string{"key_space"} : std::string{}; };
+    const std::vector<ui::rich_run> runs = ui::parse_markup("Press [action=jump] to jump[action=fly]", prompts);
+    REQUIRE(runs.size() == 3);
+    CHECK(runs[1].icon == "key_space");
+    // An action with no prompt, or no resolver, shows nothing.
+    CHECK(runs[2] == text(" to jump"));
+    CHECK(ui::parse_markup("[action=jump]").empty());
+}

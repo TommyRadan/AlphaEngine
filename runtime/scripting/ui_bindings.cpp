@@ -510,6 +510,7 @@ namespace
             {
                 ui::label& target = self.label("rich");
                 target.set_rich(rich);
+                target.set_prompt_resolver(runtime::ui_prompts(runtime::services_of(self.owner.resolve())));
                 // A document's label takes its style's bold and italic faces and icon atlas as it turns rich.
                 runtime::node& owner = self.owner.resolve();
                 runtime::ui_document_state* document = runtime::find_ui_document(owner);

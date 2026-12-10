@@ -21,6 +21,7 @@
 #include <core/clipboard.hpp>
 #include <core/event.hpp>
 #include <core/event_engine.hpp>
+#include <core/input.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
 #include <core/vfs/vfs.hpp>
@@ -1258,6 +1259,16 @@ namespace runtime
         }
         entry.style = style;
         entry.scale = scale;
+    }
+
+    std::function<std::string(std::string_view)> ui_prompts(const engine_services* services)
+    {
+        core::input* input = services != nullptr ? services->input : nullptr;
+        if (input == nullptr)
+        {
+            return {};
+        }
+        return [input](std::string_view action) { return input->prompt(0, action); };
     }
 
     std::shared_ptr<const ui::stylesheet> load_ui_stylesheet(const std::string& path, std::string& error)

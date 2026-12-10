@@ -812,6 +812,26 @@ namespace platform
                 core::gamepad_connected connected{};
                 connected.m_id = id;
                 connected.m_device_key = gamepad_device_key(gamepad.get());
+                switch (SDL_GetGamepadType(gamepad.get()))
+                {
+                case SDL_GAMEPAD_TYPE_XBOX360:
+                case SDL_GAMEPAD_TYPE_XBOXONE:
+                    connected.m_family = core::gamepad_family::xbox;
+                    break;
+                case SDL_GAMEPAD_TYPE_PS3:
+                case SDL_GAMEPAD_TYPE_PS4:
+                case SDL_GAMEPAD_TYPE_PS5:
+                    connected.m_family = core::gamepad_family::playstation;
+                    break;
+                case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO:
+                case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
+                case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
+                case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
+                    connected.m_family = core::gamepad_family::nintendo;
+                    break;
+                default:
+                    break;
+                }
                 gamepads[id] = std::move(gamepad);
                 bus.emit<core::gamepad_connected>(connected);
                 break;
