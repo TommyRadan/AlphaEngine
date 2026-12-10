@@ -125,7 +125,9 @@ namespace assets
      * By extension, ignoring case: @c texture (.png .jpg .jpeg .tga .bmp
      * .ktx2), @c model (.gltf .glb), @c scene (.scene.json), @c prefab
      * (.prefab.json), @c ui (.ui.json, a UI document), @c ui_style
-     * (.uistyle, a UI stylesheet, rendering_engine/ui/stylesheet.hpp), @c strings
+     * (.uistyle, a UI stylesheet, rendering_engine/ui/stylesheet.hpp),
+     * @c icon_atlas (.icons.json, the icons rich text draws,
+     * assets/icon_atlas.hpp), @c strings
      * (.strings.json, a string table, assets/string_table.hpp),
      * @c physics_material (.physmat.json, assets/physics_material.hpp),
      * @c ragdoll (.ragdoll.json, assets/ragdoll.hpp),

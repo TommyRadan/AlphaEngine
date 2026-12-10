@@ -3,9 +3,11 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -19,11 +21,13 @@
 
 namespace assets
 {
+    struct icon_atlas;
     struct shaped_line;
-}
+} // namespace assets
 
 namespace rendering_engine
 {
+    struct texture_asset;
     struct font_asset;
     struct font_glyph;
     struct ui_material;
@@ -118,6 +122,36 @@ namespace rendering_engine::ui
         core::math::vec2 measure(float wrap_width) const;
 
         /**
+         * @brief Reads the text as markup (@p rich: colour, bold, italic,
+         *        size and icons, rendering_engine/ui/rich_text.hpp) or as
+         *        it is.
+         */
+        void set_rich(bool rich);
+        bool is_rich() const;
+
+        /**
+         * @brief The faces of rich text's bold, italic and bold italic
+         *        runs; a null one draws the label's font thickened, slanted
+         *        or both. Each falls back as its own font does.
+         */
+        void set_styled_fonts(std::shared_ptr<font_asset> bold,
+                              std::shared_ptr<font_asset> italic,
+                              std::shared_ptr<font_asset> bold_italic);
+
+        /** @brief The atlas rich text's icons come from and its texture, held while drawn; null for none. */
+        void set_icons(std::shared_ptr<const assets::icon_atlas> atlas, std::shared_ptr<texture_asset> texture);
+
+        /** @brief Pixels per point of rich text's @c [size] (the UI's scale). */
+        void set_point_scale(float scale);
+
+        /**
+         * @brief Cuts each line wider than @p width pixels at its end for an
+         *        ellipsis (0: none); the label is then no wider than it.
+         */
+        void set_ellipsis_width(float width);
+        float get_ellipsis_width() const;
+
+        /**
          * @brief Shapes @p text as one line in the label's font and its
          *        fallbacks into @p line (empty for empty text): its glyphs'
          *        pens and advances in units of the pixel height, which
@@ -177,10 +211,40 @@ namespace rendering_engine::ui
             const font_glyph* glyph{nullptr};
             core::math::vec2 min;
             core::math::vec2 max;
+            // Where its pen enters and leaves, in pixels from the block's left, and its line.
+            float left{0.0f};
+            float right{0.0f};
+            std::size_t line{0};
+            float baseline{0.0f};
+            // Rich text: a colour of its own, the weight and slant of a synthetic bold or italic, and for an icon
+            // its texture and uv rect (and no glyph).
+            std::optional<assets::color> color;
+            float weight{0.0f};
+            float skew{0.0f};
+            gpu::texture icon{};
+            core::math::vec2 uv_min{0.0f, 0.0f};
+            core::math::vec2 uv_max{1.0f, 1.0f};
         };
 
         // Lays m_text out at m_font_size into m_glyphs and m_rect.size.
         void layout();
+
+        // Lays rich text out, wrapped to @p wrap_width (0: at line breaks alone), into @p out when it is given, and
+        // returns the block's size. Its runs follow each other left to right.
+        core::math::vec2 layout_rich(float wrap_width, std::vector<glyph_quad>* out) const;
+
+        // Cuts every line wider than m_ellipsis_width for an ellipsis, given whether each line reads right to left.
+        void apply_ellipsis(const std::vector<bool>& right_to_left);
+
+        // The font of a rich run, its face with its fallbacks, and whether it is drawn thickened and slanted.
+        struct run_font
+        {
+            font_asset* font{nullptr};
+            std::vector<font_asset*> chain;
+            bool synthetic_bold{false};
+            bool synthetic_italic{false};
+        };
+        run_font font_for(bool bold, bool italic) const;
 
         std::shared_ptr<font_asset> m_font;
         // The fallbacks the text was laid out with, held as long as the
@@ -201,5 +265,13 @@ namespace rendering_engine::ui
         // The first codepoint the face lacks is logged once per label
         // rather than on every layout.
         bool m_warned_missing_glyph{false};
+        bool m_rich{false};
+        std::shared_ptr<font_asset> m_bold;
+        std::shared_ptr<font_asset> m_italic;
+        std::shared_ptr<font_asset> m_bold_italic;
+        std::shared_ptr<const assets::icon_atlas> m_icon_atlas;
+        std::shared_ptr<texture_asset> m_icon_texture;
+        float m_point_scale{1.0f};
+        float m_ellipsis_width{0.0f};
     };
 } // namespace rendering_engine::ui

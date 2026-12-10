@@ -497,6 +497,38 @@ namespace rendering_engine::ui
                      style.font = unquote(value);
                      return true;
                  }},
+                {"font-bold",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     style.font_bold = unquote(value);
+                     return true;
+                 }},
+                {"font-italic",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     style.font_italic = unquote(value);
+                     return true;
+                 }},
+                {"font-bold-italic",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     style.font_bold_italic = unquote(value);
+                     return true;
+                 }},
+                {"icon-atlas",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     style.icon_atlas = unquote(value);
+                     return true;
+                 }},
+                {"text-overflow",
+                 [](computed_style& style, std::string_view value)
+                 {
+                     return set_field(style.text_ellipsis,
+                                      value,
+                                      [](std::string_view text)
+                                      { return parse_keyword<bool>(text, {{"clip", false}, {"ellipsis", true}}); });
+                 }},
                 {"font-size",
                  [](computed_style& style, std::string_view value)
                  {
@@ -1079,7 +1111,14 @@ namespace rendering_engine::ui
                a.max_height == b.max_height && a.position == b.position && a.left == b.left && a.top == b.top &&
                a.right == b.right && a.bottom == b.bottom && a.aspect_ratio == b.aspect_ratio &&
                a.grid_columns == b.grid_columns && a.grid_min_column_width == b.grid_min_column_width &&
-               a.safe_area == b.safe_area && a.text_wrap == b.text_wrap;
+               a.safe_area == b.safe_area && a.text_wrap == b.text_wrap && a.text_ellipsis == b.text_ellipsis &&
+               a.font_bold == b.font_bold && a.font_italic == b.font_italic &&
+               a.font_bold_italic == b.font_bold_italic && a.icon_atlas == b.icon_atlas;
+    }
+
+    std::optional<assets::color> parse_style_color(std::string_view text)
+    {
+        return parse_color(text);
     }
 
     bool is_style_property(std::string_view property)
@@ -1268,6 +1307,10 @@ namespace rendering_engine::ui
                 style.color = parent.color;
                 style.font = parent.font;
                 style.font_size = parent.font_size;
+                style.font_bold = parent.font_bold;
+                style.font_italic = parent.font_italic;
+                style.font_bold_italic = parent.font_bold_italic;
+                style.icon_atlas = parent.icon_atlas;
                 style.visible = parent.visible;
             }
 
