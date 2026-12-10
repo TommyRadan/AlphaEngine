@@ -124,7 +124,8 @@
                         "constant_attenuation": 1.0,
                         "linear_attenuation": 0.0,
                         "quadratic_attenuation": 1.0,
-                        "ies_profile": ""
+                        "ies_profile": "",
+                        "light_function": ""
                     }
                 }
             ]
@@ -184,7 +185,8 @@
                         "kind": "directional",
                         "color": [1.0, 0.97, 0.9],
                         "intensity": 2.5,
-                        "cast_shadow": true
+                        "cast_shadow": true,
+                        "light_function": ""
                     }
                 }
             ]

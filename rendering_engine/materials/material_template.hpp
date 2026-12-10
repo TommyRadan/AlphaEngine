@@ -120,6 +120,13 @@ namespace rendering_engine
         // instance stream, if any, follows.
         std::vector<gpu::vertex_buffer_layout> vertex_layouts;
 
+        // Whether the template draws a fullscreen triangle from the vertex
+        // index alone, outside the scene's passes (a light function, which
+        // a layer of the light-function atlas is drawn with): it names no
+        // vertex format or layout, binds no per-frame group (its
+        // @ref draw_layout takes slot 0) and never draws by index.
+        bool fullscreen{false};
+
         // The record layout the slot-0 attributes read (see
         // @ref vertex_format), and the layout a variant without the
         // @c has_tangents keyword reads instead. Both @c custom when the

@@ -374,7 +374,7 @@ float3 shade_lit_surface(lit_surface surface,
         float3 L = normalize(-u_lights.directional[i].direction.xyz);
         // Through any coloured glass between the light and the surface.
         float3 radiance =
-            u_lights.directional[i].color.rgb * directional_shadow_transmittance(input.worldPosition, i);
+            directional_light_color(i, input.worldPosition) * directional_shadow_transmittance(input.worldPosition, i);
         float shadow = sun_shadow(input.position, input.worldPosition, i, N, L);
 #ifdef AE_ANISOTROPIC
         Lo += shadow * brdf_anisotropic(
@@ -450,7 +450,7 @@ float3 shade_lit_surface(lit_surface surface,
             {
                 continue;
             }
-            float3 radiance = light.color.rgb * atten;
+            float3 radiance = local_light_color(light, L, false) * atten;
             float shadow = point_shadow(input.worldPosition, i, N, L);
 #ifdef AE_ANISOTROPIC
             Lo += shadow * brdf_anisotropic(
@@ -541,7 +541,7 @@ float3 shade_lit_surface(lit_surface surface,
             {
                 continue;
             }
-            float3 radiance = light.color.rgb * atten;
+            float3 radiance = local_light_color(light, L, true) * atten;
             float shadow = spot_shadow(input.worldPosition, i, N, L);
 #ifdef AE_ANISOTROPIC
             Lo += shadow * brdf_anisotropic(

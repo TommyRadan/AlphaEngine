@@ -22,8 +22,10 @@
  * - @c "light": kind (none / ambient / directional / point / spot), colour,
  *   intensity, shadow casting, range, attenuation and cone angles, and a
  *   point or spot light's IES profile as an asset reference (its @c .ies
- *   file). The light is placed by its node, so it has no position or
- *   direction of its own.
+ *   file), and a spot, point or directional light's light function (a
+ *   light-function material graph) as an asset reference, with a
+ *   directional light's tile size in metres. The light is placed by its
+ *   node, so it has no position or direction of its own.
  * - @c "particles": the particle effect as an asset reference (its
  *   @c .particles.json file), whether it plays as it attaches, the effect's
  *   particle budget and its seed. The effect is placed by its node; its
@@ -379,6 +381,17 @@ namespace
     bool has_light(const light_component& component)
     {
         return component.get() != nullptr;
+    }
+
+    bool takes_light_function(const light_component& component)
+    {
+        const light_kind kind = kind_of(component);
+        return kind == light_kind::point || kind == light_kind::spot || kind == light_kind::directional;
+    }
+
+    bool is_directional_with_function(const light_component& component)
+    {
+        return kind_of(component) == light_kind::directional && !component.light_function_path().empty();
     }
 
     bool is_point_or_spot(const light_component& component)
@@ -1458,6 +1471,16 @@ namespace
                 { c.set_ies_profile(path, services); })
             .asset("ies_profile")
             .when(is_point_or_spot)
+            .field(
+                "light_function",
+                [](const light_component& c) { return c.light_function_path(); },
+                [](light_component& c, const std::string& path, const runtime::engine_services* services)
+                { c.set_light_function(path, services); })
+            .asset("material_graph")
+            .when(takes_light_function)
+            .field(
+                "light_function_size", &light_component::light_function_size, &light_component::set_light_function_size)
+            .when(is_directional_with_function)
             .field(
                 "width",
                 [](const light_component& c) { return light_as<rendering_engine::rect_light>(c)->width; },

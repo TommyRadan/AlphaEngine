@@ -121,6 +121,9 @@ namespace rendering_engine
         // The renderer's IES profile atlas, which shapes the point and spot
         // lights (include/lights.hlsli).
         constexpr uint32_t light_profiles_binding = gpu::shader_bindings::light_profiles;
+        // The renderer's light-function atlas, which the lights' colours are
+        // multiplied by.
+        constexpr uint32_t light_functions_binding = gpu::shader_bindings::light_functions;
 
         // The screen-space reflection pass's history; its settings ride in
         // the view_globals block.
@@ -211,6 +214,7 @@ namespace rendering_engine
         reflection_probe_data bound_probes{};
         gpu::texture bound_decal_atlas{};
         gpu::texture bound_light_profiles{};
+        gpu::texture bound_light_functions{};
         baked_lighting_data bound_baked{};
         light_cluster_data bound_clusters{};
         gpu::texture bound_reflection_history{};
@@ -258,7 +262,7 @@ namespace rendering_engine
         // Room for every entry below up front: without it, GCC 13 at -O3
         // reports a stringop-overflow in the vector's growth path that
         // cannot happen.
-        descriptor.entries.reserve(25);
+        descriptor.entries.reserve(26);
         descriptor.entries.push_back(frame_block(view_globals_binding));
         descriptor.entries.push_back(frame_block(lights_binding));
         descriptor.entries.push_back({local_lights_binding, gpu::binding_kind::storage_buffer});
@@ -322,6 +326,11 @@ namespace rendering_engine
         profiles_entry.dimension = gpu::texture_dimension::d2_array;
         profiles_entry.own_sampler = false;
         descriptor.entries.push_back(profiles_entry);
+        // So are the light functions.
+        gpu::bind_group_layout_entry functions_entry{light_functions_binding, gpu::binding_kind::texture};
+        functions_entry.dimension = gpu::texture_dimension::d2_array;
+        functions_entry.own_sampler = false;
+        descriptor.entries.push_back(functions_entry);
         return descriptor;
     }
 
@@ -443,6 +452,15 @@ namespace rendering_engine
         gpu.write_texture(m_no_light_profiles, &no_profile, sizeof(no_profile));
         gpu.set_debug_name(m_no_light_profiles, "scene no light profiles");
 
+        // The light functions' stand-in, never read: no light names a layer
+        // before the renderer publishes the atlas.
+        gpu::texture_descriptor no_functions_descriptor = no_profiles_descriptor;
+        no_functions_descriptor.format = gpu::texture_format::rgba8_unorm;
+        m_no_light_functions = gpu.create_texture(no_functions_descriptor);
+        const std::array<uint8_t, 4> no_function{255, 255, 255, 255};
+        gpu.write_texture(m_no_light_functions, no_function.data(), no_function.size());
+        gpu.set_debug_name(m_no_light_functions, "scene no light functions");
+
         // The baked lighting's stand-ins, never read: no draw record is
         // lightmapped before the renderer publishes the pages and the data.
         gpu::texture_descriptor no_lightmap_descriptor{};
@@ -537,6 +555,11 @@ namespace rendering_engine
             gpu.destroy(m_no_light_profiles);
             m_no_light_profiles = {};
         }
+        if (m_no_light_functions.valid())
+        {
+            gpu.destroy(m_no_light_functions);
+            m_no_light_functions = {};
+        }
         if (m_no_reflection_history.valid())
         {
             gpu.destroy(m_no_reflection_history);
@@ -585,6 +608,7 @@ namespace rendering_engine
                                               const screen_space_reflection_data* reflections,
                                               const baked_lighting_data* baked_lighting,
                                               gpu::texture light_profiles,
+                                              gpu::texture light_functions,
                                               gpu::texture scene_color_copy)
     {
         // The shadow maps (and the directional comparison sampler) this
@@ -620,12 +644,14 @@ namespace rendering_engine
         }
         const gpu::texture color_copy = scene_color_copy.valid() ? scene_color_copy : m_no_scene_color_copy;
         const gpu::texture profiles = light_profiles.valid() ? light_profiles : m_no_light_profiles;
+        const gpu::texture functions = light_functions.valid() ? light_functions : m_no_light_functions;
         if (state.frame_bind_group.valid() && occlusion == state.bound_ambient_occlusion &&
-            profiles == state.bound_light_profiles && traced == state.bound_ray_traced_shadows &&
-            color_copy == state.bound_scene_color_copy && baked.atlas == state.bound_baked.atlas &&
-            baked.data == state.bound_baked.data && decal_array == state.bound_decal_atlas &&
-            clusters.decals == state.bound_clusters.decals && reflection_history == state.bound_reflection_history &&
-            probes.probes == state.bound_probes.probes && probes.atlas == state.bound_probes.atlas &&
+            profiles == state.bound_light_profiles && functions == state.bound_light_functions &&
+            traced == state.bound_ray_traced_shadows && color_copy == state.bound_scene_color_copy &&
+            baked.atlas == state.bound_baked.atlas && baked.data == state.bound_baked.data &&
+            decal_array == state.bound_decal_atlas && clusters.decals == state.bound_clusters.decals &&
+            reflection_history == state.bound_reflection_history && probes.probes == state.bound_probes.probes &&
+            probes.atlas == state.bound_probes.atlas &&
             clusters.probe_clusters == state.bound_clusters.probe_clusters &&
             clusters.probe_indices == state.bound_clusters.probe_indices && shadow_map == state.bound_shadow_map &&
             shadow_sampler == state.bound_shadow_sampler && shadow_atlas == state.bound_shadow_atlas &&
@@ -794,6 +820,11 @@ namespace rendering_engine
         profiles_slot.kind = gpu::binding_kind::texture;
         profiles_slot.texture_value = profiles;
         frame_bind_group_descriptor.entries.push_back(profiles_slot);
+        gpu::binding_value functions_slot{};
+        functions_slot.binding = light_functions_binding;
+        functions_slot.kind = gpu::binding_kind::texture;
+        functions_slot.texture_value = functions;
+        frame_bind_group_descriptor.entries.push_back(functions_slot);
 
         state.frame_bind_group = gpu.create_bind_group(frame_bind_group_descriptor);
 
@@ -808,6 +839,7 @@ namespace rendering_engine
         state.bound_probes = probes;
         state.bound_decal_atlas = decal_array;
         state.bound_light_profiles = profiles;
+        state.bound_light_functions = functions;
         state.bound_baked = baked;
         state.bound_clusters = clusters;
         state.bound_reflection_history = reflection_history;
@@ -871,7 +903,8 @@ namespace rendering_engine
         pack_lights(ctx.selected_lights != nullptr ? *ctx.selected_lights : no_lights,
                     lights_payload,
                     m_local_lights,
-                    m_light_profile_layers);
+                    m_light_profile_layers,
+                    m_light_function_layers);
         if (local_shadows != nullptr)
         {
             set_shadow_tiles(std::span(local_shadows->lights).first(local_shadows->light_count), m_local_lights);
@@ -1020,6 +1053,8 @@ namespace rendering_engine
         const gpu::texture color_copy = prepare_scene_color_copy(state, ctx);
         const light_profile_data* profiles = resources.find(frame_resources::light_profiles);
         m_light_profile_layers = profiles != nullptr ? profiles->layers : nullptr;
+        const light_function_data* functions = resources.find(frame_resources::light_functions);
+        m_light_function_layers = functions != nullptr ? functions->layers : nullptr;
         update_frame_bind_groups(state,
                                  resources.get(frame_resources::light_clusters),
                                  shadow,
@@ -1031,6 +1066,7 @@ namespace rendering_engine
                                  resources.find(frame_resources::screen_space_reflections),
                                  resources.find(frame_resources::baked_lighting),
                                  profiles != nullptr ? profiles->texture : gpu::texture{},
+                                 functions != nullptr ? functions->texture : gpu::texture{},
                                  color_copy);
         m_frame_bind_group = state.frame_bind_group;
         m_culling = state.culling.get();

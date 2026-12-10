@@ -205,7 +205,7 @@ float3 in_scattered_light(float3 p, float3 rayDir, float g)
         float3 L = normalize(-u_lights.directional[i].direction.xyz);
         float phase = henyey_greenstein(dot(L, rayDir), g);
         // Through any coloured glass between the light and the point.
-        float3 radiance = u_lights.directional[i].color.rgb * directional_shadow_transmittance(p, i);
+        float3 radiance = directional_light_color(i, p) * directional_shadow_transmittance(p, i);
         light += radiance * phase * volume_directional_shadow(p, i);
     }
 
@@ -222,7 +222,7 @@ float3 in_scattered_light(float3 p, float3 rayDir, float g)
             continue;
         }
         float phase = henyey_greenstein(dot(L, rayDir), g);
-        light += source.color.rgb * atten * phase * volume_point_shadow(p, source);
+        light += local_light_color(source, L, false) * atten * phase * volume_point_shadow(p, source);
     }
 
     int spotCount = min(u_lights.counts.z, FOG_MAX_SPOT_LIGHTS);
@@ -238,7 +238,7 @@ float3 in_scattered_light(float3 p, float3 rayDir, float g)
             continue;
         }
         float phase = henyey_greenstein(dot(L, rayDir), g);
-        light += source.color.rgb * atten * phase * volume_spot_shadow(p, source);
+        light += local_light_color(source, L, true) * atten * phase * volume_spot_shadow(p, source);
     }
 
     // An area light scatters as a point at its centre giving its full

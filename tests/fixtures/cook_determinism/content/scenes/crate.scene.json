@@ -91,7 +91,8 @@
                         "kind": "directional",
                         "color": [1.0, 0.97, 0.9],
                         "intensity": 1.0,
-                        "cast_shadow": true
+                        "cast_shadow": true,
+                        "light_function": ""
                     }
                 }
             ]

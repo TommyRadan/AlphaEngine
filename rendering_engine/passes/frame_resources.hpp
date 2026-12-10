@@ -370,6 +370,17 @@ namespace rendering_engine
     };
 
     /**
+     * @brief The light-function atlas as the renderer publishes it (see
+     *        @c lighting/light_functions.hpp): the texture array, drawn this
+     *        frame, and which light holds which layer.
+     */
+    struct light_function_data
+    {
+        gpu::texture texture{};
+        const light_function_layers* layers{nullptr};
+    };
+
+    /**
      * @brief The frame's baked lighting (see @c lighting/baked_lighting.hpp):
      *        the lightmap pages and the data the lit materials read them
      *        through.
@@ -582,6 +593,12 @@ namespace rendering_engine
         // the renderer while a light names a profile; the scene pass packs
         // each light's layer and binds the array.
         inline constexpr resource_key<light_profile_data> light_profiles{"light_profiles"};
+
+        // The light-function atlas (lighting/light_functions.hpp), published
+        // by the renderer while a light names a function, drawn before any
+        // pass records; the scene pass packs each light's layer and binds
+        // the array.
+        inline constexpr resource_key<light_function_data> light_functions{"light_functions"};
 
         // The baked lighting's lightmap pages and data
         // (lighting/baked_lighting.hpp), published by the renderer while a

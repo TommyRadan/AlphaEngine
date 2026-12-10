@@ -107,6 +107,62 @@ namespace rendering_engine
         return descriptor;
     }
 
+    gpu::bind_group_layout_descriptor light_function_block_layout()
+    {
+        gpu::bind_group_layout_descriptor descriptor{};
+        gpu::bind_group_layout_entry block{0, gpu::binding_kind::uniform_buffer};
+        block.has_dynamic_offset = true;
+        block.stages = gpu::shader_stages_fragment;
+        descriptor.entries.push_back(block);
+        return descriptor;
+    }
+
+    material_template_descriptor light_function_template(const assets::material_graph_shader& shader,
+                                                         std::string_view shader_path)
+    {
+        material_template_descriptor descriptor{};
+        descriptor.name = shader.name;
+        descriptor.vertex_shader = gpu::shader_variant{std::string{shader_path}};
+        descriptor.fragment_shader = gpu::shader_variant{std::string{shader_path}};
+        descriptor.draw_layout = light_function_block_layout();
+        descriptor.fullscreen = true;
+        for (const assets::material_graph_parameter& parameter : shader.parameters)
+        {
+            const std::array<float, 4>& value = parameter.default_value;
+            descriptor.parameters.push_back({parameter.name,
+                                             parameter_type(parameter.components),
+                                             core::math::vec4{value[0], value[1], value[2], value[3]}});
+        }
+        for (const assets::material_graph_texture& texture : shader.textures)
+        {
+            descriptor.textures.push_back({texture.name,
+                                           texture.cube ? gpu::texture_dimension::cube : gpu::texture_dimension::d2,
+                                           texture.keyword});
+        }
+        for (const std::string& keyword : shader.keywords)
+        {
+            if (!is_engine_keyword(keyword))
+            {
+                descriptor.keywords.push_back(keyword);
+            }
+        }
+        // A fullscreen triangle over the layer, opaque, every texel written.
+        descriptor.default_params.depth_test = false;
+        descriptor.default_params.depth_write = false;
+        descriptor.default_params.double_sided = true;
+        descriptor.default_params.fog = false;
+        descriptor.depth_prepass = false;
+        return descriptor;
+    }
+
+    material_template_descriptor graph_template(const assets::material_graph_shader& shader,
+                                                std::string_view shader_path,
+                                                gpu::bind_group_layout frame_layout)
+    {
+        return shader.light_function ? light_function_template(shader, shader_path)
+                                     : material_graph_template(shader, shader_path, frame_layout);
+    }
+
     std::string material_graph_path(std::string_view graph_path)
     {
         std::string spelled{graph_path};

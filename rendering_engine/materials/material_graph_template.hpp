@@ -48,6 +48,38 @@ namespace rendering_engine
                                                                    gpu::bind_group_layout frame_layout);
 
     /**
+     * @brief The template descriptor of the light function graph whose
+     *        generated shader is @p shader (@c light_function set), served
+     *        by the shader library at @p shader_path.
+     *
+     * It draws a fullscreen triangle with no vertex buffer into a layer of
+     * the light-function atlas (lighting/light_functions.hpp): no per-frame
+     * group, the light block at slot 0 (@ref light_function_block_layout)
+     * and the graph's parameters and texture slots at slot 1, with no depth
+     * test or write, no culling and no blending. It declares the graph's
+     * parameters, texture slots and keywords of its own as
+     * @ref material_graph_template does; its instances are plain
+     * @ref material s, which the light that names the graph owns.
+     */
+    ALPHA_API material_template_descriptor light_function_template(const assets::material_graph_shader& shader,
+                                                                   std::string_view shader_path);
+
+    /**
+     * @brief The layout of a light function's light block, its slot-0 group:
+     *        the @c gpu_light_function_block uniform at binding 0, by
+     *        dynamic offset, read by the fragment stage.
+     */
+    ALPHA_API gpu::bind_group_layout_descriptor light_function_block_layout();
+
+    /**
+     * @brief @ref light_function_template for a light function's @p shader,
+     *        @ref material_graph_template for a surface's.
+     */
+    ALPHA_API material_template_descriptor graph_template(const assets::material_graph_shader& shader,
+                                                          std::string_view shader_path,
+                                                          gpu::bind_group_layout frame_layout);
+
+    /**
      * @brief The path of the material graph @p graph_path names under the
      *        content's @c shaders/, as the shader library names it and the
      *        material library registers it: forward slashes, with no @c . or

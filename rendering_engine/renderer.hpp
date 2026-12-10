@@ -53,6 +53,7 @@ namespace rendering_engine
     struct ui_material;
     struct temporal_upscaler;
     class baked_lighting;
+    class light_function_atlas;
     class light_profile_atlas;
     class ray_tracing_scene;
     class reflection_probe_atlas;
@@ -697,6 +698,10 @@ namespace rendering_engine
         // (lighting/light_profiles.hpp), given their layers once the lights
         // are gathered.
         std::unique_ptr<light_profile_atlas> m_light_profiles;
+
+        // The light functions the frame's enabled lights name, a layer each
+        // (lighting/light_functions.hpp), drawn before any view records.
+        std::unique_ptr<light_function_atlas> m_light_functions;
 
         // The scene's acceleration structures (lighting/ray_tracing_scene.hpp),
         // built at the head of every frame while ray-traced shadows run or
