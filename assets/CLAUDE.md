@@ -76,6 +76,7 @@ It holds:
   `generate_visual_script` checks the graph, naming the node or variable at fault,
   and writes the Lua of a script whose properties are its variables and which records the step at which each node last ran, which the script host loads in its place,
   and `visual_script_node_types` lists every node type with its fields, inputs and outputs for a tool);
+- icon atlases (`icon_atlas.hpp`: a texture and the named rects of it that a rich label draws inline, read from a `.icons.json` file by `parse_icon_atlas`, which the asset database claims for the `icon_atlas` importer and the cook copies with the texture it names);
 - `cache_key_number` (`cache_key.hpp`, the locale-independent text of a number in such a key);
 - `encode_png_rgba8` (`png_encode.hpp`, a dependency-free PNG encoder whose output is identical for identical pixels, which the engine's `--screenshot` uses);
 - the asset database (`asset_database.hpp`: `assets::asset_database` scans a content root and keeps a GUID for every file an importer claims by extension in a `<file>.meta` JSON sidecar — GUID,

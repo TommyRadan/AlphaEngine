@@ -1184,8 +1184,8 @@ namespace assets
         bool can_reference(const std::string& importer)
         {
             return importer == "scene" || importer == "prefab" || importer == "ui" || importer == "ui_style" ||
-                   importer == "script" || importer == "shader" || importer == "model" || importer == "world" ||
-                   importer == "sound";
+                   importer == "icon_atlas" || importer == "script" || importer == "shader" || importer == "model" ||
+                   importer == "world" || importer == "sound";
         }
 
         // The game's assets each asset of @p records references, by path: every asset of the content root its

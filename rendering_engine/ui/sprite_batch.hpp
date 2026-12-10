@@ -34,7 +34,14 @@ namespace rendering_engine::ui
      * rounded rect @c shape_min .. @c shape_max (placed from the pivot as
      * the corners are; the whole shape, of which the quad may be a part)
      * and a border of @c border_color is drawn inside its outline (see
-     * @ref ui_vertex).
+     * @ref ui_vertex). A @c skew shifts the quad's top edge right of its
+     * bottom edge by that many pixels, before the rotation: slanted text.
+     *
+     * Drawn with the distance-field ui material (text), a quad's
+     * @c border_width thickens its glyph, moving the outline out by that
+     * much of the field's range (synthetic bold), and a @c border_color
+     * with alpha draws the quad's texture as an image instead, tinted by
+     * @c color (an icon among text).
      */
     struct sprite_quad
     {
@@ -55,6 +62,7 @@ namespace rendering_engine::ui
         float corner_radius{0.0f};
         float border_width{0.0f};
         assets::color border_color{0, 0, 0, 0};
+        float skew{0.0f};
     };
 
     /**

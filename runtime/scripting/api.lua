@@ -1124,6 +1124,7 @@ function audio_event:parameter(name) end
 ---@field text string a label's, or a text field's text; setting a label's stops it following its text_key, a text field's fires text_changed
 ---@field text_key string a label's key of its text in the current locale; "" for none
 ---@field font_size number a label's
+---@field rich boolean whether a label's text is markup: [b], [i], [color=#rrggbb], [size=n] and [icon=name]
 ---@field width number a label's, read only
 ---@field disabled boolean whether it is in the :disabled state of its document's stylesheets
 ---@field value number a document toggle's (0 or 1), slider's, progress bar's or tab view's (its page) value; setting it fires value_changed

@@ -218,6 +218,7 @@ namespace assets
             {".world.json", "world"},
             {".foliage.json", "foliage_layer"},
             {".foliage", "foliage"},
+            {".icons.json", "icon_atlas"},
         };
         for (const claim& entry : compound_claims)
         {
