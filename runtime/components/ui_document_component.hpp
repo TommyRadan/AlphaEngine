@@ -50,7 +50,8 @@ namespace rendering_engine
 namespace rendering_engine::ui
 {
     struct text_edit;
-}
+    class style_transitions;
+} // namespace rendering_engine::ui
 
 namespace runtime
 {
@@ -139,8 +140,13 @@ namespace runtime
             node_handle node;
             std::vector<std::string> classes;
             rendering_engine::ui::state_flags states{0};
-            /** @brief The style last applied to its element. */
+            /** @brief The style last applied to its element: its target, with its transitions' values in flight. */
             rendering_engine::ui::computed_style style;
+            /** @brief The style the cascade gave it last, which its transitions ease towards. */
+            rendering_engine::ui::computed_style target;
+            /** @brief Its style's transitions in flight (rendering_engine/ui/transitions.hpp); null until one starts.
+             */
+            std::shared_ptr<rendering_engine::ui::style_transitions> transitions;
             /** @brief The rect it was last placed at, relative to the drawable. */
             rendering_engine::ui::layout_rect rect;
             /** @brief The texture its background image draws, held while it is drawn. */
@@ -155,6 +161,8 @@ namespace runtime
             std::string icon_atlas_path;
             /** @brief The scale its style was applied at, in pixels per point. */
             float scale{1.0f};
+            /** @brief How much the transforms on it and above it scale a label's text. */
+            float text_scale{1.0f};
             /** @brief A label's content revision at the last layout. */
             std::uint64_t content_revision{0};
             /** @brief Index of its parent in @ref ui_document_state::widgets, or @c npos for a top-level one. */
@@ -169,6 +177,8 @@ namespace runtime
             bool has_tooltip{false};
             /** @brief Whether it belongs to a list view's row that shows no item, so its bindings wait. */
             bool scope_unbound{false};
+            /** @brief Whether the cascade styled it once: a style it is given later may start transitions. */
+            bool styled{false};
             /** @brief A text field's text and editing state (rendering_engine/ui/text_edit.hpp). */
             std::shared_ptr<rendering_engine::ui::text_edit> edit;
             /** @brief How far a text field's text is scrolled left to keep the caret in view, in pixels. */
@@ -228,6 +238,8 @@ namespace runtime
         bool laid_out{false};
         /** @brief Whether the document is going away (a screen popped): the pointer passes it by. */
         bool closed{false};
+        /** @brief Whether a widget's transition was in flight at the last tick, so the restyle shows its next step. */
+        bool animating{false};
         /** @brief What it was last laid out against (its measure left empty). */
         rendering_engine::ui::layout_context context;
         /** @brief What logs name the document by: the path it was read from, or empty. */
@@ -360,10 +372,13 @@ namespace runtime
          * @brief Moves the scroll and list views by their inertia over
          *        @p seconds (but @p held, which the pointer drags), places
          *        their content and scroll bars, and binds each list row
-         *        that shows another item, and blinks the caret of a focused
-         *        text field.
+         *        that shows another item, blinks the caret of a focused
+         *        text field and moves the style transitions on.
          */
         void tick(float seconds, const node_handle& held = {});
+
+        /** @brief Moves every widget's style transitions on by @p seconds of real time (run by @ref tick). */
+        void advance_transitions(float seconds);
 
         /**
          * @brief Swaps the theme sheet for @p sheet, read from @p path;
