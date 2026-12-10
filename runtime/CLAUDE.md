@@ -144,7 +144,9 @@ what a hook adds first runs on the next walk, and a node created during a walk i
 
 `runtime::scene_manager` loads, unloads, enables and updates every scene (the persistent one plus whatever else is loaded, tool scenes among them:
 a tool's own, or the scenes an editor edits while copies of them play, which a single load, a lookup by name, the active role and the save games pass by, `scene_manager::set_tool_scene`);
-`runtime/scene_serializer.hpp` (`save_scene`, `load_scene`) saves and loads a scene or a subtree as JSON — scene files and prefabs, format version 3, reading versions 1 and 2 by migrating them;
+`runtime/scene_serializer.hpp` (`save_scene`, `load_scene`) saves and loads a scene or a subtree as JSON — scene files and prefabs, format version 4, reading versions 1 to 3 by migrating them;
+a scene file is whole or **split**, one object file per top-level node with its subtree (`<scene>.objects/<guid>.object.json`, `assets/scene_objects.hpp`), named by a GUID the node keeps (`node::object_id`) and placed among its siblings by a fractional order,
+so edits to different objects never touch the same file: `load_scene` joins the object files and remembers the form (`scene::source_split`), and `save_scene` writes the scene's form, rewriting only the object files whose text changed and deleting those of removed objects, or converts it (`save_scene(scene, path, scene_layout)`);
 a prefab instance (`instantiate_prefab`, or a scene file's prefab entry) stays linked to its prefab file
 — `prefab_instance_component` on its root, `prefab_node_component` on each node from the prefab (`runtime/components/prefab_instance_component.hpp`)
 — and saves as the prefab's reference plus the properties its nodes override, so a load picks up every change to the prefab that the instance does not override;

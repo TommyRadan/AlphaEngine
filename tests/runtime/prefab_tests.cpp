@@ -147,7 +147,7 @@ TEST_CASE("prefab: an instance saves as its prefab plus the properties it overri
     second->set_name("crate (2)");
 
     const nlohmann::json json = saved(level.scene);
-    CHECK(json["version"] == 3);
+    CHECK(json["version"] == 4);
     REQUIRE(json["nodes"].size() == 2);
     const nlohmann::json& a = json["nodes"][0];
     CHECK(a["prefab"] == reference);

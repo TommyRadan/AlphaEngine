@@ -19,6 +19,7 @@
 #include <nlohmann/json.hpp>
 
 #include <assets/asset_database.hpp>
+#include <assets/scene_objects.hpp>
 #include <core/guid.hpp>
 #include <core/job_pool.hpp>
 #include <core/log.hpp>
@@ -257,10 +258,13 @@ struct runtime::world_streamer::state
             auto parsed = std::make_shared<parse_slot>();
             slot.parse = parsed;
             jobs.dispatch(
-                [parsed, bytes = std::make_shared<std::vector<std::byte>>(slot.ticket.take_bytes())]
+                [parsed, path = slot.path, bytes = std::make_shared<std::vector<std::byte>>(slot.ticket.take_bytes())]
                 {
                     const std::string_view text{reinterpret_cast<const char*>(bytes->data()), bytes->size()};
-                    parsed->document = scene_document::parse(text, &parsed->error);
+                    // A cell of the split form reads its object files here,
+                    // on the job, as it joins them.
+                    parsed->document = assets::is_split_scene(text) ? scene_document::read(path, &parsed->error)
+                                                                    : scene_document::parse(text, &parsed->error);
                     parsed->done.store(true, std::memory_order_release);
                 });
             slot.ticket = {};

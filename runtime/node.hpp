@@ -10,12 +10,14 @@
 
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <string>
 #include <typeindex>
 #include <vector>
 
 #include <core/export.hpp>
+#include <core/guid.hpp>
 #include <core/log.hpp>
 #include <core/math/math.hpp>
 #include <core/math/transform.hpp>
@@ -321,6 +323,42 @@ namespace runtime
         node_handle handle() const noexcept;
 
         /**
+         * @brief The GUID of the object file this node is saved to as a
+         *        top-level node of a scene in the split form
+         *        (runtime/scene_serializer.hpp), or nil until a split save
+         *        gives it one or a load gives it back.
+         *
+         * Kept with the node across saves and loads, so its file keeps its
+         * name; @c scene::clone does not copy it, so a duplicate is saved to
+         * a file of its own.
+         */
+        const core::guid& object_id() const noexcept
+        {
+            return m_object_id;
+        }
+
+        /** @brief Sets @ref object_id; the scene serializer's to call. */
+        void set_object_id(const core::guid& id) noexcept
+        {
+            m_object_id = id;
+        }
+
+        /**
+         * @brief Where a split save placed this node among its siblings (its
+         *        object file's @c "order"), or NaN before one did.
+         */
+        double object_order() const noexcept
+        {
+            return m_object_order;
+        }
+
+        /** @brief Sets @ref object_order; the scene serializer's to call. */
+        void set_object_order(double order) noexcept
+        {
+            m_object_order = order;
+        }
+
+        /**
          * @brief Adds (or replaces) the @c C component on this node.
          *
          * Stores @p value in the scene's pool for @c C and records its handle,
@@ -583,6 +621,10 @@ namespace runtime
         mutable uint64_t m_seen_local_version;
         mutable uint64_t m_seen_parent_version;
         mutable uint64_t m_world_checked;
+
+        // The node's identity in a split scene; see object_id and object_order.
+        core::guid m_object_id{};
+        double m_object_order{std::numeric_limits<double>::quiet_NaN()};
 
         bool m_active;
         bool m_effective_active;

@@ -74,6 +74,9 @@ It holds:
   the materials' base colours times their albedo maps' means by triangles;
   the cook gives each cell of a world with an HLOD distance one, a cooked model the manifest lists for `<world>.hlod/<guid>.glb` and a scene drawing it,
   `<world>.hlod/<guid>.scene.json`, which the cooked world names, the GUID made from the world's and the cell's names);
+- split scene files (`scene_objects.hpp`: a scene file of the split form and its object files, one per top-level node, `<scene>.objects/<guid>.object.json`, which no importer claims,
+  so they get no meta; `join_scene_objects` joins them into the whole form, by their orders and GUIDs, and `read_scene_source` reads a native scene file of either form as one document,
+  which the cook ships in place of a split scene and scans for the engine assets it names);
 - the engine's built-in content (`engine_content.hpp`: the `engine_content/` directory of the engine's tree, staged beside an installed executable, which `find_engine_content` finds,
   read as `engine:/<path>`, and `default_font_path`, the font a label that names none draws with);
 - the cook step (`cook.hpp`: `cook_content` / `cook_project`, which the `alpha_cook` tool, `cook_main.cpp`, runs) that writes a project's content as a shipped build loads it —

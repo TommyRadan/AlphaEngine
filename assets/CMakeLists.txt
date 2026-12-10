@@ -79,6 +79,8 @@ target_sources(alpha_assets PRIVATE
     reflection_capture.hpp
     scatter.cpp
     scatter.hpp
+    scene_objects.cpp
+    scene_objects.hpp
     sdf_font.cpp
     sdf_font.hpp
     sequence.cpp

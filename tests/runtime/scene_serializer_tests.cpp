@@ -3,16 +3,21 @@
 
 #include <doctest/doctest.h>
 
+#include <chrono>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include <nlohmann/json.hpp>
 
+#include <assets/scene_objects.hpp>
 #include <core/log.hpp>
 #include <core/math/dvec3.hpp>
 #include <core/math/quat.hpp>
@@ -203,7 +208,7 @@ TEST_CASE("scene serializer: a scene built in code saves, loads and saves again 
     // The document is the format the header describes: parents before children, ids and parent links.
     const nlohmann::json json = nlohmann::json::parse(first);
     CHECK(json["format"] == "alphaengine.scene");
-    CHECK(json["version"] == 3);
+    CHECK(json["version"] == 4);
     REQUIRE(json["nodes"].size() == 3);
     CHECK(json["nodes"][0]["name"] == "parent");
     CHECK(json["nodes"][0]["parent"].is_null());
@@ -375,7 +380,7 @@ TEST_CASE("scene serializer: documents that are not scene documents are rejected
         R"({"format": "something.else", "version": 1, "nodes": []})",
         R"({"format": "alphaengine.scene", "nodes": []})",
         R"({"format": "alphaengine.scene", "version": "1", "nodes": []})",
-        R"({"format": "alphaengine.scene", "version": 4, "nodes": []})",
+        R"({"format": "alphaengine.scene", "version": 5, "nodes": []})",
         R"({"format": "alphaengine.scene", "version": 0, "nodes": []})",
         R"({"format": "alphaengine.scene", "version": 1})",
         R"({"format": "alphaengine.scene", "version": 1, "nodes": {}})",
@@ -611,4 +616,306 @@ TEST_CASE("scene serializer: every scene file of the test fixtures reads and sav
         ++count;
     }
     CHECK(count > 0);
+}
+
+namespace
+{
+    // The object files of the split scene @p scene, by file name, with their text.
+    std::map<std::string, std::string> object_files(const std::filesystem::path& scene)
+    {
+        std::map<std::string, std::string> files;
+        const std::filesystem::path directory = assets::scene_objects_directory(scene);
+        if (!std::filesystem::is_directory(directory))
+        {
+            return files;
+        }
+        for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator{directory})
+        {
+            files.emplace(core::os::path_to_utf8(entry.path().filename()), tests::read_file(entry.path()));
+        }
+        return files;
+    }
+
+    // Marks every object file of @p scene as last written long ago, so a later save that rewrites one shows.
+    void age_object_files(const std::filesystem::path& scene)
+    {
+        const auto long_ago = std::filesystem::file_time_type::clock::now() - std::chrono::hours{24};
+        for (const std::filesystem::directory_entry& entry :
+             std::filesystem::directory_iterator{assets::scene_objects_directory(scene)})
+        {
+            std::filesystem::last_write_time(entry.path(), long_ago);
+        }
+    }
+
+    // The object files of @p scene a save wrote since age_object_files.
+    std::set<std::string> rewritten_object_files(const std::filesystem::path& scene)
+    {
+        const auto recent = std::filesystem::file_time_type::clock::now() - std::chrono::hours{1};
+        std::set<std::string> rewritten;
+        for (const std::filesystem::directory_entry& entry :
+             std::filesystem::directory_iterator{assets::scene_objects_directory(scene)})
+        {
+            if (std::filesystem::last_write_time(entry.path()) > recent)
+            {
+                rewritten.insert(core::os::path_to_utf8(entry.path().filename()));
+            }
+        }
+        return rewritten;
+    }
+
+    // The name of the object file @p target is saved to.
+    std::string object_file_of(const runtime::node& target)
+    {
+        return target.object_id().to_string() + std::string{assets::scene_object_extension};
+    }
+
+    // A scene manager with no engine, quit when the test is done.
+    struct scenes_fixture
+    {
+        scenes_fixture()
+        {
+            scenes.init();
+        }
+
+        ~scenes_fixture()
+        {
+            scenes.quit();
+        }
+
+        scenes_fixture(const scenes_fixture&) = delete;
+        scenes_fixture& operator=(const scenes_fixture&) = delete;
+
+        rendering_engine::render_world world;
+        runtime::scene_manager scenes{world};
+    };
+} // namespace
+
+TEST_CASE("scene serializer: a split scene saves one file per object, loads back and saves again unchanged")
+{
+    tests::temporary_directory directory;
+    const std::filesystem::path path = directory.path() / "levels" / "forest.scene.json";
+    scene_fixture original;
+    runtime::scene& scene = original.scene;
+    runtime::node& tree = scene.create_node(core::string_id{"tree"});
+    runtime::node& leaf = scene.create_node(core::string_id{"leaf"}, &tree);
+    runtime::node& rock = scene.create_node(core::string_id{"rock"});
+    runtime::node& lamp = scene.create_node(core::string_id{"lamp"});
+    leaf.add_component(tagged_component{0.5f, 3, true, "green", {0, 0, 1}, mood::curious});
+    rock.transform.set_position(core::math::vec3{1.0f, 2.0f, 3.0f});
+    lamp.set_active(false);
+
+    REQUIRE(runtime::save_scene(scene, path, runtime::scene_layout::split));
+    CHECK(scene.source_split());
+    CHECK_FALSE(tree.object_id().is_nil());
+    CHECK(leaf.object_id().is_nil());
+    CHECK(tree.object_order() < rock.object_order());
+    CHECK(rock.object_order() < lamp.object_order());
+
+    // The scene file holds no nodes; each top-level node is a file of its own with ids local to it.
+    const nlohmann::json header = nlohmann::json::parse(tests::read_file(path));
+    CHECK(header["version"] == 4);
+    CHECK(header["layout"] == "split");
+    CHECK_FALSE(header.contains("nodes"));
+    CHECK(assets::scene_objects_directory(path) == directory.path() / "levels" / "forest.objects");
+    std::map<std::string, std::string> files = object_files(path);
+    REQUIRE(files.size() == 3);
+    const nlohmann::json tree_file = nlohmann::json::parse(files.at(object_file_of(tree)));
+    CHECK(tree_file["format"] == "alphaengine.scene.object");
+    CHECK(tree_file["guid"] == tree.object_id().to_string());
+    REQUIRE(tree_file["nodes"].size() == 2);
+    CHECK(tree_file["nodes"][0]["id"] == 1);
+    CHECK(tree_file["nodes"][0]["parent"].is_null());
+    CHECK(tree_file["nodes"][1]["parent"] == 1);
+    CHECK(nlohmann::json::parse(files.at(object_file_of(rock)))["nodes"][0]["id"] == 1);
+
+    // Loaded, the scene has the same nodes in the same order, each top-level one with its file's identity.
+    scenes_fixture loaded;
+    runtime::scene* again = runtime::load_scene(loaded.scenes, path, true);
+    REQUIRE(again != nullptr);
+    CHECK(again->source_split());
+    CHECK(again->node_count() == 4);
+    std::vector<runtime::node*> tops;
+    for (runtime::node* child : again->root.children())
+    {
+        tops.push_back(child);
+    }
+    REQUIRE(tops.size() == 3);
+    CHECK(tops[0]->name() == core::string_id{"tree"});
+    CHECK(tops[1]->name() == core::string_id{"rock"});
+    CHECK(tops[2]->name() == core::string_id{"lamp"});
+    CHECK(tops[0]->object_id() == tree.object_id());
+    CHECK(tops[2]->object_id() == lamp.object_id());
+    CHECK(tops[1]->transform.get_position().z == 3.0f);
+    CHECK_FALSE(tops[2]->is_active());
+    REQUIRE(tops[0]->children().size() == 1);
+    CHECK(tops[0]->children().front()->get_component<tagged_component>() != nullptr);
+
+    // Saved again, every file is byte for byte what it was, and none is written.
+    age_object_files(path);
+    REQUIRE(runtime::save_scene(*again, path));
+    CHECK(object_files(path) == files);
+    CHECK(rewritten_object_files(path).empty());
+
+    // Moving one node rewrites its file alone.
+    tops[1]->transform.set_position(core::math::vec3{4.0f, 5.0f, 6.0f});
+    REQUIRE(runtime::save_scene(*again, path));
+    CHECK(rewritten_object_files(path) == std::set<std::string>{object_file_of(*tops[1])});
+
+    // An added node gets a file of its own after the last; a duplicate gets a new GUID; a removed node's file goes.
+    age_object_files(path);
+    runtime::node& added = again->create_node(core::string_id{"added"});
+    runtime::node& copy = again->clone(*tops[1]);
+    again->destroy_node(*tops[2]);
+    again->apply_deferred();
+    REQUIRE(runtime::save_scene(*again, path));
+    files = object_files(path);
+    CHECK(files.size() == 4);
+    CHECK_FALSE(files.contains(object_file_of(lamp)));
+    CHECK(copy.object_id() != tops[1]->object_id());
+    CHECK(added.object_order() > tops[1]->object_order());
+    CHECK(rewritten_object_files(path) == std::set<std::string>{object_file_of(added), object_file_of(copy)});
+}
+
+TEST_CASE("scene serializer: a scene converts between the whole and split forms and keeps its object names")
+{
+    tests::temporary_directory directory;
+    const std::filesystem::path path = directory.path() / "arena.scene.json";
+    const std::filesystem::path whole_path = directory.write_file("written.scene.json", k_written_scene);
+
+    scenes_fixture fixture;
+    const tests::scoped_log_level quiet{core::logging::verbosity::error};
+    runtime::scene* scene = runtime::load_scene(fixture.scenes, whole_path, true);
+    REQUIRE(scene != nullptr);
+    CHECK_FALSE(scene->source_split());
+    const std::string whole_text = runtime::save_scene(*scene).to_string();
+
+    REQUIRE(runtime::save_scene(*scene, path, runtime::scene_layout::split));
+    const std::map<std::string, std::string> split_files = object_files(path);
+    CHECK(split_files.size() == 2);
+
+    // The joined split scene is the whole one, the object keys aside, as the cook ships it.
+    const std::optional<std::string> joined = assets::read_scene_source(path);
+    REQUIRE(joined.has_value());
+    const std::optional<runtime::scene_document> joined_document = runtime::scene_document::parse(*joined);
+    REQUIRE(joined_document.has_value());
+    CHECK(joined_document->to_string() == whole_text);
+
+    // Whole again: the object files go, and the top-level entries keep their GUIDs.
+    REQUIRE(runtime::save_scene(*scene, path, runtime::scene_layout::whole));
+    CHECK_FALSE(scene->source_split());
+    CHECK(object_files(path).empty());
+    const nlohmann::json whole = nlohmann::json::parse(tests::read_file(path));
+    CHECK(whole["nodes"][0].contains("guid"));
+    CHECK_FALSE(whole["nodes"][1].contains("guid"));
+
+    // And split once more, into files of the same names.
+    runtime::scene* reloaded = runtime::load_scene(fixture.scenes, path, true);
+    REQUIRE(reloaded != nullptr);
+    REQUIRE(runtime::save_scene(*reloaded, path, runtime::scene_layout::split));
+    std::set<std::string> names;
+    for (const auto& [name, text] : object_files(path))
+    {
+        names.insert(name);
+    }
+    std::set<std::string> first_names;
+    for (const auto& [name, text] : split_files)
+    {
+        first_names.insert(name);
+    }
+    CHECK(names == first_names);
+}
+
+TEST_CASE("scene serializer: an unfit object file is left out of its scene with a warning")
+{
+    tests::temporary_directory directory;
+    const std::filesystem::path path = directory.write_file(
+        "broken.scene.json", R"({"format": "alphaengine.scene", "version": 4, "layout": "split"})");
+    std::filesystem::create_directories(directory.path() / "broken.objects");
+    directory.write_file("broken.objects/00000000000000000000000000000001.object.json",
+                         R"({"format": "alphaengine.scene.object", "version": 4,
+                             "guid": "00000000000000000000000000000001", "order": 1,
+                             "nodes": [{"id": 1, "name": "kept", "parent": null}]})");
+    directory.write_file("broken.objects/00000000000000000000000000000002.object.json", "{not json");
+    directory.write_file("broken.objects/notes.txt", "not an object file");
+
+    // The split scene file's own text holds no nodes and does not parse as a document.
+    CHECK_FALSE(runtime::scene_document::parse(tests::read_file(path)).has_value());
+
+    const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+    const std::optional<runtime::scene_document> document = runtime::scene_document::read(path);
+    REQUIRE(document.has_value());
+    CHECK(document->is_split());
+    CHECK(document->node_count() == 1);
+    CHECK_FALSE(assets::read_scene_source(path).has_value());
+}
+
+TEST_CASE("scene serializer: two branches that add and edit different objects of a split scene merge cleanly")
+{
+#ifdef _WIN32
+    const std::string quiet_output = " > NUL 2>&1";
+#else
+    const std::string quiet_output = " > /dev/null 2>&1";
+#endif
+    if (std::system(("git --version" + quiet_output).c_str()) != 0)
+    {
+        MESSAGE("git is not installed; the merge is not tried");
+        return;
+    }
+    tests::temporary_directory directory;
+    const std::filesystem::path repository = directory.path() / "repository";
+    const std::filesystem::path path = repository / "level.scene.json";
+    const auto git = [&](const std::string& arguments)
+    {
+        const std::string command = "git -C \"" + core::os::path_to_utf8(repository) +
+                                    "\" -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false "
+                                    "-c core.autocrlf=false " +
+                                    arguments + quiet_output;
+        return std::system(command.c_str());
+    };
+
+    scenes_fixture fixture;
+    {
+        runtime::scene& scene = fixture.scenes.load(core::string_id{"level"}, runtime::load_mode::additive);
+        scene.create_node(core::string_id{"house"});
+        scene.create_node(core::string_id{"well"});
+        REQUIRE(runtime::save_scene(scene, path, runtime::scene_layout::split));
+    }
+    REQUIRE(git("init -q") == 0);
+    REQUIRE(git("symbolic-ref HEAD refs/heads/base") == 0);
+    REQUIRE(git("add -A") == 0);
+    REQUIRE(git("commit -q -m base") == 0);
+
+    // Each branch adds a node at the end and moves a different one.
+    const auto edit = [&](const std::string& branch, const char* moved, const char* added, float x)
+    {
+        REQUIRE(git("checkout -q -b " + branch + " base") == 0);
+        runtime::scene* scene = runtime::load_scene(fixture.scenes, path, true);
+        REQUIRE(scene != nullptr);
+        runtime::node* target = scene->find(core::string_id{moved});
+        REQUIRE(target != nullptr);
+        target->transform.set_position(core::math::vec3{x, 0.0f, 0.0f});
+        scene->create_node(core::string_id{added});
+        REQUIRE(runtime::save_scene(*scene, path));
+        REQUIRE(git("add -A") == 0);
+        REQUIRE(git("commit -q -m " + branch) == 0);
+    };
+    edit("left", "house", "barn", 1.0f);
+    edit("right", "well", "mill", 2.0f);
+
+    REQUIRE(git("checkout -q left") == 0);
+    CHECK(git("merge -q --no-edit right") == 0);
+
+    runtime::scene* merged = runtime::load_scene(fixture.scenes, path, true);
+    REQUIRE(merged != nullptr);
+    CHECK(merged->node_count() == 4);
+    REQUIRE(merged->find(core::string_id{"house"}) != nullptr);
+    REQUIRE(merged->find(core::string_id{"well"}) != nullptr);
+    CHECK(merged->find(core::string_id{"barn"}) != nullptr);
+    CHECK(merged->find(core::string_id{"mill"}) != nullptr);
+    CHECK(merged->find(core::string_id{"house"})->transform.get_position().x == 1.0f);
+    CHECK(merged->find(core::string_id{"well"})->transform.get_position().x == 2.0f);
+
+    // Saving the merged scene changes nothing: the two added objects' tied orders stand, broken by GUID.
+    REQUIRE(runtime::save_scene(*merged, path));
+    CHECK(git("diff --quiet") == 0);
 }

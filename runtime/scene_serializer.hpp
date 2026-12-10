@@ -10,7 +10,7 @@
  * @code
  * {
  *     "format": "alphaengine.scene",
- *     "version": 3,
+ *     "version": 4,
  *     "nodes": [
  *         {
  *             "id": 1,
@@ -100,11 +100,32 @@
  * @c id are children-of-able as usual: a later entry can name the
  * instance as its parent.
  *
- * **Versions.** This build writes version 3 and reads 1 to 3. Version 2
- * added the GUID form of an asset reference, version 3 prefab entries; an
- * older document is migrated as it is parsed — every reference in it is a
- * path, which a later version reads the same way, and it has no prefab
- * entries — and saving it again writes version 3, with GUIDs.
+ * **One file per object.** A scene file may instead be in the split form
+ * (assets/scene_objects.hpp has its files): the scene file holds no nodes,
+ * and each top-level node with its subtree is an object file of its own,
+ * @c <scene>.objects/<guid>.object.json, its node ids local to the file,
+ * placed among its siblings by a fractional @c "order", so adding,
+ * changing or removing one object touches no other file and two people
+ * editing different objects of a level never conflict. References between
+ * nodes are by name, so they cross object files unchanged; a top-level
+ * prefab instance is one object file holding its prefab entry. The GUID is
+ * minted the first time the node is saved split and kept on the node
+ * (@c node::object_id, @c node::object_order); a whole document carries a
+ * top-level node's GUID as its entry's @c "guid" when the node has one, so
+ * converting a scene to the whole form and back keeps its files' names.
+ * @ref scene_document::read joins the object files into one document, each
+ * object's own entry carrying its @c "guid" and @c "order";
+ * @ref write_scene_file writes either form, rewriting an object file only
+ * when its text changes and deleting the files of objects no longer there,
+ * and @ref save_scene writes the form the scene was loaded in
+ * (@c scene::source_split) unless told the other, which converts it.
+ *
+ * **Versions.** This build writes version 4 and reads 1 to 4. Version 2
+ * added the GUID form of an asset reference, version 3 prefab entries,
+ * version 4 the split form and a top-level entry's object keys; an older
+ * document is migrated as it is parsed — every reference in it is a path,
+ * which a later version reads the same way, and it has no prefab entries or
+ * object keys — and saving it again writes version 4, with GUIDs.
  *
  * **Placeholders.** A component that cannot be written as data — no
  * registered name, a renderable built in code, a mesh from a private upload
@@ -148,6 +169,15 @@ namespace runtime
     struct type_info;
     struct engine_services;
 
+    /** @brief The form a scene file is written in (see the file comment). */
+    enum class scene_layout : uint8_t
+    {
+        /** @brief One file holding every node. */
+        whole,
+        /** @brief A scene file and one object file per top-level node. */
+        split,
+    };
+
     /**
      * @brief A scene or prefab document in memory: parsed once, then
      *        instantiated as often as needed.
@@ -167,8 +197,19 @@ namespace runtime
          */
         static std::optional<scene_document> parse(std::string_view text, std::string* error = nullptr);
 
-        /** @brief Reads and parses the file @p path names through the VFS; see @ref parse. */
+        /**
+         * @brief Reads and parses the scene file @p path names through the
+         *        VFS (see @ref parse), either form: a split scene's object
+         *        files are joined into one document (an unfit object file is
+         *        warned about and left out), which @ref is_split marks.
+         *
+         * @ref parse refuses a split scene file's own text, which holds no
+         * nodes.
+         */
         static std::optional<scene_document> read(const std::filesystem::path& path, std::string* error = nullptr);
+
+        /** @brief Whether @ref read joined it from a scene file of the split form. */
+        bool is_split() const noexcept;
 
         /**
          * @brief The document as indented JSON text, ending in a newline.
@@ -186,7 +227,7 @@ namespace runtime
         std::size_t node_count() const noexcept;
 
         /**
-         * @brief The format version the text was written in (1 to 3): an
+         * @brief The format version the text was written in (1 to 4): an
          *        older document was migrated as it was parsed, and the
          *        document itself is always the current version. A document
          *        a save made is the current version.
@@ -214,11 +255,49 @@ namespace runtime
      */
     ALPHA_API prefab_document save_subtree(node& root);
 
-    /** @brief Saves every node under @p scene's root (the root itself is implicit). */
+    /**
+     * @brief Saves every node under @p scene's root (the root itself is
+     *        implicit), as a whole document; a top-level node with an object
+     *        GUID carries it.
+     */
     ALPHA_API scene_document save_scene(scene& scene);
 
-    /** @brief @ref save_scene into the file @p path (through the VFS); false, with an error logged, on failure. */
+    /**
+     * @brief Saves @p scene into the scene file @p path (through the VFS) in
+     *        the form it was loaded in (@c scene::source_split); false, with
+     *        an error logged, on failure.
+     */
     ALPHA_API bool save_scene(scene& scene, const std::filesystem::path& path);
+
+    /**
+     * @brief Saves @p scene into the scene file @p path in the form
+     *        @p layout, which becomes the scene's (@c scene::set_source_split):
+     *        how a scene is converted from one form to the other.
+     *
+     * A split save gives each top-level node that lacks one (or shares one
+     * with an earlier sibling, a copy's) an object GUID and keeps the orders
+     * the nodes have where they still ascend; see @ref write_scene_file for
+     * what is written.
+     */
+    ALPHA_API bool save_scene(scene& scene, const std::filesystem::path& path, scene_layout layout);
+
+    /**
+     * @brief Writes @p document as the scene file @p path in the form
+     *        @p layout, through the VFS.
+     *
+     * Whole, the document goes to @p path; split, @p path gets the scene
+     * file of the split form and each top-level entry with its subtree an
+     * object file (named by its @c "guid", placed by its @c "order", both
+     * given where the entry lacks them). Either way a file is written only
+     * when its text differs from what it holds, and every object file in
+     * the scene's object directory that the write does not keep — a removed
+     * object's, or all of them when writing the whole form — is deleted.
+     * @return false, with @p error set, when a file cannot be written.
+     */
+    ALPHA_API bool write_scene_file(const scene_document& document,
+                                    const std::filesystem::path& path,
+                                    scene_layout layout,
+                                    std::string* error = nullptr);
 
     /**
      * @brief Where saving @p scene writes when nothing else is named: the
@@ -275,7 +354,8 @@ namespace runtime
      * otherwise. A scene of that name that is already loaded is unloaded
      * first, so loading a file again replaces it; a tool scene of that name
      * stays (@c scene_manager::set_tool_scene). The scene remembers
-     * @p path as its @c scene::source_path, and what the level gave the
+     * @p path as its @c scene::source_path, its form
+     * (@c scene::source_split), and what the level gave the
      * nodes marked for save games (@c mark_save_baseline,
      * runtime/save_game.hpp). Not callable while the scenes are updating.
      */

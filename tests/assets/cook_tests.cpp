@@ -25,6 +25,7 @@
 #include <assets/image.hpp>
 #include <assets/ktx2_writer.hpp>
 #include <assets/mesh_generators.hpp>
+#include <assets/scene_objects.hpp>
 #include <assets/texture_decode.hpp>
 #include <assets/virtual_texture.hpp>
 #include <assets/world_layout.hpp>
@@ -1035,4 +1036,60 @@ TEST_CASE("cook: a texture whose meta asks for a virtual texture cooks into its 
     CHECK(layout->page_size == 32);
     CHECK(layout->border == 2);
     CHECK(bytes.size() == layout->file_size());
+}
+
+TEST_CASE("cook: a split scene ships joined into one file, and the engine assets its objects name are kept")
+{
+    tests::temporary_directory engine;
+    write_engine_content(engine);
+    assets::asset_database engine_database{engine.path(), false};
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::error};
+        engine_database.scan();
+    }
+    const core::guid helper = engine_database.guid_of("scripts/helper.lua").value();
+
+    tests::temporary_directory game;
+    game.write_file("scenes/main.scene.json", R"({"format": "alphaengine.scene", "version": 4, "layout": "split"})");
+    game.write_file("scenes/main.objects/0000000000000000000000000000000b.object.json",
+                    R"({"format": "alphaengine.scene.object", "version": 4,
+                        "guid": "0000000000000000000000000000000b", "order": 1,
+                        "nodes": [{"id": 1, "name": "second", "parent": null}]})");
+    game.write_file("scenes/main.objects/0000000000000000000000000000000a.object.json",
+                    R"({"format": "alphaengine.scene.object", "version": 4,
+                        "guid": "0000000000000000000000000000000a", "order": 0.5,
+                        "nodes": [{"id": 1, "name": "first", "parent": null},
+                                  {"id": 2, "name": "child", "parent": 1,
+                                   "components": [{"script": {"guid": ")" +
+                        helper.to_string() + R"("}}]}]})");
+
+    assets::cook_options options;
+    options.engine_root = engine.path();
+    tests::temporary_directory output;
+    assets::cook_report report;
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::error};
+        report = assets::cook_content(game.path(), output.path(), options);
+    }
+    CHECK(report.ok());
+    CHECK(report.engine_assets == std::vector<std::string>{"engine:/scripts/helper.lua", "engine:/scripts/inner.lua"});
+    // The object files get no meta and no manifest record, and the cooked build has none.
+    CHECK_FALSE(
+        std::filesystem::exists(game.path() / "scenes/main.objects/0000000000000000000000000000000a.object.json.meta"));
+    CHECK(manifest_paths(output.path()) == std::vector<std::string>{"engine:/scripts/helper.lua",
+                                                                    "engine:/scripts/inner.lua",
+                                                                    "scenes/main.scene.json"});
+    CHECK_FALSE(std::filesystem::exists(output.path() / "scenes/main.objects"));
+
+    // The cooked scene is the whole form: the objects in order, ids renumbered, no object keys.
+    const nlohmann::json cooked = nlohmann::json::parse(tests::read_file(output.path() / "scenes/main.scene.json"));
+    CHECK_FALSE(cooked.contains("layout"));
+    REQUIRE(cooked["nodes"].size() == 3);
+    CHECK(cooked["nodes"][0]["name"] == "first");
+    CHECK(cooked["nodes"][1]["name"] == "child");
+    CHECK(cooked["nodes"][1]["parent"] == cooked["nodes"][0]["id"]);
+    CHECK(cooked["nodes"][2]["name"] == "second");
+    CHECK(cooked["nodes"][2]["id"] == 3);
+    CHECK_FALSE(cooked["nodes"][0].contains("guid"));
+    CHECK_FALSE(cooked["nodes"][0].contains("order"));
 }
