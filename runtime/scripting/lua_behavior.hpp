@@ -259,7 +259,9 @@
  *   behaviour whose hook asked for them.
  * - @c materials — @c create(template) makes a new instance of the
  *   registered material template named @p template (the built-in
- *   @c "standard", @c "phong", @c "basic", ..., or one a game registered),
+ *   @c "standard", @c "phong", @c "basic", ..., the @c "eye" and
+ *   @c "eye_occlusion" templates, which it registers the first time, or one
+ *   a game registered),
  *   owned by the script and whatever mesh draws with it;
  *   @c from_graph(graph) one of the template of the material graph
  *   @p graph names (its path under @c shaders/, @c "shaders/<path>.matgraph.json",
@@ -279,9 +281,12 @@
  *   @c diffuse_transmission_factor, @c diffuse_transmission_color (a linear
  *   @c vec3); a phong material's
  *   @c diffuse, @c specular, @c shininess; a basic material's
- *   @c color — as a number, a vector, or a colour as a @c vec3 or @c vec4;
+ *   @c color; an eye's look (rendering_engine::eye_look_setting_names:
+ *   @c pupil_size, @c iris_color, a linear @c vec3, @c sclera_color,
+ *   @c iris_radius, @c iris_depth, @c ior, ...) — as a number, a vector, or a colour as a @c vec3 or @c vec4;
  *   a name the template has not, or a value of another kind, is an error),
- *   @c get(name) (a declared parameter as a @c vec4, or @c nil),
+ *   @c get(name) (a declared parameter, or an eye's look setting, as a
+ *   @c vec4, or @c nil),
  *   @c set_texture(slot, texture) (a declared slot, or a standard
  *   material's @c albedo_map, @c normal_map, ... maps, given a texture
  *   asset, a render texture or a path) and @c clear_texture(slot), @c set_keyword(name,

@@ -714,3 +714,92 @@ TEST_CASE("material graph: a light function and a surface keep to their own node
     CHECK_FALSE(plain->light_function);
     CHECK(plain->textures.size() == 3);
 }
+
+TEST_CASE("material graph: an eye graph declares the eye's parameters and colours its iris and sclera")
+{
+    const auto eye = [](std::string_view nodes, std::string_view output)
+    {
+        return std::string{R"({"format": "alphaengine.material_graph", "version": 1, "name": "eye_graph",)"
+                           R"( "shading_model": "eye", "nodes": [)"} +
+               std::string{nodes} + R"(], "output": {)" + std::string{output} + "}}";
+    };
+    std::string error;
+    const std::optional<assets::material_graph_shader> shader =
+        generate(eye(R"({ "id": "iris_uv", "type": "iris_uv" },
+                       { "id": "iris_texel", "type": "texture", "slot": "iris_texture", "inputs": { "uv": "iris_uv" } },
+                       { "id": "dilation", "type": "parameter", "name": "dilation", "value_type": "float", "default": 0.4 })",
+                     R"("iris_color": "iris_texel.rgb", "pupil_size": "dilation", "base_color": [0.9, 0.85, 0.8],
+                        "roughness": 0.4)"),
+                 error);
+    REQUIRE_MESSAGE(shader.has_value(), error);
+    CHECK(shader->eye);
+    CHECK_FALSE(shader->light_function);
+    // The environment's, then the eye's, then the graph's own.
+    REQUIRE(shader->parameters.size() == 1 + assets::material_graph_eye::parameters.size() + 1);
+    CHECK(shader->parameters[0].name == assets::material_graph_environment::parameter);
+    for (std::size_t i = 0; i < assets::material_graph_eye::parameters.size(); ++i)
+    {
+        CHECK(shader->parameters[1 + i].name == assets::material_graph_eye::parameters[i]);
+        CHECK(shader->parameters[1 + i].components == 4);
+    }
+    CHECK(shader->parameters.back().name == "dilation");
+    CHECK(shader->textures.size() == 4);
+    CHECK(shader->source.find("#include \"include/eye_graph.hlsli\"") != std::string::npos);
+    CHECK(shader->source.find("void evaluate_eye_surface(vertex_output input, inout eye_graph_surface surface)") !=
+          std::string::npos);
+    CHECK(shader->source.find("#include \"include/eye_graph_stages.hlsli\"") != std::string::npos);
+    CHECK(shader->source.find("eye_graph_iris_uv()") != std::string::npos);
+    CHECK(shader->source.find("surface.iris_color") != std::string::npos);
+    CHECK(shader->source.find("surface.pupil_size") != std::string::npos);
+
+    // An eye with no outputs takes its look's colours.
+    const std::optional<assets::material_graph_shader> plain = generate(eye("", ""), error);
+    REQUIRE_MESSAGE(plain.has_value(), error);
+    CHECK(plain->eye);
+
+    // A standard surface is the default, and may be named.
+    const std::string standard = R"({"format": "alphaengine.material_graph", "version": 1, "name": "graph",)"
+                                 R"( "shading_model": "standard", "nodes": [], "output": {}})";
+    const std::optional<assets::material_graph_shader> surface = generate(standard, error);
+    REQUIRE(surface.has_value());
+    CHECK_FALSE(surface->eye);
+}
+
+TEST_CASE("material graph: an eye and a standard surface keep to their own nodes, outputs and parameters")
+{
+    const auto eye = [](std::string_view nodes, std::string_view output, std::string_view extra = {})
+    {
+        return std::string{R"({"format": "alphaengine.material_graph", "version": 1, "name": "eye_graph",)"
+                           R"( "shading_model": "eye", )"} +
+               std::string{extra} + R"("nodes": [)" + std::string{nodes} + R"(], "output": {)" + std::string{output} +
+               "}}";
+    };
+    std::string error;
+    for (const char* output :
+         {R"("opacity": 0.5)", R"("metalness": 1)", R"("normal": [0, 0, 1])", R"("alpha_cutoff": 0.5)"})
+    {
+        CAPTURE(output);
+        CHECK_FALSE(generate(eye("", output), error));
+        CHECK(error.find("not one an eye has") != std::string::npos);
+    }
+    CHECK_FALSE(generate(eye("", R"("light": [1, 1, 1])"), error));
+
+    CHECK_FALSE(generate(document(R"({ "id": "u", "type": "iris_uv" })", R"("base_color": "u.xxy")"), error));
+    CHECK(error.find("which only an eye has") != std::string::npos);
+    CHECK_FALSE(generate(document("", R"("iris_color": [1, 0, 0])"), error));
+    CHECK(error.find("not one a standard surface has") != std::string::npos);
+    CHECK_FALSE(generate(document("", R"("pupil_size": 0.5)"), error));
+
+    CHECK_FALSE(generate(eye(R"({ "id": "p", "type": "parameter", "name": "iris", "value_type": "float4" })",
+                             R"("iris_color": "p.rgb")"),
+                         error));
+    CHECK(error.find("which the eye's uses") != std::string::npos);
+    CHECK_FALSE(generate(eye("", "", R"("alpha_test": true, )"), error));
+    CHECK(error.find("not alpha-tested") != std::string::npos);
+    CHECK_FALSE(generate(eye("", "", R"("domain": "light_function", )"), error));
+
+    const std::string unknown = R"({"format": "alphaengine.material_graph", "version": 1, "name": "graph",)"
+                                R"( "shading_model": "hair", "nodes": [], "output": {}})";
+    CHECK_FALSE(generate(unknown, error));
+    CHECK(error.find("shading_model") != std::string::npos);
+}

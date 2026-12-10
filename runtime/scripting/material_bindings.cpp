@@ -36,6 +36,7 @@
 #include <core/os/os.hpp>
 #include <rendering_engine/material_library.hpp>
 #include <rendering_engine/materials/basic_material.hpp>
+#include <rendering_engine/materials/eye_material.hpp>
 #include <rendering_engine/materials/instanced_material.hpp>
 #include <rendering_engine/materials/line_material.hpp>
 #include <rendering_engine/materials/material.hpp>
@@ -116,6 +117,38 @@ namespace
             }
             return *held;
         };
+        if (auto* eye = dynamic_cast<rendering_engine::eye_material*>(&material))
+        {
+            // An eye's look by its settings' names, written through its look
+            // so its scattering profile follows.
+            const uint32_t width = rendering_engine::eye_look_setting_width(name);
+            if (width == 0)
+            {
+                return false;
+            }
+            math::vec4 setting{0.0f};
+            if (width == 1)
+            {
+                setting.x = number();
+            }
+            else if (value.is<math::vec3>())
+            {
+                const math::vec3 color = value.as<math::vec3>();
+                setting = math::vec4{color.x, color.y, color.z, 0.0f};
+            }
+            else if (value.is<math::vec4>())
+            {
+                setting = value.as<math::vec4>();
+            }
+            else
+            {
+                raise("material setting '" + name + "' is a colour: a vec3 or vec4");
+            }
+            rendering_engine::eye_look look = eye->look();
+            (void)rendering_engine::set_eye_look_setting(look, name, setting);
+            eye->set_look(look);
+            return true;
+        }
         if (auto* standard = dynamic_cast<rendering_engine::standard_material*>(&material))
         {
             if (name == "base_color")
@@ -553,6 +586,13 @@ namespace
             type.lua_state(),
             [](const material_handle& self, const std::string& name) -> sol::optional<math::vec4>
             {
+                if (const auto* eye = dynamic_cast<const rendering_engine::eye_material*>(self.instance.get()))
+                {
+                    if (const std::optional<math::vec4> setting = rendering_engine::eye_look_setting(eye->look(), name))
+                    {
+                        return *setting;
+                    }
+                }
                 const std::optional<math::vec4> value = self.instance->parameter(name);
                 if (!value.has_value())
                 {
@@ -649,6 +689,15 @@ void runtime::scripting::bind_materials(script_host::state& host)
     table["create"] = [owner](const std::string& template_name)
     {
         rendering_engine::material_library& library = renderer_of(owner->services).materials();
+        // The eye's templates register the first time something asks for them.
+        if (template_name == rendering_engine::eye_material_names::template_name)
+        {
+            (void)rendering_engine::eye_material_template(library);
+        }
+        else if (template_name == rendering_engine::eye_material_names::occlusion_template_name)
+        {
+            (void)rendering_engine::eye_occlusion_material_template(library);
+        }
         std::unique_ptr<rendering_engine::material> instance = library.create_material(template_name);
         if (instance == nullptr)
         {

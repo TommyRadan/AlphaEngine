@@ -32,8 +32,13 @@
  *   parameters start from the effect's defaults.
  * - @c "mesh": the mesh as an asset reference (runtime/scene_assets.hpp)
  *   and the material as an object — @c "standard", @c "phong",
- *   @c "basic" or @c "graph" (an instance of a material graph's template,
- *   runtime::graph_material_description), each a description of the
+ *   @c "basic", @c "graph" (an instance of a material graph's template,
+ *   runtime::graph_material_description), @c "eye" (an eyeball,
+ *   rendering_engine/materials/eye_material.hpp: its look by the names of
+ *   rendering_engine::eye_look_setting_names and its @c iris_map and
+ *   @c sclera_map as texture references) or @c "eye_occlusion" (the shell
+ *   over an eye: @c strength, @c lid_extent, @c corner_extent, @c falloff
+ *   and an @c occlusion_map), each a description of the
  *   material's settings that a load turns into an instance, shared with
  *   every live mesh whose material was built from an identical
  *   description. Both are held as the shared mesh and material, which a
@@ -77,12 +82,15 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <variant>
 #include <vector>
 
+#include <assets/cache_key.hpp>
 #include <assets/material_graph.hpp>
 #include <core/log.hpp>
 #include <core/math/math.hpp>
+#include <core/os/os.hpp>
 #include <rendering_engine/camera/camera_settings.hpp>
 #include <rendering_engine/camera/lens_settings.hpp>
 #include <rendering_engine/camera/orthographic_camera.hpp>
@@ -95,10 +103,12 @@
 #include <rendering_engine/lighting/spot_light.hpp>
 #include <rendering_engine/lighting/tube_light.hpp>
 #include <rendering_engine/materials/basic_material.hpp>
+#include <rendering_engine/materials/eye_material.hpp>
 #include <rendering_engine/materials/material.hpp>
 #include <rendering_engine/materials/material_template.hpp>
 #include <rendering_engine/materials/phong_material.hpp>
 #include <rendering_engine/renderer.hpp>
+#include <rendering_engine/resources/asset_cache.hpp>
 #include <rendering_engine/resources/mesh_asset.hpp>
 #include <runtime/components/camera_component.hpp>
 #include <runtime/components/decal_component.hpp>
@@ -572,6 +582,126 @@ namespace
         core::math::vec4 color{1.0f, 1.0f, 1.0f, 1.0f};
     };
 
+    // The settings an "eye" material carries in a scene file
+    // (rendering_engine::eye_look, and its maps as texture references).
+    struct eye_description
+    {
+        rendering_engine::eye_look look{};
+        std::string iris_map;
+        std::string sclera_map;
+    };
+
+    // The settings an "eye_occlusion" material carries in a scene file.
+    struct eye_occlusion_description
+    {
+        rendering_engine::eye_occlusion_look look{};
+        std::string occlusion_map;
+    };
+
+    // The text of each number of an eye's description, which identifies it.
+    std::string eye_key(const eye_description& description)
+    {
+        std::string key = "eye";
+        const auto number = [&key](float value)
+        {
+            key += '|';
+            key += assets::cache_key_number(value);
+        };
+        const auto vector = [&number](const core::math::vec3& value)
+        {
+            number(value.x);
+            number(value.y);
+            number(value.z);
+        };
+        const rendering_engine::eye_look& look = description.look;
+        number(look.geometry.eyeball_radius);
+        number(look.geometry.iris_radius);
+        number(look.geometry.iris_depth);
+        number(look.geometry.ior);
+        vector(look.iris_color);
+        number(look.pupil_size);
+        number(look.iris_concavity);
+        number(look.limbus_width);
+        number(look.limbus_darkness);
+        number(look.iris_map_pupil);
+        vector(look.sclera_color);
+        number(look.sclera_roughness);
+        vector(look.scatter_color);
+        number(look.scatter_radius);
+        number(look.cornea_roughness);
+        number(look.wetness);
+        key += '|' + std::to_string(description.iris_map.size()) + ':' + description.iris_map;
+        key += '|' + std::to_string(description.sclera_map.size()) + ':' + description.sclera_map;
+        return key;
+    }
+
+    std::string eye_occlusion_key(const eye_occlusion_description& description)
+    {
+        const rendering_engine::eye_occlusion_look& look = description.look;
+        return "eye_occlusion|" + assets::cache_key_number(look.strength) + '|' +
+               assets::cache_key_number(look.lid_extent) + '|' + assets::cache_key_number(look.corner_extent) + '|' +
+               assets::cache_key_number(look.falloff) + '|' + description.occlusion_map;
+    }
+
+    // The descriptions the live eye materials a scene file named were built
+    // from, so a save writes their maps back: by the material, held weakly,
+    // so an entry whose material has gone is never read.
+    template<typename Description>
+    std::unordered_map<const rendering_engine::material*,
+                       std::pair<std::weak_ptr<rendering_engine::material>, Description>>&
+    built_from()
+    {
+        static std::unordered_map<const rendering_engine::material*,
+                                  std::pair<std::weak_ptr<rendering_engine::material>, Description>>
+            descriptions;
+        return descriptions;
+    }
+
+    template<typename Description>
+    void remember_description(const std::shared_ptr<rendering_engine::material>& material,
+                              const Description& description)
+    {
+        auto& descriptions = built_from<Description>();
+        std::erase_if(descriptions, [](const auto& entry) { return entry.second.first.expired(); });
+        descriptions[material.get()] = {material, description};
+    }
+
+    template<typename Description>
+    const Description* remembered_description(const rendering_engine::material* material)
+    {
+        const auto& descriptions = built_from<Description>();
+        const auto found = descriptions.find(material);
+        if (found == descriptions.end() || found->second.first.expired())
+        {
+            return nullptr;
+        }
+        return &found->second.second;
+    }
+
+    // Binds the sRGB texture at @p path to @p slot of @p material through the
+    // asset cache, warning when it cannot; an empty path leaves it unbound.
+    void bind_eye_map(rendering_engine::material& material,
+                      std::string_view slot,
+                      const std::string& path,
+                      const runtime::engine_services* services)
+    {
+        if (path.empty())
+        {
+            return;
+        }
+        if (services == nullptr || services->assets == nullptr)
+        {
+            LOG_WRN("runtime::mesh_component: no asset cache to load the eye's '%s' with", path.c_str());
+            return;
+        }
+        std::shared_ptr<rendering_engine::texture_asset> texture =
+            services->assets->load_texture(core::os::utf8_path(path), assets::color_space::srgb);
+        if (texture == nullptr || !material.set_texture(slot, std::move(texture)))
+        {
+            LOG_WRN("runtime::mesh_component: the eye's map '%s' did not load", path.c_str());
+        }
+    }
+
     // An 8-bit colour as the [0, 1] components a description stores, and back.
     core::math::vec4 to_components(const assets::color& color)
     {
@@ -642,6 +772,32 @@ namespace
             basic_description description;
             description.color = to_components(basic->color());
             return material_type("basic")->snapshot(&description);
+        }
+        if (const auto* eye = dynamic_cast<const rendering_engine::eye_material*>(material);
+            eye != nullptr && template_name == rendering_engine::eye_material_names::template_name)
+        {
+            // Its maps as a scene file named them; its look as it is now.
+            eye_description description;
+            if (const eye_description* built = remembered_description<eye_description>(material))
+            {
+                description = *built;
+            }
+            description.look = eye->look();
+            return material_type("eye")->snapshot(&description);
+        }
+        if (template_name == rendering_engine::eye_material_names::occlusion_template_name)
+        {
+            eye_occlusion_description description;
+            if (const eye_occlusion_description* built = remembered_description<eye_occlusion_description>(material))
+            {
+                description = *built;
+            }
+            if (const std::optional<core::math::vec4> value =
+                    material->parameter(rendering_engine::eye_material_names::occlusion))
+            {
+                description.look = {value->x, value->y, value->z, value->w};
+            }
+            return material_type("eye_occlusion")->snapshot(&description);
         }
         if (const runtime::type_info* type = material_type(template_name))
         {
@@ -752,6 +908,58 @@ namespace
                                            basic->set_color(to_color(description.color));
                                        }
                                        return basic;
+                                   });
+        }
+        if (value.type == "eye")
+        {
+            eye_description description;
+            if (!material_type("eye")->apply(&description, value, services) ||
+                rendering_engine::eye_material_template(materials) == nullptr)
+            {
+                return nullptr;
+            }
+            return shared_material(
+                eye_key(description),
+                [&]() -> std::shared_ptr<rendering_engine::material>
+                {
+                    std::shared_ptr<rendering_engine::eye_material> eye =
+                        materials.create_material_as<rendering_engine::eye_material>(
+                            rendering_engine::eye_material_names::template_name);
+                    if (eye != nullptr)
+                    {
+                        eye->set_look(description.look);
+                        bind_eye_map(
+                            *eye, rendering_engine::eye_material_names::iris_map, description.iris_map, services);
+                        bind_eye_map(
+                            *eye, rendering_engine::eye_material_names::sclera_map, description.sclera_map, services);
+                        remember_description<eye_description>(eye, description);
+                    }
+                    return eye;
+                });
+        }
+        if (value.type == "eye_occlusion")
+        {
+            eye_occlusion_description description;
+            if (!material_type("eye_occlusion")->apply(&description, value, services) ||
+                rendering_engine::eye_occlusion_material_template(materials) == nullptr)
+            {
+                return nullptr;
+            }
+            return shared_material(eye_occlusion_key(description),
+                                   [&]() -> std::shared_ptr<rendering_engine::material>
+                                   {
+                                       std::shared_ptr<rendering_engine::material> shell{materials.create_material(
+                                           rendering_engine::eye_material_names::occlusion_template_name)};
+                                       if (shell != nullptr)
+                                       {
+                                           rendering_engine::set_eye_occlusion_look(*shell, description.look);
+                                           bind_eye_map(*shell,
+                                                        rendering_engine::eye_material_names::occlusion_map,
+                                                        description.occlusion_map,
+                                                        services);
+                                           remember_description<eye_occlusion_description>(shell, description);
+                                       }
+                                       return shell;
                                    });
         }
         LOG_WRN("runtime::mesh_component: no material type named '%s'", value.type.c_str());
@@ -1186,6 +1394,71 @@ namespace
             .color()
             .field("shininess", &phong_description::shininess);
         registry.register_object<basic_description>("basic").field("color", &basic_description::color).color();
+
+        // An eye's look, flattened into fields of its own.
+        const auto eye_float = [](float rendering_engine::eye_look::*member)
+        {
+            return std::make_pair([member](const eye_description& d) { return d.look.*member; },
+                                  [member](eye_description& d, float value) { d.look.*member = value; });
+        };
+        const auto eye_geometry = [](float rendering_engine::eye_geometry::*member)
+        {
+            return std::make_pair([member](const eye_description& d) { return d.look.geometry.*member; },
+                                  [member](eye_description& d, float value) { d.look.geometry.*member = value; });
+        };
+        const auto eye_color = [](core::math::vec3 rendering_engine::eye_look::*member)
+        {
+            return std::make_pair([member](const eye_description& d) { return d.look.*member; },
+                                  [member](eye_description& d, const core::math::vec3& value)
+                                  { d.look.*member = value; });
+        };
+        auto eye = registry.register_object<eye_description>("eye");
+        const auto add_float = [&eye](const char* name, auto accessors)
+        { eye.field(name, accessors.first, accessors.second); };
+        add_float("eyeball_radius", eye_geometry(&rendering_engine::eye_geometry::eyeball_radius));
+        add_float("iris_radius", eye_geometry(&rendering_engine::eye_geometry::iris_radius));
+        add_float("iris_depth", eye_geometry(&rendering_engine::eye_geometry::iris_depth));
+        add_float("ior", eye_geometry(&rendering_engine::eye_geometry::ior));
+        {
+            const auto accessors = eye_color(&rendering_engine::eye_look::iris_color);
+            eye.field("iris_color", accessors.first, accessors.second).color();
+        }
+        add_float("pupil_size", eye_float(&rendering_engine::eye_look::pupil_size));
+        add_float("iris_concavity", eye_float(&rendering_engine::eye_look::iris_concavity));
+        add_float("limbus_width", eye_float(&rendering_engine::eye_look::limbus_width));
+        add_float("limbus_darkness", eye_float(&rendering_engine::eye_look::limbus_darkness));
+        add_float("iris_map_pupil", eye_float(&rendering_engine::eye_look::iris_map_pupil));
+        {
+            const auto accessors = eye_color(&rendering_engine::eye_look::sclera_color);
+            eye.field("sclera_color", accessors.first, accessors.second).color();
+        }
+        add_float("sclera_roughness", eye_float(&rendering_engine::eye_look::sclera_roughness));
+        {
+            const auto accessors = eye_color(&rendering_engine::eye_look::scatter_color);
+            eye.field("scatter_color", accessors.first, accessors.second);
+        }
+        add_float("scatter_radius", eye_float(&rendering_engine::eye_look::scatter_radius));
+        add_float("cornea_roughness", eye_float(&rendering_engine::eye_look::cornea_roughness));
+        add_float("wetness", eye_float(&rendering_engine::eye_look::wetness));
+        eye.field("iris_map", &eye_description::iris_map).asset("texture");
+        eye.field("sclera_map", &eye_description::sclera_map).asset("texture");
+
+        const auto occlusion_float = [](float rendering_engine::eye_occlusion_look::*member)
+        {
+            return std::make_pair([member](const eye_occlusion_description& d) { return d.look.*member; },
+                                  [member](eye_occlusion_description& d, float value) { d.look.*member = value; });
+        };
+        auto occlusion = registry.register_object<eye_occlusion_description>("eye_occlusion");
+        for (const auto& [name, member] :
+             {std::pair{"strength", &rendering_engine::eye_occlusion_look::strength},
+              std::pair{"lid_extent", &rendering_engine::eye_occlusion_look::lid_extent},
+              std::pair{"corner_extent", &rendering_engine::eye_occlusion_look::corner_extent},
+              std::pair{"falloff", &rendering_engine::eye_occlusion_look::falloff}})
+        {
+            const auto accessors = occlusion_float(member);
+            occlusion.field(name, accessors.first, accessors.second);
+        }
+        occlusion.field("occlusion_map", &eye_occlusion_description::occlusion_map).asset("texture");
 
         auto graph = registry.register_object<graph_material_description>("graph");
         graph

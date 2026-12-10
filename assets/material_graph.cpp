@@ -42,6 +42,7 @@ namespace assets
             time,
             instance_tint,
             light_direction,
+            iris_uv,
             constant,
             parameter,
             texture,
@@ -108,6 +109,7 @@ namespace assets
             {"time", node_type::time, node_shape::source, ""},
             {"instance_tint", node_type::instance_tint, node_shape::source, ""},
             {"light_direction", node_type::light_direction, node_shape::source, ""},
+            {"iris_uv", node_type::iris_uv, node_shape::source, ""},
             {"constant", node_type::constant, node_shape::source, ""},
             {"parameter", node_type::parameter, node_shape::source, ""},
             {"texture", node_type::texture, node_shape::texture, ""},
@@ -221,8 +223,28 @@ namespace assets
             {"emissive", "emissive", 3},
             {"occlusion", "occlusion", 1},
             {"alpha_cutoff", "alpha_cutoff", 1},
+            {"iris_color", "iris_color", 3},
+            {"pupil_size", "pupil_size", 1},
             {"light", "light", 3},
         };
+
+        // Whether the output @p name is one a graph of the shading model has:
+        // the eye's shades its sclera with the base colour, the roughness,
+        // the emission and the occlusion and its iris with its own two, and
+        // has no opacity, metalness, normal or cutoff of its own; a standard
+        // surface has every output but the eye's.
+        bool output_in_model(std::string_view name, bool eye)
+        {
+            if (name == "iris_color" || name == "pupil_size")
+            {
+                return eye;
+            }
+            if (name == "opacity" || name == "metalness" || name == "normal" || name == "alpha_cutoff")
+            {
+                return !eye;
+            }
+            return true;
+        }
 
         // The place of the light function's output among output_slots.
         constexpr std::size_t light_output = std::size(output_slots) - 1;
@@ -233,6 +255,8 @@ namespace assets
             bool alpha_test{false};
             // Whether the graph is a light function (its domain).
             bool light_function{false};
+            // Whether the surface is shaded as an eye (its shading_model).
+            bool eye{false};
             std::vector<graph_node> nodes;
             std::array<value_ref, std::size(output_slots)> outputs{};
         };
@@ -899,11 +923,14 @@ namespace assets
 
         // Whether a node of @p type may stand in a graph of the domain: a
         // light function has no surface (no position, normal, view or
-        // instance) and only it has the light's direction.
-        bool in_domain(node_type type, bool light_function)
+        // instance) and only it has the light's direction; only an eye has
+        // the point on its iris.
+        bool in_domain(node_type type, bool light_function, bool eye)
         {
             switch (type)
             {
+            case node_type::iris_uv:
+                return eye;
             case node_type::world_position:
             case node_type::world_normal:
             case node_type::view_direction:
@@ -926,10 +953,11 @@ namespace assets
                 error = "it is not a JSON object";
                 return std::nullopt;
             }
-            if (!check_keys(document,
-                            {"format", "version", "name", "domain", "alpha_test", "nodes", "output", "editor"},
-                            "the graph",
-                            error))
+            if (!check_keys(
+                    document,
+                    {"format", "version", "name", "domain", "shading_model", "alpha_test", "nodes", "output", "editor"},
+                    "the graph",
+                    error))
             {
                 return std::nullopt;
             }
@@ -975,6 +1003,22 @@ namespace assets
             if (graph.light_function && graph.alpha_test)
             {
                 error = "a light function is not alpha-tested";
+                return std::nullopt;
+            }
+            if (const auto model = document.find("shading_model"); model != document.end())
+            {
+                const std::string name = model->is_string() ? model->get<std::string>() : std::string{};
+                if (name != material_graph_shading_model_standard && name != material_graph_shading_model_eye)
+                {
+                    error = "its shading_model is not '" + std::string{material_graph_shading_model_standard} +
+                            "' or '" + std::string{material_graph_shading_model_eye} + "'";
+                    return std::nullopt;
+                }
+                graph.eye = name == material_graph_shading_model_eye;
+            }
+            if (graph.eye && (graph.light_function || graph.alpha_test))
+            {
+                error = "an eye is a surface that is not alpha-tested";
                 return std::nullopt;
             }
 
@@ -1031,11 +1075,12 @@ namespace assets
                 {
                     return std::nullopt;
                 }
-                if (!in_domain(node.kind->type, graph.light_function))
+                if (!in_domain(node.kind->type, graph.light_function, graph.eye))
                 {
-                    error = naming(where, " has the type", type) + (graph.light_function
-                                                                        ? ", which a light function has not"
-                                                                        : ", which only a light function has");
+                    const char* reason = node.kind->type == node_type::iris_uv ? ", which only an eye has"
+                                         : graph.light_function                ? ", which a light function has not"
+                                                                               : ", which only a light function has";
+                    error = naming(where, " has the type", type) + reason;
                     return std::nullopt;
                 }
 
@@ -1093,6 +1138,12 @@ namespace assets
                 {
                     error = "the output '" + key + "' is not one " +
                             (graph.light_function ? "a light function" : "a surface") + " has";
+                    return std::nullopt;
+                }
+                if (!graph.light_function && !output_in_model(key, graph.eye))
+                {
+                    error =
+                        "the output '" + key + "' is not one " + (graph.eye ? "an eye" : "a standard surface") + " has";
                     return std::nullopt;
                 }
                 if (!read_ref(value, ids, "the output '" + key + "'", graph.outputs[index], error))
@@ -1336,6 +1387,7 @@ namespace assets
                 switch (node.kind->type)
                 {
                 case node_type::uv:
+                case node_type::iris_uv:
                     return 2;
                 case node_type::time:
                     return 1;
@@ -1371,6 +1423,18 @@ namespace assets
                 shader.textures.push_back({std::string{material_graph_environment::prefiltered}, true, {}});
                 shader.textures.push_back({std::string{material_graph_environment::brdf_table}, false, {}});
             }
+            // An eye declares the eye's parameters after the environment's,
+            // which its instances write from their look.
+            if (graph.eye)
+            {
+                for (const std::string_view name : material_graph_eye::parameters)
+                {
+                    material_graph_parameter parameter{};
+                    parameter.name = name;
+                    parameter.components = 4;
+                    shader.parameters.push_back(parameter);
+                }
+            }
 
             const auto add_keyword = [&shader](const std::string& keyword)
             {
@@ -1389,6 +1453,13 @@ namespace assets
                     if (is_environment_name(node.name))
                     {
                         error = where + " names the parameter '" + node.name + "', which the environment's uses";
+                        return false;
+                    }
+                    if (graph.eye && std::find(material_graph_eye::parameters.begin(),
+                                               material_graph_eye::parameters.end(),
+                                               node.name) != material_graph_eye::parameters.end())
+                    {
+                        error = where + " names the parameter '" + node.name + "', which the eye's uses";
                         return false;
                     }
                     const auto found =
@@ -1842,6 +1913,8 @@ namespace assets
                     return "graph_instance_tint(input)";
                 case node_type::light_direction:
                     return "input.direction";
+                case node_type::iris_uv:
+                    return "eye_graph_iris_uv()";
                 case node_type::constant:
                     return vector_literal(node.value, node.components);
                 case node_type::parameter:
@@ -1882,6 +1955,7 @@ namespace assets
         shader.name = graph->name;
         shader.alpha_test = graph->alpha_test;
         shader.light_function = graph->light_function;
+        shader.eye = graph->eye;
         if (!declare(*graph, shader, error))
         {
             return std::nullopt;
@@ -1907,6 +1981,20 @@ namespace assets
                             "}\n"
                             "\n"
                             "#include \"include/light_function_stages.hlsli\"\n";
+            return shader;
+        }
+        if (graph->eye)
+        {
+            shader.source = "// The eye material graph " + std::string{label} +
+                            ", generated by the engine (assets/material_graph.hpp).\n"
+                            "#include \"include/eye_graph.hlsli\"\n"
+                            "\n"
+                            "void evaluate_eye_surface(vertex_output input, inout eye_graph_surface surface)\n"
+                            "{\n" +
+                            *body +
+                            "}\n"
+                            "\n"
+                            "#include \"include/eye_graph_stages.hlsli\"\n";
             return shader;
         }
         shader.source = "// The material graph " + std::string{label} +

@@ -29,7 +29,8 @@
  * @endcode
  *
  * @c name is the name the material template is registered under (its
- * @c domain, @c "surface" when it is left out, is described below), and
+ * @c domain, @c "surface" when it is left out, and its @c shading_model,
+ * @c "standard" when it is left out, are described below), and
  * @c alpha_test, @c false when it is left out, whether a new instance is
  * alpha-tested: it starts with the @c ALPHA_TEST keyword, under which the
  * surface is cut out where its @c opacity falls below its @c alpha_cutoff
@@ -56,6 +57,7 @@
  * | @c time | | seconds since the start, @c float |
  * | @c instance_tint | | an instanced draw's tint, else 1, @c float4 |
  * | @c light_direction | | a light function's direction from the light, in the light's frame, @c float3 |
+ * | @c iris_uv | | an eye's point on its iris, @c [0, 1] across it, @c float2 |
  * | @c constant | @c value: a literal | the literal |
  * | @c parameter | @c name, @c value_type (@c float to @c float4), @c default | a parameter of the material instance |
  * | @c texture | @c slot, @c dimension (@c 2d or @c cube), @c keyword; input @c uv or @c direction | @c float4 |
@@ -98,6 +100,8 @@
  * | @c emissive | @c float3 | 0 |
  * | @c occlusion | @c float, of the ambient light | 1 |
  * | @c alpha_cutoff | @c float, the @c opacity an alpha-tested variant cuts out below | 0.5 |
+ * | @c iris_color | @c float3, an eye's iris | the look's |
+ * | @c pupil_size | @c float, an eye's pupil, a share of the iris's radius | the look's |
  *
  * **Light functions.** A graph whose @c domain is @c "light_function"
  * (the default being @c "surface") shapes a light rather than a surface:
@@ -117,6 +121,27 @@
  * in a surface graph, and it is never alpha-tested; it declares no
  * environment. Its generated shader draws a layer of the light-function
  * atlas (shaders/include/light_function.hlsli).
+ *
+ * **Eyes.** A surface graph whose @c shading_model is @c "eye" (the
+ * default being @c "standard") is shaded as the eye material shades its
+ * eyeball (rendering_engine/materials/eye_material.hpp): the view ray bent
+ * by the cornea onto the iris plane, the iris lit through its concave
+ * normal, the sclera through its scattering profile and the tear film over
+ * both, with the eye's geometry and look in parameters the generator adds
+ * (@ref material_graph_eye), which the instance writes. The graph colours
+ * it: its @c base_color and @c roughness are the sclera's (by default the
+ * look's), @c emissive and @c occlusion apply as for any surface, and two
+ * outputs of its own, @c iris_color (@c float3) and @c pupil_size
+ * (@c float, a share of the iris's radius), are the iris's, by default the
+ * look's; the iris darkens to black inside the pupil and toward its rim by
+ * the limbal ring, whatever drives them. Its @c iris_uv node (@c float2)
+ * is the point of the iris the bent view ray meets, @c [0, 1] across the
+ * iris with its centre at @c 0.5, at which an iris texture is sampled
+ * (the look's iris map pupil is not rescaled there). An eye has no
+ * @c opacity, @c metalness, @c normal or @c alpha_cutoff output and is
+ * never alpha-tested, and @c iris_uv, @c iris_color and @c pupil_size are
+ * errors in any other graph. Its generated shader is built on
+ * shaders/include/eye_graph.hlsli.
  *
  * An output takes a scalar for a vector (widened) and a wider vector than
  * it holds (its leading components). Back faces, which a double-sided
@@ -169,6 +194,12 @@ namespace assets
 
     /** @brief The @c domain of a graph that describes a light function. */
     inline constexpr std::string_view material_graph_domain_light_function = "light_function";
+
+    /** @brief The @c shading_model of a surface lit as the standard material lights its own, the default. */
+    inline constexpr std::string_view material_graph_shading_model_standard = "standard";
+
+    /** @brief The @c shading_model of a surface shaded as an eye (rendering_engine/materials/eye_material.hpp). */
+    inline constexpr std::string_view material_graph_shading_model_eye = "eye";
 
     /** @brief The end of a material graph's file name. */
     inline constexpr std::string_view material_graph_extension = ".matgraph.json";
@@ -239,6 +270,27 @@ namespace assets
         inline constexpr std::string_view brdf_table = "environment_brdf";
     } // namespace material_graph_environment
 
+    /**
+     * @brief The names of the parameters the generator adds to an eye's
+     *        declarations, after the environment's, which a graph may not
+     *        use for its own: the eye's geometry and look, each a @c float4,
+     *        laid out as rendering_engine::eye_parameter_values packs them and
+     *        written by its instances (rendering_engine::eye_material).
+     */
+    namespace material_graph_eye
+    {
+        inline constexpr std::string_view shape = "eye_shape";
+        inline constexpr std::string_view iris = "iris";
+        inline constexpr std::string_view iris_detail = "iris_detail";
+        inline constexpr std::string_view sclera = "sclera";
+        inline constexpr std::string_view scatter = "scatter";
+        inline constexpr std::string_view cornea = "cornea";
+
+        /** @brief Every one of them, in the order they are declared. */
+        inline constexpr std::array<std::string_view, 6> parameters = {
+            shape, iris, iris_detail, sclera, scatter, cornea};
+    } // namespace material_graph_eye
+
     /** @brief One parameter a graph declares on its template. */
     struct material_graph_parameter
     {
@@ -276,6 +328,8 @@ namespace assets
         bool alpha_test{false};
         /** @brief Whether the graph is a light function (its @c domain), whose declarations hold no environment. */
         bool light_function{false};
+        /** @brief Whether the surface is shaded as an eye (its @c shading_model), whose declarations hold the eye's. */
+        bool eye{false};
     };
 
     /**

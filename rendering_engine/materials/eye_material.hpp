@@ -68,9 +68,11 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <utility>
 
+#include <assets/material_graph.hpp>
 #include <core/export.hpp>
 #include <core/math/vec2.hpp>
 #include <core/math/vec3.hpp>
@@ -97,34 +99,34 @@ namespace rendering_engine
          *        @c x, the iris's radius in @c y and its depth in @c z, in the
          *        mesh's units, and the cornea's index of refraction in @c w.
          */
-        inline constexpr std::string_view shape = "eye_shape";
+        inline constexpr std::string_view shape = assets::material_graph_eye::shape;
 
         /** @brief The iris (@c float4): its linear colour in @c rgb and the pupil's size in @c a. */
-        inline constexpr std::string_view iris = "iris";
+        inline constexpr std::string_view iris = assets::material_graph_eye::iris;
 
         /**
          * @brief The iris's detail (@c float4): its concavity in @c x, the
          *        limbal ring's width in @c y and darkness in @c z, and the
          *        share of its radius the iris map's pupil covers in @c w.
          */
-        inline constexpr std::string_view iris_detail = "iris_detail";
+        inline constexpr std::string_view iris_detail = assets::material_graph_eye::iris_detail;
 
         /** @brief The sclera (@c float4): its linear colour in @c rgb and its roughness in @c a. */
-        inline constexpr std::string_view sclera = "sclera";
+        inline constexpr std::string_view sclera = assets::material_graph_eye::sclera;
 
         /**
          * @brief The sclera's scattering (@c float4): the distance each
          *        channel scatters, a share of the radius, in @c rgb and the
          *        radius, in world units, in @c a.
          */
-        inline constexpr std::string_view scatter = "scatter";
+        inline constexpr std::string_view scatter = assets::material_graph_eye::scatter;
 
         /**
          * @brief The tear film (@c float4): the cornea's roughness in @c x,
          *        the wetness in @c y and the number of the sclera's
          *        scattering profile (subsurface_profiles.hpp) in @c z.
          */
-        inline constexpr std::string_view cornea = "cornea";
+        inline constexpr std::string_view cornea = assets::material_graph_eye::cornea;
 
         /** @brief The iris map's slot: the iris's colour, sRGB, its pupil at the centre. */
         inline constexpr std::string_view iris_map = "iris_map";
@@ -336,6 +338,32 @@ namespace rendering_engine
     /** @brief The occlusion shell's template @p library holds, registered the first time, as @ref
      * eye_material_template. */
     ALPHA_API std::shared_ptr<material_template> eye_occlusion_material_template(material_library& library);
+
+    /**
+     * @brief The names of @ref eye_look's settings, as a scene file's @c "eye"
+     *        material and a script name them: @c eyeball_radius,
+     *        @c iris_radius, @c iris_depth, @c ior, @c iris_color,
+     *        @c pupil_size, @c iris_concavity, @c limbus_width,
+     *        @c limbus_darkness, @c iris_map_pupil, @c sclera_color,
+     *        @c sclera_roughness, @c scatter_color, @c scatter_radius,
+     *        @c cornea_roughness and @c wetness.
+     */
+    ALPHA_API std::span<const std::string_view> eye_look_setting_names();
+
+    /**
+     * @brief The width of the setting @p name of an @ref eye_look: 1 for a
+     *        number, 3 for a colour; 0 for a name that is none.
+     */
+    ALPHA_API uint32_t eye_look_setting_width(std::string_view name);
+
+    /**
+     * @brief Writes @p value, in its leading components, to the setting
+     *        @p name of @p look; false, leaving it, for a name that is none.
+     */
+    ALPHA_API bool set_eye_look_setting(eye_look& look, std::string_view name, const core::math::vec4& value);
+
+    /** @brief The setting @p name of @p look in its leading components; empty for a name that is none. */
+    ALPHA_API std::optional<core::math::vec4> eye_look_setting(const eye_look& look, std::string_view name);
 
     /** @brief Writes @p look to the eye instance @p mat: through @ref eye_material::set_look where it is one. */
     ALPHA_API void set_eye_look(material& mat, const eye_look& look);

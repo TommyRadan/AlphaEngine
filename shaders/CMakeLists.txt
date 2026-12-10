@@ -24,6 +24,9 @@ set(ALPHAENGINE_SHADER_SOURCES
     include/decals.hlsli
     include/depth_of_field.hlsli
     include/depth_utils.hlsli
+    include/eye_graph.hlsli
+    include/eye_graph_stages.hlsli
+    include/eye_shading.hlsli
     include/fog.hlsli
     include/fsr2.hlsli
     include/fullscreen.hlsli

@@ -10,6 +10,8 @@ Shader sources under `shaders/`:
     `lit_vertex` also holding the mesh stage, `ms_main` under `AE_MESH_SHADER`, which a lit material's mesh pipeline draws the clusters the GPU culling keeps with
     (a shader that defines `AE_VERTEX_DISPLACEMENT` moves each vertex in the world through the `displace_vertex` it defines, which its shadow caster runs too: the foliage material's wind),
   - `material_graph` and `material_graph_stages`, the frame a generated shader is built on,
+  - `eye_shading`, the eye shading model the eye material and the eye material graphs shade with (the view ray bent by the cornea onto the iris plane in the node's frame, `AE_OBJECT_FRAME`),
+    and `eye_graph` and `eye_graph_stages`, the frame an eye graph's generated shader is built on,
   - `material_graph_caster`, what the same source is built on as the graph's shadow caster (compiled with `AE_SHADOW_CASTER`),
   - `light_function` and `light_function_stages`, what a light function graph's generated shader is built on: a fullscreen triangle over a layer of the light-function atlas, evaluating the graph over the light's space,
     whose mapping `light_function_space` holds for the stages and for `lights`, which reads the layers,
