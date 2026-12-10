@@ -2226,8 +2226,9 @@ function ai.unregister_input(name) end
 function ai.log(node, text) end
 
 events = {}
---- Subscribes from a hook; the subscription belongs to that behaviour. Engine events: "quit", "key_down",
---- "key_up", "mouse_down", "mouse_up", "scene_loaded", "locale_changed", "chunk_mounted", "data_layer_streamed"
+--- Subscribes from a hook; the subscription belongs to that behaviour. Engine events: "quit", "app_suspended" and
+--- "app_resumed" (the window hidden or minimised, game time and audio stopped, and back), "key_down", "key_up",
+--- "mouse_down", "mouse_up", "scene_loaded", "locale_changed", "chunk_mounted", "data_layer_streamed"
 --- (name, state), "music_beat" and "music_bar" (state, bar, beat (music_beat only) and the mix frame they land
 --- on), "dialogue_line_started" (id, line, channel, speaker, text, duration, elapsed, relocalized),
 --- "dialogue_line_finished" (id, line, channel) and "dialogue_line_interrupted" (id, line, channel and by, the

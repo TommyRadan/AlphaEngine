@@ -1415,6 +1415,26 @@ return emitter
     CHECK(number(*emitter, "relayed") == doctest::Approx(2.0f));
 }
 
+TEST_CASE("lua: scripts hear the game suspended and resumed")
+{
+    engine_fixture fixture;
+    runtime::lua_behavior* listener = fixture.attach("listener", "suspension.lua", R"(
+local listener = { properties = { heard = "" } }
+function listener:on_start()
+    events.on("app_suspended", function() self.heard = self.heard .. "suspended," end)
+    events.on("app_resumed", function() self.heard = self.heard .. "resumed," end)
+end
+return listener
+)");
+    REQUIRE(listener != nullptr);
+    fixture.frame();
+
+    fixture.engine.events->emit<core::app_suspended>();
+    fixture.engine.events->emit<core::app_resumed>();
+    CHECK_FALSE(listener->has_failed());
+    CHECK(text(*listener, "heard") == "suspended,resumed,");
+}
+
 TEST_CASE("lua: scripts hear the engine's input events")
 {
     engine_fixture fixture;

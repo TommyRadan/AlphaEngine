@@ -203,6 +203,20 @@ namespace core
         void set_paused(bool paused);
 
         /**
+         * @brief Suspends the game's time while the game itself is suspended
+         *        (a hidden window, @c core::app_suspended), whatever its time
+         *        scale: @ref time_scale reads 0 and @ref is_paused true, a
+         *        @ref step does nothing, and the scale set before comes back
+         *        on resuming. The first tick after it is bounded by
+         *        @ref max_delta_time as any stall is, so the time it was
+         *        suspended for reaches the game as one bounded step at most.
+         */
+        void set_suspended(bool suspended);
+
+        /** @brief See @ref set_suspended. */
+        bool is_suspended() const;
+
+        /**
          * @brief Adds elapsed game time to the fixed-step accumulator.
          *
          * Pass @ref delta_time once per frame, before draining steps. The
@@ -259,6 +273,7 @@ namespace core
         double m_accumulator;
         double m_time_scale;
         double m_resume_time_scale;   // the scale set_paused(false) restores
+        bool m_suspended{false};      // set_suspended: the scale reads 0 until it is cleared
         bool m_step_requested{false}; // step() was called since the last tick
         bool m_stepping{false};       // this tick is a step's
         int m_max_steps_per_frame;

@@ -281,3 +281,43 @@ TEST_CASE("time: a fixed frame time longer than the maximum delta is not clamped
     CHECK(clock.unscaled_delta_time() == 0.5);
     CHECK(clock.total_time() == 1.0);
 }
+
+TEST_CASE("time: a suspended clock stops game time and resumes with one bounded step")
+{
+    core::time clock;
+    constexpr double max_delta = 1.0 / 16.0;
+    clock.set_max_delta_time(max_delta);
+    clock.set_time_scale(2.0);
+    clock.perform_tick();
+
+    clock.set_suspended(true);
+    CHECK(clock.is_suspended());
+    CHECK(clock.is_paused());
+    CHECK(clock.time_scale() == 0.0);
+    // A step does nothing while suspended.
+    clock.step();
+    std::this_thread::sleep_for(std::chrono::milliseconds{20});
+    clock.perform_tick();
+    CHECK(clock.delta_time() == 0.0);
+    CHECK_FALSE(clock.is_stepping());
+
+    // Suspended for longer than the maximum, the first tick back is bounded by it, at the scale set before.
+    std::this_thread::sleep_for(std::chrono::milliseconds{200});
+    clock.set_suspended(false);
+    CHECK_FALSE(clock.is_paused());
+    CHECK(clock.time_scale() == 2.0);
+    clock.perform_tick();
+    CHECK(clock.unscaled_delta_time() == max_delta);
+    CHECK(clock.delta_time() == 2.0 * max_delta);
+}
+
+TEST_CASE("time: suspending keeps a paused clock paused once resumed")
+{
+    core::time clock;
+    clock.set_paused(true);
+    clock.set_suspended(true);
+    clock.set_suspended(false);
+    CHECK(clock.is_paused());
+    clock.set_paused(false);
+    CHECK(clock.time_scale() == 1.0);
+}

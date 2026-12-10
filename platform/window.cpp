@@ -183,6 +183,32 @@ namespace platform
 
         LOG_INF("SDL window created (%s presentation)",
                 settings.metal_view ? "Metal" : (settings.vulkan_surface ? "Vulkan" : "native"));
+
+        // Watched as SDL raises them, not as tick polls them: a browser runs
+        // no frame while its tab is hidden, so the handler hears of it at once.
+        m_suspension = suspension_tracker{};
+        m_watching_suspension = SDL_AddEventWatch(&window::watch_suspension, this);
+    }
+
+    bool window::watch_suspension(void* self, SDL_Event* event)
+    {
+        auto* const owner = static_cast<window*>(self);
+        const std::optional<bool> changed = owner->m_suspension.on_event(event->type);
+        if (changed && owner->m_suspend_handler)
+        {
+            owner->m_suspend_handler(*changed);
+        }
+        return true;
+    }
+
+    void window::set_suspend_handler(suspend_handler handler)
+    {
+        m_suspend_handler = std::move(handler);
+    }
+
+    bool window::is_suspended() const noexcept
+    {
+        return m_suspension.suspended();
     }
 
     void window::init_headless()
@@ -206,6 +232,11 @@ namespace platform
             return;
         }
 
+        if (m_watching_suspension)
+        {
+            SDL_RemoveEventWatch(&window::watch_suspension, this);
+            m_watching_suspension = false;
+        }
         // Close the gamepads before the subsystem that owns them goes.
         m_gamepads.clear();
         m_window.reset();

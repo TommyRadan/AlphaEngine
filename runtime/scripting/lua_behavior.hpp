@@ -760,12 +760,14 @@
  *   (@c locale, @c previous; see @c localization), @c "chunk_mounted"
  *   (@c name; see @c content), @c "data_layer_streamed" (@c name,
  *   @c state; see @c world), @c "music_beat" and @c "music_bar"
- *   (@c state, @c bar, @c beat for a beat, @c frame; see @c music), and
+ *   (@c state, @c bar, @c beat for a beat, @c frame; see @c music),
  *   @c "dialogue_line_started" (@c id, @c line, @c channel, @c speaker,
  *   @c text, @c duration, @c elapsed, @c relocalized),
- *   @c "dialogue_line_finished" (@c id, @c line, @c channel) and
- *   @c "dialogue_line_interrupted" (those and @c by; see @c dialogue); a
- *   script cannot emit those.
+ *   @c "dialogue_line_finished" (@c id, @c line, @c channel),
+ *   @c "dialogue_line_interrupted" (those and @c by; see @c dialogue),
+ *   and @c "app_suspended" and @c "app_resumed" (no payload: the window
+ *   hidden or minimised, which stops game time and the audio, and back);
+ *   a script cannot emit those.
  * - @c music (with the engine's audio) — interactive music
  *   (runtime/music_player.hpp): @c play(path, state), @c set_state(state),
  *   @c state(), @c playing(), @c stop([seconds]), @c set_parameter(name,

@@ -4,6 +4,7 @@
 # The unit tests of platform/, one file per area; tests/CMakeLists.txt adds this
 # directory.
 target_sources(alpha_tests PRIVATE
+    app_suspension_tests.cpp
     sdl_input_tests.cpp
 )
 
