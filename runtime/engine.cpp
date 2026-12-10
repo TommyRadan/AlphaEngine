@@ -49,6 +49,7 @@
 #include <runtime/components/sequence_player_component.hpp>
 #include <runtime/components/state_tree_component.hpp>
 #include <runtime/content_chunks.hpp>
+#include <runtime/crowd/crowd_world.hpp>
 #include <runtime/engine_settings.hpp>
 #include <runtime/frame_capture.hpp>
 #include <runtime/gameplay/game_framework.hpp>
@@ -442,6 +443,7 @@ namespace runtime
         queries = std::make_unique<runtime::ai::query_system>();
         smart_objects = std::make_unique<runtime::ai::smart_objects>();
         smart_objects->set_event_bus(events.get());
+        crowds = std::make_unique<runtime::crowd::crowd_world>();
 #if ALPHAENGINE_TOOLS
         ai_recorder = std::make_unique<runtime::ai::ai_recorder>();
 #endif
@@ -469,6 +471,7 @@ namespace runtime
                                      .renderer = renderer.get(),
                                      .queries = queries.get(),
                                      .smart_objects = smart_objects.get(),
+                                     .crowds = crowds.get(),
                                      .scenes = nullptr};
         // The subsystems of the optional features, null in a build without
         // them.
@@ -558,6 +561,7 @@ namespace runtime
         // state closes.
         queries.reset();
         smart_objects.reset();
+        crowds.reset();
 #if ALPHA_WITH_SCRIPTING
         scripts.reset();
 #endif
@@ -1381,6 +1385,13 @@ namespace runtime
             always,
             [this](const frame_time&) { navigation->draw_debug(); });
 #endif
+        // The mass crowds' agents, after the navigation, on game time, their
+        // batches on the job pool.
+        add(stage::update,
+            "crowd",
+            order::crowd,
+            game,
+            [this](const frame_time& frame) { crowds->update(frame.delta, jobs.get()); });
 #if ALPHAENGINE_TOOLS
         // What the AI agents did on the frame, once the trees, the queries
         // and the navigation have run, on game time.

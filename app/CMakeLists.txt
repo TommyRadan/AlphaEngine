@@ -12,6 +12,7 @@ target_sources(alpha_app PRIVATE
     include/alpha/assets.hpp
     include/alpha/audio.hpp
     include/alpha/components.hpp
+    include/alpha/crowd.hpp
     include/alpha/debug_draw.hpp
     include/alpha/deprecated.hpp
     include/alpha/gameplay.hpp

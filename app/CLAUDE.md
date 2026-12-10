@@ -85,6 +85,7 @@ Each header gathers the engine headers of one area:
 - `alpha/audio.hpp`
 - `alpha/components.hpp`
 - `alpha/config.hpp` (the engine features the build has, written by `cmake/features.cmake`)
+- `alpha/crowd.hpp`
 - `alpha/debug_draw.hpp`
 - `alpha/deprecated.hpp`
 - `alpha/gameplay.hpp`
@@ -127,7 +128,7 @@ Each `<alpha/...>` header states its tier in a doxygen `@par Stability` paragrap
 - **stable** — `application`, `module`, `math`, `log`, `version`, `config`, `deprecated`: within a major version, a change goes only through deprecation;
 - **unstable**
   — `scene`, `components`, `physics`, `audio`, `input`, `assets`, `rendering`, `ui`, `localization`, `ai`, `gameplay`, `debug_draw`, `scripting`, `settings` (and `application::add_settings`, which returns its section, and `application::add_plugin_content`): may change in a minor release;
-- **experimental** — `render_passes` (and the `alpha::gpu` objects it builds) and `save`: may change or go away in any release, without deprecation.
+- **experimental** — `render_passes` (and the `alpha::gpu` objects it builds), `save` and `crowd`: may change or go away in any release, without deprecation.
 
 A patch release changes no API.
 To remove or rename a stable name,

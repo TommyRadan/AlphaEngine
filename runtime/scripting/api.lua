@@ -1886,6 +1886,109 @@ function content.mount(name) end
 function content.version() end
 
 -------------------------------------------------------------------------------
+-- Mass crowds.
+-------------------------------------------------------------------------------
+
+---@alias crowd_agent integer an agent's handle; reads as gone once the agent is despawned
+---@alias crowd_level "full"|"reduced"|"minimal"
+
+---@class crowd_archetype_options
+---@field name string
+---@field radius? number how much room an agent takes (0.3 m)
+---@field max_speed? number the fastest it moves (1.4 m/s)
+---@field max_acceleration? number the fastest it speeds up or slows down (4 m/s²)
+---@field arrival_radius? number how near its goal it stops (0.5 m)
+
+---@class crowd_agent_state
+---@field archetype string its archetype's name
+---@field position vec3
+---@field velocity vec3
+---@field goal? vec3 its goal, when it has one
+---@field arrived boolean whether it reached its goal and stopped there
+---@field lane? integer the lane it is on, when it is on one
+---@field level crowd_level its level of detail
+
+crowd = {}
+--- Adds an archetype, or replaces the one of its name; its id.
+---@param options crowd_archetype_options
+---@return integer
+function crowd.add_archetype(options) end
+--- The id of the archetype of that name, or nil.
+---@param name string
+---@return integer?
+function crowd.archetype(name) end
+--- Spawns an agent of the archetype (its name or id) at position, standing, with no goal.
+---@param archetype string|integer
+---@param position vec3
+---@return crowd_agent
+function crowd.spawn(archetype, position) end
+--- Spawns an agent of the archetype at each position, in order.
+---@param archetype string|integer
+---@param positions vec3[]
+---@return crowd_agent[]
+function crowd.spawn_many(archetype, positions) end
+--- Despawns the agent; false when it was already gone.
+---@param agent crowd_agent
+---@return boolean
+function crowd.despawn(agent) end
+--- Despawns every agent.
+function crowd.clear() end
+--- Whether the agent is alive.
+---@param agent crowd_agent
+---@return boolean
+function crowd.alive(agent) end
+--- How many agents live, of every archetype or of one.
+---@param archetype? string|integer
+---@return integer
+function crowd.count(archetype) end
+--- Sends the agent to goal; false when it is gone.
+---@param agent crowd_agent
+---@param goal vec3
+---@return boolean
+function crowd.set_goal(agent, goal) end
+--- Stops the agent where it is and forgets its goal; false when it is gone.
+---@param agent crowd_agent
+---@return boolean
+function crowd.clear_goal(agent) end
+--- Moves the agent to position, stopped, its goal kept; false when it is gone.
+---@param agent crowd_agent
+---@param position vec3
+---@return boolean
+function crowd.place(agent, position) end
+--- Puts the agent on a lane, or on none with nil; false when it is gone.
+---@param agent crowd_agent
+---@param lane? integer
+---@return boolean
+function crowd.set_lane(agent, lane) end
+--- Gives the agent a level of detail; false when it is gone.
+---@param agent crowd_agent
+---@param level crowd_level
+---@return boolean
+function crowd.set_level(agent, level) end
+--- The agent's state, or nil when it is gone.
+---@param agent crowd_agent
+---@return crowd_agent_state?
+function crowd.get(agent) end
+--- The agent's position, or nil when it is gone.
+---@param agent crowd_agent
+---@return vec3?
+function crowd.position(agent) end
+--- The agent's velocity, or nil when it is gone.
+---@param agent crowd_agent
+---@return vec3?
+function crowd.velocity(agent) end
+--- Whether the agent reached its goal and stopped there.
+---@param agent crowd_agent
+---@return boolean
+function crowd.arrived(agent) end
+--- The agents within radius of position, of one archetype when it is given, in handle order.
+---@param position vec3
+---@param radius number
+---@param archetype? string|integer
+---@return crowd_agent[]
+function crowd.query(position, radius, archetype) end
+
+-------------------------------------------------------------------------------
 -- The streamed world.
 -------------------------------------------------------------------------------
 

@@ -76,6 +76,7 @@ target_sources(alpha_world PRIVATE
 add_subdirectory(ai)
 add_subdirectory(animation)
 add_subdirectory(components)
+add_subdirectory(crowd)
 add_subdirectory(gameplay)
 # The optional features (cmake/features.cmake).
 if(ALPHAENGINE_WITH_PHYSICS)

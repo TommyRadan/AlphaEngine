@@ -25,6 +25,7 @@
  * - alpha/ui.hpp — panels, labels and the window
  * - alpha/localization.hpp — string tables, the locale and text looked up by key
  * - alpha/ai.hpp — behaviour trees: the tree asset and component, the blackboard, tasks and conditions
+ * - alpha/crowd.hpp — mass crowds: archetypes, agents, goals and queries
  * - alpha/gameplay.hpp — game modes, the game's state, player controllers, pawns, spawn points, the camera manager
  * - alpha/render_passes.hpp — render passes of a game's own
  * - alpha/debug_draw.hpp — immediate-mode debug geometry
@@ -69,6 +70,7 @@
 #include <alpha/application.hpp>
 #include <alpha/assets.hpp>
 #include <alpha/components.hpp>
+#include <alpha/crowd.hpp>
 #include <alpha/debug_draw.hpp>
 #include <alpha/deprecated.hpp>
 #include <alpha/gameplay.hpp>
