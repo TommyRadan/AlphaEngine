@@ -7,6 +7,13 @@
  *        runtime-ready content a shipped build loads, with no source glTF
  *        or image file in it.
  *
+ * Each processed asset's output (a texture, model, string table, encoded
+ * clip, fracture, and the checked captures, lightmaps, volumes and
+ * navigation meshes) is taken from the derived data cache when
+ * @ref cook_options::cache holds it under the key of everything it is made
+ * from, and stored there when it does not (assets/derived_data_cache.hpp);
+ * the output is the same bytes either way.
+ *
  * The cook scans the source content root with an asset database (writing
  * any missing meta file, as a tools build does, unless frozen,
  * @ref cook_options::frozen) and writes, under the output content root:
@@ -169,6 +176,8 @@
 
 namespace assets
 {
+    class derived_data_cache;
+
     /** @brief What @ref cook_content did. */
     struct cook_report
     {
@@ -190,6 +199,10 @@ namespace assets
         /** @brief Baked irradiance volumes checked and shipped. */
         std::size_t irradiance_volumes{0};
         std::size_t copied{0};
+        /** @brief Assets whose cooked bytes came from @ref cook_options::cache. */
+        std::size_t cache_hits{0};
+        /** @brief Assets cooked because @ref cook_options::cache did not hold them (then stored there). */
+        std::size_t cache_misses{0};
         /** @brief The engine's assets the cook kept (counted in the counts above too), in path order. */
         std::vector<std::string> engine_assets;
         /** @brief The plugins' assets the cook kept (counted in the counts above too), in path order. */
@@ -261,6 +274,14 @@ namespace assets
          *        gets a GUID made up on it.
          */
         bool frozen{false};
+
+        /**
+         * @brief The derived data cache (assets/derived_data_cache.hpp) the
+         *        processors' output is taken from and stored in, keyed by
+         *        everything it is made from; none when null, and every asset
+         *        is cooked. Worlds and their HLODs are cooked every time.
+         */
+        derived_data_cache* cache{nullptr};
     };
 
     /**

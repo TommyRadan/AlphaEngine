@@ -29,6 +29,8 @@ target_sources(alpha_core PRIVATE
     settings_registry.hpp
     settings_sources.cpp
     settings_sources.hpp
+    sha256.cpp
+    sha256.hpp
     spsc_queue.hpp
     string_id.cpp
     string_id.hpp

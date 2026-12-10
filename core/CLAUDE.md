@@ -78,6 +78,7 @@ It holds:
   and `apply_snapshot` blends the buses a snapshot names to its volumes and mutes over a time on the main thread;
   `core::audio_settings` (`core/audio/audio_settings.hpp`) is the `audio` settings section, each built-in bus's volume and the spatialization, which the engine applies as the mixer starts and writes back to the user's settings file,
   `core::write_settings_section`, the file `core::settings_load_result::settings_file` names);
+- `core::sha256` (`core/sha256.hpp`: SHA-256, incremental, for keys machines share, the derived data cache's);
 - `core::guid` (`core/guid.hpp`: 128 random bits, nil when zero, written as 32 hex digits — the identity the asset database gives every asset);
 - `core::vfs` (the mount points the asset loaders and the script host read files through, whole files or byte ranges (`read_file_range`, `file_size`);
   a mount, made with or without a mount prefix (`engine:/fonts/a.ttf` reads `fonts/a.ttf` from a mount made under `engine`, unless an unprefixed mount above it holds `engine/fonts/a.ttf`, which overrides it; an unprefixed path never reaches a prefixed mount),

@@ -18,6 +18,7 @@ target_sources(alpha_tests PRIVATE
     pool_tests.cpp
     profiler_tests.cpp
     settings_tests.cpp
+    sha256_tests.cpp
     tcp_socket_tests.cpp
     time_tests.cpp
     transform_tests.cpp

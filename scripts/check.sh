@@ -381,9 +381,9 @@ if [ "$built" = 1 ]; then
         for archive in "" --archive; do
             kind=${archive:-loose}
             kind=${kind#--}
-            if ! ./Binaries/alpha_cook --frozen $archive "tests/fixtures/$fixture" "$twice_dir/$fixture-$kind-a" \
+            if ! ./Binaries/alpha_cook --frozen --no-ddc $archive "tests/fixtures/$fixture" "$twice_dir/$fixture-$kind-a" \
                 >> "$log_dir/cook-twice.log" 2>&1 ||
-                ! ./Binaries/alpha_cook --frozen $archive "$twice_dir/elsewhere/$fixture" \
+                ! ./Binaries/alpha_cook --frozen --no-ddc $archive "$twice_dir/elsewhere/$fixture" \
                     "$twice_dir/$fixture-$kind-b" >> "$log_dir/cook-twice.log" 2>&1; then
                 twice_result="a cook failed"
             elif ! python3 scripts/compare_cook.py "$twice_dir/$fixture-$kind-a" "$twice_dir/$fixture-$kind-b" \

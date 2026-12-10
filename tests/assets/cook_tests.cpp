@@ -26,6 +26,7 @@
 #include <assets/color.hpp>
 #include <assets/cook.hpp>
 #include <assets/cooked_model.hpp>
+#include <assets/derived_data_cache.hpp>
 #include <assets/engine_content.hpp>
 #include <assets/gltf_importer.hpp>
 #include <assets/image.hpp>
@@ -1243,4 +1244,64 @@ TEST_CASE("cook: a frozen cook writes no meta, and fails naming a source without
     CHECK(ok);
     CHECK(failed.empty());
     CHECK(tests::read_file(content / "textures/crate.png.meta") == before);
+}
+
+TEST_CASE("cook: a warm derived data cache, local or shared, cooks with no misses to the same bytes")
+{
+    const std::filesystem::path fixture =
+        std::filesystem::path{ALPHAENGINE_SOURCE_DIR} / "tests" / "fixtures" / "cook_determinism";
+    tests::temporary_directory source;
+    std::filesystem::copy(fixture, source.path(), std::filesystem::copy_options::recursive);
+    tests::temporary_directory stores;
+    tests::temporary_directory outputs;
+    const auto cook = [&](assets::derived_data_cache* cache, const std::string& name)
+    {
+        assets::cook_report report;
+        const tests::scoped_log_level quiet{core::logging::verbosity::error};
+        REQUIRE(assets::cook_project(
+            source.path(), outputs.path() / name, &report, assets::cook_options{.frozen = true, .cache = cache}));
+        REQUIRE(report.ok());
+        return report;
+    };
+
+    // Without a cache, the reference; then a cold cache misses every processed asset and stores it.
+    const assets::cook_report plain = cook(nullptr, "plain");
+    CHECK(plain.cache_hits + plain.cache_misses == 0);
+    assets::derived_data_cache first{stores.path() / "local", stores.path() / "shared"};
+    const assets::cook_report cold = cook(&first, "cold");
+    CHECK(cold.cache_hits == 0);
+    CHECK(cold.cache_misses > 0);
+    CHECK(cold.lightmapped_meshes == plain.lightmapped_meshes);
+
+    // Warm: no misses, the same bytes, the same counts.
+    const assets::cook_report warm = cook(&first, "warm");
+    CHECK(warm.cache_misses == 0);
+    CHECK(warm.cache_hits == cold.cache_misses);
+    CHECK(warm.lightmapped_meshes == plain.lightmapped_meshes);
+    CHECK(warm.textures == plain.textures);
+
+    // Another machine: an empty local store and the warm shared folder.
+    assets::derived_data_cache second{stores.path() / "other-local", stores.path() / "shared"};
+    const assets::cook_report shared = cook(&second, "shared");
+    CHECK(shared.cache_misses == 0);
+    CHECK(second.shared_hits() == cold.cache_misses);
+
+    const std::map<std::string, std::string> reference = files_under(outputs.path() / "plain");
+    for (const char* name : {"cold", "warm", "shared"})
+    {
+        CAPTURE(name);
+        CHECK(files_under(outputs.path() / name) == reference);
+    }
+
+    // A changed import setting misses for that asset alone.
+    {
+        assets::asset_database database{source.path() / "content"};
+        const tests::scoped_log_level quiet{core::logging::verbosity::error};
+        database.scan();
+        std::string error;
+        REQUIRE(database.set_import_settings(
+            "textures/crate.png", nlohmann::json{{"color_space", "linear"}, {"mipmaps", true}}, error));
+    }
+    const assets::cook_report changed = cook(&first, "changed");
+    CHECK(changed.cache_misses == 1);
 }

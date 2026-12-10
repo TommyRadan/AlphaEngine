@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <exception>
+#include <functional>
 #include <iterator>
 #include <map>
 #include <optional>
@@ -31,6 +32,7 @@
 #include <assets/cluster_pages.hpp>
 #include <assets/color.hpp>
 #include <assets/cooked_model.hpp>
+#include <assets/derived_data_cache.hpp>
 #include <assets/engine_content.hpp>
 #include <assets/fracture.hpp>
 #include <assets/gltf_importer.hpp>
@@ -891,6 +893,241 @@ namespace assets
             return bytes;
         }
 
+        // The version of what each processor makes, keyed into its derived data (assets/derived_data_cache.hpp):
+        // bump a processor's when its output changes for the same inputs, which retires every entry it made. A
+        // cooked model's format version is keyed besides.
+        std::uint32_t processor_version(std::string_view processor)
+        {
+            struct versioned
+            {
+                std::string_view processor;
+                std::uint32_t version;
+            };
+            static constexpr versioned versions[] = {
+                {"texture", 1},
+                {"virtual_texture", 1},
+                {"model", 1},
+                {"strings", 1},
+                {"reflection_capture", 1},
+                {"lightmap", 1},
+                {"irradiance_volume", 1},
+                {"fracture", 1},
+                {"navmesh", 1},
+                {"audio", 1},
+            };
+            for (const versioned& entry : versions)
+            {
+                if (entry.processor == processor)
+                {
+                    return entry.version;
+                }
+            }
+            return 0;
+        }
+
+        // A URI as a relative path: percent escapes decoded.
+        std::string decode_uri(std::string_view uri)
+        {
+            std::string out;
+            for (std::size_t i = 0; i < uri.size(); ++i)
+            {
+                const auto hex = [](char c) -> int
+                {
+                    if (c >= '0' && c <= '9')
+                    {
+                        return c - '0';
+                    }
+                    if (c >= 'a' && c <= 'f')
+                    {
+                        return c - 'a' + 10;
+                    }
+                    if (c >= 'A' && c <= 'F')
+                    {
+                        return c - 'A' + 10;
+                    }
+                    return -1;
+                };
+                if (uri[i] == '%' && i + 2 < uri.size() && hex(uri[i + 1]) >= 0 && hex(uri[i + 2]) >= 0)
+                {
+                    out += static_cast<char>(hex(uri[i + 1]) * 16 + hex(uri[i + 2]));
+                    i += 2;
+                }
+                else
+                {
+                    out += uri[i];
+                }
+            }
+            return out;
+        }
+
+        // The files the glTF or GLB @p file reads besides itself (its buffers' and images' URIs that are no data
+        // URIs), each by its URI, in the order the file names them.
+        std::vector<std::pair<std::string, std::filesystem::path>> gltf_dependencies(const std::filesystem::path& file)
+        {
+            std::vector<std::byte> bytes;
+            if (!core::os::read_file(file, bytes))
+            {
+                return {};
+            }
+            std::string_view text{reinterpret_cast<const char*>(bytes.data()), bytes.size()};
+            // A GLB's JSON is its first chunk: a 12-byte header, then the chunk's length and type.
+            if (bytes.size() >= 20 && text.substr(0, 4) == "glTF" && text.substr(16, 4) == "JSON")
+            {
+                std::uint32_t length = 0;
+                for (int i = 0; i < 4; ++i)
+                {
+                    length |= static_cast<std::uint32_t>(std::to_integer<std::uint8_t>(bytes[12 + i])) << (8 * i);
+                }
+                text = text.substr(20, std::min<std::size_t>(length, bytes.size() - 20));
+            }
+            const nlohmann::json document = nlohmann::json::parse(text, nullptr, false);
+            std::vector<std::pair<std::string, std::filesystem::path>> files;
+            if (!document.is_object())
+            {
+                return files;
+            }
+            for (const char* list : {"buffers", "images"})
+            {
+                const auto entries = document.find(list);
+                if (entries == document.end() || !entries->is_array())
+                {
+                    continue;
+                }
+                for (const nlohmann::json& entry : *entries)
+                {
+                    const auto uri = entry.is_object() ? entry.find("uri") : entry.end();
+                    if (uri != entry.end() && uri->is_string() && !uri->get<std::string>().starts_with("data:"))
+                    {
+                        const std::string decoded = decode_uri(uri->get<std::string>());
+                        files.emplace_back(decoded, file.parent_path() / core::os::utf8_path(decoded));
+                    }
+                }
+            }
+            return files;
+        }
+
+        // The operating system, keyed into what a processor makes through the C library's maths (see the file
+        // comment of cook.hpp), so a cache shared across systems hands each one its own system's bytes.
+        constexpr std::string_view k_platform =
+#if defined(_WIN32)
+            "windows";
+#elif defined(__APPLE__)
+            "macos";
+#else
+            "linux";
+#endif
+
+        // The key of what @p processor makes of the asset @p record, whose source is @p file, under the added
+        // root of prefix @p prefix (empty for the game's own).
+        std::string derived_key(std::string_view processor,
+                                const asset_record& record,
+                                const std::filesystem::path& file,
+                                const std::string& prefix)
+        {
+            derived_data_key key{processor, processor_version(processor)};
+            key.add("path", record.path);
+            key.add("prefix", prefix);
+            key.add("settings", record.settings.dump());
+            key.add("features",
+                    std::string{"audio="} + (alpha::config::audio ? "1" : "0") +
+                        " physics=" + (alpha::config::physics ? "1" : "0"));
+            const bool system_maths = processor == "audio" || processor == "fracture" ||
+                                      (processor == "model" && record.settings.value("lightmap", false));
+            if (system_maths)
+            {
+                key.add("platform", k_platform);
+            }
+            key.add_file("source", file);
+            if (processor == "model")
+            {
+                key.add("cooked_model_version", std::to_string(cooked_model_version));
+                for (const auto& [uri, path] : gltf_dependencies(file))
+                {
+                    key.add_file("dependency:" + uri, path);
+                }
+            }
+            return key.finish();
+        }
+
+        // What @p make makes, taken from @p cache under @p key when it holds it, else made and stored there;
+        // counted in @p report. A model's entry carries, before its bytes, how many of its meshes got lightmap UVs.
+        std::vector<std::byte> through_cache(derived_data_cache* cache,
+                                             cook_report& report,
+                                             const std::string& key,
+                                             bool model,
+                                             const std::function<std::vector<std::byte>()>& make)
+        {
+            if (cache != nullptr && !key.empty())
+            {
+                if (std::optional<std::vector<std::byte>> hit = cache->get(key);
+                    hit.has_value() && (!model || hit->size() >= 4))
+                {
+                    ++report.cache_hits;
+                    if (model)
+                    {
+                        std::uint32_t lightmapped = 0;
+                        for (int i = 0; i < 4; ++i)
+                        {
+                            lightmapped |= static_cast<std::uint32_t>(std::to_integer<std::uint8_t>((*hit)[i]))
+                                           << (8 * i);
+                        }
+                        report.lightmapped_meshes += lightmapped;
+                        hit->erase(hit->begin(), hit->begin() + 4);
+                    }
+                    return std::move(*hit);
+                }
+                ++report.cache_misses;
+            }
+            const std::size_t lightmapped_before = report.lightmapped_meshes;
+            std::vector<std::byte> bytes = make();
+            if (cache != nullptr && !key.empty() && !bytes.empty())
+            {
+                if (model)
+                {
+                    const auto lightmapped = static_cast<std::uint32_t>(report.lightmapped_meshes - lightmapped_before);
+                    std::vector<std::byte> entry;
+                    entry.reserve(4 + bytes.size());
+                    for (int i = 0; i < 4; ++i)
+                    {
+                        entry.push_back(static_cast<std::byte>((lightmapped >> (8 * i)) & 0xFFu));
+                    }
+                    entry.insert(entry.end(), bytes.begin(), bytes.end());
+                    cache->put(key, entry);
+                }
+                else
+                {
+                    cache->put(key, bytes);
+                }
+            }
+            return bytes;
+        }
+
+        // cook_audio through @p cache, for a clip it encodes.
+        std::optional<cooked_audio> cook_audio_through_cache(derived_data_cache* cache,
+                                                             cook_report& report,
+                                                             const asset_record& record,
+                                                             const std::filesystem::path& file,
+                                                             const std::string& label)
+        {
+            const nlohmann::json format_setting = record.settings.value("format", nlohmann::json("source"));
+            const std::string format = format_setting.is_string() ? format_setting.get<std::string>() : std::string{};
+            if (cache == nullptr || !alpha::config::audio || (format != "vorbis" && format != "opus"))
+            {
+                return cook_audio(file, label, record.settings);
+            }
+            std::vector<std::byte> bytes =
+                through_cache(cache,
+                              report,
+                              derived_key("audio", record, file, {}),
+                              false,
+                              [&]
+                              {
+                                  std::optional<cooked_audio> made = cook_audio(file, label, record.settings);
+                                  return made.has_value() ? std::move(made->bytes) : std::vector<std::byte>{};
+                              });
+            return cooked_audio{std::move(bytes), format == "vorbis" ? std::string_view{".ogg"} : ".opus"};
+        }
+
         // Whether assets of @p importer can name other assets in their bytes.
         bool can_reference(const std::string& importer)
         {
@@ -1162,70 +1399,88 @@ namespace assets
                     record.importer == "irradiance_volume" || record.importer == "fracture" ||
                     (alpha::config::physics && record.importer == "navmesh"))
                 {
-                    std::vector<std::byte> bytes;
+                    std::string_view processor = record.importer;
                     std::string_view extension;
                     std::size_t* count = nullptr;
+                    std::function<std::vector<std::byte>()> make;
                     if (record.importer == "texture" && record.settings.value("virtual", false))
                     {
-                        bytes = cook_virtual_texture(file, label, record.settings);
+                        processor = "virtual_texture";
+                        make = [&] { return cook_virtual_texture(file, label, record.settings); };
                         extension = ".vtex";
                         count = &report.textures;
                     }
                     else if (record.importer == "texture")
                     {
-                        bytes = cook_texture(file, label, record.settings);
+                        make = [&] { return cook_texture(file, label, record.settings); };
                         extension = ".ktx2";
                         count = &report.textures;
                     }
                     else if (record.importer == "model")
                     {
-                        bytes = cook_model(file,
-                                           from != nullptr ? from->root : source_root,
-                                           from != nullptr ? std::string_view{from->prefix} : std::string_view{},
-                                           label,
-                                           record.settings,
-                                           report.lightmapped_meshes);
+                        make = [&]
+                        {
+                            return cook_model(file,
+                                              from != nullptr ? from->root : source_root,
+                                              from != nullptr ? std::string_view{from->prefix} : std::string_view{},
+                                              label,
+                                              record.settings,
+                                              report.lightmapped_meshes);
+                        };
                         extension = ".amodel";
                         count = &report.models;
                     }
                     else if (record.importer == "strings")
                     {
-                        bytes = cook_string_table(file, label);
+                        make = [&] { return cook_string_table(file, label); };
                         extension = ".astr";
                         count = &report.string_tables;
                     }
                     else if (record.importer == "reflection_capture")
                     {
-                        bytes = cook_reflection_capture(file, label);
+                        make = [&] { return cook_reflection_capture(file, label); };
                         extension = ".probe.ktx2";
                         count = &report.reflection_captures;
                     }
                     else if (record.importer == "lightmap")
                     {
-                        bytes = cook_lightmap(file, label);
+                        make = [&] { return cook_lightmap(file, label); };
                         extension = ".lightmap.ktx2";
                         count = &report.lightmaps;
                     }
                     else if (record.importer == "irradiance_volume")
                     {
-                        bytes = cook_irradiance_volume(file, label);
+                        make = [&] { return cook_irradiance_volume(file, label); };
                         extension = ".irradiance.ktx2";
                         count = &report.irradiance_volumes;
                     }
                     else if (record.importer == "fracture")
                     {
-                        bytes = cook_fracture(file, label);
+                        make = [&] { return cook_fracture(file, label); };
                         extension = ".afrac";
                         count = &report.fractures;
                     }
                     else
                     {
+                        make = [&]
+                        {
 #if ALPHA_WITH_PHYSICS
-                        bytes = cook_navmesh(file, label, scenes);
+                            return cook_navmesh(file, label, scenes);
+#else
+                            return std::vector<std::byte>{};
 #endif
+                        };
                         extension = ".anav";
                         count = &report.navmeshes;
                     }
+                    std::vector<std::byte> bytes = through_cache(
+                        options.cache,
+                        report,
+                        options.cache != nullptr
+                            ? derived_key(processor, record, file, from != nullptr ? from->prefix : std::string{})
+                            : std::string{},
+                        record.importer == "model",
+                        make);
                     if (bytes.empty())
                     {
                         report.failed.push_back(record.path);
@@ -1242,7 +1497,9 @@ namespace assets
                     ++*count;
                 }
                 else if (std::optional<cooked_audio> audio =
-                             record.importer == "audio" ? cook_audio(file, label, record.settings) : std::nullopt;
+                             record.importer == "audio"
+                                 ? cook_audio_through_cache(options.cache, report, record, file, label)
+                                 : std::nullopt;
                          audio.has_value())
                 {
                     const std::string cooked =
@@ -1363,6 +1620,10 @@ namespace assets
         if (report.lightmapped_meshes > 0)
         {
             LOG_INF("cook: %zu meshes given generated lightmap UVs", report.lightmapped_meshes);
+        }
+        if (options.cache != nullptr)
+        {
+            LOG_INF("cook: derived data cache: %zu hits, %zu misses", report.cache_hits, report.cache_misses);
         }
         return report;
     }

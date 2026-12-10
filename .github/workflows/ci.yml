@@ -296,7 +296,7 @@ jobs:
       # compares with the Windows and macOS Release builds' cooks.
       - name: Cook the determinism fixture
         if: matrix.compiler == 'gcc'
-        run: ./Binaries/alpha_cook --frozen tests/fixtures/cook_determinism "${RUNNER_TEMP}/cook-linux"
+        run: ./Binaries/alpha_cook --frozen --no-ddc tests/fixtures/cook_determinism "${RUNNER_TEMP}/cook-linux"
 
       - name: Upload the cook
         if: matrix.compiler == 'gcc'
@@ -435,8 +435,8 @@ jobs:
             for archive in "" --archive; do
               kind=${archive:-loose}
               kind=${kind#--}
-              ./Binaries/alpha_cook --frozen ${archive} "tests/fixtures/${fixture}" "${twice}/${fixture}-${kind}-a"
-              ./Binaries/alpha_cook --frozen ${archive} "${twice}/elsewhere/${fixture}" "${twice}/${fixture}-${kind}-b"
+              ./Binaries/alpha_cook --frozen --no-ddc ${archive} "tests/fixtures/${fixture}" "${twice}/${fixture}-${kind}-a"
+              ./Binaries/alpha_cook --frozen --no-ddc ${archive} "${twice}/elsewhere/${fixture}" "${twice}/${fixture}-${kind}-b"
               python3 scripts/compare_cook.py "${twice}/${fixture}-${kind}-a" "${twice}/${fixture}-${kind}-b"
             done
           done
@@ -701,7 +701,7 @@ jobs:
         if: matrix.configuration == 'Release'
         shell: pwsh
         run: |
-          .\Binaries\alpha_cook.exe --frozen tests\fixtures\cook_determinism "${env:RUNNER_TEMP}\cook-windows"
+          .\Binaries\alpha_cook.exe --frozen --no-ddc tests\fixtures\cook_determinism "${env:RUNNER_TEMP}\cook-windows"
           if ($LASTEXITCODE -ne 0) { throw "the frozen cook failed" }
 
       - name: Upload the cook
@@ -823,7 +823,7 @@ jobs:
       # compares with Linux's.
       - name: Cook the determinism fixture
         if: matrix.configuration == 'Release'
-        run: ./Binaries/alpha_cook --frozen tests/fixtures/cook_determinism "${RUNNER_TEMP}/cook-macos"
+        run: ./Binaries/alpha_cook --frozen --no-ddc tests/fixtures/cook_determinism "${RUNNER_TEMP}/cook-macos"
 
       - name: Upload the cook
         if: matrix.configuration == 'Release'
