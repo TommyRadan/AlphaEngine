@@ -8,6 +8,7 @@
 #include <variant>
 
 #include <core/input.hpp>
+#include <rendering_engine/ui/document.hpp>
 #include <runtime/components/behavior_component.hpp>
 #include <runtime/components/ui_document_component.hpp>
 #include <runtime/engine.hpp>
@@ -29,15 +30,23 @@ namespace
         { "name": "volume", "type": "slider", "position": [10, 10], "size": [200, 20],
           "bind": { "value": { "path": "volume", "mode": "two_way" } } },
         { "name": "name", "type": "text_field", "position": [10, 40], "size": [200, 30],
-          "bind": { "text": { "path": "profile.name", "mode": "two_way" } } } ] })";
+          "bind": { "text": { "path": "profile.name", "mode": "two_way" } } },
+        { "name": "party", "type": "group", "position": [10, 80], "size": [200, 200],
+          "bind": { "items": { "path": "party", "key": "id" } },
+          "children": [
+            { "name": "member", "type": "text_field", "size": [200, 30], "bind": { "text": "name" } } ] } ] })";
 
     const char* const script_text = R"(
 local binding = {
-    properties = { path = "", volume = 0.0, name = "", fields = 0, refused = false },
+    properties = { path = "", volume = 0.0, name = "", fields = 0, refused = false, grow = false },
 }
 
 function binding:on_start()
-    self.model = ui.view_model({ volume = 0.5, profile = { name = "Ada" } })
+    self.model = ui.view_model({
+        volume = 0.5,
+        profile = { name = "Ada" },
+        party = { { id = "k", name = "Knight" }, { id = "m", name = "Mage" } },
+    })
     self.document = self.node:load_ui(self.path)
     self.document:set_view_model(self.model)
     -- A nested table's write notifies as the root's does.
@@ -49,6 +58,10 @@ function binding:on_start()
 end
 
 function binding:on_update()
+    if self.grow then
+        self.grow = false
+        table.insert(self.model.party, 1, { id = "r", name = "Rogue" })
+    end
     self.volume = self.model.volume
     self.name = self.model.profile.name
 end
@@ -104,7 +117,7 @@ TEST_CASE("ui binding: a Lua view model drives a document's widgets, and their c
 
     f.engine.scenes->update();
     f.engine.scenes->apply_deferred();
-    CHECK(property<float>(*behavior, "fields") == 2.0f);
+    CHECK(property<float>(*behavior, "fields") == 3.0f);
     CHECK(property<bool>(*behavior, "refused"));
 
     auto* holder = owner.get_component<runtime::ui_document_component>();
@@ -119,9 +132,27 @@ TEST_CASE("ui binding: a Lua view model drives a document's widgets, and their c
     CHECK(state.value(*volume) == doctest::Approx(0.5f));
     CHECK(state.text(*name) == "Grace");
 
+    CHECK(state.text(*state.find("party/k")) == "Knight");
+    CHECK(state.text(*state.find("party/m")) == "Mage");
+    const runtime::node_handle knight = state.find("party/k")->node;
+
     CHECK(state.set_value(*volume, 0.75f));
     CHECK(state.set_text(*name, "Hopper"));
     f.engine.scenes->update();
     CHECK(property<float>(*behavior, "volume") == doctest::Approx(0.75f));
     CHECK(property<std::string>(*behavior, "name") == "Hopper");
+
+    // An element inserted at the front through the proxy makes its row ahead of the others, which stay.
+    REQUIRE(behavior->set_property("grow", runtime::field_value{true}));
+    f.engine.scenes->update();
+    state.restyle(nullptr);
+    const runtime::ui_document_state::widget_entry* rogue = state.find("party/r");
+    REQUIRE(rogue != nullptr);
+    CHECK(state.text(*rogue) == "Rogue");
+    CHECK(state.find("party/k")->node == knight);
+    const rendering_engine::ui::widget* party = rendering_engine::ui::find_widget(state.doc, "party");
+    REQUIRE(party != nullptr);
+    REQUIRE(party->children.size() == 3);
+    CHECK(party->children[0].name == "party/r");
+    CHECK(party->children[2].name == "party/m");
 }

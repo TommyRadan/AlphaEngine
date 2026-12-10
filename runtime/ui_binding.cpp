@@ -217,6 +217,11 @@ namespace runtime
 
     ui_view_model::~ui_view_model() = default;
 
+    std::optional<std::size_t> ui_view_model::count(std::string_view /*path*/) const
+    {
+        return std::nullopt;
+    }
+
     void ui_view_model::notify(std::string_view /*field*/)
     {
         ++m_revision;

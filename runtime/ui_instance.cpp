@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <exception>
 #include <memory>
+#include <string_view>
+#include <unordered_map>
 
 #include <core/log.hpp>
 #include <core/os/os.hpp>
@@ -97,6 +99,14 @@ namespace runtime
 
     node* ui_instance::find(std::string_view name) const
     {
+        // A row a collection made since the instance was built is the live document's alone.
+        if (document != nullptr)
+        {
+            if (const ui_document_state::widget_entry* entry = document->find(name))
+            {
+                return entry->node.get();
+            }
+        }
         for (const auto& [widget_name, handle] : widgets)
         {
             if (widget_name == name)
@@ -299,11 +309,92 @@ namespace runtime
         return entry != nullptr ? &entry->style : nullptr;
     }
 
+    namespace
+    {
+        // The live state of the widget @p entry of the expanded document @p doc, before it has a node.
+        ui_document_state::widget_entry make_record(const ui::document& doc, const ui::widget& entry)
+        {
+            ui_document_state::widget_entry record;
+            record.name = entry.name;
+            record.kind = entry.kind;
+            record.classes = ui::widget_classes(entry);
+            record.has_tooltip = !entry.tooltip.empty();
+            record.bindings = entry.bindings;
+            if (entry.kind == ui::widget_kind::text_field)
+            {
+                record.edit = std::make_shared<ui::text_edit>();
+                record.edit->max_length = static_cast<std::size_t>(std::max(entry.max_length.value_or(0), 0));
+                record.edit->password = entry.password;
+                record.edit->assign(entry.text);
+            }
+            if (entry.kind == ui::widget_kind::toggle && ui::widget_value(entry) >= 0.5f)
+            {
+                record.states |= ui::widget_state::selected;
+            }
+            // A tab view's tab button of the page it shows is selected.
+            if (const std::size_t tab = record.name.rfind("/tab_"); tab != std::string::npos)
+            {
+                const ui::widget* view = ui::find_widget(doc, std::string_view{record.name}.substr(0, tab));
+                if (view != nullptr && view->kind == ui::widget_kind::tab_view &&
+                    record.name.substr(tab + 5) == std::to_string(static_cast<int>(ui::widget_value(*view))))
+                {
+                    record.states |= ui::widget_state::selected;
+                }
+            }
+            return record;
+        }
+
+        // Makes @p record's node under @p under in @p target_scene at @p placed, with its panel or label where
+        // @p services can draw, and returns it.
+        node& build_widget(scene& target_scene,
+                           node* under,
+                           ui_document_state::widget_entry& record,
+                           const ui::placed_widget& placed,
+                           const engine_services* services,
+                           const ui_instantiate_options& options)
+        {
+            node& created = target_scene.create_node(core::string_id{placed.source->name}, under);
+            record.node = created.handle();
+            record.rect = placed.rect;
+            record.parent = placed.parent;
+            record.style = placed.style;
+
+            const bool draw = can_draw(services);
+            std::unique_ptr<ui::element> element;
+            // Every kind but a group and a label draws as a panel.
+            if (draw && placed.source->kind != ui::widget_kind::group && placed.source->kind != ui::widget_kind::label)
+            {
+                element = make_panel(*services, placed);
+            }
+            else if (draw && placed.source->kind == ui::widget_kind::label)
+            {
+                element = make_label(*services, placed, options, record);
+            }
+            if (element == nullptr)
+            {
+                return created;
+            }
+            if (placed.clip)
+            {
+                element->set_clip(*placed.clip);
+            }
+            ui_element_component* component = created.add_component(ui_element_component{std::move(element)});
+            if (component != nullptr && !placed.source->text_key.empty())
+            {
+                component->set_text_key(placed.source->text_key);
+                if (services->localization != nullptr)
+                {
+                    apply_text_key(*component, *services->localization);
+                }
+            }
+            return created;
+        }
+    } // namespace
+
     ui_instance
     instantiate_ui(scene& target_scene, node* parent, const ui::document& doc, const ui_instantiate_options& options)
     {
         const engine_services* services = target_scene.services();
-        const bool draw = can_draw(services);
 
         auto state = std::make_shared<ui_document_state>();
         // The widget kinds' parts are widgets of the live document.
@@ -321,36 +412,11 @@ namespace runtime
             }
             state->stylesheets.push_back(std::move(sheet));
         }
+        // A container whose rows a collection builds keeps its template out of the live document.
+        state->take_row_templates();
         for (const ui::widget* entry : ui::document_widgets(state->doc))
         {
-            ui_document_state::widget_entry record;
-            record.name = entry->name;
-            record.kind = entry->kind;
-            record.classes = ui::widget_classes(*entry);
-            record.has_tooltip = !entry->tooltip.empty();
-            record.bindings = entry->bindings;
-            if (entry->kind == ui::widget_kind::text_field)
-            {
-                record.edit = std::make_shared<ui::text_edit>();
-                record.edit->max_length = static_cast<std::size_t>(std::max(entry->max_length.value_or(0), 0));
-                record.edit->password = entry->password;
-                record.edit->assign(entry->text);
-            }
-            if (entry->kind == ui::widget_kind::toggle && ui::widget_value(*entry) >= 0.5f)
-            {
-                record.states |= ui::widget_state::selected;
-            }
-            // A tab view's tab button of the page it shows is selected.
-            if (const std::size_t tab = record.name.rfind("/tab_"); tab != std::string::npos)
-            {
-                const ui::widget* view = ui::find_widget(state->doc, std::string_view{record.name}.substr(0, tab));
-                if (view != nullptr && view->kind == ui::widget_kind::tab_view &&
-                    record.name.substr(tab + 5) == std::to_string(static_cast<int>(ui::widget_value(*view))))
-                {
-                    record.states |= ui::widget_state::selected;
-                }
-            }
-            state->widgets.push_back(std::move(record));
+            state->widgets.push_back(make_record(state->doc, *entry));
         }
         const std::vector<ui::computed_style> styles = state->compute();
         const std::vector<ui::placed_widget> placed =
@@ -366,41 +432,9 @@ namespace runtime
             const ui::placed_widget& entry = placed[index];
             ui_document_state::widget_entry& record = state->widgets[index];
             node* under = entry.parent == ui::placed_widget::npos ? parent : nodes[entry.parent];
-            node& created = target_scene.create_node(core::string_id{entry.source->name}, under);
+            node& created = build_widget(target_scene, under, record, entry, services, options);
             nodes.push_back(&created);
             instance.widgets.emplace_back(entry.source->name, created.handle());
-            record.node = created.handle();
-            record.rect = entry.rect;
-            record.parent = entry.parent;
-
-            std::unique_ptr<ui::element> element;
-            // Every kind but a group and a label draws as a panel.
-            if (draw && entry.source->kind != ui::widget_kind::group && entry.source->kind != ui::widget_kind::label)
-            {
-                element = make_panel(*services, entry);
-            }
-            else if (draw && entry.source->kind == ui::widget_kind::label)
-            {
-                element = make_label(*services, entry, options, record);
-            }
-            record.style = entry.style;
-            if (element == nullptr)
-            {
-                continue;
-            }
-            if (entry.clip)
-            {
-                element->set_clip(*entry.clip);
-            }
-            ui_element_component* component = created.add_component(ui_element_component{std::move(element)});
-            if (component != nullptr && !entry.source->text_key.empty())
-            {
-                component->set_text_key(entry.source->text_key);
-                if (services->localization != nullptr)
-                {
-                    apply_text_key(*component, *services->localization);
-                }
-            }
         }
 
         // Every style applied and the document laid out at the window's drawable and scale, its labels measured,
@@ -430,5 +464,290 @@ namespace runtime
             holder.add_component(std::move(component));
         }
         return instance;
+    }
+} // namespace runtime
+
+namespace runtime
+{
+    namespace
+    {
+        // A row's name from its container's and its key: a slash in the key would read as a part, so it is
+        // replaced.
+        std::string row_name(const std::string& container, std::string key)
+        {
+            std::replace(key.begin(), key.end(), '/', '_');
+            return container + "/" + key;
+        }
+
+        // Renames the template @p entry, named @p from, and its descendants for the row @p to: a part keeps its
+        // place under the row (@c "<template>/text" becomes @c "<row>/text"), any other descendant goes under it.
+        void rename_row(ui::widget& entry, const std::string& from, const std::string& to)
+        {
+            if (entry.name == from)
+            {
+                entry.name = to;
+            }
+            else if (entry.name.size() > from.size() && entry.name.compare(0, from.size(), from) == 0 &&
+                     entry.name[from.size()] == '/')
+            {
+                entry.name = to + entry.name.substr(from.size());
+            }
+            else
+            {
+                entry.name = to + "/" + entry.name;
+            }
+            for (ui::widget& child : entry.children)
+            {
+                rename_row(child, from, to);
+            }
+        }
+
+        bool within(const std::string& name, const std::string& root)
+        {
+            return name == root ||
+                   (name.size() > root.size() && name.compare(0, root.size(), root) == 0 && name[root.size()] == '/');
+        }
+
+        const ui::widget_binding* items_binding(const ui_document_state::widget_entry& entry)
+        {
+            for (const ui::widget_binding& binding : entry.bindings)
+            {
+                if (binding.property == "items")
+                {
+                    return &binding;
+                }
+            }
+            return nullptr;
+        }
+
+        // The keys of the collection @p binding names, by element: the key field's text, or the element's position
+        // where it has none; a key seen before takes its position after it, so every row is named once.
+        std::vector<std::string> collection_keys(const ui_view_model& model,
+                                                 const ui::widget_binding& binding,
+                                                 const std::string& path,
+                                                 std::size_t count)
+        {
+            std::vector<std::string> keys;
+            keys.reserve(count);
+            for (std::size_t index = 1; index <= count; ++index)
+            {
+                std::string key;
+                if (!binding.key.empty())
+                {
+                    if (const std::optional<ui_value> value =
+                            model.get(path + "." + std::to_string(index) + "." + binding.key))
+                    {
+                        key = ui_value_text(*value);
+                    }
+                }
+                if (key.empty() || std::find(keys.begin(), keys.end(), key) != keys.end())
+                {
+                    key += "#" + std::to_string(index);
+                }
+                keys.push_back(std::move(key));
+            }
+            return keys;
+        }
+    } // namespace
+
+    void reconcile_ui_rows(ui_document_state& document, const engine_services* services)
+    {
+        if (document.model == nullptr || document.row_lists.empty())
+        {
+            return;
+        }
+        std::vector<std::string> made;
+        std::vector<std::string> dropped;
+        bool reordered = false;
+        for (ui_document_state::row_list& list : document.row_lists)
+        {
+            ui_document_state::widget_entry* owner = document.find(list.owner);
+            const ui::widget_binding* binding = owner != nullptr ? items_binding(*owner) : nullptr;
+            ui::widget* container = ui::find_widget(document.doc, list.container);
+            if (binding == nullptr || container == nullptr)
+            {
+                continue;
+            }
+            const std::string path = ui_document_state::bound_path(*owner, *binding);
+            const std::optional<std::size_t> count = document.model->count(path);
+            if (!count)
+            {
+                if ((owner->binding_reported & 1u) == 0)
+                {
+                    owner->binding_reported |= 1u;
+                    LOG_WRN("UI document '%s': widget '%s' binds its items to '%s', which holds no collection",
+                            document.source.empty() ? "<unnamed>" : document.source.c_str(),
+                            owner->name.c_str(),
+                            path.c_str());
+                }
+                continue;
+            }
+            std::vector<std::string> keys = collection_keys(*document.model, *binding, path, *count);
+            if (keys != list.keys)
+            {
+                // The rows the keys name, each kept where it stands now or made from the template, in the
+                // collection's order; whatever else the container held before the rows stays ahead of them.
+                std::vector<ui::widget> rows;
+                rows.reserve(keys.size());
+                for (const std::string& key : keys)
+                {
+                    const std::string name = row_name(list.container, key);
+                    auto kept = std::find_if(container->children.begin(),
+                                             container->children.end(),
+                                             [&name](const ui::widget& child) { return child.name == name; });
+                    if (kept != container->children.end())
+                    {
+                        rows.push_back(std::move(*kept));
+                        container->children.erase(kept);
+                        continue;
+                    }
+                    ui::widget row = list.row_template;
+                    rename_row(row, list.row_template.name, name);
+                    rows.push_back(std::move(row));
+                    made.push_back(name);
+                }
+                for (const std::string& key : list.keys)
+                {
+                    const std::string name = row_name(list.container, key);
+                    if (std::find(keys.begin(), keys.end(), key) == keys.end())
+                    {
+                        dropped.push_back(name);
+                    }
+                }
+                std::erase_if(container->children,
+                              [&dropped](const ui::widget& child)
+                              { return std::find(dropped.begin(), dropped.end(), child.name) != dropped.end(); });
+                for (ui::widget& row : rows)
+                {
+                    container->children.push_back(std::move(row));
+                }
+                list.keys = keys;
+                reordered = true;
+            }
+        }
+
+        if (reordered)
+        {
+            // The live widgets follow the document's order again: each kept one moved to its place, each new one
+            // made, each dropped one's node let go of.
+            std::vector<ui_document_state::widget_entry> previous = std::move(document.widgets);
+            document.widgets.clear();
+            std::unordered_map<std::string, std::size_t> by_name;
+            by_name.reserve(previous.size());
+            for (std::size_t index = 0; index < previous.size(); ++index)
+            {
+                by_name.emplace(previous[index].name, index);
+            }
+            std::vector<bool> taken(previous.size(), false);
+            std::vector<bool> fresh;
+            for (const ui::widget* entry : ui::document_widgets(document.doc))
+            {
+                if (const auto kept = by_name.find(entry->name); kept != by_name.end())
+                {
+                    taken[kept->second] = true;
+                    document.widgets.push_back(std::move(previous[kept->second]));
+                    fresh.push_back(false);
+                }
+                else
+                {
+                    document.widgets.push_back(make_record(document.doc, *entry));
+                    fresh.push_back(true);
+                }
+            }
+            for (std::size_t index = 0; index < previous.size(); ++index)
+            {
+                if (taken[index])
+                {
+                    continue;
+                }
+                ui_document_state::widget_entry& gone = previous[index];
+                node* target = gone.node.get();
+                if (target == nullptr)
+                {
+                    continue;
+                }
+                // The node goes with the scene's next drain: until then it draws nothing.
+                if (auto* component = target->get_component<ui_element_component>(); component != nullptr)
+                {
+                    if (ui::element* element = component->get())
+                    {
+                        element->set_visible(false);
+                    }
+                }
+                if (std::find(dropped.begin(), dropped.end(), gone.name) != dropped.end() && target->scene() != nullptr)
+                {
+                    target->scene()->destroy_node(*target);
+                }
+            }
+
+            const std::vector<ui::computed_style> styles = document.compute();
+            const std::vector<ui::placed_widget> placed =
+                ui::place_document(document.doc, styles, ui_document_state::context_of(services));
+            const ui_instantiate_options options{document.default_font, document.source};
+            const float scale = ui_document_state::context_of(services).scale;
+            std::size_t first_made = document.widgets.size();
+            for (std::size_t index = 0; index < document.widgets.size() && index < placed.size(); ++index)
+            {
+                ui_document_state::widget_entry& entry = document.widgets[index];
+                entry.parent = placed[index].parent;
+                if (!fresh[index])
+                {
+                    continue;
+                }
+                first_made = std::min(first_made, index);
+                node* under =
+                    entry.parent != ui::placed_widget::npos ? document.widgets[entry.parent].node.get() : nullptr;
+                if (under == nullptr || under->scene() == nullptr)
+                {
+                    continue;
+                }
+                build_widget(*under->scene(), under, entry, placed[index], services, options);
+                if (node* created = entry.node.get();
+                    created != nullptr && created->get_component<ui_element_component>())
+                {
+                    apply_ui_style(entry, placed[index].style, document.default_font, services, scale);
+                }
+                if (entry.edit != nullptr)
+                {
+                    document.place_text_field(entry);
+                }
+            }
+            // A new row's elements paint last: everything after it in the document is made to paint after it
+            // again, so paint order stays the document's.
+            for (std::size_t index = first_made; index < document.widgets.size(); ++index)
+            {
+                node* target = document.widgets[index].node.get();
+                if (auto* component = target != nullptr ? target->get_component<ui_element_component>() : nullptr)
+                {
+                    component->raise();
+                }
+            }
+            document.dirty = true;
+            document.laid_out = false;
+        }
+
+        // Each row's widgets read the element at the row's place in the collection.
+        for (ui_document_state::row_list& list : document.row_lists)
+        {
+            ui_document_state::widget_entry* owner = document.find(list.owner);
+            const ui::widget_binding* binding = owner != nullptr ? items_binding(*owner) : nullptr;
+            if (binding == nullptr)
+            {
+                continue;
+            }
+            const std::string path = ui_document_state::bound_path(*owner, *binding);
+            for (std::size_t index = 0; index < list.keys.size(); ++index)
+            {
+                const std::string root = row_name(list.container, list.keys[index]);
+                const std::string scope = path + "." + std::to_string(index + 1) + ".";
+                for (ui_document_state::widget_entry& entry : document.widgets)
+                {
+                    if (within(entry.name, root))
+                    {
+                        entry.scope = scope;
+                    }
+                }
+            }
+        }
     }
 } // namespace runtime

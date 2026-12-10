@@ -167,6 +167,8 @@ namespace runtime
             bool open{false};
             /** @brief Whether the widget has a tooltip part. */
             bool has_tooltip{false};
+            /** @brief Whether it belongs to a list view's row that shows no item, so its bindings wait. */
+            bool scope_unbound{false};
             /** @brief A text field's text and editing state (rendering_engine/ui/text_edit.hpp). */
             std::shared_ptr<rendering_engine::ui::text_edit> edit;
             /** @brief How far a text field's text is scrolled left to keep the caret in view, in pixels. */
@@ -184,6 +186,28 @@ namespace runtime
             std::vector<rendering_engine::ui::widget_binding> bindings;
             /** @brief A bit per binding whose failure was logged, so each is logged once. */
             std::uint64_t binding_reported{0};
+            /**
+             * @brief The path of the collection element a row's widget binds
+             *        relative to, with its trailing dot (@c "items.3."); empty
+             *        outside a row.
+             */
+            std::string scope;
+        };
+
+        /**
+         * @brief A container whose rows an @c items binding builds, one per
+         *        element of a collection, from its first child.
+         */
+        struct row_list
+        {
+            /** @brief The widget with the binding. */
+            std::string owner;
+            /** @brief The widget the rows are children of: the owner, or a scroll view's content. */
+            std::string container;
+            /** @brief The rows' template, out of the document. */
+            rendering_engine::ui::widget row_template;
+            /** @brief Each row's key, in the order the rows stand. */
+            std::vector<std::string> keys;
         };
 
         rendering_engine::ui::document doc;
@@ -214,6 +238,8 @@ namespace runtime
         std::uint64_t model_revision{0};
         /** @brief Whether the bindings are being applied, so a widget's change is not written back. */
         bool applying_bindings{false};
+        /** @brief The containers whose rows a collection builds (runtime/ui_binding.hpp). */
+        std::vector<row_list> row_lists;
 
         /** @brief The widget named @p name, or @c nullptr. */
         widget_entry* find(std::string_view name);
@@ -360,6 +386,17 @@ namespace runtime
          *        binding. Run by @ref restyle, before the layout.
          */
         void update_bindings(const engine_services* services, bool force = false);
+
+        /**
+         * @brief Takes the template row (the first child) out of each
+         *        container whose rows an @c items binding builds, into
+         *        @ref row_lists; run on the expanded document before its
+         *        widgets are built.
+         */
+        void take_row_templates();
+
+        /** @brief @p binding's path as @p entry reads it: in its row's element, or the root's for one led by @c /. */
+        static std::string bound_path(const widget_entry& entry, const rendering_engine::ui::widget_binding& binding);
 
         /**
          * @brief Writes @p entry's change back through its two-way bindings:
