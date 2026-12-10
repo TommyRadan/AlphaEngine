@@ -159,6 +159,30 @@ TEST_CASE("audio stream: the ring holds what the mix has not played, and a loopi
     CHECK(left == sample_of(7));
 }
 
+TEST_CASE("audio stream: a stream started at a frame publishes from that frame, a looping one taking it modulo its length")
+{
+    const tests::temporary_directory directory;
+    const std::vector<std::byte> file = pcm16_wav(30000, 1, 48000);
+    const std::filesystem::path path = directory.path() / "long.wav";
+    REQUIRE(core::os::write_file(path, file.data(), file.size()));
+    const core::wav_layout layout = *core::read_wav_layout(file.data(), file.size());
+
+    for (const std::uint64_t start : {std::uint64_t{1000}, std::uint64_t{31000}})
+    {
+        core::audio_stream stream{path, layout, true, core::audio_stream::chunk_frames * 2};
+        stream.start_at(start);
+        stream.prime();
+        CHECK(stream.published() == 1000 + core::audio_stream::chunk_frames);
+        float left = 0.0f;
+        float right = 0.0f;
+        CHECK_FALSE(stream.read(999, left, right));
+        REQUIRE(stream.read(1000, left, right));
+        CHECK(left == sample_of(1000));
+        REQUIRE(stream.read(1000 + 5000, left, right));
+        CHECK(left == sample_of(6000));
+    }
+}
+
 TEST_CASE("audio stream: a long clip streams through the I/O thread and plays to its end without a device")
 {
     const tests::temporary_directory directory;

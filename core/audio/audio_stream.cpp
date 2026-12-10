@@ -6,6 +6,7 @@
 #include <core/audio/audio_stream.hpp>
 
 #include <algorithm>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -121,6 +122,96 @@ namespace core
             return;
         }
         queue_chunk(nullptr);
+    }
+
+    void audio_stream::start_at(std::uint64_t frame)
+    {
+        if (m_file_frames == 0 || frame == 0)
+        {
+            return;
+        }
+        frame = m_loop ? frame % m_file_frames : std::min(frame, m_file_frames);
+        m_queued = frame;
+        m_published.store(frame, std::memory_order_release);
+        m_released.store(frame, std::memory_order_release);
+        if (m_decoder == nullptr)
+        {
+            return;
+        }
+        m_pass_frames = frame;
+        if (frame >= m_file_frames)
+        {
+            m_ended = true;
+        }
+        else if (!seek_ogg(frame))
+        {
+            fail("could not seek in it");
+        }
+    }
+
+    bool audio_stream::seek_ogg(std::uint64_t frame)
+    {
+        // The headers first: the file's bytes from its start, a piece at a
+        // time, until the decoder has every header.
+        constexpr std::uint64_t k_header_read = 64 * 1024;
+        std::uint64_t offset = 0;
+        std::vector<std::byte> bytes;
+        while (!m_decoder->read_headers())
+        {
+            if (m_decoder->failed() || offset >= m_file_bytes ||
+                !default_vfs().read_file_range(
+                    m_path, offset, std::min(k_header_read, m_file_bytes - offset), bytes, nullptr) ||
+                bytes.empty())
+            {
+                return false;
+            }
+            m_decoder->feed(bytes.data(), bytes.size());
+            offset += bytes.size();
+        }
+        const std::optional<std::uint32_t> serial = m_decoder->serial();
+        const std::optional<std::uint64_t> audio_offset = m_decoder->audio_offset();
+        if (!serial.has_value() || !audio_offset.has_value())
+        {
+            return false;
+        }
+
+        // The last page at or before the frame sought, less what an Opus
+        // decoder needs to settle (80 ms), by bisection on the granule
+        // positions of the pages in small reads; one before it is as good,
+        // costing only the decoding of what lies between.
+        constexpr std::uint64_t k_window = 16 * 1024;
+        constexpr std::uint64_t k_opus_preroll = 3840;
+        const std::uint64_t granule = frame + m_decoder->pre_skip();
+        const std::uint64_t target = m_decoder->pre_skip() > 0 && granule > k_opus_preroll ? granule - k_opus_preroll
+                                     : m_decoder->pre_skip() > 0                           ? 0
+                                                                                           : granule;
+        std::uint64_t low = *audio_offset;
+        std::uint64_t high = m_file_bytes;
+        std::uint64_t start = *audio_offset;
+        while (high > low + k_window)
+        {
+            const std::uint64_t middle = low + (high - low) / 2;
+            if (!default_vfs().read_file_range(
+                    m_path, middle, std::min(k_window, m_file_bytes - middle), bytes, nullptr))
+            {
+                return false;
+            }
+            const std::optional<ogg_page_position> page = find_ogg_page(bytes.data(), bytes.size(), *serial);
+            if (!page.has_value() || static_cast<std::uint64_t>(page->granule) > target)
+            {
+                high = middle;
+                continue;
+            }
+            start = middle + page->offset;
+            low = start + 1;
+        }
+        if (!m_decoder->seek(start, frame))
+        {
+            return false;
+        }
+        m_read_offset = start;
+        m_input_end = start >= m_file_bytes;
+        return true;
     }
 
     void audio_stream::feed_ogg(const std::vector<std::byte>& bytes)

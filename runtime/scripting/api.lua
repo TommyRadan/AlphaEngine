@@ -986,6 +986,9 @@ function soft_body:particle_position(index) end
 ---@field playing boolean read only
 ---@field gain number
 ---@field pitch number
+---@field priority integer how much it matters, 0 to 255 (128 by default), when the mixer chooses the real voices
+---@field concurrency string the concurrency group it plays in from its next play, by name; empty for none
+---@field virtual boolean read only: whether its voice plays virtually, silent while more important ones play
 ---@field bus string the mixer bus it plays into, by name
 ---@field min_distance number a spatial source's full gain at or inside this distance
 ---@field max_distance number where the linear curve reaches silence and the others stop falling
@@ -1204,6 +1207,21 @@ function audio.set_spatialization(mode) end
 --- How many voices the last mixed block placed through the head model.
 ---@return integer
 function audio.binaural_voices() end
+--- Defines the concurrency group name, or changes it: at most max_voices of the voices played in it at once,
+--- one more stopping the oldest, quietest, farthest or lowest-priority voice (the oldest by default), or refused.
+---@param name string
+---@param max_voices integer
+---@param rule? "oldest"|"quietest"|"farthest"|"lowest_priority"|"refuse"
+function audio.define_concurrency(name, max_voices, rule) end
+--- The voices playing now: those the mix plays and those virtual, silent until one is important enough.
+---@return {real: integer, virtual: integer}
+function audio.voice_counts() end
+--- The most voices the mix plays at once (the audio.max_voices setting).
+---@return integer
+function audio.max_voices() end
+--- Sets the most voices the mix plays at once, 1 to 64, from the next frame.
+---@param count integer
+function audio.set_max_voices(count) end
 --- Writes the built-in buses' volumes and the spatialization to the user's settings file, for the next start.
 ---@return boolean
 function audio.save_settings() end

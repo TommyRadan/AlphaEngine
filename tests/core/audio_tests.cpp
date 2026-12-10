@@ -716,3 +716,297 @@ TEST_CASE("audio: an occluded voice is turned down and muffled, eased over a few
     audio.pull(24000); // ten time constants
     CHECK(peak(audio.pull(core::audio::k_block_frames)) == doctest::Approx(0.5f).epsilon(0.01));
 }
+
+namespace
+{
+    // A clip of @p frames frames whose frame f holds f / 100000 on both channels, so a sample names its frame.
+    std::shared_ptr<core::audio_clip> make_ramp(std::uint32_t frames)
+    {
+        auto clip = std::make_shared<core::audio_clip>();
+        clip->frame_count = frames;
+        clip->samples.resize(static_cast<std::size_t>(frames) * k_channels);
+        for (std::size_t i = 0; i < frames; ++i)
+        {
+            clip->samples[i * 2 + 0] = static_cast<float>(i) / 100000.0f;
+            clip->samples[i * 2 + 1] = static_cast<float>(i) / 100000.0f;
+        }
+        return clip;
+    }
+
+    float ramp_at(double frame)
+    {
+        return static_cast<float>(frame / 100000.0);
+    }
+
+    core::audio_play_params grouped(core::audio_concurrency_id group, float gain = 1.0f)
+    {
+        core::audio_play_params params = params_for(make_clip(4096), true);
+        params.concurrency = group;
+        params.gain = gain;
+        return params;
+    }
+} // namespace
+
+TEST_CASE("audio voices: a voice past the real count plays virtual instead of being dropped")
+{
+    fixture audio;
+    audio.mixer->set_max_voices(2);
+    core::audio_play_params loud = params_for(make_clip(4096), true);
+    core::audio_play_params quiet = loud;
+    quiet.gain = 0.25f;
+    const core::audio_voice_id first = audio.mixer->play(loud);
+    const core::audio_voice_id second = audio.mixer->play(loud);
+    const core::audio_voice_id third = audio.mixer->play(quiet);
+    REQUIRE(third.valid());
+    CHECK(audio.mixer->is_playing(third));
+    CHECK(audio.mixer->is_virtual(third));
+    CHECK_FALSE(audio.mixer->is_virtual(first));
+    CHECK_FALSE(audio.mixer->is_virtual(second));
+    CHECK(audio.mixer->voice_counts().real == 2);
+    CHECK(audio.mixer->voice_counts().virtualized == 1);
+
+    // Only the two real voices are heard.
+    const std::vector<float> block = audio.pull(4);
+    CHECK(block[0] == doctest::Approx(k_left * 2.0f));
+
+    // Hundreds of voices play, all but the budget virtual.
+    for (int i = 0; i < 300; ++i)
+    {
+        CHECK(audio.mixer->play(quiet).valid());
+    }
+    audio.mixer->update(0.0);
+    CHECK(audio.mixer->voice_counts().real == 2);
+    CHECK(audio.mixer->voice_counts().virtualized == 301);
+}
+
+TEST_CASE("audio voices: a more important voice takes a real slot, and the one it took fades out over a block")
+{
+    fixture audio;
+    audio.mixer->set_max_voices(1);
+    core::audio_play_params quiet = params_for(make_clip(4096), true);
+    quiet.gain = 0.5f;
+    const core::audio_voice_id first = audio.mixer->play(quiet);
+    audio.pull(core::audio::k_block_frames);
+
+    core::audio_play_params loud = params_for(make_clip(4096), true);
+    loud.priority = 255;
+    const core::audio_voice_id second = audio.mixer->play(loud);
+    CHECK(audio.mixer->is_virtual(first));
+    CHECK_FALSE(audio.mixer->is_virtual(second));
+
+    // The first fades out across the block while the second plays in full.
+    const std::vector<float> fading = audio.pull(core::audio::k_block_frames);
+    CHECK(fading[0] == doctest::Approx(k_left * (1.0f + 0.5f * 255.0f / 256.0f)));
+    CHECK(fading[(core::audio::k_block_frames - 1) * 2] == doctest::Approx(k_left));
+    CHECK(audio.pull(4)[0] == doctest::Approx(k_left));
+}
+
+TEST_CASE("audio voices: a virtual voice that becomes real resumes where its time has taken it")
+{
+    fixture audio;
+    audio.mixer->set_max_voices(1);
+    core::audio_play_params ramp = params_for(make_ramp(48000), true);
+    ramp.gain = 0.5f;
+    const core::audio_voice_id resumed = audio.mixer->play(ramp);
+    audio.pull(512);
+
+    // A louder voice takes the slot: the ramp keeps its place, 512 frames in, and moves on by time.
+    const core::audio_voice_id loud = audio.mixer->play(params_for(make_clip(4096), true));
+    REQUIRE(audio.mixer->is_virtual(resumed));
+    audio.mixer->update(0.05);
+    audio.pull(core::audio::k_block_frames);
+    CHECK(audio.mixer->is_virtual(resumed));
+
+    // Real again once the loud one stops, from 512 + 2400 frames, fading in over a block.
+    audio.mixer->stop(loud);
+    audio.mixer->update(0.0);
+    CHECK_FALSE(audio.mixer->is_virtual(resumed));
+    const std::vector<float> fading = audio.pull(core::audio::k_block_frames);
+    CHECK(fading[0] == doctest::Approx(ramp_at(2912.0) * 0.5f / 256.0f));
+    CHECK(fading[(core::audio::k_block_frames - 1) * 2] == doctest::Approx(ramp_at(2912.0 + 255.0) * 0.5f));
+    CHECK(audio.pull(1)[0] == doctest::Approx(ramp_at(2912.0 + 256.0) * 0.5f));
+}
+
+TEST_CASE("audio voices: a voice starts at its start offset, and one past the end of a clip that does not loop is not played")
+{
+    fixture audio;
+    core::audio_play_params params = params_for(make_ramp(48000));
+    params.start_offset = 0.01;
+    audio.mixer->play(params);
+    CHECK(audio.pull(1)[0] == doctest::Approx(ramp_at(480.0)));
+
+    params.start_offset = 2.0;
+    CHECK_FALSE(audio.mixer->play(params).valid());
+    params.loop = true;
+    CHECK(audio.mixer->play(params).valid());
+}
+
+TEST_CASE("audio voices: a virtual voice that runs past its end without looping ends")
+{
+    core::audio mixer{nullptr, nullptr};
+    mixer.init();
+    mixer.set_max_voices(1);
+    mixer.play(params_for(make_clip(48000), true));
+    core::audio_play_params quiet = params_for(make_clip(4800));
+    quiet.gain = 0.1f;
+    const core::audio_voice_id voice = mixer.play(quiet);
+    CHECK(mixer.is_virtual(voice));
+    mixer.update(0.05);
+    CHECK(mixer.is_playing(voice));
+    mixer.update(0.06);
+    CHECK_FALSE(mixer.is_playing(voice));
+    mixer.quit();
+}
+
+TEST_CASE("audio voices: each stealing rule stops the voice it names, or refuses the new one")
+{
+    SUBCASE("oldest")
+    {
+        fixture audio;
+        const core::audio_concurrency_id group = audio.mixer->define_concurrency("shots", {2, core::audio_limit_rule::steal_oldest});
+        const core::audio_voice_id first = audio.mixer->play(grouped(group));
+        const core::audio_voice_id second = audio.mixer->play(grouped(group));
+        const core::audio_voice_id third = audio.mixer->play(grouped(group, 0.01f));
+        CHECK_FALSE(audio.mixer->is_playing(first));
+        CHECK(audio.mixer->is_playing(second));
+        CHECK(audio.mixer->is_playing(third));
+    }
+    SUBCASE("quietest")
+    {
+        fixture audio;
+        const core::audio_concurrency_id group =
+            audio.mixer->define_concurrency("shots", {2, core::audio_limit_rule::steal_quietest});
+        const core::audio_voice_id louder = audio.mixer->play(grouped(group, 0.5f));
+        const core::audio_voice_id quieter = audio.mixer->play(grouped(group, 0.2f));
+        CHECK_FALSE(audio.mixer->play(grouped(group, 0.1f)).valid());
+        CHECK(audio.mixer->is_playing(quieter));
+        const core::audio_voice_id newest = audio.mixer->play(grouped(group, 0.8f));
+        CHECK(audio.mixer->is_playing(louder));
+        CHECK_FALSE(audio.mixer->is_playing(quieter));
+        CHECK(audio.mixer->is_playing(newest));
+    }
+    SUBCASE("farthest")
+    {
+        fixture audio;
+        const core::audio::listener_token listener = audio.mixer->attach_listener();
+        audio.mixer->set_listener_transform(listener, {0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f});
+        const core::audio_concurrency_id group =
+            audio.mixer->define_concurrency("steps", {2, core::audio_limit_rule::steal_farthest});
+        const auto at = [group](float distance)
+        {
+            core::audio_play_params params = grouped(group);
+            params.spatial = true;
+            params.position = {distance, 0.0f, 0.0f};
+            params.max_distance = 100.0f;
+            return params;
+        };
+        const core::audio_voice_id near_voice = audio.mixer->play(at(5.0f));
+        const core::audio_voice_id far_voice = audio.mixer->play(at(20.0f));
+        CHECK_FALSE(audio.mixer->play(at(30.0f)).valid());
+        const core::audio_voice_id newest = audio.mixer->play(at(10.0f));
+        CHECK(audio.mixer->is_playing(near_voice));
+        CHECK_FALSE(audio.mixer->is_playing(far_voice));
+        CHECK(audio.mixer->is_playing(newest));
+    }
+    SUBCASE("lowest priority")
+    {
+        fixture audio;
+        const core::audio_concurrency_id group =
+            audio.mixer->define_concurrency("barks", {2, core::audio_limit_rule::steal_lowest_priority});
+        const auto with = [group](std::uint8_t priority)
+        {
+            core::audio_play_params params = grouped(group);
+            params.priority = priority;
+            return params;
+        };
+        const core::audio_voice_id high = audio.mixer->play(with(100));
+        const core::audio_voice_id low = audio.mixer->play(with(50));
+        CHECK_FALSE(audio.mixer->play(with(10)).valid());
+        const core::audio_voice_id newest = audio.mixer->play(with(80));
+        CHECK(audio.mixer->is_playing(high));
+        CHECK_FALSE(audio.mixer->is_playing(low));
+        CHECK(audio.mixer->is_playing(newest));
+    }
+    SUBCASE("refuse")
+    {
+        fixture audio;
+        const core::audio_concurrency_id group =
+            audio.mixer->define_concurrency("ui", {1, core::audio_limit_rule::refuse});
+        const core::audio_voice_id first = audio.mixer->play(grouped(group));
+        CHECK_FALSE(audio.mixer->play(grouped(group)).valid());
+        CHECK(audio.mixer->is_playing(first));
+    }
+}
+
+TEST_CASE("audio voices: a group's limit and a clip's limit hold however many voices ask")
+{
+    fixture audio;
+    const core::audio_concurrency_id group = audio.mixer->define_concurrency("impacts", {3, {}});
+    CHECK(audio.mixer->find_concurrency("impacts") == group);
+    CHECK(audio.mixer->define_concurrency("impacts", {4, {}}) == group);
+    CHECK(audio.mixer->concurrency(group)->max_voices == 4);
+    for (int i = 0; i < 10; ++i)
+    {
+        audio.mixer->play(grouped(group));
+    }
+    CHECK(audio.mixer->voice_counts().real == 4);
+
+    const std::shared_ptr<core::audio_clip> clip = make_clip(4096);
+    core::audio_play_params limited = params_for(clip, true);
+    limited.clip_limit = 2;
+    std::vector<core::audio_voice_id> voices;
+    for (int i = 0; i < 5; ++i)
+    {
+        voices.push_back(audio.mixer->play(limited));
+    }
+    CHECK(audio.mixer->voice_counts().real == 6);
+    CHECK_FALSE(audio.mixer->is_playing(voices[2]));
+    CHECK(audio.mixer->is_playing(voices[3]));
+    CHECK(audio.mixer->is_playing(voices[4]));
+}
+
+TEST_CASE("audio voices: the nearest spatial voices are the real ones, and the rest follow as the listener moves")
+{
+    core::audio mixer{nullptr, nullptr};
+    mixer.init();
+    mixer.set_max_voices(4);
+    const core::audio::listener_token listener = mixer.attach_listener();
+    mixer.set_listener_transform(listener, {0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f});
+    std::vector<core::audio_voice_id> voices;
+    for (int i = 0; i < 20; ++i)
+    {
+        core::audio_play_params params = params_for(make_clip(4096), true);
+        params.spatial = true;
+        params.position = {static_cast<float>(i) * 5.0f, 0.0f, 0.0f};
+        params.max_distance = 200.0f;
+        voices.push_back(mixer.play(params));
+    }
+    mixer.update(0.01);
+    for (int i = 0; i < 20; ++i)
+    {
+        CHECK(mixer.is_virtual(voices[static_cast<std::size_t>(i)]) == (i >= 4));
+    }
+
+    // At the far end the far voices are real, taking free slots while the near ones fade out of theirs.
+    mixer.set_listener_transform(listener, {100.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f});
+    mixer.update(0.01);
+    for (int i = 0; i < 20; ++i)
+    {
+        CHECK(mixer.is_virtual(voices[static_cast<std::size_t>(i)]) == (i < 16));
+    }
+    mixer.quit();
+}
+
+TEST_CASE("audio settings: the most voices mixed at once is a setting, within the mix's slots")
+{
+    fixture audio;
+    CHECK(audio.mixer->max_voices() == core::audio::k_default_max_voices);
+    core::audio_settings settings;
+    settings.max_voices = 8;
+    core::apply_settings(*audio.mixer, settings);
+    CHECK(audio.mixer->max_voices() == 8);
+    CHECK(core::capture_settings(*audio.mixer).max_voices == 8);
+    CHECK(core::to_json(settings)["max_voices"] == 8);
+    audio.mixer->set_max_voices(1000);
+    CHECK(audio.mixer->max_voices() == core::audio::k_max_voices);
+}

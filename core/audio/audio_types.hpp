@@ -13,8 +13,11 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
+#include <string_view>
 #include <vector>
 
 #include <core/audio/audio_attenuation.hpp>
@@ -108,6 +111,86 @@ namespace core
     /** @brief Names an effect @ref audio::add_effect put on a bus; 0 names none. */
     using audio_effect_id = std::uint32_t;
 
+    /** @brief Names a concurrency group @ref audio::define_concurrency defined; 0 names none. */
+    using audio_concurrency_id = std::uint32_t;
+
+    /**
+     * @brief What a limit on how many voices play at once (a concurrency
+     *        group's, or a clip's, @ref audio_play_params::clip_limit) does
+     *        with a voice that would go past it: stop one of those playing,
+     *        which fades out over a block, or refuse the new one.
+     *
+     * Every rule but @ref steal_oldest refuses the new voice instead when it
+     * would itself be the one chosen: quieter, farther or of a lower priority
+     * than every voice the limit holds.
+     */
+    enum class audio_limit_rule : std::uint8_t
+    {
+        steal_oldest,          // stop the voice that started first
+        steal_quietest,        // stop the least audible voice at the active listener
+        steal_farthest,        // stop the voice farthest from the active listener (a non-spatial one is at 0)
+        steal_lowest_priority, // stop the voice of the lowest priority, the oldest of those
+        refuse,                // play nothing
+    };
+
+    /** @brief The name of @p rule as scene files and scripts write it. */
+    constexpr std::string_view to_string(audio_limit_rule rule) noexcept
+    {
+        switch (rule)
+        {
+        case audio_limit_rule::steal_oldest:
+            return "oldest";
+        case audio_limit_rule::steal_quietest:
+            return "quietest";
+        case audio_limit_rule::steal_farthest:
+            return "farthest";
+        case audio_limit_rule::steal_lowest_priority:
+            return "lowest_priority";
+        case audio_limit_rule::refuse:
+            return "refuse";
+        }
+        return "oldest";
+    }
+
+    /** @brief The rule @p name names (see @ref to_string), or @c std::nullopt. */
+    constexpr std::optional<audio_limit_rule> audio_limit_rule_from_string(std::string_view name) noexcept
+    {
+        for (const audio_limit_rule rule : {audio_limit_rule::steal_oldest,
+                                            audio_limit_rule::steal_quietest,
+                                            audio_limit_rule::steal_farthest,
+                                            audio_limit_rule::steal_lowest_priority,
+                                            audio_limit_rule::refuse})
+        {
+            if (to_string(rule) == name)
+            {
+                return rule;
+            }
+        }
+        return std::nullopt;
+    }
+
+    /**
+     * @brief A concurrency group (@ref audio::define_concurrency): at most
+     *        @ref max_voices of the voices played in it at once, real or
+     *        virtual, and what @ref rule does with one more.
+     */
+    struct audio_concurrency
+    {
+        std::uint32_t max_voices{8};
+        audio_limit_rule rule{audio_limit_rule::steal_oldest};
+    };
+
+    /**
+     * @brief The voices @ref audio plays: those holding a slot of the mix
+     *        (@ref real) and those silent and keeping their place until one
+     *        frees up (@ref virtualized).
+     */
+    struct audio_voice_counts
+    {
+        std::size_t real{0};
+        std::size_t virtualized{0};
+    };
+
     /**
      * @brief Parameters for one @ref audio::play call.
      *
@@ -140,5 +223,16 @@ namespace core
         std::vector<audio_curve_point> curve_points;              // a custom curve's, at most k_max_audio_curve_points
 
         audio_bus_id bus{audio_buses::master}; // the bus the voice mixes into
+
+        // Voice management (see audio::play): how much the voice matters, 0 to 255, weighed by how audible it is
+        // when the mix chooses which voices are real; the concurrency group it plays in (0 for none); at most how
+        // many voices of this clip play at once (0 for no limit) and what a voice past that does.
+        std::uint8_t priority{128};
+        audio_concurrency_id concurrency{0};
+        std::uint32_t clip_limit{0};
+        audio_limit_rule clip_limit_rule{audio_limit_rule::steal_oldest};
+
+        // Where in the clip the voice starts, in seconds of the clip (a looping voice's taken modulo its length).
+        double start_offset{0.0};
     };
 } // namespace core

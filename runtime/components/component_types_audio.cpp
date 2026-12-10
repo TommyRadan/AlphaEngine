@@ -129,6 +129,15 @@ namespace
                 [](const audio_source_component& source) { return source.bus(); },
                 [](audio_source_component& source, const std::string& value) { source.set_bus(value); })
             .field(
+                "priority",
+                [](const audio_source_component& source) { return static_cast<int>(source.priority()); },
+                [](audio_source_component& source, int value)
+                { source.set_priority(static_cast<std::uint8_t>(std::clamp(value, 0, 255))); })
+            .field(
+                "concurrency",
+                [](const audio_source_component& source) { return source.concurrency(); },
+                [](audio_source_component& source, const std::string& value) { source.set_concurrency(value); })
+            .field(
                 "play_on_attach",
                 [](const audio_source_component& source) { return source.configuration().play_on_attach; },
                 [](audio_source_component& source, bool value)

@@ -8,6 +8,7 @@
 
 namespace core
 {
+    struct audio;
     struct time;
 } // namespace core
 
@@ -67,6 +68,8 @@ namespace runtime
          *        @c network object, reported rather than compared too); null for none.
          * @param scenes The loaded scenes, whose foliage layers' draws the line records (a @c foliage object) while
          *        they have any; null for none.
+         * @param audio The mixer, whose real and virtual voices the line records (an @c audio object, reported
+         *        rather than compared, since voices end as the device plays them); null for none.
          */
         void after_frame(unsigned int frame_number,
                          rendering_engine::renderer& renderer,
@@ -78,7 +81,8 @@ namespace runtime
                          const script_host* scripts,
                          const world_streamer* world,
                          const network_totals* network,
-                         scene_manager* scenes);
+                         scene_manager* scenes,
+                         const core::audio* audio);
 
         /**
          * @brief Flushes and closes the statistics file and writes the CPU profiler's trace, if one is asked for.

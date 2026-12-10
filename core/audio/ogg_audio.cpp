@@ -225,6 +225,14 @@ namespace core
         // stream's first byte, and where its first audio page starts.
         std::uint64_t consumed{0};
         std::optional<std::uint64_t> audio_offset;
+        // A seek (ogg_audio_decoder::seek): until the first page whose
+        // packets are all decoded tells where the output is, what is decoded
+        // is held back; then everything before the frame sought, in granule
+        // units, is dropped.
+        bool aligning{false};
+        std::uint64_t seek_granule{0};
+        // The granule position of the last page paged in.
+        std::int64_t page_granule{-1};
 
         state()
         {
@@ -265,6 +273,28 @@ namespace core
             }
         }
 
+        // After a seek, once every packet of a page of granule position
+        // @c page_granule is decoded: the output held back ends there, so
+        // what comes before the frame sought is dropped, the rest of it now
+        // and the frames still to come through @c skip_left.
+        void align()
+        {
+            aligning = false;
+            const auto end = static_cast<std::uint64_t>(page_granule);
+            const std::size_t held = (pending.size() - pending_at) / 2;
+            if (seek_granule >= end)
+            {
+                pending_at = pending.size();
+                skip_left = static_cast<std::uint32_t>(std::min<std::uint64_t>(seek_granule - end, UINT32_MAX));
+            }
+            else if (end - seek_granule < held)
+            {
+                pending_at += static_cast<std::size_t>(held - (end - seek_granule)) * 2;
+            }
+            const std::uint64_t at = std::max(end, seek_granule);
+            produced = at > pre_skip ? at - pre_skip : 0;
+        }
+
         // The next packet of the stream, paging in what the bytes fed hold;
         // false when they hold no more.
         bool next_packet(ogg_packet& packet)
@@ -283,6 +313,10 @@ namespace core
                         // A gap in the data: carry on from the next packet.
                         continue;
                     }
+                }
+                if (aligning && page_granule >= 0)
+                {
+                    align();
                 }
                 if (eos_page)
                 {
@@ -315,6 +349,7 @@ namespace core
                     // Another logical stream's page.
                     continue;
                 }
+                page_granule = ogg_page_granulepos(&page);
                 if (ogg_page_eos(&page) != 0)
                 {
                     eos_page = true;
@@ -336,7 +371,7 @@ namespace core
                 skip_left -= static_cast<std::uint32_t>(first);
             }
             std::size_t count = frames - first;
-            if (eos_page && end_granule >= 0)
+            if (eos_page && end_granule >= 0 && !aligning)
             {
                 const auto granule = static_cast<std::uint64_t>(end_granule);
                 const std::uint64_t limit = granule > pre_skip ? granule - pre_skip : 0;
@@ -521,7 +556,7 @@ namespace core
         std::size_t written = 0;
         while (written < max_frames)
         {
-            const std::size_t pending = (s.pending.size() - s.pending_at) / 2;
+            const std::size_t pending = s.aligning ? 0 : (s.pending.size() - s.pending_at) / 2;
             if (pending > 0)
             {
                 const std::size_t count = std::min(pending, max_frames - written);
@@ -540,6 +575,10 @@ namespace core
                 if (s.eos_page)
                 {
                     s.done = true;
+                    // A seek that reached the end before a page told where it
+                    // was hands out what it decoded.
+                    s.aligning = false;
+                    continue;
                 }
                 break;
             }
@@ -597,6 +636,8 @@ namespace core
         s.pending_at = 0;
         s.produced = 0;
         s.consumed = *s.audio_offset;
+        s.aligning = false;
+        s.page_granule = -1;
         if (s.vorbis_ready)
         {
             vorbis_synthesis_restart(&s.dsp);
@@ -612,5 +653,81 @@ namespace core
     void ogg_audio_decoder::reset()
     {
         m_state = std::make_unique<state>();
+    }
+
+    bool ogg_audio_decoder::read_headers()
+    {
+        state& s = *m_state;
+        ogg_packet packet;
+        while (!s.audio_offset.has_value() && !s.failed && s.next_packet(packet))
+        {
+            s.process(packet);
+        }
+        return s.audio_offset.has_value();
+    }
+
+    std::optional<std::uint32_t> ogg_audio_decoder::serial() const noexcept
+    {
+        if (!m_state->stream_open)
+        {
+            return std::nullopt;
+        }
+        return static_cast<std::uint32_t>(m_state->stream.serialno);
+    }
+
+    std::uint32_t ogg_audio_decoder::pre_skip() const noexcept
+    {
+        return m_state->pre_skip;
+    }
+
+    bool ogg_audio_decoder::seek(std::uint64_t byte_offset, std::uint64_t frame)
+    {
+        if (!restart())
+        {
+            return false;
+        }
+        state& s = *m_state;
+        s.consumed = byte_offset;
+        s.skip_left = 0;
+        s.aligning = true;
+        s.seek_granule = frame + s.pre_skip;
+        return true;
+    }
+
+    std::optional<ogg_page_position> find_ogg_page(const std::byte* bytes, std::size_t size, std::uint32_t serial) noexcept
+    {
+        ogg_sync_state sync{};
+        ogg_sync_init(&sync);
+        std::optional<ogg_page_position> found;
+        char* buffer = size > 0 ? ogg_sync_buffer(&sync, static_cast<long>(size)) : nullptr;
+        if (buffer != nullptr)
+        {
+            std::memcpy(buffer, bytes, size);
+            ogg_sync_wrote(&sync, static_cast<long>(size));
+            std::size_t at = 0;
+            ogg_page page;
+            for (;;)
+            {
+                const long result = ogg_sync_pageseek(&sync, &page);
+                if (result == 0)
+                {
+                    break;
+                }
+                if (result < 0)
+                {
+                    // Bytes skipped to find the next page.
+                    at += static_cast<std::size_t>(-result);
+                    continue;
+                }
+                if (static_cast<std::uint32_t>(ogg_page_serialno(&page)) == serial && ogg_page_granulepos(&page) >= 0)
+                {
+                    found = ogg_page_position{at, ogg_page_granulepos(&page)};
+                    break;
+                }
+                at += static_cast<std::size_t>(result);
+            }
+        }
+        ogg_sync_clear(&sync);
+        return found;
     }
 } // namespace core

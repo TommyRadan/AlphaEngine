@@ -29,7 +29,9 @@ namespace core
      *        `ALPHAENGINE_AUDIO_<BUS>_VOLUME` and `--audio-<bus>-volume`; and
      *        how the mix places a spatial voice, `audio.spatialization`
      *        (`panning` or `hrtf`), `ALPHAENGINE_AUDIO_SPATIALIZATION` and
-     *        `--audio-spatialization`.
+     *        `--audio-spatialization`; and how many voices are real at once,
+     *        `audio.max_voices` (1 to @c audio::k_max_voices),
+     *        `ALPHAENGINE_AUDIO_MAX_VOICES` and `--audio-max-voices`.
      */
     struct audio_settings
     {
@@ -43,15 +45,17 @@ namespace core
          *        the head model, for headphones (@ref audio_spatialization).
          */
         audio_spatialization spatialization{audio_spatialization::panning};
+        /** @brief The most voices the mix plays at once; the rest are virtual (@c audio::set_max_voices). */
+        unsigned int max_voices{32};
     };
 
     /** @brief Registers @ref audio_settings as the `audio` section of @p registry, backed by @p out. */
     ALPHA_API void register_settings(settings_registry& registry, audio_settings& out);
 
-    /** @brief Sets the built-in buses of @p mixer to the volumes @p settings holds, and its spatialization. */
+    /** @brief Sets the built-in buses of @p mixer to the volumes @p settings holds, its spatialization and its voices. */
     ALPHA_API void apply_settings(audio& mixer, const audio_settings& settings);
 
-    /** @brief The volumes the built-in buses of @p mixer have now, and its spatialization. */
+    /** @brief The volumes the built-in buses of @p mixer have now, its spatialization and its voices. */
     ALPHA_API audio_settings capture_settings(const audio& mixer);
 
     /** @brief @p settings as the `audio` object of `settings.json` holds them. */
