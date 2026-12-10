@@ -344,7 +344,10 @@
  *   @c has_graph(), @c set_float(name, v), @c set_int(name, v),
  *   @c set_bool(name, v), @c set_trigger(name), @c reset_trigger(name),
  *   @c parameter(name) (a boolean for a bool or trigger, else a number),
- *   @c state(layer), @c set_state(name, layer, fade),
+ *   @c state(layer), @c set_state(name, layer, fade, blend) (@c blend
+ *   @c "cross_fade", the default, or @c "inertialize"),
+ *   @c inertialize(duration) (decays the pose from what showed to what the
+ *   graph plays over @c duration seconds; graph_instance::inertialize),
  *   @c layer_weight(layer), @c set_layer_weight(layer, w),
  *   @c set_root_motion(target, mode) (hands the graph's root motion to the
  *   node @p target each fixed step, moving its transform, @c "transform",

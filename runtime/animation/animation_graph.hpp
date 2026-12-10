@@ -90,8 +90,23 @@ namespace runtime::animation
     };
 
     /**
-     * @brief A move from one state of a layer to another, cross-fading
-     *        over @ref duration seconds.
+     * @brief How a @ref graph_transition moves from the pose of the state it
+     *        leaves to the pose of the state it enters.
+     */
+    enum class transition_blend : uint8_t
+    {
+        // Both states play for the duration, their poses blended by weights
+        // that fade from the old to the new.
+        cross_fade,
+        // The new state plays alone at once, and the difference of the pose
+        // that was showing from it (and of that pose's velocity) decays to
+        // zero over the duration (@ref graph_instance::inertialize).
+        inertialize,
+    };
+
+    /**
+     * @brief A move from one state of a layer to another, cross-fading or
+     *        inertializing (@ref blend) over @ref duration seconds.
      *
      * Taken when every condition holds and, with @ref has_exit_time, once
      * the state it leaves has played @ref exit_time of its length
@@ -105,6 +120,7 @@ namespace runtime::animation
         std::size_t from{no_graph_index};
         std::size_t to{no_graph_index};
         float duration{0.0f};
+        transition_blend blend{transition_blend::cross_fade};
         bool has_exit_time{false};
         float exit_time{1.0f};
         interruption_source interruption{interruption_source::none};
@@ -388,7 +404,9 @@ namespace runtime::animation
      * @c "not_equals", @c "true" or @c "false" (by default @c "true"), with
      * a @c "value" for the first four. An @c "interruption" is @c "none"
      * (the default), @c "source", @c "destination",
-     * @c "source_then_destination" or @c "destination_then_source". An
+     * @c "source_then_destination" or @c "destination_then_source". A
+     * transition's @c "blend" is @c "cross_fade" (the default) or
+     * @c "inertialize" (see @ref transition_blend). An
      * optional @c "root_motion" object (see @ref root_motion_settings) names
      * its @c "joint" and may give @c "translation" (@c "horizontal", the
      * default, @c "all" or @c "none"), @c "rotation" (@c "yaw", the
