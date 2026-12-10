@@ -199,16 +199,58 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include <assets/asset_database.hpp>
 #include <assets/content_chunks.hpp>
 #include <assets/release_manifest.hpp>
 
 namespace assets
 {
     class derived_data_cache;
+
+    /**
+     * @brief A unit of a cook another machine can make (@ref cook_distributor):
+     *        an asset of the game's content a processor turns into its cooked
+     *        bytes (a texture, a model, a fracture, an encoded clip), which go
+     *        into the derived data cache under the key the cook takes them by.
+     */
+    struct remote_cook_unit
+    {
+        /** @brief The asset's record: its path, importer, GUID and settings. */
+        asset_record record;
+        /**
+         * @brief The files it is made from, each by its path relative to the
+         *        content root and the file here: the source and, for a model,
+         *        the buffers and images it reads.
+         */
+        std::vector<std::pair<std::string, std::filesystem::path>> files;
+    };
+
+    /**
+     * @brief Hands a cook's remote units to other machines (alpha_cook's
+     *        client of a build coordinator, assets/build_coordinator.hpp).
+     */
+    class cook_distributor
+    {
+    public:
+        virtual ~cook_distributor() = default;
+
+        /**
+         * @brief Returns once every unit of @p units is made into the derived
+         *        data cache, or given up on: by other machines, or here, by
+         *        calling @p cook_here with a unit's index (@ref cook_into_cache
+         *        over the cook's own content). The cook then cooks every asset
+         *        as it would without one, so a unit given up on or made from
+         *        other bytes costs time, never the output.
+         */
+        virtual void distribute(const std::vector<remote_cook_unit>& units,
+                                const std::function<void(std::size_t)>& cook_here) = 0;
+    };
 
     /** @brief What @ref cook_content did. */
     struct cook_report
@@ -338,6 +380,13 @@ namespace assets
         derived_data_cache* cache{nullptr};
 
         /**
+         * @brief What hands the remote units (@ref remote_cook_unit) to other
+         *        machines before the cook, with @ref cache, which their output
+         *        reaches it through; none cooks everything here.
+         */
+        cook_distributor* distributor{nullptr};
+
+        /**
          * @brief How many assets are cooked at once, each a unit of its own on
          *        a thread of the cook's: the hardware's threads when 0, one at
          *        a time when 1 (or in a build without threads). A world waits
@@ -396,4 +445,24 @@ namespace assets
                       const std::filesystem::path& output_directory,
                       cook_report* report = nullptr,
                       const cook_options& options = {});
+
+    /**
+     * @brief Makes the cooked bytes of the remote unit @p record, its files
+     *        under @p content_root at their paths, into @p cache under the key
+     *        @ref cook_content takes them by, as a worker does; true when
+     *        @p cache holds them, false, with @p error set, when it does not
+     *        cook or is no remote unit.
+     */
+    bool cook_into_cache(const std::filesystem::path& content_root,
+                         const asset_record& record,
+                         derived_data_cache& cache,
+                         std::string* error = nullptr);
+
+    /**
+     * @brief What a machine that cooks another's remote units has to share
+     *        with it to make the same bytes: the engine's version, the
+     *        operating system, the engine's features, the compiler and
+     *        whether the tool is optimised.
+     */
+    std::string cook_identity();
 } // namespace assets

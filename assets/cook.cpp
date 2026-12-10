@@ -90,6 +90,7 @@
 #include <core/log.hpp>
 #include <core/math/vec4.hpp>
 #include <core/os/os.hpp>
+#include <core/version.hpp>
 #include <core/vfs/archive.hpp>
 
 namespace assets
@@ -1908,6 +1909,42 @@ namespace assets
             }
         }
 
+        // Whether another machine can make @p record's cooked bytes into the derived data cache: an asset of a
+        // processor whose output the cache keeps (cook_into_cache), from the files @ref remote_unit_files names.
+        bool remote_cookable(const asset_record& record)
+        {
+            if (record.importer == "texture" || record.importer == "model" || record.importer == "fracture")
+            {
+                return true;
+            }
+            const nlohmann::json format = record.settings.value("format", nlohmann::json("source"));
+            return alpha::config::audio && record.importer == "audio" && format.is_string() &&
+                   (format.get<std::string>() == "vorbis" || format.get<std::string>() == "opus");
+        }
+
+        // The files @p record, whose source is @p file, is made from, each by its path relative to the content root:
+        // the source and a model's buffers and images. Empty when one lies outside the content root's tree.
+        std::vector<std::pair<std::string, std::filesystem::path>> remote_unit_files(const asset_record& record,
+                                                                                     const std::filesystem::path& file)
+        {
+            std::vector<std::pair<std::string, std::filesystem::path>> files{{record.path, file}};
+            if (record.importer != "model")
+            {
+                return files;
+            }
+            const std::filesystem::path directory = core::os::utf8_path(record.path).parent_path();
+            for (const auto& [uri, path] : gltf_dependencies(file))
+            {
+                const std::filesystem::path relative = (directory / core::os::utf8_path(uri)).lexically_normal();
+                if (relative.empty() || relative.is_absolute() || *relative.begin() == "..")
+                {
+                    return {};
+                }
+                files.emplace_back(core::os::generic_path_to_utf8(relative), path);
+            }
+            return files;
+        }
+
         // Adds what one unit's cook did, @p unit, to @p into.
         void add_report(cook_report& into, const cook_report& unit)
         {
@@ -2394,6 +2431,40 @@ namespace assets
                 unit.failed.push_back(record.path);
             }
         };
+        // The units another machine can make go to the distributor first, which has them made into the cache that
+        // the cook below then takes them from, so the output is what a cook of every unit here makes.
+        if (options.distributor != nullptr && options.cache != nullptr)
+        {
+            std::vector<remote_cook_unit> remote;
+            for (const std::size_t index : parallel_units)
+            {
+                const asset_record& record = records[index];
+                if (added_of(record.path) != nullptr || !remote_cookable(record))
+                {
+                    continue;
+                }
+                const std::filesystem::path file = source_root / core::os::utf8_path(record.path);
+                std::vector<std::pair<std::string, std::filesystem::path>> files = remote_unit_files(record, file);
+                if (!files.empty())
+                {
+                    remote.push_back(remote_cook_unit{record, std::move(files)});
+                }
+            }
+            if (!remote.empty())
+            {
+                options.distributor->distribute(
+                    remote,
+                    [&](std::size_t unit)
+                    {
+                        std::string error;
+                        if (!cook_into_cache(source_root, remote[unit].record, *options.cache, &error))
+                        {
+                            // The cook below cooks it again and reports why.
+                            LOG_DBG("cook: %s: %s", remote[unit].record.path.c_str(), error.c_str());
+                        }
+                    });
+            }
+        }
         run_units(parallel_units, options.jobs, cook_unit);
         for (const std::size_t index : world_units)
         {
@@ -2728,5 +2799,117 @@ namespace assets
         const std::string written = document.dump(4) + "\n";
         const bool project_written = write_bytes(output_directory / "project.json", written.data(), written.size());
         return project_written && listed && patched && packed && cooked.ok();
+    }
+
+    bool cook_into_cache(const std::filesystem::path& content_root,
+                         const asset_record& record,
+                         derived_data_cache& cache,
+                         std::string* error)
+    {
+        const auto fail = [error](std::string reason)
+        {
+            if (error != nullptr)
+            {
+                *error = std::move(reason);
+            }
+            return false;
+        };
+        if (!remote_cookable(record))
+        {
+            return fail("no unit another machine cooks: " + record.importer);
+        }
+        // Absolute, as cook_content's root is, so a model's image files are written relative to it alike.
+        std::error_code absolute_ec;
+        const std::filesystem::path root = std::filesystem::absolute(content_root, absolute_ec).lexically_normal();
+        const std::filesystem::path file = root / core::os::utf8_path(record.path);
+        const std::string& label = record.path;
+        // The counts of a unit made here go nowhere: the cook that takes it from the cache counts it.
+        cook_report unit;
+        std::vector<std::byte> bytes;
+        try
+        {
+            if (record.importer == "texture" && record.settings.value("virtual", false))
+            {
+                bytes = through_cache(&cache,
+                                      unit,
+                                      derived_key("virtual_texture", record, file, {}),
+                                      false,
+                                      [&] { return cook_virtual_texture(file, label, record.settings); });
+            }
+            else if (record.importer == "texture")
+            {
+                bytes = through_cache(&cache,
+                                      unit,
+                                      derived_key("texture", record, file, {}),
+                                      false,
+                                      [&] { return cook_texture(file, label, record.settings); });
+            }
+            else if (record.importer == "model")
+            {
+                bytes = through_cache(
+                    &cache,
+                    unit,
+                    derived_key("model", record, file, {}),
+                    true,
+                    [&] { return cook_model(file, root, {}, label, record.settings, unit.lightmapped_meshes); });
+            }
+            else if (record.importer == "fracture")
+            {
+                bytes = through_cache(&cache,
+                                      unit,
+                                      derived_key("fracture", record, file, {}),
+                                      false,
+                                      [&] { return cook_fracture(file, label); });
+            }
+            else
+            {
+                std::optional<cooked_audio> audio = cook_audio_through_cache(&cache, unit, record, file, label);
+                if (audio.has_value())
+                {
+                    bytes = std::move(audio->bytes);
+                }
+            }
+        }
+        catch (const std::exception& e)
+        {
+            return fail(e.what());
+        }
+        if (bytes.empty())
+        {
+            return fail("it did not cook");
+        }
+        return true;
+    }
+
+    std::string cook_identity()
+    {
+        // The compiler and whether the build is optimised, since floating point maths may round differently with
+        // either: the cook is the same bytes from the same tool build alone.
+#if defined(__clang__)
+        const std::string compiler = "clang " + std::to_string(__clang_major__) + "." + std::to_string(__clang_minor__);
+#elif defined(__GNUC__)
+        const std::string compiler = "gcc " + std::to_string(__GNUC__) + "." + std::to_string(__GNUC_MINOR__);
+#elif defined(_MSC_VER)
+        const std::string compiler = "msvc " + std::to_string(_MSC_VER);
+#else
+        const std::string compiler = "unknown compiler";
+#endif
+#if defined(NDEBUG)
+        constexpr std::string_view optimisation = "optimised";
+#else
+        constexpr std::string_view optimisation = "unoptimised";
+#endif
+        std::string identity = core::version::get_version();
+        identity += " ";
+        identity += k_platform;
+        identity += " audio=";
+        identity += alpha::config::audio ? "1" : "0";
+        identity += " physics=";
+        identity += alpha::config::physics ? "1" : "0";
+        identity += " ";
+        identity += compiler;
+        identity += " ";
+        identity += optimisation;
+        return identity;
     }
 } // namespace assets

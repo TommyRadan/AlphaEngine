@@ -40,6 +40,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -260,4 +261,47 @@ namespace assets
         std::string m_token;
         int m_timeout_ms;
     };
+    /** @brief What @ref run_distributed_job did. */
+    struct distributed_job
+    {
+        /** @brief Whether the coordinator took the job; when it did not, nothing ran. */
+        bool submitted{false};
+        /** @brief Units a worker made. */
+        std::size_t by_workers{0};
+        /** @brief Units taken to run here. */
+        std::size_t here{0};
+        /** @brief Units a worker could not make. */
+        std::size_t failed{0};
+    };
+
+    /**
+     * @brief A sender's side of a job: submits @p payloads as a job of @p tool
+     *        at @p version through @p client, then, on @p threads threads (the
+     *        hardware's when 0), takes the units no worker has taken and has
+     *        @p run_here run each by its index, until every unit is made,
+     *        failed or taken, or the coordinator is out of reach; then forgets
+     *        the job. What it made goes where the tool's units put it (the
+     *        derived data cache), which is how the caller reads it.
+     */
+    distributed_job run_distributed_job(build_coordinator_client& client,
+                                        std::string_view tool,
+                                        std::string_view version,
+                                        const std::vector<std::string>& payloads,
+                                        unsigned int threads,
+                                        const std::function<void(std::size_t)>& run_here);
+
+    /**
+     * @brief A worker's side: registers with the coordinator @p client reaches
+     *        as a worker of @p tool at @p version and runs the units it leases,
+     *        one at a time, with @p run (which answers whether the unit was
+     *        made and, when it was not, why), until the process is stopped;
+     *        registers again when the coordinator forgets it, and waits while
+     *        it is out of reach. With @p exit_after, exits on leasing that many
+     *        units without completing the last, as a worker that dies does.
+     */
+    [[noreturn]] void run_build_worker(build_coordinator_client& client,
+                                       std::string_view tool,
+                                       std::string_view version,
+                                       std::size_t exit_after,
+                                       const std::function<bool(const std::string& payload, std::string& error)>& run);
 } // namespace assets

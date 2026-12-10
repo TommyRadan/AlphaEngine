@@ -301,8 +301,8 @@ endif()
 # (cmake/web.cmake).
 if(NOT EMSCRIPTEN)
     add_executable(alpha_cook)
-    target_sources(alpha_cook PRIVATE assets/cook_main.cpp assets/build_http.cpp assets/build_http.hpp
-        assets/ddc_http.cpp assets/ddc_http.hpp)
+    target_sources(alpha_cook PRIVATE assets/cook_main.cpp assets/build_coordinator.cpp assets/build_coordinator.hpp
+        assets/build_http.cpp assets/build_http.hpp assets/ddc_http.cpp assets/ddc_http.hpp)
     # alpha_ddc_server is a minimal derived data cache server (assets/
     # ddc_server_main.cpp) for a team without a shared folder: the cook's
     # derived data over HTTP. Its HTTP layer (assets/ddc_http.hpp,

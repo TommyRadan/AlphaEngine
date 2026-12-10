@@ -639,7 +639,10 @@ jobs:
   # variants through them and a shared derived data cache folder. The job
   # fails unless the table is the same bytes as one built locally, the
   # workers made some of its units and the dead worker's unit was offered
-  # again.
+  # again. A second coordinator and two alpha_cook --worker runs, one of
+  # them dying the same way, cook tests/fixtures/cook_determinism with
+  # alpha_cook --coordinator, which must be the same bytes as a local cook
+  # (scripts/compare_cook.py) under the same conditions.
   # ---------------------------------------------------------------------------
   distributed-build:
     name: distributed build (linux)
@@ -687,7 +690,7 @@ jobs:
             -DALPHAENGINE_LTO=OFF
 
       - name: Build the tools
-        run: cmake --build build --target alpha_shaderc alpha_build_coordinator
+        run: cmake --build build --target alpha_cook alpha_shaderc alpha_build_coordinator
 
       - name: Shader table through a coordinator and two workers
         timeout-minutes: 20
@@ -719,6 +722,39 @@ jobs:
           grep -q "as --exit-after asks" "${work}/worker-2.log"
           grep -q "was not completed in time; offered again" "${work}/coordinator.log"
           made=$(sed -n 's/.* \([0-9][0-9]*\) units made by workers.*/\1/p' "${work}/sender.log")
+          echo "units made by workers: ${made}"
+          test "${made:-0}" -gt 0
+
+      - name: Cook through a coordinator and two workers
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          work="${RUNNER_TEMP}/distributed"
+          mkdir -p "${work}"
+          url=http://127.0.0.1:18560
+          ./Binaries/alpha_build_coordinator --port 18560 --loopback --lease 5 > "${work}/cook-coordinator.log" 2>&1 &
+          coordinator=$!
+          sleep 1
+          ./Binaries/alpha_cook --worker "${url}" --ddc-shared "${work}/cook-shared" > "${work}/cook-worker-1.log" 2>&1 &
+          worker=$!
+          ./Binaries/alpha_cook --worker "${url}" --ddc-shared "${work}/cook-shared" --exit-after 2 \
+            > "${work}/cook-worker-2.log" 2>&1 &
+          dying=$!
+          sleep 1
+          status=0
+          ./Binaries/alpha_cook --frozen --coordinator "${url}" --ddc "${work}/cook-sender-ddc" \
+            --ddc-shared "${work}/cook-shared" --jobs 1 tests/fixtures/cook_determinism "${work}/cook-distributed" 2>&1 \
+            | tee "${work}/cook-sender.log" || status=1
+          kill "${worker}" "${coordinator}" || true
+          wait "${dying}" || true
+          ./Binaries/alpha_cook --frozen --no-ddc tests/fixtures/cook_determinism "${work}/cook-local" \
+            > "${work}/cook-local.log" 2>&1
+          cat "${work}/cook-coordinator.log" "${work}/cook-worker-2.log"
+          test "${status}" -eq 0
+          python3 scripts/compare_cook.py "${work}/cook-local" "${work}/cook-distributed"
+          grep -q "as --exit-after asks" "${work}/cook-worker-2.log"
+          grep -q "was not completed in time; offered again" "${work}/cook-coordinator.log"
+          made=$(sed -n 's/.* \([0-9][0-9]*\) units made by workers.*/\1/p' "${work}/cook-sender.log")
           echo "units made by workers: ${made}"
           test "${made:-0}" -gt 0
 

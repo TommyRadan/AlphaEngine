@@ -5,7 +5,11 @@
 
 #include <assets/build_coordinator.hpp>
 
+#include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <cstdlib>
+#include <thread>
 #include <utility>
 
 #include <nlohmann/json.hpp>
@@ -457,5 +461,159 @@ namespace assets
     {
         const std::optional<http_reply> reply = post("finish", nlohmann::json{{"job", job}}.dump());
         return reply.has_value() && reply->status == 200;
+    }
+
+    distributed_job run_distributed_job(build_coordinator_client& client,
+                                        std::string_view tool,
+                                        std::string_view version,
+                                        const std::vector<std::string>& payloads,
+                                        unsigned int threads,
+                                        const std::function<void(std::size_t)>& run_here)
+    {
+        distributed_job result;
+        if (payloads.empty())
+        {
+            return result;
+        }
+        const std::optional<std::uint64_t> job = client.submit(tool, version, payloads);
+        if (!job.has_value())
+        {
+            LOG_WRN("coordinator: %s cannot be reached; running every unit here", client.describe().c_str());
+            return result;
+        }
+        result.submitted = true;
+        LOG_INF("coordinator: job %llu of %zu units handed to %s",
+                static_cast<unsigned long long>(*job),
+                payloads.size(),
+                client.describe().c_str());
+        std::atomic<bool> finished{false};
+        std::atomic<std::size_t> here{0};
+        const auto work = [&]
+        {
+            while (!finished.load())
+            {
+                std::size_t unit = 0;
+                bool reached = false;
+                if (client.take(*job, unit, reached) && unit < payloads.size())
+                {
+                    run_here(unit);
+                    ++here;
+                    continue;
+                }
+                const std::optional<std::vector<build_unit_status>> states =
+                    reached ? client.status(*job) : std::nullopt;
+                if (!states.has_value() || std::none_of(states->begin(),
+                                                        states->end(),
+                                                        [](const build_unit_status& state) {
+                                                            return state.state == build_unit_state::pending ||
+                                                                   state.state == build_unit_state::leased;
+                                                        }))
+                {
+                    finished = true;
+                    break;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds{100});
+            }
+        };
+        const unsigned int count = threads != 0 ? threads : std::max(1u, std::thread::hardware_concurrency());
+        std::vector<std::thread> workers;
+        for (unsigned int i = 1; i < count; ++i)
+        {
+            workers.emplace_back(work);
+        }
+        work();
+        for (std::thread& worker : workers)
+        {
+            worker.join();
+        }
+        result.here = here.load();
+        if (const std::optional<std::vector<build_unit_status>> states = client.status(*job); states.has_value())
+        {
+            for (const build_unit_status& state : *states)
+            {
+                result.by_workers += state.state == build_unit_state::done ? 1 : 0;
+                result.failed += state.state == build_unit_state::failed ? 1 : 0;
+            }
+        }
+        else
+        {
+            LOG_WRN("coordinator: %s went out of reach; the rest runs here", client.describe().c_str());
+        }
+        LOG_INF("coordinator: job %llu: %zu units made by workers, %zu here, %zu failed on a worker",
+                static_cast<unsigned long long>(*job),
+                result.by_workers,
+                result.here,
+                result.failed);
+        client.finish(*job);
+        return result;
+    }
+
+    void run_build_worker(build_coordinator_client& client,
+                          std::string_view tool,
+                          std::string_view version,
+                          std::size_t exit_after,
+                          const std::function<bool(const std::string& payload, std::string& error)>& run)
+    {
+        std::optional<std::uint64_t> id;
+        std::size_t leased = 0;
+        bool waiting = false;
+        for (;;)
+        {
+            core::logging::flush();
+            if (!id.has_value())
+            {
+                id = client.register_worker(tool, version);
+                if (!id.has_value())
+                {
+                    if (!waiting)
+                    {
+                        LOG_WRN("worker: the coordinator %s cannot be reached; trying again",
+                                client.describe().c_str());
+                        waiting = true;
+                    }
+                    std::this_thread::sleep_for(std::chrono::seconds{1});
+                    continue;
+                }
+                waiting = false;
+                LOG_INF("worker: worker %llu of %s at %s (%s)",
+                        static_cast<unsigned long long>(*id),
+                        std::string{tool}.c_str(),
+                        client.describe().c_str(),
+                        std::string{version}.c_str());
+            }
+            build_lease lease;
+            switch (client.lease(*id, lease))
+            {
+            case build_coordinator_client::lease_answer::leased:
+                break;
+            case build_coordinator_client::lease_answer::none:
+                std::this_thread::sleep_for(std::chrono::milliseconds{200});
+                continue;
+            case build_coordinator_client::lease_answer::unknown_worker:
+                id.reset();
+                continue;
+            case build_coordinator_client::lease_answer::unreachable:
+                std::this_thread::sleep_for(std::chrono::seconds{1});
+                continue;
+            }
+            if (exit_after != 0 && ++leased >= exit_after)
+            {
+                LOG_WRN("worker: leaving unit %zu of job %llu without completing it, as --exit-after asks",
+                        lease.unit,
+                        static_cast<unsigned long long>(lease.job));
+                core::logging::flush();
+                std::_Exit(3);
+            }
+            std::string error;
+            const bool ok = run(lease.payload, error);
+            if (!ok)
+            {
+                LOG_ERR("worker: unit %zu of job %llu: %s",
+                        lease.unit,
+                        static_cast<unsigned long long>(lease.job),
+                        error.c_str());
+            }
+            client.complete(*id, lease.job, lease.unit, ok, error);
+        }
     }
 } // namespace assets

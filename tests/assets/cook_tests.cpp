@@ -8,10 +8,12 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <functional>
 #include <limits>
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -1250,6 +1252,102 @@ TEST_CASE("cook: two copies of a project at different paths, one asset at a time
             CHECK(other->second.size() == bytes.size());
             CHECK(other->second == bytes);
         }
+    }
+}
+
+namespace
+{
+    // Stands in for a build coordinator's workers: makes every unit into the cache from copies of its files laid out
+    // under another root, as a worker does from the shared store.
+    struct copying_distributor final : assets::cook_distributor
+    {
+        copying_distributor(std::filesystem::path elsewhere, assets::derived_data_cache& store)
+            : root{std::move(elsewhere)}, cache{store}
+        {
+        }
+
+        void distribute(const std::vector<assets::remote_cook_unit>& remote,
+                        const std::function<void(std::size_t)>&) override
+        {
+            units = remote.size();
+            for (const assets::remote_cook_unit& unit : remote)
+            {
+                importers.insert(unit.record.importer);
+                for (const auto& [path, file] : unit.files)
+                {
+                    const std::filesystem::path copy = root / path;
+                    std::filesystem::create_directories(copy.parent_path());
+                    std::filesystem::copy_file(file, copy, std::filesystem::copy_options::overwrite_existing);
+                }
+                std::string error;
+                if (assets::cook_into_cache(root, unit.record, cache, &error))
+                {
+                    ++made;
+                }
+                else
+                {
+                    errors.push_back(unit.record.path + ": " + error);
+                }
+            }
+        }
+
+        std::filesystem::path root;
+        assets::derived_data_cache& cache;
+        std::size_t units{0};
+        std::size_t made{0};
+        std::set<std::string> importers;
+        std::vector<std::string> errors;
+    };
+} // namespace
+
+TEST_CASE("cook: units another machine cooks into the cache from copies of their files make the cook take them from "
+          "it, to the same bytes")
+{
+    const std::filesystem::path fixture =
+        std::filesystem::path{ALPHAENGINE_SOURCE_DIR} / "tests" / "fixtures" / "cook_determinism";
+    tests::temporary_directory scratch;
+    const std::filesystem::path project = scratch.path() / "game";
+    std::filesystem::create_directories(project);
+    std::filesystem::copy(fixture, project, std::filesystem::copy_options::recursive);
+
+    assets::cook_report alone;
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::error};
+        REQUIRE(assets::cook_project(project, scratch.path() / "alone", &alone, assets::cook_options{.frozen = true}));
+    }
+
+    assets::derived_data_cache cache{scratch.path() / "ddc"};
+    copying_distributor workers{scratch.path() / "worker", cache};
+    assets::cook_report distributed;
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::error};
+        REQUIRE(assets::cook_project(project,
+                                     scratch.path() / "distributed",
+                                     &distributed,
+                                     assets::cook_options{.frozen = true, .cache = &cache, .distributor = &workers}));
+    }
+    INFO(workers.errors.size());
+    CHECK(workers.errors.empty());
+    // The textures, the models and the fracture, and the encoded clips with the engine's audio.
+    CHECK(workers.units == alone.textures + alone.models + alone.fractures + alone.audio);
+    CHECK(workers.importers.contains("texture"));
+    CHECK(workers.importers.contains("model"));
+    CHECK(workers.made == workers.units);
+    // Every unit the workers made is a hit; what no worker can make (the motion database, the navigation mesh, ...)
+    // cooks here.
+    CHECK(distributed.cache_hits == workers.units);
+    CHECK(distributed.textures == alone.textures);
+    CHECK(distributed.models == alone.models);
+
+    const std::map<std::string, std::string> expected = files_under(scratch.path() / "alone");
+    const std::map<std::string, std::string> actual = files_under(scratch.path() / "distributed");
+    CHECK(actual.size() == expected.size());
+    for (const auto& [path, bytes] : expected)
+    {
+        CAPTURE(path);
+        const auto other = actual.find(path);
+        REQUIRE(other != actual.end());
+        CHECK(other->second == bytes);
     }
 }
 
