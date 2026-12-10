@@ -7,6 +7,8 @@ target_sources(alpha_core PRIVATE
     constants.hpp
     curve.hpp
     detail/glm.hpp
+    dmat4.hpp
+    dvec3.hpp
     easing.cpp
     easing.hpp
     frustum.cpp
