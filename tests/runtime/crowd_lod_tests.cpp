@@ -365,3 +365,47 @@ TEST_CASE("crowd: a promoted agent runs its archetype's behaviour tree, which kn
     REQUIRE(plain != nullptr);
     CHECK(plain->get_component<runtime::behavior_tree_component>() == nullptr);
 }
+
+TEST_CASE("crowd: an agent demoted after a long promotion moves by one update on its first step")
+{
+    promotion_fixture fixture;
+    crowd_world& crowds = fixture.crowds;
+    crowds.set_lod(runtime::crowd::lod_settings{.automatic = false});
+    const auto kind = crowds.add_archetype(walker());
+    lane_desc road;
+    road.points = {dvec3{0.0, 0.0, 0.0}, dvec3{200.0, 0.0, 0.0}};
+    road.width = 0.0f;
+    const auto lane = crowds.lanes().add(road);
+    for (const detail_level level : {detail_level::full, detail_level::reduced, detail_level::minimal})
+    {
+        const agent_handle agent = crowds.spawn(kind, dvec3{10.0, 0.0, 0.0});
+        crowds.set_lane(agent, lane);
+        crowds.set_level(agent, level);
+        // Walking at its top speed before it is promoted.
+        for (int step = 0; step < 64; ++step)
+        {
+            crowds.update(0.05);
+        }
+        REQUIRE(crowds.promote(agent) != nullptr);
+        // Twenty seconds promoted, its node standing still.
+        for (int step = 0; step < 400; ++step)
+        {
+            crowds.update_levels();
+            crowds.update(0.05);
+        }
+        REQUIRE(crowds.demote(agent));
+        fixture.settle();
+        const dvec3 before = crowds.get(agent)->position;
+        // A level that skips updates moves on its own update, by the updates since it was demoted at most.
+        double moved = 0.0;
+        for (int step = 0; step < 16; ++step)
+        {
+            crowds.update(0.05);
+            moved = std::max(moved, core::math::distance(crowds.get(agent)->position, before));
+        }
+        CAPTURE(static_cast<int>(level));
+        CHECK(moved <= 2.0 * 0.05 * 16 + 1.0e-6);
+        CHECK(moved > 0.0);
+        crowds.despawn(agent);
+    }
+}

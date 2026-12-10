@@ -504,7 +504,11 @@ namespace runtime::crowd
         // state from before the update.
         void step(std::uint32_t dense, double frame)
         {
-            pending[dense] += frame;
+            // A promoted agent's node moves it; the time it is promoted is none it has to make up.
+            if (!is_promoted(dense))
+            {
+                pending[dense] += frame;
+            }
             if (!moves_now(dense))
             {
                 next_positions[dense] = positions[dense];
@@ -1196,6 +1200,7 @@ namespace runtime::crowd
             }
         }
         self.promoted_nodes[dense] = made->handle();
+        self.pending[dense] = 0.0;
         ++self.promoted;
         return made;
     }
@@ -1214,6 +1219,7 @@ namespace runtime::crowd
             owner->scene()->destroy_node(*owner);
         }
         self.promoted_nodes[dense] = node_handle{};
+        self.pending[dense] = 0.0;
         --self.promoted;
         return true;
     }
@@ -1249,6 +1255,7 @@ namespace runtime::crowd
             else
             {
                 self.promoted_nodes[dense] = node_handle{};
+                self.pending[dense] = 0.0;
                 --self.promoted;
             }
         }
