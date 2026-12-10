@@ -16,6 +16,7 @@ target_sources(alpha_tests PRIVATE
     content_chunks_tests.cpp
     decal_component_tests.cpp
     env_query_tests.cpp
+    eye_material_description_tests.cpp
     foliage_component_tests.cpp
     game_module_tests.cpp
     gameplay_tests.cpp

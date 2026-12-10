@@ -17,6 +17,7 @@
 #include <core/log.hpp>
 #include <core/math/vec4.hpp>
 #include <core/os/os.hpp>
+#include <rendering_engine/materials/eye_material.hpp>
 #include <rendering_engine/materials/material.hpp>
 #include <rendering_engine/materials/pipeline_variant.hpp>
 #include <rendering_engine/materials/standard_material.hpp>
@@ -99,6 +100,24 @@ namespace rendering_engine
         }
         descriptor.prewarm = {starting};
         const bool alpha_test = shader.alpha_test;
+        if (shader.eye)
+        {
+            // An eye's instances hold its look and scattering profile; its
+            // vertex stage hands over the node's frame, which the mesh stage
+            // does not, and it casts the plain depth shadow
+            // (shaders/include/eye_graph.hlsli).
+            descriptor.create_instance = [](const std::shared_ptr<material_template>& tmpl)
+            {
+                auto instance = std::make_unique<eye_material>(tmpl);
+                (void)instance->set_keyword(keyword_define(material_keyword::has_tangents), true);
+                return std::unique_ptr<material>{std::move(instance)};
+            };
+            descriptor.mesh_stage = false;
+            descriptor.shadow_caster = {};
+            descriptor.order_independent = false;
+            descriptor.translucent_shadow = false;
+            return descriptor;
+        }
         descriptor.create_instance = [alpha_test](const std::shared_ptr<material_template>& tmpl)
         { return make_graph_instance(tmpl, alpha_test); };
         // The same source compiled as the graph's shadow caster

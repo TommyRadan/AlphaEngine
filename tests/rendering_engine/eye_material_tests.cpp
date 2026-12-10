@@ -8,15 +8,23 @@
 #include <optional>
 #include <string>
 
+#include <assets/material_graph.hpp>
 #include <assets/vertex.hpp>
 #include <core/math/vec2.hpp>
 #include <core/math/vec3.hpp>
 #include <core/math/vec4.hpp>
+#include <core/vfs/vfs.hpp>
 #include <rendering_engine/gpu/backend/null/null_device.hpp>
+#include <rendering_engine/gpu/shader_compiler.hpp>
+#include <rendering_engine/gpu/shader_library.hpp>
+#include <rendering_engine/gpu/shader_library_generators.hpp>
 #include <rendering_engine/material_library.hpp>
 #include <rendering_engine/materials/eye_material.hpp>
 #include <rendering_engine/materials/material.hpp>
+#include <rendering_engine/materials/material_graph_template.hpp>
+#include <rendering_engine/materials/material_parameters.hpp>
 #include <rendering_engine/materials/material_template.hpp>
+#include <rendering_engine/materials/pipeline_variant.hpp>
 #include <rendering_engine/materials/subsurface_profiles.hpp>
 #include <tests/support/material_fixture.hpp>
 #include <tests/support/test_support.hpp>
@@ -291,4 +299,171 @@ TEST_CASE("eye material: the templates draw an opaque eye and a multiplied occlu
         CHECK(device.pipeline_errors().empty());
     }
     library.quit();
+}
+
+TEST_CASE("eye look settings: each setting of the look is named once, by its width")
+{
+    rendering_engine::eye_look look;
+    const auto names = rendering_engine::eye_look_setting_names();
+    CHECK(names.size() == 16);
+    for (const std::string_view name : names)
+    {
+        CAPTURE(name);
+        const uint32_t width = rendering_engine::eye_look_setting_width(name);
+        CHECK((width == 1 || width == 3));
+        CHECK(rendering_engine::set_eye_look_setting(look, name, math::vec4{0.25f, 0.5f, 0.75f, 1.0f}));
+        const std::optional<math::vec4> read = rendering_engine::eye_look_setting(look, name);
+        REQUIRE(read.has_value());
+        CHECK(read->x == 0.25f);
+        if (width == 3)
+        {
+            CHECK(read->z == 0.75f);
+        }
+    }
+    CHECK(look.pupil_size == 0.25f);
+    CHECK(look.geometry.ior == 0.25f);
+    CHECK(look.iris_color == math::vec3{0.25f, 0.5f, 0.75f});
+    CHECK(rendering_engine::eye_look_setting_width("albedo") == 0);
+    CHECK_FALSE(rendering_engine::set_eye_look_setting(look, "albedo", math::vec4{1.0f}));
+    CHECK_FALSE(rendering_engine::eye_look_setting(look, "albedo").has_value());
+}
+
+namespace
+{
+    namespace gpu = rendering_engine::gpu;
+
+    // An eye graph whose iris is a ring pattern read at its iris_uv node and
+    // whose pupil and sclera are parameters of its own.
+    constexpr std::string_view ringed_eye_graph = R"({
+        "format": "alphaengine.material_graph",
+        "version": 1,
+        "name": "ringed_eye",
+        "shading_model": "eye",
+        "nodes": [
+            { "id": "uv", "type": "iris_uv" },
+            { "id": "centred", "type": "subtract", "inputs": { "a": "uv", "b": 0.5 } },
+            { "id": "radius", "type": "length", "inputs": { "x": "centred" } },
+            { "id": "rings", "type": "multiply", "inputs": { "a": "radius", "b": 40 } },
+            { "id": "wave", "type": "sin", "inputs": { "x": "rings" } },
+            { "id": "shade", "type": "lerp", "inputs": { "a": 0.6, "b": 1.0, "t": "wave" } },
+            { "id": "tint", "type": "parameter", "name": "tint", "value_type": "float3", "default": [0.2, 0.4, 0.3] },
+            { "id": "iris_color", "type": "multiply", "inputs": { "a": "tint", "b": "shade" } },
+            { "id": "dilation", "type": "parameter", "name": "dilation", "value_type": "float", "default": 0.4 },
+            { "id": "veins", "type": "texture", "slot": "veins", "keyword": "USE_VEINS" },
+            { "id": "sclera", "type": "keyword_switch", "keyword": "USE_VEINS",
+              "inputs": { "on": "veins.rgb", "off": [0.85, 0.8, 0.78] } }
+        ],
+        "output": { "iris_color": "iris_color", "pupil_size": "dilation", "base_color": "sclera", "roughness": 0.4 }
+    })";
+} // namespace
+
+TEST_CASE("eye material graph: the generated shader compiles to SPIR-V and DXIL and its instances are eyes")
+{
+    namespace shader_library = rendering_engine::gpu::shader_library;
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+    shader_library::register_generator(assets::material_graph_shader_extension,
+                                       assets::material_graph_extension,
+                                       assets::material_graph_shader_source);
+    REQUIRE(core::default_vfs().mount_count() == 0);
+    tests::temporary_directory directory;
+    core::default_vfs().mount_directory(directory.path());
+    const std::string path = "game/ringed_eye.matgraph.hlsl";
+    (void)directory.write_file(std::string{shader_library::asset_directory} + "game/ringed_eye.matgraph.json",
+                               ringed_eye_graph);
+    shader_library::refresh(path);
+
+    std::string error;
+    const std::optional<assets::material_graph_shader> shader =
+        assets::generate_material_graph(ringed_eye_graph, "game/ringed_eye.matgraph.json", error);
+    REQUIRE_MESSAGE(shader.has_value(), error);
+    const rendering_engine::material_template_descriptor descriptor =
+        rendering_engine::material_graph_template(*shader, path, {});
+    CHECK_FALSE(rendering_engine::validate_material_template(descriptor).has_value());
+    CHECK_FALSE(descriptor.mesh_stage);
+    CHECK(descriptor.shadow_caster.path.empty());
+    const gpu::shader_defines declarations = rendering_engine::material_declaration_defines(
+        rendering_engine::layout_material_parameters(descriptor.parameters), descriptor.textures, 2);
+
+    using rendering_engine::material_keyword;
+    for (const bool by_index : {false, true})
+    {
+        for (const uint64_t keywords : {uint64_t{0},
+                                        rendering_engine::keyword_bit(material_keyword::has_tangents),
+                                        rendering_engine::keyword_bit(material_keyword::wireframe)})
+        {
+            for (const bool prepass : {false, true})
+            {
+                gpu::shader_defines defines = rendering_engine::keyword_defines(keywords, declarations);
+                defines.emplace_back("USE_VEINS", "");
+                if (by_index)
+                {
+                    defines.emplace_back("AE_MATERIAL_BY_INDEX", "");
+                }
+                if (prepass)
+                {
+                    defines.emplace_back("AE_SURFACE_PREPASS", "");
+                }
+                CAPTURE(by_index);
+                CAPTURE(keywords);
+                CAPTURE(prepass);
+                for (const gpu::shader_stage stage : {gpu::shader_stage::vertex, gpu::shader_stage::fragment})
+                {
+                    CHECK_FALSE(gpu::compile_library_shader(path, stage, defines).empty());
+                    CHECK_FALSE(gpu::compile_library_shader(path, stage, defines, gpu::shader_target::dxil).empty());
+                }
+            }
+        }
+    }
+
+    // The built-in eye compiles to DXIL as well, maps and all.
+    const rendering_engine::material_template_descriptor builtin =
+        rendering_engine::eye_material_template(gpu::bind_group_layout{});
+    const gpu::shader_defines builtin_declarations = rendering_engine::material_declaration_defines(
+        rendering_engine::layout_material_parameters(builtin.parameters), builtin.textures, 2);
+    gpu::shader_defines mapped = builtin_declarations;
+    mapped.emplace_back("IRIS_MAP", "");
+    mapped.emplace_back("SCLERA_MAP", "");
+    for (const gpu::shader_stage stage : {gpu::shader_stage::vertex, gpu::shader_stage::fragment})
+    {
+        CHECK_FALSE(gpu::compile_library_shader("materials/eye.hlsl", stage, mapped, gpu::shader_target::dxil).empty());
+    }
+
+    core::default_vfs().unmount_all();
+    shader_library::refresh(path);
+    (void)shader_library::changed_asset_paths();
+}
+
+TEST_CASE("eye material graph: the library registers an eye graph whose instances hold the look")
+{
+    namespace shader_library = rendering_engine::gpu::shader_library;
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+    REQUIRE(core::default_vfs().mount_count() == 0);
+    tests::temporary_directory directory;
+    core::default_vfs().mount_directory(directory.path());
+    (void)directory.write_file(std::string{shader_library::asset_directory} + "game/ringed_eye.matgraph.json",
+                               ringed_eye_graph);
+    {
+        rendering_engine::gpu::backend::null::null_device device;
+        tests::material_layouts layouts{device};
+        rendering_engine::material_library library;
+        layouts.init(library);
+        const std::shared_ptr<rendering_engine::material_template> tmpl =
+            library.register_graph("game/ringed_eye.matgraph.json");
+        REQUIRE(tmpl != nullptr);
+        std::unique_ptr<rendering_engine::material> instance = library.create_material(tmpl->name());
+        REQUIRE(instance != nullptr);
+        auto* eye = dynamic_cast<rendering_engine::eye_material*>(instance.get());
+        REQUIRE(eye != nullptr);
+        CHECK(eye->subsurface_profile() != 0);
+        CHECK(instance->parameter("eye_shape")->x ==
+              doctest::Approx(rendering_engine::eye_look{}.geometry.eyeball_radius));
+        CHECK(instance->parameter("dilation")->x == doctest::Approx(0.4f));
+        CHECK(instance->pipeline().valid());
+        CHECK(device.pipeline_errors().empty());
+        instance.reset();
+        library.quit();
+    }
+    core::default_vfs().unmount_all();
+    shader_library::refresh("game/ringed_eye.matgraph.hlsl");
+    (void)shader_library::changed_asset_paths();
 }

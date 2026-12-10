@@ -1496,12 +1496,13 @@ local material = {}
 --- A parameter the template declares, or a built-in template's own setting (a standard material's
 --- base_color, metalness, roughness, emissive, ...; a phong material's diffuse, specular, shininess; a basic,
 --- line or instanced material's color; a points material's color, size and size_attenuation; a standard
---- material's instanced flag): a number, a boolean, a vec2,
+--- material's instanced flag; an eye's pupil_size, iris_color, sclera_color, iris_radius, iris_depth, ior and the rest
+--- of its look): a number, a boolean, a vec2,
 --- vec3 or vec4, or a colour as a vec3 or vec4.
 ---@param name string
 ---@param value number|boolean|vec2|vec3|vec4
 function material:set(name, value) end
---- A declared parameter's components from x on, or nil when the template declares none of that name.
+--- A declared parameter's components from x on (or an eye's look setting), or nil when there is none of that name.
 ---@param name string
 ---@return vec4?
 function material:get(name) end
@@ -1520,7 +1521,8 @@ function material:set_keyword(name, enabled) end
 function material:has_keyword(name) end
 
 materials = {}
---- A new instance of the registered template, owned by the script (and whatever mesh draws with it).
+--- A new instance of the registered template, owned by the script (and whatever mesh draws with it); the "eye" and
+--- "eye_occlusion" templates register the first time.
 ---@param template_name string
 ---@return material
 function materials.create(template_name) end

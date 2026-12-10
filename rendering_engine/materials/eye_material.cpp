@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <string>
 
 #include <assets/material_graph.hpp>
@@ -338,6 +339,107 @@ namespace rendering_engine
             return registered;
         }
         return library.register_template(eye_occlusion_material_template(gpu::bind_group_layout{}));
+    }
+
+    namespace
+    {
+        // Where each setting of an eye_look lives: a number or a colour.
+        struct eye_setting
+        {
+            std::string_view name;
+            float* (*number)(eye_look&);
+            core::math::vec3* (*color)(eye_look&);
+        };
+
+        constexpr eye_setting eye_settings[] = {
+            {"eyeball_radius", [](eye_look& l) { return &l.geometry.eyeball_radius; }, nullptr},
+            {"iris_radius", [](eye_look& l) { return &l.geometry.iris_radius; }, nullptr},
+            {"iris_depth", [](eye_look& l) { return &l.geometry.iris_depth; }, nullptr},
+            {"ior", [](eye_look& l) { return &l.geometry.ior; }, nullptr},
+            {"iris_color", nullptr, [](eye_look& l) { return &l.iris_color; }},
+            {"pupil_size", [](eye_look& l) { return &l.pupil_size; }, nullptr},
+            {"iris_concavity", [](eye_look& l) { return &l.iris_concavity; }, nullptr},
+            {"limbus_width", [](eye_look& l) { return &l.limbus_width; }, nullptr},
+            {"limbus_darkness", [](eye_look& l) { return &l.limbus_darkness; }, nullptr},
+            {"iris_map_pupil", [](eye_look& l) { return &l.iris_map_pupil; }, nullptr},
+            {"sclera_color", nullptr, [](eye_look& l) { return &l.sclera_color; }},
+            {"sclera_roughness", [](eye_look& l) { return &l.sclera_roughness; }, nullptr},
+            {"scatter_color", nullptr, [](eye_look& l) { return &l.scatter_color; }},
+            {"scatter_radius", [](eye_look& l) { return &l.scatter_radius; }, nullptr},
+            {"cornea_roughness", [](eye_look& l) { return &l.cornea_roughness; }, nullptr},
+            {"wetness", [](eye_look& l) { return &l.wetness; }, nullptr},
+        };
+
+        constexpr auto eye_setting_names = []
+        {
+            std::array<std::string_view, std::size(eye_settings)> names{};
+            for (std::size_t i = 0; i < names.size(); ++i)
+            {
+                names[i] = eye_settings[i].name;
+            }
+            return names;
+        }();
+
+        const eye_setting* find_eye_setting(std::string_view name)
+        {
+            for (const eye_setting& setting : eye_settings)
+            {
+                if (setting.name == name)
+                {
+                    return &setting;
+                }
+            }
+            return nullptr;
+        }
+    } // namespace
+
+    std::span<const std::string_view> eye_look_setting_names()
+    {
+        return eye_setting_names;
+    }
+
+    uint32_t eye_look_setting_width(std::string_view name)
+    {
+        const eye_setting* setting = find_eye_setting(name);
+        if (setting == nullptr)
+        {
+            return 0;
+        }
+        return setting->number != nullptr ? 1u : 3u;
+    }
+
+    bool set_eye_look_setting(eye_look& look, std::string_view name, const core::math::vec4& value)
+    {
+        const eye_setting* setting = find_eye_setting(name);
+        if (setting == nullptr)
+        {
+            return false;
+        }
+        if (setting->number != nullptr)
+        {
+            *setting->number(look) = value.x;
+        }
+        else
+        {
+            *setting->color(look) = core::math::vec3{value.x, value.y, value.z};
+        }
+        return true;
+    }
+
+    std::optional<core::math::vec4> eye_look_setting(const eye_look& look, std::string_view name)
+    {
+        const eye_setting* setting = find_eye_setting(name);
+        if (setting == nullptr)
+        {
+            return std::nullopt;
+        }
+        eye_look copy = look;
+        if (setting->number != nullptr)
+        {
+            return core::math::vec4{*setting->number(copy), 0.0f, 0.0f, 0.0f};
+        }
+        const core::math::vec3 color = *setting->color(copy);
+        return core::math::vec4{color.x, color.y, color.z, 0.0f};
     }
 
     void set_eye_look(material& mat, const eye_look& look)

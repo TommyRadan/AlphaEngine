@@ -158,6 +158,7 @@ a mesh reference names the mesh by its asset-cache key, and a load rebuilds a pr
 a mesh's material is a description, `"standard"`, `"phong"`, `"basic"` or `"graph"`:
 an instance of a material graph's template, named by the graph's path under `shaders/` or its GUID, whose template registers the first time a load names it,
 with a field for each of the graph's parameters, texture slots and keywords of its own (`runtime::graph_material_description`, `acquire_graph_material` in `runtime/scene_assets.hpp`);
+or `"eye"` and `"eye_occlusion"`, an eyeball and the shell over it (`rendering_engine/materials/eye_material.hpp`), by their look's settings and maps, whose templates register the first time a load names them;
 an object type with fields beyond its own (`type_info::instance_fields`) is read and written with them (`type_info::extra_fields_of`);
 
 **save games** (`runtime/save_game.hpp`, `runtime::save_games`, owned as `engine::saves`) save the loaded levels as a difference against their level files:

@@ -287,6 +287,7 @@ so the components reach it through `scene::world()` rather than a global.
   Two more register with the library the first time something asks for them, so a game without eyes compiles none of their shaders (`materials/eye_material.hpp`):
   - `eye` (`eye_material`, `shaders/materials/eye.hlsl`), one eyeball looking along its node's +X, the engine's forward axis: the view ray bent by the cornea onto the iris plane behind it (the CPU twin, `eye_refracted_iris_point`, device-free and unit-tested), the iris lit through its concave normal, the sclera through a scattering profile, the limbal ring, and a clear coat, the tear film, over all of it;
     its vertex stage hands the fragment stage the node's frame (`AE_OBJECT_FRAME` in `shaders/include/lit_vertex.hlsli`);
+    a material graph whose `shading_model` is `"eye"` is shaded by the same model (`shaders/include/eye_shading.hlsli`), its outputs colouring the iris and the sclera and its instances `eye_material`s;
   - `eye_occlusion` (`shaders/materials/eye_occlusion.hlsl`), a shell over the eye multiplied over it, darkening it under the lids and at its corners.
 - **`renderables/`** — what is drawn in the scene: the mesh sources (`mesh_source.hpp`) a `runtime::renderable_component` puts in a scene — `instanced_mesh`,
   `line_mesh` and `point_cloud` — which describe their geometry and material for a mesh proxy and upload the geometry when it is set
