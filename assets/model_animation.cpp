@@ -4,12 +4,115 @@
 #include <assets/model_animation.hpp>
 
 #include <algorithm>
+#include <tuple>
 #include <utility>
+
+#include <core/math/constants.hpp>
 
 #include <nlohmann/json.hpp>
 
 namespace assets
 {
+    namespace
+    {
+        // A face joint's object of the meta's face: its node, its axes and its angle in degrees, @p angle by
+        // default.
+        bool
+        read_face_joint(const nlohmann::json& entry, const char* key, float angle, face_joint& out, std::string& error)
+        {
+            const std::string where = std::string{"\"animation.face."} + key + "\"";
+            if (!entry.is_object())
+            {
+                error = where + " is not an object";
+                return false;
+            }
+            const auto joint = entry.find("joint");
+            if (joint == entry.end() || !joint->is_string() || joint->get_ref<const std::string&>().empty())
+            {
+                error = where + " has no \"joint\" naming a node";
+                return false;
+            }
+            out.joint = joint->get<std::string>();
+            for (const auto& [name, axis] :
+                 {std::pair{"pitch_axis", &out.pitch_axis}, std::pair{"yaw_axis", &out.yaw_axis}})
+            {
+                const auto value = entry.find(name);
+                if (value == entry.end())
+                {
+                    continue;
+                }
+                if (!value->is_array() || value->size() != 3 ||
+                    !std::all_of(value->begin(), value->end(), [](const nlohmann::json& v) { return v.is_number(); }))
+                {
+                    error = where + "'s \"" + name + "\" is not an array of three numbers";
+                    return false;
+                }
+                const core::math::vec3 read{
+                    (*value)[0].get<float>(), (*value)[1].get<float>(), (*value)[2].get<float>()};
+                if (!(core::math::length(read) > 0.0f))
+                {
+                    error = where + "'s \"" + name + "\" has no length";
+                    return false;
+                }
+                *axis = core::math::normalize(read);
+            }
+            const auto degrees = entry.find("angle");
+            if (degrees != entry.end() && !degrees->is_number())
+            {
+                error = where + "'s \"angle\" is not a number";
+                return false;
+            }
+            out.angle = (degrees != entry.end() ? degrees->get<float>() : angle) * core::math::pi / 180.0f;
+            return true;
+        }
+
+        // The meta's face object into @p face.
+        bool read_face(const nlohmann::json& entry, face_map& face, std::string& error)
+        {
+            if (!entry.is_object())
+            {
+                error = "\"animation.face\" is not an object";
+                return false;
+            }
+            face.present = true;
+            if (entry.contains("shapes"))
+            {
+                const nlohmann::json& shapes = entry["shapes"];
+                if (!shapes.is_object())
+                {
+                    error = "\"animation.face.shapes\" is not an object of shapes' morph targets";
+                    return false;
+                }
+                for (const auto& [shape_name, target] : shapes.items())
+                {
+                    const std::optional<face_shape> shape = find_face_shape(shape_name);
+                    if (!shape.has_value())
+                    {
+                        error =
+                            "\"animation.face.shapes\" names '" + shape_name + "', which is no shape of the face rig";
+                        return false;
+                    }
+                    if (!target.is_string() || target.get_ref<const std::string&>().empty())
+                    {
+                        error = "the face shape '" + shape_name + "' is not mapped to a morph target's name";
+                        return false;
+                    }
+                    face.targets[static_cast<std::size_t>(*shape)] = target.get<std::string>();
+                }
+            }
+            for (const auto& [key, joint, angle] : {std::tuple{"jaw", &face.jaw, 25.0f},
+                                                    std::tuple{"left_eye", &face.left_eye, 30.0f},
+                                                    std::tuple{"right_eye", &face.right_eye, 30.0f}})
+            {
+                if (entry.contains(key) && !read_face_joint(entry[key], key, angle, *joint, error))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+    } // namespace
+
     std::optional<model_animation_settings> read_model_animation_settings(const nlohmann::json& settings,
                                                                           std::string& error)
     {
@@ -110,6 +213,10 @@ namespace assets
                              read.humanoid.end(),
                              [](const auto& a, const auto& b) { return a.first < b.first; });
         }
+        if (animation.contains("face") && !read_face(animation["face"], read.face, error))
+        {
+            return std::nullopt;
+        }
         if (animation.contains("compression"))
         {
             const nlohmann::json& compression = animation["compression"];
@@ -184,6 +291,32 @@ namespace assets
             rig[bone] = static_cast<std::size_t>(node - document.nodes.begin());
         }
         document.humanoid = rig;
+        return unmatched;
+    }
+
+    std::vector<std::string> apply_face_rig(gltf_document& document, const model_animation_settings& settings)
+    {
+        std::vector<std::string> unmatched;
+        if (!settings.face.present)
+        {
+            return unmatched;
+        }
+        document.face = settings.face;
+        for (face_joint* joint : {&document.face.jaw, &document.face.left_eye, &document.face.right_eye})
+        {
+            if (joint->joint.empty())
+            {
+                continue;
+            }
+            const bool found = std::any_of(document.nodes.begin(),
+                                           document.nodes.end(),
+                                           [joint](const gltf_node& n) { return n.name == joint->joint; });
+            if (!found)
+            {
+                unmatched.push_back(joint->joint);
+                *joint = face_joint{};
+            }
+        }
         return unmatched;
     }
 } // namespace assets

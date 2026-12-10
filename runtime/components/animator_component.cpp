@@ -96,6 +96,12 @@ namespace runtime
             std::vector<float> graph_weights;
             std::vector<float> graph_previous_weights;
             bool graph_driven{false};
+
+            // The mesh's targets' names, by which a graph layer's morph mask
+            // finds them, and the target each shape of the face rig is,
+            // taken on the main thread whenever the mesh's targets change.
+            std::vector<std::string> names;
+            assets::face_targets face;
         };
 
         struct machine_state
@@ -181,6 +187,14 @@ namespace runtime
 
         std::vector<layer> layers;
         std::vector<node_binding> node_bindings;
+
+        // The face layer: the face asset's expressions and the shapes'
+        // weights they give at the frame being applied, and the joints the
+        // face turns (the jaw, the left eye, the right eye; no_joint where
+        // the face rig maps none), found once the face is set.
+        animation::face_state face;
+        animation::face_shape_weights face_shapes{};
+        std::array<std::size_t, 3> face_joints{no_joint, no_joint, no_joint};
 
         // Per IK solver of the graph: the target game code gave it, and for
         // foot placement the eased offset of the ground under it from the
@@ -434,7 +448,8 @@ namespace runtime
             for (morph_binding& binding : morph_bindings)
             {
                 std::swap(binding.graph_previous_weights, binding.graph_weights);
-                binding.graph_driven = graph.evaluate_weights(binding.joint, binding.rest, binding.graph_weights);
+                binding.graph_driven =
+                    graph.evaluate_weights(binding.joint, binding.rest, binding.graph_weights, binding.names);
                 if (binding.graph_previous_weights.size() != binding.graph_weights.size())
                 {
                     binding.graph_previous_weights = binding.graph_weights;
@@ -455,7 +470,8 @@ namespace runtime
             graph_previous_pose = graph_pose;
             for (morph_binding& binding : morph_bindings)
             {
-                binding.graph_driven = graph.evaluate_weights(binding.joint, binding.rest, binding.graph_weights);
+                binding.graph_driven =
+                    graph.evaluate_weights(binding.joint, binding.rest, binding.graph_weights, binding.names);
                 binding.graph_previous_weights = binding.graph_weights;
             }
             needs_apply = true;
@@ -634,6 +650,68 @@ namespace runtime
             animation::blend_clip_weights(weight_samples, b.joint, b.rest, count, weights);
         }
 
+        // Whether @p joint is one the face turns.
+        bool is_face_joint(std::size_t joint) const noexcept
+        {
+            return joint != no_joint && std::find(face_joints.begin(), face_joints.end(), joint) != face_joints.end();
+        }
+
+        // Finds the joints the skeleton's face rig turns.
+        void find_face_joints()
+        {
+            face_joints.fill(no_joint);
+            if (!skeleton)
+            {
+                return;
+            }
+            const assets::face_map& map = skeleton->face();
+            const std::array<const assets::face_joint*, 3> joints{&map.jaw, &map.left_eye, &map.right_eye};
+            for (std::size_t k = 0; k < joints.size(); ++k)
+            {
+                if (!joints[k]->joint.empty())
+                {
+                    face_joints[k] = skeleton->find_joint(joints[k]->joint);
+                }
+            }
+        }
+
+        // Turns the jaw and the eyes in `pose` by the face's shapes: the jaw
+        // open and to the face's left, each eye up and to the face's left.
+        void turn_face_joints()
+        {
+            using assets::face_shape;
+            const auto at = [this](face_shape shape) { return face_shapes[static_cast<std::size_t>(shape)]; };
+            const assets::face_map& map = skeleton->face();
+            const std::array<const assets::face_joint*, 3> joints{&map.jaw, &map.left_eye, &map.right_eye};
+            const std::array<float, 3> pitch{at(face_shape::jaw_open),
+                                             at(face_shape::eye_look_up_left) - at(face_shape::eye_look_down_left),
+                                             at(face_shape::eye_look_up_right) - at(face_shape::eye_look_down_right)};
+            const std::array<float, 3> yaw{at(face_shape::jaw_left) - at(face_shape::jaw_right),
+                                           at(face_shape::eye_look_out_left) - at(face_shape::eye_look_in_left),
+                                           at(face_shape::eye_look_in_right) - at(face_shape::eye_look_out_right)};
+            for (std::size_t k = 0; k < joints.size(); ++k)
+            {
+                const std::size_t joint = face_joints[k];
+                if (joint < pose.size() && (pitch[k] != 0.0f || yaw[k] != 0.0f))
+                {
+                    pose[joint].rotation =
+                        pose[joint].rotation * animation::face_joint_turn(*joints[k], pitch[k], yaw[k]);
+                }
+            }
+        }
+
+        // Takes the names of @p mesh's targets into @p binding and resolves
+        // the skeleton's face rig against them.
+        void take_targets(morph_binding& binding, const mesh_component& mesh) const
+        {
+            const std::span<const std::string> names = mesh.morph_target_names();
+            binding.names.assign(names.begin(), names.end());
+            binding.names.resize(mesh.morph_target_count());
+            binding.face = skeleton && skeleton->face().present
+                               ? assets::resolve_face_targets(skeleton->face(), binding.names)
+                               : assets::face_targets{};
+        }
+
         void apply(double alpha)
         {
             if (!skeleton || !needs_apply)
@@ -668,6 +746,16 @@ namespace runtime
                 blend_override();
             }
 
+            // The face layer: its shapes' weights at this frame, and its jaw
+            // and eyes turned by them over the pose.
+            const bool face_on = face.asset() != nullptr;
+            const bool face_changing = face_on && face.changing();
+            if (face_on)
+            {
+                face.shapes(static_cast<float>(std::clamp(alpha, 0.0, 1.0)), face_shapes);
+                turn_face_joints();
+            }
+
             for (const node_binding& binding : node_bindings)
             {
                 node* target = binding.target.get();
@@ -676,7 +764,8 @@ namespace runtime
                     continue;
                 }
                 const bool is_animated = (binding.joint < animated.size() && animated[binding.joint]) ||
-                                         (binding.joint < rig_moved.size() && rig_moved[binding.joint]);
+                                         (binding.joint < rig_moved.size() && rig_moved[binding.joint]) ||
+                                         (face_on && is_face_joint(binding.joint));
                 const bool posed_by_override = overridden && override_slot[binding.joint] != no_joint;
                 const bool released =
                     !posed_by_override && binding.joint < override_written.size() && override_written[binding.joint];
@@ -726,40 +815,61 @@ namespace runtime
 
             for (morph_binding& binding : morph_bindings)
             {
-                if (binding.joint >= weights_animated.size() || !weights_animated[binding.joint])
-                {
-                    continue;
-                }
                 node* mesh_node = binding.mesh_node.get();
                 mesh_component* mesh = mesh_node != nullptr ? mesh_node->get_component<mesh_component>() : nullptr;
                 if (mesh == nullptr || mesh->is_empty() || mesh->morph_target_count() == 0)
                 {
                     continue;
                 }
+                const std::size_t count = mesh->morph_target_count();
+                if (binding.names.size() != count)
+                {
+                    take_targets(binding, *mesh);
+                }
+                const bool faced = face_on && (face.active() || face_changing) && binding.face.count() > 0;
+                bool driven = false;
                 if (!graph_playing)
                 {
-                    evaluate_weights(binding, mesh->morph_target_count(), std::clamp(alpha, 0.0, 1.0));
-                    mesh->set_morph_weights(weights);
+                    driven = binding.joint < weights_animated.size() && weights_animated[binding.joint];
+                    if (driven)
+                    {
+                        evaluate_weights(binding, count, std::clamp(alpha, 0.0, 1.0));
+                    }
+                }
+                else
+                {
+                    if (binding.rest.size() != count)
+                    {
+                        // A mesh that had no targets when it was bound: its rest
+                        // weights are what it holds now, which the graph's next
+                        // step evaluates against.
+                        binding.rest.assign(mesh->morph_weights().begin(), mesh->morph_weights().end());
+                        binding.rest.resize(count, 0.0f);
+                        continue;
+                    }
+                    driven = binding.graph_driven && binding.graph_weights.size() == binding.rest.size();
+                    if (driven)
+                    {
+                        const float t = static_cast<float>(std::clamp(alpha, 0.0, 1.0));
+                        weights.resize(binding.graph_weights.size());
+                        for (std::size_t w = 0; w < weights.size(); ++w)
+                        {
+                            weights[w] = math::lerp(binding.graph_previous_weights[w], binding.graph_weights[w], t);
+                        }
+                    }
+                }
+                if (!driven && !faced)
+                {
                     continue;
                 }
-                if (binding.rest.size() != mesh->morph_target_count())
+                if (!driven)
                 {
-                    // A mesh that had no targets when it was bound: its rest
-                    // weights are what it holds now, which the graph's next
-                    // step evaluates against.
-                    binding.rest.assign(mesh->morph_weights().begin(), mesh->morph_weights().end());
-                    binding.rest.resize(mesh->morph_target_count(), 0.0f);
-                    continue;
+                    weights.assign(binding.rest.begin(), binding.rest.end());
+                    weights.resize(count, 0.0f);
                 }
-                if (!binding.graph_driven || binding.graph_weights.size() != binding.rest.size())
+                if (faced)
                 {
-                    continue;
-                }
-                const float t = static_cast<float>(std::clamp(alpha, 0.0, 1.0));
-                weights.resize(binding.graph_weights.size());
-                for (std::size_t w = 0; w < weights.size(); ++w)
-                {
-                    weights[w] = math::lerp(binding.graph_previous_weights[w], binding.graph_weights[w], t);
+                    animation::add_face_shapes(face_shapes, binding.face, weights);
                 }
                 mesh->set_morph_weights(weights);
             }
@@ -768,8 +878,9 @@ namespace runtime
             // render frame samples at another alpha, so keep applying; a
             // graph is evaluated anew at every step. A held pose is written
             // once; a pose override is laid over it at every step.
-            needs_apply = overridden || (interval <= 1 &&
-                                         (graph_playing || std::any_of(layers.begin(), layers.end(), interpolating)));
+            needs_apply =
+                overridden || face_changing ||
+                (interval <= 1 && (graph_playing || std::any_of(layers.begin(), layers.end(), interpolating)));
         }
 
         // Lays the pose override over `pose`: each overridden joint's
@@ -869,6 +980,7 @@ namespace runtime
         std::size_t current_state{no_clip};
         animation::graph_instance graph;
         std::optional<bool> update_lod;
+        animation::face_state face;
     };
 
     std::shared_ptr<const animator_component::playback_state> animator_component::playback_snapshot() const
@@ -882,7 +994,8 @@ namespace runtime
                                                                      m_impl->transitions,
                                                                      m_impl->current_state,
                                                                      m_impl->graph,
-                                                                     m_impl->update_lod});
+                                                                     m_impl->update_lod,
+                                                                     m_impl->face});
     }
 
     void animator_component::restore_playback(const std::shared_ptr<const playback_state>& state)
@@ -900,6 +1013,8 @@ namespace runtime
         m_impl->layers = state->layers;
         m_impl->graph = state->graph;
         m_impl->update_lod = state->update_lod;
+        m_impl->face = state->face;
+        m_impl->find_face_joints();
         m_impl->ik_goals.assign(m_impl->graph.ik_count(), impl::ik_goal{});
         if (m_impl->graph.is_valid())
         {
@@ -926,9 +1041,44 @@ namespace runtime
         if (const mesh_component* mesh = mesh_node.get_component<mesh_component>(); mesh != nullptr)
         {
             binding.rest.assign(mesh->morph_weights().begin(), mesh->morph_weights().end());
+            m_impl->take_targets(binding, *mesh);
         }
         m_impl->morph_bindings.push_back(std::move(binding));
         m_impl->needs_apply = true;
+    }
+
+    void animator_component::set_face(std::shared_ptr<const assets::face_asset> face)
+    {
+        m_impl->face.set_asset(std::move(face));
+        m_impl->find_face_joints();
+        m_impl->needs_apply = true;
+    }
+
+    const std::shared_ptr<const assets::face_asset>& animator_component::face() const noexcept
+    {
+        return m_impl->face.asset();
+    }
+
+    bool animator_component::set_expression(std::string_view name, float weight, float seconds)
+    {
+        if (!m_impl->face.set_expression(name, weight, seconds))
+        {
+            return false;
+        }
+        m_impl->needs_apply = true;
+        return true;
+    }
+
+    float animator_component::expression(std::string_view name) const noexcept
+    {
+        return m_impl->face.expression(name);
+    }
+
+    float animator_component::face_shape(assets::face_shape shape) const
+    {
+        animation::face_shape_weights shapes{};
+        m_impl->face.shapes(1.0f, shapes);
+        return shapes[static_cast<std::size_t>(shape)];
     }
 
     bool animator_component::set_graph(std::shared_ptr<const animation::animation_graph> graph)
@@ -1843,6 +1993,11 @@ namespace runtime
             ++state.updates;
             state.fired.clear();
             state.advance(std::max(delta_seconds, 0.0));
+            if (state.face.asset() != nullptr)
+            {
+                state.face.advance(static_cast<float>(std::max(delta_seconds, 0.0)));
+                state.needs_apply = state.needs_apply || state.face.changing();
+            }
             if (state.graph.is_valid())
             {
                 state.advance_graph(std::max(delta_seconds, 0.0));

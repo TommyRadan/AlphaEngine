@@ -20,6 +20,7 @@
 #include <vector>
 
 #include <assets/color.hpp>
+#include <assets/face_rig.hpp>
 #include <assets/humanoid_rig.hpp>
 #include <assets/image.hpp>
 #include <assets/mesh_data.hpp>
@@ -429,6 +430,10 @@ namespace assets
         // The node each bone of the humanoid rig is, as the model's meta maps
         // them (assets/model_animation.hpp); empty when it maps none.
         humanoid_map humanoid;
+
+        // The face rig the model's meta maps (assets/face_rig.hpp); not
+        // present when it maps none.
+        face_map face;
     };
 
     /**

@@ -17,6 +17,7 @@
 #include <string_view>
 #include <vector>
 
+#include <assets/face_rig.hpp>
 #include <assets/humanoid_rig.hpp>
 #include <core/export.hpp>
 #include <core/math/math.hpp>
@@ -79,13 +80,18 @@ namespace runtime::animation
      * graph name a joint by its humanoid bone (@ref find_joint), so one
      * graph drives every humanoid. A bone mapped to a joint out of range is
      * logged and left out.
+     *
+     * **Face rig.** A skeleton may carry its model's face rig
+     * (assets/face_rig.hpp): the morph target each shape is and its jaw and
+     * eye joints, through which an animator's face drives it.
      */
     struct ALPHA_API skeleton
     {
         skeleton() = default;
         explicit skeleton(std::vector<skeleton_joint> joints,
                           std::vector<skeleton_skin> skins = {},
-                          assets::humanoid_map humanoid = {});
+                          assets::humanoid_map humanoid = {},
+                          assets::face_map face = {});
 
         const std::vector<skeleton_joint>& joints() const noexcept;
         const std::vector<skeleton_skin>& skins() const noexcept;
@@ -99,6 +105,12 @@ namespace runtime::animation
 
         /** @brief The joint of each humanoid bone; empty when the skeleton has no humanoid rig. */
         const assets::humanoid_map& humanoid() const noexcept;
+
+        /** @brief The face rig its model's meta maps; not @c present without one. */
+        const assets::face_map& face() const noexcept
+        {
+            return m_face;
+        }
 
         /**
          * @brief The first joint named @p name, else the joint the humanoid
@@ -140,6 +152,7 @@ namespace runtime::animation
         std::vector<skeleton_joint> m_joints;
         std::vector<skeleton_skin> m_skins;
         assets::humanoid_map m_humanoid;
+        assets::face_map m_face;
 
         // Joint indices with every parent ahead of its children.
         std::vector<std::size_t> m_order;

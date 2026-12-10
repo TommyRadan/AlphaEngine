@@ -382,6 +382,12 @@
  *   runtime/animation/rig_graph.hpp), @c set_rig_input(name, value) (a
  *   number for a scalar input, a @c vec3 for a vector input or a point
  *   input's world position),
+ *   @c set_face(reference) (gives the animator the expressions of a face
+ *   asset, a @c .face.json file named by its path or GUID, over the model's
+ *   face rig, assets/face_rig.hpp; @c nil takes it away),
+ *   @c set_expression(name, weight, seconds) (eases an expression of the
+ *   face; an error without a face or for one it lacks), @c expression(name)
+ *   and @c face_shape(name) (a shape's weight, by ARKit's name),
  *   @c has_graph(), @c set_float(name, v), @c set_int(name, v),
  *   @c set_bool(name, v), @c set_trigger(name), @c reset_trigger(name),
  *   @c parameter(name) (a boolean for a bool or trigger, else a number),

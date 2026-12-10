@@ -72,6 +72,10 @@ It holds:
   `{locale}` and `{id}` replaced and looked for in the locale shown, the locales it falls back to and the default's (`dialogue_audio_candidates`), a silent line lasting its duration or its text's time (`dialogue_text_seconds`),
   read from a `.dialogue.json` file by `parse_dialogue`, which the asset database claims for the `dialogue` importer and the cook checks and copies;
   the player is `runtime/dialogue.hpp`);
+- face rigs (`face_rig.hpp`: the 52 shapes of ARKit's blend shapes, `face_shape`, and one model's `face_map`, each shape's morph target by name and its jaw and eye joints with their axes and angles,
+  read from its meta's `animation.face` (`model_animation.hpp`, `apply_face_rig`) and carried by the cooked model, and `resolve_face_targets`, the target each shape is on one mesh, by the map's name, else by ARKit's)
+  and face assets (`face_asset.hpp`: a face's expressions, each a set of weights over the shapes, read from a `.face.json` file by `parse_face_asset`,
+  which the asset database claims for the `face` importer and the cook checks and copies; the runtime is `runtime/animation/face.hpp`);
 - physics material assets (`physics_material.hpp`, with the engine's physics only: `assets::physics_material`, a surface's friction and restitution and how each combines with another surface's,
   `physics_combine`, read from a `.physmat.json` file by `parse_physics_material`, which the asset database claims for the `physics_material` importer and the cook checks and copies,
   and `combine_physics_values`, the combination itself);
@@ -164,7 +168,8 @@ It holds:
     given lightmap UVs first (`lightmap_uv.hpp`, through xatlas: the glTF's `TEXCOORD_1` when it has one inside [0, 1], else charts cut, flattened and packed into the unit square for a lightmap of about the meta's `lightmap_resolution`,
     the vertices on their seams split and the morph targets with them, the same every time, in `mesh_data::lightmap_uvs`, a stream beside the vertex records that the optimiser moves with them and every level of detail shares),
     its animations given the events its meta lists (`model_animation.hpp`: `animation.events`, by animation name, which a tools build's loose import applies as well),
-    its humanoid rig the meta maps (`animation.humanoid`: each bone of the humanoid rig, `humanoid_rig.hpp`, named by the node it is, resolved to the document's nodes as `gltf_document::humanoid` by `apply_humanoid_rig`, a tools build's loose import as well, and carried by the cooked model, so the model's skeleton knows its hips, legs and feet for retargeting, `runtime/animation/retarget.hpp`)
+    its humanoid rig the meta maps (`animation.humanoid`: each bone of the humanoid rig, `humanoid_rig.hpp`, named by the node it is, resolved to the document's nodes as `gltf_document::humanoid` by `apply_humanoid_rig`, a tools build's loose import as well, and carried by the cooked model, so the model's skeleton knows its hips, legs and feet for retargeting, `runtime/animation/retarget.hpp`),
+    its face rig the meta maps (`animation.face`, `face_rig.hpp`, the loose import's as well)
     and compressed within an error bound (`animation_compression.hpp`, in the manner of ACL: each channel fitted to the fewest keys a linear blend reproduces
     and quantised to 16 bits per component of its range, or kept as floats when its range is too wide, held so that no joint, and no point 3 cm from one, moves more than `max_error`,
     0.1 mm by default, from where the source puts it, measured in the model's space at every source key and halfway between;

@@ -427,7 +427,7 @@ root `CLAUDE.md`): without one, its directory, its components (`rigidbody`, `col
 its pose sampled between the last two steps in the `animation` stage) and `runtime::instantiate_gltf` builds from an imported document's skins and animations
 (`runtime::gltf_skeleton` and `runtime::gltf_clips` build them alone, the skeleton carrying the document's humanoid rig,
 so `skeleton::find_joint` finds a joint by the humanoid bone it is when no joint has the name, and a graph naming `hips` or `left_foot` drives every rig that maps them);
-and the **animation graph** (`animation_graph.hpp`: parameters, layers that override or add over the ones before them by weight and joint mask,
+and the **animation graph** (`animation_graph.hpp`: parameters, layers that override or add over the ones before them by weight, joint mask and morph-target mask (a layer's `morph_mask`, the targets it reaches on every mesh by a shape of the face rig or a target's name, whatever its joint mask),
 each a state machine whose states play a clip, a 1D or 2D blend space or a motion database (motion matching, below) and whose transitions cross-fade or inertialize on conditions, exit times and interruption rules, read from a `.animgraph.json` asset,
 which the asset database gives a GUID and the cook copies, with `load_animation_graph` or, by path or GUID, `load_animation_graph_reference`),
 which a character plays through a `graph_instance` of its own (`graph_instance.hpp`: its parameter values and its layers' states, evaluated into a local pose and morph-target weights):
@@ -448,6 +448,10 @@ lays it along the slope and lowers the pelvis for the lowest foot (`foot_placeme
 **full-body IK** (`full_body_ik.hpp`) solves the graph's `full_body` solvers together, after the others, as effectors on any joints (a position, an optional rotation, a weight eased over the solver's `blend_time`):
 a position-based solve over the chains from the effectors up to the pelvis that keeps every bone's length, moves the pelvis and spine by their stiffness and holds each joint to the cone or hinge of the skeleton's ragdoll asset where the graph names one (`full_body_ik_settings`),
 in a fixed number of passes, and a full-body foot that stands on the ground takes its target from foot placement with the pelvis left to the solve.
+
+**Faces** (`face.hpp`): a model whose meta maps the face rig (`assets/face_rig.hpp`: ARKit's 52 shapes onto its morph targets, its jaw and eyes onto its joints) gives its skeleton the map, and `animator_component::set_face` gives the animator a face asset's expressions (`assets/face_asset.hpp`, `load_face_asset`; Lua's animator `set_face`),
+a `face_state` easing each one to the weight `set_expression` asks over the seconds it asks, at the fixed step (Lua's `set_expression(name, weight, seconds)`);
+`apply` blends the shapes' weights between the last two steps, adds them over the weights the clips or the graph give each bound mesh's morph targets, through the targets the mesh's names resolve the face rig to, and turns the jaw and eyes over the pose by them (`face_joint_turn`).
 
 **Motion matching** (`motion_matching.hpp`): a graph state whose motion is a `motion_matching` one plays the frames of a motion database (`assets/motion_database.hpp`) in place of a clip,
 one clip of it at a time, and every `search_interval` seconds, or when its clip runs out of frames, measures the frame playing, puts the trajectory it is asked to follow in place of the frame's own,

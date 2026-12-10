@@ -40,6 +40,7 @@
 #include <assets/dialogue.hpp>
 #include <assets/engine_content.hpp>
 #include <assets/env_query.hpp>
+#include <assets/face_asset.hpp>
 #include <assets/fracture.hpp>
 #include <assets/gltf_importer.hpp>
 #include <assets/hlod_build.hpp>
@@ -209,7 +210,7 @@ namespace assets
             gltf_import_options import_options;
             import_options.lightmap_uvs = lightmap->enabled;
             gltf_document document = import_gltf(source, import_options);
-            // The meta's animation events and humanoid rig go into the cooked
+            // The meta's animation events, humanoid rig and face rig go into the cooked
             // model, which a cooked build reads them from.
             for (const std::string& clip : apply_animation_events(document, *animation))
             {
@@ -218,6 +219,10 @@ namespace assets
             for (const std::string& node : apply_humanoid_rig(document, *animation))
             {
                 LOG_WRN("cook: %s: no node is named '%s'; its humanoid bone is left out", label.c_str(), node.c_str());
+            }
+            for (const std::string& node : apply_face_rig(document, *animation))
+            {
+                LOG_WRN("cook: %s: no node is named '%s'; its face joint is left out", label.c_str(), node.c_str());
             }
             if (lightmap->enabled)
             {
@@ -492,7 +497,7 @@ namespace assets
         // (an engine's or a plugin's, which is copied rather than given
         // HLODs), a particle effect and a physics material (with the
         // engine's physics) are parsed, as are a sequence, a sound
-        // container, music, dialogue and an audio graph (compiled), a material graph
+        // container, music, dialogue, an audio graph (compiled) and a face, a material graph
         // has to generate its shader and a visual script its Lua; every
         // other asset passes.
         bool check_asset(const std::filesystem::path& file, const std::string& label, const std::string& importer)
@@ -500,7 +505,7 @@ namespace assets
             if (importer == "behavior_tree" || importer == "env_query" || importer == "state_tree" ||
                 importer == "world" || importer == "material_graph" || importer == "visual_script" ||
                 importer == "sequence" || importer == "particle_effect" || importer == "sound" || importer == "music" ||
-                importer == "dialogue" || importer == "audio_graph")
+                importer == "dialogue" || importer == "audio_graph" || importer == "face")
             {
                 std::string text;
                 std::string error;
@@ -544,6 +549,11 @@ namespace assets
                 }
 #endif
                 if (importer == "dialogue" && !parse_dialogue(text, label, error).has_value())
+                {
+                    LOG_ERR("cook: %s", error.c_str());
+                    return false;
+                }
+                if (importer == "face" && !parse_face_asset(text, label, error).has_value())
                 {
                     LOG_ERR("cook: %s", error.c_str());
                     return false;

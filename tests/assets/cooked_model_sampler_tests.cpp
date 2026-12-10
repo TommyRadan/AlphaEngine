@@ -74,8 +74,9 @@ TEST_CASE("cooked model: each texture keeps its sampler")
 TEST_CASE("cooked model: a version without samplers reads its textures with the default, and an unknown one is refused")
 {
     // One texture and nothing after it: its sampler is the texture's last
-    // five bytes, 16 bytes from the end (the empty image, skin and animation
-    // sections after the textures, and the humanoid rig's empty count).
+    // five bytes, 17 bytes from the end (the empty image, skin and animation
+    // sections after the textures, the humanoid rig's empty count and the
+    // face rig's absent byte).
     assets::gltf_document source;
     source.identity = "models/samplers.glb";
     assets::gltf_texture clamped;
@@ -85,15 +86,15 @@ TEST_CASE("cooked model: a version without samplers reads its textures with the 
     const std::vector<std::byte> current = assets::write_cooked_model(source, core::os::utf8_path("/content"));
     constexpr std::size_t version_at = 8;
     constexpr std::size_t sampler_size = 5;
-    const std::size_t sampler_at = current.size() - 16 - sampler_size;
+    const std::size_t sampler_at = current.size() - 17 - sampler_size;
     REQUIRE(current[sampler_at] == std::byte{1});     // clamp_to_edge
     REQUIRE(current[sampler_at + 1] == std::byte{2}); // mirrored_repeat
     REQUIRE(current[sampler_at - 1] == std::byte{static_cast<uint8_t>(assets::color_space::linear)});
 
-    // Version 5: the same texture without its sampler, and no humanoid rig
-    // after the animations.
+    // Version 5: the same texture without its sampler, and no humanoid or
+    // face rig after the animations.
     std::vector<std::byte> version_5 = current;
-    version_5.resize(version_5.size() - sizeof(uint32_t));
+    version_5.resize(version_5.size() - sizeof(uint32_t) - 1);
     version_5.erase(version_5.begin() + static_cast<std::ptrdiff_t>(sampler_at),
                     version_5.begin() + static_cast<std::ptrdiff_t>(sampler_at + sampler_size));
     const uint32_t five = 5;

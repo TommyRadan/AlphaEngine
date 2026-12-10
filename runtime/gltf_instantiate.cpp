@@ -182,8 +182,8 @@ namespace runtime
             }
         }
 
-        // Puts an animator on the first spawned root when the model has clips
-        // or skinned meshes: every spawned node follows its joint (the roots
+        // Puts an animator on the first spawned root when the model has clips,
+        // skinned meshes or a face: every spawned node follows its joint (the roots
         // through the up-axis turn), every skinned mesh takes its skin's
         // palette, and the first clip starts looping.
         void attach_animator(spawn_context& ctx)
@@ -192,7 +192,8 @@ namespace runtime
             const bool has_skinned_mesh = std::any_of(ctx.skinned_meshes.begin(),
                                                       ctx.skinned_meshes.end(),
                                                       [](const std::vector<node*>& meshes) { return !meshes.empty(); });
-            if (ctx.skeleton == nullptr || ctx.roots.empty() || (document.animations.empty() && !has_skinned_mesh))
+            if (ctx.skeleton == nullptr || ctx.roots.empty() ||
+                (document.animations.empty() && !has_skinned_mesh && !document.face.present))
             {
                 return;
             }
@@ -223,7 +224,7 @@ namespace runtime
 
     std::shared_ptr<const animation::skeleton> gltf_skeleton(const assets::gltf_document& document)
     {
-        if (document.skins.empty() && document.animations.empty())
+        if (document.skins.empty() && document.animations.empty() && !document.face.present)
         {
             return nullptr;
         }
@@ -250,7 +251,8 @@ namespace runtime
             }
             skins[s].inverse_bind_matrices = source.inverse_bind_matrices;
         }
-        return std::make_shared<const animation::skeleton>(std::move(joints), std::move(skins), document.humanoid);
+        return std::make_shared<const animation::skeleton>(
+            std::move(joints), std::move(skins), document.humanoid, document.face);
     }
 
     std::vector<std::shared_ptr<const animation::animation_clip>> gltf_clips(const assets::gltf_document& document)

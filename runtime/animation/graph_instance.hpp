@@ -378,11 +378,21 @@ namespace runtime::animation
          *        into @p out, @p rest.size() of them, and returns whether any
          *        clip it plays drives that joint's weights (when none does,
          *        @p out is @p rest). @p rest is what the mesh holds where no
-         *        clip drives it (see @ref blend_clip_weights).
+         *        clip drives it (see @ref blend_clip_weights). @p names are
+         *        the mesh's targets' names, in target order, by which a
+         *        layer's morph mask (@ref graph_layer::morph_mask) finds the
+         *        targets it reaches; without them, such a layer reaches none.
          */
-        bool evaluate_weights(std::size_t joint, std::span<const float> rest, std::vector<float>& out);
+        bool evaluate_weights(std::size_t joint,
+                              std::span<const float> rest,
+                              std::vector<float>& out,
+                              std::span<const std::string> names = {});
 
     private:
+        // The morph mask of layer @p layer resolved for the targets @p names: per target, how much the layer reaches
+        // it.
+        const std::vector<float>& morph_mask_factors(std::size_t layer, std::span<const std::string> names);
+
         // One state fading in, playing or fading out on a layer.
         struct active_state
         {
@@ -396,6 +406,14 @@ namespace runtime::animation
             float fade_rate{0.0f};
         };
 
+        // How much a layer's morph mask reaches each target of one mesh,
+        // found by the mesh's targets' names.
+        struct morph_mask_cache
+        {
+            std::vector<std::string> names;
+            std::vector<float> factors;
+        };
+
         struct layer_state
         {
             std::vector<active_state> active;
@@ -405,6 +423,9 @@ namespace runtime::animation
             float weight{1.0f};
             // Per joint, how much the layer reaches it.
             std::vector<float> mask;
+            // Per mesh the layer's morph mask was resolved for, by its
+            // targets' names, how much the layer reaches each target.
+            std::vector<morph_mask_cache> morph_masks;
         };
 
         // One clip under a layer's active states, where it samples and how much it counts.

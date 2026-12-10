@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -1937,7 +1938,60 @@ namespace runtime::animation
         }
     }
 
-    bool graph_instance::evaluate_weights(std::size_t joint, std::span<const float> rest, std::vector<float>& out)
+    const std::vector<float>& graph_instance::morph_mask_factors(std::size_t layer, std::span<const std::string> names)
+    {
+        std::vector<morph_mask_cache>& caches = m_layers[layer].morph_masks;
+        for (const morph_mask_cache& cache : caches)
+        {
+            if (std::equal(cache.names.begin(), cache.names.end(), names.begin(), names.end()))
+            {
+                return cache.factors;
+            }
+        }
+        morph_mask_cache cache;
+        cache.names.assign(names.begin(), names.end());
+        cache.factors.assign(names.size(), 0.0f);
+        const assets::face_targets shapes =
+            m_skeleton ? assets::resolve_face_targets(m_skeleton->face(), names) : assets::face_targets{};
+        for (const morph_mask_entry& entry : m_graph->layers[layer].morph_mask)
+        {
+            const auto reach = [&cache, &entry](std::size_t target)
+            {
+                if (target < cache.factors.size())
+                {
+                    cache.factors[target] = std::max(cache.factors[target], entry.weight);
+                }
+            };
+            if (entry.face)
+            {
+                for (const std::size_t target : shapes.indices)
+                {
+                    reach(target);
+                }
+                continue;
+            }
+            const std::optional<assets::face_shape> shape = assets::find_face_shape(entry.target);
+            if (shape.has_value() && shapes[*shape] != assets::face_targets::npos)
+            {
+                reach(shapes[*shape]);
+                continue;
+            }
+            for (std::size_t t = 0; t < names.size(); ++t)
+            {
+                if (names[t] == entry.target)
+                {
+                    reach(t);
+                }
+            }
+        }
+        caches.push_back(std::move(cache));
+        return caches.back().factors;
+    }
+
+    bool graph_instance::evaluate_weights(std::size_t joint,
+                                          std::span<const float> rest,
+                                          std::vector<float>& out,
+                                          std::span<const std::string> names)
     {
         const std::size_t count = rest.size();
         out.assign(rest.begin(), rest.end());
@@ -1949,12 +2003,15 @@ namespace runtime::animation
         for (std::size_t l = 0; l < m_layers.size(); ++l)
         {
             const layer_state& layer = m_layers[l];
+            const bool morph_masked = !m_graph->layers[l].morph_mask.empty();
             const float factor =
-                layer.weight * (layer.mask.empty() || joint >= layer.mask.size() ? 1.0f : layer.mask[joint]);
-            if (factor <= 0.0f)
+                layer.weight *
+                (morph_masked || layer.mask.empty() || joint >= layer.mask.size() ? 1.0f : layer.mask[joint]);
+            if (factor <= 0.0f || (morph_masked && names.size() != count))
             {
                 continue;
             }
+            const std::vector<float>* reach = morph_masked ? &morph_mask_factors(l, names) : nullptr;
             collect_layer(l, m_samples);
             const bool drives = std::any_of(m_samples.begin(),
                                             m_samples.end(),
@@ -1974,8 +2031,9 @@ namespace runtime::animation
             const bool additive = m_graph->layers[l].blend == layer_blend::additive;
             for (std::size_t t = 0; t < count; ++t)
             {
-                out[t] = additive ? out[t] + (m_layer_weights[t] - rest[t]) * factor
-                                  : math::lerp(out[t], m_layer_weights[t], factor);
+                const float target_factor = reach != nullptr ? factor * (*reach)[t] : factor;
+                out[t] = additive ? out[t] + (m_layer_weights[t] - rest[t]) * target_factor
+                                  : math::lerp(out[t], m_layer_weights[t], target_factor);
             }
         }
         if (joint >= m_weight_inertia.size())

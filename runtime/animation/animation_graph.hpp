@@ -234,9 +234,24 @@ namespace runtime::animation
     };
 
     /**
+     * @brief A morph target a layer's morph mask lets through, and how much:
+     *        the target of a name (a shape of the face rig, as the skeleton's
+     *        face maps it, else a target of that name), or with @ref face
+     *        every target the face rig reaches.
+     */
+    struct morph_mask_entry
+    {
+        std::string target;
+        float weight{1.0f};
+        bool face{false};
+    };
+
+    /**
      * @brief One layer of the graph: a state machine, the weight it blends
-     *        by and the joints it reaches (an empty mask reaches every
-     *        joint).
+     *        by, the joints it reaches (an empty mask reaches every joint)
+     *        and the morph targets it reaches: with a morph mask, the ones it
+     *        names, on every mesh, whatever its joint mask; without one, a
+     *        mesh's targets as its node's joint is in the joint mask.
      */
     struct graph_layer
     {
@@ -247,6 +262,7 @@ namespace runtime::animation
         float weight{1.0f};
         layer_blend blend{layer_blend::override_pose};
         std::vector<joint_mask_entry> mask;
+        std::vector<morph_mask_entry> morph_mask;
     };
 
     /** @brief Which part of the root joint's movement root motion takes out of the pose. */
@@ -508,6 +524,7 @@ namespace runtime::animation
      *   "layers": [ {
      *     "name": "base", "weight": 1, "blend": "override",
      *     "mask": [ { "joint": "spine", "weight": 1, "children": true } ],
+     *     "morph_mask": [ { "target": "jawOpen" }, { "face": true, "weight": 0.5 } ],
      *     "entry": "locomotion",
      *     "states": [
      *       { "name": "locomotion", "speed": 1, "speed_parameter": "rate",
@@ -534,6 +551,10 @@ namespace runtime::animation
      * and the tags its clips must and must not carry; not a blend space's
      * child). A
      * transition with no @c "from", or @c "from": "*", leaves any state.
+     * A layer's @c "morph_mask" entry names a @c "target" (a shape of the
+     * face rig or a morph target's name) or sets @c "face" to @c true (every
+     * target the face rig reaches), with a @c "weight" (1 by default); see
+     * @ref graph_layer.
      * A condition's @c "test" is @c "greater", @c "less", @c "equals",
      * @c "not_equals", @c "true" or @c "false" (by default @c "true"), with
      * a @c "value" for the first four. An @c "interruption" is @c "none"

@@ -37,6 +37,10 @@ target_sources(alpha_assets PRIVATE
     engine_content.hpp
     env_query.cpp
     env_query.hpp
+    face_asset.cpp
+    face_asset.hpp
+    face_rig.cpp
+    face_rig.hpp
     foliage.cpp
     foliage.hpp
     foliage_layer.cpp

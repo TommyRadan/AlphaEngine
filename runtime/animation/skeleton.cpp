@@ -16,8 +16,9 @@ namespace runtime::animation
 {
     skeleton::skeleton(std::vector<skeleton_joint> joints,
                        std::vector<skeleton_skin> skins,
-                       assets::humanoid_map humanoid)
-        : m_joints{std::move(joints)}, m_skins{std::move(skins)}, m_humanoid{humanoid}
+                       assets::humanoid_map humanoid,
+                       assets::face_map face)
+        : m_joints{std::move(joints)}, m_skins{std::move(skins)}, m_humanoid{humanoid}, m_face{std::move(face)}
     {
         const std::size_t count = m_joints.size();
 

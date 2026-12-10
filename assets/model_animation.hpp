@@ -18,7 +18,8 @@
  *                 { "time": 0.4, "name": "footstep", "data": "right" } ]
  *     },
  *     "compression": { "max_error": 0.0001, "shell_distance": 0.03 },
- *     "humanoid": { "hips": "pelvis", "left_foot": "ankle.L", "right_foot": "ankle.R" }
+ *     "humanoid": { "hips": "pelvis", "left_foot": "ankle.L", "right_foot": "ankle.R" },
+ *     "face": { "shapes": { "jawOpen": "Mouth_Open" }, "jaw": { "joint": "jaw" } }
  *   }
  * }
  * @endcode
@@ -39,6 +40,10 @@
  * another model's clips on this one through. The import resolves the names
  * to the document's nodes (@ref apply_humanoid_rig), and the cooked model
  * carries them.
+ *
+ * @c face maps the shapes of the face rig (assets/face_rig.hpp) to the
+ * model's morph targets and its jaw and eyes to its nodes, which the import
+ * gives the document (@ref apply_face_rig) and the cooked model carries.
  */
 
 #pragma once
@@ -72,6 +77,9 @@ namespace assets
          *        name, in the rig's bone order; empty when the meta maps none.
          */
         std::vector<std::pair<humanoid_bone, std::string>> humanoid;
+
+        /** @brief The face rig the meta maps (assets/face_rig.hpp); not @c present without a @c face object. */
+        face_map face;
     };
 
     /**
@@ -86,7 +94,12 @@ namespace assets
      *        @c shell_distance is not a number more than 0, or a
      *        @c humanoid that is not an object, names a bone the humanoid rig
      *        does not have, maps a bone to anything but a node's name, or
-     *        maps two bones to one node.
+     *        maps two bones to one node, or a @c face that is not an object,
+     *        whose @c shapes is not an object, names a shape the face rig
+     *        does not have or maps one to anything but a target's name, or
+     *        whose @c jaw, @c left_eye or @c right_eye is not an object with
+     *        a @c joint name, axes of three numbers with a length and a
+     *        numeric @c angle.
      */
     std::optional<model_animation_settings> read_model_animation_settings(const nlohmann::json& settings,
                                                                           std::string& error);
@@ -109,4 +122,13 @@ namespace assets
      *        warn about (their bones are left out).
      */
     std::vector<std::string> apply_humanoid_rig(gltf_document& document, const model_animation_settings& settings);
+
+    /**
+     * @brief Gives @p document the face rig @p settings maps, in
+     *        @c gltf_document::face; leaves the document's face alone when the
+     *        settings have none. Returns the joint names the face uses that no
+     *        node of the document carries, for the caller to warn about (their
+     *        joints are left out).
+     */
+    std::vector<std::string> apply_face_rig(gltf_document& document, const model_animation_settings& settings);
 } // namespace assets

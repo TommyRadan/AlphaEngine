@@ -197,6 +197,9 @@ namespace runtime
          */
         std::size_t find_morph_target(std::string_view name) const noexcept;
 
+        /** @brief The names of the mesh's morph targets, in target order (empty strings for unnamed ones). */
+        std::span<const std::string> morph_target_names() const noexcept;
+
         /**
          * @brief The weights the morph targets are drawn with, one per target
          *        in target order; a target past the end has weight 0.

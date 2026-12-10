@@ -35,9 +35,11 @@
 #include <utility>
 #include <vector>
 
+#include <assets/face_rig.hpp>
 #include <core/math/math.hpp>
 #include <rendering_engine/resources/gltf_model.hpp>
 #include <runtime/animation/animation_graph.hpp>
+#include <runtime/animation/face.hpp>
 #include <runtime/animation/graph_instance.hpp>
 #include <runtime/components/animator_component.hpp>
 #include <runtime/components/behavior_tree_component.hpp>
@@ -293,6 +295,48 @@ namespace
             {
                 raise("the rig graph has no input '" + name + "' of that type");
             }
+        };
+        animator["set_face"] = [](const component_ref& self, const sol::optional<std::string>& path)
+        {
+            auto& component = resolve_as<runtime::animator_component>(self);
+            if (!path)
+            {
+                component.set_face(nullptr);
+                return;
+            }
+            const runtime::engine_services* services = runtime::services_of(self.owner.resolve());
+            std::string error;
+            auto face = runtime::animation::load_face_asset(
+                *path, services != nullptr ? services->asset_database : nullptr, &error);
+            if (face == nullptr)
+            {
+                raise("cannot load the face " + error);
+            }
+            component.set_face(std::move(face));
+        };
+        animator["set_expression"] =
+            [](const component_ref& self, const std::string& name, float weight, const sol::optional<float>& seconds)
+        {
+            auto& component = resolve_as<runtime::animator_component>(self);
+            if (component.face() == nullptr)
+            {
+                raise("the animator has no face to set the expression '" + name + "' on (set_face first)");
+            }
+            if (!component.set_expression(name, weight, seconds.value_or(0.0f)))
+            {
+                raise("the animator's face has no expression named '" + name + "'");
+            }
+        };
+        animator["expression"] = [](const component_ref& self, const std::string& name)
+        { return resolve_as<runtime::animator_component>(self).expression(name); };
+        animator["face_shape"] = [](const component_ref& self, const std::string& name)
+        {
+            const std::optional<assets::face_shape> shape = assets::find_face_shape(name);
+            if (!shape.has_value())
+            {
+                raise("the face rig has no shape named '" + name + "' (it names ARKit's 52, such as 'jawOpen')");
+            }
+            return resolve_as<runtime::animator_component>(self).face_shape(*shape);
         };
         animator["has_graph"] = [](const component_ref& self)
         { return resolve_as<runtime::animator_component>(self).graph() != nullptr; };

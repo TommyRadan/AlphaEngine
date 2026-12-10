@@ -27,6 +27,8 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     assets/color.hpp
     assets/dialogue.hpp
     assets/env_query.hpp
+    assets/face_asset.hpp
+    assets/face_rig.hpp
     assets/gltf_importer.hpp
     assets/glyph_cache.hpp
     assets/half_float_texture.hpp
@@ -249,6 +251,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/animation/animation_clip.hpp
     runtime/animation/animation_graph.hpp
     runtime/animation/distance_matching.hpp
+    runtime/animation/face.hpp
     runtime/animation/full_body_ik.hpp
     runtime/animation/graph_instance.hpp
     runtime/animation/inertialization.hpp
