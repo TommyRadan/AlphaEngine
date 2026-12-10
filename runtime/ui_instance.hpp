@@ -130,6 +130,16 @@ namespace runtime
         /** @brief Scrolls the scroll or list view @p name to @p offset points; false for another widget. */
         bool scroll_to(std::string_view name, float offset) const;
 
+        /** @brief The text of the text field @p name as UTF-8; empty for another widget or none. */
+        std::string text(std::string_view name) const;
+
+        /**
+         * @brief Replaces the text of the text field @p name with @p text,
+         *        emitting @c text_changed when it changed; false for another
+         *        widget or none.
+         */
+        bool set_text(std::string_view name, std::string_view text) const;
+
         /** @brief Gives the list view @p name @p items items, binding its rows again; false for another widget. */
         bool set_items(std::string_view name, int items) const;
 

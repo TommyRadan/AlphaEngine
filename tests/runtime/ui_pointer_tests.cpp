@@ -9,6 +9,8 @@
 #include <string>
 #include <vector>
 
+#include <core/clipboard.hpp>
+#include <core/event.hpp>
 #include <core/math/vec2.hpp>
 #include <core/string_id.hpp>
 #include <rendering_engine/gpu/backend/null/null_device.hpp>
@@ -90,6 +92,18 @@ namespace
                                     events.push_back(event.widget + " " +
                                                      std::string{runtime::ui_event_name(event.type)} + " " +
                                                      std::to_string(static_cast<int>(event.value)));
+                                });
+                }
+                // A text field's events carry its text.
+                for (const runtime::ui_event_type type :
+                     {runtime::ui_event_type::text_changed, runtime::ui_event_type::submit})
+                {
+                    instance.on(name,
+                                type,
+                                [this](const runtime::ui_event& event) {
+                                    events.push_back(event.widget + " " +
+                                                     std::string{runtime::ui_event_name(event.type)} + " " +
+                                                     event.text);
                                 });
                 }
             }
@@ -427,4 +441,151 @@ TEST_CASE("ui pointer: an open dialog's scrim holds the pointer from what is und
     test.events.clear();
     test.click({550.0f, 320.0f});
     CHECK(test.events == std::vector<std::string>{"behind click 0"});
+}
+
+namespace
+{
+    const char* const text_field_document = R"({
+        "format": "alphaengine.ui", "version": 2,
+        "widgets": [
+            { "name": "player", "type": "text_field", "placeholder": "Your name", "max_length": 8,
+              "position": [10, 10], "size": [200, 32] },
+            { "name": "pin", "type": "text_field", "password": true, "text": "1234",
+              "position": [10, 60], "size": [200, 32] },
+            { "name": "ok", "type": "button", "position": [10, 120], "size": [100, 40] }
+        ] })";
+
+    std::string shown_text(const runtime::ui_instance& instance, const char* field)
+    {
+        const ui::widget* text = ui::find_widget(instance.document->doc, std::string{field} + "/text");
+        REQUIRE(text != nullptr);
+        return text->text;
+    }
+
+    bool has_class(const runtime::ui_instance& instance, const char* name, const char* class_name)
+    {
+        return instance.has_class(name, class_name);
+    }
+} // namespace
+
+TEST_CASE("ui pointer: a click gives a text field the keyboard, and typing edits it")
+{
+    fixture test{text_field_document};
+    CHECK(shown_text(test.instance, "player") == "Your name");
+    CHECK(has_class(test.instance, "player", "empty"));
+    CHECK(inline_of(test.instance, "player/caret", "visibility") == "hidden");
+
+    // Typing with no field focused goes nowhere.
+    test.pointer.type("lost");
+    CHECK(test.instance.text("player").empty());
+
+    test.click({50.0f, 26.0f});
+    CHECK(test.pointer.focused() == test.instance.find("player")->handle());
+    CHECK((test.states("player") & ui::widget_state::focus) != 0);
+    CHECK(inline_of(test.instance, "player/caret", "visibility") == "visible");
+    CHECK(test.events.empty());
+
+    test.pointer.type("Ada");
+    test.pointer.type(" Lovelace");
+    CHECK(test.instance.text("player") == "Ada Love");
+    CHECK(shown_text(test.instance, "player") == "Ada Love");
+    CHECK_FALSE(has_class(test.instance, "player", "empty"));
+    CHECK(test.events == std::vector<std::string>{"player text_changed Ada", "player text_changed Ada Love"});
+    test.events.clear();
+
+    // Keys edit it: Backspace, Home, Shift+End selecting, Delete taking the selection.
+    test.pointer.key_down(core::key_code::backspace);
+    CHECK(test.instance.text("player") == "Ada Lov");
+    test.pointer.key_down(core::key_code::home);
+    test.pointer.key_down(core::key_code::right);
+    test.pointer.key_down(core::key_code::left_shift);
+    test.pointer.key_down(core::key_code::end);
+    test.pointer.key_up(core::key_code::left_shift);
+    CHECK(inline_of(test.instance, "player/selection", "visibility") == "visible");
+    test.pointer.key_down(core::key_code::del);
+    CHECK(test.instance.text("player") == "A");
+    CHECK(inline_of(test.instance, "player/selection", "visibility") == "hidden");
+
+    // Ctrl+Z undoes, and Enter submits.
+    test.pointer.key_down(core::key_code::left_ctrl);
+    test.pointer.key_down(core::key_code::z);
+    test.pointer.key_up(core::key_code::left_ctrl);
+    CHECK(test.instance.text("player") == "Ada Lov");
+    test.pointer.key_down(core::key_code::enter);
+    CHECK(test.events.back() == "player submit Ada Lov");
+}
+
+TEST_CASE("ui pointer: a text field copies, cuts and pastes through the clipboard, but a password does not copy")
+{
+    fixture test{text_field_document};
+    core::set_clipboard_text("");
+    test.click({50.0f, 26.0f});
+    test.pointer.type("copy me");
+    test.pointer.key_down(core::key_code::left_ctrl);
+    test.pointer.key_down(core::key_code::a);
+    test.pointer.key_down(core::key_code::c);
+    CHECK(core::clipboard_text() == "copy me");
+    test.pointer.key_down(core::key_code::x);
+    CHECK(test.instance.text("player").empty());
+    test.pointer.key_down(core::key_code::v);
+    test.pointer.key_down(core::key_code::v);
+    CHECK(test.instance.text("player") == "copy mec");
+
+    // The password field shows stars and never hands its text out.
+    CHECK(shown_text(test.instance, "pin") == "****");
+    test.pointer.key_up(core::key_code::left_ctrl);
+    test.click({50.0f, 76.0f});
+    CHECK(test.pointer.focused() == test.instance.find("pin")->handle());
+    test.pointer.key_down(core::key_code::left_ctrl);
+    test.pointer.key_down(core::key_code::a);
+    test.pointer.key_down(core::key_code::c);
+    test.pointer.key_down(core::key_code::x);
+    test.pointer.key_up(core::key_code::left_ctrl);
+    CHECK(core::clipboard_text() == "copy me");
+    CHECK(test.instance.text("pin") == "1234");
+    test.pointer.type("5");
+    CHECK(test.instance.text("pin") == "5");
+    CHECK(shown_text(test.instance, "pin") == "*");
+}
+
+TEST_CASE("ui pointer: a text field shows a composition, blinks its caret and gives the keyboard back")
+{
+    fixture test{text_field_document};
+    test.click({50.0f, 26.0f});
+    test.pointer.compose("\xE3\x81\x8B", 1);
+    CHECK(test.instance.text("player").empty());
+    CHECK(shown_text(test.instance, "player") == "\xE3\x81\x8B");
+    CHECK(inline_of(test.instance, "player/composition", "visibility") == "visible");
+    // While composing, the input method has the editing keys.
+    test.pointer.key_down(core::key_code::backspace);
+    CHECK(test.instance.text("player").empty());
+    test.pointer.compose("", 0);
+    test.pointer.type("\xE3\x81\x8B");
+    CHECK(test.instance.text("player") == "\xE3\x81\x8B");
+    CHECK(inline_of(test.instance, "player/composition", "visibility") == "hidden");
+
+    // The caret blinks off and on while the field has the keyboard.
+    CHECK(inline_of(test.instance, "player/caret", "visibility") == "visible");
+    test.pointer.update(test.scenes, 0.6f);
+    CHECK(inline_of(test.instance, "player/caret", "visibility") == "hidden");
+    test.pointer.update(test.scenes, 0.6f);
+    CHECK(inline_of(test.instance, "player/caret", "visibility") == "visible");
+
+    // A press elsewhere takes the keyboard, as does Escape.
+    test.click({50.0f, 140.0f});
+    CHECK(test.pointer.focused().get() == nullptr);
+    CHECK((test.states("player") & ui::widget_state::focus) == 0);
+    CHECK(inline_of(test.instance, "player/caret", "visibility") == "hidden");
+    test.click({50.0f, 26.0f});
+    test.pointer.key_down(core::key_code::escape);
+    CHECK(test.pointer.focused().get() == nullptr);
+
+    // Code sets the text; a disabled field takes no keyboard.
+    CHECK(test.instance.set_text("player", "set from code, too long"));
+    CHECK(test.instance.text("player") == "set from");
+    CHECK(test.events.back() == "player text_changed set from");
+    CHECK_FALSE(test.instance.set_text("ok", "nothing"));
+    test.instance.set_state("player", ui::widget_state::disabled, true);
+    test.click({50.0f, 26.0f});
+    CHECK(test.pointer.focused().get() == nullptr);
 }

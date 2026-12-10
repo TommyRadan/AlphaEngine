@@ -737,8 +737,12 @@
  *   before the next frame; @c on(event, function(value, widget)), called
  *   on each @c "click" (a button or toggle), @c "value_changed" (a toggle,
  *   slider, progress bar or tab view) or @c "bind" (a list view's row,
- *   named @c widget, now shows item @c value, counted from 0) whether the
- *   pointer or code caused it, @c scroll, a scroll or list view's offset,
+ *   named @c widget, now shows item @c value, counted from 0), or a text
+ *   field's @c "text_changed" and @c "submit" (Enter), whose @c value is
+ *   the field's text, whether the pointer, the keyboard or code caused it;
+ *   a text field's @c text (setting it fires @c "text_changed"),
+ *   @c focus() and @c blur(), which give it the keyboard and take it, and
+ *   @c focused; @c scroll, a scroll or list view's offset,
  *   @c items, a list view's count of items, @c open() and @c close(),
  *   which open and close a dropdown or a dialog, and @c is_open,
  *   @c click(), which clicks it as the pointer does, and @c value, a

@@ -30,11 +30,21 @@ namespace core
     struct event_bus;
 }
 
+namespace core
+{
+    enum class key_code;
+}
+
 namespace rendering_engine
 {
     struct font_asset;
     struct texture_asset;
 } // namespace rendering_engine
+
+namespace rendering_engine::ui
+{
+    struct text_edit;
+}
 
 namespace runtime
 {
@@ -54,9 +64,16 @@ namespace runtime
          *        handler's to fill for it.
          */
         bind,
+        /** @brief A text field's text changed, by typing, a paste, a cut, an undo or code. */
+        text_changed,
+        /** @brief Enter was pressed in a focused text field. */
+        submit,
     };
 
-    /** @brief The name scripts give @p type: @c "click", @c "value_changed" or @c "bind". */
+    /**
+     * @brief The name scripts give @p type: @c "click", @c "value_changed",
+     *        @c "bind", @c "text_changed" or @c "submit".
+     */
     ALPHA_API std::string_view ui_event_name(ui_event_type type);
 
     /** @brief The type @ref ui_event_name names @p name (also @c "change"), or nothing. */
@@ -72,6 +89,8 @@ namespace runtime
         node_handle node;
         /** @brief The widget's value after the event. */
         float value{0.0f};
+        /** @brief A text field's text after the event, as UTF-8; empty for another widget. */
+        std::string text;
     };
 
     /**
@@ -136,6 +155,14 @@ namespace runtime
             bool open{false};
             /** @brief Whether the widget has a tooltip part. */
             bool has_tooltip{false};
+            /** @brief A text field's text and editing state (rendering_engine/ui/text_edit.hpp). */
+            std::shared_ptr<rendering_engine::ui::text_edit> edit;
+            /** @brief How far a text field's text is scrolled left to keep the caret in view, in pixels. */
+            float text_scroll{0.0f};
+            /** @brief Where a text field's caret is drawn from the field's left edge, in pixels. */
+            float caret_x{0.0f};
+            /** @brief Seconds since a focused text field's caret last blinked on. */
+            float blink{0.0f};
             /** @brief The C++ handlers of its events, called in the order they were added. */
             std::vector<std::pair<ui_event_type, std::function<void(const ui_event&)>>> handlers;
         };
@@ -210,6 +237,54 @@ namespace runtime
         /** @brief Closes every open dropdown but the one whose node is @p keep. */
         void close_dropdowns(const node_handle& keep = {});
 
+        /** @brief A text field's text as UTF-8; empty for another widget. */
+        std::string text(const widget_entry& entry) const;
+
+        /**
+         * @brief Replaces a text field's text with @p utf8 (cut to its
+         *        @c max_length), the caret at its end, and emits
+         *        @c text_changed when it changed; false for another widget.
+         */
+        bool set_text(widget_entry& entry, std::string_view utf8);
+
+        /**
+         * @brief Gives a text field the keyboard (@p focused) or takes it:
+         *        its @c :focus state and its caret, which blinks while it
+         *        has it; a field losing it drops its composition.
+         */
+        void set_focused(widget_entry& entry, bool focused);
+
+        /** @brief Types @p utf8 at a text field's caret, in place of its selection; whether the text changed. */
+        bool type_text(widget_entry& entry, std::string_view utf8);
+
+        /** @brief Shows @p utf8 as an input method's composition at a text field's caret, its cursor at @p cursor. */
+        void compose_text(widget_entry& entry, std::string_view utf8, int cursor);
+
+        /**
+         * @brief Edits a focused text field by the key @p key: Backspace and
+         *        Delete, the arrows, Home and End (with @p shift extending
+         *        the selection), Enter (@c submit), and with @p command
+         *        (Ctrl, or Cmd on macOS) A, C, X, V, Z and Y (or Shift+Z),
+         *        through the clipboard (core/clipboard.hpp).
+         * @return Whether the key was the field's.
+         */
+        bool edit_key(widget_entry& entry, core::key_code key, bool command, bool shift);
+
+        /**
+         * @brief Puts a text field's caret at the character boundary nearest
+         *        @p x, in drawable pixels, extending the selection with
+         *        @p extend.
+         */
+        void place_caret_at(widget_entry& entry, float x, bool extend);
+
+        /**
+         * @brief Places a text field's parts by its editing state: the text
+         *        (or the placeholder, classing the field @c empty), the
+         *        selection, the composition's underline and the caret,
+         *        scrolling the text to keep the caret in view.
+         */
+        void place_text_field(widget_entry& entry);
+
         /** @brief Shows or hides @p entry's tooltip part, when it has one. */
         void show_tooltip(widget_entry& entry, bool shown);
 
@@ -230,7 +305,8 @@ namespace runtime
          * @brief Moves the scroll and list views by their inertia over
          *        @p seconds (but @p held, which the pointer drags), places
          *        their content and scroll bars, and binds each list row
-         *        that shows another item.
+         *        that shows another item, and blinks the caret of a focused
+         *        text field.
          */
         void tick(float seconds, const node_handle& held = {});
 

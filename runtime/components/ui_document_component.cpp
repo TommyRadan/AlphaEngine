@@ -6,14 +6,19 @@
 #include <runtime/components/ui_document_component.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <exception>
 #include <optional>
 #include <string>
 #include <utility>
 
 #include <assets/color.hpp>
+#include <assets/text_shaping.hpp>
+#include <core/clipboard.hpp>
+#include <core/event.hpp>
 #include <core/event_engine.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
@@ -23,6 +28,7 @@
 #include <rendering_engine/resources/texture_asset.hpp>
 #include <rendering_engine/ui/label.hpp>
 #include <rendering_engine/ui/panel.hpp>
+#include <rendering_engine/ui/text_edit.hpp>
 #include <rendering_engine/ui/widgets.hpp>
 #include <runtime/components/ui_element_component.hpp>
 #include <runtime/engine_services.hpp>
@@ -205,6 +211,10 @@ namespace runtime
             return "value_changed";
         case ui_event_type::bind:
             return "bind";
+        case ui_event_type::text_changed:
+            return "text_changed";
+        case ui_event_type::submit:
+            return "submit";
         }
         return "click";
     }
@@ -222,6 +232,14 @@ namespace runtime
         if (name == "bind")
         {
             return ui_event_type::bind;
+        }
+        if (name == "text_changed")
+        {
+            return ui_event_type::text_changed;
+        }
+        if (name == "submit")
+        {
+            return ui_event_type::submit;
         }
         return std::nullopt;
     }
@@ -278,6 +296,351 @@ namespace runtime
             }
         }
     } // namespace
+
+    namespace
+    {
+        // The label of the part @p part of @p owner, or null.
+        ui::label* part_label(ui_document_state& document, const std::string& owner, std::string_view part)
+        {
+            const ui_document_state::widget_entry* entry = document.find(ui::part_name(owner, part));
+            node* target = entry != nullptr ? entry->node.get() : nullptr;
+            auto* component = target != nullptr ? target->get_component<ui_element_component>() : nullptr;
+            return component != nullptr ? component->get_as<ui::label>() : nullptr;
+        }
+
+        // Sets @p property of @p target's inline style to @p value; whether it changed.
+        bool set_inline_value(ui::widget& target, std::string_view property, const std::string& value)
+        {
+            for (ui::declaration& declaration : target.inline_style)
+            {
+                if (declaration.property == property)
+                {
+                    if (declaration.value == value)
+                    {
+                        return false;
+                    }
+                    declaration.value = value;
+                    return true;
+                }
+            }
+            target.inline_style.push_back(ui::declaration{std::string{property}, value});
+            return true;
+        }
+
+        std::string points_of(float value)
+        {
+            std::array<char, 32> text{};
+            std::snprintf(text.data(), text.size(), "%.6gpx", static_cast<double>(value));
+            return std::string{text.data()};
+        }
+
+        // How long a focused text field's caret shows, then hides, in seconds.
+        constexpr float caret_blink = 0.53f;
+    } // namespace
+
+    std::string ui_document_state::text(const widget_entry& entry) const
+    {
+        return entry.edit != nullptr ? entry.edit->utf8() : std::string{};
+    }
+
+    bool ui_document_state::set_text(widget_entry& entry, std::string_view utf8)
+    {
+        if (entry.edit == nullptr)
+        {
+            return false;
+        }
+        const std::string before = entry.edit->utf8();
+        // Text set from code is undone as one step.
+        entry.edit->select_all();
+        entry.edit->composition.clear();
+        entry.edit->insert(utf8);
+        entry.edit->move_to_end(true, false);
+        entry.blink = 0.0f;
+        place_text_field(entry);
+        if (entry.edit->utf8() != before)
+        {
+            emit(entry, ui_event_type::text_changed);
+        }
+        return true;
+    }
+
+    void ui_document_state::set_focused(widget_entry& entry, bool focused)
+    {
+        if (entry.edit == nullptr || ((entry.states & ui::widget_state::focus) != 0) == focused)
+        {
+            return;
+        }
+        set_state(entry, ui::widget_state::focus, focused);
+        entry.blink = 0.0f;
+        if (!focused)
+        {
+            entry.edit->composition.clear();
+            entry.edit->set_caret(entry.edit->caret, false);
+        }
+        place_text_field(entry);
+    }
+
+    bool ui_document_state::type_text(widget_entry& entry, std::string_view utf8)
+    {
+        if (entry.edit == nullptr || (entry.states & ui::widget_state::disabled) != 0)
+        {
+            return false;
+        }
+        // Committed text ends the composition it came from.
+        entry.edit->composition.clear();
+        const bool changed = entry.edit->insert(utf8);
+        entry.blink = 0.0f;
+        place_text_field(entry);
+        if (changed)
+        {
+            emit(entry, ui_event_type::text_changed);
+        }
+        return changed;
+    }
+
+    void ui_document_state::compose_text(widget_entry& entry, std::string_view utf8, int cursor)
+    {
+        if (entry.edit == nullptr || (entry.states & ui::widget_state::disabled) != 0)
+        {
+            return;
+        }
+        entry.edit->set_composition(utf8, static_cast<std::size_t>(std::max(cursor, 0)));
+        entry.blink = 0.0f;
+        place_text_field(entry);
+    }
+
+    bool ui_document_state::edit_key(widget_entry& entry, core::key_code key, bool command, bool shift)
+    {
+        if (entry.edit == nullptr || (entry.states & ui::widget_state::disabled) != 0)
+        {
+            return false;
+        }
+        ui::text_edit& edit = *entry.edit;
+        if (!edit.composition.empty())
+        {
+            // The input method edits its composition with these keys.
+            return true;
+        }
+        // The arrows move in the order the text is drawn: in a right-to-left paragraph, left moves on.
+        assets::text_direction direction = assets::text_direction::left_to_right;
+        assets::visual_runs(edit.text, assets::paragraph_direction::automatic, &direction);
+        const int forward = direction == assets::text_direction::right_to_left ? -1 : 1;
+        bool changed = false;
+        switch (key)
+        {
+        case core::key_code::backspace:
+            changed = edit.erase_back();
+            break;
+        case core::key_code::del:
+            changed = edit.erase_forward();
+            break;
+        case core::key_code::left:
+            edit.move(-forward, shift);
+            break;
+        case core::key_code::right:
+            edit.move(forward, shift);
+            break;
+        case core::key_code::home:
+            edit.move_to_end(false, shift);
+            break;
+        case core::key_code::end:
+            edit.move_to_end(true, shift);
+            break;
+        case core::key_code::enter:
+        case core::key_code::keypad_enter:
+            emit(entry, ui_event_type::submit);
+            return true;
+        case core::key_code::a:
+            if (!command)
+            {
+                return false;
+            }
+            edit.select_all();
+            break;
+        case core::key_code::c:
+        case core::key_code::x:
+            if (!command)
+            {
+                return false;
+            }
+            // A password is never copied out of its field.
+            if (edit.has_selection() && !edit.password)
+            {
+                core::set_clipboard_text(key == core::key_code::x ? edit.cut() : edit.selected());
+                changed = key == core::key_code::x;
+            }
+            break;
+        case core::key_code::v:
+            if (!command)
+            {
+                return false;
+            }
+            changed = edit.insert(core::clipboard_text());
+            break;
+        case core::key_code::z:
+            if (!command)
+            {
+                return false;
+            }
+            changed = shift ? edit.redo() : edit.undo();
+            break;
+        case core::key_code::y:
+            if (!command)
+            {
+                return false;
+            }
+            changed = edit.redo();
+            break;
+        default:
+            return false;
+        }
+        entry.blink = 0.0f;
+        place_text_field(entry);
+        if (changed)
+        {
+            emit(entry, ui_event_type::text_changed);
+        }
+        return true;
+    }
+
+    void ui_document_state::place_caret_at(widget_entry& entry, float x, bool extend)
+    {
+        if (entry.edit == nullptr)
+        {
+            return;
+        }
+        ui::text_edit& edit = *entry.edit;
+        const ui::label* label = part_label(*this, entry.name, "text");
+        const std::u32string shown = edit.display();
+        if (label == nullptr || shown.empty() || !edit.composition.empty())
+        {
+            edit.set_caret(edit.caret, extend);
+            return;
+        }
+        const float scale = context.scale > 0.0f ? context.scale : 1.0f;
+        const float left = entry.rect.resolve(ui::drawable_rect(context.drawable)).min.x +
+                           (entry.style.border_width + entry.style.padding.left) * scale;
+        assets::shaped_line line;
+        label->shape_line(ui::encode_utf8(shown), line);
+        const float size = label->get_font_size() > 0.0f ? label->get_font_size() : 1.0f;
+        edit.set_caret(ui::caret_index_at(line, shown, (x - left + entry.text_scroll) / size), extend);
+        entry.blink = 0.0f;
+        place_text_field(entry);
+    }
+
+    void ui_document_state::place_text_field(widget_entry& entry)
+    {
+        ui::widget* source = ui::find_widget(doc, entry.name);
+        if (entry.edit == nullptr || source == nullptr)
+        {
+            return;
+        }
+        ui::text_edit& edit = *entry.edit;
+        source->text = edit.utf8();
+        const std::u32string shown = edit.display();
+        const bool empty = shown.empty();
+        if (empty)
+        {
+            add_class(entry, "empty");
+        }
+        else
+        {
+            remove_class(entry, "empty");
+        }
+
+        // The text part shows the text, or the placeholder while there is none.
+        const std::string shown_text = empty ? source->placeholder : ui::encode_utf8(shown);
+        ui::label* label = part_label(*this, entry.name, "text");
+        bool moved = false;
+        if (ui::widget* text_part = ui::find_widget(doc, ui::part_name(entry.name, "text"));
+            text_part != nullptr && text_part->text != shown_text)
+        {
+            text_part->text = shown_text;
+            moved = true;
+        }
+        if (label != nullptr && label->get_text() != shown_text)
+        {
+            label->set_text(shown_text);
+        }
+
+        // Where each character boundary is drawn, in pixels from the text's start.
+        assets::shaped_line line;
+        float size = 0.0f;
+        if (label != nullptr && !empty)
+        {
+            label->shape_line(ui::encode_utf8(shown), line);
+            size = label->get_font_size();
+        }
+        // The caret steps over the clusters the text was shaped into; without shaped glyphs, over codepoints.
+        if (edit.composition.empty())
+        {
+            edit.set_boundaries(edit.password || line.glyphs.empty() ? std::vector<std::size_t>{}
+                                                                     : ui::cluster_boundaries(line, edit.text.size()));
+        }
+        const auto offset = [&](std::size_t index) { return ui::caret_offset(line, shown, index) * size; };
+
+        // The text scrolls so the caret stays inside the field's padding.
+        const float scale = context.scale > 0.0f ? context.scale : 1.0f;
+        const float inner = std::max(
+            entry.rect.size.x -
+                (2.0f * entry.style.border_width + entry.style.padding.left + entry.style.padding.right) * scale,
+            0.0f);
+        const float caret = offset(edit.display_caret());
+        if (caret - entry.text_scroll > inner)
+        {
+            entry.text_scroll = caret - inner;
+        }
+        if (caret - entry.text_scroll < 0.0f)
+        {
+            entry.text_scroll = caret;
+        }
+        entry.text_scroll = std::clamp(entry.text_scroll, 0.0f, std::max(line.width * size - inner, 0.0f));
+        entry.caret_x = (entry.style.border_width + entry.style.padding.left) * scale + caret - entry.text_scroll;
+        // A part's left edge in points from the field's padding box.
+        const auto left_of = [&](float pixels)
+        { return points_of(entry.style.padding.left + (pixels - entry.text_scroll) / scale); };
+
+        if (ui::widget* text_part = ui::find_widget(doc, ui::part_name(entry.name, "text")))
+        {
+            moved |= set_inline_value(*text_part, "margin", "0 0 0 " + points_of(-entry.text_scroll / scale));
+        }
+        const bool focused = (entry.states & ui::widget_state::focus) != 0;
+        if (ui::widget* selection = ui::find_widget(doc, ui::part_name(entry.name, "selection")))
+        {
+            const auto [begin, end] = edit.selection();
+            const bool shown_selection = focused && begin != end && edit.composition.empty();
+            moved |= set_inline_value(*selection, "visibility", shown_selection ? "visible" : "hidden");
+            if (shown_selection)
+            {
+                const float from = offset(begin);
+                const float to = offset(end);
+                moved |= set_inline_value(*selection, "left", left_of(std::min(from, to)));
+                moved |= set_inline_value(*selection, "width", points_of(std::abs(to - from) / scale));
+            }
+        }
+        if (ui::widget* underline = ui::find_widget(doc, ui::part_name(entry.name, "composition")))
+        {
+            const bool composing = focused && !edit.composition.empty();
+            moved |= set_inline_value(*underline, "visibility", composing ? "visible" : "hidden");
+            if (composing)
+            {
+                const float from = offset(edit.caret);
+                const float to = offset(edit.caret + edit.composition.size());
+                moved |= set_inline_value(*underline, "left", left_of(std::min(from, to)));
+                moved |= set_inline_value(*underline, "width", points_of(std::abs(to - from) / scale));
+            }
+        }
+        if (ui::widget* caret_part = ui::find_widget(doc, ui::part_name(entry.name, "caret")))
+        {
+            const bool lit = focused && entry.blink < caret_blink;
+            moved |= set_inline_value(*caret_part, "visibility", lit ? "visible" : "hidden");
+            moved |= set_inline_value(*caret_part, "left", left_of(caret));
+        }
+        if (moved)
+        {
+            dirty = true;
+        }
+    }
 
     void ui_document_state::set_open(widget_entry& entry, bool open)
     {
@@ -388,6 +751,16 @@ namespace runtime
     {
         for (widget_entry& entry : widgets)
         {
+            if (entry.edit != nullptr && (entry.states & ui::widget_state::focus) != 0)
+            {
+                const bool lit = entry.blink < caret_blink;
+                entry.blink = std::fmod(entry.blink + seconds, 2.0f * caret_blink);
+                if (lit != (entry.blink < caret_blink))
+                {
+                    place_text_field(entry);
+                }
+                continue;
+            }
             if (!ui::is_scrollable(entry.kind))
             {
                 continue;
@@ -549,7 +922,7 @@ namespace runtime
 
     void ui_document_state::emit(widget_entry& entry, ui_event_type type, const std::string& widget, float event_value)
     {
-        const ui_event event{type, widget, entry.node, event_value};
+        const ui_event event{type, widget, entry.node, event_value, text(entry)};
         // A handler may add handlers: it runs over the list as it is now.
         const std::vector<std::pair<ui_event_type, std::function<void(const ui_event&)>>> handlers = entry.handlers;
         for (const auto& [wanted, handler] : handlers)
