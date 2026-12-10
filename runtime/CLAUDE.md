@@ -458,6 +458,10 @@ Tools read the layout and every cell's state (`world_streamer::layout`, `cells`)
 `runtime::instantiate_ui` (`runtime/ui_instance.hpp`) builds a UI document's widgets (`rendering_engine/ui/document.hpp`, read with `load_ui_document`) as nodes under a node,
 one per widget with its panel or label, and returns them by name (`ui_instance::find`, `element`), so a behaviour binds its callbacks to them right after;
 Lua reaches it as `node:load_ui(path)`.
+The document lives on in a `ui_document_component` (`"ui_document"`, `runtime/components/ui_document_component.hpp`) on that node: a `ui_document_state` per document, with the stylesheets it lists (read through the VFS, `load_ui_stylesheet`), a theme sheet
+and each widget's classes, states and computed style;
+a change of a class, a state or the theme (`ui_instance::add_class`, `set_state`, `set_theme`; Lua's `widget:add_class`, `widget:set_state`, `widget.disabled`, `ui:set_theme`) marks it,
+and the render extraction restyles it before the UI elements are read, applying a style only to the widgets whose style changed (`apply_ui_style`: a panel's fill, image, border, corners and opacity, a label's colour, font and size, either's visibility).
 
 **Audio middleware** (`runtime/audio_middleware.hpp`, with the engine's audio): a plugin puts a sound engine such as FMOD Studio or Wwise in place of the engine's mixer by implementing `runtime::audio_middleware` (banks loaded through the VFS, event instances made, started, stopped, paused, released, given a volume, parameters and 3D attributes, global parameters, the listener, a per-frame update) and offering it by name from its registration function (`app::application::add_audio_middleware`);
 the project's settings choose one (`audio_middleware.name`, `--audio-middleware`, `ALPHAENGINE_AUDIO_MIDDLEWARE`),
@@ -522,6 +526,7 @@ The engine's systems (each named, with its order, in `runtime::engine_order`), s
    `audio_middleware` (`runtime::audio_middleware_driver`) then hands the middleware the active listener's pose and every `audio_event_component`'s place and velocity, and runs its update,
    on real time.
 7. **`render_extract`** (only for a frame that is drawn) — begin the tools' frame (`runtime::tool::begin_frame`: an editor builds its panels), which may edit nodes too;
+   restyle each UI document whose classes, states or theme changed, then
    extract the frame's meshes, UI elements, lights and cameras, with instance records, joint palettes and UI quads, into the `render_world` (`runtime::extract_render_proxies`),
    so every pose and every piece of per-frame data the renderer reads comes from this one point;
    stream the cooked textures by how large those meshes are drawn (`rendering_engine::collect_texture_demand`, `asset_cache::update_streaming`);

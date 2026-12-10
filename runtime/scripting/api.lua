@@ -1056,6 +1056,7 @@ function audio_event:parameter(name) end
 ---@field text_key string a label's key of its text in the current locale; "" for none
 ---@field font_size number a label's
 ---@field width number a label's, read only
+---@field disabled boolean whether it is in the :disabled state of its document's stylesheets
 local widget = {}
 ---@return boolean
 function widget:valid() end
@@ -1067,6 +1068,21 @@ function widget:on_hover(callback) end
 --- Clips the widget to a rect of the drawable placed as a top-level widget is; nil unclips it.
 ---@param rect { anchor: ui_anchor?, pivot: ui_anchor?, position: vec2?, size: vec2? }?
 function widget:set_clip(rect) end
+--- Adds a class its document's stylesheets match (.name); restyles it before the next frame.
+---@param name string
+function widget:add_class(name) end
+---@param name string
+function widget:remove_class(name) end
+---@param name string
+---@return boolean
+function widget:has_class(name) end
+--- Sets or clears a state its document's stylesheets match: "hover", "pressed", "focus", "disabled" or "selected".
+---@param state "hover"|"pressed"|"focus"|"disabled"|"selected"
+---@param on boolean
+function widget:set_state(state, on) end
+---@param state "hover"|"pressed"|"focus"|"disabled"|"selected"
+---@return boolean
+function widget:has_state(state) end
 
 --- The widgets node:load_ui built, by name.
 ---@class ui_document
@@ -1082,6 +1098,9 @@ function ui_document:node(name) end
 --- Every widget's name, in paint order.
 ---@return string[]
 function ui_document:names() end
+--- Swaps the document's theme for the stylesheet path (a .uistyle file), last in its cascade; nil or "" drops it.
+---@param path string?
+function ui_document:set_theme(path) end
 
 -------------------------------------------------------------------------------
 -- Scenes, prefabs and assets.

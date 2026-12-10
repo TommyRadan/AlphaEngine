@@ -704,7 +704,13 @@
  *   and @c valid();
  *   @c set_clip(rect) clips the widget to a rect of the drawable placed as
  *   a top-level widget is (@c anchor, @c pivot, @c position and @c size),
- *   the viewport of a scroll view, and @c set_clip(nil) unclips it; and
+ *   the viewport of a scroll view, and @c set_clip(nil) unclips it;
+ *   a widget of a UI document has @c add_class(name), @c remove_class(name)
+ *   and @c has_class(name), the classes its document's stylesheets match,
+ *   @c set_state(state, on) and @c has_state(state), its states
+ *   (@c "hover", @c "pressed", @c "focus", @c "disabled", @c "selected"),
+ *   and @c disabled, its @c :disabled state, each change restyling it
+ *   before the next frame; and
  *   @c on_click(function) and @c on_hover(function(over)) (@c nil clears
  *   it), set from a hook and belonging to that behaviour, as an event
  *   subscription does: called from the mouse events, in the frame's input
@@ -716,8 +722,10 @@
  *   @c options.font is the font of a label the document gives none, and
  *   without one such a label has no text), and returns a @c ui_document:
  *   @c widget(name), the widget of a panel or label, @c node(name), the
- *   widget's node, both @c nil for an unknown name, and @c names(), every
- *   name in paint order, so a script binds its callbacks by name.
+ *   widget's node, both @c nil for an unknown name, @c names(), every
+ *   name in paint order, so a script binds its callbacks by name, and
+ *   @c set_theme(path), which swaps the document's theme for a stylesheet
+ *   (a @c .uistyle file), last in its cascade, @c nil or @c "" dropping it.
  * - @c localization — the game's text in every locale its string tables
  *   hold (runtime/localization.hpp): @c text(key), the key's text in the
  *   current locale, else the default locale's, else the key itself;

@@ -39,6 +39,7 @@
 #include <rendering_engine/ui/label.hpp>
 #include <rendering_engine/ui/layout_rect.hpp>
 #include <rendering_engine/ui/panel.hpp>
+#include <runtime/components/ui_document_component.hpp>
 #include <runtime/components/ui_element_component.hpp>
 #include <runtime/localization.hpp>
 #include <runtime/node.hpp>
@@ -131,6 +132,29 @@ namespace
             raise("this widget has no layout to read");
         }
     };
+
+    // The document @p self belongs to and its entry there; an error for a widget of no document.
+    std::pair<runtime::ui_document_state*, runtime::ui_document_state::widget_entry*>
+    document_of(const widget_ref& self)
+    {
+        runtime::node& target = self.owner.resolve();
+        runtime::ui_document_state* document = runtime::find_ui_document(target);
+        if (document == nullptr)
+        {
+            raise("node '" + label_of(target) + "' is no widget of a UI document, so it has no classes or states");
+        }
+        return {document, document->find(target)};
+    }
+
+    ui::state_flags state_of(const std::string& name)
+    {
+        const std::optional<ui::state_flags> state = ui::state_from_name(name);
+        if (!state)
+        {
+            raise("'" + name + "' is not a widget state (hover, pressed, focus, disabled, selected)");
+        }
+        return *state;
+    }
 
     /** @brief The widgets of a UI document a script instantiated, by name. */
     struct ui_ref
@@ -505,6 +529,46 @@ namespace
                                                            position.value_or(math::vec2{0.0f, 0.0f}),
                                                            size.value_or(math::vec2{100.0f, 100.0f})));
             });
+        // Classes and states: what the widget's document's stylesheets match it by.
+        type["add_class"] = runtime::scripting::function_member(type.lua_state(),
+                                                                [](const widget_ref& self, const std::string& name)
+                                                                {
+                                                                    auto [document, entry] = document_of(self);
+                                                                    document->add_class(*entry, name);
+                                                                });
+        type["remove_class"] = runtime::scripting::function_member(type.lua_state(),
+                                                                   [](const widget_ref& self, const std::string& name)
+                                                                   {
+                                                                       auto [document, entry] = document_of(self);
+                                                                       document->remove_class(*entry, name);
+                                                                   });
+        type["has_class"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const widget_ref& self, const std::string& name)
+            {
+                const auto* entry = document_of(self).second;
+                return std::find(entry->classes.begin(), entry->classes.end(), name) != entry->classes.end();
+            });
+        type["set_state"] =
+            runtime::scripting::function_member(type.lua_state(),
+                                                [](const widget_ref& self, const std::string& name, bool on)
+                                                {
+                                                    auto [document, entry] = document_of(self);
+                                                    document->set_state(*entry, state_of(name), on);
+                                                });
+        type["has_state"] = runtime::scripting::function_member(type.lua_state(),
+                                                                [](const widget_ref& self, const std::string& name)
+                                                                {
+                                                                    const auto* entry = document_of(self).second;
+                                                                    return (entry->states & state_of(name)) != 0;
+                                                                });
+        type["disabled"] = sol::property(
+            [](const widget_ref& self) { return (document_of(self).second->states & ui::widget_state::disabled) != 0; },
+            [](const widget_ref& self, bool disabled)
+            {
+                auto [document, entry] = document_of(self);
+                document->set_state(*entry, ui::widget_state::disabled, disabled);
+            });
         // Callbacks: a function, or nil to clear it. They belong to the behaviour whose hook sets them.
         const auto set_callback = [host](const widget_ref& self, const sol::object& function, bool click)
         {
@@ -582,6 +646,16 @@ void runtime::scripting::bind_ui(script_host::state& host)
                                                                return names;
                                                            });
 
+    ui_type["set_theme"] =
+        runtime::scripting::function_member(ui_type.lua_state(),
+                                            [](const ui_ref& self, const sol::optional<std::string>& path)
+                                            {
+                                                std::string error;
+                                                if (!self.instance->set_theme(path.value_or(std::string{}), error))
+                                                {
+                                                    raise(error);
+                                                }
+                                            });
     // node:load_ui(path [, {font = ...}]): the UI document's widgets as nodes under this one, by name.
     node_type["load_ui"] = runtime::scripting::function_member(
         node_type.lua_state(),

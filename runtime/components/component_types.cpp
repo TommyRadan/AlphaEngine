@@ -68,4 +68,5 @@ void runtime::register_component_types(type_registry& registry)
     register_networking_component_types(registry);
 #endif
     register_gameplay_component_types(registry);
+    register_ui_component_types(registry);
 }

@@ -10,6 +10,7 @@
 #include <core/os/os.hpp>
 #include <core/string_id.hpp>
 #include <rendering_engine/ui/document.hpp>
+#include <runtime/components/ui_document_component.hpp>
 #include <runtime/components/ui_element_component.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
@@ -91,4 +92,60 @@ TEST_CASE("ui instance: a document is read through the VFS, and a bad one says w
     CHECK_FALSE(
         runtime::load_ui_document(core::os::path_to_utf8(directory.path() / "missing.ui.json"), error).has_value());
     CHECK(error.find("could not be read") != std::string::npos);
+}
+
+TEST_CASE("ui instance: the live document restyles a widget when a class, a state or the theme changes")
+{
+    const tests::temporary_directory directory;
+    const std::filesystem::path theme = directory.write_file("dark.uistyle", ":root { --fill: #000000 }");
+    std::string error;
+    const std::optional<ui::document> doc = ui::parse_document(R"({
+        "format": "alphaengine.ui", "version": 2,
+        "rules": ":root { --fill: #ffffff } .button { background-color: var(--fill); } .button:hover { opacity: 0.5 } .wide { border-width: 2px }",
+        "widgets": [ { "name": "frame", "type": "group",
+                       "children": [ { "name": "go", "type": "panel", "classes": [ "button" ] } ] } ] })",
+                                                               error);
+    INFO(error);
+    REQUIRE(doc.has_value());
+
+    runtime::scene scene;
+    scene.init();
+    runtime::node& holder = scene.create_node(core::string_id{"holder"});
+    const runtime::ui_instance instance = runtime::instantiate_ui(scene, &holder, *doc);
+    auto* component = holder.get_component<runtime::ui_document_component>();
+    REQUIRE(component != nullptr);
+    REQUIRE(component->documents.size() == 1);
+    CHECK(runtime::find_ui_document(*instance.find("go")) == instance.document.get());
+    CHECK(runtime::find_ui_document(holder) == nullptr);
+
+    const ui::computed_style* style = instance.style("go");
+    REQUIRE(style != nullptr);
+    CHECK(style->background_color->r == 255);
+    CHECK(style->opacity == 1.0f);
+
+    CHECK(instance.set_state("go", ui::widget_state::hover, true));
+    CHECK(instance.add_class("go", "wide"));
+    CHECK_FALSE(instance.add_class("go", "wide"));
+    CHECK(instance.has_class("go", "wide"));
+    REQUIRE(instance.set_theme(core::os::path_to_utf8(theme), error));
+    // Nothing changes until the restyle before the render extraction.
+    CHECK(instance.style("go")->opacity == 1.0f);
+    component->restyle(holder);
+    CHECK(instance.style("go")->opacity == 0.5f);
+    CHECK(instance.style("go")->border_width == 2.0f);
+    CHECK(instance.style("go")->background_color->r == 0);
+    CHECK(instance.states("go") == ui::widget_state::hover);
+
+    CHECK(instance.remove_class("go", "wide"));
+    CHECK(instance.set_state("go", ui::widget_state::hover, false));
+    component->restyle(holder);
+    CHECK(instance.style("go")->opacity == 1.0f);
+    CHECK(instance.style("go")->border_width == 0.0f);
+    CHECK_FALSE(instance.set_theme(core::os::path_to_utf8(directory.path() / "missing.uistyle"), error));
+    CHECK(error.find("missing.uistyle") != std::string::npos);
+
+    // A second document under the same node joins the same component.
+    runtime::instantiate_ui(scene, &holder, *doc);
+    CHECK(component->documents.size() == 2);
+    scene.quit();
 }

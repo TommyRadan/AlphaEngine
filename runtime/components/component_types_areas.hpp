@@ -34,6 +34,8 @@ namespace runtime
     void register_world_component_types(type_registry& registry);
     /// The pawn, the spawn point and the game mode.
     void register_gameplay_component_types(type_registry& registry);
+    /// The live UI tree of instantiated UI documents, built in code.
+    void register_ui_component_types(type_registry& registry);
 #if ALPHA_WITH_PHYSICS
     /// The rigidbody, the collider and the character controller.
     void register_physics_body_component_types(type_registry& registry);

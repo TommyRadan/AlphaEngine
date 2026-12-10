@@ -1,0 +1,117 @@
+{
+    "format": "alphaengine.ui",
+    "version": 2,
+    "stylesheets": [
+        "ui/base.uistyle"
+    ],
+    "widgets": [
+        {
+            "name": "card",
+            "type": "panel",
+            "anchor": "center",
+            "pivot": "center",
+            "size": [
+                480.0,
+                280.0
+            ],
+            "classes": [
+                "card"
+            ],
+            "children": [
+                {
+                    "name": "title",
+                    "type": "label",
+                    "text": "Styled"
+                },
+                {
+                    "name": "buttons",
+                    "type": "group",
+                    "anchor_min": "left",
+                    "anchor_max": "right",
+                    "size": [
+                        0.0,
+                        48.0
+                    ],
+                    "layout": {
+                        "direction": "horizontal",
+                        "spacing": 16.0
+                    },
+                    "children": [
+                        {
+                            "name": "plain",
+                            "type": "panel",
+                            "size": [
+                                128.0,
+                                48.0
+                            ],
+                            "classes": [
+                                "button"
+                            ]
+                        },
+                        {
+                            "name": "hovered",
+                            "type": "panel",
+                            "size": [
+                                128.0,
+                                48.0
+                            ],
+                            "classes": [
+                                "button"
+                            ]
+                        },
+                        {
+                            "name": "disabled",
+                            "type": "panel",
+                            "size": [
+                                128.0,
+                                48.0
+                            ],
+                            "classes": [
+                                "button"
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "name": "danger",
+                    "type": "panel",
+                    "anchor": "bottom_left",
+                    "pivot": "bottom_left",
+                    "size": [
+                        128.0,
+                        40.0
+                    ],
+                    "classes": [
+                        "button"
+                    ]
+                },
+                {
+                    "name": "framed",
+                    "type": "panel",
+                    "anchor": "bottom_right",
+                    "pivot": "bottom_right",
+                    "size": [
+                        200.0,
+                        64.0
+                    ],
+                    "classes": [
+                        "framed"
+                    ]
+                },
+                {
+                    "name": "hidden",
+                    "type": "panel",
+                    "anchor": "top_right",
+                    "pivot": "top_right",
+                    "size": [
+                        40.0,
+                        40.0
+                    ],
+                    "classes": [
+                        "secret"
+                    ]
+                }
+            ]
+        }
+    ]
+}

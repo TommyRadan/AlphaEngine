@@ -1,0 +1,59 @@
+/* SPDX-License-Identifier: MIT */
+/* The styled UI fixture's stylesheet: a card with rounded corners and a border, buttons in their states. */
+:root
+{
+    --accent: #3080ff;
+    --radius: 12px;
+    --text: #f0f0f0;
+}
+
+.card
+{
+    background-color: #202430e0;
+    border-radius: var(--radius);
+    border-width: 3px;
+    border-color: var(--accent);
+    padding: 16px;
+}
+
+.card label
+{
+    color: var(--text);
+    font-size: 24px;
+}
+
+.button
+{
+    background-color: var(--accent);
+    border-radius: 8px;
+}
+
+.button:hover
+{
+    background-color: #60a0ff;
+    border-width: 2px;
+    border-color: white;
+}
+
+.button:disabled
+{
+    opacity: 0.4;
+}
+
+.danger
+{
+    background-color: #e04040;
+}
+
+.framed
+{
+    background-image: url("textures/frame.png");
+    background-slice: 6px;
+    background-color: #00000080;
+    border-radius: 10px;
+}
+
+.secret
+{
+    visibility: hidden;
+}
