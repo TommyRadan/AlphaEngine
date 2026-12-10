@@ -226,6 +226,21 @@ namespace runtime::navigation
             }
         }
 
+        // The triangles of every collider of @p source that counts for navigation, relative to @p origin.
+        assets::navmesh::input_geometry collider_geometry(scene& source, const math::dvec3& origin)
+        {
+            assets::navmesh::input_geometry geometry;
+            source.each<collider_component>(
+                [&](node& owner, collider_component& collider)
+                {
+                    if (counts(owner, collider))
+                    {
+                        add_collider(geometry, owner, collider, origin);
+                    }
+                });
+            return geometry;
+        }
+
         // A hash of the floats in @p values.
         std::uint64_t hash_floats(const float* values, std::size_t count, std::uint64_t seed)
         {
@@ -413,6 +428,7 @@ namespace runtime::navigation
         std::vector<agent_type> agent_types;
         std::vector<agent_state*> agents;
         bool debug_draw{false};
+        std::vector<volume_state*> volumes;
         // Names already warned about, so each is warned about once.
         mutable std::set<std::string> warned;
 
@@ -1074,6 +1090,162 @@ namespace runtime::navigation
             agent.layer = -1;
         }
 
+        // Builds each volume whose settings, box or colliders changed since it was built; true when one was.
+        bool update_volumes()
+        {
+            bool rebuilt = false;
+            for (volume_state* volume : volumes)
+            {
+                node* owner = volume->owner.get();
+                if (owner == nullptr || owner->scene() == nullptr || !owner->is_effective_active())
+                {
+                    continue;
+                }
+                const math::dvec3 center = owner->world_position();
+                const math::dvec3 near = world::origin_near(center);
+                const assets::navmesh::input_geometry geometry = collider_geometry(*owner->scene(), near);
+                const math::vec3 middle = math::relative_to(center, near);
+                const math::aabb bounds{middle - volume->half_extents, middle + volume->half_extents};
+                const std::uint64_t signature =
+                    assets::nav_volume::geometry_signature(geometry, bounds, volume->settings);
+                if (!volume->dirty && !volume->built.empty() && volume->built.signature == signature &&
+                    volume->origin == near)
+                {
+                    continue;
+                }
+                if (volume->baked != nullptr && volume->baked->signature == signature)
+                {
+                    volume->built = *volume->baked;
+                    volume->from_bake = true;
+                }
+                else
+                {
+                    if (volume->baked != nullptr)
+                    {
+                        warn_once("the baked navigation volume of node '" + std::string{owner->name().view()} +
+                                  "' is out of date; it is built");
+                    }
+                    volume->built = assets::nav_volume::build(geometry, bounds, volume->settings);
+                    volume->from_bake = false;
+                }
+                volume->built.scene = core::os::generic_path_to_utf8(owner->scene()->source_path());
+                volume->origin = near;
+                volume->dirty = false;
+                ++volume->builds;
+                rebuilt = true;
+            }
+            return rebuilt;
+        }
+
+        // The built volume that holds @p point, or nullptr.
+        const volume_state* volume_at(const math::dvec3& point) const
+        {
+            for (const volume_state* volume : volumes)
+            {
+                const node* owner = volume->owner.get();
+                if (owner != nullptr && owner->is_effective_active() && !volume->built.empty() &&
+                    volume->built.leaf_at(math::relative_to(point, volume->origin)).has_value())
+                {
+                    return volume;
+                }
+            }
+            return nullptr;
+        }
+
+        std::vector<math::dvec3> flying_path(const math::dvec3& from, const math::dvec3& to) const
+        {
+            std::vector<math::dvec3> points;
+            const volume_state* volume = volume_at(from);
+            if (volume == nullptr)
+            {
+                return points;
+            }
+            for (const math::vec3& point : assets::nav_volume::find_path(
+                     volume->built, math::relative_to(from, volume->origin), math::relative_to(to, volume->origin)))
+            {
+                points.push_back(volume->origin + point);
+            }
+            return points;
+        }
+
+        // Flies each flying agent along its path, planning it again when its
+        // destination changed or @p replan says a volume was built again.
+        void step_flying(float delta_seconds, bool replan)
+        {
+            for (agent_state* agent : agents)
+            {
+                if (!agent->settings.flying)
+                {
+                    continue;
+                }
+                if (agent->crowd_index >= 0)
+                {
+                    leave(*agent);
+                }
+                agent->settings_dirty = false;
+                node* owner = agent->owner.get();
+                if (owner == nullptr || !agent->active)
+                {
+                    continue;
+                }
+                if (agent->destination_dirty || (replan && agent->has_destination && !agent->arrived))
+                {
+                    agent->destination_dirty = false;
+                    agent->arrived = false;
+                    agent->flight_path.clear();
+                    agent->flight_next = 0;
+                    if (agent->has_destination)
+                    {
+                        agent->flight_path = flying_path(owner->world_position(), agent->destination);
+                        agent->flight_next = 1;
+                        if (agent->flight_path.empty())
+                        {
+                            LOG_DBG("navigation: a flying agent finds no path to its destination");
+                        }
+                    }
+                }
+                if (!agent->has_destination || agent->arrived || agent->flight_next >= agent->flight_path.size())
+                {
+                    agent->velocity = math::vec3{};
+                    continue;
+                }
+                const float current = math::length(agent->velocity);
+                const float speed =
+                    std::min(agent->settings.max_speed, current + agent->settings.max_acceleration * delta_seconds);
+                float remaining = speed * delta_seconds;
+                math::dvec3 position = owner->world_position();
+                math::vec3 heading{};
+                while (remaining > 0.0f && agent->flight_next < agent->flight_path.size())
+                {
+                    const math::vec3 to = agent->flight_path[agent->flight_next] - position;
+                    const float distance = math::length(to);
+                    if (distance > 0.0f)
+                    {
+                        heading = to / distance;
+                    }
+                    if (distance <= remaining)
+                    {
+                        position = agent->flight_path[agent->flight_next];
+                        remaining -= distance;
+                        ++agent->flight_next;
+                    }
+                    else
+                    {
+                        position = position + heading * remaining;
+                        remaining = 0.0f;
+                    }
+                }
+                owner->set_world_position(position);
+                agent->velocity = heading * speed;
+                const math::vec3 left = agent->destination - position;
+                if (agent->flight_next >= agent->flight_path.size() || math::length(left) <= agent->settings.radius)
+                {
+                    agent->arrived = true;
+                    agent->velocity = math::vec3{};
+                }
+            }
+        }
+
         void step_agents(float delta_seconds, bool replan)
         {
             if (!base().crowd)
@@ -1082,6 +1254,10 @@ namespace runtime::navigation
             }
             for (agent_state* agent : agents)
             {
+                if (agent->settings.flying)
+                {
+                    continue;
+                }
                 node* owner = agent->owner.get();
                 const bool wanted = owner != nullptr && agent->active;
                 const int wanted_layer = layer_for(*agent);
@@ -1296,6 +1472,8 @@ namespace runtime::navigation
     void world::update(float delta_seconds)
     {
         impl& self = *m_impl;
+        const bool volumes_built = self.update_volumes();
+        self.step_flying(delta_seconds, volumes_built);
         bool replan = false;
         if (self.build_requested)
         {
@@ -1620,6 +1798,10 @@ namespace runtime::navigation
     void world::draw_mesh() const
     {
         const impl& self = *m_impl;
+        if (self.debug_draw)
+        {
+            draw_volumes();
+        }
         const mesh_layer& layer = self.base();
         if (!self.debug_draw || !layer.mesh || self.source == nullptr || self.source->world() == nullptr)
         {
@@ -1695,5 +1877,124 @@ namespace runtime::navigation
         m_impl->leave(agent);
         agent.attached = nullptr;
         std::erase(m_impl->agents, &agent);
+    }
+
+    void world::draw_volumes() const
+    {
+        const impl& self = *m_impl;
+        const math::vec3 box_color{0.6f, 0.4f, 0.9f};
+        const math::vec3 flight_color{0.9f, 0.3f, 0.8f};
+        for (const volume_state* volume : self.volumes)
+        {
+            const node* owner = volume->owner.get();
+            if (owner == nullptr || owner->scene() == nullptr || owner->scene()->world() == nullptr ||
+                volume->built.empty())
+            {
+                continue;
+            }
+            rendering_engine::render_world& target = *owner->scene()->world();
+            const math::vec3 offset{volume->origin};
+            const math::vec3 low = volume->built.bounds.min + offset;
+            const math::vec3 high = volume->built.bounds.max + offset;
+            for (int edge = 0; edge < 12; ++edge)
+            {
+                // The twelve edges of the box: four along each axis.
+                const int axis = edge / 4;
+                const bool first = (edge & 1) != 0;
+                const bool second = (edge & 2) != 0;
+                math::vec3 from = low;
+                math::vec3 to = low;
+                const auto pick = [&](math::vec3& point, int along, bool high_side)
+                {
+                    const float value =
+                        along == 0 ? (high_side ? high.x : low.x)
+                                   : (along == 1 ? (high_side ? high.y : low.y) : (high_side ? high.z : low.z));
+                    (along == 0 ? point.x : (along == 1 ? point.y : point.z)) = value;
+                };
+                const int other_a = (axis + 1) % 3;
+                const int other_b = (axis + 2) % 3;
+                pick(from, other_a, first);
+                pick(from, other_b, second);
+                to = from;
+                pick(from, axis, false);
+                pick(to, axis, true);
+                rendering_engine::debug_draw::line(target, from, to, box_color);
+            }
+        }
+        for (const agent_state* agent : self.agents)
+        {
+            const node* owner = agent->owner.get();
+            if (!agent->settings.flying || owner == nullptr || owner->scene() == nullptr ||
+                owner->scene()->world() == nullptr || agent->arrived)
+            {
+                continue;
+            }
+            for (std::size_t i = agent->flight_next; i < agent->flight_path.size(); ++i)
+            {
+                const math::dvec3 from = i == agent->flight_next ? owner->world_position() : agent->flight_path[i - 1];
+                rendering_engine::debug_draw::line(
+                    *owner->scene()->world(), math::vec3{from}, math::vec3{agent->flight_path[i]}, flight_color);
+            }
+        }
+    }
+
+    void world::add_volume(node& owner, volume_state& volume)
+    {
+        volume.owner = owner.handle();
+        volume.attached = this;
+        volume.dirty = true;
+        if (std::find(m_impl->volumes.begin(), m_impl->volumes.end(), &volume) == m_impl->volumes.end())
+        {
+            m_impl->volumes.push_back(&volume);
+        }
+    }
+
+    void world::remove_volume(volume_state& volume)
+    {
+        volume.attached = nullptr;
+        std::erase(m_impl->volumes, &volume);
+        // Its flying agents plan again, through what volumes are left.
+        for (agent_state* agent : m_impl->agents)
+        {
+            if (agent->settings.flying && agent->has_destination && !agent->arrived)
+            {
+                agent->destination_dirty = true;
+            }
+        }
+    }
+
+    bool world::volume_ready(const std::optional<core::math::dvec3>& point) const
+    {
+        if (point.has_value())
+        {
+            return m_impl->volume_at(*point) != nullptr;
+        }
+        return std::any_of(m_impl->volumes.begin(),
+                           m_impl->volumes.end(),
+                           [](const volume_state* volume) { return !volume->built.empty(); });
+    }
+
+    std::vector<core::math::dvec3> world::find_flying_path(const core::math::dvec3& from,
+                                                           const core::math::dvec3& to) const
+    {
+        return m_impl->flying_path(from, to);
+    }
+
+    std::optional<assets::nav_volume::volume> world::bake_volume(const node& owner)
+    {
+        for (volume_state* volume : m_impl->volumes)
+        {
+            if (volume->owner.get() == &owner)
+            {
+                volume->dirty = true;
+                m_impl->update_volumes();
+                if (volume->built.empty())
+                {
+                    return std::nullopt;
+                }
+                return volume->built;
+            }
+        }
+        return std::nullopt;
     }
 } // namespace runtime::navigation

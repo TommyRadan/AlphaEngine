@@ -71,6 +71,11 @@ namespace runtime
         const navigation::query_filter& filter() const noexcept;
         /** @brief Replaces the filter; a change of agent type moves it into that type's crowd where it stands. */
         void set_filter(const navigation::query_filter& filter);
+        /** @brief Whether it flies through a navigation volume in place of walking the mesh
+         * (navigation::agent_settings::flying). */
+        bool flying() const noexcept;
+        /** @brief Makes it fly or walk; its path to its destination is planned again. */
+        void set_flying(bool flying);
 
         /** @brief Walks to @p destination (world space), from the next navigation update. */
         void set_destination(const core::math::dvec3& destination);

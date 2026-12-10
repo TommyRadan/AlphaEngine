@@ -18,6 +18,7 @@
 #include <assets/behavior_tree.hpp>
 #include <assets/cook.hpp>
 #include <assets/derived_data_cache.hpp>
+#include <assets/nav_volume.hpp>
 #include <assets/navmesh_data.hpp>
 #include <core/log.hpp>
 #include <core/math/dvec3.hpp>
@@ -30,6 +31,7 @@
 #include <runtime/components/nav_agent_component.hpp>
 #include <runtime/components/nav_area_component.hpp>
 #include <runtime/components/nav_link_component.hpp>
+#include <runtime/components/nav_volume_component.hpp>
 #include <runtime/components/navmesh_component.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/navigation/navigation_settings.hpp>
@@ -306,6 +308,14 @@ TEST_CASE("navigation: the components are registered under the names scene files
     CHECK(agent->find_field("agent_type") != nullptr);
     CHECK(agent->find_field("exclude_flags") != nullptr);
     CHECK(agent->find_field("area_costs") != nullptr);
+    CHECK(agent->find_field("flying") != nullptr);
+    const runtime::type_info* volume = registry.find(std::string_view{"nav_volume"});
+    REQUIRE(volume != nullptr);
+    CHECK(volume->find_field("half_extents") != nullptr);
+    CHECK(volume->find_field("voxel_size") != nullptr);
+    const runtime::field_info* baked_volume = volume->find_field("baked");
+    REQUIRE(baked_volume != nullptr);
+    CHECK(baked_volume->asset_type == "navvolume");
     const runtime::type_info* area = registry.find(std::string_view{"nav_area"});
     REQUIRE(area != nullptr);
     CHECK(area->find_field("area") != nullptr);
@@ -887,4 +897,111 @@ TEST_CASE("navigation: an agent 100 km from the origin walks to its destination 
         CHECK(distance_2d(walker.world_position(), at + math::dvec3{5.0, 0.25, 0.0}) <= agent->radius() + 0.01);
     }
     CHECK(distance_2d(ends[0], ends[1]) < 0.01);
+}
+
+namespace
+{
+    // A wall 4 m high across the ground at x = 0, from one edge to the other, and a navigation volume over it.
+    runtime::nav_volume_component* add_walled_sky(navigation_fixture& fixture)
+    {
+        fixture.add_ground();
+        fixture.add_box(math::vec3{0.0f, 0.0f, 2.0f}, math::vec3{0.25f, 10.0f, 2.0f}, "wall");
+        runtime::node& sky = fixture.scene().create_node(core::string_id{"sky"});
+        sky.transform.set_position(math::vec3{0.0f, 0.0f, 5.0f});
+        runtime::nav_volume_component volume;
+        volume.set_half_extents(math::vec3{9.0f, 9.0f, 5.0f});
+        volume.set_voxel_size(0.5f);
+        volume.set_agent_radius(0.4f);
+        return sky.add_component(std::move(volume));
+    }
+} // namespace
+
+TEST_CASE("navigation: a flying path goes over a wall, and a flying agent flies it to its destination")
+{
+    navigation_fixture fixture;
+    runtime::nav_volume_component* volume = add_walled_sky(fixture);
+    fixture.step(1);
+    REQUIRE(volume->ready());
+    CHECK(fixture.navigation.volume_ready());
+    CHECK(fixture.navigation.volume_ready(math::dvec3{-5.0, 0.0, 1.0}));
+    CHECK_FALSE(fixture.navigation.volume_ready(math::dvec3{50.0, 0.0, 1.0}));
+
+    const math::dvec3 from{-5.0, 0.0, 1.0};
+    const math::dvec3 to{5.0, 0.0, 1.0};
+    const std::vector<math::dvec3> path = fixture.navigation.find_flying_path(from, to);
+    REQUIRE(path.size() >= 3);
+    double highest = 0.0;
+    for (const math::dvec3& point : path)
+    {
+        highest = std::max(highest, point.z);
+    }
+    CHECK(highest > 4.3);
+    CHECK(distance_2d(path.back(), to) < 0.01);
+    // Into the wall, or out of the volume, there is none.
+    CHECK(fixture.navigation.find_flying_path(from, math::dvec3{0.0, 0.0, 2.0}).empty());
+    CHECK(fixture.navigation.find_flying_path(math::dvec3{50.0, 0.0, 1.0}, to).empty());
+
+    runtime::node& drone = fixture.scene().create_node(core::string_id{"drone"});
+    drone.transform.set_position(from);
+    runtime::navigation::agent_settings settings;
+    settings.flying = true;
+    settings.max_speed = 4.0f;
+    auto* agent = drone.add_component(runtime::nav_agent_component{settings});
+    fixture.step(1);
+    agent->set_destination(to);
+    double flown_highest = 0.0;
+    for (int i = 0; i < 32 * 10 && !agent->arrived(); ++i)
+    {
+        fixture.step(1);
+        flown_highest = std::max(flown_highest, drone.world_position().z);
+        // Never inside the wall, or below the ground.
+        CHECK_FALSE((std::fabs(drone.world_position().x) < 0.25 && drone.world_position().z < 4.0));
+    }
+    CHECK(agent->arrived());
+    CHECK_FALSE(agent->on_mesh());
+    CHECK(distance_2d(drone.world_position(), to) < 0.5);
+    CHECK(flown_highest > 4.3);
+    CHECK(math::length(agent->velocity()) == doctest::Approx(0.0f));
+}
+
+TEST_CASE("navigation: a navigation volume is built again when a collider in it moves, and takes a bake that matches")
+{
+    navigation_fixture fixture;
+    runtime::nav_volume_component* volume = add_walled_sky(fixture);
+    fixture.step(1);
+    REQUIRE(volume->ready());
+    const std::uint64_t builds = volume->builds();
+    fixture.step(3);
+    CHECK(volume->builds() == builds);
+
+    // A collider outside the box changes nothing; one moved inside it does.
+    fixture.add_box(math::vec3{40.0f, 0.0f, 1.0f}, math::vec3{1.0f, 1.0f, 1.0f}, "far");
+    fixture.step(1);
+    CHECK(volume->builds() == builds);
+    runtime::node& wall = *fixture.scene().find(core::string_id{"wall"});
+    wall.transform.set_position(math::vec3{3.0f, 0.0f, 2.0f});
+    fixture.step(1);
+    CHECK(volume->builds() == builds + 1);
+    CHECK_FALSE(volume->built_from_bake());
+    CHECK(fixture.navigation.find_flying_path(math::dvec3{-5.0, 0.0, 1.0}, math::dvec3{-1.0, 0.0, 1.0}).size() == 2);
+
+    // The volume baked as it is, then handed back as its bake, is taken in place of building it.
+    runtime::node& sky = *fixture.scene().find(core::string_id{"sky"});
+    const std::optional<assets::nav_volume::volume> baked = fixture.navigation.bake_volume(sky);
+    REQUIRE(baked.has_value());
+    const std::vector<std::byte> bytes = assets::nav_volume::write_volume(*baked);
+    std::string error;
+    std::optional<assets::nav_volume::volume> read = assets::nav_volume::read_volume(bytes, error);
+    REQUIRE(read.has_value());
+    volume->set_baked(std::make_shared<const runtime::baked_nav_volume>(
+        runtime::baked_nav_volume{"navmesh/sky.navvolume", std::move(*read)}));
+    fixture.step(1);
+    CHECK(volume->built_from_bake());
+    CHECK(assets::nav_volume::write_volume(volume->volume()) == bytes);
+
+    // Once the wall moves again, the bake no longer matches and the volume is built.
+    const tests::scoped_log_level quiet{core::logging::verbosity::error};
+    wall.transform.set_position(math::vec3{-3.0f, 0.0f, 2.0f});
+    fixture.step(1);
+    CHECK_FALSE(volume->built_from_bake());
 }
