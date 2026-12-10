@@ -753,8 +753,8 @@ namespace core
                 filter_state[0] += filter_coefficient * (left - filter_state[0]);
                 filter_state[1] += filter_coefficient * (right - filter_state[1]);
                 const float along = static_cast<float>(frame + 1) / static_cast<float>(shaping_frames);
-                const float gain = (shaping_from + (shaping_to - shaping_from) * along) *
-                                   (fade_from + (fade_to - fade_from) * along);
+                const float gain =
+                    (shaping_from + (shaping_to - shaping_from) * along) * (fade_from + (fade_to - fade_from) * along);
                 left = filter_state[0] * gain;
                 right = filter_state[1] * gain;
             }

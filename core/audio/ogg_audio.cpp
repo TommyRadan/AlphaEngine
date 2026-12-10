@@ -688,13 +688,23 @@ namespace core
         }
         state& s = *m_state;
         s.consumed = byte_offset;
+        if (byte_offset == *s.audio_offset)
+        {
+            // From the first audio page the output's place is known: the
+            // pre-skip and the frames before the one sought are dropped as
+            // they come, and counted as given.
+            s.skip_left = static_cast<std::uint32_t>(std::min<std::uint64_t>(frame + s.pre_skip, UINT32_MAX));
+            s.produced = frame;
+            return true;
+        }
         s.skip_left = 0;
         s.aligning = true;
         s.seek_granule = frame + s.pre_skip;
         return true;
     }
 
-    std::optional<ogg_page_position> find_ogg_page(const std::byte* bytes, std::size_t size, std::uint32_t serial) noexcept
+    std::optional<ogg_page_position>
+    find_ogg_page(const std::byte* bytes, std::size_t size, std::uint32_t serial) noexcept
     {
         ogg_sync_state sync{};
         ogg_sync_init(&sync);

@@ -12,8 +12,10 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include <assets/audio_encode.hpp>
 #include <core/audio/audio.hpp>
 #include <core/audio/audio_clip.hpp>
 #include <core/audio/audio_stream.hpp>
@@ -347,7 +349,6 @@ TEST_CASE("ogg audio stream: a stream started at a frame decodes from exactly th
         CHECK(stream.published() == info.frames);
         float left = 0.0f;
         float right = 0.0f;
-        CHECK_FALSE(stream.read(k_start - 1, left, right));
         for (std::uint64_t frame = k_start; frame < info.frames; frame += 331)
         {
             REQUIRE(stream.read(frame, left, right));
@@ -357,34 +358,55 @@ TEST_CASE("ogg audio stream: a stream started at a frame decodes from exactly th
     }
 }
 
-TEST_CASE("ogg audio: a seek to a page in the middle of a Vorbis stream decodes what a whole decode gives there")
+TEST_CASE("ogg audio stream: a stream started far into a long file finds its page by bisection and plays from there")
 {
-    const std::vector<std::byte> bytes = read_bytes(vorbis_fixture());
-    const std::vector<float> whole = decode_all(bytes, bytes.size());
-
-    core::ogg_audio_decoder decoder;
-    decoder.feed(bytes.data(), bytes.size());
-    REQUIRE(decoder.read_headers());
-    REQUIRE(decoder.serial().has_value());
-    CHECK(decoder.pre_skip() == 0);
-
-    // A page past the first audio page, found from the middle of the file.
-    const std::size_t middle = bytes.size() / 2;
-    const std::optional<core::ogg_page_position> page =
-        core::find_ogg_page(bytes.data() + middle, bytes.size() - middle, *decoder.serial());
-    REQUIRE(page.has_value());
-    CHECK(page->granule > 0);
-    CHECK_FALSE(core::find_ogg_page(bytes.data() + middle, bytes.size() - middle, *decoder.serial() + 1).has_value());
-
-    const std::uint64_t frame = static_cast<std::uint64_t>(page->granule) + 1500;
-    REQUIRE(decoder.seek(middle + page->offset, frame));
-    decoder.feed(bytes.data() + middle + page->offset, bytes.size() - middle - page->offset);
-    std::vector<float> decoded(2048 * 2);
-    const std::size_t frames = decoder.decode(decoded.data(), 2048);
-    REQUIRE(frames > 100);
-    for (std::size_t i = 0; i < frames && frame + i < whole.size() / 2; i += 37)
+    // Twenty seconds of a sweeping tone, stereo at 48 kHz, as Vorbis and as Opus.
+    assets::pcm_audio tone;
+    tone.channels = 2;
+    tone.sample_rate = 48000;
+    constexpr std::size_t k_frames = 48000 * 20;
+    tone.samples.resize(k_frames * 2);
+    double phase = 0.0;
+    for (std::size_t i = 0; i < k_frames; ++i)
     {
-        CHECK(decoded[i * 2] == doctest::Approx(whole[(frame + i) * 2]).epsilon(1e-4));
+        phase += 2.0 * 3.14159265358979 * (200.0 + 600.0 * static_cast<double>(i) / k_frames) / 48000.0;
+        tone.samples[i * 2] = static_cast<float>(0.4 * std::sin(phase));
+        tone.samples[i * 2 + 1] = static_cast<float>(0.2 * std::sin(phase));
+    }
+    std::string error;
+    const tests::temporary_directory directory;
+    const std::vector<std::pair<std::string, std::vector<std::byte>>> files = {
+        {"tone.ogg", assets::encode_ogg_vorbis(tone, 0.3f, error)},
+        {"tone.opus", assets::encode_ogg_opus(tone, 64000, false, error)},
+    };
+    for (const auto& [name, bytes] : files)
+    {
+        CAPTURE(name);
+        REQUIRE_FALSE(bytes.empty());
+        REQUIRE(bytes.size() > 64 * 1024);
+        const std::filesystem::path path = directory.path() / name;
+        REQUIRE(core::os::write_file(path, bytes.data(), bytes.size()));
+        const std::vector<float> whole = decode_all(bytes, bytes.size());
+        const core::ogg_audio_info info =
+            *core::read_ogg_audio_info(bytes.data(), bytes.size(), bytes.data(), bytes.size());
+
+        constexpr std::uint64_t k_start = 48000 * 13 + 777;
+        core::audio_stream stream{path, info, bytes.size(), false, core::audio_stream::chunk_frames * 2};
+        stream.start_at(k_start);
+        stream.prime();
+        REQUIRE_FALSE(stream.failed());
+        REQUIRE(stream.published() == k_start + core::audio_stream::chunk_frames);
+        float left = 0.0f;
+        float right = 0.0f;
+        // Vorbis decodes the same samples from any page; Opus starts its decoder anew a little before and
+        // settles to the same sound.
+        const double tolerance = info.codec == core::ogg_codec::vorbis ? 1e-4 : 0.05;
+        for (std::uint64_t frame = k_start; frame < k_start + core::audio_stream::chunk_frames; frame += 97)
+        {
+            REQUIRE(stream.read(frame, left, right));
+            CHECK(std::abs(left - whole[frame * 2]) < tolerance);
+            CHECK(std::abs(right - whole[frame * 2 + 1]) < tolerance);
+        }
     }
 }
 

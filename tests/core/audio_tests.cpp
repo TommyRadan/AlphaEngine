@@ -827,7 +827,8 @@ TEST_CASE("audio voices: a virtual voice that becomes real resumes where its tim
     CHECK(audio.pull(1)[0] == doctest::Approx(ramp_at(2912.0 + 256.0) * 0.5f));
 }
 
-TEST_CASE("audio voices: a voice starts at its start offset, and one past the end of a clip that does not loop is not played")
+TEST_CASE(
+    "audio voices: a voice starts at its start offset, and one past the end of a clip that does not loop is not played")
 {
     fixture audio;
     core::audio_play_params params = params_for(make_ramp(48000));
@@ -863,7 +864,8 @@ TEST_CASE("audio voices: each stealing rule stops the voice it names, or refuses
     SUBCASE("oldest")
     {
         fixture audio;
-        const core::audio_concurrency_id group = audio.mixer->define_concurrency("shots", {2, core::audio_limit_rule::steal_oldest});
+        const core::audio_concurrency_id group =
+            audio.mixer->define_concurrency("shots", {2, core::audio_limit_rule::steal_oldest});
         const core::audio_voice_id first = audio.mixer->play(grouped(group));
         const core::audio_voice_id second = audio.mixer->play(grouped(group));
         const core::audio_voice_id third = audio.mixer->play(grouped(group, 0.01f));
