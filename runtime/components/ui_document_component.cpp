@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdint>
 #include <exception>
+#include <string>
 #include <utility>
 
 #include <assets/color.hpp>
@@ -162,7 +163,16 @@ namespace runtime
 
     std::string_view ui_event_name(ui_event_type type)
     {
-        return type == ui_event_type::click ? "click" : "value_changed";
+        switch (type)
+        {
+        case ui_event_type::click:
+            return "click";
+        case ui_event_type::value_changed:
+            return "value_changed";
+        case ui_event_type::bind:
+            return "bind";
+        }
+        return "click";
     }
 
     std::optional<ui_event_type> ui_event_from_name(std::string_view name)
@@ -175,8 +185,154 @@ namespace runtime
         {
             return ui_event_type::value_changed;
         }
+        if (name == "bind")
+        {
+            return ui_event_type::bind;
+        }
         return std::nullopt;
     }
+
+    namespace
+    {
+        constexpr int unbound_row = -2;
+
+        // Places @p entry's content, scroll bar and, for a list, its rows for its scroll offset, binding each row
+        // that shows another item; marks the document for a restyle when a part moved.
+        void place_scrolled(ui_document_state& document, ui_document_state::widget_entry& entry)
+        {
+            ui::widget* source = ui::find_widget(document.doc, entry.name);
+            if (source == nullptr)
+            {
+                return;
+            }
+            const auto [content, viewport] = document.scroll_extent(entry);
+            entry.scroll.offset = ui::clamp_scroll(entry.scroll.offset, content, viewport);
+            bool moved = ui::place_scroll(*source, entry.scroll.offset, content, viewport);
+            if (entry.kind == ui::widget_kind::list_view)
+            {
+                const int slots = ui::row_slots(*source);
+                entry.rows.resize(static_cast<std::size_t>(std::max(slots, 0)), unbound_row);
+                const ui::row_window window =
+                    ui::visible_rows(entry.scroll.offset, ui::row_height(*source), source->items.value_or(0), slots);
+                // Each item keeps the row its index wraps to, so only the rows of items coming into view rebind.
+                std::vector<int> wanted(entry.rows.size(), -1);
+                for (int item = window.first; item < window.first + window.count; ++item)
+                {
+                    wanted[static_cast<std::size_t>(item % slots)] = item;
+                }
+                for (std::size_t slot = 0; slot < wanted.size(); ++slot)
+                {
+                    if (entry.rows[slot] == wanted[slot])
+                    {
+                        continue;
+                    }
+                    entry.rows[slot] = wanted[slot];
+                    ui::place_row(*source, static_cast<int>(slot), wanted[slot]);
+                    moved = true;
+                    if (wanted[slot] >= 0)
+                    {
+                        document.emit(entry,
+                                      ui_event_type::bind,
+                                      ui::part_name(entry.name, "row_" + std::to_string(slot)),
+                                      static_cast<float>(wanted[slot]));
+                    }
+                }
+            }
+            if (moved)
+            {
+                document.dirty = true;
+            }
+        }
+    } // namespace
+
+    std::pair<float, float> ui_document_state::scroll_extent(const widget_entry& entry)
+    {
+        const float scale = context.scale > 0.0f ? context.scale : 1.0f;
+        const widget_entry* viewport = find(ui::part_name(entry.name, "viewport"));
+        const float viewport_height = (viewport != nullptr ? viewport->rect.size.y : entry.rect.size.y) / scale;
+        float content_height = 0.0f;
+        if (entry.kind == ui::widget_kind::list_view)
+        {
+            if (const ui::widget* source = ui::find_widget(doc, entry.name))
+            {
+                content_height = ui::row_height(*source) * static_cast<float>(source->items.value_or(0));
+            }
+        }
+        else if (const widget_entry* content = find(ui::part_name(entry.name, "content")))
+        {
+            content_height = content->rect.size.y / scale;
+        }
+        return {content_height, viewport_height};
+    }
+
+    void ui_document_state::scroll_to(widget_entry& entry, float offset)
+    {
+        if (!ui::is_scrollable(entry.kind))
+        {
+            return;
+        }
+        entry.scroll.offset = offset;
+        entry.scroll.velocity = 0.0f;
+        place_scrolled(*this, entry);
+    }
+
+    void ui_document_state::scroll_by(widget_entry& entry, float delta)
+    {
+        if (!ui::is_scrollable(entry.kind))
+        {
+            return;
+        }
+        entry.scroll.offset += delta;
+        place_scrolled(*this, entry);
+    }
+
+    void ui_document_state::set_items(widget_entry& entry, int items)
+    {
+        ui::widget* source = ui::find_widget(doc, entry.name);
+        if (source == nullptr || entry.kind != ui::widget_kind::list_view)
+        {
+            return;
+        }
+        ui::set_list_items(*source, items);
+        entry.rows.assign(entry.rows.size(), unbound_row);
+        dirty = true;
+        place_scrolled(*this, entry);
+    }
+
+    void ui_document_state::tick(float seconds, const node_handle& held)
+    {
+        for (widget_entry& entry : widgets)
+        {
+            if (!ui::is_scrollable(entry.kind))
+            {
+                continue;
+            }
+            if (entry.node != held && entry.scroll.velocity != 0.0f)
+            {
+                const auto [content, viewport] = scroll_extent(entry);
+                ui::step_scroll(entry.scroll, seconds, content, viewport);
+            }
+            place_scrolled(*this, entry);
+        }
+    }
+
+    namespace
+    {
+        // Puts the tab button of page @p page of @p view in the :selected state, and the others out of it.
+        void select_tab(ui_document_state& document, const ui_document_state::widget_entry& view, int page)
+        {
+            for (int index = 0;; ++index)
+            {
+                ui_document_state::widget_entry* tab =
+                    document.find(ui::part_name(view.name, "tab_" + std::to_string(index)));
+                if (tab == nullptr)
+                {
+                    break;
+                }
+                document.set_state(*tab, ui::widget_state::selected, index == page);
+            }
+        }
+    } // namespace
 
     float ui_document_state::value(const widget_entry& entry) const
     {
@@ -187,8 +343,9 @@ namespace runtime
     bool ui_document_state::set_value(widget_entry& entry, float value)
     {
         ui::widget* source = ui::find_widget(doc, entry.name);
-        if (source == nullptr || (entry.kind != ui::widget_kind::toggle && entry.kind != ui::widget_kind::slider &&
-                                  entry.kind != ui::widget_kind::progress_bar))
+        if (source == nullptr ||
+            (entry.kind != ui::widget_kind::toggle && entry.kind != ui::widget_kind::slider &&
+             entry.kind != ui::widget_kind::progress_bar && entry.kind != ui::widget_kind::tab_view))
         {
             return false;
         }
@@ -202,6 +359,10 @@ namespace runtime
         {
             set_state(entry, ui::widget_state::selected, *source->value >= 0.5f);
         }
+        if (entry.kind == ui::widget_kind::tab_view)
+        {
+            select_tab(*this, entry, static_cast<int>(*source->value));
+        }
         emit(entry, ui_event_type::value_changed);
         return true;
     }
@@ -211,6 +372,18 @@ namespace runtime
         if ((entry.states & ui::widget_state::disabled) != 0)
         {
             return;
+        }
+        // A tab view's tab button selects its page.
+        if (const std::size_t tab = entry.name.rfind("/tab_");
+            entry.kind == ui::widget_kind::button && tab != std::string::npos)
+        {
+            widget_entry* view = find(std::string_view{entry.name}.substr(0, tab));
+            const std::string index = entry.name.substr(tab + 5);
+            if (view != nullptr && view->kind == ui::widget_kind::tab_view && !index.empty() &&
+                index.find_first_not_of("0123456789") == std::string::npos)
+            {
+                set_value(*view, static_cast<float>(std::stoi(index)));
+            }
         }
         if (entry.kind == ui::widget_kind::toggle)
         {
@@ -224,7 +397,12 @@ namespace runtime
 
     void ui_document_state::emit(widget_entry& entry, ui_event_type type)
     {
-        const ui_event event{type, entry.name, entry.node, value(entry)};
+        emit(entry, type, entry.name, value(entry));
+    }
+
+    void ui_document_state::emit(widget_entry& entry, ui_event_type type, const std::string& widget, float event_value)
+    {
+        const ui_event event{type, widget, entry.node, event_value};
         // A handler may add handlers: it runs over the list as it is now.
         const std::vector<std::pair<ui_event_type, std::function<void(const ui_event&)>>> handlers = entry.handlers;
         for (const auto& [wanted, handler] : handlers)

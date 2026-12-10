@@ -40,6 +40,7 @@
 #include <rendering_engine/ui/label.hpp>
 #include <rendering_engine/ui/layout_rect.hpp>
 #include <rendering_engine/ui/panel.hpp>
+#include <rendering_engine/ui/widgets.hpp>
 #include <runtime/components/ui_document_component.hpp>
 #include <runtime/components/ui_element_component.hpp>
 #include <runtime/localization.hpp>
@@ -592,7 +593,7 @@ namespace
                 document_of(self);
                 if (!runtime::ui_event_from_name(event))
                 {
-                    raise("'" + event + "' is not a widget event (click, value_changed)");
+                    raise("'" + event + "' is not a widget event (click, value_changed, bind)");
                 }
                 if (host->running == nullptr)
                 {
@@ -615,6 +616,37 @@ namespace
                                                                 auto [document, entry] = document_of(self);
                                                                 document->click(*entry);
                                                             });
+        type["scroll"] = sol::property(
+            [](const widget_ref& self)
+            {
+                auto [document, entry] = document_of(self);
+                return entry->scroll.offset;
+            },
+            [](const widget_ref& self, float offset)
+            {
+                auto [document, entry] = document_of(self);
+                if (!rendering_engine::ui::is_scrollable(entry->kind))
+                {
+                    raise("only a scroll view or a list view scrolls");
+                }
+                document->scroll_to(*entry, offset);
+            });
+        type["items"] = sol::property(
+            [](const widget_ref& self)
+            {
+                auto [document, entry] = document_of(self);
+                const ui::widget* source = ui::find_widget(document->doc, entry->name);
+                return source != nullptr ? source->items.value_or(0) : 0;
+            },
+            [](const widget_ref& self, int items)
+            {
+                auto [document, entry] = document_of(self);
+                if (entry->kind != ui::widget_kind::list_view || items < 0)
+                {
+                    raise("a list view's items are a count of them");
+                }
+                document->set_items(*entry, items);
+            });
         type["value"] = sol::property(
             [](const widget_ref& self)
             {
@@ -922,7 +954,8 @@ void runtime::scripting::bind_ui(script_host::state& host)
                                 {
                                     continue;
                                 }
-                                const sol::object args[] = {sol::make_object(owner->lua, event.event.value)};
+                                const sol::object args[] = {sol::make_object(owner->lua, event.event.value),
+                                                            sol::make_object(owner->lua, event.event.widget)};
                                 call_callback(*owner, *handler.owner, handler.function, args, "a widget's handler");
                             }
                         });

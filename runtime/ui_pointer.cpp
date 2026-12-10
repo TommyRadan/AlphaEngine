@@ -77,6 +77,15 @@ namespace runtime
                     press(*m_services->scenes, *point, drawable);
                 }
             }));
+        m_subscriptions.push_back(services.events->subscribe<core::mouse_wheel>(
+            [this](const core::mouse_wheel& event)
+            {
+                math::vec2 drawable;
+                if (const std::optional<math::vec2> point = to_pixels(event.m_x, event.m_y, drawable))
+                {
+                    wheel(*m_services->scenes, *point, drawable, event.m_delta_y);
+                }
+            }));
         m_subscriptions.push_back(services.events->subscribe<core::mouse_key_up>(
             [this](const core::mouse_key_up& event)
             {
@@ -112,6 +121,21 @@ namespace runtime
 
     node_handle ui_pointer::topmost(scene_manager& scenes, const math::vec2& point, const math::vec2& drawable) const
     {
+        return topmost_where(scenes, point, drawable, [](ui::widget_kind kind) { return ui::is_interactive(kind); });
+    }
+
+    node_handle
+    ui_pointer::topmost_scrollable(scene_manager& scenes, const math::vec2& point, const math::vec2& drawable) const
+    {
+        return topmost_where(scenes, point, drawable, [](ui::widget_kind kind) { return ui::is_scrollable(kind); });
+    }
+
+    template<typename Accepts>
+    node_handle ui_pointer::topmost_where(scene_manager& scenes,
+                                          const math::vec2& point,
+                                          const math::vec2& drawable,
+                                          Accepts accepts)
+    {
         const ui::rect area = ui::drawable_rect(drawable);
         node_handle found;
         std::size_t found_order = 0;
@@ -128,7 +152,7 @@ namespace runtime
                         {
                             ++order;
                             node* widget = entry.node.get();
-                            if (!ui::is_interactive(entry.kind) || (entry.states & ui::widget_state::disabled) != 0 ||
+                            if (!accepts(entry.kind) || (entry.states & ui::widget_state::disabled) != 0 ||
                                 widget == nullptr || !widget->is_effective_active())
                             {
                                 continue;
@@ -190,6 +214,45 @@ namespace runtime
         {
             drag(m_pressed, point, drawable);
         }
+        if (auto [document, entry] = resolve(m_dragged); entry != nullptr)
+        {
+            const float scale = document->context.scale > 0.0f ? document->context.scale : 1.0f;
+            const float delta = (m_drag_y - point.y) / scale;
+            m_drag_y = point.y;
+            m_drag_motion += delta;
+            document->scroll_by(*entry, delta);
+        }
+    }
+
+    void ui_pointer::wheel(scene_manager& scenes, const math::vec2& point, const math::vec2& drawable, float delta)
+    {
+        const node_handle view = topmost_scrollable(scenes, point, drawable);
+        if (auto [document, entry] = resolve(view); entry != nullptr)
+        {
+            entry->scroll.velocity = 0.0f;
+            document->scroll_by(*entry, -delta * wheel_step);
+        }
+    }
+
+    void ui_pointer::update(scene_manager& scenes, float seconds)
+    {
+        if (seconds > 0.0f)
+        {
+            // The drag's speed, eased over a few frames so one still frame before the release does not stop it dead.
+            m_drag_speed = 0.5f * m_drag_speed + 0.5f * (m_drag_motion / seconds);
+            m_drag_motion = 0.0f;
+        }
+        for (std::size_t index = 0; index < scenes.scene_count(); ++index)
+        {
+            scenes.scene_at(index).each<ui_document_component>(
+                [this, seconds](node&, ui_document_component& component)
+                {
+                    for (const std::shared_ptr<ui_document_state>& document : component.documents)
+                    {
+                        document->tick(seconds, m_dragged);
+                    }
+                });
+        }
     }
 
     void ui_pointer::press(scene_manager& scenes, const math::vec2& point, const math::vec2& drawable)
@@ -198,6 +261,15 @@ namespace runtime
         m_pressed = m_hovered;
         if (m_pressed.get() == nullptr)
         {
+            // Where no widget takes the press, a scroll or list view under it is dragged.
+            m_dragged = topmost_scrollable(scenes, point, drawable);
+            m_drag_y = point.y;
+            m_drag_motion = 0.0f;
+            m_drag_speed = 0.0f;
+            if (auto [document, entry] = resolve(m_dragged); entry != nullptr)
+            {
+                entry->scroll.velocity = 0.0f;
+            }
             return;
         }
         set_state(m_pressed, ui::widget_state::pressed, true);
@@ -207,6 +279,12 @@ namespace runtime
     void ui_pointer::release(scene_manager& scenes, const math::vec2& point, const math::vec2& drawable)
     {
         move(scenes, point, drawable);
+        if (auto [document, entry] = resolve(m_dragged); entry != nullptr)
+        {
+            // Let go, the content keeps the speed it was dragged at.
+            entry->scroll.velocity = m_drag_speed;
+        }
+        m_dragged = node_handle{};
         const node_handle pressed = m_pressed;
         m_pressed = node_handle{};
         if (pressed.get() == nullptr)

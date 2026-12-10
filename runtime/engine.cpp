@@ -952,6 +952,11 @@ namespace runtime
             [this](const frame_time&) { window->tick(*events); });
         add(stage::input, "input_frame", order::input_frame, always, [this](const frame_time&) { input->end_frame(); });
         add(stage::input, "event_queue", order::event_queue, always, [this](const frame_time&) { events->flush(); });
+        add(stage::input,
+            "ui_widgets",
+            order::ui_widgets,
+            always,
+            [this](const frame_time& time) { ui_pointer->update(*scenes, static_cast<float>(time.unscaled_delta)); });
         add(stage::input, "asset_uploads", order::asset_uploads, always, [this](const frame_time&) { assets->pump(); });
         // The game mode, chosen once the frame's events are in, so a level
         // loaded since the last frame runs its mode before its first step.
