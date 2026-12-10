@@ -131,7 +131,7 @@ namespace runtime
         }
         else if (clip != nullptr && !clip->samples.empty())
         {
-            face.play_line_estimated(clip, clip->samples, core::audio::k_mixer_channels, clip->sample_rate);
+            face.play_line_estimated(clip, clip->samples, clip->channels, clip->sample_rate);
             LOG_INF(
                 "lip sync: '%s' speaks %s from visemes estimated from its audio", at->name().c_str(), audio.c_str());
         }
