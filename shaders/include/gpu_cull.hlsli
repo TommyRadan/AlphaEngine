@@ -34,6 +34,18 @@ struct CullView
     float4 eye;
 };
 
+// A CullView as the uniform buffer holds it, with the view-projection's
+// columns as vectors: the same bytes as a column-major float4x4. Tint's
+// translation of the SPIR-V to WGSL (the WebGPU backend) fails on this
+// buffer with a matrix in it.
+struct CullViewData
+{
+    float4 viewProjectionColumns[4];
+    float4 planes[6];
+    uint4 flags;
+    float4 eye;
+};
+
 // counts.x: the member count; counts.y: the batch count; counts.z: the
 // workgroups along x of a dispatch of one workgroup per batch or member, a
 // row of them; counts.w: the record slot count. pyramid.x: the depth
@@ -42,13 +54,44 @@ struct CullView
 // frame the pyramid was built in, which a first phase tests it through.
 struct CullViews
 {
-    CullView views[MAX_CULL_VIEWS];
+    CullViewData views[MAX_CULL_VIEWS];
     uint4 counts;
     uint4 pyramid;
-    float4x4 previousViewProjection;
+    // previousViewProjection's columns (cull_previous_view_projection).
+    float4 previousViewProjectionColumns[4];
 };
 
 [[vk::binding(BINDING_CULL_VIEWS, 0)]] ConstantBuffer<CullViews> u_cull;
+
+// The matrix of the four columns `c`.
+float4x4 cull_matrix(float4 c0, float4 c1, float4 c2, float4 c3)
+{
+    return transpose(float4x4(c0, c1, c2, c3));
+}
+
+// The view-projection of the frame the depth pyramid was built in.
+float4x4 cull_previous_view_projection()
+{
+    return cull_matrix(u_cull.previousViewProjectionColumns[0],
+                       u_cull.previousViewProjectionColumns[1],
+                       u_cull.previousViewProjectionColumns[2],
+                       u_cull.previousViewProjectionColumns[3]);
+}
+
+// The view at `index`.
+CullView load_cull_view(uint index)
+{
+    CullViewData data = u_cull.views[index];
+    CullView view;
+    view.viewProjection = cull_matrix(data.viewProjectionColumns[0],
+                                      data.viewProjectionColumns[1],
+                                      data.viewProjectionColumns[2],
+                                      data.viewProjectionColumns[3]);
+    view.planes = data.planes;
+    view.flags = data.flags;
+    view.eye = data.eye;
+    return view;
+}
 
 // boundsMin.w holds the member's view index, boundsMax.w its first record
 // slot, as the bits of a uint. clusterFlags bit 0: the clusters may be culled

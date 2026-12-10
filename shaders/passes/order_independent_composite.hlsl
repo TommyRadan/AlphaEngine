@@ -30,6 +30,7 @@ float4 ps_main(fullscreen_varyings input) : SV_Target0
     float4 sum = accumulation.Load(texel);
     // A sum past the half floats' range has no average left to take: it
     // reads as white, as bright as the surfaces' weights are large.
-    float3 average = any(isinf(sum)) ? ((float3)(1.0)) : sum.rgb / max(sum.a, 1e-5);
+    // An infinite channel, from the bit pattern: WGSL has no isinf().
+    float3 average = any((asuint(sum) & 0x7fffffffu) == 0x7f800000u) ? ((float3)(1.0)) : sum.rgb / max(sum.a, 1e-5);
     return float4(average, 1.0 - transparency);
 }
