@@ -952,20 +952,28 @@ namespace runtime::navigation
 
     namespace
     {
-        // The state of the generator Detour's random draws read, which takes
-        // a plain function: one draw at a time, on the main thread.
-        std::uint32_t g_sample_state = 0;
+        // The most polygons a sample of points draws from.
+        constexpr int k_max_sample_polys = 512;
 
-        // A float in [0, 1) from the state, by xorshift.
-        float next_sample() noexcept
+        // Floats in [0, 1) drawn by xorshift from a seed, the same on every platform.
+        struct sample_draws
         {
-            std::uint32_t x = g_sample_state;
-            x ^= x << 13U;
-            x ^= x >> 17U;
-            x ^= x << 5U;
-            g_sample_state = x;
-            return static_cast<float>(x >> 8U) * (1.0f / 16777216.0f);
-        }
+            std::uint32_t state;
+
+            explicit sample_draws(std::uint32_t seed) noexcept : state{seed * 2654435761U + 0x9e3779b9U}
+            {
+                // A zero state would stay zero.
+                state = state == 0 ? 1U : state;
+            }
+
+            float next() noexcept
+            {
+                state ^= state << 13U;
+                state ^= state >> 17U;
+                state ^= state << 5U;
+                return static_cast<float>(state >> 8U) * (1.0f / 16777216.0f);
+            }
+        };
     } // namespace
 
     std::vector<core::math::dvec3>
@@ -980,30 +988,47 @@ namespace runtime::navigation
             return points;
         }
         points.reserve(static_cast<std::size_t>(count));
-        // A zero state would stay zero.
-        g_sample_state = seed * 2654435761U + 0x9e3779b9U;
-        if (g_sample_state == 0)
+        // The polygons reachable from the centre without leaving the circle.
+        std::array<dtPolyRef, k_max_sample_polys> around{};
+        int around_count = 0;
+        if (dtStatusFailed(self.query->findPolysAroundCircle(start_ref,
+                                                             start.data(),
+                                                             radius,
+                                                             &self.filter,
+                                                             around.data(),
+                                                             nullptr,
+                                                             nullptr,
+                                                             &around_count,
+                                                             k_max_sample_polys)))
         {
-            g_sample_state = 1;
+            return points;
         }
-        // A point of a polygon the circle only clips may lie beyond the
-        // radius; such draws are dropped, up to a few times the count.
-        const int attempts = count * 8;
+        std::sort(around.begin(), around.begin() + around_count);
+        sample_draws draws{seed};
+        // Points drawn evenly over the disc, kept where they lie over one of
+        // those polygons, so the points fill the circle however large the
+        // polygons under it are.
+        const std::array<float, 3> half = self.extents();
+        const core::math::vec3 middle = from_recast(start.data());
+        const core::math::vec3 local = core::math::relative_to(center, self.origin);
+        const int attempts = count * 16;
         for (int attempt = 0; attempt < attempts && static_cast<int>(points.size()) < count; ++attempt)
         {
+            const float angle = draws.next() * 6.2831853f;
+            const float distance = radius * std::sqrt(draws.next());
+            const core::math::vec3 drawn{
+                local.x + std::cos(angle) * distance, local.y + std::sin(angle) * distance, middle.z};
+            const std::array<float, 3> probe = to_recast(drawn);
             dtPolyRef ref = 0;
-            std::array<float, 3> drawn{};
-            if (dtStatusFailed(self.query->findRandomPointAroundCircle(
-                    start_ref, start.data(), radius, &self.filter, next_sample, &ref, drawn.data())) ||
-                ref == 0)
+            std::array<float, 3> snapped{};
+            bool over = false;
+            if (dtStatusFailed(self.query->findNearestPoly(
+                    probe.data(), half.data(), &self.filter, &ref, snapped.data(), &over)) ||
+                ref == 0 || !over || !std::binary_search(around.begin(), around.begin() + around_count, ref))
             {
-                break;
+                continue;
             }
-            const core::math::dvec3 point = self.origin + from_recast(drawn.data());
-            if (std::hypot(point.x - center.x, point.y - center.y) <= static_cast<double>(radius))
-            {
-                points.push_back(point);
-            }
+            points.push_back(self.origin + from_recast(snapped.data()));
         }
         return points;
     }

@@ -219,10 +219,11 @@ namespace runtime::navigation
         /**
          * @brief Up to @p count points of the mesh within @p radius metres of
          *        @p center, measured across the ground, reachable over the
-         *        mesh from the point of it nearest @p center: drawn at random
-         *        by area from @p seed, so the same seed over the same mesh
-         *        draws the same points. Fewer, or none, when the mesh offers
-         *        fewer (or @p center is off it).
+         *        mesh within the circle from the point of it nearest
+         *        @p center: drawn evenly over the circle's area from @p seed,
+         *        so the same seed over the same mesh draws the same points,
+         *        however large its polygons. Fewer, or none, when little of
+         *        the circle is on the mesh (or @p center is off it).
          */
         std::vector<core::math::dvec3>
         sample_points(const core::math::dvec3& center, float radius, int count, std::uint32_t seed) const;
