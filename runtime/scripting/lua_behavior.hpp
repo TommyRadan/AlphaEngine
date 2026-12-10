@@ -209,8 +209,11 @@
  *   sound container (assets/sound_container.hpp, runtime/sound_player.hpp)
  *   and gives a @c sound_instance (@c stop(), @c playing, @c voices,
  *   @c set_parameter, @c parameter, @c set_switch, @c set_position,
- *   @c set_gain), and @c set_switch(name, value) and @c switch(name) set and
- *   read a switch's global value; @c save_settings() writes the
+ *   @c set_gain), @c play_graph(path, [options]) plays an audio graph
+ *   (assets/audio_graph.hpp) and gives a @c graph_voice (@c stop(),
+ *   @c playing, @c set_parameter(name, value), @c trigger(name),
+ *   @c set_position, @c set_gain), and @c set_switch(name, value) and
+ *   @c switch(name) set and read a switch's global value; @c save_settings() writes the
  *   built-in buses' volumes and the spatialization to the user's settings
  *   file for the next start; @c middleware() names the audio middleware
  *   playing in place of the mixer (runtime/audio_middleware.hpp; @c nil for
@@ -589,6 +592,8 @@
  *   @c virtual, @c sound (the sound container it plays in place of its
  *   clip, by path), @c set_parameter(name, value), @c parameter(name) and
  *   @c set_switch(name, value) (its sound's blend parameters and switches),
+ *   @c graph (the audio graph it plays in place of its clip and sound, by
+ *   path; its parameters through @c set_parameter) and @c trigger(name),
  *   @c bus (the mixer bus it plays into,
  *   by name), @c min_distance, @c max_distance, @c rolloff, @c curve
  *   (@c "linear", @c "inverse", @c "exponential" or @c "custom") and

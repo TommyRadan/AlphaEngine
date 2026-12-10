@@ -72,6 +72,7 @@ endif()
 if(ALPHAENGINE_WITH_AUDIO)
     target_sources(alpha_tests PRIVATE
         audio_encode_tests.cpp
+        audio_graph_tests.cpp
     )
 endif()
 if(ALPHAENGINE_WITH_PHYSICS)

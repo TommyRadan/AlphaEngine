@@ -4106,3 +4106,37 @@ return listener
     CHECK(text(*listener, "heard") ==
           "started hello line.hello 1.0;interrupted hello by shout;started shout line.shout 1.0;finished shout;");
 }
+
+TEST_CASE("lua: audio.play_graph plays an audio graph whose parameters and triggers a script drives")
+{
+    engine_fixture fixture;
+    const std::string graph = R"({ "format": "alphaengine.audio_graph", "version": 1, "nodes": [
+        { "id": "pitch", "type": "parameter", "name": "pitch", "default": 440, "min": 20, "max": 2000 },
+        { "id": "go", "type": "trigger", "name": "go" },
+        { "id": "env", "type": "envelope", "inputs": { "trigger": { "from": "go" } } },
+        { "id": "tone", "type": "sine", "inputs": { "frequency": { "from": "pitch" }, "amplitude": { "from": "env" } } },
+        { "id": "out", "type": "output", "inputs": { "in": { "from": "tone" } } } ] })";
+    const std::string path = fixture.directory.write_file("blip.audiograph.json", graph).generic_string();
+    runtime::lua_behavior* probe = fixture.attach("probe", "probe.lua", R"(
+local probe = { properties = { playing = false, unknown = "", missing = "" } }
+function probe:on_start()
+    local voice = audio.play_graph(")" + path + R"(", { parameters = { pitch = 880 }, gain = 0.5 })
+    voice:set_parameter("pitch", 660)
+    voice:trigger("go")
+    self.playing = voice.playing
+    local ok, message = pcall(voice.set_parameter, voice, "volume", 1)
+    self.unknown = message
+    ok, message = pcall(audio.play_graph, "no/such.audiograph.json")
+    self.missing = message
+    voice:stop()
+end
+return probe
+)");
+    REQUIRE(probe != nullptr);
+    const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+    fixture.frame();
+    CHECK_FALSE(probe->has_failed());
+    CHECK(flag(*probe, "playing"));
+    CHECK(text(*probe, "unknown").find("has no parameter 'volume'") != std::string::npos);
+    CHECK(text(*probe, "missing").find("is no audio graph") != std::string::npos);
+}

@@ -8,6 +8,7 @@
  *        the audio source, listener, reverb zone and event components, sound containers and their player
  *        (assets/sound_container.hpp, runtime/sound_player.hpp), interactive music and its player
  *        (assets/music.hpp, runtime/music_player.hpp), spoken dialogue (assets/dialogue.hpp, runtime/dialogue.hpp),
+ *        procedural sounds (assets/audio_graph.hpp, core/audio/audio_graph_voice.hpp),
  *        and the audio middleware a plugin plays in place of the
  *        mixer (runtime/audio_middleware.hpp).
  *
@@ -25,6 +26,7 @@
 #error "<alpha/audio.hpp>: this build of the engine has no audio (ALPHAENGINE_WITH_AUDIO is off)"
 #endif
 
+#include <assets/audio_graph.hpp>
 #include <assets/dialogue.hpp>
 #include <assets/music.hpp>
 #include <assets/sound_container.hpp>
@@ -32,6 +34,7 @@
 #include <core/audio/audio_attenuation.hpp>
 #include <core/audio/audio_clip.hpp>
 #include <core/audio/audio_effects.hpp>
+#include <core/audio/audio_graph_voice.hpp>
 #include <core/audio/audio_hrtf.hpp>
 #include <core/audio/audio_settings.hpp>
 #include <core/audio/audio_types.hpp>
@@ -60,6 +63,8 @@ namespace alpha
     using core::audio_effect_id;
     using core::audio_effect_params;
     using core::audio_effect_type;
+    using core::audio_graph_instance;
+    using core::audio_graph_program;
     using core::audio_limit_rule;
     using core::audio_play_params;
     using core::audio_settings;
@@ -68,10 +73,13 @@ namespace alpha
     using core::audio_voice_counts;
     using core::audio_voice_id;
     namespace audio_buses = core::audio_buses;
+    using assets::audio_graph;
+    using assets::compile_audio_graph;
     using assets::dialogue;
     using assets::dialogue_line;
     using assets::music;
     using assets::music_boundary;
+    using assets::parse_audio_graph;
     using assets::parse_dialogue;
     using assets::parse_music;
     using assets::parse_sound_container;

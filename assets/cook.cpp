@@ -77,6 +77,7 @@
 #endif
 #if ALPHA_WITH_AUDIO
 #include <assets/audio_encode.hpp>
+#include <assets/audio_graph.hpp>
 #endif
 #include <core/guid.hpp>
 #include <core/log.hpp>
@@ -487,7 +488,7 @@ namespace assets
         // (an engine's or a plugin's, which is copied rather than given
         // HLODs), a particle effect and a physics material (with the
         // engine's physics) are parsed, as are a sequence, a sound
-        // container, music and dialogue, a material graph
+        // container, music, dialogue and an audio graph (compiled), a material graph
         // has to generate its shader and a visual script its Lua; every
         // other asset passes.
         bool check_asset(const std::filesystem::path& file, const std::string& label, const std::string& importer)
@@ -495,7 +496,7 @@ namespace assets
             if (importer == "behavior_tree" || importer == "env_query" || importer == "state_tree" ||
                 importer == "world" || importer == "material_graph" || importer == "visual_script" ||
                 importer == "sequence" || importer == "particle_effect" || importer == "sound" || importer == "music" ||
-                importer == "dialogue")
+                importer == "dialogue" || importer == "audio_graph")
             {
                 std::string text;
                 std::string error;
@@ -531,6 +532,13 @@ namespace assets
                     LOG_ERR("cook: %s", error.c_str());
                     return false;
                 }
+#if ALPHA_WITH_AUDIO
+                if (importer == "audio_graph" && !load_audio_graph_program(text, label, error).has_value())
+                {
+                    LOG_ERR("cook: %s", error.c_str());
+                    return false;
+                }
+#endif
                 if (importer == "dialogue" && !parse_dialogue(text, label, error).has_value())
                 {
                     LOG_ERR("cook: %s", error.c_str());

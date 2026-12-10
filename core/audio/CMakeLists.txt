@@ -14,6 +14,8 @@ target_sources(alpha_core PRIVATE
     audio_hrtf.hpp
     audio_backend.hpp
     audio_settings.cpp
+    audio_graph_voice.cpp
+    audio_graph_voice.hpp
     audio_settings.hpp
     audio_spatial.cpp
     audio_spatial.hpp

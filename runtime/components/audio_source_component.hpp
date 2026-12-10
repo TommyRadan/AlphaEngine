@@ -25,6 +25,7 @@ namespace core
 {
     struct audio;
     struct audio_clip;
+    struct audio_graph_program;
 } // namespace core
 
 namespace assets
@@ -78,6 +79,9 @@ namespace runtime
             // A sound container (assets/sound_container.hpp) the source plays in place of the clip when set,
             // through the engine's sound player (runtime/sound_player.hpp).
             std::shared_ptr<const assets::sound_container> sound;
+            // A procedural sound (assets/audio_graph.hpp) the source plays in place of its clip and sound when set,
+            // its parameters the source's (set_parameter) and its triggers fired through trigger.
+            std::shared_ptr<const core::audio_graph_program> graph;
             float gain{1.0f};
             float pitch{1.0f}; // playback-rate multiplier; 1 = the clip's original speed and pitch
             bool loop{false};
@@ -154,9 +158,9 @@ namespace runtime
         void on_active_changed(node& owner, bool active);
 
         /**
-         * @brief Starts (or restarts) playback of @ref config::sound when set, else of @ref config::clip. No-op if
-         *        it has neither, or before the component is attached to a node of a scene with an audio mixer
-         *        (see @ref on_attach).
+         * @brief Starts (or restarts) playback of @ref config::graph when set, else of @ref config::sound, else of
+         *        @ref config::clip. No-op if it has none, or before the component is attached to a node of a scene
+         *        with an audio mixer (see @ref on_attach).
          */
         void play();
 
@@ -264,7 +268,24 @@ namespace runtime
          */
         void play_sound(const std::shared_ptr<const assets::sound_container>& sound);
 
-        /** @brief Sets the value of the blend parameter @p name the source's sound reads, live while it plays. */
+        /** @brief Sets the audio graph the source plays in place of its clip and sound from its next @ref play; null
+         * for none. */
+        void set_graph(std::shared_ptr<const core::audio_graph_program> graph) noexcept
+        {
+            m_config.graph = std::move(graph);
+        }
+        const std::shared_ptr<const core::audio_graph_program>& graph() const noexcept
+        {
+            return m_config.graph;
+        }
+
+        /** @brief Fires the trigger @p name of the audio graph the source plays; nothing without one of that name. */
+        void trigger(const std::string& name);
+
+        /**
+         * @brief Sets the value of the parameter @p name the source's sound's blends, or its audio graph, read, live
+         *        while it plays.
+         */
         void set_parameter(const std::string& name, float value);
 
         /** @brief The value of the blend parameter @p name set on the source; 0 when unset. */

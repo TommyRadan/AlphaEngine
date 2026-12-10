@@ -64,6 +64,10 @@ It holds:
   read from a `.music.json` file by `parse_music`, which the asset database claims for the `music` importer and the cook checks and copies,
   with `next_music_boundary`, where a change lands on the grid;
   the player is `runtime/music_player.hpp`);
+- audio graphs (`audio_graph.hpp`, with the engine's audio only: `assets::audio_graph`, a procedural sound as nodes — parameters, triggers, clip players, oscillators, noise, envelopes, filters, delays, gains, mixes, math, random values and timers — each input a constant or another node's output, with one mono or stereo output,
+  read from a `.audiograph.json` file by `parse_audio_graph`, which the asset database claims for the `audio_graph` importer and the cook compiles to check and copies;
+  `compile_audio_graph` orders its nodes by their connections into the program a voice runs, `core/audio/audio_graph_voice.hpp`, refusing a cycle that passes through no delay and naming the node at fault;
+  the runtime loads it through `runtime::sound_player::load_graph`);
 - dialogue (`dialogue.hpp`: `assets::dialogue`, spoken lines, each an id, a speaker's and a text's string-table keys, a channel, a priority, whether it may be dropped and the pattern of its audio's path,
   `{locale}` and `{id}` replaced and looked for in the locale shown, the locales it falls back to and the default's (`dialogue_audio_candidates`), a silent line lasting its duration or its text's time (`dialogue_text_seconds`),
   read from a `.dialogue.json` file by `parse_dialogue`, which the asset database claims for the `dialogue` importer and the cook checks and copies;

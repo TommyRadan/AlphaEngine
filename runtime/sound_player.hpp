@@ -28,6 +28,8 @@
 namespace core
 {
     struct audio;
+    struct audio_graph_program;
+    class audio_graph_instance;
 } // namespace core
 
 namespace assets
@@ -161,6 +163,23 @@ namespace runtime
         std::shared_ptr<const assets::sound_container> load(const std::string& reference);
 
         /**
+         * @brief The program of the audio graph @p reference names
+         *        (assets/audio_graph.hpp), read and compiled on a miss and kept
+         *        while held; null (logged) when it cannot be read or does not
+         *        compile.
+         */
+        std::shared_ptr<const core::audio_graph_program> load_graph(const std::string& reference);
+
+        /**
+         * @brief A new instance of @p program for a voice to play
+         *        (@c core::audio_play_params::graph), its clips loaded through
+         *        the mixer (a streamed one plays silence, logged), seeded from
+         *        the player's seed; null for a null program.
+         */
+        std::shared_ptr<core::audio_graph_instance>
+        instantiate_graph(const std::shared_ptr<const core::audio_graph_program>& program);
+
+        /**
          * @brief Plays @p container as @p params say (its clip unused), its
          *        blends and switches reading @p controls until changed.
          * @return The instance, or an invalid id when @p container is null or
@@ -273,6 +292,7 @@ namespace runtime
         reference_resolver m_resolve;
         std::uint64_t m_seed{1};
         std::unordered_map<std::string, std::weak_ptr<const assets::sound_container>> m_containers;
+        std::unordered_map<std::string, std::weak_ptr<const core::audio_graph_program>> m_graphs;
         std::unordered_map<const assets::sound_container*, std::unique_ptr<container_state>> m_states;
         std::vector<std::unique_ptr<instance>> m_instances;
         std::unordered_map<std::string, std::string> m_global_switches;

@@ -370,6 +370,17 @@ namespace core
         }
 
         /**
+         * @brief Sets parameter @p index of graph voice @p id's program
+         *        (@c audio_graph_program::parameter_index) to @p value, ramped
+         *        across the next block it renders; kept while the voice is
+         *        virtual.
+         */
+        void set_graph_parameter(audio_voice_id id, std::size_t index, float value);
+
+        /** @brief Fires trigger @p index of graph voice @p id's program on the next block it renders. */
+        void fire_graph_trigger(audio_voice_id id, std::size_t index);
+
+        /**
          * @brief Sets the game time scale every voice plays at (see the class
          *        notes): 1 plays voices as they are, 0 pauses every one of
          *        them. A negative scale is taken as 0.
@@ -669,6 +680,8 @@ namespace core
             set_motion,
             set_shape,
             set_doppler,
+            set_graph_parameter,
+            fire_graph_trigger,
         };
 
         // One change for the mix to apply. A voice command names the voice
@@ -679,22 +692,25 @@ namespace core
             command_kind kind{command_kind::stop};
             std::uint32_t index{0};
             std::uint32_t generation{0};
-            const audio_clip* clip{nullptr};                                    // play
-            audio_stream* stream{nullptr};                                      // play, a streamed clip's
-            core::math::vec3 position{};                                        // play, set_position, set_listener
-            core::math::vec3 right{};                                           // set_listener
-            core::math::vec3 up{};                                              // set_listener
-            core::math::vec3 velocity{};                                        // play, set_motion, set_listener
-            core::math::vec3 direction{};                                       // play, set_motion
-            audio_spatial_shape shape{};                                        // play, set_shape
-            audio_doppler doppler{};                                            // set_doppler
-            float gain{1.0f};                                                   // play, set_gain
-            float pitch{1.0f};                                                  // play, set_pitch
-            float pan{0.0f};                                                    // play, set_pan
-            audio_attenuation attenuation{};                                    // play, set_attenuation
-            float occlusion_gain{1.0f};                                         // set_occlusion
-            float occlusion_cutoff{0.0f};                                       // set_occlusion
-            float time_scale{1.0f};                                             // set_time_scale
+            const audio_clip* clip{nullptr};      // play
+            audio_stream* stream{nullptr};        // play, a streamed clip's
+            audio_graph_instance* graph{nullptr}; // play, a graph voice's
+            std::uint32_t graph_index{0};         // set_graph_parameter, fire_graph_trigger
+            float graph_value{0.0f};              // set_graph_parameter
+            core::math::vec3 position{};          // play, set_position, set_listener
+            core::math::vec3 right{};             // set_listener
+            core::math::vec3 up{};                // set_listener
+            core::math::vec3 velocity{};          // play, set_motion, set_listener
+            core::math::vec3 direction{};         // play, set_motion
+            audio_spatial_shape shape{};          // play, set_shape
+            audio_doppler doppler{};              // set_doppler
+            float gain{1.0f};                     // play, set_gain
+            float pitch{1.0f};                    // play, set_pitch
+            float pan{0.0f};                      // play, set_pan
+            audio_attenuation attenuation{};      // play, set_attenuation
+            float occlusion_gain{1.0f};           // set_occlusion
+            float occlusion_cutoff{0.0f};         // set_occlusion
+            float time_scale{1.0f};               // set_time_scale
             audio_spatialization spatialization{audio_spatialization::panning}; // set_spatialization
             audio_bus_id bus{0};      // play, set_voice_bus, add_bus, set_bus_volume, set_bus_muted
             audio_bus_id parent{0};   // add_bus
@@ -730,6 +746,7 @@ namespace core
             std::uint32_t generation{1};
             std::shared_ptr<audio_clip> clip;
             std::shared_ptr<audio_stream> stream;
+            std::shared_ptr<audio_graph_instance> graph;
 
             bool taken() const noexcept
             {
@@ -747,6 +764,9 @@ namespace core
             std::shared_ptr<audio_clip> clip;
             // A real voice's stream, for a streamed clip.
             std::shared_ptr<audio_stream> stream;
+            // A graph voice's instance, and its parameters as last set, handed to the mix again as it becomes real.
+            std::shared_ptr<audio_graph_instance> graph;
+            std::vector<float> graph_parameters;
             std::uint32_t slot{k_no_voice};
             // Source frames: where a virtual voice is, or where a real one started.
             double cursor{0.0};
@@ -833,8 +853,9 @@ namespace core
             bool active{false};
             std::uint32_t generation{0};
             const audio_clip* clip{nullptr};
-            audio_stream* stream{nullptr}; // a streamed clip's frames
-            double cursor{0.0};            // fractional read position, in source frames
+            audio_stream* stream{nullptr};        // a streamed clip's frames
+            audio_graph_instance* graph{nullptr}; // a graph voice's program, which renders its frames
+            double cursor{0.0};                   // fractional read position, in source frames
             bool paused{false};
             float gain{1.0f};
             float pitch{1.0f};
@@ -1099,6 +1120,19 @@ namespace core
         const effect_record* find_effect(audio_effect_id id) const noexcept;
         // Main thread: whether @p bus names a bus.
         bool valid_bus(audio_bus_id bus) const noexcept;
+        // Renders graph voice @p v's block, at the mixer's rate shifted by its
+        // Doppler, and places frames [begin, end) of it into @p out with the
+        // given gains, through the head model as well when @p binaural.
+        void mix_graph(voice& v,
+                       std::size_t index,
+                       float left_gain,
+                       float right_gain,
+                       bool binaural,
+                       float centre_gain,
+                       float* out,
+                       std::size_t begin,
+                       std::size_t end,
+                       std::size_t frame_count) noexcept;
         // Mixes frames @p begin to @p end of this block of streamed voice
         // @p v (slot @p index) at @p rate into @p out with the given gains,
         // through the head model as well when @p binaural.
@@ -1171,6 +1205,7 @@ namespace core
             std::uint64_t after{0};
             std::shared_ptr<audio_clip> clip;
             std::shared_ptr<audio_stream> stream;
+            std::shared_ptr<audio_graph_instance> graph;
         };
         std::vector<retired_voice> m_retired_clips;
         // Effects taken off a bus, kept until the mix has applied the chain

@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -15,6 +16,7 @@
 #include <assets/audio_encode.hpp>
 #include <assets/sound_container.hpp>
 #include <core/audio/audio.hpp>
+#include <core/audio/audio_graph_voice.hpp>
 #include <core/os/os.hpp>
 #include <runtime/sound_player.hpp>
 #include <tests/support/test_support.hpp>
@@ -83,7 +85,8 @@ namespace
         // Advances the player and the mixer by @p seconds in steps of a hundredth.
         void run(double seconds)
         {
-            for (double done = 0.0; done < seconds - 1e-9; done += 0.01)
+            const auto steps = static_cast<int>(std::lround(seconds * 100.0));
+            for (int step = 0; step < steps; ++step)
             {
                 player->update(0.01);
                 mixer.update(0.01);
@@ -259,4 +262,31 @@ TEST_CASE("sound player: a blend plays every child at once, and a delay and a ch
     CHECK(audio.player->voices(chained).size() == 1);
     audio.run(0.2);
     CHECK_FALSE(audio.player->is_playing(chained));
+}
+
+TEST_CASE("sound player: an audio graph loads once while held, and each instance plays its clips")
+{
+    fixture audio;
+    const std::string graph = R"({ "format": "alphaengine.audio_graph", "version": 1, "nodes": [
+        { "id": "hit", "type": "clip", "clip": "short.ogg", "autoplay": true },
+        { "id": "out", "type": "output", "inputs": { "left": { "from": "hit", "output": "left" },
+          "right": { "from": "hit", "output": "right" } } } ] })";
+    REQUIRE(core::os::write_file(audio.directory.path() / "hit.audiograph.json", graph.data(), graph.size()));
+    const std::shared_ptr<const core::audio_graph_program> program = audio.player->load_graph("hit.audiograph.json");
+    REQUIRE(program != nullptr);
+    CHECK(program->clips == std::vector<std::string>{"short.ogg"});
+    CHECK(audio.player->load_graph("hit.audiograph.json") == program);
+
+    const std::shared_ptr<core::audio_graph_instance> instance = audio.player->instantiate_graph(program);
+    REQUIRE(instance != nullptr);
+    std::vector<float> left(core::audio_graph_instance::k_block_frames);
+    std::vector<float> right(core::audio_graph_instance::k_block_frames);
+    instance->render(left.data(), right.data(), left.size(), 48000.0f);
+    CHECK(std::abs(left[100]) > 0.01f);
+
+    // A graph that does not compile loads as nothing.
+    const std::string broken = R"({ "format": "alphaengine.audio_graph", "version": 1, "nodes": [] })";
+    REQUIRE(core::os::write_file(audio.directory.path() / "broken.audiograph.json", broken.data(), broken.size()));
+    const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+    CHECK(audio.player->load_graph("broken.audiograph.json") == nullptr);
 }

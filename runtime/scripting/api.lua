@@ -1026,6 +1026,22 @@ function soft_body:rebuild() end
 ---@return vec3?
 function soft_body:particle_position(index) end
 
+---@class graph_voice
+---@field playing boolean read only: whether the graph still plays
+local graph_voice = {}
+function graph_voice:stop() end
+--- Sets the graph's parameter name, ramped across the next block; an error for a name it has none of.
+---@param name string
+---@param value number
+function graph_voice:set_parameter(name, value) end
+--- Fires the graph's trigger name; an error for a name it has none of.
+---@param name string
+function graph_voice:trigger(name) end
+---@param position vec3
+function graph_voice:set_position(position) end
+---@param gain number
+function graph_voice:set_gain(gain) end
+
 ---@class audio_source
 ---@field playing boolean read only
 ---@field gain number
@@ -1057,8 +1073,12 @@ function soft_body:particle_position(index) end
 ---@field air_absorption_distance number the distance, in metres, the air's cutoff is reached at
 ---@field doppler_rate number read only: the playback-rate ratio Doppler gives its voice now
 ---@field velocity vec3 read only: the velocity its last pose gave, in metres a second
+---@field graph string the audio graph it plays in place of its clip and sound, by path; empty for none
 local audio_source = {}
 function audio_source:play() end
+--- Fires the trigger name of the audio graph the source plays; nothing without one of that name.
+---@param name string
+function audio_source:trigger(name) end
 --- Reports velocity (metres a second) for Doppler from now on in place of the one measured from the node's movement.
 ---@param velocity vec3
 function audio_source:set_velocity(velocity) end
@@ -1456,6 +1476,13 @@ function audio.define_concurrency(name, max_voices, rule) end
 ---@param options? { position: vec3?, gain: number?, pitch: number?, min_distance: number?, max_distance: number?, priority: integer?, bus: string?, parameters: table<string, number>?, switches: table<string, string>? }
 ---@return sound_instance?
 function audio.play_sound(sound, options) end
+--- Plays an audio graph (a .audiograph.json path or GUID), a procedural sound, until stopped or for options'
+--- duration in seconds: at a position, spatially, when options give one, with options' gain, min_distance,
+--- max_distance, priority, bus and parameters (name = value). Nil when the mixer refused it.
+---@param graph string
+---@param options? { position: vec3?, gain: number?, min_distance: number?, max_distance: number?, priority: integer?, bus: string?, duration: number?, parameters: table<string, number>? }
+---@return graph_voice?
+function audio.play_graph(graph, options) end
 --- Sets the global value of a switch, which every sound's switch of that name reads where its source sets none.
 ---@param name string
 ---@param value string

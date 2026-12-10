@@ -27,6 +27,7 @@
 namespace core
 {
     struct audio_clip;
+    class audio_graph_instance;
 
     /**
      * @brief Names a bus of @ref audio's mixer: the index @ref audio::add_bus
@@ -209,6 +210,9 @@ namespace core
     struct audio_play_params
     {
         std::shared_ptr<audio_clip> clip;
+        // A procedural sound (core/audio/audio_graph_voice.hpp) the voice plays in place of a clip, until it is
+        // stopped or reaches its stop frame; its pitch is unused.
+        std::shared_ptr<audio_graph_instance> graph;
         float gain{1.0f};
         float pitch{1.0f}; // playback-rate multiplier: 1 = the clip's original speed and pitch
         bool loop{false};

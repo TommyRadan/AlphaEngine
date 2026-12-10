@@ -22,6 +22,7 @@
 #include <core/audio/audio.hpp>
 #include <core/audio/audio_clip.hpp>
 #include <core/audio/audio_convolution.hpp>
+#include <core/audio/audio_graph_voice.hpp>
 #include <core/log.hpp>
 #include <core/math/math.hpp>
 #include <core/os/os.hpp>
@@ -126,6 +127,32 @@ namespace
         return sound;
     }
 
+    std::string graph_reference(const std::shared_ptr<const core::audio_graph_program>& graph)
+    {
+        return graph != nullptr && !graph->key.empty() ? runtime::file_reference(graph->key) : std::string{};
+    }
+
+    std::optional<std::shared_ptr<const core::audio_graph_program>> load_graph(const std::string& reference,
+                                                                               const runtime::engine_services* services)
+    {
+        if (reference.empty())
+        {
+            return std::shared_ptr<const core::audio_graph_program>{};
+        }
+        if (services == nullptr || services->sounds == nullptr)
+        {
+            LOG_WRN("runtime::audio_source_component: no sound player to load audio graph '%s' with",
+                    reference.c_str());
+            return std::nullopt;
+        }
+        std::shared_ptr<const core::audio_graph_program> graph = services->sounds->load_graph(reference);
+        if (graph == nullptr)
+        {
+            return std::nullopt;
+        }
+        return graph;
+    }
+
     bool is_spatial(const audio_source_component& source)
     {
         return source.is_spatial();
@@ -193,6 +220,12 @@ namespace
                    sound_reference,
                    load_sound)
             .asset("sound")
+            .field("graph",
+                   &audio_source_component::graph,
+                   &audio_source_component::set_graph,
+                   graph_reference,
+                   load_graph)
+            .asset("audio_graph")
             .field("gain", &audio_source_component::gain, &audio_source_component::set_gain)
             .field("pitch", &audio_source_component::pitch, &audio_source_component::set_pitch)
             .field("loop", &audio_source_component::loop, &audio_source_component::set_loop)

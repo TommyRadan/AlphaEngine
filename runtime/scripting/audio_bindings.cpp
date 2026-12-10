@@ -27,6 +27,7 @@
 #include <assets/sound_container.hpp>
 #include <core/audio/audio.hpp>
 #include <core/audio/audio_convolution.hpp>
+#include <core/audio/audio_graph_voice.hpp>
 #include <core/audio/audio_hrtf.hpp>
 #include <core/math/dvec3.hpp>
 #include <core/os/os.hpp>
@@ -54,6 +55,14 @@ namespace
     {
         runtime::sound_player* player{nullptr};
         runtime::sound_instance_id id;
+    };
+
+    // A graph voice as a script holds it: the mixer, the voice and the program it plays, whose names it looks up.
+    struct graph_voice_ref
+    {
+        core::audio* mixer{nullptr};
+        core::audio_voice_id voice;
+        std::shared_ptr<const core::audio_graph_program> program;
     };
 
     // An effect as a script holds it: the mixer and the effect's id.
@@ -174,6 +183,35 @@ namespace
         type["set_gain"] = [](const sound_ref& self, float gain) { self.player->set_gain(self.id, gain); };
         type["voices"] =
             sol::readonly_property([](const sound_ref& self) { return self.player->voices(self.id).size(); });
+    }
+
+    void bind_graph_voice(sol::table& types)
+    {
+        sol::usertype<graph_voice_ref> type = new_ref_type<graph_voice_ref>(types, "graph_voice");
+        type["playing"] =
+            sol::readonly_property([](const graph_voice_ref& self) { return self.mixer->is_playing(self.voice); });
+        type["stop"] = [](const graph_voice_ref& self) { self.mixer->stop(self.voice); };
+        type["set_parameter"] = [](const graph_voice_ref& self, const std::string& name, float value)
+        {
+            const int index = self.program->parameter_index(name);
+            if (index < 0)
+            {
+                raise("the audio graph has no parameter '" + name + "'");
+            }
+            self.mixer->set_graph_parameter(self.voice, static_cast<std::size_t>(index), value);
+        };
+        type["trigger"] = [](const graph_voice_ref& self, const std::string& name)
+        {
+            const int index = self.program->trigger_index(name);
+            if (index < 0)
+            {
+                raise("the audio graph has no trigger '" + name + "'");
+            }
+            self.mixer->fire_graph_trigger(self.voice, static_cast<std::size_t>(index));
+        };
+        type["set_position"] = [](const graph_voice_ref& self, const core::math::dvec3& position)
+        { self.mixer->set_position(self.voice, self.mixer->local_position(position)); };
+        type["set_gain"] = [](const graph_voice_ref& self, float gain) { self.mixer->set_gain(self.voice, gain); };
     }
 
     core::audio_bus_id bus_named(const core::audio& mixer, const std::string& name)
@@ -372,6 +410,7 @@ void runtime::scripting::bind_audio(script_host::state& host)
     bind_effect(types);
     bind_bus(types);
     bind_sound(types);
+    bind_graph_voice(types);
 
     sol::table audio = lua.create_named_table("audio");
     audio["bus"] = [owner](const std::string& name) -> sol::optional<bus_ref>
@@ -534,6 +573,65 @@ void runtime::scripting::bind_audio(script_host::state& host)
             return sol::nullopt;
         }
         return sound_ref{&player, id};
+    };
+    audio["play_graph"] = [owner](const std::string& reference,
+                                  sol::optional<sol::table> options) -> sol::optional<graph_voice_ref>
+    {
+        runtime::sound_player& player = sounds_of(*owner);
+        core::audio& mixer = mixer_of(*owner);
+        const std::shared_ptr<const core::audio_graph_program> program = player.load_graph(reference);
+        if (program == nullptr)
+        {
+            raise("'" + reference + "' is no audio graph");
+        }
+        core::audio_play_params params;
+        params.graph = player.instantiate_graph(program);
+        if (options)
+        {
+            const sol::table& table = *options;
+            if (const auto position = table.get<sol::optional<core::math::dvec3>>("position"))
+            {
+                params.spatial = true;
+                params.position = mixer.local_position(*position);
+            }
+            params.gain = table.get_or("gain", 1.0f);
+            params.min_distance = table.get_or("min_distance", params.min_distance);
+            params.max_distance = table.get_or("max_distance", params.max_distance);
+            params.priority = static_cast<std::uint8_t>(std::clamp(table.get_or("priority", 128), 0, 255));
+            if (const auto bus = table.get<sol::optional<std::string>>("bus"))
+            {
+                params.bus = bus_named(mixer, *bus);
+            }
+            if (const auto duration = table.get<sol::optional<double>>("duration"); duration && *duration > 0.0)
+            {
+                params.stop_frame =
+                    mixer.mix_frame() +
+                    static_cast<std::uint64_t>(*duration * static_cast<double>(core::audio::k_mixer_sample_rate));
+            }
+            if (const auto parameters = table.get<sol::optional<sol::table>>("parameters"))
+            {
+                for (const auto& [name, value] : *parameters)
+                {
+                    const std::string key = name.as<std::string>();
+                    const int index = program->parameter_index(key);
+                    if (index < 0)
+                    {
+                        raise(std::string{"the audio graph '"}
+                                  .append(reference)
+                                  .append("' has no parameter '")
+                                  .append(key)
+                                  .append("'"));
+                    }
+                    params.graph->set_parameter(static_cast<std::size_t>(index), value.as<float>());
+                }
+            }
+        }
+        const core::audio_voice_id voice = mixer.play(params);
+        if (!voice.valid())
+        {
+            return sol::nullopt;
+        }
+        return graph_voice_ref{&mixer, voice, program};
     };
     // Interactive music (runtime/music_player.hpp).
     const auto music_of = [owner]() -> runtime::music_player&
