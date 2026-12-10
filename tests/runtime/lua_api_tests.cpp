@@ -16,6 +16,7 @@
 
 #include <alpha/config.hpp>
 #include <assets/behavior_tree.hpp>
+#include <assets/state_tree.hpp>
 #include <assets/string_table.hpp>
 #include <core/audio/audio.hpp>
 #include <core/audio/audio_attenuation.hpp>
@@ -47,6 +48,7 @@
 #include <runtime/components/ragdoll_component.hpp>
 #include <runtime/components/reflection_probe_component.hpp>
 #include <runtime/components/renderable_component.hpp>
+#include <runtime/components/state_tree_component.hpp>
 #include <runtime/components/ui_element_component.hpp>
 #include <runtime/engine.hpp>
 #include <runtime/engine_settings.hpp>
@@ -3605,4 +3607,73 @@ return far
     CHECK(flag(*far, "sum"));
     CHECK(text(*far, "text") == "vec3(100000.0001, -2.5, 0.25)");
     CHECK(far->owner().transform.get_position() == core::math::dvec3{100000.0001, -2.5, 0.25});
+}
+
+TEST_CASE("lua: a Lua task of a state tree completes, and a script drives the tree through its component")
+{
+    engine_fixture fixture;
+    const std::string count = core::os::generic_path_to_utf8(fixture.directory.write_file("count.lua", R"(
+local count = { properties = { ticks = 0 } }
+function count:start(ctx)
+    self.ticks = 0
+    return "running"
+end
+function count:update(dt, ctx)
+    self.ticks = self.ticks + 1
+    if self.ticks >= 2 then
+        ctx.blackboard:set("counted", self.ticks)
+        return "success"
+    end
+    return "running"
+end
+return count
+)"));
+    std::string error;
+    const std::optional<assets::state_tree> tree = assets::parse_state_tree(
+        R"({"format": "alphaengine.state_tree", "version": 1, "root": {"name": "root", "children": [
+            {"name": "counting", "tasks": [{"script": ")" +
+            count + R"("}], "transitions": [{"on": "success", "to": "done"}]},
+            {"name": "done", "transitions": [{"on": "event", "event": "again", "to": "counting"}]}]}})",
+        "test",
+        &error);
+    REQUIRE_MESSAGE(tree.has_value(), error);
+
+    runtime::lua_behavior* driver = fixture.attach("sentry", "driver.lua", R"(
+local driver = { properties = { state = "", path = "", seen = 0, counted = 0, inside = false } }
+function driver:on_update(dt)
+    local tree = self.node:get_component("state_tree")
+    if tree == nil then return end
+    self.state = tree:state() or ""
+    self.path = table.concat(tree:active_path(), "/")
+    self.inside = tree:in_state("root")
+    self.counted = tree:blackboard():get("counted") or 0
+    if self.state == "done" and self.seen == 0 then
+        self.seen = 1
+        tree:send_event("again")
+    end
+end
+return driver
+)");
+    REQUIRE(driver != nullptr);
+    runtime::node& sentry = *fixture.scene().find(core::string_id{"sentry"});
+    auto* component =
+        sentry.add_component(runtime::state_tree_component{std::make_shared<const assets::state_tree>(*tree)});
+    REQUIRE(component != nullptr);
+
+    // Entered, then updated twice: the task succeeds and the success transition is taken.
+    for (int frame = 0; frame < 3; ++frame)
+    {
+        runtime::tick_state_trees(*fixture.engine.scenes, 0.25f);
+    }
+    CHECK(component->instance()->active_state() == "done");
+    CHECK(component->board()->get_number("counted") == doctest::Approx(2.0));
+    fixture.frame();
+    CHECK_FALSE(driver->has_failed());
+    CHECK(text(*driver, "state") == "done");
+    CHECK(text(*driver, "path") == "root/done");
+    CHECK(flag(*driver, "inside"));
+    CHECK(number(*driver, "counted") == doctest::Approx(2.0f));
+    // The event the script sent takes the tree back to counting.
+    runtime::tick_state_trees(*fixture.engine.scenes, 0.25f);
+    CHECK(component->instance()->active_state() == "counting");
 }
