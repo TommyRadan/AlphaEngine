@@ -1,0 +1,84 @@
+{
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 1225,
+   "max": [
+    1,
+    1,
+    1
+   ],
+   "min": [
+    -1,
+    -1,
+    -1
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 1225,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5125,
+   "count": 6912,
+   "type": "SCALAR"
+  }
+ ],
+ "asset": {
+  "version": "2.0"
+ },
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteLength": 14700,
+   "byteOffset": 0
+  },
+  {
+   "buffer": 0,
+   "byteLength": 14700,
+   "byteOffset": 14700
+  },
+  {
+   "buffer": 0,
+   "byteLength": 27648,
+   "byteOffset": 29400
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 57048,
+   "uri": "dense.bin"
+  }
+ ],
+ "meshes": [
+  {
+   "primitives": [
+    {
+     "attributes": {
+      "NORMAL": 1,
+      "POSITION": 0
+     },
+     "indices": 2
+    }
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "mesh": 0
+  }
+ ],
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ]
+}

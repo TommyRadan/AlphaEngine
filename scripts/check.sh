@@ -5,7 +5,10 @@
 # Runs, on Linux, the checks CI runs on a pull request and prints a
 # pass / fail summary: the SPDX lines, clang-format, the build (with
 # compiler warnings as errors), clang-tidy, the unit tests when the tree
-# has them, the cook of the minimal game fixture, the rules of a
+# has them, the cook of the minimal game fixture (frozen, from its meta
+# files as they are), the double cook of it and of the cook_determinism
+# fixture from copies at two paths, loose and archived, compared byte for
+# byte (scripts/compare_cook.py), the rules of a
 # plugin's manifest and the copies of the run-time files beside
 # executables (tests/cmake/). The engine defines
 # no game of its own: --samples builds and smoke-runs the sample games of
@@ -347,11 +350,14 @@ fi
 # ---- cooked minimal game ------------------------------------------------
 # A game whose content is its startup scene and a script making a label that names no font (tests/fixtures/): its
 # cooked build carries the engine's default font, which the label draws with, and nothing else of the engine's.
+# It cooks frozen, from its meta files as they are, and a copy of it at another path cooks to the same bytes, loose
+# and archived.
 if [ "$built" = 1 ]; then
     section "cook the minimal game"
     minimal_dir="$repo_root/$build_dir/cooked-minimal-game"
     rm -rf "$minimal_dir"
-    if ./Binaries/alpha_cook tests/fixtures/minimal_game "$minimal_dir" > "$log_dir/cook-minimal-game.log" 2>&1; then
+    if ./Binaries/alpha_cook --frozen tests/fixtures/minimal_game "$minimal_dir" \
+        > "$log_dir/cook-minimal-game.log" 2>&1; then
         engine_files=$(cd "$minimal_dir/content" && find engine -type f 2> /dev/null | sort | tr '\n' ' ')
         if [ "$engine_files" = "engine/fonts/DejaVuSans-ascii.ttf " ]; then
             record "cook minimal game" pass "engine content: $engine_files"
@@ -361,6 +367,37 @@ if [ "$built" = 1 ]; then
     else
         record "cook minimal game" FAIL "see ${log_dir#"$repo_root"/}/cook-minimal-game.log"
     fi
+
+    # The minimal game and the fixture made to cover every kind of output the cook writes (tests/fixtures/), each
+    # cooked frozen from two copies at different paths, loose and archived, and compared byte for byte.
+    section "cook twice"
+    twice_dir="$repo_root/$build_dir/cook-twice"
+    rm -rf "$twice_dir"
+    : > "$log_dir/cook-twice.log"
+    for fixture in minimal_game cook_determinism; do
+        mkdir -p "$twice_dir/elsewhere"
+        cp -R "tests/fixtures/$fixture" "$twice_dir/elsewhere/$fixture"
+        twice_result=pass
+        for archive in "" --archive; do
+            kind=${archive:-loose}
+            kind=${kind#--}
+            if ! ./Binaries/alpha_cook --frozen $archive "tests/fixtures/$fixture" "$twice_dir/$fixture-$kind-a" \
+                >> "$log_dir/cook-twice.log" 2>&1 ||
+                ! ./Binaries/alpha_cook --frozen $archive "$twice_dir/elsewhere/$fixture" \
+                    "$twice_dir/$fixture-$kind-b" >> "$log_dir/cook-twice.log" 2>&1; then
+                twice_result="a cook failed"
+            elif ! python3 scripts/compare_cook.py "$twice_dir/$fixture-$kind-a" "$twice_dir/$fixture-$kind-b" \
+                >> "$log_dir/cook-twice.log" 2>&1; then
+                twice_result="the cooks differ"
+            fi
+        done
+        if [ "$twice_result" = pass ]; then
+            record "cook $fixture twice" pass "loose and archived, byte for byte"
+        else
+            tail -20 "$log_dir/cook-twice.log"
+            record "cook $fixture twice" FAIL "$twice_result: see ${log_dir#"$repo_root"/}/cook-twice.log"
+        fi
+    done
 fi
 
 # ---- plugin manifests ---------------------------------------------------

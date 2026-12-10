@@ -8,7 +8,7 @@
  *        assets/cook.hpp).
  *
  * @code
- * alpha_cook [--archive] [--engine-content <dir>] [--engine-asset engine:/<path>]...
+ * alpha_cook [--archive] [--frozen] [--engine-content <dir>] [--engine-asset engine:/<path>]...
  *            <project.json or its directory> <output directory>
  * <game> --project <output directory>
  * @endcode
@@ -17,7 +17,9 @@
  * else the @c engine_content directory beside @c alpha_cook, else the
  * source tree's the tool was built from; the cook keeps the engine assets
  * the project uses, and each @c --engine-asset besides (what a native game
- * module loads).
+ * module loads). @c --frozen cooks from the meta files as they are and
+ * fails, naming each file, where a source has no meta or a meta would be
+ * rewritten (@c cook_options::frozen), as a build machine cooks.
  *
  * A tool of its own rather than a mode of the engine: it needs the CPU
  * importers and nothing else, so it starts no window, GPU device, audio
@@ -42,7 +44,7 @@
 namespace
 {
     constexpr const char* k_usage =
-        "usage: alpha_cook [--archive] [--engine-content <dir>] [--engine-asset engine:/<path>]...\n"
+        "usage: alpha_cook [--archive] [--frozen] [--engine-content <dir>] [--engine-asset engine:/<path>]...\n"
         "                  <project.json or its directory> <output directory>\n"
         "Cooks the project's content, with the engine assets it uses, into <output directory>/content\n"
         "and writes <output directory>/project.json, which a game's executable runs with\n"
@@ -50,7 +52,8 @@ namespace
         "<output directory>/content.apak instead.\n"
         "--engine-content names the engine's content directory (by default the engine_content\n"
         "directory beside alpha_cook, else the engine's source tree's); --engine-asset keeps an\n"
-        "engine asset the project's content does not name.\n";
+        "engine asset the project's content does not name. --frozen writes no meta file: a source\n"
+        "without one, or a meta that would be rewritten, fails the cook and is named.\n";
 } // namespace
 
 int main(int argc, char** argv)
@@ -69,6 +72,10 @@ int main(int argc, char** argv)
         if (argument == "--archive")
         {
             options.archive = true;
+        }
+        else if (argument == "--frozen")
+        {
+            options.frozen = true;
         }
         else if ((argument == "--engine-content" || argument == "--engine-asset") && i + 1 < argc)
         {

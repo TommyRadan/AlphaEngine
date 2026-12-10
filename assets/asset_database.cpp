@@ -601,9 +601,9 @@ namespace assets
         roots.reserve(m_extra_roots.size() + 1);
         for (const content_root& root : m_extra_roots)
         {
-            roots.push_back(scanned_root{root.root, root.prefix, root.writable, {}, {}});
+            roots.push_back(scanned_root{root.root, root.prefix, root.writable && !m_frozen, {}, {}});
         }
-        roots.push_back(scanned_root{m_root, std::string{}, m_writable, {}, {}});
+        roots.push_back(scanned_root{m_root, std::string{}, m_writable && !m_frozen, {}, {}});
         for (scanned_root& root : roots)
         {
             gather(root, report);
@@ -665,8 +665,11 @@ namespace assets
                 }
                 meta_file& meta = *asset.meta;
                 bool rewrite = false;
+                // Why a writable scan would rewrite the meta, for a frozen one's report.
+                std::string why;
                 if (bool& used = taken[meta.guid]; used)
                 {
+                    why = "its meta holds the GUID of another asset";
                     // A copy of an asset that came with its meta: the first
                     // (the added roots before the content root, then path
                     // order) keeps the GUID, this one gets a new one.
@@ -684,6 +687,19 @@ namespace assets
                     meta.importer = asset.importer;
                     meta.document["importer"] = meta.importer;
                     rewrite = true;
+                    why = "its meta names no importer";
+                }
+                if (m_frozen)
+                {
+                    if (const std::optional<std::string> hash = hash_file(root.native(asset.path));
+                        why.empty() && hash.has_value() && *hash != meta.source_hash)
+                    {
+                        why = "its meta's source_hash is not the file's";
+                    }
+                    if (!why.empty())
+                    {
+                        report.stale.push_back(root.listed(asset.path) + ": " + why);
+                    }
                 }
                 if (root.writable)
                 {
@@ -725,6 +741,17 @@ namespace assets
                 }
             }
             const std::filesystem::path meta_path = root->native(asset->path + std::string{k_meta_extension});
+            if (m_frozen)
+            {
+                report.stale.push_back(root->listed(asset->path) +
+                                       (matches == 1 ? ": it has no meta (an orphaned meta of the same content would "
+                                                       "move beside it)"
+                                                     : ": it has no meta"));
+                if (matches != 1)
+                {
+                    continue;
+                }
+            }
             if (matches == 1)
             {
                 match->claimed = true;

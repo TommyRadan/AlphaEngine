@@ -209,6 +209,14 @@ namespace assets
          *        removed.
          */
         std::vector<std::string> invalid;
+        /**
+         * @brief With the database frozen (@ref asset_database::set_frozen),
+         *        each asset whose meta a writable scan would write or
+         *        rewrite, as @c "<path>: <why>": one with no meta, one whose
+         *        meta's @c source_hash is not its file's, names no importer
+         *        or holds another asset's GUID. Empty otherwise.
+         */
+        std::vector<std::string> stale;
     };
 
     /**
@@ -232,6 +240,18 @@ namespace assets
          *        @p writable.
          */
         void add_root(std::string prefix, std::filesystem::path root, bool writable = false);
+
+        /**
+         * @brief Freezes the database: a scan writes nothing on any root, as
+         *        a read-only one, and lists in @ref scan_report::stale every
+         *        meta a writable scan would write, hashing each asset's file
+         *        to tell. A build that must not change its sources (a
+         *        frozen cook) checks that list.
+         */
+        void set_frozen(bool frozen) noexcept
+        {
+            m_frozen = frozen;
+        }
 
         /**
          * @brief The native file of the asset path @p path: under the added
@@ -330,6 +350,7 @@ namespace assets
 
         std::filesystem::path m_root;
         bool m_writable;
+        bool m_frozen{false};
         std::vector<content_root> m_extra_roots;
         bool m_cooked{false};
         std::vector<asset_record> m_records;

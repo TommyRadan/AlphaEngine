@@ -3,17 +3,23 @@
 
 #include <doctest/doctest.h>
 
+#include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <limits>
+#include <map>
 #include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
+#include <utility>
 #include <vector>
 
+#include <alpha/config.hpp>
 #include <nlohmann/json.hpp>
 
 #include <assets/asset_database.hpp>
@@ -41,6 +47,11 @@
 #include <core/vfs/directory_mount.hpp>
 #include <core/vfs/vfs.hpp>
 #include <tests/support/test_support.hpp>
+
+#if ALPHA_WITH_PHYSICS
+#include <assets/navmesh_build.hpp>
+#include <assets/navmesh_data.hpp>
+#endif
 
 namespace
 {
@@ -1092,4 +1103,144 @@ TEST_CASE("cook: a split scene ships joined into one file, and the engine assets
     CHECK(cooked["nodes"][2]["id"] == 3);
     CHECK_FALSE(cooked["nodes"][0].contains("guid"));
     CHECK_FALSE(cooked["nodes"][0].contains("order"));
+}
+
+namespace
+{
+    // Every regular file under @p root by its path relative to it, with its bytes.
+    std::map<std::string, std::string> files_under(const std::filesystem::path& root)
+    {
+        std::map<std::string, std::string> files;
+        for (const std::filesystem::directory_entry& entry : std::filesystem::recursive_directory_iterator{root})
+        {
+            if (entry.is_regular_file())
+            {
+                files.emplace(core::os::generic_path_to_utf8(entry.path().lexically_relative(root)),
+                              tests::read_file(entry.path()));
+            }
+        }
+        return files;
+    }
+} // namespace
+
+TEST_CASE("cook: two copies of a project at different paths cook to the same bytes, loose and archived")
+{
+    // The fixture gives every kind of output the cook writes, with a meta beside every asset, so it cooks frozen.
+    const std::filesystem::path fixture =
+        std::filesystem::path{ALPHAENGINE_SOURCE_DIR} / "tests" / "fixtures" / "cook_determinism";
+    REQUIRE(std::filesystem::is_directory(fixture));
+    tests::temporary_directory first;
+    tests::temporary_directory second;
+    const std::filesystem::path original = first.path() / "game";
+    // The second copy is deeper, under another name, so a path that reached the output would show.
+    const std::filesystem::path copy = second.path() / "elsewhere" / "checkout";
+    for (const std::filesystem::path& target : {original, copy})
+    {
+        std::filesystem::create_directories(target);
+        std::filesystem::copy(fixture, target, std::filesystem::copy_options::recursive);
+    }
+
+    for (const bool archive : {false, true})
+    {
+        CAPTURE(archive);
+        tests::temporary_directory outputs;
+        std::map<std::string, std::string> cooked[2];
+        int index = 0;
+        for (const std::filesystem::path& project : {original, copy})
+        {
+            const std::filesystem::path output = outputs.path() / (index == 0 ? "a" : "b/deeper");
+            assets::cook_report report;
+            {
+                const tests::scoped_log_level quiet{core::logging::verbosity::error};
+                REQUIRE(assets::cook_project(
+                    project, output, &report, assets::cook_options{.archive = archive, .frozen = true}));
+            }
+            REQUIRE(report.ok());
+            // Every kind of output the cook writes is among them.
+            CHECK(report.textures == 2);
+            CHECK(report.models == 2);
+            CHECK(report.string_tables == 1);
+            CHECK(report.fractures == 1);
+            CHECK(report.hlods == 1);
+            CHECK(report.copied > 0);
+            CHECK(report.audio == (alpha::config::audio ? 2u : 0u));
+            CHECK(report.navmeshes == (alpha::config::physics ? 1u : 0u));
+            cooked[index++] = files_under(output);
+        }
+        if (!archive)
+        {
+            // The dense model cooked with its clusters' pages.
+            assets::asset_database database{outputs.path() / "a" / "content"};
+            {
+                const tests::scoped_log_level quiet{core::logging::verbosity::error};
+                database.scan();
+            }
+            const std::optional<std::string> model = database.cooked_path_of("models/dense.gltf");
+            REQUIRE(model.has_value());
+            std::vector<std::byte> bytes;
+            REQUIRE(core::os::read_file(outputs.path() / "a" / "content" / *model, bytes));
+            const std::optional<uint64_t> pages = assets::cooked_model_page_section(bytes);
+            REQUIRE(pages.has_value());
+            CHECK(*pages < bytes.size());
+        }
+        CHECK(cooked[0].contains("project.json"));
+        CHECK(cooked[0].contains(archive ? "content.apak" : "content/asset_manifest.json"));
+        CHECK(cooked[0].size() == cooked[1].size());
+        for (const auto& [path, bytes] : cooked[0])
+        {
+            CAPTURE(path);
+            const auto other = cooked[1].find(path);
+            REQUIRE(other != cooked[1].end());
+            CHECK(other->second.size() == bytes.size());
+            CHECK(other->second == bytes);
+        }
+    }
+}
+
+TEST_CASE("cook: a frozen cook writes no meta, and fails naming a source without one or with a stale one")
+{
+    tests::temporary_directory source;
+    const std::filesystem::path fixture =
+        std::filesystem::path{ALPHAENGINE_SOURCE_DIR} / "tests" / "fixtures" / "cook_determinism";
+    std::filesystem::copy(fixture, source.path(), std::filesystem::copy_options::recursive);
+    const std::filesystem::path content = source.path() / "content";
+    const auto cook = [&](bool frozen)
+    {
+        tests::temporary_directory output;
+        assets::cook_report report;
+        const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+        const bool ok =
+            assets::cook_project(source.path(), output.path(), &report, assets::cook_options{.frozen = frozen});
+        return std::make_pair(ok, report.failed);
+    };
+
+    // A source with no meta: frozen, the cook fails naming it and writes none.
+    std::filesystem::remove(content / "scripts/notes.lua.meta");
+    auto [ok, failed] = cook(true);
+    CHECK_FALSE(ok);
+    CHECK(failed == std::vector<std::string>{"scripts/notes.lua"});
+    CHECK_FALSE(std::filesystem::exists(content / "scripts/notes.lua.meta"));
+
+    // A source changed since its meta was written: its source_hash is stale.
+    std::filesystem::copy_file(fixture / "content/scripts/notes.lua.meta", content / "scripts/notes.lua.meta");
+    const std::string before = tests::read_file(content / "textures/crate.png.meta");
+    {
+        const std::string changed = "-- changed\nreturn {}\n";
+        REQUIRE(core::os::write_file(content / "scripts/notes.lua", changed.data(), changed.size()));
+    }
+    std::tie(ok, failed) = cook(true);
+    CHECK_FALSE(ok);
+    CHECK(failed == std::vector<std::string>{"scripts/notes.lua"});
+    CHECK(tests::read_file(content / "scripts/notes.lua.meta") ==
+          tests::read_file(fixture / "content/scripts/notes.lua.meta"));
+
+    // Not frozen, the cook refreshes the meta and cooks; frozen again, it cooks as it is.
+    std::tie(ok, failed) = cook(false);
+    CHECK(ok);
+    CHECK(tests::read_file(content / "scripts/notes.lua.meta") !=
+          tests::read_file(fixture / "content/scripts/notes.lua.meta"));
+    std::tie(ok, failed) = cook(true);
+    CHECK(ok);
+    CHECK(failed.empty());
+    CHECK(tests::read_file(content / "textures/crate.png.meta") == before);
 }
