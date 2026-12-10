@@ -16,19 +16,21 @@
  * lists recorded into and resets them there; the lists themselves are
  * shared, since a closed and executed list may be reset onto another
  * allocator at once. An object released while frames are in flight is
- * held until the fence passes the value the next signal will carry.
+ * held until the GPU can no longer use it, by @ref deferred_releases:
+ * until the fence passes the execution of every list that was recording
+ * when it was released, or the next signal when none was.
  */
 
 #pragma once
 
 #include <cstdint>
-#include <deque>
 #include <functional>
 #include <span>
 #include <unordered_map>
 #include <vector>
 
 #include <rendering_engine/gpu/backend/d3d12/d3d12_common.hpp>
+#include <rendering_engine/gpu/backend/d3d12/d3d12_deferred_releases.hpp>
 
 namespace rendering_engine::gpu::backend::d3d12
 {
@@ -88,10 +90,14 @@ namespace rendering_engine::gpu::backend::d3d12
         /** @brief Signals the fence and waits until the queue has done everything submitted so far. */
         bool wait_idle();
 
-        /** @brief Holds @p object until the GPU can no longer be using it. */
+        /**
+         * @brief Holds @p object until the GPU can no longer be using it: until
+         *        every list recording now has been executed and the fence has
+         *        passed that execution, or the next signal when none records.
+         */
         void defer_release(com_ptr<IUnknown> object);
 
-        /** @brief Runs @p release once the GPU can no longer be using what it frees. */
+        /** @brief Runs @p release once the GPU can no longer be using what it frees, as @ref defer_release holds. */
         void defer(std::function<void()> release);
 
         /**
@@ -165,13 +171,6 @@ namespace rendering_engine::gpu::backend::d3d12
             uint32_t allocators_used{0};
         };
 
-        struct pending_release
-        {
-            uint64_t fence_value{0};
-            com_ptr<IUnknown> object;
-            std::function<void()> release;
-        };
-
         bool wait_for(uint64_t value);
         void release_completed();
 
@@ -192,9 +191,12 @@ namespace rendering_engine::gpu::backend::d3d12
             ID3D12CommandAllocator* allocator{nullptr};
             // The slot the allocator belongs to.
             uint32_t slot{0};
+            // Its serial in m_releases, which holds what is released while
+            // it records.
+            uint64_t serial{0};
         };
         std::unordered_map<ID3D12GraphicsCommandList*, recording_list> m_recording;
-        std::deque<pending_release> m_releases;
+        deferred_releases m_releases;
         bool m_failed{false};
     };
 } // namespace rendering_engine::gpu::backend::d3d12

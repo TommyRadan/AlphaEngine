@@ -45,15 +45,7 @@ namespace rendering_engine::gpu::backend::d3d12
         {
             wait_idle();
         }
-        while (!m_releases.empty())
-        {
-            pending_release entry = std::move(m_releases.front());
-            m_releases.pop_front();
-            if (entry.release)
-            {
-                entry.release();
-            }
-        }
+        m_releases.release_all();
         m_free_lists.clear();
         m_recording.clear();
         m_lists.clear();
@@ -102,16 +94,7 @@ namespace rendering_engine::gpu::backend::d3d12
 
     void d3d12_frame::release_completed()
     {
-        const uint64_t completed = completed_fence_value();
-        while (!m_releases.empty() && m_releases.front().fence_value <= completed)
-        {
-            pending_release entry = std::move(m_releases.front());
-            m_releases.pop_front();
-            if (entry.release)
-            {
-                entry.release();
-            }
-        }
+        m_releases.release_completed(completed_fence_value());
     }
 
     uint64_t d3d12_frame::completed_fence_value() const noexcept
@@ -206,7 +189,7 @@ namespace rendering_engine::gpu::backend::d3d12
                 return nullptr;
             }
             m_lists.push_back(list);
-            m_recording[list.Get()] = recording_list{allocator, m_slot};
+            m_recording[list.Get()] = recording_list{allocator, m_slot, m_releases.list_opened()};
             return list.Get();
         }
         ID3D12GraphicsCommandList* list = m_free_lists.back();
@@ -216,7 +199,7 @@ namespace rendering_engine::gpu::backend::d3d12
             m_free_lists.push_back(list);
             return nullptr;
         }
-        m_recording[list] = recording_list{allocator, m_slot};
+        m_recording[list] = recording_list{allocator, m_slot, m_releases.list_opened()};
         return list;
     }
 
@@ -227,12 +210,17 @@ namespace rendering_engine::gpu::backend::d3d12
             return false;
         }
         uint32_t slot = m_slot;
+        uint64_t serial = 0;
         if (const auto it = m_recording.find(list); it != m_recording.end())
         {
             slot = it->second.slot;
+            serial = it->second.serial;
             m_recording.erase(it);
         }
         const bool closed = d3d12_check(list->Close(), "ID3D12GraphicsCommandList::Close");
+        // What the list may use is released once the fence passes the
+        // signal after it; unexecuted, once it passes the next one.
+        uint64_t released_after = m_next_value;
         if (closed && m_queue != nullptr)
         {
             ID3D12CommandList* lists[] = {list};
@@ -245,7 +233,9 @@ namespace rendering_engine::gpu::backend::d3d12
             {
                 m_slots[slot].fence_value = std::max(m_slots[slot].fence_value, value);
             }
+            released_after = value;
         }
+        m_releases.list_left(serial, released_after);
         recycle(list, closed);
         return closed;
     }
@@ -255,6 +245,7 @@ namespace rendering_engine::gpu::backend::d3d12
         bool closed = true;
         std::vector<ID3D12CommandList*> native;
         std::vector<uint32_t> slots;
+        std::vector<uint64_t> serials;
         native.reserve(lists.size());
         for (ID3D12GraphicsCommandList* list : lists)
         {
@@ -266,6 +257,7 @@ namespace rendering_engine::gpu::backend::d3d12
             if (const auto it = m_recording.find(list); it != m_recording.end())
             {
                 slot = it->second.slot;
+                serials.push_back(it->second.serial);
                 m_recording.erase(it);
             }
             slots.push_back(slot);
@@ -274,6 +266,7 @@ namespace rendering_engine::gpu::backend::d3d12
             native.push_back(list);
             recycle(list, list_closed);
         }
+        uint64_t released_after = m_next_value;
         if (closed && !native.empty() && m_queue != nullptr)
         {
             m_queue->ExecuteCommandLists(static_cast<UINT>(native.size()), native.data());
@@ -287,6 +280,11 @@ namespace rendering_engine::gpu::backend::d3d12
                     m_slots[slot].fence_value = std::max(m_slots[slot].fence_value, value);
                 }
             }
+            released_after = value;
+        }
+        for (const uint64_t serial : serials)
+        {
+            m_releases.list_left(serial, released_after);
         }
         return closed && !native.empty();
     }
@@ -297,7 +295,11 @@ namespace rendering_engine::gpu::backend::d3d12
         {
             return;
         }
-        m_recording.erase(list);
+        if (const auto it = m_recording.find(list); it != m_recording.end())
+        {
+            m_releases.list_left(it->second.serial, m_next_value);
+            m_recording.erase(it);
+        }
         recycle(list, SUCCEEDED(list->Close()));
     }
 
@@ -337,7 +339,7 @@ namespace rendering_engine::gpu::backend::d3d12
         {
             return;
         }
-        m_releases.push_back(pending_release{m_next_value, std::move(object), {}});
+        m_releases.defer([held = std::move(object)]() mutable { held.Reset(); }, m_next_value);
     }
 
     void d3d12_frame::defer(std::function<void()> release)
@@ -351,6 +353,6 @@ namespace rendering_engine::gpu::backend::d3d12
             release();
             return;
         }
-        m_releases.push_back(pending_release{m_next_value, nullptr, std::move(release)});
+        m_releases.defer(std::move(release), m_next_value);
     }
 } // namespace rendering_engine::gpu::backend::d3d12

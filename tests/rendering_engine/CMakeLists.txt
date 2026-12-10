@@ -21,6 +21,7 @@ target_sources(alpha_tests PRIVATE
     cull_plan_tests.cpp
     d3d12_breadcrumbs_tests.cpp
     d3d12_copy_footprint_tests.cpp
+    d3d12_deferred_releases_tests.cpp
     d3d12_mesh_dispatch_tests.cpp
     debug_draw_tests.cpp
     decal_tests.cpp
