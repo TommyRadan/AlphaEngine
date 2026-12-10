@@ -2087,6 +2087,100 @@ jobs:
           retention-days: 14
 
   # ---------------------------------------------------------------------------
+  # web: the web build (Emscripten, cmake/web.cmake), single-threaded, with
+  # the emsdk release EMSDK_VERSION names. The host tools (alpha_cook,
+  # alpha_shaderc) are built natively first and handed to the unit tests'
+  # build through ALPHAENGINE_HOST_TOOLS; the consumer games build their own
+  # (the external project cmake/web.cmake runs). The unit tests run under
+  # Node; the consumer games run 60 frames in headless Chromium on the null
+  # backend with --fail-on-error, served without cross-origin isolation
+  # (scripts/run_web_game.mjs).
+  # ---------------------------------------------------------------------------
+  web:
+    name: web (single-threaded)
+    runs-on: ubuntu-24.04
+    env:
+      EMSDK_VERSION: "7.0.1"
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 1G
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install toolchain and dev headers
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ${LINUX_DEV_PACKAGES} ccache g++
+
+      - name: Install Emscripten
+        run: |
+          set -euxo pipefail
+          git clone --depth 1 --branch "${EMSDK_VERSION}" https://github.com/emscripten-core/emsdk.git "${RUNNER_TEMP}/emsdk"
+          "${RUNNER_TEMP}/emsdk/emsdk" install "${EMSDK_VERSION}"
+          "${RUNNER_TEMP}/emsdk/emsdk" activate "${EMSDK_VERSION}"
+          echo "EMSDK=${RUNNER_TEMP}/emsdk" >> "${GITHUB_ENV}"
+          echo "${RUNNER_TEMP}/emsdk/upstream/emscripten" >> "${GITHUB_PATH}"
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-linux-web-${{ github.sha }}
+          restore-keys: ccache-linux-web-
+
+      - name: Build the host tools
+        run: |
+          set -euxo pipefail
+          cmake -S . -B build-host -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DALPHAENGINE_BINARIES_DIR="${PWD}/build-host/bin" \
+            -DALPHAENGINE_BUILD_TESTS=OFF -DALPHAENGINE_LTO=OFF \
+            -DALPHAENGINE_WITH_TOOLS=OFF -DALPHAENGINE_WITH_NETWORKING=OFF
+          cmake --build build-host --target alpha_cook alpha_shaderc
+
+      - name: Configure
+        run: |
+          cmake --preset web \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DALPHAENGINE_WARNINGS_AS_ERRORS=ON \
+            -DALPHAENGINE_HOST_TOOLS="${PWD}/build-host/bin"
+
+      - name: Build engine and unit tests
+        run: cmake --build build-web --target all alpha_tests
+
+      - name: Unit tests
+        timeout-minutes: 30
+        env:
+          ALPHAENGINE_TESTS_TRACE_CASES: 1
+        run: node Binaries/alpha_tests.js
+
+      - name: Build the consumer games
+        run: |
+          set -euxo pipefail
+          emcmake cmake -S tests/consumer -B "${RUNNER_TEMP}/consumer" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DALPHAENGINE_WARNINGS_AS_ERRORS=ON \
+            -DALPHAENGINE_HOST_C_COMPILER=gcc -DALPHAENGINE_HOST_CXX_COMPILER=g++
+          cmake --build "${RUNNER_TEMP}/consumer"
+
+      - name: Run the consumer games in headless Chromium
+        run: |
+          set -euo pipefail
+          npm install --no-save --no-audit --no-fund playwright@1.49.1
+          npx playwright install --with-deps chromium
+          bin="${RUNNER_TEMP}/consumer/bin"
+          for page in lua_game/alpha_consumer_lua.html native_game/alpha_consumer_native.html \
+                      module_game/alpha_consumer_runner.html; do
+            echo "::group::${page}"
+            node scripts/run_web_game.mjs "${bin}/${page}" -- --backend null --frames 60 --fail-on-error
+            echo "::endgroup::"
+          done
+
+  # ---------------------------------------------------------------------------
   # samples: the sample games of the AlphaSamples repository (its main),
   # built against this engine commit in place of the engine commit their
   # submodule pins, through their own workflow (workflow_call): every
