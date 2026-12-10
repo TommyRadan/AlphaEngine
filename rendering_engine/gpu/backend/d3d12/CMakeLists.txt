@@ -1,13 +1,15 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2015-2026 Tomislav Radanovic
 
-# The layout's descriptor tables, the mesh shader rules and the report of
-# device-removal breadcrumbs run without a device and are built, and
-# unit-tested, on every platform; the backend itself with
+# The layout's descriptor tables, the mesh shader rules, the copy footprints
+# and the report of device-removal breadcrumbs run without a device and are
+# built, and unit-tested, on every platform; the backend itself with
 # ALPHAENGINE_WITH_D3D12 (Windows).
 target_sources(alpha_rhi PRIVATE
     d3d12_breadcrumbs.cpp
     d3d12_breadcrumbs.hpp
+    d3d12_copy_footprint.cpp
+    d3d12_copy_footprint.hpp
     d3d12_layout_tables.cpp
     d3d12_layout_tables.hpp
     d3d12_mesh_dispatch.cpp

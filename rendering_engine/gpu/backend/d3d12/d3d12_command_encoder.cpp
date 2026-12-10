@@ -10,12 +10,16 @@
 #include <utility>
 
 #include <core/log.hpp>
+#include <rendering_engine/gpu/backend/d3d12/d3d12_copy_footprint.hpp>
 #include <rendering_engine/gpu/backend/d3d12/d3d12_device.hpp>
 #include <rendering_engine/gpu/backend/d3d12/d3d12_mesh_dispatch.hpp>
 #include <rendering_engine/gpu/backend/d3d12/d3d12_translate.hpp>
 
 namespace rendering_engine::gpu::backend::d3d12
 {
+    static_assert(footprint_pitch_alignment == D3D12_TEXTURE_DATA_PITCH_ALIGNMENT);
+    static_assert(footprint_placement_alignment == D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT);
+
     namespace
     {
         // Binds what @p bindings hold for @p group through @p root, the
@@ -475,37 +479,52 @@ namespace rendering_engine::gpu::backend::d3d12
                                                        buffer dst,
                                                        size_t dst_offset)
     {
-        d3d12_texture* from = m_device.lookup_texture(src);
-        d3d12_buffer* to = m_device.lookup_buffer(dst);
         ID3D12GraphicsCommandList* cmd = list();
+        const d3d12_texture* from = m_device.lookup_texture(src);
+        const d3d12_buffer* to = m_device.lookup_buffer(dst);
         if (from == nullptr || to == nullptr || cmd == nullptr)
         {
             return;
         }
-        const uint32_t row = region.width * texel_size_bytes(from->format);
-        if (row % D3D12_TEXTURE_DATA_PITCH_ALIGNMENT != 0 || dst_offset % D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT != 0)
+        const copy_rows rows = region_copy_rows(from->format, region);
+        const size_t packed_bytes = texture_region_bytes(from->format, region);
+        if (dst_offset > to->size || packed_bytes > to->size - dst_offset)
         {
-            LOG_ERR("d3d12: copy_texture_to_buffer: rows of %u bytes are not 256-byte aligned", row);
+            LOG_ERR("d3d12: copy_texture_to_buffer: %zu bytes at offset %zu exceed the %zu-byte buffer",
+                    packed_bytes,
+                    dst_offset,
+                    to->size);
+            return;
+        }
+        const uint64_t target_offset = to->region_offset(m_device.frame_slot()) + dst_offset;
+        // Rows a placed footprint cannot take go through the scratch, laid
+        // out as one, and from there into place row by row.
+        const bool direct = footprint_is_packed(rows, target_offset);
+        const buffer scratch = direct ? buffer{} : m_device.copy_scratch(footprint_size(rows));
+        const d3d12_buffer* staging = direct ? to : m_device.lookup_buffer(scratch);
+        if (staging == nullptr)
+        {
             return;
         }
         m_states.rest_all();
         m_states.use_texture(
             src.id, from->track_desc(), single_subresource(region.mip_level, region.layer), resource_state::copy_src);
-        m_states.use_buffer(dst.id, buffer_read_states, buffer_read_states, resource_state::copy_dst);
+        m_states.use_buffer(
+            direct ? dst.id : scratch.id, buffer_read_states, buffer_read_states, resource_state::copy_dst);
         m_device.record_transitions(cmd, m_states);
         D3D12_TEXTURE_COPY_LOCATION source{};
         source.pResource = from->resource;
         source.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
         source.SubresourceIndex = region.mip_level + region.layer * from->mip_levels;
         D3D12_TEXTURE_COPY_LOCATION target{};
-        target.pResource = to->resource;
+        target.pResource = staging->resource;
         target.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-        target.PlacedFootprint.Offset = to->region_offset(m_device.frame_slot()) + dst_offset;
+        target.PlacedFootprint.Offset = direct ? target_offset : 0;
         target.PlacedFootprint.Footprint.Format = from->is_depth ? dxgi_depth_srv_format(from->format) : from->dxgi;
         target.PlacedFootprint.Footprint.Width = region.width;
         target.PlacedFootprint.Footprint.Height = region.height;
         target.PlacedFootprint.Footprint.Depth = region.depth;
-        target.PlacedFootprint.Footprint.RowPitch = row;
+        target.PlacedFootprint.Footprint.RowPitch = static_cast<UINT>(footprint_row_pitch(rows.row_bytes));
         D3D12_BOX box{};
         box.left = region.x;
         box.top = region.y;
@@ -514,6 +533,23 @@ namespace rendering_engine::gpu::backend::d3d12
         box.bottom = region.y + region.height;
         box.back = region.z + region.depth;
         cmd->CopyTextureRegion(&target, 0, 0, 0, &source, &box);
+        if (direct)
+        {
+            return;
+        }
+        m_states.use_buffer(scratch.id, buffer_read_states, buffer_read_states, resource_state::copy_src);
+        m_states.use_buffer(dst.id, buffer_read_states, buffer_read_states, resource_state::copy_dst);
+        m_device.record_transitions(cmd, m_states);
+        for (uint32_t i = 0, count = repack_copy_count(rows); i < count; ++i)
+        {
+            const repack_span span = repack_copy(rows, i);
+            cmd->CopyBufferRegion(
+                to->resource, target_offset + span.packed_offset, staging->resource, span.footprint_offset, span.size);
+        }
+        // The scratch rests again before the next copy can replace it with
+        // a larger one.
+        m_states.rest_all();
+        m_device.record_transitions(cmd, m_states);
     }
 
     void d3d12_command_encoder::push_debug_group(const char* name)

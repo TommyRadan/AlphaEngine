@@ -431,6 +431,41 @@ namespace rendering_engine::gpu::backend::d3d12
         return true;
     }
 
+    buffer d3d12_device::copy_scratch(size_t size)
+    {
+        if (m_copy_scratch.valid() && size <= m_copy_scratch_size)
+        {
+            return m_copy_scratch;
+        }
+        if (m_copy_scratch.valid())
+        {
+            destroy(m_copy_scratch);
+            m_copy_scratch = {};
+            m_copy_scratch_size = 0;
+        }
+        // Room to grow, so a target resized a little at a time does not
+        // replace it every frame.
+        constexpr size_t smallest = size_t{64} << 10;
+        size_t capacity = smallest;
+        while (capacity < size)
+        {
+            capacity *= 2;
+        }
+        buffer_descriptor descriptor{};
+        descriptor.size = capacity;
+        descriptor.usage = buffer_usage_copy_src | buffer_usage_copy_dst;
+        descriptor.hint = buffer_usage_hint::static_data;
+        m_copy_scratch = create_buffer(descriptor);
+        if (!m_copy_scratch.valid())
+        {
+            LOG_ERR("d3d12: no scratch of %zu bytes for a texture copy", capacity);
+            return {};
+        }
+        m_copy_scratch_size = capacity;
+        set_debug_name(m_copy_scratch, "texture copy scratch");
+        return m_copy_scratch;
+    }
+
     ID3D12CommandSignature* d3d12_device::draw_indexed_signature(uint32_t stride)
     {
         const std::lock_guard lock{m_record_mutex};
