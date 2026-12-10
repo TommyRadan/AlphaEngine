@@ -161,17 +161,15 @@ jobs:
               fi
             } 2>&1 | tee -a diag/summary.txt
           done <<'VARIANTS'
-          base|native|20|on|
-          ms1_no_reads|native|20|on|ALPHAENGINE_DIAG_MS=1 ALPHAENGINE_SHADER_CACHE=off
-          ms2_task_reads|native|20|on|ALPHAENGINE_DIAG_MS=2 ALPHAENGINE_SHADER_CACHE=off
-          ms3_clamped|native|20|on|ALPHAENGINE_DIAG_MS=3 ALPHAENGINE_SHADER_CACHE=off
-          ms4_no_lit_vertex|native|20|on|ALPHAENGINE_DIAG_MS=4 ALPHAENGINE_SHADER_CACHE=off
-          ms5_no_vertex_reads|native|20|on|ALPHAENGINE_DIAG_MS=5 ALPHAENGINE_SHADER_CACHE=off
-          launch_skipped|native|20|on|ALPHAENGINE_DIAG_MESH_LAUNCH=1
-          launch_direct|native|20|on|ALPHAENGINE_DIAG_MESH_LAUNCH=2
-          quit_wait|native|20|on|ALPHAENGINE_DIAG_QUIT_SLEEP=5000
-          sync_passes|native|5|on|ALPHAENGINE_DIAG_SYNC_PASSES=1
-          gpu_validation|native|5|gpu|
+          base|native|60|on|
+          lua|lua|60|on|
+          no_debug_layer|native|60|off|
+          gpu_validation|native|10|gpu|
+          forced|native|20|on|ALPHAENGINE_DIAG_WARP_MESH=1
+          forced_no_layer|native|20|off|ALPHAENGINE_DIAG_WARP_MESH=1
+          forced_ms6_fixed_triangles|native|20|on|ALPHAENGINE_DIAG_WARP_MESH=1 ALPHAENGINE_DIAG_MS=6 ALPHAENGINE_SHADER_CACHE=off
+          forced_ms7_no_front_face|native|20|on|ALPHAENGINE_DIAG_WARP_MESH=1 ALPHAENGINE_DIAG_MS=7 ALPHAENGINE_SHADER_CACHE=off
+          forced_ms8_both|native|20|on|ALPHAENGINE_DIAG_WARP_MESH=1 ALPHAENGINE_DIAG_MS=8 ALPHAENGINE_SHADER_CACHE=off
           VARIANTS
           exit 0
 

@@ -218,7 +218,8 @@ namespace rendering_engine::gpu::backend::d3d12
         {
             m_features.mesh_shader = mesh_shaders_supported(static_cast<uint32_t>(mesh_model.HighestShaderModel),
                                                             static_cast<uint32_t>(options7.MeshShaderTier),
-                                                            m_software_adapter);
+                                                            m_software_adapter &&
+                                                                std::getenv("ALPHAENGINE_DIAG_WARP_MESH") == nullptr);
         }
         LOG_INF("d3d12: mesh shaders %s (mesh shader tier %d, shader model %d.%d%s)",
                 m_features.mesh_shader ? "on" : "off",

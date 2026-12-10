@@ -333,6 +333,25 @@ void ms_main(uint3 group : SV_GroupID,
     }
     return;
 #endif
+#if defined(AE_DIAG_MS) && (AE_DIAG_MS == 6 || AE_DIAG_MS == 8)
+    // diag: one fixed triangle in each winding that covers pixels, with no
+    // vertex or index read.
+    SetMeshOutputCounts(3u, 2u);
+    if (lane < 3u)
+    {
+        vertex_output fixedVertex = (vertex_output)0;
+        float2 corner = lane == 0u ? float2(-0.5, -0.5) : (lane == 1u ? float2(0.5, -0.5) : float2(0.0, 0.5));
+        fixedVertex.position = float4(corner, 0.5, 1.0);
+        fixedVertex.worldNormal = float3(0.0, 1.0, 0.0);
+        verts[lane] = fixedVertex;
+    }
+    if (lane == 0u)
+    {
+        triangles[0] = uint3(0u, 1u, 2u);
+        triangles[1] = uint3(0u, 2u, 1u);
+    }
+    return;
+#endif
 #if defined(AE_DIAG_MS) && AE_DIAG_MS == 3
     // diag: counts and corners held to the declared outputs.
     vertexCount = min(vertexCount, (uint)AE_MESH_MAX_VERTICES);

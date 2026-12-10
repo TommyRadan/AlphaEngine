@@ -68,8 +68,15 @@ vertex_output vs_main(vertex_input input)
     return lit_vertex(input);
 }
 
+#if defined(AE_DIAG_MS) && (AE_DIAG_MS == 7 || AE_DIAG_MS == 8)
+// diag: no front face read by the pixel shader.
+ae_fragment_output ps_main(vertex_output input) AE_FRAGMENT_TARGET
+{
+    bool front_facing = true;
+#else
 ae_fragment_output ps_main(vertex_output input, bool front_facing : SV_IsFrontFace) AE_FRAGMENT_TARGET
 {
+#endif
     ae_material_fragment(input);
     graph_surface surface = graph_default_surface(input);
     evaluate_graph_surface(input, surface);
