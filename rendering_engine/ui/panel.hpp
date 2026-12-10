@@ -4,6 +4,7 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include <assets/color.hpp>
@@ -15,6 +16,7 @@
 #include <rendering_engine/ui/element.hpp>
 #include <rendering_engine/ui/layout_rect.hpp>
 #include <rendering_engine/ui/sprite_batch.hpp>
+#include <rendering_engine/ui/stylesheet.hpp>
 
 namespace rendering_engine
 {
@@ -38,6 +40,15 @@ namespace rendering_engine::ui
      * the window all just work. It starts pinned to the drawable's
      * top-left corner, pivot top-left, @p size pixels large, drawing
      * opaque white. A @c runtime::ui_element_component draws it.
+     *
+     * Its corners may be rounded (@ref set_corner_radius) and a border
+     * drawn inside its edge (@ref set_border), both cut by the ui shader
+     * from the distance to the panel's outline. A textured panel may sit
+     * on a flat fill (@ref set_background) and draw its image as a 9-slice
+     * (@ref set_slice): nine quads whose corners keep the image's pixels
+     * and whose edges and middle stretch, clipped to the rounded outline,
+     * the border drawn over the image. Every quad is in the panel's one
+     * batch, a draw per group of them.
      */
     struct ALPHA_API panel : public element
     {
@@ -79,6 +90,32 @@ namespace rendering_engine::ui
                          const core::math::vec2& uv_min = core::math::vec2{0.0f, 0.0f},
                          const core::math::vec2& uv_max = core::math::vec2{1.0f, 1.0f});
 
+        /**
+         * @brief The flat colour drawn under a textured panel's image;
+         *        nothing for none. A panel without a texture is filled
+         *        with @ref set_color instead.
+         */
+        void set_background(const std::optional<assets::color>& color);
+        const std::optional<assets::color>& get_background() const;
+
+        /** @brief The radius of the panel's rounded corners, in pixels; 0 for square ones. */
+        void set_corner_radius(float radius);
+        float get_corner_radius() const;
+
+        /** @brief A border @p width pixels wide inside the panel's outline, in @p color; 0 for none. */
+        void set_border(float width, const assets::color& color);
+        float get_border_width() const;
+        const assets::color& get_border_color() const;
+
+        /**
+         * @brief Draws the texture as a 9-slice: @p slice is the width of
+         *        each border in pixels of both the image, which is
+         *        @p image_size pixels large, and the panel; all zero draws
+         *        the image stretched whole.
+         */
+        void set_slice(const box_sides& slice, const core::math::vec2& image_size);
+        const box_sides& get_slice() const;
+
         /** @brief The panel's placement; see @ref layout_rect. */
         const layout_rect& get_rect() const;
         void set_rect(const layout_rect& rect);
@@ -105,6 +142,8 @@ namespace rendering_engine::ui
 
     private:
         void release_owned_texture();
+        // Queues the image's quads: one stretched over the panel, or nine of a 9-slice.
+        void add_image(const sprite_quad& base);
 
         // The device the texture @ref set_image uploads is created on and
         // released through; it outlives the panel.
@@ -117,6 +156,12 @@ namespace rendering_engine::ui
         core::math::vec2 m_uv_max{1.0f, 1.0f};
         // Whether m_texture came from set_image and is freed here.
         bool m_owns_texture{false};
+        std::optional<assets::color> m_background;
+        float m_corner_radius{0.0f};
+        float m_border_width{0.0f};
+        assets::color m_border_color{0, 0, 0, 0};
+        box_sides m_slice;
+        core::math::vec2 m_image_size{0.0f, 0.0f};
         // Whether the batch's quad is out of date.
         bool m_dirty{true};
     };

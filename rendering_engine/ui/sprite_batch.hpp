@@ -29,6 +29,12 @@ namespace rendering_engine::ui
      * non-zero only on stretched axes), turned by @c rotation radians
      * clockwise about the pivot. @c uv_min maps to the corner at
      * @c corner_min.
+     *
+     * With a @c corner_radius or a @c border_width, the quad is cut to the
+     * rounded rect @c shape_min .. @c shape_max (placed from the pivot as
+     * the corners are; the whole shape, of which the quad may be a part)
+     * and a border of @c border_color is drawn inside its outline (see
+     * @ref ui_vertex).
      */
     struct sprite_quad
     {
@@ -42,6 +48,13 @@ namespace rendering_engine::ui
         core::math::vec2 uv_min{0.0f, 0.0f};
         core::math::vec2 uv_max{1.0f, 1.0f};
         assets::color color{255, 255, 255, 255};
+        core::math::vec2 shape_min_anchor{0.0f, 0.0f};
+        core::math::vec2 shape_min_offset{0.0f, 0.0f};
+        core::math::vec2 shape_max_anchor{0.0f, 0.0f};
+        core::math::vec2 shape_max_offset{0.0f, 0.0f};
+        float corner_radius{0.0f};
+        float border_width{0.0f};
+        assets::color border_color{0, 0, 0, 0};
     };
 
     /**
@@ -83,9 +96,12 @@ namespace rendering_engine::ui
         /**
          * @brief Queues @p quad sampling @p texture; an invalid handle
          *        samples the material's white texel, i.e. draws the
-         *        flat vertex colour.
+         *        flat vertex colour. With @p own_group the quad starts a
+         *        group of its own, drawn after every quad queued before it,
+         *        even one sampling the same texture; later quads of that
+         *        texture join it.
          */
-        void add(gpu::texture texture, const sprite_quad& quad);
+        void add(gpu::texture texture, const sprite_quad& quad, bool own_group = false);
 
         /**
          * @brief Queues a quad covering @p rect in the drawable, sampling
@@ -105,8 +121,15 @@ namespace rendering_engine::ui
         /** @brief The queued quads, one group per texture in first-use order. */
         ui_element_data capture_quads() override;
 
+        /**
+         * @brief The quad covering @p rect in the drawable (a top-level
+         *        rect), white and unshaped, with uv 0 to 1; its shape is the
+         *        rect itself.
+         */
+        static sprite_quad quad_for(const layout_rect& rect);
+
     private:
-        ui_quad_group& group_for(gpu::texture texture);
+        ui_quad_group& group_for(gpu::texture texture, bool own_group);
 
         ui_material* m_material{nullptr};
         std::vector<ui_quad_group> m_groups;

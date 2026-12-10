@@ -32,6 +32,15 @@ namespace rendering_engine
     // on screen). @c corner_anchor is non-zero only on the stretched axes
     // of a rect whose anchors differ (see @c ui::layout_rect). The
     // fragment is @c texture(uv) * color.
+    //
+    // A quad of the colour shading may be cut to a rounded rect with a
+    // border: the shape's min and max corners sit from the pivot as a
+    // corner does (each an anchor fraction plus pixels, before rotation),
+    // @c shape is its corner radius and border width in pixels, and the
+    // fragment shader measures its distance from the shape's outline, so
+    // the corners are rounded and the border drawn at any size, the quad
+    // itself being any part of the shape (one of a 9-slice's nine). With
+    // both 0 the quad draws as it is.
     struct ui_vertex
     {
         core::math::vec2 pivot_anchor{0.0f, 0.0f};
@@ -41,9 +50,16 @@ namespace rendering_engine
         core::math::vec2 rotation{1.0f, 0.0f};
         core::math::vec2 uv{0.0f, 0.0f};
         assets::color color{255, 255, 255, 255};
+        core::math::vec2 shape_min_anchor{0.0f, 0.0f};
+        core::math::vec2 shape_min_offset{0.0f, 0.0f};
+        core::math::vec2 shape_max_anchor{0.0f, 0.0f};
+        core::math::vec2 shape_max_offset{0.0f, 0.0f};
+        // x: the corner radius, y: the border width, in pixels.
+        core::math::vec2 shape{0.0f, 0.0f};
+        assets::color border_color{0, 0, 0, 0};
     };
 
-    static_assert(sizeof(ui_vertex) == 52, "ui_vertex must be six packed vec2s and one RGBA8 colour");
+    static_assert(sizeof(ui_vertex) == 96, "ui_vertex must be packed vec2s and two RGBA8 colours");
 
     // What a ui material does with the texture it samples.
     enum class ui_shading

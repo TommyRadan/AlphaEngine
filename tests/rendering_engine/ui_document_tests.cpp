@@ -114,7 +114,7 @@ TEST_CASE("ui document: parses widgets, anchors, styles and children")
     CHECK(placed[0].source == &quit);
     CHECK(placed[0].color.a == 0xa0);
     CHECK(placed[1].parent == 0);
-    CHECK(placed[0].font_size == 18.0f);
+    // A named style's text properties are a label's: the panel draws no text, and its label takes none of them.
     CHECK(placed[1].font_size == 16.0f);
     CHECK(placed[1].font == "fonts/ui.ttf");
     // The caption at the button's centre, as the button resolves on a 640 x 360 drawable.
@@ -231,7 +231,7 @@ TEST_CASE("ui document: colours read and write as hex")
     CHECK_FALSE(ui::color_from_hex("#gg0000").has_value());
 }
 
-TEST_CASE("ui document: the sample content's UI documents read, and write back to the same text")
+TEST_CASE("ui document: the sample content's UI documents read, and write back as version 2 with nothing else changed")
 {
     for (const char* name : {"quit_button.ui.json", "scroll_view.ui.json"})
     {
@@ -240,6 +240,10 @@ TEST_CASE("ui document: the sample content's UI documents read, and write back t
         std::string text = tests::read_file(sample_ui_path(name));
         std::erase(text, '\r');
         const ui::document doc = parse(text);
+        const std::string version_1 = "\"version\": 1,";
+        const std::size_t version = text.find(version_1);
+        REQUIRE(version != std::string::npos);
+        text.replace(version, version_1.size(), "\"version\": 2,");
         CHECK(ui::serialize_document(doc) == text);
     }
 }

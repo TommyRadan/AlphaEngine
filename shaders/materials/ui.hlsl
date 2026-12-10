@@ -19,6 +19,15 @@
 // inside it): the fragment takes the vertex colour, with the coverage of
 // the outline as alpha, an edge as wide as one screen pixel wherever the
 // glyph is scaled to.
+//
+// A colour quad may be cut to a rounded rect with a border (a panel's
+// border-radius and border-width): the vertex carries the shape's corners,
+// placed from the pivot as its own corner is, its radius and border width
+// and the border's colour. The fragment measures its signed distance from
+// the shape's outline, keeps the coverage inside it, smoothed over one
+// screen pixel, and blends the border colour over the band within the
+// border width of it. With a radius and a border of 0 the quad draws as
+// it is.
 
 #include "include/bindings.hlsli"
 
@@ -31,6 +40,12 @@ struct vertex_input
     [[vk::location(4)]] float2 rotation : ROTATION; // (cos, sin); positive turns clockwise on screen
     [[vk::location(5)]] float2 uv : TEXCOORD0;
     [[vk::location(6)]] float4 color : COLOR0;
+    [[vk::location(7)]] float2 shapeMinAnchor : SHAPE_MIN_ANCHOR;
+    [[vk::location(8)]] float2 shapeMinOffset : SHAPE_MIN_OFFSET;
+    [[vk::location(9)]] float2 shapeMaxAnchor : SHAPE_MAX_ANCHOR;
+    [[vk::location(10)]] float2 shapeMaxOffset : SHAPE_MAX_OFFSET;
+    [[vk::location(11)]] float2 shape : SHAPE; // (corner radius, border width) in pixels
+    [[vk::location(12)]] float4 borderColor : COLOR1;
 };
 
 struct vertex_output
@@ -38,6 +53,11 @@ struct vertex_output
     float4 position : SV_Position;
     [[vk::location(0)]] float2 texCoord : TEXCOORD0;
     [[vk::location(1)]] float4 tint : COLOR0;
+    // The fragment's offset from the shape's centre, in pixels before rotation.
+    [[vk::location(2)]] float2 shapeLocal : TEXCOORD1;
+    [[vk::location(3)]] nointerpolation float2 shapeHalf : TEXCOORD2;
+    [[vk::location(4)]] nointerpolation float2 shape : TEXCOORD3;
+    [[vk::location(5)]] nointerpolation float4 borderColor : COLOR1;
 };
 
 // The ui pass's per-frame block: the pixel-space orthographic projection
@@ -64,9 +84,16 @@ vertex_output vs_main(vertex_input input)
     float2 turned = float2(input.rotation.x * corner.x - input.rotation.y * corner.y,
                            input.rotation.y * corner.x + input.rotation.x * corner.y);
 
+    float2 shapeMin = input.shapeMinAnchor * u_frame.viewport.xy + input.shapeMinOffset;
+    float2 shapeMax = input.shapeMaxAnchor * u_frame.viewport.xy + input.shapeMaxOffset;
+
     vertex_output output;
     output.texCoord = input.uv;
     output.tint = input.color;
+    output.shapeLocal = corner - (shapeMin + shapeMax) * 0.5;
+    output.shapeHalf = abs(shapeMax - shapeMin) * 0.5;
+    output.shape = input.shape;
+    output.borderColor = input.borderColor;
     output.position = mul(u_frame.projection, float4(pivot + turned, 0.0, 1.0));
     return output;
 }
@@ -81,6 +108,20 @@ float4 ps_main(vertex_output input) : SV_Target0
     float coverage = smoothstep(0.5 - width, 0.5 + width, field);
     return float4(input.tint.rgb, input.tint.a * coverage);
 #else
-    return tex.Sample(tex_sampler, input.texCoord) * input.tint;
+    float4 color = tex.Sample(tex_sampler, input.texCoord) * input.tint;
+
+    // The signed distance from the rounded rect's outline, negative inside;
+    // computed for every fragment so its derivative is taken in uniform
+    // control flow.
+    float radius = min(input.shape.x, min(input.shapeHalf.x, input.shapeHalf.y));
+    float2 q = abs(input.shapeLocal) - input.shapeHalf + radius;
+    float distance = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
+    float width = max(fwidth(distance), 1e-4);
+    float coverage = saturate(0.5 - distance / width);
+    float border = input.shape.y > 0.0 ? saturate(0.5 + (distance + input.shape.y) / width) : 0.0;
+
+    float4 shaped = lerp(color, input.borderColor, border);
+    shaped.a *= coverage;
+    return input.shape.x > 0.0 || input.shape.y > 0.0 ? shaped : color;
 #endif
 }

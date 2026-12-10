@@ -17,13 +17,17 @@
  * @code{.json}
  * {
  *     "format": "alphaengine.ui",
- *     "version": 1,
+ *     "version": 2,
  *     "styles": { "button": { "color": "#141418a0", "font_size": 18 } },
+ *     "stylesheets": [ "ui/theme.uistyle" ],
+ *     "rules": ".button:hover { border-width: 2px; border-color: var(--accent); }",
  *     "widgets": [
  *         {
  *             "name": "quit_button",
  *             "type": "panel",
  *             "style": "button",
+ *             "classes": [ "primary" ],
+ *             "inline_style": "border-radius: 6px",
  *             "anchor": "bottom_right",
  *             "pivot": "bottom_right",
  *             "position": [-12, -12],
@@ -56,13 +60,30 @@
  * to its rect (as a scroll view's viewport does), the innermost such
  * ancestor winning.
  *
- * Colours are @c "#rrggbb" or @c "#rrggbbaa". A @c style names an entry of
- * @c styles, whose @c color, @c font and @c font_size a widget takes where
- * it sets none of its own; a label's @c font is a font file's path (a font
- * asset's), empty for the font the instantiation is handed. A label's
- * @c text_key names its text in the game's string tables
- * (runtime/localization.hpp), shown in the current locale in place of
- * @c text, which stays what the designer shows.
+ * Colours are @c "#rrggbb" or @c "#rrggbbaa". A label's @c text_key names
+ * its text in the game's string tables (runtime/localization.hpp), shown
+ * in the current locale in place of @c text, which stays what the
+ * designer shows.
+ *
+ * Widgets are styled by stylesheets (rendering_engine/ui/stylesheet.hpp),
+ * whose selectors name a widget by its type (@c group, @c panel,
+ * @c label), its @c name and its @c classes. The cascade of a document,
+ * from the weakest: its named @c styles, each read as the class rules of
+ * that name (@ref named_style_rules: a style's @c color is a panel's or a
+ * group's @c background-color and a label's text @c color, its @c font
+ * and @c font_size a label's), the files its @c stylesheets list (paths of
+ * @c .uistyle assets, which @c runtime::instantiate_ui reads), its own
+ * @c rules (stylesheet text), then a theme sheet the game swaps at run
+ * time; a widget's @c inline_style (declarations, as an HTML @c style
+ * attribute) and its own @c color, @c font and @c font_size win over all of
+ * them. A widget's @c style names one of the named styles and adds it to
+ * its classes. A widget's @c padding insets the rect its children are
+ * placed in.
+ *
+ * Version 2 adds @c classes, @c inline_style, @c stylesheets and @c rules;
+ * @ref parse_document reads version 1 as well, a version 1 document being
+ * a version 2 one without them, and @ref serialize_document writes
+ * version 2.
  */
 
 #pragma once
@@ -70,6 +91,7 @@
 #include <cstddef>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -78,14 +100,15 @@
 #include <core/export.hpp>
 #include <core/math/vec2.hpp>
 #include <rendering_engine/ui/layout_rect.hpp>
+#include <rendering_engine/ui/stylesheet.hpp>
 
 namespace rendering_engine::ui
 {
     /** @brief The format name a UI document file carries. */
     inline constexpr std::string_view document_format = "alphaengine.ui";
 
-    /** @brief The version @ref serialize_document writes and @ref parse_document reads. */
-    inline constexpr int document_version = 1;
+    /** @brief The version @ref serialize_document writes; @ref parse_document reads it and every earlier one. */
+    inline constexpr int document_version = 2;
 
     /** @brief What a widget draws. */
     enum class widget_kind
@@ -119,7 +142,10 @@ namespace rendering_engine::ui
         bool operator==(const widget_layout&) const = default;
     };
 
-    /** @brief A named set of defaults widgets refer to by @ref widget::style. */
+    /**
+     * @brief A named set of defaults widgets refer to by @ref widget::style:
+     *        the class rules of its name (see @ref named_style_rules).
+     */
     struct widget_style
     {
         std::optional<assets::color> color;
@@ -135,8 +161,12 @@ namespace rendering_engine::ui
         widget_kind kind{widget_kind::panel};
         /** @brief The rect inside the parent's (a label uses @c anchor_min as its point). */
         layout_rect rect{layout_rect::anchored(anchor::top_left, anchor::top_left, {}, {100.0f, 100.0f})};
-        /** @brief A key of @ref document::styles, or empty. */
+        /** @brief A key of @ref document::styles, or empty; also one of the widget's classes. */
         std::string style;
+        /** @brief The classes stylesheet selectors match (@c .name). */
+        std::vector<std::string> classes;
+        /** @brief Declarations that win over every rule, as an HTML @c style attribute's. */
+        std::vector<declaration> inline_style;
         std::optional<assets::color> color;
         /** @brief A label's text. */
         std::string text;
@@ -159,6 +189,10 @@ namespace rendering_engine::ui
     struct document
     {
         std::map<std::string, widget_style> styles;
+        /** @brief Paths of the stylesheet assets it is styled by, in cascade order. */
+        std::vector<std::string> stylesheets;
+        /** @brief Its own rules, after its stylesheets in the cascade. */
+        stylesheet rules;
         std::vector<widget> widgets;
     };
 
@@ -204,6 +238,8 @@ namespace rendering_engine::ui
         std::string font;
         /** @brief A label's pixel height, its style's applied. */
         float font_size{16.0f};
+        /** @brief Every property of the widget's style, its cascade resolved. */
+        computed_style style;
 
         static constexpr std::size_t npos = static_cast<std::size_t>(-1);
     };
@@ -211,10 +247,58 @@ namespace rendering_engine::ui
     /**
      * @brief Every widget of @p doc in paint order (depth first, a parent
      *        before its children) with its rect resolved to the drawable,
-     *        its layout and clip applied and its style resolved. The
-     *        entries point into @p doc, which must outlive them unchanged.
+     *        its layout and clip applied and its style resolved through
+     *        the document's named styles and rules. The entries point into
+     *        @p doc, which must outlive them unchanged.
      */
     ALPHA_API std::vector<placed_widget> place_document(const document& doc);
+
+    /**
+     * @brief @ref place_document with @p styles, one per widget in paint
+     *        order (as @ref style_document gives them), in place of the
+     *        document's own cascade.
+     */
+    ALPHA_API std::vector<placed_widget> place_document(const document& doc, std::span<const computed_style> styles);
+
+    /** @brief Every widget of @p doc in paint order (as @ref place_document lists them). */
+    ALPHA_API std::vector<const widget*> document_widgets(const document& doc);
+
+    /** @brief The named styles of @p doc as the class rules they stand for (see the file comment). */
+    ALPHA_API stylesheet named_style_rules(const document& doc);
+
+    /**
+     * @brief The classes of @p entry: its @ref widget::classes, then its
+     *        named style's name when it has one.
+     */
+    ALPHA_API std::vector<std::string> widget_classes(const widget& entry);
+
+    /**
+     * @brief The declarations of @p entry that win over every rule: its own
+     *        @c color, @c font and @c font_size, then its @c inline_style.
+     */
+    ALPHA_API std::vector<declaration> inline_declarations(const widget& entry);
+
+    /** @brief What @ref style_document styles a document with besides its own named styles and rules. */
+    struct document_style_sources
+    {
+        /** @brief The document's @ref document::stylesheets as loaded, in order (null for one that did not load). */
+        std::span<const stylesheet* const> stylesheets;
+        /** @brief The theme sheet, last in the cascade; null for none. */
+        const stylesheet* theme{nullptr};
+        /** @brief Each widget's classes in paint order, in place of @ref widget_classes; empty for those. */
+        std::span<const std::vector<std::string>> classes;
+        /** @brief Each widget's states in paint order; empty for none. */
+        std::span<const state_flags> states;
+    };
+
+    /**
+     * @brief The computed style of every widget of @p doc in paint order:
+     *        its named styles, @p sources' stylesheets, its rules and
+     *        @p sources' theme cascaded, with each widget's inline
+     *        declarations on top.
+     */
+    ALPHA_API std::vector<computed_style> style_document(const document& doc,
+                                                         const document_style_sources& sources = {});
 
     /** @brief The widget of @p doc named @p name, or @c nullptr. */
     ALPHA_API const widget* find_widget(const document& doc, std::string_view name);
@@ -225,7 +309,7 @@ namespace rendering_engine::ui
     /** @copydoc widget_at */
     ALPHA_API const widget* widget_at(const document& doc, const std::vector<std::size_t>& path);
 
-    /** @brief The document's name for @p kind: @c "group", @c "panel" or @c "label". */
+    /** @brief The document's name for @p kind (@c "group", @c "panel", @c "label"), the type selectors match. */
     ALPHA_API std::string_view kind_name(widget_kind kind);
 
     /** @brief Formats @p value as @c "#rrggbbaa". */

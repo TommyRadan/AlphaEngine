@@ -3,6 +3,7 @@
 
 #include <rendering_engine/ui/panel.hpp>
 
+#include <array>
 #include <cstddef>
 #include <memory>
 
@@ -68,6 +69,7 @@ void rendering_engine::ui::panel::set_image(const assets::image& image, assets::
     gpu.write_texture(m_texture, image.get_pixels(), pixel_bytes);
     gpu.generate_mipmaps(m_texture);
     m_owns_texture = true;
+    m_image_size = core::math::vec2{static_cast<float>(image.get_width()), static_cast<float>(image.get_height())};
     m_uv_min = core::math::vec2{0.0f, 0.0f};
     m_uv_max = core::math::vec2{1.0f, 1.0f};
     m_dirty = true;
@@ -84,6 +86,61 @@ void rendering_engine::ui::panel::set_texture(gpu::texture texture,
     m_uv_max = uv_max;
     m_dirty = true;
     changed();
+}
+
+void rendering_engine::ui::panel::set_background(const std::optional<assets::color>& color)
+{
+    m_background = color;
+    m_dirty = true;
+    changed();
+}
+
+const std::optional<assets::color>& rendering_engine::ui::panel::get_background() const
+{
+    return m_background;
+}
+
+void rendering_engine::ui::panel::set_corner_radius(float radius)
+{
+    m_corner_radius = radius > 0.0f ? radius : 0.0f;
+    m_dirty = true;
+    changed();
+}
+
+float rendering_engine::ui::panel::get_corner_radius() const
+{
+    return m_corner_radius;
+}
+
+void rendering_engine::ui::panel::set_border(float width, const assets::color& color)
+{
+    m_border_width = width > 0.0f ? width : 0.0f;
+    m_border_color = color;
+    m_dirty = true;
+    changed();
+}
+
+float rendering_engine::ui::panel::get_border_width() const
+{
+    return m_border_width;
+}
+
+const assets::color& rendering_engine::ui::panel::get_border_color() const
+{
+    return m_border_color;
+}
+
+void rendering_engine::ui::panel::set_slice(const box_sides& slice, const core::math::vec2& image_size)
+{
+    m_slice = slice;
+    m_image_size = image_size;
+    m_dirty = true;
+    changed();
+}
+
+const rendering_engine::ui::box_sides& rendering_engine::ui::panel::get_slice() const
+{
+    return m_slice;
 }
 
 const rendering_engine::ui::layout_rect& rendering_engine::ui::panel::get_rect() const
@@ -144,10 +201,101 @@ rendering_engine::ui_element_data rendering_engine::ui::panel::capture_quads()
     if (m_dirty)
     {
         m_batch.clear();
-        m_batch.add(m_texture, m_rect, m_color, m_uv_min, m_uv_max);
+        sprite_quad base = sprite_batch::quad_for(m_rect);
+        base.corner_radius = m_corner_radius;
+        if (!m_texture.valid())
+        {
+            sprite_quad fill = base;
+            fill.color = m_color;
+            fill.border_width = m_border_width;
+            fill.border_color = m_border_color;
+            m_batch.add(gpu::texture{}, fill);
+        }
+        else
+        {
+            if (m_background)
+            {
+                sprite_quad fill = base;
+                fill.color = *m_background;
+                m_batch.add(gpu::texture{}, fill);
+            }
+            add_image(base);
+            if (m_border_width > 0.0f)
+            {
+                // The border over the image: a transparent quad of the panel's shape, in a group drawn last.
+                sprite_quad border = base;
+                border.color = assets::color{0, 0, 0, 0};
+                border.border_width = m_border_width;
+                border.border_color = m_border_color;
+                m_batch.add(gpu::texture{}, border, true);
+            }
+        }
         m_dirty = false;
     }
     return m_batch.capture();
+}
+
+void rendering_engine::ui::panel::add_image(const sprite_quad& base)
+{
+    const bool sliced = m_slice != box_sides{} && m_image_size.x > 0.0f && m_image_size.y > 0.0f;
+    if (!sliced)
+    {
+        sprite_quad image = base;
+        image.uv_min = m_uv_min;
+        image.uv_max = m_uv_max;
+        image.color = m_color;
+        m_batch.add(m_texture, image, true);
+        return;
+    }
+    // Each axis cut at the slice's borders: the pixel offsets moved in from either edge, the uvs by the same
+    // pixels of the image.
+    const std::array<float, 4> offsets_x{0.0f, m_slice.left, -m_slice.right, 0.0f};
+    const std::array<float, 4> offsets_y{0.0f, m_slice.top, -m_slice.bottom, 0.0f};
+    const std::array<float, 4> fractions_x{
+        0.0f, m_slice.left / m_image_size.x, 1.0f - m_slice.right / m_image_size.x, 1.0f};
+    const std::array<float, 4> fractions_y{
+        0.0f, m_slice.top / m_image_size.y, 1.0f - m_slice.bottom / m_image_size.y, 1.0f};
+    const std::array<float, 4> widths_x{m_slice.left, 1.0f, m_slice.right, 0.0f};
+    const std::array<float, 4> widths_y{m_slice.top, 1.0f, m_slice.bottom, 0.0f};
+    bool first = true;
+    for (std::size_t row = 0; row < 3; ++row)
+    {
+        for (std::size_t column = 0; column < 3; ++column)
+        {
+            if (widths_x[column] <= 0.0f || widths_y[row] <= 0.0f)
+            {
+                continue;
+            }
+            sprite_quad cell = base;
+            // An edge at index 0 or 1 hangs off the min corner, at 2 or 3 off the max corner.
+            const auto place = [&](std::size_t edge, bool vertical, core::math::vec2& anchor, core::math::vec2& offset)
+            {
+                const bool from_max = edge >= 2;
+                const core::math::vec2& source_anchor = from_max ? base.corner_max_anchor : base.corner_min_anchor;
+                const core::math::vec2& source_offset = from_max ? base.corner_max_offset : base.corner_min_offset;
+                if (vertical)
+                {
+                    anchor.y = source_anchor.y;
+                    offset.y = source_offset.y + offsets_y[edge];
+                }
+                else
+                {
+                    anchor.x = source_anchor.x;
+                    offset.x = source_offset.x + offsets_x[edge];
+                }
+            };
+            place(column, false, cell.corner_min_anchor, cell.corner_min_offset);
+            place(column + 1, false, cell.corner_max_anchor, cell.corner_max_offset);
+            place(row, true, cell.corner_min_anchor, cell.corner_min_offset);
+            place(row + 1, true, cell.corner_max_anchor, cell.corner_max_offset);
+            const core::math::vec2 uv_span = m_uv_max - m_uv_min;
+            cell.uv_min = m_uv_min + core::math::vec2{fractions_x[column], fractions_y[row]} * uv_span;
+            cell.uv_max = m_uv_min + core::math::vec2{fractions_x[column + 1], fractions_y[row + 1]} * uv_span;
+            cell.color = m_color;
+            m_batch.add(m_texture, cell, first);
+            first = false;
+        }
+    }
 }
 
 std::unique_ptr<rendering_engine::ui::panel>
