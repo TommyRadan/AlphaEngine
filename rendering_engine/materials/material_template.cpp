@@ -12,6 +12,7 @@
 #include <rendering_engine/gpu/shader_bindings.hpp>
 #include <rendering_engine/gpu/shader_hot_reload.hpp>
 #include <rendering_engine/materials/material.hpp>
+#include <rendering_engine/render_feature_plan.hpp>
 #include <rendering_engine/renderables/draw_data.hpp>
 #include <rendering_engine/view_resources.hpp>
 
@@ -146,7 +147,8 @@ namespace rendering_engine
         // slot numbering (frame, draw, material) is the same for every
         // template and the passes need no special cases.
         m_per_draw_layout = m_device->create_bind_group_layout(m_descriptor.draw_layout);
-        if (m_descriptor.mesh_stage && m_descriptor.frame_layout.valid() && m_device->features().mesh_shader)
+        if (m_descriptor.mesh_stage && m_descriptor.frame_layout.valid() &&
+            plan_render_features(*m_device).runs(render_feature::mesh_shader_clusters))
         {
             m_mesh_draw_layout = m_device->create_bind_group_layout(mesh_draw_layout_descriptor());
         }
@@ -220,8 +222,9 @@ namespace rendering_engine
         // numbering the frame layout gives (frame, draw, records,
         // bindless), so the records land at the material slot and the
         // bindless group at its own.
-        const bool by_index = m_descriptor.material_record_size != 0 && m_device->features().bindless &&
-                              m_device->bindless_bind_group_layout().valid() && m_descriptor.frame_layout.valid();
+        const bool by_index = m_descriptor.material_record_size != 0 &&
+                              plan_render_features(*m_device).runs(render_feature::bindless_materials) &&
+                              m_descriptor.frame_layout.valid();
         if (by_index)
         {
             assert(per_material_slot() + 1 == gpu::bindless_group && "the record table sits below the bindless group");

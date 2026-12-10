@@ -6,6 +6,7 @@
 #include <core/log.hpp>
 #include <rendering_engine/gpu/command_encoder.hpp>
 #include <rendering_engine/gpu/device.hpp>
+#include <rendering_engine/render_feature_plan.hpp>
 
 namespace rendering_engine
 {
@@ -33,7 +34,7 @@ namespace rendering_engine
         m_sets.assign(set_count, gpu::query_set{});
         m_written.assign(set_count, false);
 
-        if (!device.features().timestamp_queries)
+        if (!plan_render_features(device).runs(render_feature::gpu_timing))
         {
             LOG_INF("gpu_profiler: the device writes no timestamps; per-pass GPU times are off");
             return;

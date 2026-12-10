@@ -16,6 +16,7 @@
 #include <core/math/vec2.hpp>
 #include <rendering_engine/materials/material.hpp>
 #include <rendering_engine/mesh_proxy.hpp>
+#include <rendering_engine/render_feature_plan.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <rendering_engine/resources/mesh_asset.hpp>
 
@@ -494,9 +495,7 @@ namespace rendering_engine
 
     bool baked_lighting::enable_dynamic_volumes()
     {
-        const gpu::device_features& features = m_device->features();
-        m_dynamic = features.compute &&
-                    (m_device->format_support(gpu::texture_format::rgba16_float) & gpu::texture_usage_storage) != 0;
+        m_dynamic = plan_render_features(*m_device).runs(render_feature::dynamic_irradiance);
         return m_dynamic;
     }
 

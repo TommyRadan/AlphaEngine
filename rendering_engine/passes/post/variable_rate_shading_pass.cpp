@@ -16,6 +16,7 @@
 #include <rendering_engine/gpu/shader_hot_reload.hpp>
 #include <rendering_engine/gpu/texture.hpp>
 #include <rendering_engine/passes/post/fullscreen_triangle.hpp>
+#include <rendering_engine/render_feature_plan.hpp>
 #include <rendering_engine/view_resources.hpp>
 
 namespace
@@ -314,17 +315,13 @@ namespace rendering_engine
     {
         auto& gpu = *m_device;
         const gpu::device_features& features = gpu.features();
-        const gpu::texture_usage rate_usage = gpu.format_support(gpu::texture_format::r8_uint);
-        const bool rate_image = features.shading_rate_image && features.shading_rate_tile_size != 0 &&
-                                (rate_usage & gpu::texture_usage_shading_rate) != 0u &&
-                                (rate_usage & gpu::texture_usage_copy_dst) != 0u;
+        const render_device_caps caps = render_device_caps_of(gpu);
+        const bool rate_image = caps.shading_rate_image;
         // A rate map takes any rate along each axis, the 4x ones included.
-        m_rate_maps = !rate_image && features.rasterization_rate_map &&
-                      (rate_usage & gpu::texture_usage_copy_src) != 0u &&
-                      (rate_usage & gpu::texture_usage_copy_dst) != 0u;
+        m_rate_maps = !rate_image && caps.rasterization_rate_map;
         m_tile = rate_image ? features.shading_rate_tile_size : vrs_rate_map_tile;
         m_settings.allow_4x4 = m_settings.allow_4x4 && (m_rate_maps || features.shading_rate_4x4);
-        if (!features.compute || (!rate_image && !m_rate_maps))
+        if (!plan_render_features(caps).runs(render_feature::variable_rate_shading))
         {
             return;
         }

@@ -10,6 +10,7 @@
 #include <core/log.hpp>
 #include <rendering_engine/gpu/buffer.hpp>
 #include <rendering_engine/gpu/device.hpp>
+#include <rendering_engine/render_feature_plan.hpp>
 
 namespace rendering_engine
 {
@@ -442,7 +443,7 @@ namespace rendering_engine
         vertex_descriptor.size = static_cast<size_t>(vertex_capacity);
         vertex_descriptor.usage = gpu::buffer_usage_vertex | gpu::buffer_usage_copy_dst | traced;
         // A mesh shader reads the vertices as storage.
-        if (m_device->features().mesh_shader)
+        if (plan_render_features(*m_device).runs(render_feature::mesh_shader_clusters))
         {
             vertex_descriptor.usage |= gpu::buffer_usage_storage;
         }

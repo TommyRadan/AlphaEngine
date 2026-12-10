@@ -24,6 +24,7 @@
 #include <rendering_engine/gpu/shader_hot_reload.hpp>
 #include <rendering_engine/gpu/texture.hpp>
 #include <rendering_engine/passes/pass.hpp>
+#include <rendering_engine/render_feature_plan.hpp>
 #include <rendering_engine/render_proxies.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <rendering_engine/resources/mesh_asset.hpp>
@@ -157,9 +158,10 @@ namespace rendering_engine
         : m_device(&device), m_pool(budget), m_frame_layout(frame_layout)
     {
         m_stats.budget = m_pool.capacity();
-        if (!device.features().compute || !device.features().indirect_draw)
+        const render_feature_plan plan = plan_render_features(device);
+        if (!plan.runs(render_feature::particles))
         {
-            LOG_INF("particles: off, the device has no %s", device.features().compute ? "indirect draws" : "compute");
+            LOG_INF("particles: off, the device lacks %s", plan.entry(render_feature::particles).missing.c_str());
             return;
         }
         if (m_pool.capacity() == 0 || !frame_layout.valid())

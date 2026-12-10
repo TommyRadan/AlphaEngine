@@ -14,6 +14,7 @@
 #include <rendering_engine/gpu/shader_bindings.hpp>
 #include <rendering_engine/gpu/shader_compiler.hpp>
 #include <rendering_engine/gpu/texture.hpp>
+#include <rendering_engine/render_feature_plan.hpp>
 
 namespace
 {
@@ -76,7 +77,7 @@ namespace rendering_engine
     depth_pyramid::depth_pyramid(gpu::device& device) : m_device(&device)
     {
         auto& gpu = *m_device;
-        if (!gpu.features().compute)
+        if (!plan_render_features(gpu).runs(render_feature::screen_space_effects))
         {
             return;
         }

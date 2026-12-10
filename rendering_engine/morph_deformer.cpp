@@ -16,6 +16,7 @@
 #include <rendering_engine/gpu/shader_bindings.hpp>
 #include <rendering_engine/gpu/shader_compiler.hpp>
 #include <rendering_engine/mesh_proxy.hpp>
+#include <rendering_engine/render_feature_plan.hpp>
 #include <rendering_engine/resources/mesh_asset.hpp>
 
 namespace
@@ -45,7 +46,7 @@ namespace rendering_engine
             return m_pipeline.valid();
         }
         m_pipeline_tried = true;
-        if (!device.features().compute)
+        if (!plan_render_features(device).runs(render_feature::morph_targets))
         {
             // The null device draws nothing, so its draws need no morphing.
             if (device.info().backend != gpu::backend_type::null)

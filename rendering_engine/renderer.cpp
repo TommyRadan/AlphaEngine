@@ -268,6 +268,16 @@ void rendering_engine::renderer::init(const render_services& services)
     gpu::device& device = *services.device;
     const graphics_settings graphics = services.graphics != nullptr ? *services.graphics : graphics_settings{};
 
+    // What the device runs of the renderer's paths, and what takes its
+    // fallback, decided once here for every check below.
+    m_feature_plan = plan_render_features(device);
+    for (const render_feature_entry* fallback : m_feature_plan.fallbacks())
+    {
+        LOG_DBG("renderer: %s takes its fallback, as the device lacks %s: %s",
+                fallback->name,
+                fallback->missing.c_str(),
+                fallback->fallback);
+    }
     // The temporal upscaler, the scale the scene renders at and the bias
     // the surface textures are sampled with, decided once against what the
     // build and the device offer, and set on the device ahead of every
@@ -277,8 +287,11 @@ void rendering_engine::renderer::init(const render_services& services)
     upscalers.fsr2_built = true;
     if (graphics.upscaler == upscaler_kind::fsr2)
     {
-        upscalers.fsr2_device_problem = fsr2_device_problem(
-            device.features().compute, [&device](gpu::texture_format format) { return device.format_support(format); });
+        upscalers.fsr2_device_problem =
+            m_feature_plan.runs(render_feature::fsr2)
+                ? std::string{}
+                : fsr2_device_problem(device.features().compute,
+                                      [&device](gpu::texture_format format) { return device.format_support(format); });
     }
     upscaler_selection upscaler = select_upscaler(graphics, upscalers);
     if (!upscaler.fallback_reason.empty())
@@ -484,10 +497,9 @@ void rendering_engine::renderer::init(const render_services& services)
     auto depth_pre = std::make_unique<depth_prepass>(device);
     m_depth_prepass_enabled = graphics.depth_prepass;
     m_surface_target = graphics.surface_target;
-    const bool ray_queries = device.features().ray_query && device.features().compute;
     if (graphics.ray_traced_shadows)
     {
-        if (ray_queries)
+        if (m_feature_plan.runs(render_feature::ray_traced_shadows))
         {
             m_ray_traced_shadows = true;
             LOG_INF("renderer: the sun's shadow is ray traced");
@@ -500,7 +512,7 @@ void rendering_engine::renderer::init(const render_services& services)
     }
     if (graphics.ray_traced_reflections)
     {
-        if (ray_queries)
+        if (m_feature_plan.runs(render_feature::ray_traced_reflections))
         {
             m_ray_traced_reflections = true;
             LOG_INF("renderer: the reflections are ray traced");
@@ -514,7 +526,7 @@ void rendering_engine::renderer::init(const render_services& services)
     // The dynamic irradiance volumes update their probes where the device
     // traces rays and can write the baked lighting's pages from a compute
     // shader; elsewhere they light with their baked probes.
-    if (graphics.dynamic_gi && ray_queries)
+    if (graphics.dynamic_gi && m_feature_plan.runs(render_feature::dynamic_irradiance))
     {
         m_dynamic_gi = m_baked_lighting->enable_dynamic_volumes();
         if (!m_dynamic_gi)
@@ -530,13 +542,16 @@ void rendering_engine::renderer::init(const render_services& services)
     // cache they read; elsewhere, or when the settings ask, they trace the
     // global distance field, which then runs whatever its own setting says.
     const bool dynamic_global_illumination = graphics.global_illumination == global_illumination_mode::dynamic;
-    const bool screen_probes = dynamic_global_illumination && ray_queries && !graphics.screen_probes_distance_field;
-    const bool screen_probe_field = dynamic_global_illumination && !screen_probes && device.features().compute;
+    const bool screen_probes = dynamic_global_illumination && m_feature_plan.runs(render_feature::screen_probes) &&
+                               !graphics.screen_probes_distance_field;
+    const bool screen_probe_field =
+        dynamic_global_illumination && !screen_probes && m_feature_plan.runs(render_feature::distance_fields);
     // The path tracer walks the hardware scene, with its surfaces, where the
     // device traces rays and the settings do not ask for the software one.
-    m_path_tracer_hardware = graphics.path_tracer > 0 && device.features().compute && ray_queries &&
+    const bool hardware_paths = m_feature_plan.runs(render_feature::path_tracer_hardware);
+    m_path_tracer_hardware = graphics.path_tracer > 0 && hardware_paths &&
                              graphics.path_tracer_traversal != path_tracer_traversal_mode::software;
-    if (graphics.path_tracer > 0 && !ray_queries &&
+    if (graphics.path_tracer > 0 && !hardware_paths &&
         graphics.path_tracer_traversal == path_tracer_traversal_mode::hardware)
     {
         LOG_WRN("renderer: the path tracer's hardware traversal asked for, but the device has no ray queries; its "
@@ -551,7 +566,7 @@ void rendering_engine::renderer::init(const render_services& services)
     // then builds the fields of the rigid meshes that arrive without one.
     if (graphics.distance_fields || screen_probe_field)
     {
-        if (device.features().compute)
+        if (m_feature_plan.runs(render_feature::distance_fields))
         {
             m_global_distance_field =
                 std::make_unique<global_distance_field_volume>(device, graphics.distance_field_bricks);
@@ -580,12 +595,13 @@ void rendering_engine::renderer::init(const render_services& services)
     // graphics queue with the same synchronisation when it has none.
     const bool async_compute =
         graphics.async_compute == async_compute_mode::on ||
-        (graphics.async_compute == async_compute_mode::automatic && device.features().async_compute);
+        (graphics.async_compute == async_compute_mode::automatic && m_feature_plan.runs(render_feature::async_compute));
     m_passes.set_async_compute(async_compute);
     LOG_INF("Rendering Engine: async compute %s (%s, %s)",
             async_compute ? "on" : "off",
             async_compute_mode_name(graphics.async_compute),
-            device.features().async_compute ? "the device has an async compute queue" : "no async compute queue");
+            m_feature_plan.runs(render_feature::async_compute) ? "the device has an async compute queue"
+                                                               : "no async compute queue");
     // The material library below is built against the same per-frame
     // layout the scene pass binds at slot 0, and so is the volumetric
     // fog's march.
@@ -595,7 +611,7 @@ void rendering_engine::renderer::init(const render_services& services)
     // that arrive without them.
     if (graphics.global_illumination == global_illumination_mode::dynamic)
     {
-        if (device.features().compute)
+        if (m_feature_plan.runs(render_feature::surface_cache))
         {
             m_surface_cache = std::make_unique<rendering_engine::surface_cache>(device,
                                                                                 scene_frame_layout,
@@ -1565,7 +1581,8 @@ void rendering_engine::renderer::begin_view(frame_context& ctx,
     // settings do, beside the depth the pre-pass then lays down.
     ctx.surface_target = m_surface_target || m_ray_traced_reflections || m_screen_probes || m_screen_probe_field;
     ctx.depth_prepass = m_depth_prepass_enabled ||
-                        (ambient_occlusion_active(ctx.post.ambient_occlusion) && gpu.features().compute) ||
+                        (ambient_occlusion_active(ctx.post.ambient_occlusion) &&
+                         m_feature_plan.runs(render_feature::screen_space_effects)) ||
                         m_ray_traced_shadows || ctx.surface_target || m_distance_field_lighting;
 
     // The lights the view's camera shades with: the local lights out of
