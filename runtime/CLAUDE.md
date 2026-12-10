@@ -464,6 +464,8 @@ at `init`, once the content root is mounted and scanned, it mounts every chunk i
 `mount` mounts one later and emits `runtime::chunk_mounted` on the event bus (Lua's `"chunk_mounted"`);
 ownership is a `runtime::content_entitlements` a platform plugin installs (`set_entitlements`; every installed chunk owned without one);
 over loose content every chunk is in the content root, installed and mounted.
+Content patches (`alpha_cook --patch-against`, `assets/content_patches.hpp`) beside a cooked root mount above it in version order: the base content's as the content root is mounted, before the asset database scans the top one's manifest (`content_chunks::patch_base`), a chunk's as it mounts, a patch for another version than the content is at refused with the reason logged;
+the version the base content is at, patched, is `content_chunks::version` and `runtime::content_version()` (`alpha::content_version()`, Lua's `content.version()`), which the log and the crash reports name.
 Lua reaches it as the `content` table, and `<alpha/assets.hpp>` gives native code `alpha::content_chunks`.
 
 **Localisation** (`runtime/localization.hpp`): `runtime::localization`, owned as `engine::localization` (`engine_services::localization`),

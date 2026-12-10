@@ -68,6 +68,13 @@ void runtime::scripting::bind_content(script_host::state& host)
     table["is_owned"] = [owner](const std::string& name) { return chunks_of(*owner).is_owned(name); };
     // content.is_mounted(name): whether the chunk's files and assets are readable.
     table["is_mounted"] = [owner](const std::string& name) { return chunks_of(*owner).is_mounted(name); };
+    // content.version(): the version the base content is at, patched; nil when it names none.
+    table["version"] = [owner](sol::this_state state)
+    {
+        const std::string& version = chunks_of(*owner).version();
+        sol::state_view lua{state};
+        return version.empty() ? sol::make_object(lua, sol::lua_nil) : sol::make_object(lua, version);
+    };
     // content.mount(name): mounts the chunk, then "chunk_mounted" is emitted; true, or false and the reason.
     table["mount"] = [owner](const std::string& name, sol::this_state state)
     {

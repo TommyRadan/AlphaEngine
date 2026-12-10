@@ -294,8 +294,8 @@ namespace assets
          *        (assets/release_manifest.hpp), read from its
          *        @c release_manifest.json; none for an ordinary cook.
          *        @ref cook_project then also writes, beside the cooked
-         *        content, a patch archive for each chunk whose files differ
-         *        from it, and fails when the project names no
+         *        content, a patch archive for each chunk (its manifest alone
+         *        for a chunk whose files are as released), and fails when the project names no
          *        @c content_version, the release names none, or they are
          *        the same.
          */

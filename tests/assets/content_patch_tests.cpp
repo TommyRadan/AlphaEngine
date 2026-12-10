@@ -126,7 +126,8 @@ TEST_CASE("cook: a patch after a texture change, a script change and a deletion 
     CHECK_FALSE(assets::read_content_patch_info(tests::read_file(second.path() / "content/asset_manifest.json")));
 }
 
-TEST_CASE("cook: patches chain, each cooked against the release the one before made, and a chunk as released has none")
+TEST_CASE("cook: patches chain, each cooked against the release the one before made, a chunk as released patched to "
+          "the new version by its manifest alone")
 {
     tests::temporary_directory source;
     source.write_file("content/scripts/a.lua", "return 1\n");
@@ -147,8 +148,10 @@ TEST_CASE("cook: patches chain, each cooked against the release the one before m
     source.write_file("content/bonus/b.lua", "return 3\n");
     tests::temporary_directory second;
     const assets::release_manifest two = cook(source, second.path(), one, true);
-    // Only the bonus chunk changed.
-    CHECK_FALSE(std::filesystem::exists(second.path() / "content.patch.2.apak"));
+    // Only the bonus chunk's files changed; the base's patch moves it to version 2 by its manifest alone.
+    const core::archive_mount base_manifest_only{second.path() / "content.patch.2.apak"};
+    CHECK(entry_paths(base_manifest_only) == std::set<std::string>{"asset_manifest.json"});
+    CHECK(removed_paths(base_manifest_only).empty());
     REQUIRE(std::filesystem::exists(second.path() / "content.bonus.patch.2.apak"));
     const core::archive_mount bonus_patch{second.path() / "content.bonus.patch.2.apak"};
     CHECK(entry_paths(bonus_patch) == std::set<std::string>{"asset_manifest.json", "bonus/b.lua"});
@@ -167,7 +170,8 @@ TEST_CASE("cook: patches chain, each cooked against the release the one before m
     REQUIRE(info.has_value());
     CHECK(info->base_version == "2");
     CHECK(info->content_version == "3");
-    CHECK_FALSE(std::filesystem::exists(third.path() / "content.bonus.patch.3.apak"));
+    const core::archive_mount bonus_manifest_only{third.path() / "content.bonus.patch.3.apak"};
+    CHECK(entry_paths(bonus_manifest_only) == std::set<std::string>{"asset_manifest.json"});
 }
 
 TEST_CASE("cook: a patch needs a content version of its own and one in the release it is cooked against")

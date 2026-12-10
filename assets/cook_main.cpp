@@ -86,7 +86,7 @@ namespace
         "--ddc-shared may name an alpha_ddc_server instead, http://<host>:<port>, sent --ddc-token\n"
         "(else ALPHAENGINE_DDC_TOKEN).\n"
         "Every cook writes <output directory>/release_manifest.json, what it released. --patch-against\n"
-        "<release_manifest.json> also writes, for each chunk that changed since that release, a patch\n"
+        "<release_manifest.json> also writes, for each chunk, a patch of what changed since that release\n"
         "beside the content, content[.<chunk>].patch.<content_version>.apak, which the engine mounts\n"
         "above the release.\n";
 } // namespace

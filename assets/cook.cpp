@@ -2020,8 +2020,31 @@ namespace assets
         {
             chunks.push_back(chunk.name);
         }
-        // What this cook released, taken from each chunk's content root before it is packed.
+        // Each chunk's asset manifest names the content version, so a content root, and a patch made from it, tells
+        // the engine which version it holds (assets/content_patches.hpp).
         bool listed = true;
+        if (!release.content_version.empty())
+        {
+            for (const std::string& chunk : chunks)
+            {
+                const std::filesystem::path manifest_path =
+                    chunk_root(output_directory / "content", chunk) / std::filesystem::path{asset_manifest_name};
+                std::string manifest_text;
+                if (!core::os::read_text_file(manifest_path, manifest_text))
+                {
+                    continue;
+                }
+                nlohmann::ordered_json manifest = nlohmann::ordered_json::parse(manifest_text, nullptr, false);
+                if (!manifest.is_object())
+                {
+                    continue;
+                }
+                manifest["content_version"] = release.content_version;
+                const std::string versioned = manifest.dump(4) + "\n";
+                listed = write_bytes(manifest_path, versioned.data(), versioned.size()) && listed;
+            }
+        }
+        // What this cook released, taken from each chunk's content root before it is packed.
         for (const std::string& chunk : chunks)
         {
             std::optional<std::map<std::string, release_entry>> entries =
@@ -2039,7 +2062,9 @@ namespace assets
         listed = listed && write_bytes(output_directory / std::string{release_manifest_file_name},
                                        release_text.data(),
                                        release_text.size());
-        // A patch per chunk whose files differ from the release's, the release's chunk files a new chunk lacks.
+        // A patch per chunk: its files that differ from the release's, the release's chunk files a new chunk lacks.
+        // Every manifest names the new content version, so a chunk whose files are as released is patched by its
+        // manifest alone, and every chunk moves to the new version.
         bool patched = true;
         if (options.patch_against.has_value() && listed)
         {

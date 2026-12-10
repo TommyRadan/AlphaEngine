@@ -106,6 +106,7 @@ namespace app
         info.modules = value.modules;
         info.module_libraries = value.module_libraries;
         info.chunks = value.chunks;
+        info.content_version = value.content_version;
         return info;
     }
 } // namespace app

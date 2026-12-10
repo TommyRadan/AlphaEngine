@@ -815,7 +815,9 @@
  *   mounted}; @c is_installed(name), @c is_owned(name) and
  *   @c is_mounted(name); and @c mount(name), which mounts an installed,
  *   owned chunk whose requirements are mounted and emits
- *   @c "chunk_mounted", returning true, or false and the reason.
+ *   @c "chunk_mounted", returning true, or false and the reason; and
+ *   @c version(), the version the base content is at with its content
+ *   patches mounted, or nil when it names none.
  * - @c world — the streamed world (runtime/world_streaming.hpp):
  *   @c load(reference), which loads the world file a GUID or path names in
  *   place of any world, at the next update, and returns false (logged)

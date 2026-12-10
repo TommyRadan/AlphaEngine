@@ -152,7 +152,7 @@ There is no `docs/` tree: reference material lives in doxygen comments next to t
   `--engine-asset engine:/<path>` keeps one a native module loads),
   and an asset manifest in place of the `.meta` files — and writes a `project.json` beside it,
   and a release manifest, `release_manifest.json` (`assets/release_manifest.hpp`: the project's `content_version` and every cooked file of each chunk with its size and SHA-256),
-  against which `alpha_cook --patch-against <release_manifest.json>` also writes a content patch, an archive per chunk that changed, `content[.<chunk>].patch.<content_version>.apak`, holding the files added or changed since, the chunk's asset manifest and the files removed since as removed paths,
+  against which `alpha_cook --patch-against <release_manifest.json>` also writes a content patch, an archive per chunk, `content[.<chunk>].patch.<content_version>.apak`, holding the files added or changed since, the chunk's asset manifest (which names the version) and the files removed since as removed paths, which the engine mounts above the release in version order (`runtime/content_chunks.hpp`),
   so the game's executable runs the cooked build with `--project <output dir>` with no source model or image present;
   `alpha_cook --archive` packs the cooked content into one archive, `<output dir>/content.apak`, which the engine mounts as its content root;
   a project's `chunks` (`assets/content_chunks.hpp`) cook each into a content root of its own beside it, `content.<chunk>` or `content.<chunk>.apak`, and a reference into a chunk the referencing asset's chunk does not require fails the cook, naming both, unless a script makes it (a script asks whether the chunk is mounted before it loads from it).

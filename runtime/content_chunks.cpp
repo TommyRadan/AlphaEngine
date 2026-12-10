@@ -9,6 +9,7 @@
 
 #include <assets/asset_database.hpp>
 #include <assets/content_chunks.hpp>
+#include <assets/content_patches.hpp>
 #include <core/event_engine.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
@@ -27,10 +28,78 @@ namespace runtime
                 *error = std::move(reason);
             }
         }
+
+        // The version content_version() reports: the engine's base content's, as patch_base last left it.
+        std::string& reported_version()
+        {
+            static std::string version;
+            return version;
+        }
     } // namespace
+
+    std::string content_version()
+    {
+        return reported_version();
+    }
 
     content_chunks::content_chunks() = default;
     content_chunks::~content_chunks() = default;
+
+    std::optional<std::filesystem::path> content_chunks::mount_patches(const std::filesystem::path& root,
+                                                                       std::string_view chunk,
+                                                                       std::string version,
+                                                                       core::vfs& files,
+                                                                       std::string* reached)
+    {
+        const assets::content_patch_chain chain = assets::chain_content_patches(root, chunk, std::move(version));
+        for (const auto& [archive, reason] : chain.refused)
+        {
+            LOG_WRN(
+                "content: the patch %s is not mounted: %s", core::os::path_to_utf8(archive).c_str(), reason.c_str());
+        }
+        std::optional<std::filesystem::path> top;
+        for (const assets::content_patch& patch : chain.applied)
+        {
+            auto mount = std::make_unique<core::archive_mount>(patch.archive);
+            if (!mount->valid())
+            {
+                LOG_WRN("content: the patch %s does not read; the patches after it are not mounted",
+                        core::os::path_to_utf8(patch.archive).c_str());
+                break;
+            }
+            files.mount(std::move(mount));
+            LOG_INF("content: patched the chunk '%.*s' from %s to %s (%s)",
+                    static_cast<int>(chunk.size()),
+                    chunk.data(),
+                    patch.info.base_version.c_str(),
+                    patch.info.content_version.c_str(),
+                    core::os::path_to_utf8(patch.archive.filename()).c_str());
+            top = patch.archive;
+            if (reached != nullptr)
+            {
+                *reached = patch.info.content_version;
+            }
+        }
+        return top;
+    }
+
+    const std::string& content_chunks::patch_base(const std::filesystem::path& content_root,
+                                                  std::string version,
+                                                  bool loose,
+                                                  core::vfs& files)
+    {
+        m_top_base_patch.reset();
+        m_version =
+            loose ? std::move(version) : assets::manifest_content_version(content_root).value_or(std::move(version));
+        m_unpatched_version = m_version;
+        if (!loose)
+        {
+            m_top_base_patch = mount_patches(content_root, assets::base_chunk, m_version, files, &m_version);
+        }
+        reported_version() = m_version;
+        LOG_INF("content: version %s", m_version.empty() ? "(none)" : m_version.c_str());
+        return m_version;
+    }
 
     void content_chunks::configure(const std::vector<assets::content_chunk>& chunks,
                                    std::filesystem::path content_root,
@@ -184,6 +253,13 @@ namespace runtime
             else
             {
                 m_files->mount_directory(root, {}, false);
+            }
+            // The chunk's patches above it, from the version its manifest names, else the base's as released.
+            const std::optional<std::filesystem::path> top = mount_patches(
+                root, name, assets::manifest_content_version(root).value_or(m_unpatched_version), *m_files, nullptr);
+            if (top.has_value() && m_database != nullptr)
+            {
+                m_database->set_manifest_source(root, *top);
             }
         }
         if (m_database != nullptr && m_database->cooked() && !m_database->merge_cooked(root))

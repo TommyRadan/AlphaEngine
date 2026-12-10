@@ -104,6 +104,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -292,6 +293,16 @@ namespace assets
          */
         bool merge_cooked(const std::filesystem::path& root);
 
+        /**
+         * @brief Reads the asset manifest of the cooked content root
+         *        @p root — the content root or one @ref merge_cooked adds —
+         *        from the archive @p patch instead: the top content patch
+         *        mounted over it (assets/content_patches.hpp), whose manifest
+         *        is the patched release's whole. Takes effect at the next
+         *        @ref scan or @ref merge_cooked of @p root.
+         */
+        void set_manifest_source(const std::filesystem::path& root, const std::filesystem::path& patch);
+
         /** @brief The asset @p id names, or @c nullptr. */
         const asset_record* find(const core::guid& id) const;
 
@@ -380,6 +391,8 @@ namespace assets
         bool m_frozen{false};
         // The cooked roots merge_cooked added, which every scan reads again.
         std::vector<std::filesystem::path> m_merged;
+        // The archive whose manifest stands in for a cooked root's own, by root: its top content patch.
+        std::map<std::filesystem::path, std::filesystem::path> m_manifest_source;
         std::vector<content_root> m_extra_roots;
         bool m_cooked{false};
         std::vector<asset_record> m_records;

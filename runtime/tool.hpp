@@ -224,6 +224,13 @@ namespace runtime
         std::string chunks;
 
         /**
+         * @brief The project's @c content_version (assets/release_manifest.hpp),
+         *        the version of content whose manifest names none; empty for
+         *        none.
+         */
+        std::string content_version;
+
+        /**
          * @brief The project's game modules the executable lacks, which the
          *        application skipped, in the project's order; empty unless
          *        the executable allowed it (@c app::application::allow_missing_modules).

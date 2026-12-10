@@ -27,9 +27,11 @@
  *
  * A **content patch** is cooked against a release manifest
  * (@c alpha_cook --patch-against, @c cook_options::patch_against): for each
- * chunk whose files changed it is one archive, @ref patch_archive_name,
- * holding the files added or changed since and the chunk's asset manifest
- * whole, and listing the files removed since as removed paths
+ * chunk it is one archive, @ref patch_archive_name, holding the files added
+ * or changed since and the chunk's asset manifest whole, which names the new
+ * @c content_version, so a chunk whose files are as released is patched by
+ * its manifest alone and every chunk moves to the new version; it lists the
+ * files removed since as removed paths
  * (core/vfs/archive.hpp), so mounted above the release it patches it reads
  * as the new release. Its asset manifest carries a @c patch object naming
  * the content version it makes and the one it applies to

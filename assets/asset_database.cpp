@@ -386,8 +386,17 @@ namespace assets
         return parse_manifest(text, label);
     }
 
+    void asset_database::set_manifest_source(const std::filesystem::path& root, const std::filesystem::path& patch)
+    {
+        m_manifest_source[root] = patch;
+    }
+
     bool asset_database::read_cooked_root(const std::filesystem::path& root)
     {
+        if (const auto source = m_manifest_source.find(root); source != m_manifest_source.end())
+        {
+            return read_archived_manifest(source->second);
+        }
         std::error_code ec;
         if (std::filesystem::is_regular_file(root, ec))
         {
@@ -626,11 +635,11 @@ namespace assets
         m_cooked = false;
 
         std::error_code manifest_ec;
-        if (std::filesystem::is_regular_file(m_root, manifest_ec))
+        if (std::filesystem::is_regular_file(m_root, manifest_ec) || m_manifest_source.contains(m_root))
         {
-            // Cooked content packed into an archive, its manifest inside.
+            // Cooked content packed into an archive, its manifest inside, or patched, the top patch's manifest.
             m_cooked = true;
-            read_archived_manifest(m_root);
+            read_cooked_root(m_root);
             read_merged();
             return report;
         }
