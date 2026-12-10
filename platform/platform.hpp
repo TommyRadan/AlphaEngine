@@ -68,4 +68,14 @@ namespace platform
      * first line.
      */
     void install_log_sinks(const std::filesystem::path& log_directory);
+
+    /**
+     * @brief Makes SDL's clipboard the one core reads and writes
+     *        (@c core::clipboard_text); @ref remove_clipboard goes back to
+     *        the process's own text. Needs SDL's video subsystem up.
+     */
+    void install_clipboard();
+
+    /** @brief Undoes @ref install_clipboard. */
+    void remove_clipboard();
 } // namespace platform
