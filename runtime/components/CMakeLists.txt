@@ -2,6 +2,8 @@
 # Copyright (c) 2015-2026 Tomislav Radanovic
 
 target_sources(alpha_world PRIVATE
+    animated_instances_component.cpp
+    animated_instances_component.hpp
     animator_component.cpp
     animator_component.hpp
     behavior_component.cpp

@@ -569,6 +569,14 @@ namespace runtime
         /** @brief That clip's time at the latest fixed step, in seconds (wrapped for a loop). */
         float current_time() const noexcept;
 
+        /**
+         * @brief Moves the most recently started clip to @p seconds of its own
+         *        time, as of the latest fixed step, so the next pose comes from
+         *        there (a loop wraps it, a clip played once holds within it).
+         *        False, and nothing changes, when no clip is playing.
+         */
+        bool seek(float seconds);
+
         /** @brief Whether a clip is playing: started, and not a finished @ref playback::once. */
         bool is_playing() const noexcept;
 
