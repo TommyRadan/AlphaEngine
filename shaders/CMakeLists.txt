@@ -102,6 +102,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/depth_pyramid_reduce.hlsl
     passes/display_output.hlsl
     passes/distance_field_debug.hlsl
+    passes/distance_field_lighting.hlsl
     passes/dynamic_irradiance.hlsl
     passes/editor_grid.hlsl
     passes/exposure_adapt.hlsl

@@ -332,6 +332,21 @@ namespace rendering_engine
         bool distance_field_debug{false};
 
         /**
+         * @brief Whether the ambient occlusion traces cones through the global distance field past the screen-space
+         *        occlusion's reach (@c rendering_engine::distance_field_lighting_pass), with @ref distance_fields on;
+         *        the depth pre-pass then runs on every view. Off by default. Read once during rendering-engine init.
+         */
+        bool distance_field_ao{false};
+
+        /**
+         * @brief Whether the sun casts a soft shadow, marched through the global distance field, beyond the shadow
+         *        maps' reach (@c rendering_engine::distance_field_lighting_pass), with @ref distance_fields on and no
+         *        ray-traced shadow; the depth pre-pass then runs on every view. Off by default. Read once during
+         *        rendering-engine init.
+         */
+        bool distance_field_shadows{false};
+
+        /**
          * @brief Whether the depth pre-pass draws the surface target on every view, whether or not a pass reads it.
          *
          * The surface target (@c rendering_engine/passes/surface_target.hpp: each pixel's normal and roughness) is

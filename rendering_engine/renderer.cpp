@@ -41,6 +41,7 @@
 #include <rendering_engine/passes/ambient_occlusion_pass.hpp>
 #include <rendering_engine/passes/atmosphere_pass.hpp>
 #include <rendering_engine/passes/depth_prepass.hpp>
+#include <rendering_engine/passes/distance_field_lighting_pass.hpp>
 #include <rendering_engine/passes/dynamic_irradiance_pass.hpp>
 #include <rendering_engine/passes/frame_resources.hpp>
 #include <rendering_engine/passes/light_cluster_pass.hpp>
@@ -671,6 +672,17 @@ void rendering_engine::renderer::init(const render_services& services)
     // The sun's ray-traced shadow, from the same depth, for the scene pass;
     // it dispatches nothing while the renderer builds no ray-tracing scene.
     add_pass(std::make_unique<ray_traced_shadow_pass>(device), pass_placement::in(render_stage::scene));
+    // Ambient occlusion and the sun's soft shadow from the global distance
+    // field, after the screen-space occlusion and the ray-traced shadow it
+    // builds on or gives way to.
+    m_distance_field_lighting =
+        m_global_distance_field != nullptr && (graphics.distance_field_ao || graphics.distance_field_shadows);
+    if (m_distance_field_lighting)
+    {
+        add_pass(std::make_unique<distance_field_lighting_pass>(
+                     device, shadow_config.distance, graphics.distance_field_ao, graphics.distance_field_shadows),
+                 pass_placement::in(render_stage::scene));
+    }
     // The ray-traced reflections, traced from the pre-pass's depth and
     // surface target and denoised for the scene pass; it dispatches
     // nothing while the renderer publishes no ray-tracing scene.
@@ -1350,7 +1362,7 @@ void rendering_engine::renderer::begin_view(frame_context& ctx,
     ctx.surface_target = m_surface_target || m_ray_traced_reflections;
     ctx.depth_prepass = m_depth_prepass_enabled ||
                         (ambient_occlusion_active(ctx.post.ambient_occlusion) && gpu.features().compute) ||
-                        m_ray_traced_shadows || ctx.surface_target;
+                        m_ray_traced_shadows || ctx.surface_target || m_distance_field_lighting;
 
     // The lights the view's camera shades with: the local lights out of
     // its frustum culled, the rest held to the budget by relevance from
