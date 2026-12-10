@@ -18,6 +18,7 @@
 #include <rendering_engine/gpu/shader.hpp>
 #include <rendering_engine/gpu/shader_compiler.hpp>
 #include <rendering_engine/gpu/texture.hpp>
+#include <rendering_engine/render_feature_plan.hpp>
 #include <rendering_engine/render_world.hpp>
 
 namespace rendering_engine
@@ -121,7 +122,7 @@ namespace rendering_engine
 
     fluid_simulator::fluid_simulator(gpu::device& device) : m_device(&device)
     {
-        if (!device.features().compute)
+        if (!plan_render_features(device).runs(render_feature::fluids))
         {
             return;
         }

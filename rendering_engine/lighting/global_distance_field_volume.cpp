@@ -17,6 +17,7 @@
 #include <rendering_engine/gpu/shader_compiler.hpp>
 #include <rendering_engine/gpu/texture.hpp>
 #include <rendering_engine/mesh_proxy.hpp>
+#include <rendering_engine/render_feature_plan.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <rendering_engine/resources/mesh_asset.hpp>
 
@@ -111,7 +112,7 @@ namespace rendering_engine
     global_distance_field_volume::global_distance_field_volume(gpu::device& device, uint32_t brick_capacity)
         : m_device(&device), m_atlas(std::make_unique<distance_field_atlas>(device, brick_capacity))
     {
-        if (!device.features().compute || !m_atlas->valid())
+        if (!plan_render_features(device).runs(render_feature::distance_fields) || !m_atlas->valid())
         {
             return;
         }

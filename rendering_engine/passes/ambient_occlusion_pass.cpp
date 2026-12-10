@@ -20,6 +20,7 @@
 #include <rendering_engine/gpu/texture.hpp>
 #include <rendering_engine/passes/ambient_occlusion.hpp>
 #include <rendering_engine/passes/projection_jitter.hpp>
+#include <rendering_engine/render_feature_plan.hpp>
 
 namespace
 {
@@ -250,7 +251,7 @@ namespace rendering_engine
     ambient_occlusion_pass::ambient_occlusion_pass(gpu::device& device) : m_device(&device)
     {
         auto& gpu = *m_device;
-        if (!gpu.features().compute)
+        if (!plan_render_features(gpu).runs(render_feature::screen_space_effects))
         {
             LOG_INF("ambient occlusion: the device has no compute; the pass never runs");
             return;

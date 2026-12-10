@@ -12,6 +12,7 @@
 #include <rendering_engine/gpu/shader_compiler.hpp>
 #include <rendering_engine/lighting/environment_probe.hpp>
 #include <rendering_engine/lighting/ltc_tables.hpp>
+#include <rendering_engine/render_feature_plan.hpp>
 
 namespace rendering_engine
 {
@@ -19,7 +20,7 @@ namespace rendering_engine
 
     shading_tables::shading_tables(gpu::device& device) : m_device{&device}
     {
-        const bool on_gpu = device.features().compute_prefilter;
+        const bool on_gpu = plan_render_features(device).runs(render_feature::gpu_prefilter);
         gpu::texture_descriptor descriptor{};
         descriptor.dimension = gpu::texture_dimension::d2;
         descriptor.format = gpu::texture_format::rgba16_float;

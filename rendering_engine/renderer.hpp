@@ -30,6 +30,7 @@
 #include <rendering_engine/passes/resource_store.hpp>
 #include <rendering_engine/passes/transient_pool.hpp>
 #include <rendering_engine/post_settings.hpp>
+#include <rendering_engine/render_feature_plan.hpp>
 #include <rendering_engine/render_services.hpp>
 #include <rendering_engine/render_stats.hpp>
 #include <rendering_engine/render_world.hpp>
@@ -422,6 +423,15 @@ namespace rendering_engine
         bool depth_prepass_enabled() const;
 
         /**
+         * @brief What the device runs of the renderer's paths and what takes its fallback, decided at @ref init
+         *        (render_feature_plan.hpp).
+         */
+        const render_feature_plan& feature_plan() const noexcept
+        {
+            return m_feature_plan;
+        }
+
+        /**
          * @brief Whether the sun's shadow is ray traced: @c graphics_settings::ray_traced_shadows was on at
          *        @ref init and the device has ray queries (see @ref ray_traced_shadow_pass).
          */
@@ -696,6 +706,10 @@ namespace rendering_engine
         // The subsystems and settings handed to @ref init, read by the
         // frames that follow; cleared at the end of @ref quit.
         render_services m_services{};
+
+        // What the device runs of the renderer's paths and what falls back,
+        // decided in @ref init (see @ref feature_plan).
+        render_feature_plan m_feature_plan{};
 
         // What is drawn (see @ref world). Owns no GPU resource; declared
         // first so every pass and debug batch below that points into it is

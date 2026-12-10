@@ -23,6 +23,7 @@
 #include <rendering_engine/lighting/surface_cache.hpp>
 #include <rendering_engine/lighting/traced_lights.hpp>
 #include <rendering_engine/passes/projection_jitter.hpp>
+#include <rendering_engine/render_feature_plan.hpp>
 #include <rendering_engine/render_world.hpp>
 
 namespace
@@ -310,14 +311,15 @@ namespace rendering_engine
     screen_probe_pass::screen_probe_pass(gpu::device& device) : m_device(&device)
     {
         auto& gpu = *m_device;
-        if (!gpu.features().compute)
+        const render_feature_plan plan = plan_render_features(gpu);
+        if (!plan.runs(render_feature::surface_cache))
         {
             LOG_INF("screen probes: the device has no compute; the pass never runs");
             return;
         }
         // The trace through the scene where the device has ray queries; the
         // trace through the global distance field everywhere.
-        if (gpu.features().ray_query)
+        if (plan.runs(render_feature::screen_probes))
         {
             m_trace_shader = compute_module(gpu, "passes/screen_probe_trace.hlsl");
         }
