@@ -405,7 +405,8 @@
  *   being its fields (@c max_engine_torque, @c axle_1, ...); for a
  *   navigation agent (@c "nav_agent"),
  *   @c set_destination(v), @c stop(), @c destination() (@c nil without
- *   one), @c arrived(), @c velocity() and @c on_mesh(); for a behaviour
+ *   one), @c arrived(), @c velocity(), @c on_mesh(), @c set_filter(f) (a
+ *   navigation filter, below; @c nil for the default) and @c filter(); for a behaviour
  *   tree (@c "behavior_tree"), @c blackboard() (its blackboard: @c get(key),
  *   @c set(key, value) — @c nil erases — @c has(key), @c clear([key]) and
  *   @c keys(), each value nil, a boolean, a number, a string, a @c vec3 or
@@ -620,11 +621,16 @@
  *   @c material field is its physics material's path, @c "" for none.
  * - @c navigation — the navigation mesh a @c "navmesh" component gives its
  *   scene, built from the scene's colliders
- *   (runtime/navigation/navigation_world.hpp): @c ready();
- *   @c find_path(from, to) (the points of the path, or @c nil);
- *   @c nearest(point) (the mesh's nearest point, or @c nil);
- *   @c raycast(from, to) (where a walk over the mesh meets a wall, or
- *   @c nil when it reaches @p to); @c rebuild(); @c set_debug_draw(enabled)
+ *   (runtime/navigation/navigation_world.hpp): @c ready([agent_type]);
+ *   @c find_path(from, to[, filter]) (the points of the path, or @c nil);
+ *   @c nearest(point[, filter]) (the mesh's nearest point, or @c nil);
+ *   @c raycast(from, to[, filter]) (where a walk over the mesh meets a
+ *   wall or a polygon the filter leaves out, or @c nil when it reaches
+ *   @p to); a filter is a table, every key optional: @c agent_type (the
+ *   agent type whose mesh it walks), @c include and @c exclude (lists of
+ *   flag names a polygon must carry one of, and may carry none of) and
+ *   @c costs (area names to the cost each puts in place of the settings');
+ *   @c rebuild(); @c set_debug_draw(enabled)
  *   and @c debug_draw() (the mesh, its links and the agents' paths, in
  *   tools builds); @c bake(path) (writes the mesh, baked, to the VFS path
  *   @p path, a @c .navmesh a @c "navmesh" component's @c baked names, and

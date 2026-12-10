@@ -461,7 +461,8 @@ function component:valid() end
 -- and handbrake 0 when left out), set_throttle(v), set_steering(v), set_brake(v), set_handbrake(v),
 -- set_gear(n), input(), is_simulated(), forward_speed(), engine_rpm(), gear(), wheel_count(),
 -- wheels_in_contact() and wheel(i) (a vehicle_wheel); a navigation agent set_destination(v), stop(), destination() (nil
--- without one), arrived(), velocity() and on_mesh(); a behaviour tree blackboard(), status(),
+-- without one), arrived(), velocity(), on_mesh(), set_filter(f) (a navigation_filter, nil for the default) and
+-- filter(); a behaviour tree blackboard(), status(),
 -- active_path() and halt(); a state tree blackboard(), state() (the active leaf state's name, nil
 -- when none is), in_state(name), state_time(), active_path(), send_event(name) and stop(); a perception component target(), sees(node), visible(), last_seen(),
 -- heard(), heard_source() and forget(); an audio source play(), stop() and is_playing(); an audio
@@ -1772,24 +1773,36 @@ function world.stats() end
 -- Navigation.
 -------------------------------------------------------------------------------
 
+--- Which polygons a navigation query or agent walks, and what each area costs it; every key optional.
+---@class navigation_filter
+---@field agent_type string? The agent type (navigation.agent_types in the settings) whose mesh it walks.
+---@field include string[]? Flags of which a polygon must carry one; every flag when left out.
+---@field exclude string[]? Flags a polygon must carry none of.
+---@field costs table<string, number>? Area names to the cost each puts in place of the settings'.
+
 navigation = {}
---- Whether the navigation mesh (a "navmesh" component's scene's) is built.
+--- Whether the navigation mesh (a "navmesh" component's scene's), or an agent type's, is built.
+---@param agent_type string?
 ---@return boolean
-function navigation.ready() end
+function navigation.ready(agent_type) end
 --- The points of the path from one point to another over the navigation mesh, or nil when there is none.
 ---@param from vec3
 ---@param to vec3
+---@param filter navigation_filter?
 ---@return vec3[]?
-function navigation.find_path(from, to) end
+function navigation.find_path(from, to, filter) end
 --- The point of the navigation mesh nearest a point, or nil when none is near.
 ---@param point vec3
+---@param filter navigation_filter?
 ---@return vec3?
-function navigation.nearest(point) end
---- Where a walk over the navigation mesh from one point towards another meets a wall, or nil when it reaches it.
+function navigation.nearest(point, filter) end
+--- Where a walk over the navigation mesh from one point towards another meets a wall, or a polygon the filter
+--- leaves out, or nil when it reaches it.
 ---@param from vec3
 ---@param to vec3
+---@param filter navigation_filter?
 ---@return vec3?
-function navigation.raycast(from, to) end
+function navigation.raycast(from, to, filter) end
 --- Builds the whole navigation mesh again now; false when there is nothing to build it from.
 ---@return boolean
 function navigation.rebuild() end

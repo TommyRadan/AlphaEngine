@@ -58,6 +58,7 @@
 #include <runtime/engine_settings.hpp>
 #include <runtime/gameplay/game_framework.hpp>
 #include <runtime/localization.hpp>
+#include <runtime/navigation/navigation_settings.hpp>
 #include <runtime/navigation/navigation_world.hpp>
 #if ALPHA_WITH_NETWORKING
 #include <runtime/networking.hpp>
@@ -2769,6 +2770,59 @@ return walker
     CHECK(number(*walker, "path_points") >= 2.0f);
     CHECK(flag(*walker, "arrived"));
     CHECK(number(*walker, "reached_x") > 4.0f);
+}
+
+TEST_CASE("lua: a navigation filter leaves out the polygons of a flag and puts its costs on areas")
+{
+    engine_fixture fixture{{}, true};
+    runtime::navigation::navigation_settings settings;
+    settings.flags = {"door"};
+    settings.areas = {{.name = "door", .cost = 3.0f, .flags = {"walk", "door"}}};
+    fixture.engine.navigation->set_areas(runtime::navigation::resolve_areas(settings));
+    runtime::lua_behavior* probe = fixture.attach("probe", "probe.lua", R"(
+local probe = { properties = { stage = 0, through = false, blocked = false, kept = "" } }
+
+function probe:on_start()
+    local scene = self.node:scene()
+    local ground = scene:create_node("ground")
+    ground.position = vec3(0, 0, -0.5)
+    ground:add_component("collider", { shape = "box", fit_to_mesh = false, half_extents = vec3(10, 10, 0.5) })
+    for _, y in ipairs({ 6, -6 }) do
+        local wall = scene:create_node("wall")
+        wall.position = vec3(0, y, 1)
+        wall:add_component("collider", { shape = "box", fit_to_mesh = false, half_extents = vec3(0.25, 5, 1) })
+    end
+    scene:create_node("door"):add_component("nav_area", { area = "door", half_extents = vec3(0.8, 1, 1) })
+    scene:create_node("navmesh"):add_component("navmesh", { agent_radius = 0.4 })
+    self.agent = scene:create_node("agent"):add_component("nav_agent", {})
+end
+
+function probe:on_update(dt)
+    if self.stage == 0 and navigation.ready() then
+        local path = navigation.find_path(vec3(-5, 0, 0), vec3(5, 0, 0), { costs = { door = 2 } })
+        self.through = path ~= nil and (path[#path] - vec3(5, 0, 0)):length() < 0.5
+        local blocked = navigation.find_path(vec3(-5, 0, 0), vec3(5, 0, 0), { exclude = { "door" } })
+        self.blocked = blocked == nil or (blocked[#blocked] - vec3(5, 0, 0)):length() > 2
+        assert(navigation.raycast(vec3(-5, 0, 0), vec3(5, 0, 0), { exclude = { "door" } }) ~= nil)
+        self.agent:set_filter({ exclude = { "door" }, costs = { door = 4 } })
+        local filter = self.agent:filter()
+        self.kept = filter.exclude[1] .. ":" .. tostring(filter.costs.door)
+        self.stage = 1
+    end
+end
+
+return probe
+)");
+    REQUIRE(probe != nullptr);
+    for (int frame = 0; frame < 4; ++frame)
+    {
+        fixture.frame();
+        fixture.engine.navigation->update(1.0f / 32.0f);
+    }
+    CHECK_FALSE(probe->has_failed());
+    CHECK(flag(*probe, "through"));
+    CHECK(flag(*probe, "blocked"));
+    CHECK(text(*probe, "kept") == "door:4.0");
 }
 
 TEST_CASE("lua: the audio table sets the mixer's buses, ducks, blends to a snapshot and saves the volumes")
