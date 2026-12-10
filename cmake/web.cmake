@@ -1,0 +1,96 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2015-2026 Tomislav Radanovic
+
+# The web build: the engine and its games compiled to WebAssembly with
+# Emscripten (the `web` and `web-release` presets), run in a browser page,
+# or under Node for the unit tests. Included by the root CMakeLists.txt
+# when the toolchain is Emscripten's, before the third-party libraries.
+#
+#   - The engine is static: ALPHAENGINE_SHARED fails the configure, and a
+#     game links its module libraries in (app/linked_module_libraries.hpp).
+#   - Networking, Vulkan, Direct3D 12, Metal and the tools are off
+#     (cmake/features.cmake), so every configuration runs on the shader
+#     table alpha_shaderc precompiles, and no Vulkan SDK or DXC is needed.
+#   - Every C++ target, first-party and third-party, is compiled and linked
+#     with WebAssembly exceptions (-fwasm-exceptions); alpha_core carries
+#     them to a game's targets.
+#   - The build's host tools, alpha_cook and alpha_shaderc, run on the
+#     build machine: from ALPHAENGINE_HOST_TOOLS, a directory holding them
+#     (a native build's Binaries/, or an installed sdk package's bin/), else
+#     built from the engine's sources by a native build of their own, run as
+#     an external project with the host's compilers.
+#   - The engine starts no thread of its own (ALPHA_WITH_THREADS is 0): the
+#     job pool runs every job inline and the I/O requests are served between
+#     frames, so a page needs no cross-origin isolation.
+
+if(ALPHAENGINE_SHARED)
+    message(FATAL_ERROR "ALPHAENGINE_SHARED: the web build links the engine statically")
+endif()
+
+add_compile_options(-fwasm-exceptions)
+add_link_options(-fwasm-exceptions)
+
+set(ALPHAENGINE_HOST_TOOLS "" CACHE PATH
+    "A directory holding alpha_cook and alpha_shaderc built for the build machine; empty builds them")
+set(ALPHAENGINE_HOST_C_COMPILER "cc" CACHE STRING "The C compiler of the host tools' build")
+set(ALPHAENGINE_HOST_CXX_COMPILER "c++" CACHE STRING "The C++ compiler of the host tools' build")
+
+if(ALPHAENGINE_HOST_TOOLS)
+    cmake_path(ABSOLUTE_PATH ALPHAENGINE_HOST_TOOLS NORMALIZE OUTPUT_VARIABLE alpha_host_tools_dir)
+    foreach(tool IN ITEMS alpha_cook alpha_shaderc)
+        if(NOT EXISTS "${alpha_host_tools_dir}/${tool}${CMAKE_HOST_EXECUTABLE_SUFFIX}")
+            message(FATAL_ERROR "ALPHAENGINE_HOST_TOOLS: no ${tool} in ${alpha_host_tools_dir}")
+        endif()
+    endforeach()
+    message(STATUS "Web build: the host tools from ${alpha_host_tools_dir}")
+else()
+    # The engine's own sources, built natively for the two tools alone, with
+    # the build machine's compilers in place of Emscripten's.
+    include(ExternalProject)
+    set(alpha_host_build_dir "${CMAKE_BINARY_DIR}/host_tools")
+    set(alpha_host_tools_dir "${alpha_host_build_dir}/bin")
+    ExternalProject_Add(alpha_host_tools_build
+        SOURCE_DIR "${PROJECT_SOURCE_DIR}"
+        BINARY_DIR "${alpha_host_build_dir}"
+        CMAKE_GENERATOR "${CMAKE_GENERATOR}"
+        CMAKE_ARGS
+            -DCMAKE_TOOLCHAIN_FILE=
+            -DCMAKE_BUILD_TYPE=Release
+            -DCMAKE_C_COMPILER=${ALPHAENGINE_HOST_C_COMPILER}
+            -DCMAKE_CXX_COMPILER=${ALPHAENGINE_HOST_CXX_COMPILER}
+            -DALPHAENGINE_BINARIES_DIR=${alpha_host_tools_dir}
+            -DALPHAENGINE_BUILD_TESTS=OFF
+            -DALPHAENGINE_LTO=OFF
+            -DALPHAENGINE_INSTALL_PACKAGE=OFF
+            -DALPHAENGINE_WITH_TOOLS=OFF
+            -DALPHAENGINE_WITH_NETWORKING=OFF
+            -DALPHAENGINE_PROFILER=off
+        BUILD_COMMAND ${CMAKE_COMMAND} --build <BINARY_DIR> --target alpha_cook alpha_shaderc
+        INSTALL_COMMAND ""
+        BUILD_ALWAYS ON
+        BUILD_BYPRODUCTS
+            "${alpha_host_tools_dir}/alpha_cook${CMAKE_HOST_EXECUTABLE_SUFFIX}"
+            "${alpha_host_tools_dir}/alpha_shaderc${CMAKE_HOST_EXECUTABLE_SUFFIX}"
+        USES_TERMINAL_BUILD ON)
+    message(STATUS "Web build: the host tools are built natively in ${alpha_host_build_dir}")
+endif()
+
+# The tools by the names the rest of the build gives them (the root
+# CMakeLists.txt's AlphaEngine::cook and AlphaEngine::shaderc, alpha_add_game()).
+foreach(tool IN ITEMS alpha_cook alpha_shaderc)
+    add_executable(${tool} IMPORTED GLOBAL)
+    set_target_properties(${tool} PROPERTIES
+        IMPORTED_LOCATION "${alpha_host_tools_dir}/${tool}${CMAKE_HOST_EXECUTABLE_SUFFIX}")
+    if(TARGET alpha_host_tools_build)
+        # Followed by whatever depends on the imported tool in its place.
+        add_dependencies(${tool} alpha_host_tools_build)
+    endif()
+endforeach()
+
+# The page a game's executable is written into (<game>.html): its canvas, its
+# console output, and the command line it hands the engine, taken from the
+# page's URL query (?--frames=60&--backend=null).
+set(ALPHAENGINE_WEB_SHELL "${CMAKE_CURRENT_LIST_DIR}/web/shell.html" CACHE INTERNAL
+    "The page alpha_add_game() writes a web game into")
+set(ALPHAENGINE_WEB_PRE_JS "${CMAKE_CURRENT_LIST_DIR}/web/arguments.js" CACHE INTERNAL
+    "The script that hands a web game the command line from its page's URL query")

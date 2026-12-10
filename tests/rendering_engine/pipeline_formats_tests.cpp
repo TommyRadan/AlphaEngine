@@ -8,6 +8,7 @@
 #include <thread>
 #include <vector>
 
+#include <alpha/config.hpp>
 #include <rendering_engine/gpu/backend/vulkan/vk_pipeline_variants.hpp>
 #include <rendering_engine/gpu/pipeline.hpp>
 #include <rendering_engine/gpu/render_target.hpp>
@@ -175,7 +176,8 @@ TEST_CASE("pipeline formats: a full variant table refuses another set")
     CHECK_FALSE(added);
 }
 
-TEST_CASE("pipeline formats: threads that add the same formats at once share one variant")
+TEST_CASE("pipeline formats: threads that add the same formats at once share one variant" *
+          doctest::skip(!alpha::config::threads))
 {
     vulkan::vk_graphics_variant_table table;
     constexpr int thread_count = 8;

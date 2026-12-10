@@ -108,6 +108,14 @@ function(alpha_package_game game)
     if(NOT TARGET ${game})
         message(FATAL_ERROR "alpha_package_game(${game}): no target ${game}; define it with alpha_add_game() first")
     endif()
+    # A web game is its page, script, module and preloaded content beside
+    # one another in the build (cmake/web.cmake); nothing is installed or
+    # zipped for it.
+    if(EMSCRIPTEN)
+        message(STATUS "alpha_package_game(${game}): the web build packages no game; "
+            "serve ${game}.html, .js, .wasm and .data from its build directory")
+        return()
+    endif()
     get_property(packaged GLOBAL PROPERTY ALPHAENGINE_PACKAGED_GAMES)
     if(game IN_LIST packaged)
         message(FATAL_ERROR "alpha_package_game(${game}): the game is packaged already")

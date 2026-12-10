@@ -3,6 +3,17 @@
 
 #include <platform/crash_handler.hpp>
 
+#if defined(__EMSCRIPTEN__)
+
+// A web build has no crash handler: the browser reports an abort or an
+// uncaught exception in its console, and a page has no directory to write a
+// report to.
+void platform::install_crash_handler(const crash_report_options& /*options*/) {}
+
+void platform::set_crash_report_details(std::string_view /*details*/) {}
+
+#else
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -828,3 +839,5 @@ void platform::set_crash_report_details(std::string_view details)
     std::memcpy(g_details.data(), details.data(), size);
     g_details_size.store(size, std::memory_order_release);
 }
+
+#endif
