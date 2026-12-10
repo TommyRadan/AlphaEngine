@@ -6,7 +6,7 @@ The foundation module, in plain C++ with no SDL; nothing here depends on `platfo
 
 It holds:
 
-- math (`core::math` — `vec2`/`vec3`/`vec4`, `mat3`/`mat4`, `quat`, and snake_case free functions `dot`, `cross`, `normalize`, `length`, `lerp`, `look_at`, `perspective`, `ortho`, `translate`, `rotate`,
+- math (`core::math` — `vec2`/`vec3`/`vec4`, `mat3`/`mat4`, `quat`, the double-precision `dvec3` and `dmat4` world positions are held in (each widening from and narrowing to its float counterpart implicitly, with `relative_to` narrowing a position or a matrix as an offset from a nearby origin), and snake_case free functions `dot`, `cross`, `normalize`, `length`, `lerp`, `look_at`, `perspective`, `ortho`, `translate`, `rotate`,
   `scale`, `inverse`, `transpose` — thin GLM wrappers with identical memory layout, so a shader constant upload uses `value.data()`, defined inline in their headers,
   which reach GLM through `core/math/detail/glm.hpp`, the one header that includes it and that only the `core/math` headers include — plus the angle constants every module shares, `pi`,
   `two_pi` and `half_pi` (`core/math/constants.hpp`), and `float_to_half` / `half_to_float` (`core/math/half.hpp`), the binary16 conversion a CPU-side upload to a 16-bit float texture goes through);

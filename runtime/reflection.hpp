@@ -72,6 +72,7 @@
 #include <vector>
 
 #include <core/export.hpp>
+#include <core/math/dvec3.hpp>
 #include <core/math/quat.hpp>
 #include <core/math/vec2.hpp>
 #include <core/math/vec3.hpp>
@@ -102,6 +103,7 @@ namespace runtime
         object,    /**< A registered object type held by value (see @ref object_value). */
         vec3_list, /**< A @c std::vector of @c core::math::vec3 (a convex hull's points, say). */
         handle,    /**< State with no data form (an imported skeleton): copied by a clone, never saved or shown. */
+        dvec3,     /**< @c core::math::dvec3: a world position, written at a double's precision. */
     };
 
     /** @brief The lower-case name of @p kind, for logs and tools. */
@@ -135,8 +137,9 @@ namespace runtime
      * enumeration fields; @c float for numbers; the math types for vectors,
      * quaternions and colours; @c std::string for strings, string ids and
      * asset references; @ref object_value for objects; a vector of @c vec3
-     * for @ref field_kind::vec3_list. A @ref field_kind::handle field has
-     * no value.
+     * for @ref field_kind::vec3_list; @c dvec3 for @ref field_kind::dvec3.
+     * A @ref field_kind::handle field has no value. A @c vec3 field takes a
+     * @c dvec3 value narrowed, and a @c dvec3 field a @c vec3 widened.
      */
     using field_value = std::variant<bool,
                                      int64_t,
@@ -147,7 +150,8 @@ namespace runtime
                                      core::math::quat,
                                      std::string,
                                      object_value,
-                                     std::vector<core::math::vec3>>;
+                                     std::vector<core::math::vec3>,
+                                     core::math::dvec3>;
 
     /** @brief One named value of an @ref object_value. */
     struct field_entry
@@ -435,6 +439,10 @@ namespace runtime
             {
                 return field_kind::vec3;
             }
+            else if constexpr (std::is_same_v<V, core::math::dvec3>)
+            {
+                return field_kind::dvec3;
+            }
             else if constexpr (std::is_same_v<V, core::math::vec4>)
             {
                 return field_kind::vec4;
@@ -547,6 +555,25 @@ namespace runtime
                 if (const auto* xyzw = std::get_if<core::math::vec4>(&value))
                 {
                     out = core::math::vec3{xyzw->x, xyzw->y, xyzw->z};
+                    return true;
+                }
+                if (const auto* wide = std::get_if<core::math::dvec3>(&value))
+                {
+                    out = core::math::vec3{*wide};
+                    return true;
+                }
+                return false;
+            }
+            else if constexpr (std::is_same_v<V, core::math::dvec3>)
+            {
+                if (const auto* wide = std::get_if<core::math::dvec3>(&value))
+                {
+                    out = *wide;
+                    return true;
+                }
+                if (const auto* xyz = std::get_if<core::math::vec3>(&value))
+                {
+                    out = *xyz;
                     return true;
                 }
                 return false;

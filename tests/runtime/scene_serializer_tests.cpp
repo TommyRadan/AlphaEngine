@@ -14,6 +14,7 @@
 #include <nlohmann/json.hpp>
 
 #include <core/log.hpp>
+#include <core/math/dvec3.hpp>
 #include <core/math/quat.hpp>
 #include <core/math/vec3.hpp>
 #include <core/os/os.hpp>
@@ -257,6 +258,23 @@ TEST_CASE("scene serializer: loading restores the nodes, poses, fields and flags
     REQUIRE(copy.children().size() == 1);
     CHECK(copy.children().front()->name() == core::string_id{"inner"});
     CHECK_FALSE(copy.children().front()->is_active());
+}
+
+TEST_CASE("scene serializer: a position far from the origin round-trips exactly")
+{
+    scene_fixture original;
+    runtime::node& far = original.scene.create_node(core::string_id{"far"});
+    far.transform.set_position(core::math::dvec3{100000.0001, -100000.0001, 0.1});
+
+    const std::string text = runtime::save_scene(original.scene).to_string();
+    CHECK(text.find("100000.0001") != std::string::npos);
+    const auto document = runtime::scene_document::parse(text);
+    REQUIRE(document.has_value());
+    scene_fixture loaded;
+    const std::vector<runtime::node*> roots = runtime::instantiate(*document, loaded.scene.root);
+    REQUIRE(roots.size() == 1);
+    CHECK(roots.front()->transform.get_position() == core::math::dvec3{100000.0001, -100000.0001, 0.1});
+    CHECK(runtime::save_scene(loaded.scene).to_string() == text);
 }
 
 TEST_CASE("scene serializer: a hand-written file keeps its placeholders and unknown entries across a resave")

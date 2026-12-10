@@ -40,6 +40,7 @@ extern "C"
 #include <vector>
 
 #include <core/guid.hpp>
+#include <core/math/dvec3.hpp>
 #include <core/os/directory_watcher.hpp>
 #include <core/subscription.hpp>
 #include <runtime/ai/blackboard.hpp>
@@ -49,6 +50,31 @@ extern "C"
 #include <runtime/scripting/lua_behavior.hpp>
 #include <runtime/scripting/script_debugger.hpp>
 #include <runtime/scripting/script_host.hpp>
+
+namespace core::math
+{
+    // Lua has one vec3, which holds doubles (math::dvec3, bound as "vec3" in
+    // runtime/scripting/math_bindings.cpp). These sol2 customisations carry
+    // every float vec3 a binding takes or returns through it: pushed as a
+    // widened dvec3, read as a narrowed one, so bindings written against
+    // float vectors need no change and a script's vectors keep a double's
+    // precision between them.
+    template<typename Handler>
+    bool sol_lua_check(sol::types<vec3>, lua_State* state, int index, Handler&& handler, sol::stack::record& tracking)
+    {
+        return sol::stack::check<dvec3>(state, index, std::forward<Handler>(handler), tracking);
+    }
+
+    inline vec3 sol_lua_get(sol::types<vec3>, lua_State* state, int index, sol::stack::record& tracking)
+    {
+        return vec3{sol::stack::get<const dvec3&>(state, index, tracking)};
+    }
+
+    inline int sol_lua_push(sol::types<vec3>, lua_State* state, const vec3& value)
+    {
+        return sol::stack::push(state, dvec3{value});
+    }
+} // namespace core::math
 
 namespace core
 {

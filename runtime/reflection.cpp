@@ -47,6 +47,8 @@ const char* runtime::field_kind_name(field_kind kind) noexcept
         return "vec3_list";
     case field_kind::handle:
         return "handle";
+    case field_kind::dvec3:
+        return "dvec3";
     }
     return "unknown";
 }

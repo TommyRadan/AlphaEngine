@@ -76,6 +76,10 @@ kept until a link or an active flag changes: `scene::fixed_update` and `scene::u
 `scene::each_visited<C>` visits one type in the same order).
 A node composes and caches its own world matrix (`node::world_matrix`, `node::world_version`;
 `core::transform` holds the local pose only) and recomputes it only when its pose, its parent or its parent's matrix changed;
+positions are doubles (`core::transform`'s position, `node::world_matrix` as a `core::math::dmat4`, `world_position` and `set_world_position`), so a node far from the origin keeps its place,
+and code written against float positions narrows them implicitly;
+scene files, prefabs and save games write a position at the double's precision, Lua's `vec3` holds doubles (every float vector a binding takes or returns crosses through it, `runtime/scripting/lua_state.hpp`),
+and physics, navigation, audio and replication take positions as floats;
 `scene::propagate_transforms` settles every matrix in one pass over the walk, parents first, and skips it when no pose or link has changed since the previous pass.
 Code that keeps a node across frames without owning it — an animator's bound nodes, a pending glTF spawn's parent, a tool's selection, a script's node
 — holds a `runtime::node_handle` (`node::handle()`, `runtime/node_handle.hpp`),

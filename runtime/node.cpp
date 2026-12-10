@@ -248,7 +248,7 @@ void runtime::node::compact_children() const noexcept
     m_child_holes = 0;
 }
 
-core::math::mat4 runtime::node::world_matrix() const
+core::math::dmat4 runtime::node::world_matrix() const
 {
     settle_world();
     return m_world;
@@ -603,13 +603,12 @@ runtime::node* runtime::node::find(core::string_id target)
     return nullptr;
 }
 
-core::math::vec3 runtime::node::world_position() const
+core::math::dvec3 runtime::node::world_position() const
 {
-    const core::math::mat4 world = world_matrix();
-    return core::math::vec3{world.m[12], world.m[13], world.m[14]};
+    return core::math::get_translation(world_matrix());
 }
 
-void runtime::node::set_world_position(const core::math::vec3& world_position)
+void runtime::node::set_world_position(const core::math::dvec3& world_position)
 {
     // local = inverse(parent_world) * world_position (as a point).
     if (m_parent == nullptr)
@@ -617,12 +616,11 @@ void runtime::node::set_world_position(const core::math::vec3& world_position)
         transform.set_position(world_position);
         return;
     }
-    const core::math::mat4 parent_inverse = core::math::inverse(m_parent->world_matrix());
-    const core::math::vec4 local = parent_inverse * core::math::vec4{world_position, 1.0f};
-    transform.set_position(core::math::vec3{local.x, local.y, local.z});
+    const core::math::dmat4 parent_inverse = core::math::inverse(m_parent->world_matrix());
+    transform.set_position(core::math::transform_point(parent_inverse, world_position));
 }
 
-void runtime::node::look_at(const core::math::vec3& target, const core::math::vec3& up)
+void runtime::node::look_at(const core::math::dvec3& target, const core::math::vec3& up)
 {
     // Re-express the world-space target in the node's local frame, then defer to
     // the transform's local look_at. Exact when ancestors are unrotated.
@@ -631,9 +629,8 @@ void runtime::node::look_at(const core::math::vec3& target, const core::math::ve
         transform.look_at(target, up);
         return;
     }
-    const core::math::mat4 parent_inverse = core::math::inverse(m_parent->world_matrix());
-    const core::math::vec4 local_target = parent_inverse * core::math::vec4{target, 1.0f};
-    transform.look_at(core::math::vec3{local_target.x, local_target.y, local_target.z}, up);
+    const core::math::dmat4 parent_inverse = core::math::inverse(m_parent->world_matrix());
+    transform.look_at(core::math::transform_point(parent_inverse, target), up);
 }
 
 bool runtime::node::is_active() const noexcept

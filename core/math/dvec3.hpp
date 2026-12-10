@@ -78,6 +78,11 @@ namespace core::math
     inline dvec3 operator-(const dvec3& v) noexcept;
     inline bool operator==(const dvec3& a, const dvec3& b) noexcept;
     inline bool operator!=(const dvec3& a, const dvec3& b) noexcept;
+    /** @brief Compares @p b widened, so a float position equals the double that holds its value. */
+    inline bool operator==(const dvec3& a, const vec3& b) noexcept;
+    inline bool operator!=(const dvec3& a, const vec3& b) noexcept;
+    inline bool operator==(const vec3& a, const dvec3& b) noexcept;
+    inline bool operator!=(const vec3& a, const dvec3& b) noexcept;
     inline dvec3& operator+=(dvec3& a, const dvec3& b) noexcept;
     inline dvec3& operator-=(dvec3& a, const dvec3& b) noexcept;
 
@@ -194,6 +199,22 @@ namespace core::math
         return a.x == b.x && a.y == b.y && a.z == b.z;
     }
     inline bool operator!=(const dvec3& a, const dvec3& b) noexcept
+    {
+        return !(a == b);
+    }
+    inline bool operator==(const dvec3& a, const vec3& b) noexcept
+    {
+        return a == dvec3{b};
+    }
+    inline bool operator!=(const dvec3& a, const vec3& b) noexcept
+    {
+        return !(a == b);
+    }
+    inline bool operator==(const vec3& a, const dvec3& b) noexcept
+    {
+        return dvec3{a} == b;
+    }
+    inline bool operator!=(const vec3& a, const dvec3& b) noexcept
     {
         return !(a == b);
     }

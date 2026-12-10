@@ -275,7 +275,7 @@ TEST_CASE("character controller: a character rides a moving platform")
 
     // Drawn at any point between the last two steps, it stands where it does on the platform, whose node game code
     // placed at the latest step: no sliding to and fro between steps.
-    const float offset = character_fixture::feet(character).x - platform.transform.get_position().x;
+    const float offset = character_fixture::feet(character).x - static_cast<float>(platform.transform.get_position().x);
     for (const float alpha : {0.0f, 0.25f, 0.5f, 0.75f, 1.0f})
     {
         CAPTURE(alpha);
@@ -319,7 +319,7 @@ TEST_CASE("character controller: a character pushes dynamic bodies and is pushed
         settings.push_strength = 200.0f;
         physics::character_state& character = fixture.add_character(math::vec3{0.0f, 0.0f, 0.0f}, settings);
         fixture.step(0.25);
-        const float box_start = box.transform.get_position().x;
+        const auto box_start = static_cast<float>(box.transform.get_position().x);
 
         // Walk until the box starts to move, then on for a second: the box goes on ahead of the character.
         character.move_velocity = math::vec3{2.0f, 0.0f, 0.0f};
@@ -330,7 +330,7 @@ TEST_CASE("character controller: a character pushes dynamic bodies and is pushed
             ++steps;
         }
         REQUIRE(steps < 120);
-        const float box_moving = box.transform.get_position().x;
+        const auto box_moving = static_cast<float>(box.transform.get_position().x);
         fixture.step(1.0);
         CHECK(box.transform.get_position().x > box_moving + 1.0f);
         CHECK(box.transform.get_position().x > character_fixture::feet(character).x);

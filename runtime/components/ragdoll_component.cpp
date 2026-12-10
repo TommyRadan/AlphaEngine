@@ -422,8 +422,9 @@ namespace runtime
             math::translate(origin) * math::to_mat4(standing) * math::scale(math::vec3{scale, scale, scale});
         const math::mat4 frame_wanted = wanted * math::inverse(between);
         const node* frame_parent = frame->parent();
-        const math::mat4 local =
-            frame_parent != nullptr ? math::inverse(frame_parent->world_matrix()) * frame_wanted : frame_wanted;
+        const math::mat4 local = frame_parent != nullptr
+                                     ? math::mat4{math::inverse(frame_parent->world_matrix()) * frame_wanted}
+                                     : frame_wanted;
         const math::trs placed = math::to_trs(local);
         frame->transform.set_position(placed.translation);
         frame->transform.set_quaternion(math::normalize(placed.rotation));

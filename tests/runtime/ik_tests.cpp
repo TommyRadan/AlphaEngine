@@ -680,7 +680,7 @@ TEST_CASE("ik: foot placement keeps the planted foot on a lift that carries the 
         lift.transform.set_trs(math::trs{.translation = math::vec3{0.0f, height, 0.0f}});
         return height;
     };
-    const auto lift_ground = [&lift](float) { return ground_sample{lift.world_position().y}; };
+    const auto lift_ground = [&lift](float) { return ground_sample{static_cast<float>(lift.world_position().y)}; };
     const sole_gaps riding = walk_over(lift_ground, lift_floor, 1.5f, 4.0f, &lift);
     scene.quit();
 

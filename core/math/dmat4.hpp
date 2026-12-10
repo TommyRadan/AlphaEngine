@@ -11,11 +11,13 @@
  * matrix relative to an origin near the camera (@ref relative_to), whose
  * translation is a small offset and so as precise as a float allows.
  *
- * Like @ref dvec3 it widens from and narrows to its float counterpart
- * implicitly: a @c mat4 is exact as a @ref dmat4, and code written against
- * float world matrices keeps compiling and behaves as it did, with the
- * float's error far from the origin. A product of a @ref dmat4 and a
- * @c mat4 is taken in doubles.
+ * It narrows to a @c mat4 implicitly, so code written against float
+ * world matrices keeps compiling and behaves as it did, with the float's
+ * error far from the origin, and widens from one explicitly
+ * (@c dmat4{m}, exact), so a choice between a world matrix and a float
+ * matrix (@c parent ? @c parent->world_matrix() : @c mat4{1.0f}) is a
+ * float matrix. A product of a @ref dmat4 and a @c mat4 is taken in
+ * doubles.
  */
 
 #pragma once
@@ -39,8 +41,8 @@ namespace core::math
         {
         }
 
-        /** @brief Widens a float matrix; exact, and implicit (see the file comment). */
-        constexpr dmat4(const mat4& source) noexcept
+        /** @brief Widens a float matrix; exact, and explicit (see the file comment). */
+        constexpr explicit dmat4(const mat4& source) noexcept
         {
             for (int i = 0; i < 16; ++i)
             {
@@ -97,6 +99,7 @@ namespace core::math
 
     /** @brief @p m applied to the point @p p (w = 1), in doubles. */
     inline dvec3 transform_point(const dmat4& m, const dvec3& p) noexcept;
+    inline dvec3 transform_point(const dmat4& m, const vec3& p) noexcept;
 
     /**
      * @brief The affine @p m as a float matrix relative to @p origin: its
@@ -214,6 +217,11 @@ namespace core::math
     {
         const glm::dvec4 result = detail::to_glm(m) * glm::dvec4{p.x, p.y, p.z, 1.0};
         return dvec3{result.x, result.y, result.z};
+    }
+
+    inline dvec3 transform_point(const dmat4& m, const vec3& p) noexcept
+    {
+        return transform_point(m, dvec3{p});
     }
 
     inline mat4 relative_to(const dmat4& m, const dvec3& origin) noexcept

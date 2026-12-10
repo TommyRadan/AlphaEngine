@@ -176,6 +176,16 @@ namespace runtime
                    std::all_of(value.begin(), value.end(), [](const json& n) { return n.is_number(); });
         }
 
+        core::math::dvec3 read_position(const json& value)
+        {
+            return core::math::dvec3{value[0].get<double>(), value[1].get<double>(), value[2].get<double>()};
+        }
+
+        json position_json(const core::math::dvec3& value)
+        {
+            return json::array({value.x, value.y, value.z});
+        }
+
         core::math::vec3 read_vec3(const json& value)
         {
             return core::math::vec3{value[0].get<float>(), value[1].get<float>(), value[2].get<float>()};
@@ -369,12 +379,12 @@ namespace runtime
             }
             if (marker.transform)
             {
-                const core::math::vec3 position = target.transform.get_position();
+                const core::math::dvec3 position = target.transform.get_position();
                 const core::math::quat rotation = target.transform.get_quaternion();
                 const core::math::vec3 scale = target.transform.get_scale();
-                if (level == nullptr || !same_vec3(position, level->position))
+                if (level == nullptr || position != level->position)
                 {
-                    entry["position"] = vec3_json(position);
+                    entry["position"] = position_json(position);
                     changed = true;
                 }
                 if (level == nullptr || !same_quat(rotation, level->rotation))
@@ -829,7 +839,7 @@ namespace runtime
             }
             if (const auto position = entry.find("position"); position != entry.end())
             {
-                target.transform.set_position(read_vec3(*position));
+                target.transform.set_position(read_position(*position));
             }
             if (const auto rotation = entry.find("rotation"); rotation != entry.end())
             {

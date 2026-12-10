@@ -106,7 +106,7 @@ runtime::water_component::surface_at(const node& owner, float x, float y, double
     }
     rendering_engine::water_surface_sample sample =
         rendering_engine::water_surface_at(waves, math::vec2{x, y}, static_cast<float>(time));
-    sample.height += owner.world_matrix().data()[14];
+    sample.height += static_cast<float>(owner.world_matrix().data()[14]);
     return sample;
 }
 

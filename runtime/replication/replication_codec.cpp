@@ -145,6 +145,12 @@ namespace runtime::replication
                 }
                 return field_value{std::move(points)};
             }
+            case 10:
+            {
+                core::math::dvec3 point;
+                return in.f64(point.x) && in.f64(point.y) && in.f64(point.z) ? std::optional<field_value>{point}
+                                                                             : std::nullopt;
+            }
             default:
                 return std::nullopt;
             }
@@ -173,6 +179,13 @@ namespace runtime::replication
     void byte_writer::f32(float value)
     {
         u32(std::bit_cast<std::uint32_t>(value));
+    }
+
+    void byte_writer::f64(double value)
+    {
+        const auto bits = std::bit_cast<std::uint64_t>(value);
+        u32(static_cast<std::uint32_t>(bits));
+        u32(static_cast<std::uint32_t>(bits >> 32));
     }
 
     void byte_writer::varint(std::uint64_t value)
@@ -273,6 +286,18 @@ namespace runtime::replication
         return true;
     }
 
+    bool byte_reader::f64(double& value) noexcept
+    {
+        std::uint32_t low = 0;
+        std::uint32_t high = 0;
+        if (!u32(low) || !u32(high))
+        {
+            return false;
+        }
+        value = std::bit_cast<double>(static_cast<std::uint64_t>(high) << 32 | low);
+        return true;
+    }
+
     bool byte_reader::varint(std::uint64_t& value) noexcept
     {
         value = 0;
@@ -364,6 +389,12 @@ namespace runtime::replication
                         out.text(entry.name);
                         encode_value(out, entry.value);
                     }
+                }
+                else if constexpr (std::is_same_v<held_type, core::math::dvec3>)
+                {
+                    out.f64(held.x);
+                    out.f64(held.y);
+                    out.f64(held.z);
                 }
                 else
                 {
