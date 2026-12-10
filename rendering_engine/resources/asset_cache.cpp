@@ -268,6 +268,12 @@ namespace rendering_engine
                             core::os::path_to_utf8(path).c_str(),
                             node.c_str());
                 }
+                for (const std::string& node : assets::apply_face_rig(document, *animation))
+                {
+                    LOG_WRN("asset_cache: '%s' has no node named '%s'; its face joint is left out",
+                            core::os::path_to_utf8(path).c_str(),
+                            node.c_str());
+                }
             }
             if (options.lightmap_uvs)
             {

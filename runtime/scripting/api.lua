@@ -559,6 +559,26 @@ local animator = {}
 function animator:set_graph(path) end
 ---@return boolean
 function animator:has_graph() end
+--- Gives the animator a face: the expressions of the face asset (a .face.json file, named by its path or
+--- its GUID), blended over the morph targets and the jaw and eyes the model's face rig maps; nil takes it
+--- away. An error when it cannot be read.
+---@param path string?
+function animator:set_face(path) end
+--- Eases the face's expression to weight (0 to 1) over seconds (at once without). An error without a face
+--- or for an expression it lacks.
+---@param name string
+---@param weight number
+---@param seconds number?
+function animator:set_expression(name, weight, seconds) end
+--- The expression's weight now; 0 for one the face lacks.
+---@param name string
+---@return number
+function animator:expression(name) end
+--- The weight the face's expressions give a shape of the face rig, by ARKit's name ("jawOpen"); an error
+--- for a name the rig lacks.
+---@param name string
+---@return number
+function animator:face_shape(name) end
 ---@param name string
 ---@param value number
 function animator:set_float(name, value) end

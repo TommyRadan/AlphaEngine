@@ -28,8 +28,8 @@ namespace runtime
      * @brief The skeleton @ref instantiate_gltf poses a model by: one joint
      *        per node of @p document (joint k is node k, its bind pose the
      *        node's TRS in the file's space), one skin per glTF skin and the
-     *        document's humanoid rig; null when the file has neither skins nor
-     *        animations, so nothing would pose it.
+     *        document's humanoid and face rigs; null when the file has no
+     *        skins, animations or face, so nothing would pose it.
      */
     ALPHA_API std::shared_ptr<const animation::skeleton> gltf_skeleton(const assets::gltf_document& document);
 

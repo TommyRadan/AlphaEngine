@@ -18,6 +18,7 @@ target_sources(alpha_tests PRIVATE
     derived_data_cache_tests.cpp
     dialogue_tests.cpp
     env_query_tests.cpp
+    face_rig_tests.cpp
     foliage_tests.cpp
     fracture_tests.cpp
     gltf_importer_tests.cpp

@@ -12,6 +12,8 @@
 #include <vector>
 
 #include <assets/asset_database.hpp>
+#include <assets/face_rig.hpp>
+#include <assets/humanoid_rig.hpp>
 #include <core/guid.hpp>
 #include <core/math/curve.hpp>
 #include <core/math/math.hpp>
@@ -481,6 +483,55 @@ TEST_CASE("animation graph: the graph drives morph-target weights the way it dri
     // A joint no clip gives weights keeps its rest weights.
     CHECK_FALSE(instance.evaluate_weights(0, rest, weights));
     CHECK(weights == rest);
+}
+
+TEST_CASE("animation graph: a layer's morph mask reaches the targets it names, by the face rig or by name")
+{
+    const auto make = [](const char* morph_mask)
+    {
+        return parse(std::string{R"({ "layers": [
+            { "name": "body", "states": [ { "name": "s", "motion": "body" } ] },
+            { "name": "face", "mask": [ { "joint": "root", "children": false } ], "morph_mask": )"} +
+                     morph_mask + R"(, "states": [ { "name": "s", "motion": "grin" } ] } ] })");
+    };
+    // The skeleton's face rig maps mouthSmileLeft to "Smile"; "jawOpen" is a target of ARKit's name.
+    assets::face_map face_rig;
+    face_rig.present = true;
+    face_rig.targets[static_cast<std::size_t>(assets::face_shape::mouth_smile_left)] = "Smile";
+    const auto skeleton = std::make_shared<const runtime::animation::skeleton>(
+        std::vector<runtime::animation::skeleton_joint>{{.name = "root"}, {.name = "arm", .parent = 0}},
+        std::vector<runtime::animation::skeleton_skin>{},
+        assets::humanoid_map{},
+        face_rig);
+    const clip_list clips{face("body", 0.2f, 0.2f), face("grin", 1.0f, 1.0f)};
+    const std::vector<float> rest{0.0f, 0.0f, 0.0f};
+    const std::vector<std::string> names{"Smile", "jawOpen", "Blink"};
+    std::vector<float> weights;
+
+    // A shape of the face rig, on a joint the joint mask leaves out: the
+    // morph mask alone says what the layer reaches.
+    graph_instance shape{make(R"([ { "target": "mouthSmileLeft" } ])"), skeleton, clips};
+    REQUIRE(shape.is_valid());
+    REQUIRE(shape.evaluate_weights(1, rest, weights, names));
+    CHECK(weights[0] == doctest::Approx(1.0f));
+    CHECK(weights[1] == doctest::Approx(0.2f));
+
+    // A target by its own name, at a weight.
+    graph_instance named{make(R"([ { "target": "jawOpen", "weight": 0.5 } ])"), skeleton, clips};
+    REQUIRE(named.evaluate_weights(1, rest, weights, names));
+    CHECK(weights[0] == doctest::Approx(0.2f));
+    CHECK(weights[1] == doctest::Approx(0.6f));
+
+    // Every target the face rig reaches.
+    graph_instance whole{make(R"([ { "face": true } ])"), skeleton, clips};
+    REQUIRE(whole.evaluate_weights(1, rest, weights, names));
+    CHECK(weights[0] == doctest::Approx(1.0f));
+    CHECK(weights[1] == doctest::Approx(1.0f));
+
+    // Without the mesh's names a masked layer reaches nothing.
+    REQUIRE(whole.evaluate_weights(1, rest, weights));
+    CHECK(weights[0] == doctest::Approx(0.2f));
+    CHECK(weights[1] == doctest::Approx(0.2f));
 }
 
 TEST_CASE("animation graph: a clip the rig lacks plays the bind pose, and set_state jumps straight in")

@@ -8,6 +8,8 @@ target_sources(alpha_world PRIVATE
     animation_graph.hpp
     distance_matching.cpp
     distance_matching.hpp
+    face.cpp
+    face.hpp
     full_body_ik.cpp
     full_body_ik.hpp
     graph_instance.cpp

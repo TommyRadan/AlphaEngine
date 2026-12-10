@@ -102,6 +102,12 @@ std::size_t runtime::mesh_component::find_morph_target(std::string_view name) co
     return no_morph_target;
 }
 
+std::span<const std::string> runtime::mesh_component::morph_target_names() const noexcept
+{
+    const rendering_engine::mesh_asset* drawn = m_private ? m_private_mesh.get() : m_mesh.get();
+    return drawn != nullptr ? std::span<const std::string>{drawn->morph_target_names} : std::span<const std::string>{};
+}
+
 float runtime::mesh_component::morph_weight(std::size_t target) const noexcept
 {
     return target < m_morph_weights.size() ? m_morph_weights[target] : 0.0f;

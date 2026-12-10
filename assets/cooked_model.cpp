@@ -1015,6 +1015,24 @@ namespace assets
                 out.index(document.humanoid.joints[bone]);
             }
         }
+
+        // The face rig: whether there is one, each shape's target name and
+        // the jaw's and eyes' joints.
+        out.put<uint8_t>(document.face.present ? 1 : 0);
+        if (document.face.present)
+        {
+            for (const std::string& target : document.face.targets)
+            {
+                out.text(target);
+            }
+            for (const face_joint* joint : {&document.face.jaw, &document.face.left_eye, &document.face.right_eye})
+            {
+                out.text(joint->joint);
+                out.put(joint->pitch_axis);
+                out.put(joint->yaw_axis);
+                out.put(joint->angle);
+            }
+        }
         if (!out.pages.empty())
         {
             // The page section: every page's payload, back to back, then
@@ -1226,6 +1244,21 @@ namespace assets
                         throw std::runtime_error{"its humanoid rig names a bone or a node it does not have"};
                     }
                     document.humanoid.joints[bone] = node;
+                }
+            }
+            if (version >= 14 && in.get<uint8_t>() != 0)
+            {
+                document.face.present = true;
+                for (std::string& target : document.face.targets)
+                {
+                    target = in.text();
+                }
+                for (face_joint* joint : {&document.face.jaw, &document.face.left_eye, &document.face.right_eye})
+                {
+                    joint->joint = in.text();
+                    joint->pitch_axis = in.get<core::math::vec3>();
+                    joint->yaw_axis = in.get<core::math::vec3>();
+                    joint->angle = in.get<float>();
                 }
             }
             if (in.at != bytes.size())

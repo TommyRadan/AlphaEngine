@@ -673,6 +673,18 @@ namespace runtime::animation
                     joint.include_children = bool_or(mask, "children", true, where + "'s mask");
                     layer.mask.push_back(std::move(joint));
                 }
+                for (const json& mask : array_of(entry, "morph_mask", where))
+                {
+                    morph_mask_entry target;
+                    target.face = bool_or(mask, "face", false, where + "'s morph mask");
+                    if (!target.face)
+                    {
+                        target.target =
+                            string_of(member(mask, "target", where + "'s morph mask"), where + "'s morph mask target");
+                    }
+                    target.weight = number_or(mask, "weight", 1.0f, where + "'s morph mask");
+                    layer.morph_mask.push_back(std::move(target));
+                }
 
                 for (const json& state_entry : array_of(entry, "states", where))
                 {

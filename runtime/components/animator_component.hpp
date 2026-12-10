@@ -26,6 +26,7 @@
 #include <core/math/math.hpp>
 #include <runtime/animation/animation_clip.hpp>
 #include <runtime/animation/animation_graph.hpp>
+#include <runtime/animation/face.hpp>
 #include <runtime/animation/graph_instance.hpp>
 #include <runtime/animation/retarget.hpp>
 #include <runtime/animation/rig_graph.hpp>
@@ -116,6 +117,13 @@ namespace runtime
      * into a local pose and morph-target weights, and @ref apply blends the
      * last two evaluations by the interpolation alpha, so a character's
      * graph costs one evaluation per fixed step however fast it renders.
+     *
+     * **Face.** @ref set_face gives the animator a face layer: a face
+     * asset's expressions, eased in and out by @ref set_expression at the
+     * fixed step, whose shapes add over the morph-target weights of the
+     * bound meshes through the skeleton's face rig (assets/face_rig.hpp)
+     * and turn its jaw and eyes, read between the last two steps like the
+     * pose.
      *
      * **Timing.** The engine's animation systems drive every animator on an
      * effectively active node under its scene's root (runtime/scheduler.hpp):
@@ -243,6 +251,34 @@ namespace runtime
          *        with no skeleton.
          */
         bool set_graph(std::shared_ptr<const animation::animation_graph> graph);
+
+        /**
+         * @brief Gives the animator a face: the expressions of @p face
+         *        (assets/face_asset.hpp; null for none), blended on its face
+         *        layer (runtime/animation/face.hpp) over the skeleton's face
+         *        rig: their shapes' weights added over the weights the clips
+         *        or the graph give each bound mesh's morph targets, and its
+         *        jaw and eyes turned by them over the pose. A skeleton
+         *        without a face rig moves nothing. An expression the new
+         *        face has keeps its weight.
+         */
+        void set_face(std::shared_ptr<const assets::face_asset> face);
+
+        /** @brief The face asset set, or null. */
+        const std::shared_ptr<const assets::face_asset>& face() const noexcept;
+
+        /**
+         * @brief Eases expression @p name of the face to @p weight (0 to 1)
+         *        over @p seconds (at once for 0) at the fixed step. False,
+         *        and nothing changes, when the face has no such expression.
+         */
+        bool set_expression(std::string_view name, float weight, float seconds = 0.0f);
+
+        /** @brief Expression @p name's weight at the latest step; 0 for one the face lacks. */
+        float expression(std::string_view name) const noexcept;
+
+        /** @brief The weight the face's expressions give @p shape at the latest step. */
+        float face_shape(assets::face_shape shape) const;
 
         /**
          * @brief The graph playing, with its parameters (set them here:
