@@ -38,19 +38,22 @@ namespace rendering_engine::gpu::backend::d3d12
 
     /**
      * @brief Turns on Device Removed Extended Data (automatic breadcrumbs
-     *        and page-fault reporting) for the device created next, which
-     *        @ref report_device_removal reads; false where the runtime has
-     *        none.
+     *        with the debug groups they ran in, and page-fault reporting) for
+     *        the device created next, which @ref report_device_removal reads;
+     *        false where the runtime has none.
      */
     bool enable_removal_reporting();
 
     /**
      * @brief Logs, as fatal lines, what Device Removed Extended Data saw on
-     *        a removed @p device: every command list with work the GPU had
-     *        not finished, and the last operation it did finish in it, and
-     *        the allocations near a page fault.
+     *        a removed @p device: the state it was removed in, every command
+     *        list the GPU stopped part way through, with the pass (debug
+     *        group) and the operation it stopped at, or, when none stopped
+     *        part way, a line saying so, and the allocations near a page
+     *        fault. With @p recorded false (@ref enable_removal_reporting was
+     *        not called) it says only how to have them recorded.
      */
-    void report_device_removal(ID3D12Device* device);
+    void report_device_removal(ID3D12Device* device, bool recorded);
 
     /** @brief Drains the debug layer's and DXGI's message queues into the log. */
     class d3d12_message_pump

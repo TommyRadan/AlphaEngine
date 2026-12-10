@@ -435,6 +435,9 @@ namespace rendering_engine::gpu::backend::d3d12
 
         bool m_removed{false};
         bool m_removed_thrown{false};
+        // Whether the device records device-removal breadcrumbs
+        // (enable_removal_reporting), which a removal then reports.
+        bool m_removal_reporting{false};
 
         handle_pool<d3d12_buffer> m_buffers;
         handle_pool<d3d12_texture> m_textures;

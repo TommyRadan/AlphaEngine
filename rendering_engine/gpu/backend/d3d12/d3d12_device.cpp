@@ -217,6 +217,11 @@ namespace rendering_engine::gpu::backend::d3d12
             m_features.mesh_shader = mesh_shaders_supported(static_cast<uint32_t>(mesh_model.HighestShaderModel),
                                                             static_cast<uint32_t>(options7.MeshShaderTier));
         }
+        LOG_INF("d3d12: mesh shaders %s (mesh shader tier %d, shader model %d.%d)",
+                m_features.mesh_shader ? "on" : "off",
+                static_cast<int>(options7.MeshShaderTier),
+                static_cast<int>(mesh_model.HighestShaderModel) >> 4,
+                static_cast<int>(mesh_model.HighestShaderModel) & 0xf);
 
         m_limits = device_limits{};
         m_limits.max_texture_size_2d = D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION;
@@ -248,12 +253,9 @@ namespace rendering_engine::gpu::backend::d3d12
         const bool debug_requested = debug_layer_requested(m_options.debug_layer);
         const bool debug_layer =
             debug_requested && enable_debug_layer(m_options.debug_layer == debug_layer_mode::gpu_validation);
-        if (debug_requested)
-        {
-            // Breadcrumbs cost a little on every command; they come with the
-            // debug layer, where a removal is worth explaining.
-            enable_removal_reporting();
-        }
+        // Breadcrumbs cost a little on every command; they come with the
+        // debug layer, where a removal is worth explaining.
+        m_removal_reporting = debug_requested && enable_removal_reporting();
         if (!create_adapter(debug_layer) || !create_device())
         {
             LOG_FTL("d3d12: the device could not be created");
@@ -577,7 +579,7 @@ namespace rendering_engine::gpu::backend::d3d12
         const HRESULT reason = m_device ? m_device->GetDeviceRemovedReason() : E_FAIL;
         m_messages.drain();
         LOG_FTL("d3d12: the device was removed during %s (reason %s)", what, hresult_name(reason).c_str());
-        report_device_removal(m_device.Get());
+        report_device_removal(m_device.Get(), m_removal_reporting);
     }
 
     bool d3d12_device::check(HRESULT result, const char* what)
