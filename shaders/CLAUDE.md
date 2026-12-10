@@ -68,6 +68,9 @@ so a Release executable ships without DXC, and a variant the table lacks fails t
 Each game compiles a table of its own (`alpha_add_game()`, `cmake/AlphaEngineGame.cmake`) from two manifests: the engine's, `variants.json` here, which lists the variants of the built-in shaders, and the game's, `variants.json` beside its `project.json` (AlphaSamples' runner's is its `projects/showcase/variants.json`),
 which lists those of its content's shaders, read from its content root, and any built-in variant the engine's lacks;
 a variant both list compiles once, and the step reruns when a manifest or a file under the content root's `shaders/` changes (a depfile `alpha_shaderc` writes).
+The table holds each variant in the code of each of the build's backends, under its own key: SPIR-V for Vulkan and Metal, DXIL for Direct3D 12 and WGSL for WebGPU (`ALPHAENGINE_WITH_WEBGPU`), Tint's translation of the SPIR-V (`gpu::wgsl_from_spirv`).
+A variant that needs what WebGPU lacks (a bindless material, a mesh stage, ray queries, image atomics; `gpu::wgsl_unsupported_feature`) has no WGSL, since the WebGPU device never asks for one;
+any other variant Tint cannot translate fails the build, naming it.
 A smoke run records each variant it compiles in the file `ALPHAENGINE_SHADER_VARIANTS_OUT` names,
 `scripts/record_shader_variants.py --game <game dir> <records>` merges the ones neither manifest lists into the game's (`--engine` sends the built-in shaders' to the engine's, as the engine's own tree does,
 and a material's twin without `AE_MATERIAL_BY_INDEX`, for a device without the bindless tier, is added too) and `--check` fails on one neither lists,
