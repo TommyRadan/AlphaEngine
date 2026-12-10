@@ -471,7 +471,10 @@ a new default locale or a table added does the same, without the event.
 Lua reaches it as the `localization` table.
 
 **World streaming** (`runtime/world_streaming.hpp`): `runtime::world_streamer`, owned as `engine::world` (`engine_services::world`), streams a world (`assets/world_layout.hpp`, a `.world.json` asset:
-a persistent level, grids and cells, each a scene file named by GUID or path with its box, in doubles, on one grid) around the nodes with a `streaming_source_component` (`"streaming_source"`, its `radius`) in every loaded scene, each grid on its own:
+a persistent level, grids and cells, each a scene file named by GUID or path with its box, in doubles, on one grid) around its sources, each grid on its own:
+the nodes with a `streaming_source_component` (`"streaming_source"`: its `radius`, `activation_radius` and `priority`) in every loaded scene,
+the node-less sources game code adds (`world_streamer::add_source`, `move_source`, `remove_source`; Lua's `world.add_source`), which outlive the world and are not saved,
+and, where the world's `streaming.camera_radius` asks for it, the active camera as the last frame drew it;
 `load_world` loads the persistent level as an additive scene, and each update reads a cell's scene file on the I/O thread once its box comes within a source's reach on its grid
 (the grid's `loading_range`, or the source's radius on a grid without one: a coarse grid of buildings seen from afar beside a fine one of props),
 nearest first and no more than its grid's `max_loaded_cells` loaded or loading at once, parses it on the job pool (`scene_document::parse`),
@@ -480,7 +483,8 @@ once every source is further than its reach and the world's `unload_margin` from
 a cell is `activated` (enabled: it runs and draws) within a source's activation reach (its grid's `activation_range`, else the source's `activation_radius`, else its loading reach)
 and otherwise `loaded` and disabled (`scene_manager::set_enabled`), drawing its HLOD meanwhile, enabled as a source comes within that reach and disabled again past it and the margin,
 so a ring of cells around the player waits ready without running;
-at a grid's cell limit a cell within reach takes the place of the grid's cell kept farthest outside every reach by the margin alone;
+each cell takes the highest priority of the sources within reach of it, and at a grid's cell limit the wanted cells go in that order, then nearest first,
+a cell within reach taking the place of the grid's cell kept farthest outside every reach by the margin alone, then of a cell only sources of lower priority reach;
 unloads and instantiations each run their first every update and more while the grid's work this update has taken less than its `budget_ms`;
 a cell whose file cannot be read or parsed fails, logged, until the world loads again;
 a cell whose scene a single-mode load elsewhere took streams in again, and the world ends when such a load takes its persistent level;

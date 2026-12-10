@@ -1594,6 +1594,7 @@ function localization.set_locale(locale) end
 ---@field activated boolean whether it is loaded and activated: it runs and draws (a loaded one waits disabled)
 ---@field hlod "unloaded"|"reading"|"parsing"|"ready"|"loaded"|"failed" its HLOD's state ("loaded": drawn)
 ---@field gap number how far it lies outside the nearest streaming source's reach on its grid (0 or less: within it)
+---@field priority integer the highest priority among the sources within reach of it (0 when none is)
 ---@field min vec3 its box's lowest corner
 ---@field max vec3 its box's highest corner
 
@@ -1608,6 +1609,7 @@ function localization.set_locale(locale) end
 ---@field peak_loaded integer the most cells loaded at once since the world loaded
 ---@field cells_loaded integer cells instantiated since the world loaded
 ---@field cells_unloaded integer cells unloaded since the world loaded
+---@field sources integer the sources the last update streamed around: nodes, node-less ones and the camera
 ---@field grids world_grid_stats[] each grid's part, in the world's order of grids
 
 ---@class world_grid_stats
@@ -1633,6 +1635,28 @@ function world.loaded() end
 --- Every cell of the loaded world, in its order.
 ---@return world_cell[]
 function world.cells() end
+--- Adds a streaming source with no node at a world position, loading the cells within radius on a grid without a
+--- loading range; returns its id. Node-less sources outlive the world and are not saved.
+---@param position vec3
+---@param radius number
+---@param options? { activation_radius?: number, priority?: integer }
+---@return integer
+function world.add_source(position, radius, options) end
+--- Moves a node-less source; false for an id that names none.
+---@param id integer
+---@param position vec3
+---@return boolean
+function world.move_source(id, position) end
+--- Gives a node-less source new settings, as add_source takes them; false for an id that names none.
+---@param id integer
+---@param radius number
+---@param options? { activation_radius?: number, priority?: integer }
+---@return boolean
+function world.set_source(id, radius, options) end
+--- Takes a node-less source away; false for an id that names none.
+---@param id integer
+---@return boolean
+function world.remove_source(id) end
 --- What the streamer did.
 ---@return world_stats
 function world.stats() end

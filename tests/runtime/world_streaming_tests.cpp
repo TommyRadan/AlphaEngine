@@ -25,11 +25,14 @@
 #include <core/math/vec3.hpp>
 #include <core/vfs/archive.hpp>
 #include <core/vfs/vfs.hpp>
+#include <rendering_engine/camera/perspective_camera.hpp>
+#include <runtime/components/camera_component.hpp>
 #include <runtime/components/save_component.hpp>
 #include <runtime/components/streaming_source_component.hpp>
 #include <runtime/engine.hpp>
 #include <runtime/engine_settings.hpp>
 #include <runtime/node.hpp>
+#include <runtime/render_extraction.hpp>
 #include <runtime/save_game.hpp>
 #include <runtime/scene.hpp>
 #include <runtime/scene_manager.hpp>
@@ -1757,4 +1760,97 @@ TEST_CASE("world streaming: a loaded cell, disabled, draws its HLOD until it is 
     }
     CHECK(fixture.state(1) == cell_state::loaded);
     CHECK(hlod_shown(fixture, 1));
+}
+
+TEST_CASE(
+    "world streaming: at the cell limit the higher-priority source's cells load, and take the place of lower ones")
+{
+    tests::temporary_directory directory;
+    write_row(directory);
+    streaming_fixture fixture;
+    core::default_vfs().mount_directory(directory.path(), {}, false);
+    assets::world_layout layout = row_layout(cell_path);
+    layout.streaming.max_loaded_cells = 1;
+    fixture.world().load_world(std::move(layout));
+
+    // The player in c0 at priority 0, a node-less source in c3 at priority 5: one cell fits, and it is c3, though
+    // the player stands as near to its own.
+    fixture.move_to(core::math::vec3{5.0f, 5.0f, 5.0f}, 1.0f);
+    const runtime::streaming_source_id lookout =
+        fixture.world().add_source(core::math::dvec3{35.0, 5.0, 5.0}, {.radius = 1.0f, .priority = 5});
+    fixture.settle();
+    CHECK(fixture.state(3) == cell_state::activated);
+    CHECK(fixture.state(0) == cell_state::unloaded);
+    CHECK(fixture.world().cells()[3].priority == 5);
+    CHECK(fixture.world().cells()[0].priority == 0);
+    CHECK(fixture.world().stats().sources == 2);
+
+    // The player raised above it: c0 takes c3's place, which only the lower source reaches.
+    runtime::node* player = fixture.source.get();
+    REQUIRE(player != nullptr);
+    player->get_component<runtime::streaming_source_component>()->priority = 10;
+    fixture.settle();
+    CHECK(fixture.state(0) == cell_state::activated);
+    CHECK(fixture.state(3) == cell_state::unloaded);
+
+    // Equal priorities: what is loaded stays, and the other waits.
+    REQUIRE(fixture.world().set_source_settings(lookout, {.radius = 1.0f, .priority = 10}));
+    fixture.settle();
+    CHECK(fixture.state(0) == cell_state::activated);
+    CHECK(fixture.state(3) == cell_state::unloaded);
+}
+
+TEST_CASE("world streaming: a source with no node streams cells as a node does, and stops when removed")
+{
+    tests::temporary_directory directory;
+    write_row(directory);
+    streaming_fixture fixture;
+    core::default_vfs().mount_directory(directory.path(), {}, false);
+    fixture.world().load_world(row_layout(cell_path));
+    // The player far from every cell, so that it loads none and keeps the world streaming.
+    fixture.move_to(core::math::vec3{500.0f, 5.0f, 5.0f}, 1.0f);
+
+    const runtime::streaming_source_id id = fixture.world().add_source(core::math::dvec3{25.0, 5.0, 5.0});
+    CHECK(id != 0);
+    REQUIRE(fixture.world().set_source_settings(id, {.radius = 1.0f}));
+    fixture.settle();
+    CHECK(fixture.state(2) == cell_state::activated);
+    CHECK(fixture.state(1) == cell_state::unloaded);
+
+    REQUIRE(fixture.world().move_source(id, core::math::dvec3{35.0, 5.0, 5.0}));
+    fixture.settle();
+    CHECK(fixture.state(3) == cell_state::activated);
+
+    // Removed, it reaches nothing more: past the margin from the player alone, its cells unload.
+    REQUIRE(fixture.world().remove_source(id));
+    CHECK_FALSE(fixture.world().remove_source(id));
+    CHECK_FALSE(fixture.world().move_source(id, core::math::dvec3{}));
+    fixture.settle();
+    CHECK(fixture.state(2) == cell_state::unloaded);
+    CHECK(fixture.state(3) == cell_state::unloaded);
+    CHECK(fixture.world().stats().sources == 1);
+}
+
+TEST_CASE("world streaming: the active camera streams cells where the world asks for it")
+{
+    tests::temporary_directory directory;
+    write_row(directory);
+    streaming_fixture fixture;
+    core::default_vfs().mount_directory(directory.path(), {}, false);
+    assets::world_layout layout = row_layout(cell_path);
+    layout.streaming.camera_radius = 1.0f;
+    fixture.world().load_world(std::move(layout));
+    fixture.move_to(core::math::vec3{5.0f, 5.0f, 5.0f}, 1.0f);
+
+    // A camera in c3, its pose in the render world at the last extraction.
+    runtime::node& eye = fixture.engine.scenes->persistent_scene().create_node(core::string_id{"eye"});
+    eye.add_component(runtime::camera_component{std::make_unique<rendering_engine::perspective_camera>(1.0f, 1.5f)});
+    eye.transform.set_position(core::math::dvec3{35.0, 5.0, 5.0});
+    fixture.engine.scenes->propagate_transforms();
+    runtime::extract_render_proxies(*fixture.engine.scenes);
+    fixture.settle();
+    CHECK(fixture.state(0) == cell_state::activated);
+    CHECK(fixture.state(3) == cell_state::activated);
+    CHECK(fixture.state(1) == cell_state::unloaded);
+    CHECK(fixture.world().stats().sources == 2);
 }

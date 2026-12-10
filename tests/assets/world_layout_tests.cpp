@@ -268,3 +268,30 @@ TEST_CASE("world layout: a grid's activation range is read and written, and neve
         "grids": [{"name": "g", "activation_range": 16}], "cells": []})")
               .empty());
 }
+
+TEST_CASE("world layout: the camera source's radius, activation radius and priority are read and written")
+{
+    const std::optional<assets::world_layout> layout = assets::parse_world_layout(R"({"format": "alphaengine.world",
+        "version": 2, "streaming": {"camera_radius": 128, "camera_activation_radius": 32, "camera_priority": -2},
+        "cells": []})");
+    REQUIRE(layout.has_value());
+    CHECK(layout->streaming.camera_radius == doctest::Approx(128.0f));
+    CHECK(layout->streaming.camera_activation_radius == doctest::Approx(32.0f));
+    CHECK(layout->streaming.camera_priority == -2);
+    const std::optional<assets::world_layout> again = assets::parse_world_layout(assets::to_json(*layout));
+    REQUIRE(again.has_value());
+    CHECK(again->streaming.camera_radius == doctest::Approx(128.0f));
+    CHECK(again->streaming.camera_priority == -2);
+
+    // Without a camera radius the camera is no source.
+    const std::optional<assets::world_layout> none =
+        assets::parse_world_layout(R"({"format": "alphaengine.world", "version": 2, "cells": []})");
+    REQUIRE(none.has_value());
+    CHECK(none->streaming.camera_radius == 0.0f);
+    CHECK_FALSE(refusal(R"({"format": "alphaengine.world", "version": 2, "streaming": {"camera_radius": -1},
+        "cells": []})")
+                    .empty());
+    CHECK_FALSE(refusal(R"({"format": "alphaengine.world", "version": 2, "streaming": {"camera_priority": 1.5},
+        "cells": []})")
+                    .empty());
+}

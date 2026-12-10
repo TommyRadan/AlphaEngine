@@ -20,6 +20,7 @@
 
 #include <assets/world_layout.hpp>
 #include <core/export.hpp>
+#include <core/math/dvec3.hpp>
 #include <core/string_id.hpp>
 
 namespace assets
@@ -63,11 +64,27 @@ namespace runtime
         cell_state state{cell_state::unloaded};
         float gap{0.0f};
         float activation_gap{0.0f};
+        /** @brief The highest priority among the sources it lies within reach of; 0 when none reaches it. */
+        std::int32_t priority{0};
         /** @brief Its HLOD scene's state; @c unloaded for a cell of a world that names none (an uncooked one). */
         cell_state hlod{cell_state::unloaded};
         /** @brief The index of its grid in the world's grids (@c assets::resolved_grids). */
         std::uint32_t grid{0};
     };
+
+    /** @brief A streaming source with no node (@ref world_streamer::add_source). */
+    struct streaming_source_settings
+    {
+        /** @brief How far around it cells load, in metres, on a grid without a loading range. */
+        float radius{64.0f};
+        /** @brief How far around it loaded cells are activated, at most @ref radius; negative for all it loads. */
+        float activation_radius{-1.0f};
+        /** @brief Its cells' rank at a grid's cell limit (see @ref world_streamer). */
+        std::int32_t priority{0};
+    };
+
+    /** @brief Names a node-less source of a @ref world_streamer; 0 names none. */
+    using streaming_source_id = std::uint32_t;
 
     /** @brief What the streamer did on one grid. */
     struct grid_streaming_stats
@@ -98,6 +115,8 @@ namespace runtime
         std::uint32_t peak_hlods{0};     ///< the most HLODs drawn at once since the world loaded
         std::uint64_t cells_loaded{0};   ///< cells instantiated since the world loaded
         std::uint64_t cells_unloaded{0}; ///< cells unloaded since the world loaded
+        /** @brief The sources the last update streamed around: the nodes', the node-less ones and the camera. */
+        std::uint32_t sources{0};
         /** @brief Each grid's part, in the world's order of grids. */
         std::vector<grid_streaming_stats> grids;
     };
@@ -127,9 +146,11 @@ namespace runtime
     };
 
     /**
-     * @brief Streams a world (@c assets::world_layout) around the
-     *        @c streaming_source_component nodes of every loaded scene, each
-     *        of its grids on its own.
+     * @brief Streams a world (@c assets::world_layout) around its sources,
+     *        each of its grids on its own: the @c streaming_source_component
+     *        nodes of every loaded scene, the node-less sources game code
+     *        adds (@ref add_source) and, where the world asks for it
+     *        (@c camera_radius), the active camera.
      *
      * Owned by @ref runtime::engine as @c engine::world, run once a frame in
      * the update stage (@ref update). @ref load_world reads a world file,
@@ -178,6 +199,22 @@ namespace runtime
      *   nearest first, with the one kept farthest by the margin alone
      *   evicted at it. An HLOD scene remembers no file, so a save game
      *   leaves it out; an uncooked world names none and draws none.
+     *
+     * **Priorities.** Each cell takes the highest priority among the
+     * sources within reach of it. At a grid's cell limit, the wanted cells
+     * start in order of that priority, then nearest first; a wanted cell
+     * takes the place of the grid's cell kept by the margin alone, the
+     * farthest first, and then of a cell only sources of lower priority
+     * reach, the lowest priority and then the farthest first; never of a
+     * cell a source of its own priority or higher reaches. The budgeted
+     * instantiations go in the same order.
+     *
+     * **Sources without nodes.** @ref add_source makes a source at a world
+     * position, moved with @ref move_source and taken away with
+     * @ref remove_source; they belong to the streamer, outlive the world
+     * they streamed and are not saved. The camera source, read from the
+     * render world's active camera as the last frame drew it, exists only
+     * on a frame with a camera (never on a headless engine).
      *
      * Both unloads and instantiations are budgeted grid by grid: the first
      * of each runs every update, and more only while the grid's work this
@@ -294,6 +331,19 @@ namespace runtime
          *        was written in.
          */
         void restore(saved_world world);
+
+        /** @brief Adds a source with no node at the world position @p position; returns its id. */
+        streaming_source_id add_source(const core::math::dvec3& position,
+                                       const streaming_source_settings& settings = {});
+
+        /** @brief Moves the source @p id to @p position; false for an id that names none. */
+        bool move_source(streaming_source_id id, const core::math::dvec3& position);
+
+        /** @brief Gives the source @p id new settings; false for an id that names none. */
+        bool set_source_settings(streaming_source_id id, const streaming_source_settings& settings);
+
+        /** @brief Takes the source @p id away at the next update; false for an id that names none. */
+        bool remove_source(streaming_source_id id);
 
         /** @brief Runs a frame of streaming (see the class notes). Not from inside a scene walk. */
         void update();
