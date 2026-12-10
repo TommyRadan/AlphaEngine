@@ -61,6 +61,7 @@
 #include <runtime/scene_serializer.hpp>
 #include <runtime/tool.hpp>
 #include <runtime/ui_pointer.hpp>
+#include <runtime/ui_screens.hpp>
 #include <runtime/world_streaming.hpp>
 
 #if ALPHA_WITH_AUDIO
@@ -455,6 +456,8 @@ namespace runtime
         m_services.content = content.get();
         ui_pointer = std::make_unique<runtime::ui_pointer>();
         m_services.ui_pointer = ui_pointer.get();
+        ui_screens = std::make_unique<runtime::ui_screens>();
+        m_services.ui_screens = ui_screens.get();
         world = std::make_unique<runtime::world_streamer>(*scenes, *io, *jobs);
         m_services.world = world.get();
         gameplay = std::make_unique<runtime::gameplay::game_framework>();
@@ -475,6 +478,8 @@ namespace runtime
         m_tool_context.reset();
         gameplay.reset();
         world.reset();
+        m_services.ui_screens = nullptr;
+        ui_screens.reset();
         m_services.ui_pointer = nullptr;
         ui_pointer.reset();
         localization.reset();
@@ -776,6 +781,8 @@ namespace runtime
 #endif
         scenes->init();
         ui_pointer->attach(m_services);
+        ui_screens->attach(
+            scenes->persistent_scene(), ui_pointer.get(), input.get(), std::string{assets::default_font_path});
         gameplay->init(m_services, settings->gameplay);
         world->set_asset_database(asset_database.get());
         saves->init(m_services, save_directory(platform::pref_path("AlphaEngine", "AlphaEngine"), project().name));
@@ -834,7 +841,8 @@ namespace runtime
         // in flight are cancelled first.
         world->unload_world();
         world->update();
-        // The pointer lets go of the widgets before their scenes go.
+        // The screens and the pointer let go of the widgets before their scenes go.
+        ui_screens->detach();
         ui_pointer->detach();
         // Scenes first: freeing their nodes unwinds every component's
         // renderer, light and camera registration and releases its GPU

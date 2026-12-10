@@ -1204,6 +1204,16 @@ function ui.click(x, y) end
 --- The widget that has the focus, or nil.
 ---@return widget?
 function ui.focused() end
+--- Pushes the UI document at path as a screen over the game's UI: modal by default (only it, and the screens over it,
+--- take input; the focus under it is put away until it is popped; the game's actions are held but the UI's
+--- navigation), or an overlay with modal = false.
+---@param path string
+---@param options { modal: boolean? }?
+---@return ui_document
+function ui.push_screen(path, options) end
+--- Pops the top screen; false when there is none.
+---@return boolean
+function ui.pop_screen() end
 
 --- An input event of the UI as a handler of widget:on gets it, lent for the call.
 ---@class ui_input

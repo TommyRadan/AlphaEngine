@@ -96,6 +96,7 @@ namespace runtime
     class localization;
     class content_chunks;
     struct ui_pointer;
+    class ui_screens;
     class world_streamer;
 } // namespace runtime
 namespace runtime::physics
@@ -391,6 +392,8 @@ namespace runtime
         // The mouse pointer over the widgets of every scene's UI documents:
         // hover, press, click and drag (runtime/ui_pointer.hpp).
         std::unique_ptr<runtime::ui_pointer> ui_pointer;
+        // The UI's screen stack: menus and overlays over the game's UI (runtime/ui_screens.hpp).
+        std::unique_ptr<runtime::ui_screens> ui_screens;
         // The streamed world: its cells load and unload as additive scenes
         // above around the streaming sources (runtime/world_streaming.hpp).
         std::unique_ptr<runtime::world_streamer> world;

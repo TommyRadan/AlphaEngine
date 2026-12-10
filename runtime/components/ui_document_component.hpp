@@ -197,6 +197,8 @@ namespace runtime
         bool dirty{false};
         /** @brief Whether it was laid out against @ref context at least once. */
         bool laid_out{false};
+        /** @brief Whether the document is going away (a screen popped): the pointer passes it by. */
+        bool closed{false};
         /** @brief What it was last laid out against (its measure left empty). */
         rendering_engine::ui::layout_context context;
 
