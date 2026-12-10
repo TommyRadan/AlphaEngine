@@ -1146,6 +1146,29 @@ namespace rendering_engine
         return asset;
     }
 
+    std::shared_ptr<texture_asset> asset_cache::load_animation_texture(const std::string& key,
+                                                                       const assets::animation_texture& texture)
+    {
+        const std::string full_key = "animation-texture:" + key;
+        {
+            std::shared_lock lock{m_mutex};
+            if (auto existing = find_live(m_textures, full_key))
+            {
+                return existing;
+            }
+        }
+
+        const uploaded_texture uploaded = upload_animation_texture(device(), texture, key);
+        if (!uploaded.texture.valid())
+        {
+            return nullptr;
+        }
+        auto asset = make_asset(device(), uploaded);
+        std::unique_lock lock{m_mutex};
+        m_textures[full_key] = asset;
+        return asset;
+    }
+
     std::shared_ptr<texture_asset> asset_cache::adopt_texture_image(const std::filesystem::path& path,
                                                                     const assets::image& image,
                                                                     assets::color_space space)

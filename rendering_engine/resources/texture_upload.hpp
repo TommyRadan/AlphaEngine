@@ -14,6 +14,7 @@
 #include <memory>
 #include <string>
 
+#include <assets/animation_texture.hpp>
 #include <assets/color.hpp>
 #include <assets/image.hpp>
 #include <assets/texture_decode.hpp>
@@ -44,6 +45,12 @@ namespace rendering_engine
     // so an image file, an in-memory image and an asynchronous load all
     // produce identical textures.
     uploaded_texture upload_image(gpu::device& gpu, const assets::image& image, assets::color_space space);
+
+    // Upload @p texture's texels to @p gpu as an RGBA32F 2D texture with
+    // no mips, point-sampled and clamped, which a vertex stage reads texel
+    // by texel. An invalid texture means the device refused it (logged).
+    uploaded_texture
+    upload_animation_texture(gpu::device& gpu, const assets::animation_texture& texture, const std::string& label);
 
     // Upload @p decoded: its image as upload_image does, or its
     // pre-built levels (a KTX2 file) as they are, with the same sampler

@@ -9,6 +9,8 @@
 target_sources(alpha_assets PRIVATE
     animation_compression.cpp
     animation_compression.hpp
+    animation_texture.cpp
+    animation_texture.hpp
     asset_database.cpp
     asset_database.hpp
     behavior_tree.cpp

@@ -1,0 +1,8 @@
+{
+    "format": "alphaengine.animation_texture",
+    "version": 1,
+    "model": "models/strip.gltf",
+    "mesh": "strip",
+    "frame_rate": 15,
+    "kind": "vertices"
+}

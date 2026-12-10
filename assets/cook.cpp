@@ -29,6 +29,7 @@
 
 #include <alpha/config.hpp>
 #include <assets/animation_compression.hpp>
+#include <assets/animation_texture.hpp>
 #include <assets/asset_database.hpp>
 #include <assets/behavior_tree.hpp>
 #include <assets/cluster_hierarchy.hpp>
@@ -471,6 +472,44 @@ namespace assets
                 return {};
             }
             return write_motion_database(*built);
+        }
+
+        // The animation texture whose source is @p file, baked from the model it
+        // names, in its binary form; empty on failure.
+        std::vector<std::byte> cook_animation_texture(const std::filesystem::path& file,
+                                                      const std::string& label,
+                                                      const asset_database& database,
+                                                      const std::filesystem::path& source_root)
+        {
+            std::string text;
+            if (!core::os::read_text_file(file, text))
+            {
+                LOG_ERR("cook: could not read %s", label.c_str());
+                return {};
+            }
+            std::string error;
+            const std::optional<animation_texture_source> source = parse_animation_texture_source(text, label, &error);
+            if (!source)
+            {
+                LOG_ERR("cook: %s is not an animation texture: %s", label.c_str(), error.c_str());
+                return {};
+            }
+            const motion_model model = find_motion_model(source->model, database, source_root);
+            if (model.record == nullptr)
+            {
+                LOG_ERR("cook: %s names the model '%s', which is not a model of the content",
+                        label.c_str(),
+                        source->model.c_str());
+                return {};
+            }
+            const gltf_document document = import_gltf(model.file);
+            const std::optional<animation_texture> baked = bake_animation_texture(*source, document, &error);
+            if (!baked)
+            {
+                LOG_ERR("cook: %s could not be baked: %s", label.c_str(), error.c_str());
+                return {};
+            }
+            return write_animation_texture(*baked);
         }
 
         // The string table at @p source in its cooked form; empty on failure.
@@ -1445,6 +1484,7 @@ namespace assets
                 {"navvolume", 1},
                 {"audio", 1},
                 {"motion_database", 2},
+                {"animation_texture", 1},
             };
             for (const versioned& entry : versions)
             {
@@ -1877,6 +1917,7 @@ namespace assets
             into.string_tables += unit.string_tables;
             into.navmeshes += unit.navmeshes;
             into.nav_volumes += unit.nav_volumes;
+            into.animation_textures += unit.animation_textures;
             into.fractures += unit.fractures;
             into.ies_profiles += unit.ies_profiles;
             into.motion_databases += unit.motion_databases;
@@ -2096,6 +2137,7 @@ namespace assets
                     record.importer == "reflection_capture" || record.importer == "lightmap" ||
                     record.importer == "irradiance_volume" || record.importer == "fracture" ||
                     record.importer == "ies_profile" || record.importer == "motion_database" ||
+                    record.importer == "animation_texture" ||
                     (alpha::config::physics && (record.importer == "navmesh" || record.importer == "navvolume")))
                 {
                     std::string_view processor = record.importer;
@@ -2184,6 +2226,12 @@ namespace assets
                         extension = ".anvv";
                         count = &unit.nav_volumes;
                     }
+                    else if (record.importer == "animation_texture")
+                    {
+                        make = [&] { return cook_animation_texture(file, label, database, source_root); };
+                        extension = ".aanimtex";
+                        count = &unit.animation_textures;
+                    }
                     else
                     {
                         make = [&]
@@ -2207,18 +2255,33 @@ namespace assets
                                           from != nullptr ? from->prefix : std::string{},
                                           [&](derived_data_key& key)
                                           {
-                                              // A database is made from its model too: its files and its meta.
-                                              if (record.importer != "motion_database")
+                                              // A database or an animation texture is made from its model
+                                              // too: its files and its meta.
+                                              if (record.importer != "motion_database" &&
+                                                  record.importer != "animation_texture")
                                               {
                                                   return;
                                               }
                                               std::string text;
                                               core::os::read_text_file(file, text);
-                                              const std::optional<motion_database_source> source =
-                                                  parse_motion_database_source(text);
+                                              std::optional<std::string> model_reference;
+                                              if (record.importer == "motion_database")
+                                              {
+                                                  if (const std::optional<motion_database_source> source =
+                                                          parse_motion_database_source(text))
+                                                  {
+                                                      model_reference = source->model;
+                                                  }
+                                              }
+                                              else if (const std::optional<animation_texture_source> source =
+                                                           parse_animation_texture_source(text))
+                                              {
+                                                  model_reference = source->model;
+                                              }
                                               const motion_model model =
-                                                  source ? find_motion_model(source->model, database, source_root)
-                                                         : motion_model{};
+                                                  model_reference
+                                                      ? find_motion_model(*model_reference, database, source_root)
+                                                      : motion_model{};
                                               if (model.record != nullptr)
                                               {
                                                   key.add("model_settings", model.record->settings.dump());
@@ -2397,6 +2460,7 @@ namespace assets
         }
         LOG_INF("cook: %zu textures, %zu models, %zu encoded audio clips, %zu viseme tracks, %zu string tables, "
                 "%zu navigation meshes, %zu navigation volumes, %zu fractures, %zu IES profiles, %zu motion databases, "
+                "%zu animation textures, "
                 "%zu reflection probe captures, "
                 "%zu world cell HLODs, %zu lightmaps, "
                 "%zu irradiance volumes and %zu other assets "
@@ -2411,6 +2475,7 @@ namespace assets
                 report.fractures,
                 report.ies_profiles,
                 report.motion_databases,
+                report.animation_textures,
                 report.reflection_captures,
                 report.hlods,
                 report.lightmaps,

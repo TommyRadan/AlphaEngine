@@ -6,6 +6,8 @@ target_sources(alpha_world PRIVATE
     animation_clip.hpp
     animation_graph.cpp
     animation_graph.hpp
+    animation_textures.cpp
+    animation_textures.hpp
     distance_matching.cpp
     distance_matching.hpp
     face.cpp

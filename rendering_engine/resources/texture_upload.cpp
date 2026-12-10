@@ -43,6 +43,55 @@ namespace rendering_engine
         return uploaded_texture{texture, descriptor.format, image.get_width(), image.get_height()};
     }
 
+    // Upload @p texture's texels to @p gpu as an RGBA32F 2D texture with
+    // no mips, point-sampled and clamped, which a vertex stage reads texel
+    // by texel. An invalid texture means the device refused it (logged).
+    uploaded_texture
+    upload_animation_texture(gpu::device& gpu, const assets::animation_texture& texture, const std::string& label)
+    {
+        PROFILE_SCOPE("asset upload animation texture");
+        const std::size_t float_count = static_cast<std::size_t>(texture.width) * texture.height * 4u;
+        if (texture.width == 0 || texture.height == 0 || texture.texels.size() != float_count)
+        {
+            LOG_ERR("asset_cache: animation texture '%s' has no texels of its size", label.c_str());
+            return {};
+        }
+
+        gpu::texture_descriptor descriptor{};
+        descriptor.dimension = gpu::texture_dimension::d2;
+        descriptor.format = gpu::texture_format::rgba32_float;
+        descriptor.width = texture.width;
+        descriptor.height = texture.height;
+        descriptor.mip_level_count = 1;
+        descriptor.min_filter = gpu::filter_mode::nearest;
+        descriptor.mag_filter = gpu::filter_mode::nearest;
+        descriptor.mipmap_filter = gpu::mipmap_mode::none;
+        descriptor.address_u = gpu::address_mode::clamp_edge;
+        descriptor.address_v = gpu::address_mode::clamp_edge;
+        descriptor.address_w = gpu::address_mode::clamp_edge;
+        descriptor.usage = gpu::texture_usage_sampled | gpu::texture_usage_copy_dst;
+
+        const gpu::texture created = gpu.create_texture(descriptor);
+        if (!created.valid())
+        {
+            LOG_ERR("asset_cache: the device could not create a %ux%u animation texture for '%s'",
+                    texture.width,
+                    texture.height,
+                    label.c_str());
+            return {};
+        }
+        gpu::texture_write_region region{};
+        region.width = texture.width;
+        region.height = texture.height;
+        if (!gpu.write_texture_region(created, region, texture.texels.data(), float_count * sizeof(float)))
+        {
+            LOG_ERR("asset_cache: animation texture '%s' could not be uploaded", label.c_str());
+            gpu.destroy(created);
+            return {};
+        }
+        return uploaded_texture{created, descriptor.format, texture.width, texture.height};
+    }
+
     // Upload @p decoded: its image as upload_image does, or its
     // pre-built levels (a KTX2 file) as they are, with the same sampler
     // state. Block-compressed textures are created sampled-only: they

@@ -43,6 +43,7 @@
 
 namespace assets
 {
+    struct animation_texture;
     struct asset_database;
     class derived_data_cache;
 } // namespace assets
@@ -421,6 +422,23 @@ namespace rendering_engine
         std::shared_ptr<texture_asset> adopt_texture_image(const std::filesystem::path& path,
                                                            const assets::image& image,
                                                            assets::color_space space = assets::color_space::srgb);
+
+        /**
+         * @brief Returns the GPU texture of the baked animation texture
+         *        @p texture under @p key, uploading it on a miss.
+         *
+         * An RGBA32F texture of one level, point-sampled and clamped,
+         * whose texels a vertex stage reads one by one
+         * (assets/animation_texture.hpp has the layout). @p key names the
+         * bake, such as the reference
+         * @c runtime::animation::load_animation_texture loaded it from;
+         * it lives in the texture index beside the path keys, prefixed so
+         * a path never spells it. @p texture is read only on a miss and
+         * never retained. Null when the device refuses the texture
+         * (logged).
+         */
+        std::shared_ptr<texture_asset> load_animation_texture(const std::string& key,
+                                                              const assets::animation_texture& texture);
 
         /**
          * @brief Returns the font for @p path, loading it on a miss.
