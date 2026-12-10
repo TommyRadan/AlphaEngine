@@ -1705,11 +1705,27 @@ namespace core
         }
     }
 
+    void input::set_pointer_claim(pointer_claim claim)
+    {
+        m_pointer_claim = std::move(claim);
+    }
+
+    void input::set_key_claim(key_claim claim)
+    {
+        m_key_claim = std::move(claim);
+    }
+
     void input::on_key_down(const key_down& event)
     {
         // An OS repeat, or a press of a key already down, is not a new press.
         if (event.m_key_code == key_code::unknown || event.m_repeat ||
             m_keys[static_cast<std::size_t>(event.m_key_code)])
+        {
+            return;
+        }
+        // A press the UI takes (a key typed into a text field) is no press of the game's; its release is no edge
+        // either, since the key was never seen down.
+        if (m_key_claim && m_key_claim(event.m_key_code))
         {
             return;
         }
@@ -1733,6 +1749,11 @@ namespace core
     {
         m_mouse_position = core::math::vec2{event.m_x, event.m_y};
         if (m_mouse_buttons[static_cast<std::size_t>(event.m_key_code)])
+        {
+            return;
+        }
+        // A press the UI takes (a click on a button) is no press of the game's, nor is its release.
+        if (m_pointer_claim && m_pointer_claim(event.m_key_code, m_mouse_position))
         {
             return;
         }

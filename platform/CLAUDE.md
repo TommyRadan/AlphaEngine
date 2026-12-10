@@ -15,6 +15,7 @@ Where the engine talks to the OS through SDL3, in namespace `platform`; it depen
   a tool installs it (AlphaEditor does) so a focused ImGui panel keeps its input from the game, though key and mouse-button releases always reach the game so nothing stays held.
   A connected gamepad's event carries its device key (GUID plus serial), by which `core::input` gives a reconnected pad its player back.
   For a headless engine the window brings up SDL's events subsystem alone (`window::init_headless`), with no window or video, so the queue still delivers the quit a signal raises.
+  A finger becomes `core::finger_down`, `finger_motion` and `finger_up` in window points, and a mouse event the OS made from a finger says so (`m_from_touch`), so the UI reads each finger once.
   While text input is on (`set_text_input`) it emits the committed text as `core::text_input` and an input method's composition as `core::text_editing`, and `set_text_input_area` tells the input method where the caret is, so its candidates open beside it.
   It reports the display's scale (`display_scale`, pixels per point of UI) and the drawable's safe area (`safe_area`, the insets no notch or overscan hides), which the runtime lays UI documents out by.
   The window also supplies what the GPU device needs to present — its native handle, a Vulkan surface factory and the instance extensions,
