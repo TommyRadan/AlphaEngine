@@ -15,11 +15,13 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <assets/sound_container.hpp>
 #include <core/audio/audio.hpp>
 #include <core/audio/audio_clip.hpp>
+#include <core/audio/audio_convolution.hpp>
 #include <core/log.hpp>
 #include <core/math/math.hpp>
 #include <core/os/os.hpp>
@@ -70,6 +72,33 @@ namespace
             return std::nullopt;
         }
         return clip;
+    }
+
+    std::string response_reference(const std::shared_ptr<const core::audio_impulse_response>& response)
+    {
+        return response != nullptr && !response->key.empty() ? runtime::file_reference(response->key) : std::string{};
+    }
+
+    std::optional<std::shared_ptr<const core::audio_impulse_response>>
+    load_response(const std::string& reference, const runtime::engine_services* services)
+    {
+        if (reference.empty())
+        {
+            return std::shared_ptr<const core::audio_impulse_response>{};
+        }
+        if (services == nullptr || services->audio == nullptr)
+        {
+            LOG_WRN("runtime::audio_reverb_zone_component: no audio mixer to load impulse response '%s' with",
+                    reference.c_str());
+            return std::nullopt;
+        }
+        std::shared_ptr<const core::audio_impulse_response> response =
+            services->audio->load_impulse_response(core::os::utf8_path(reference));
+        if (response == nullptr)
+        {
+            return std::nullopt;
+        }
+        return response;
     }
 
     std::string sound_reference(const std::shared_ptr<const assets::sound_container>& sound)
@@ -382,7 +411,26 @@ namespace
             .field(
                 "bus",
                 [](const zone& z) { return z.configuration().bus; },
-                [](zone& z, const std::string& value) { z.configuration().bus = value; });
+                [](zone& z, const std::string& value) { z.configuration().bus = value; })
+            // A recorded room, in place of the preset: the bus's convolution reverb plays it.
+            .field(
+                "impulse_response",
+                [](const zone& z) { return z.configuration().impulse_response; },
+                [](zone& z, std::shared_ptr<const core::audio_impulse_response> value)
+                { z.configuration().impulse_response = std::move(value); },
+                response_reference,
+                load_response)
+            .asset("audio")
+            .field(
+                "pre_delay",
+                [](const zone& z) { return z.configuration().pre_delay; },
+                [](zone& z, float value) { z.configuration().pre_delay = value; })
+            .when([](const zone& z) { return z.configuration().impulse_response != nullptr; })
+            .field(
+                "wet_gain",
+                [](const zone& z) { return z.configuration().wet_gain; },
+                [](zone& z, float value) { z.configuration().wet_gain = value; })
+            .when([](const zone& z) { return z.configuration().impulse_response != nullptr; });
 
         using runtime::audio_event_component;
         registry.register_component<audio_event_component>("audio_event")

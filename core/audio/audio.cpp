@@ -12,6 +12,7 @@
 #include <utility>
 
 #include <core/audio/audio_clip.hpp>
+#include <core/audio/audio_convolution.hpp>
 #include <core/audio/audio_stream.hpp>
 #include <core/audio/ogg_audio.hpp>
 #include <core/audio/wav.hpp>
@@ -418,14 +419,7 @@ namespace core
 
         // The clip is known by the path it is asked for; its bytes may come
         // from the file the resolver maps it to.
-        std::filesystem::path file = path;
-        if (m_resolver)
-        {
-            if (std::filesystem::path resolved = m_resolver(path); !resolved.empty())
-            {
-                file = std::move(resolved);
-            }
-        }
+        const std::filesystem::path file = resolve_path(path);
         if (std::shared_ptr<audio_clip> streamed = open_streamed(file, core::os::path_to_utf8(path)))
         {
             streamed->key = key;
@@ -433,17 +427,7 @@ namespace core
             return streamed;
         }
 
-        std::vector<std::byte> bytes;
-        std::string error;
-        if (!core::default_vfs().read_file(file, bytes, &error))
-        {
-            LOG_ERR("core::audio: could not read '%s': %s", core::os::path_to_utf8(file).c_str(), error.c_str());
-            return nullptr;
-        }
-
-        const std::string label = core::os::path_to_utf8(path);
-        std::shared_ptr<audio_clip> clip =
-            is_ogg(bytes.data(), bytes.size()) ? decode_ogg(bytes, label) : decode_wav(bytes, label);
+        std::shared_ptr<audio_clip> clip = decode_whole(file, core::os::path_to_utf8(path));
         if (clip == nullptr)
         {
             return nullptr;
@@ -452,6 +436,59 @@ namespace core
         clip->key = key;
         m_clips[key] = clip;
         return clip;
+    }
+
+    std::filesystem::path audio::resolve_path(const std::filesystem::path& path) const
+    {
+        if (m_resolver)
+        {
+            if (std::filesystem::path resolved = m_resolver(path); !resolved.empty())
+            {
+                return resolved;
+            }
+        }
+        return path;
+    }
+
+    std::shared_ptr<audio_clip> audio::decode_whole(const std::filesystem::path& file, const std::string& label)
+    {
+        std::vector<std::byte> bytes;
+        std::string error;
+        if (!core::default_vfs().read_file(file, bytes, &error))
+        {
+            LOG_ERR("core::audio: could not read '%s': %s", core::os::path_to_utf8(file).c_str(), error.c_str());
+            return nullptr;
+        }
+        return is_ogg(bytes.data(), bytes.size()) ? decode_ogg(bytes, label) : decode_wav(bytes, label);
+    }
+
+    std::shared_ptr<const audio_impulse_response> audio::load_impulse_response(const std::filesystem::path& path)
+    {
+        static_assert(audio_impulse_response::k_partition_frames == k_block_frames,
+                      "a convolution's partitions are the mix's blocks");
+        const std::string key = core::default_vfs().canonical_key(path);
+        if (auto it = m_responses.find(key); it != m_responses.end())
+        {
+            if (std::shared_ptr<const audio_impulse_response> existing = it->second.lock())
+            {
+                return existing;
+            }
+        }
+        const std::string label = core::os::path_to_utf8(path);
+        const std::shared_ptr<audio_clip> clip = decode_whole(resolve_path(path), label);
+        if (clip == nullptr)
+        {
+            return nullptr;
+        }
+        std::shared_ptr<audio_impulse_response> response = make_impulse_response(*clip, k_mixer_sample_rate);
+        if (response == nullptr)
+        {
+            LOG_ERR("core::audio: the impulse response '%s' is silent", label.c_str());
+            return nullptr;
+        }
+        response->key = key;
+        m_responses[key] = response;
+        return response;
     }
 
     // --- Main thread --------------------------------------------------------
@@ -1549,8 +1586,19 @@ namespace core
         }
         effect_record record;
         record.id = m_next_effect_id++;
-        record.effect = std::make_unique<audio_effect>(params, k_mixer_sample_rate);
+        // The record holds a convolution's responses, which it retires as
+        // the mix lets go of them; the effect plays them without holding them.
+        audio_effect_params unheld = params;
+        unheld.response = nullptr;
+        unheld.second_response = nullptr;
+        record.effect = std::make_unique<audio_effect>(unheld, k_mixer_sample_rate);
         record.params = record.effect->params();
+        if (params.type == audio_effect_type::convolution)
+        {
+            record.effect->set_mix_params(record.params, params.response.get(), params.second_response.get());
+            record.params.response = params.response;
+            record.params.second_response = params.second_response;
+        }
         const audio_effect_id id = record.id;
         m_buses[bus].effects.push_back(std::move(record));
         post_bus_effects(bus);
@@ -1569,10 +1617,14 @@ namespace core
                 continue;
             }
             std::unique_ptr<audio_effect> effect = std::move(found->effect);
+            std::shared_ptr<const audio_impulse_response> response = std::move(found->params.response);
+            std::shared_ptr<const audio_impulse_response> second_response = std::move(found->params.second_response);
             effects.erase(found);
             post_bus_effects(static_cast<audio_bus_id>(bus));
-            // The mix may run the effect until it has applied the chain without it.
-            m_retired_effects.push_back({m_commands_posted, std::move(effect)});
+            // The mix may run the effect, and play its responses, until it has
+            // applied the chain without it.
+            m_retired_effects.push_back(
+                {m_commands_posted, std::move(effect), std::move(response), std::move(second_response)});
             return;
         }
     }
@@ -1585,13 +1637,30 @@ namespace core
             return false;
         }
         const audio_effect_type type = record->params.type;
+        audio_effect_params previous = std::move(record->params);
         record->params = sanitize(params, k_mixer_sample_rate);
         record->params.type = type;
+        if (type != audio_effect_type::convolution)
+        {
+            record->params.response = nullptr;
+            record->params.second_response = nullptr;
+        }
         command change;
         change.kind = command_kind::set_effect_params;
         change.effect = record->effect.get();
         change.effect_params = record->params;
+        // The mix plays the responses from the record's references, never
+        // its own, so no reference count moves on its thread.
+        change.effect_params.response = nullptr;
+        change.effect_params.second_response = nullptr;
+        change.responses = {record->params.response.get(), record->params.second_response.get()};
         post(change);
+        if (previous.response != record->params.response || previous.second_response != record->params.second_response)
+        {
+            // The mix may play a replaced response until it has applied the change.
+            m_retired_effects.push_back(
+                {m_commands_posted, nullptr, std::move(previous.response), std::move(previous.second_response)});
+        }
         return true;
     }
 
@@ -1993,7 +2062,7 @@ namespace core
         {
             if (change.effect != nullptr)
             {
-                change.effect->set_params(change.effect_params);
+                change.effect->set_mix_params(change.effect_params, change.responses[0], change.responses[1]);
             }
             return;
         }

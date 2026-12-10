@@ -186,7 +186,9 @@
  *   @c level and @c duck_gain, and @c add_effect{type, ...}, which appends
  *   an @c audio_effect to the bus's chain, and @c effects()); an
  *   @c audio_effect (an EQ band, a low- or high-pass, a compressor, a
- *   limiter, a delay or a reverb, core/audio/audio_effects.hpp) reads and
+ *   limiter, a delay, a reverb or a convolution reverb, whose
+ *   @c response and @c second_response name impulse responses by path,
+ *   core/audio/audio_effects.hpp) reads and
  *   sets each of its parameters by name, so a script animates it frame by
  *   frame, and @c remove() takes it off; @c duck{target, trigger, amount_db,
  *   threshold_db, attack, release} adds a ducking rule and returns its id,

@@ -5,9 +5,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
+#include <string>
 #include <vector>
 
 #include <core/audio/audio.hpp>
+#include <core/audio/audio_convolution.hpp>
 #include <core/audio/audio_effects.hpp>
 #include <core/math/math.hpp>
 #include <core/string_id.hpp>
@@ -205,4 +208,129 @@ TEST_CASE("audio reverb zone: the zones drive their bus's reverb from where the 
     zones.update(*fixture.engine.scenes, mixer);
     CHECK(zones.effect_of(core::audio_buses::effects) == 0);
     CHECK(mixer.effect_params(effect) == nullptr);
+}
+
+TEST_CASE("audio reverb zone: recorded rooms drive their bus's convolution, cross-faded without a jump")
+{
+    zone_fixture fixture;
+    core::audio& mixer = *fixture.engine.audio;
+    runtime::node& listener = fixture.scene().create_node(core::string_id{"ears"});
+    listener.add_component(runtime::audio_listener_component{});
+
+    // Two rooms of different responses side by side, 20 m apart, each fading over 4 m.
+    std::vector<float> hall_samples(600 * 2, 0.0f);
+    std::vector<float> tunnel_samples(300 * 2, 0.0f);
+    for (std::size_t frame = 0; frame < 600; ++frame)
+    {
+        hall_samples[frame * 2] = std::exp(-0.01f * static_cast<float>(frame)) * ((frame % 7) < 3 ? 1.0f : -1.0f);
+    }
+    for (std::size_t frame = 0; frame < 300; ++frame)
+    {
+        tunnel_samples[frame * 2] = std::exp(-0.02f * static_cast<float>(frame)) * ((frame % 5) < 2 ? 1.0f : -1.0f);
+    }
+    const auto hall = std::make_shared<core::audio_impulse_response>(hall_samples.data(), 600, 48000, 1);
+    const auto tunnel = std::make_shared<core::audio_impulse_response>(tunnel_samples.data(), 300, 48000, 1);
+    const auto recorded = [](std::shared_ptr<const core::audio_impulse_response> response)
+    {
+        audio_reverb_zone_component::config settings;
+        settings.half_extents = {8.0f, 8.0f, 8.0f};
+        settings.blend_distance = 4.0f;
+        settings.impulse_response = std::move(response);
+        settings.wet_gain = 0.8f;
+        settings.pre_delay = 0.02f;
+        return audio_reverb_zone_component{settings};
+    };
+    runtime::node& west = fixture.scene().create_node(core::string_id{"west"});
+    west.transform.set_position({-10.0f, 0.0f, 0.0f});
+    west.add_component(recorded(hall));
+    runtime::node& east = fixture.scene().create_node(core::string_id{"east"});
+    east.transform.set_position({10.0f, 0.0f, 0.0f});
+    east.add_component(recorded(tunnel));
+
+    runtime::reverb_zone_mixer zones;
+    listener.transform.set_position({-10.0f, 0.0f, 0.0f});
+    fixture.frame();
+    zones.update(*fixture.engine.scenes, mixer);
+    const std::uint32_t effect = zones.convolution_of(core::audio_buses::effects);
+    REQUIRE(effect != 0);
+    CHECK(zones.effect_of(core::audio_buses::effects) == 0);
+    const core::audio_effect_params* params = mixer.effect_params(effect);
+    REQUIRE(params != nullptr);
+    CHECK(params->type == core::audio_effect_type::convolution);
+    CHECK(params->response == hall);
+    CHECK(params->wet_gain == doctest::Approx(0.8f));
+    CHECK(params->pre_delay == doctest::Approx(0.02f));
+
+    // Walking east a step at a time: the hall fades as the tunnel comes in, each wet gain moving a little a step,
+    // and the hall keeps its slot throughout.
+    float hall_wet = params->wet_gain;
+    float tunnel_wet = params->second_wet_gain;
+    for (int step = 1; step <= 100; ++step)
+    {
+        listener.transform.set_position({-10.0f + 0.2f * static_cast<float>(step), 0.0f, 0.0f});
+        fixture.frame();
+        zones.update(*fixture.engine.scenes, mixer);
+        params = mixer.effect_params(effect);
+        REQUIRE(params != nullptr);
+        CHECK(params->response == hall);
+        CHECK(std::abs(params->wet_gain - hall_wet) <= 0.05f);
+        CHECK(std::abs(params->second_wet_gain - tunnel_wet) <= 0.05f);
+        hall_wet = params->wet_gain;
+        tunnel_wet = params->second_wet_gain;
+    }
+    CHECK(params->second_response == tunnel);
+    CHECK(hall_wet == 0.0f);
+    CHECK(tunnel_wet == doctest::Approx(0.8f));
+
+    // With no recorded room left, the convolution comes off the bus.
+    fixture.scene().destroy_node(west);
+    fixture.scene().destroy_node(east);
+    fixture.frame();
+    zones.update(*fixture.engine.scenes, mixer);
+    CHECK(zones.convolution_of(core::audio_buses::effects) == 0);
+    CHECK(mixer.effect_params(effect) == nullptr);
+}
+
+TEST_CASE("audio reverb zone: a third recorded room waits for a slot that has fallen silent")
+{
+    zone_fixture fixture;
+    core::audio& mixer = *fixture.engine.audio;
+    runtime::node& listener = fixture.scene().create_node(core::string_id{"ears"});
+    listener.add_component(runtime::audio_listener_component{});
+    std::vector<std::shared_ptr<const core::audio_impulse_response>> responses;
+    for (int index = 0; index < 3; ++index)
+    {
+        std::vector<float> samples(200 * 2, 0.0f);
+        samples[static_cast<std::size_t>(index) * 2] = 1.0f;
+        responses.push_back(std::make_shared<core::audio_impulse_response>(samples.data(), 200, 48000, 1));
+        audio_reverb_zone_component::config settings;
+        settings.shape = reverb_zone_shape::sphere;
+        settings.radius = 1.0f;
+        settings.blend_distance = 0.0f;
+        settings.impulse_response = responses.back();
+        runtime::node& room = fixture.scene().create_node(core::string_id{"room" + std::to_string(index)});
+        room.transform.set_position({100.0f * static_cast<float>(index), 0.0f, 0.0f});
+        room.add_component(audio_reverb_zone_component{settings});
+    }
+    runtime::reverb_zone_mixer zones;
+    const auto go = [&](float x)
+    {
+        listener.transform.set_position({x, 0.0f, 0.0f});
+        fixture.frame();
+        zones.update(*fixture.engine.scenes, mixer);
+        return mixer.effect_params(zones.convolution_of(core::audio_buses::effects));
+    };
+    const core::audio_effect_params* params = go(0.0f);
+    REQUIRE(params != nullptr);
+    CHECK(params->response == responses[0]);
+    params = go(100.0f);
+    CHECK(params->response == responses[0]);
+    CHECK(params->wet_gain == 0.0f);
+    CHECK(params->second_response == responses[1]);
+    // The third room takes the slot of the first, silent since the frame before, while the second fades out.
+    params = go(200.0f);
+    CHECK(params->second_response == responses[1]);
+    CHECK(params->second_wet_gain == 0.0f);
+    CHECK(params->response == responses[2]);
+    CHECK(params->wet_gain > 0.0f);
 }

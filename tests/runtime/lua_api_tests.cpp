@@ -3019,6 +3019,49 @@ return effects
     CHECK(mixer.bus_effects(core::audio_buses::ui).empty());
 }
 
+TEST_CASE("lua: a script puts a convolution reverb on a bus with an impulse response by path")
+{
+    engine_fixture fixture;
+    const std::string path =
+        (std::filesystem::path{ALPHAENGINE_SOURCE_DIR} / "tests/fixtures/audio/sine_441hz_mono_44k.ogg")
+            .generic_string();
+    runtime::lua_behavior* user = fixture.attach("user", "convolution.lua", "local path = '" + path + "'\n" + R"(
+local convolution = { properties = { type = "", response = "", pre_delay = 0, cleared = "", bad = "" } }
+function convolution:on_start()
+    local room = audio.bus("effects"):add_effect({ type = "convolution", response = path, pre_delay = 0.05,
+                                                  wet_gain = 0.5, dry_gain = 1 })
+    self.type = room.type
+    self.response = room.response
+    self.pre_delay = room.pre_delay
+    room.second_response = path
+    room.second_wet_gain = 0.25
+    room.response = ""
+    self.cleared = room.response
+    local ok, message = pcall(function() room.response = "audio/none.wav" end)
+    self.bad = ok and "" or message
+end
+return convolution
+)");
+    REQUIRE(user != nullptr);
+    fixture.frame();
+    CHECK_FALSE(user->has_failed());
+    CHECK(text(*user, "type") == "convolution");
+    CHECK(text(*user, "response").find("sine_441hz_mono_44k.ogg") != std::string::npos);
+    CHECK(number(*user, "pre_delay") == doctest::Approx(0.05f));
+    CHECK(text(*user, "cleared").empty());
+    CHECK(text(*user, "bad").find("no impulse response") != std::string::npos);
+
+    const core::audio& mixer = *fixture.engine.audio;
+    const std::vector<core::audio_effect_id> chain = mixer.bus_effects(core::audio_buses::effects);
+    REQUIRE(chain.size() == 1);
+    const core::audio_effect_params* params = mixer.effect_params(chain[0]);
+    REQUIRE(params != nullptr);
+    CHECK(params->response == nullptr);
+    CHECK(params->second_response != nullptr);
+    CHECK(params->second_wet_gain == doctest::Approx(0.25f));
+    CHECK(params->wet_gain == doctest::Approx(0.5f));
+}
+
 TEST_CASE("lua: a script makes a noise a perception component hears, and reads what it sees and heard")
 {
     engine_fixture fixture{{}, true};

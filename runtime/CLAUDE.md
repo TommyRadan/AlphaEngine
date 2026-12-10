@@ -630,7 +630,8 @@ The engine's systems (each named, with its order, in `runtime::engine_order`), s
    whose blocked share the source eases to and hands its voice as a gain and a low-pass cutoff, on real time),
    and set each bus's reverb from the reverb zones around the active listener (`audio_reverb_zones`, `runtime::reverb_zone_mixer` in `runtime/components/audio_reverb_zone_component.hpp`:
    each `audio_reverb_zone` counts fully inside its box or sphere and fades out across its blend distance, the zones that drive one bus are blended by those weights, fading to dry outside every zone,
-   and one reverb effect on the bus's chain takes the blend, added the first time a zone names the bus and taken off once none does), then the time scale and the active listener's pose (`audio_sync`:
+   and one reverb effect on the bus's chain takes the blend, added the first time a zone names the bus and taken off once none does;
+   a zone with an `impulse_response` is a recorded room instead, played by a convolution effect on its bus, the two heaviest rooms at once by their weights, so walking between two cross-fades them, a room new to the two taking a slot only once the room it replaces has fallen silent), then the time scale and the active listener's pose (`audio_sync`:
    `core::audio::set_time_scale`, `core::audio::update`, which also steps a mixer snapshot's blend), all through the mixer's command queue;
    the mix itself runs on the audio device's thread, on real time, its voices at the time scale, so a long frame neither glitches the sound nor waits for it,
    and it keeps playing while the window is minimized. With an audio middleware playing in place of the mixer (below), the mixer has no device and the occlusion and reverb zones do not run;

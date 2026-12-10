@@ -6,8 +6,10 @@
 #include <runtime/components/audio_reverb_zone_component.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <map>
+#include <memory>
 #include <vector>
 
 #include <core/audio/audio.hpp>
@@ -40,6 +42,117 @@ namespace
         params.damping = settings.damping;
         params.mix = settings.mix;
         return params;
+    }
+
+    using response_ptr = std::shared_ptr<const core::audio_impulse_response>;
+
+    // One recorded room a bus's convolution plays: its response, the weight
+    // its zones add up to where the listener stands, and their wet gains
+    // and pre-delays summed by weight.
+    struct weighted_response
+    {
+        response_ptr response;
+        float weight{0.0f};
+        float weighted_wet{0.0f};
+        float weighted_pre_delay{0.0f};
+    };
+
+    // What a bus's convolution plays: a response in each slot, its gain and the pre-delay.
+    struct convolution_mix
+    {
+        std::array<response_ptr, 2> slots;
+        std::array<float, 2> wet{0.0f, 0.0f};
+        float pre_delay{0.0f};
+    };
+
+    bool same(const convolution_mix& a, const convolution_mix& b) noexcept
+    {
+        return a.slots == b.slots && std::abs(a.wet[0] - b.wet[0]) < k_setting_tolerance &&
+               std::abs(a.wet[1] - b.wet[1]) < k_setting_tolerance &&
+               std::abs(a.pre_delay - b.pre_delay) < k_setting_tolerance;
+    }
+
+    core::audio_effect_params convolution_params(const convolution_mix& mix)
+    {
+        core::audio_effect_params params;
+        params.type = core::audio_effect_type::convolution;
+        params.dry_gain = 1.0f;
+        params.response = mix.slots[0];
+        params.second_response = mix.slots[1];
+        params.wet_gain = mix.wet[0];
+        params.second_wet_gain = mix.wet[1];
+        params.pre_delay = mix.pre_delay;
+        return params;
+    }
+
+    // The convolution a bus plays next, from the rooms weighed this frame
+    // (@p rooms) and what it played last (@p last): the two heaviest rooms,
+    // each kept in the slot it holds; a room new to the two takes a slot
+    // whose room left the two only once that slot played silent the frame
+    // before, so no tail is cut off while it sounds.
+    convolution_mix next_convolution(std::vector<weighted_response> rooms, const convolution_mix& last)
+    {
+        std::stable_sort(rooms.begin(),
+                         rooms.end(),
+                         [](const weighted_response& a, const weighted_response& b) { return a.weight > b.weight; });
+        std::vector<weighted_response> heaviest;
+        for (const weighted_response& room : rooms)
+        {
+            if (room.weight > 0.0f && heaviest.size() < 2)
+            {
+                heaviest.push_back(room);
+            }
+        }
+        float total = 0.0f;
+        for (const weighted_response& room : heaviest)
+        {
+            total += std::min(room.weight, 1.0f);
+        }
+        const float scale = total > 1.0f ? 1.0f / total : 1.0f;
+        const auto gain = [scale](const weighted_response& room)
+        { return std::min(room.weight, 1.0f) * scale * (room.weighted_wet / room.weight); };
+
+        convolution_mix next;
+        next.slots = last.slots;
+        next.pre_delay = last.pre_delay;
+        std::array<bool, 2> placed{false, false};
+        for (std::size_t index = 0; index < heaviest.size(); ++index)
+        {
+            for (std::size_t slot = 0; slot < 2; ++slot)
+            {
+                if (next.slots[slot] == heaviest[index].response)
+                {
+                    next.wet[slot] = gain(heaviest[index]);
+                    placed[index] = true;
+                }
+            }
+        }
+        for (std::size_t index = 0; index < heaviest.size(); ++index)
+        {
+            if (placed[index])
+            {
+                continue;
+            }
+            for (std::size_t slot = 0; slot < 2; ++slot)
+            {
+                const bool kept = std::any_of(heaviest.begin(),
+                                              heaviest.end(),
+                                              [&next, slot](const weighted_response& room)
+                                              { return room.response == next.slots[slot]; });
+                if (!kept && (next.slots[slot] == nullptr || last.wet[slot] <= 0.0f))
+                {
+                    next.slots[slot] = heaviest[index].response;
+                    next.wet[slot] = gain(heaviest[index]);
+                    break;
+                }
+            }
+        }
+        // The pre-delay is the heaviest room's, held while no room weighs anything.
+        if (!heaviest.empty())
+        {
+            next.pre_delay = heaviest.front().weighted_pre_delay / heaviest.front().weight;
+        }
+        return next;
     }
 
     math::vec3 transform_point(const math::mat4& matrix, const math::vec3& point) noexcept
@@ -166,6 +279,15 @@ struct runtime::reverb_zone_mixer::state
     std::map<core::audio_bus_id, bus_reverb> buses;
     // The zones weighed this frame, by the bus they drive.
     std::map<core::audio_bus_id, std::vector<weighted_reverb>> zones;
+    // A bus's convolution: the effect, and what it was handed last.
+    struct bus_convolution
+    {
+        core::audio_effect_id effect{0};
+        convolution_mix mix;
+    };
+    std::map<core::audio_bus_id, bus_convolution> convolutions;
+    // The recorded rooms weighed this frame, by the bus they drive.
+    std::map<core::audio_bus_id, std::vector<weighted_response>> rooms;
     std::vector<std::string> warned_buses;
 };
 
@@ -184,6 +306,10 @@ void runtime::reverb_zone_mixer::update(scene_manager& scenes, core::audio& mixe
     for (auto& [bus, zones] : self.zones)
     {
         zones.clear();
+    }
+    for (auto& [bus, rooms] : self.rooms)
+    {
+        rooms.clear();
     }
     for (std::size_t index = 0; index < scenes.scene_count(); ++index)
     {
@@ -206,7 +332,25 @@ void runtime::reverb_zone_mixer::update(scene_manager& scenes, core::audio& mixe
                 const float weight = listener != nullptr
                                          ? zone.weight(math::relative_to(owner.world_matrix(), position), math::vec3{})
                                          : 0.0f;
-                self.zones[bus].push_back({zone.settings(), weight});
+                const audio_reverb_zone_component::config& settings = zone.configuration();
+                if (settings.impulse_response == nullptr)
+                {
+                    self.zones[bus].push_back({zone.settings(), weight});
+                    return;
+                }
+                std::vector<weighted_response>& rooms = self.rooms[bus];
+                auto room = std::find_if(rooms.begin(),
+                                         rooms.end(),
+                                         [&settings](const weighted_response& entry)
+                                         { return entry.response == settings.impulse_response; });
+                if (room == rooms.end())
+                {
+                    rooms.push_back({settings.impulse_response});
+                    room = rooms.end() - 1;
+                }
+                room->weight += weight;
+                room->weighted_wet += weight * std::max(settings.wet_gain, 0.0f);
+                room->weighted_pre_delay += weight * std::max(settings.pre_delay, 0.0f);
             });
     }
 
@@ -247,6 +391,45 @@ void runtime::reverb_zone_mixer::update(scene_manager& scenes, core::audio& mixe
         }
         ++it;
     }
+
+    for (auto it = self.rooms.begin(); it != self.rooms.end();)
+    {
+        const core::audio_bus_id bus = it->first;
+        if (it->second.empty())
+        {
+            // No recorded room drives the bus any more: its convolution comes off.
+            if (const auto found = self.convolutions.find(bus); found != self.convolutions.end())
+            {
+                mixer.remove_effect(found->second.effect);
+                self.convolutions.erase(found);
+            }
+            it = self.rooms.erase(it);
+            continue;
+        }
+        auto found = self.convolutions.find(bus);
+        const convolution_mix last = found != self.convolutions.end() ? found->second.mix : convolution_mix{};
+        const convolution_mix next = next_convolution(it->second, last);
+        if (found == self.convolutions.end() || mixer.effect_params(found->second.effect) == nullptr)
+        {
+            const core::audio_effect_id effect = mixer.add_effect(bus, convolution_params(next));
+            if (effect != 0)
+            {
+                self.convolutions[bus] = {effect, next};
+            }
+        }
+        else if (!same(found->second.mix, next))
+        {
+            mixer.set_effect_params(found->second.effect, convolution_params(next));
+            found->second.mix = next;
+        }
+        ++it;
+    }
+}
+
+std::uint32_t runtime::reverb_zone_mixer::convolution_of(core::audio_bus_id bus) const noexcept
+{
+    const auto found = m_state->convolutions.find(bus);
+    return found != m_state->convolutions.end() ? found->second.effect : 0;
 }
 
 std::uint32_t runtime::reverb_zone_mixer::effect_of(core::audio_bus_id bus) const noexcept

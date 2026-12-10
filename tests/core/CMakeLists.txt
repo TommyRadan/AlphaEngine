@@ -37,6 +37,7 @@ endif()
 if(ALPHAENGINE_WITH_AUDIO)
     target_sources(alpha_tests PRIVATE
         audio_attenuation_tests.cpp
+        audio_convolution_tests.cpp
         audio_effects_tests.cpp
         audio_hrtf_tests.cpp
         audio_spatial_tests.cpp

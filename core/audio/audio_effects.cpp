@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include <core/audio/audio_convolution.hpp>
 #include <core/math/constants.hpp>
 
 namespace core
@@ -18,7 +19,7 @@ namespace core
             std::string_view name;
         };
 
-        constexpr std::array<type_name, 7> k_type_names{{
+        constexpr std::array<type_name, 8> k_type_names{{
             {audio_effect_type::eq, "eq"},
             {audio_effect_type::low_pass, "low_pass"},
             {audio_effect_type::high_pass, "high_pass"},
@@ -26,6 +27,7 @@ namespace core
             {audio_effect_type::limiter, "limiter"},
             {audio_effect_type::delay, "delay"},
             {audio_effect_type::reverb, "reverb"},
+            {audio_effect_type::convolution, "convolution"},
         }};
 
         // The reverb's line lengths in frames at 44.1 kHz, scaled to the
@@ -116,6 +118,11 @@ namespace core
         out.room_size = clamp_finite(params.room_size, 0.0f, 1.0f, defaults.room_size);
         out.damping = clamp_finite(params.damping, 0.0f, 1.0f, defaults.damping);
         out.mix = clamp_finite(params.mix, 0.0f, 1.0f, defaults.mix);
+        out.pre_delay =
+            clamp_finite(params.pre_delay, 0.0f, audio_convolver::k_max_pre_delay_seconds, defaults.pre_delay);
+        out.dry_gain = clamp_finite(params.dry_gain, 0.0f, 4.0f, defaults.dry_gain);
+        out.wet_gain = clamp_finite(params.wet_gain, 0.0f, 4.0f, defaults.wet_gain);
+        out.second_wet_gain = clamp_finite(params.second_wet_gain, 0.0f, 4.0f, defaults.second_wet_gain);
         return out;
     }
 
@@ -145,9 +152,22 @@ namespace core
                 }
             }
         }
+        else if (m_params.type == audio_effect_type::convolution)
+        {
+            m_convolver = std::make_unique<audio_convolver>(sample_rate);
+            m_convolver->set_response(0, m_params.response.get());
+            m_convolver->set_response(1, m_params.second_response.get());
+        }
         update_coefficients();
         m_delay_frames = m_params.time * static_cast<float>(m_sample_rate);
+        if (m_convolver != nullptr)
+        {
+            // From silence, at the gains asked for.
+            m_convolver->reset();
+        }
     }
+
+    audio_effect::~audio_effect() = default;
 
     void audio_effect::set_params(const audio_effect_params& params) noexcept
     {
@@ -155,10 +175,43 @@ namespace core
         m_params = sanitize(params, m_sample_rate);
         m_params.type = type;
         update_coefficients();
+        if (m_convolver != nullptr)
+        {
+            m_convolver->set_response(0, m_params.response.get());
+            m_convolver->set_response(1, m_params.second_response.get());
+        }
+    }
+
+    void audio_effect::set_mix_params(const audio_effect_params& params,
+                                      const audio_impulse_response* response,
+                                      const audio_impulse_response* second_response) noexcept
+    {
+        // The responses the effect holds stay as they are, untouched by the
+        // copy, so no reference count changes on this thread.
+        std::shared_ptr<const audio_impulse_response> held = std::move(m_params.response);
+        std::shared_ptr<const audio_impulse_response> second_held = std::move(m_params.second_response);
+        const audio_effect_type type = m_params.type;
+        m_params = params;
+        m_params.type = type;
+        // Nulls before: putting the held responses back releases nothing.
+        m_params.response = nullptr;
+        m_params.second_response = nullptr;
+        m_params.response = std::move(held);
+        m_params.second_response = std::move(second_held);
+        update_coefficients();
+        if (m_convolver != nullptr)
+        {
+            m_convolver->set_response(0, response);
+            m_convolver->set_response(1, second_response);
+        }
     }
 
     void audio_effect::reset() noexcept
     {
+        if (m_convolver != nullptr)
+        {
+            m_convolver->reset();
+        }
         m_biquad_state = {};
         m_reduction_db = 0.0f;
         std::fill(m_delay_line.begin(), m_delay_line.end(), 0.0f);
@@ -182,6 +235,10 @@ namespace core
 
     void audio_effect::update_coefficients() noexcept
     {
+        if (m_convolver != nullptr)
+        {
+            m_convolver->set_mix(m_params.dry_gain, m_params.wet_gain, m_params.second_wet_gain, m_params.pre_delay);
+        }
         m_attack_coefficient =
             m_params.type == audio_effect_type::limiter ? 1.0f : one_pole(m_params.attack, m_sample_rate);
         m_release_coefficient = one_pole(m_params.release, m_sample_rate);
@@ -249,6 +306,9 @@ namespace core
             break;
         case audio_effect_type::reverb:
             process_reverb(samples, frame_count);
+            break;
+        case audio_effect_type::convolution:
+            m_convolver->process(samples, frame_count);
             break;
         }
     }

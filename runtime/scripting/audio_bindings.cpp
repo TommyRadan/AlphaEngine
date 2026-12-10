@@ -17,6 +17,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -25,12 +26,15 @@
 
 #include <assets/sound_container.hpp>
 #include <core/audio/audio.hpp>
+#include <core/audio/audio_convolution.hpp>
 #include <core/audio/audio_hrtf.hpp>
 #include <core/math/dvec3.hpp>
+#include <core/os/os.hpp>
 #include <runtime/audio_middleware.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/engine_settings.hpp>
 #include <runtime/music_player.hpp>
+#include <runtime/scene_assets.hpp>
 #include <runtime/sound_player.hpp>
 
 namespace
@@ -80,7 +84,7 @@ namespace
         float core::audio_effect_params::*field;
     };
 
-    constexpr std::array<effect_field, 13> k_effect_fields{{
+    constexpr std::array<effect_field, 17> k_effect_fields{{
         {"frequency", &core::audio_effect_params::frequency},
         {"q", &core::audio_effect_params::q},
         {"gain_db", &core::audio_effect_params::gain_db},
@@ -94,7 +98,45 @@ namespace
         {"room_size", &core::audio_effect_params::room_size},
         {"damping", &core::audio_effect_params::damping},
         {"mix", &core::audio_effect_params::mix},
+        {"pre_delay", &core::audio_effect_params::pre_delay},
+        {"dry_gain", &core::audio_effect_params::dry_gain},
+        {"wet_gain", &core::audio_effect_params::wet_gain},
+        {"second_wet_gain", &core::audio_effect_params::second_wet_gain},
     }};
+
+    // A convolution's impulse response a script names by path.
+    struct response_field
+    {
+        std::string_view name;
+        std::shared_ptr<const core::audio_impulse_response> core::audio_effect_params::*field;
+    };
+
+    constexpr std::array<response_field, 2> k_response_fields{{
+        {"response", &core::audio_effect_params::response},
+        {"second_response", &core::audio_effect_params::second_response},
+    }};
+
+    // The response at @p path, loaded through @p mixer; an error when it does not load. An empty path is none.
+    std::shared_ptr<const core::audio_impulse_response> response_at(core::audio& mixer, const std::string& path)
+    {
+        if (path.empty())
+        {
+            return nullptr;
+        }
+        std::shared_ptr<const core::audio_impulse_response> response =
+            mixer.load_impulse_response(core::os::utf8_path(path));
+        if (response == nullptr)
+        {
+            raise("'" + path + "' is no impulse response");
+        }
+        return response;
+    }
+
+    // The path a script names response @p response by; empty for none.
+    std::string path_of(const std::shared_ptr<const core::audio_impulse_response>& response)
+    {
+        return response != nullptr ? runtime::file_reference(response->key) : std::string{};
+    }
 
     core::audio& mixer_of(const runtime::script_host::state& host)
     {
@@ -162,7 +204,7 @@ namespace
 
     // An effect's parameters from a script's table: its type by name, and
     // any of the parameters by name over their defaults.
-    core::audio_effect_params effect_params_from(const sol::table& table)
+    core::audio_effect_params effect_params_from(core::audio& mixer, const sol::table& table)
     {
         core::audio_effect_params params;
         const sol::optional<std::string> type = table["type"];
@@ -170,7 +212,8 @@ namespace
             type ? core::audio_effect_type_from_string(*type) : std::nullopt;
         if (!parsed)
         {
-            raise("an audio effect names its type: eq, low_pass, high_pass, compressor, limiter, delay or reverb");
+            raise("an audio effect names its type: eq, low_pass, high_pass, compressor, limiter, delay, reverb or "
+                  "convolution");
         }
         params.type = *parsed;
         for (const auto& [key, value] : table)
@@ -182,6 +225,18 @@ namespace
             const std::string name = key.as<std::string>();
             if (name == "type")
             {
+                continue;
+            }
+            const auto response = std::find_if(k_response_fields.begin(),
+                                               k_response_fields.end(),
+                                               [&name](const response_field& field) { return field.name == name; });
+            if (response != k_response_fields.end())
+            {
+                if (!value.is<std::string>())
+                {
+                    raise("the audio effect parameter '" + name + "' is a path");
+                }
+                params.*(response->field) = response_at(mixer, value.as<std::string>());
                 continue;
             }
             const auto found = std::find_if(k_effect_fields.begin(),
@@ -238,6 +293,18 @@ namespace
         type["removed"] = sol::readonly_property([](const effect_ref& self)
                                                  { return self.mixer->effect_params(self.id) == nullptr; });
         bind_effect_fields(type, std::make_index_sequence<k_effect_fields.size()>{});
+        for (const response_field& field : k_response_fields)
+        {
+            const auto member = field.field;
+            type[field.name] =
+                sol::property([member](const effect_ref& self) { return path_of(params_of(self).*member); },
+                              [member](const effect_ref& self, const std::string& path)
+                              {
+                                  core::audio_effect_params params = params_of(self);
+                                  params.*member = response_at(*self.mixer, path);
+                                  self.mixer->set_effect_params(self.id, params);
+                              });
+        }
         type["remove"] = [](const effect_ref& self) { self.mixer->remove_effect(self.id); };
         type[sol::meta_function::equal_to] = [](const effect_ref& a, const effect_ref& b) { return a.id == b.id; };
         type[sol::meta_function::to_string] = [](const effect_ref& self)
@@ -274,7 +341,7 @@ namespace
             sol::readonly_property([](const bus_ref& self) { return self.mixer->bus_duck_gain(self.id); });
         type["add_effect"] = [](const bus_ref& self, const sol::table& params)
         {
-            const core::audio_effect_id id = self.mixer->add_effect(self.id, effect_params_from(params));
+            const core::audio_effect_id id = self.mixer->add_effect(self.id, effect_params_from(*self.mixer, params));
             if (id == 0)
             {
                 raise("the mixer bus '" + std::string{self.mixer->bus_name(self.id)} + "' has no room for an effect");

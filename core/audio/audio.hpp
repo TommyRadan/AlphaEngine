@@ -35,6 +35,7 @@
 namespace core
 {
     struct audio_clip;
+    class audio_impulse_response;
     class audio_stream;
     class async_io;
 
@@ -192,6 +193,18 @@ namespace core
          * music and ambience cost the ring, not the whole decoded clip.
          */
         std::shared_ptr<audio_clip> load_clip(const std::filesystem::path& path);
+
+        /**
+         * @brief Loads the impulse response a convolution effect plays
+         *        through (@c audio_effect_params::response) from @p path, a
+         *        WAV or Ogg clip of one or two channels, decoded whole however
+         *        long it is (never streamed), resampled to the mix's rate,
+         *        trimmed and normalised (@ref audio_impulse_response). Cached
+         *        by path like @ref load_clip while anything holds it.
+         * @return The response, or null (logged) when the file cannot be read
+         *         or decoded or is silent.
+         */
+        std::shared_ptr<const audio_impulse_response> load_impulse_response(const std::filesystem::path& path);
 
         /**
          * @brief Clips of at least @p seconds stream instead of decoding
@@ -692,15 +705,17 @@ namespace core
             // set_bus_effects: bus's chain, in order, null past its end
             std::array<audio_effect*, k_max_bus_effects> effects{};
             audio_effect* effect{nullptr};       // set_effect_params
-            audio_effect_params effect_params{}; // set_effect_params
-            double cursor{0.0};                  // play: the source frame it starts at
-            std::uint64_t start_frame{0};        // play: the mix frame it starts on
-            std::uint64_t stop_frame{0};         // play, set_stop_frame: the mix frame it ends on (0: none)
-            bool fade_in{false};                 // play: from silence over a block
-            bool loop{false};                    // play
-            bool spatial{false};                 // play
-            bool paused{false};                  // play, set_paused
-            bool has_listener{false};            // set_listener
+            audio_effect_params effect_params{}; // set_effect_params, without its responses
+            // set_effect_params: the responses, which the main thread keeps alive for the mix
+            std::array<const audio_impulse_response*, 2> responses{};
+            double cursor{0.0};           // play: the source frame it starts at
+            std::uint64_t start_frame{0}; // play: the mix frame it starts on
+            std::uint64_t stop_frame{0};  // play, set_stop_frame: the mix frame it ends on (0: none)
+            bool fade_in{false};          // play: from silence over a block
+            bool loop{false};             // play
+            bool spatial{false};          // play
+            bool paused{false};           // play, set_paused
+            bool has_listener{false};     // set_listener
         };
 
         // The main thread's mirror of one slot of the mix: the voice that
@@ -989,6 +1004,11 @@ namespace core
         // Decodes @p bytes (a whole Ogg Vorbis or Opus file) to stereo float
         // at its own rate, or returns nullptr and logs why.
         std::shared_ptr<audio_clip> decode_ogg(const std::vector<std::byte>& bytes, const std::string& label);
+        // Reads @p file and decodes the whole clip, whatever its length, as
+        // @p label; null (logged) on failure.
+        std::shared_ptr<audio_clip> decode_whole(const std::filesystem::path& file, const std::string& label);
+        // The file the path @p path is read from, through the resolver.
+        std::filesystem::path resolve_path(const std::filesystem::path& path) const;
 
         // Main thread: the record @p id names, if its voice is still live —
         // not stopped, and not reported finished by the mix.
@@ -1106,6 +1126,7 @@ namespace core
         void finish(voice& v, std::size_t index) noexcept;
 
         std::unordered_map<std::string, std::weak_ptr<audio_clip>> m_clips;
+        std::unordered_map<std::string, std::weak_ptr<const audio_impulse_response>> m_responses;
 
         std::unique_ptr<audio_output> m_output;
         std::unique_ptr<audio_decoder> m_decoder;
@@ -1158,6 +1179,9 @@ namespace core
         {
             std::uint64_t after{0};
             std::unique_ptr<audio_effect> effect;
+            // Responses an effect played that the effect does not hold itself.
+            std::shared_ptr<const audio_impulse_response> response;
+            std::shared_ptr<const audio_impulse_response> second_response;
         };
         std::vector<retired_effect> m_retired_effects;
         audio_effect_id m_next_effect_id{1};

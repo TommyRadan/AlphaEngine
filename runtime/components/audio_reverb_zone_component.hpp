@@ -24,6 +24,7 @@
 namespace core
 {
     struct audio;
+    class audio_impulse_response;
 } // namespace core
 
 namespace runtime
@@ -81,7 +82,13 @@ namespace runtime
      *        sphere the listener hears its preset on its bus's reverb, which
      *        fades out across @c blend_distance beyond the volume and blends
      *        with any other zone the listener is in or near
-     *        (@ref update_reverb_zones).
+     *        (@ref reverb_zone_mixer).
+     *
+     * A zone with an @c impulse_response is a recorded room instead: its
+     * bus's convolution reverb (@c core::audio_effect_type::convolution)
+     * plays the response at the zone's @c wet_gain times its weight, after
+     * its @c pre_delay, and between two such zones with different responses
+     * the convolution cross-fades the two by the zones' weights.
      */
     struct ALPHA_API audio_reverb_zone_component
     {
@@ -95,6 +102,10 @@ namespace runtime
             reverb_preset preset{reverb_preset::room};
             reverb_settings custom{};   // the custom preset's settings
             std::string bus{"effects"}; // the mixer bus whose reverb the zone drives, by name
+            // A recorded room in place of the preset (core::audio::load_impulse_response); null for none.
+            std::shared_ptr<const core::audio_impulse_response> impulse_response;
+            float pre_delay{0.0f}; // seconds before the recorded room's response starts
+            float wet_gain{0.5f};  // the recorded room's level inside the zone
         };
 
         audio_reverb_zone_component() = default;
@@ -129,8 +140,16 @@ namespace runtime
 
     /**
      * @brief What drives the buses' reverbs from the reverb zones: one reverb
-     *        effect on each bus a zone names, added to its effect chain the
-     *        first time and taken off once no zone names the bus.
+     *        effect on each bus a zone of a preset names, and one convolution
+     *        effect on each bus a zone of an impulse response names, each
+     *        added to the bus's chain the first time and taken off once no
+     *        such zone names the bus.
+     *
+     * A convolution plays the two responses that weigh most at the listener
+     * at once, each at its zones' weight times their wet gain (scaled down
+     * so the weights add up to no more than one), so walking from one
+     * recorded room into another cross-fades them; a response that drops out
+     * of the two is faded to silence before another takes its place.
      */
     class ALPHA_API reverb_zone_mixer
     {
@@ -149,6 +168,9 @@ namespace runtime
 
         /** @brief The reverb effect driving bus @p bus, or 0 when none does. */
         std::uint32_t effect_of(core::audio_bus_id bus) const noexcept;
+
+        /** @brief The convolution effect driving bus @p bus, or 0 when none does. */
+        std::uint32_t convolution_of(core::audio_bus_id bus) const noexcept;
 
     private:
         struct state;
