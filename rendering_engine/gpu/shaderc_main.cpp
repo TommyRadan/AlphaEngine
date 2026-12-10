@@ -9,8 +9,8 @@
  *        shader compilation links.
  *
  * @code
- * alpha_shaderc [--empty] [--content <dir>]... [--depfile <file>] <variants.json>... <output.cpp>
- * alpha_shaderc --cache-out <dir> [--content <dir>]... <variants.json>...
+ * alpha_shaderc [--empty] [--content <dir>]... [--depfile <file>] [--jobs <n>] <variants.json>... <output.cpp>
+ * alpha_shaderc --cache-out <dir> [--content <dir>]... [--jobs <n>] <variants.json>...
  * @endcode
  *
  * A manifest is a JSON object whose @c variants array holds one object
@@ -37,6 +37,10 @@
  * writes a source with no table, which registers none, without reading
  * the manifests, for a build that compiles at run time.
  *
+ * Each variant is compiled for each target as a unit of its own, @c --jobs
+ * at once (the hardware's threads by default), and the table is sorted by
+ * key, so it is the same bytes whatever the number of jobs.
+ *
  * @c --depfile writes a Make-style dependency file for the output: the
  * manifests and every file under each content root's @c shaders/, the
  * files a change of which can change the table (the embedded shaders are
@@ -60,12 +64,15 @@
 #define LOG_CATEGORY "shaderc"
 
 #include <algorithm>
+#include <atomic>
+#include <charconv>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <exception>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <optional>
 #include <set>
@@ -74,6 +81,8 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -96,14 +105,17 @@ namespace
     namespace gpu = rendering_engine::gpu;
 
     constexpr const char* k_usage =
-        "usage: alpha_shaderc [--empty] [--content <dir>]... [--depfile <file>] <variants.json>... <output.cpp>\n"
-        "       alpha_shaderc --cache-out <dir> [--content <dir>]... <variants.json>...\n"
+        "usage: alpha_shaderc [--empty] [--content <dir>]... [--depfile <file>] [--jobs <n>] <variants.json>...\n"
+        "                     <output.cpp>\n"
+        "       alpha_shaderc --cache-out <dir> [--content <dir>]... [--jobs <n>] <variants.json>...\n"
         "Compiles every shader variant the manifests list into <output.cpp>, the table of\n"
         "precompiled variants a build without runtime shader compilation links; a variant several\n"
         "manifests list is compiled once. --content mounts a content root whose shaders/ holds\n"
         "asset shaders; --depfile writes the output's dependencies; --empty writes a source with no\n"
         "table. --cache-out writes the variants, compiled as a tools build compiles them, into the\n"
-        "derived data store <dir> under the keys a tools build's binary store keeps them by.\n";
+        "derived data store <dir> under the keys a tools build's binary store keeps them by.\n"
+        "--jobs compiles <n> variants at once (by default the hardware's threads); the output is the\n"
+        "same whatever <n>.\n";
 
     /** @brief A shader binary store over a derived data store, as a tools build's is over its local store. */
     class cache_out_store final : public gpu::shader_binary_store
@@ -125,19 +137,19 @@ namespace
         {
             if (!m_cache.put(key, bytes))
             {
-                m_failed = true;
+                m_failed.store(true);
             }
         }
 
         /** @brief Whether a put could not be written. */
         bool failed() const noexcept
         {
-            return m_failed;
+            return m_failed.load();
         }
 
     private:
         assets::derived_data_cache m_cache;
-        bool m_failed{false};
+        std::atomic<bool> m_failed{false};
     };
 
     struct compiled_variant
@@ -357,6 +369,67 @@ namespace
         return true;
     }
 
+    /** @brief A unit of work: a variant a manifest lists, compiled for one target. */
+    struct variant_unit
+    {
+        const manifest_variant* variant{nullptr};
+        gpu::shader_target target{gpu::shader_target::spirv};
+    };
+
+    // The units of @p variants for @p targets: a variant listed by more than one manifest (the engine's and a
+    // game's) once.
+    std::vector<variant_unit> units_of(const std::vector<manifest_variant>& variants,
+                                       const std::vector<gpu::shader_target>& targets)
+    {
+        std::vector<variant_unit> units;
+        std::set<std::string> listed;
+        for (const manifest_variant& variant : variants)
+        {
+            if (!listed.insert(describe(variant.path, variant.stage, variant.defines)).second)
+            {
+                continue;
+            }
+            for (const gpu::shader_target target : targets)
+            {
+                units.push_back(variant_unit{&variant, target});
+            }
+        }
+        return units;
+    }
+
+    // Runs @p run for every index below @p count, @p jobs at once (the hardware's threads when 0), the calling
+    // thread among them. A unit's exception is its own to catch: one that escapes is logged.
+    void run_units(std::size_t count, unsigned int jobs, const std::function<void(std::size_t)>& run)
+    {
+        unsigned int threads = jobs != 0 ? jobs : std::max(1u, std::thread::hardware_concurrency());
+        threads = static_cast<unsigned int>(std::min<std::size_t>(threads, count));
+        std::atomic<std::size_t> next{0};
+        const auto work = [&]
+        {
+            for (std::size_t at = next.fetch_add(1); at < count; at = next.fetch_add(1))
+            {
+                try
+                {
+                    run(at);
+                }
+                catch (const std::exception& error)
+                {
+                    LOG_ERR("a unit failed: %s", error.what());
+                }
+            }
+        };
+        std::vector<std::thread> workers;
+        for (unsigned int i = 1; i < threads; ++i)
+        {
+            workers.emplace_back(work);
+        }
+        work();
+        for (std::thread& worker : workers)
+        {
+            worker.join();
+        }
+    }
+
     // Mounts the content roots and readies the compiler to compile each variant as the engine resolves it.
     void prepare_compiler(const std::vector<std::filesystem::path>& content_roots)
     {
@@ -377,7 +450,8 @@ namespace
     // build compiles at run time. 0 when every one was written, 1 when one failed, 2 when a manifest does not read.
     int write_cache(const std::filesystem::path& directory,
                     const std::vector<std::filesystem::path>& manifest_files,
-                    const std::vector<std::filesystem::path>& content_roots)
+                    const std::vector<std::filesystem::path>& content_roots,
+                    unsigned int jobs)
     {
         std::vector<manifest_variant> variants;
         for (const std::filesystem::path& manifest_file : manifest_files)
@@ -401,32 +475,29 @@ namespace
 #if defined(ALPHAENGINE_SHADERC_DXIL)
         targets.push_back(gpu::shader_target::dxil);
 #endif
-        bool failed = false;
-        std::size_t written = 0;
-        std::set<std::string> listed;
-        for (const auto& [path, stage, defines] : variants)
-        {
-            if (!listed.insert(describe(path, stage, defines)).second)
-            {
-                continue;
-            }
-            for (const gpu::shader_target target : targets)
-            {
-                try
-                {
-                    gpu::compile_library_shader(path, stage, defines, target);
-                    ++written;
-                }
-                catch (const std::exception& e)
-                {
-                    LOG_ERR("%s %s: %s",
-                            describe(path, stage, defines).c_str(),
-                            std::string{gpu::shader_target_name(target)}.c_str(),
-                            e.what());
-                    failed = true;
-                }
-            }
-        }
+        std::atomic<bool> failed{false};
+        std::atomic<std::size_t> written{0};
+        const std::vector<variant_unit> units = units_of(variants, targets);
+        run_units(units.size(),
+                  jobs,
+                  [&](std::size_t index)
+                  {
+                      const auto& [path, stage, defines] = *units[index].variant;
+                      const gpu::shader_target target = units[index].target;
+                      try
+                      {
+                          gpu::compile_library_shader(path, stage, defines, target);
+                          ++written;
+                      }
+                      catch (const std::exception& e)
+                      {
+                          LOG_ERR("%s %s: %s",
+                                  describe(path, stage, defines).c_str(),
+                                  std::string{gpu::shader_target_name(target)}.c_str(),
+                                  e.what());
+                          failed = true;
+                      }
+                  });
         gpu::set_shader_binary_store(nullptr);
         if (store.failed())
         {
@@ -437,7 +508,7 @@ namespace
         {
             return 1;
         }
-        LOG_INF("%zu shader binaries written into %s", written, directory.string().c_str());
+        LOG_INF("%zu shader binaries written into %s", written.load(), directory.string().c_str());
         return 0;
     }
 #endif
@@ -449,6 +520,7 @@ int main(int argc, char** argv)
     std::vector<std::filesystem::path> content_roots;
     std::optional<std::filesystem::path> depfile;
     std::optional<std::filesystem::path> cache_out;
+    unsigned int jobs = 0;
     std::vector<std::string_view> positional;
     for (int i = 1; i < argc; ++i)
     {
@@ -474,6 +546,15 @@ int main(int argc, char** argv)
         {
             cache_out.emplace(argv[++i]);
         }
+        else if (argument == "--jobs" && i + 1 < argc)
+        {
+            const std::string_view value{argv[++i]};
+            if (std::from_chars(value.data(), value.data() + value.size(), jobs).ec != std::errc{})
+            {
+                std::fputs(k_usage, stderr);
+                return 2;
+            }
+        }
         else
         {
             positional.push_back(argument);
@@ -489,7 +570,7 @@ int main(int argc, char** argv)
     if (cache_out.has_value())
     {
 #if defined(ALPHAENGINE_TOOLS)
-        return write_cache(*cache_out, {positional.begin(), positional.end()}, content_roots);
+        return write_cache(*cache_out, {positional.begin(), positional.end()}, content_roots, jobs);
 #else
         LOG_ERR("--cache-out: this alpha_shaderc is not a tools build (Debug, Development), so it does not compile "
                 "as a tools build does");
@@ -520,9 +601,6 @@ int main(int argc, char** argv)
     }
     prepare_compiler(content_roots);
 
-    std::vector<compiled_variant> compiled;
-    compiled.reserve(variants.size() * 2);
-    bool failed = false;
     // The code every variant is compiled to, each under its own key: SPIR-V
     // for the Vulkan and Metal backends, DXIL for the Direct3D 12 one and
     // WGSL, Tint's translation of the SPIR-V, for the WebGPU one, as the
@@ -537,17 +615,18 @@ int main(int argc, char** argv)
 #if defined(ALPHAENGINE_SHADERC_WGSL)
     targets.push_back(gpu::shader_target::wgsl);
 #endif
-    // A variant listed by more than one manifest (the engine's and a
-    // game's) is compiled once.
-    std::set<std::string> listed;
-    for (const auto& [path, stage, defines] : variants)
-    {
-        if (!listed.insert(describe(path, stage, defines)).second)
+    // Each variant and target is a unit, compiled on jobs threads into a slot of its own; the table is sorted by key
+    // after, so it is the same whatever the number of jobs.
+    const std::vector<variant_unit> units = units_of(variants, targets);
+    std::vector<std::optional<compiled_variant>> results(units.size());
+    std::atomic<bool> failed{false};
+    run_units(
+        units.size(),
+        jobs,
+        [&](std::size_t index)
         {
-            continue;
-        }
-        for (const gpu::shader_target target : targets)
-        {
+            const auto& [path, stage, defines] = *units[index].variant;
+            const gpu::shader_target target = units[index].target;
             compiled_variant variant;
             variant.description = describe(path, stage, defines) + " " + std::string{gpu::shader_target_name(target)};
             try
@@ -563,7 +642,7 @@ int main(int argc, char** argv)
                     if (!unsupported.empty())
                     {
                         LOG_DBG("%s: left out, WebGPU has no %s", variant.description.c_str(), unsupported.c_str());
-                        continue;
+                        return;
                     }
                 }
 #endif
@@ -580,9 +659,17 @@ int main(int argc, char** argv)
             {
                 LOG_ERR("%s: %s", variant.description.c_str(), e.what());
                 failed = true;
-                continue;
+                return;
             }
-            compiled.push_back(std::move(variant));
+            results[index] = std::move(variant);
+        });
+    std::vector<compiled_variant> compiled;
+    compiled.reserve(results.size());
+    for (std::optional<compiled_variant>& result : results)
+    {
+        if (result.has_value())
+        {
+            compiled.push_back(std::move(*result));
         }
     }
 

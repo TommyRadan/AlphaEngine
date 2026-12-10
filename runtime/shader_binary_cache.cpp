@@ -3,6 +3,7 @@
 
 #include <runtime/shader_binary_cache.hpp>
 
+#include <mutex>
 #include <system_error>
 #include <utility>
 
@@ -37,8 +38,9 @@ namespace runtime
 
     std::optional<shader_binary_cache::found> shader_binary_cache::get(std::string_view key)
     {
-        // The cache counts a hit its shared layer served; the compiles run on one thread, so the count moving over
-        // this call says it was this one.
+        // The cache counts a hit its shared layer served; the lock keeps the other compiles' gets out, so the count
+        // moving over this call says it was this one.
+        const std::lock_guard lock{m_mutex};
         const std::size_t shared_before = m_cache.shared_hits();
         if (std::optional<std::vector<std::byte>> bytes = m_cache.get(key); bytes.has_value())
         {
@@ -60,6 +62,7 @@ namespace runtime
 
     void shader_binary_cache::put(std::string_view key, std::span<const std::byte> bytes)
     {
+        const std::lock_guard lock{m_mutex};
         m_cache.put(key, bytes);
     }
 } // namespace runtime
