@@ -451,6 +451,7 @@ function component:valid() end
 -- A mesh component also has morph_target_count(), morph_target(name), morph_weight(target) and
 -- set_morph_weight(target, weight); an animator set_graph(path), has_graph(), set_float(name, v),
 -- set_int(name, v), set_bool(name, v), set_trigger(name), reset_trigger(name), parameter(name),
+-- set_rig(path), set_rig_input(name, value),
 -- state(layer), set_state(name, layer, fade, blend), inertialize(duration), set_desired_velocity(v, facing),
 -- set_trajectory(points), layer_weight(layer), set_layer_weight(layer, w),
 -- set_root_motion(target, mode), root_motion(), set_ik_target(name, target, weight, rotation), retarget(model, options),
@@ -588,6 +589,15 @@ function animator:state(layer) end
 ---@param fade number?
 ---@param blend "cross_fade"|"inertialize"|nil
 function animator:set_state(name, layer, fade, blend) end
+--- Runs a rig graph (a .rig.json asset, by path or GUID) over the pose the animation graph evaluates to; nil
+--- takes it off. An error when it cannot be read or the animator has no skeleton.
+---@param path string?
+function animator:set_rig(path) end
+--- Sets an input of the rig graph: a number for a scalar input, a vec3 for a vector input (in the model's
+--- space) or a point input (a world position). An error without a rig or such an input.
+---@param name string
+---@param value number|vec3
+function animator:set_rig_input(name, value) end
 --- Decays the pose from what showed to what the graph plays over duration seconds (0 snaps).
 ---@param duration number
 function animator:inertialize(duration) end

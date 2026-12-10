@@ -463,6 +463,12 @@ root motion is scaled and turned with them, so a root-motion character moves as 
 a `stop` state stands where the clip has as far left to travel as the parameter says, the distance to a mark, playing on by time with the distance pulling it ahead, so a root-motion stop lands on its mark;
 a `start` state stands where the clip has travelled as far as the parameter says, the distance gameplay has moved the character since it set off.
 
+**Rig graphs** (`rig_graph.hpp`, a `.rig.json` asset the asset database gives a GUID and the cook copies, read with `load_rig_graph` or, by path or GUID, `load_rig_graph_reference`): procedural motion as data, a list of nodes run in order over the pose
+— forward kinematics (getting, setting and turning joints in model or local space), the two-bone, look-at, FABRIK and full-body solvers, constraints (aim, parent, copy position, rotation or scale, limit) and maths on scalars and vectors —
+whose operands are literals, the rig's inputs (scalars, model-space vectors, and points a world position gives), earlier nodes' outputs or the animation graph's parameters;
+`animator_component::set_rig` runs one through a `rig_instance` of its own after its graph's evaluation, at each step on the job pool, its point inputs taken into the skeleton's model space before the step on the main thread (`prepare_rig`, run by `advance_animators`),
+and writes the joints it moves to their bound nodes as the clips' are; Lua's animator `set_rig` and `set_rig_input` reach it.
+
 **Retargeting** (`retarget.hpp`): a `retargeter` plays one skeleton's poses and clips on another of other proportions, joint names and joint axes through the humanoid rig both map,
 each shared bone turned in the target's model space by the turn its source bone makes from its bind pose, seen through the turn from the source's bind frame onto the target's,
 the hips moved as the source's scaled by the ratio of the hips' heights, and with `plant_feet` each leg turned by two-bone IK so its foot goes where the source's foot goes, scaled the same way,

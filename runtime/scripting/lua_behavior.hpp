@@ -377,6 +377,11 @@
  *   a @c .animgraph.json file named by its path or its GUID, over the
  *   animator's skeleton and clips, @c nil goes back to the clips; an error
  *   when it cannot be read or played),
+ *   @c set_rig(reference) (runs the rig graph asset, a @c .rig.json file
+ *   named by its path or GUID, over the graph's pose, @c nil takes it off;
+ *   runtime/animation/rig_graph.hpp), @c set_rig_input(name, value) (a
+ *   number for a scalar input, a @c vec3 for a vector input or a point
+ *   input's world position),
  *   @c has_graph(), @c set_float(name, v), @c set_int(name, v),
  *   @c set_bool(name, v), @c set_trigger(name), @c reset_trigger(name),
  *   @c parameter(name) (a boolean for a bool or trigger, else a number),
