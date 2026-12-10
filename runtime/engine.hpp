@@ -79,6 +79,7 @@ namespace runtime
 {
     class audio_middleware;
     class frame_capture;
+    class sound_player;
     struct debris_pool;
     struct scene;
     struct scene_manager;
@@ -327,6 +328,8 @@ namespace runtime
         // The audio middleware playing in place of the mixer, when one was
         // set and came up; null otherwise (engine_services::audio_middleware).
         std::unique_ptr<runtime::audio_middleware> audio_middleware;
+        // Plays sound containers through the mixer (engine_services::sounds).
+        std::unique_ptr<runtime::sound_player> sounds;
 #endif
         std::unique_ptr<core::input> input;
         std::unique_ptr<platform::window> window;

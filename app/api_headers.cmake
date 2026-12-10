@@ -43,6 +43,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     assets/reflection_capture.hpp
     assets/sdf_font.hpp
     assets/sequence.hpp
+    assets/sound_container.hpp
     assets/state_tree.hpp
     assets/string_table.hpp
     assets/tangent.hpp
@@ -303,5 +304,6 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/scheduler.hpp
     runtime/scripting/lua_behavior.hpp
     runtime/scripting/script_host.hpp
+    runtime/sound_player.hpp
     runtime/ui_instance.hpp
 )

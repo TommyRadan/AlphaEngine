@@ -192,7 +192,12 @@
  *   @c "quietest", @c "farthest", @c "lowest_priority" or @c "refuse"),
  *   @c voice_counts() gives the voices playing as @c {real, virtual}, and
  *   @c max_voices() and @c set_max_voices(n) read and set how many the mix
- *   plays at once (the rest virtual); @c save_settings() writes the
+ *   plays at once (the rest virtual); @c play_sound(path, [options]) plays a
+ *   sound container (assets/sound_container.hpp, runtime/sound_player.hpp)
+ *   and gives a @c sound_instance (@c stop(), @c playing, @c voices,
+ *   @c set_parameter, @c parameter, @c set_switch, @c set_position,
+ *   @c set_gain), and @c set_switch(name, value) and @c switch(name) set and
+ *   read a switch's global value; @c save_settings() writes the
  *   built-in buses' volumes and the spatialization to the user's settings
  *   file for the next start; @c middleware() names the audio middleware
  *   playing in place of the mixer (runtime/audio_middleware.hpp; @c nil for
@@ -545,7 +550,10 @@
  *   an audio source: @c play(), @c stop(),
  *   @c playing, @c gain, @c pitch, @c priority (0 to 255),
  *   @c concurrency (the group it plays in, by name), the read-only
- *   @c virtual, @c bus (the mixer bus it plays into,
+ *   @c virtual, @c sound (the sound container it plays in place of its
+ *   clip, by path), @c set_parameter(name, value), @c parameter(name) and
+ *   @c set_switch(name, value) (its sound's blend parameters and switches),
+ *   @c bus (the mixer bus it plays into,
  *   by name), @c min_distance, @c max_distance, @c rolloff, @c curve
  *   (@c "linear", @c "inverse", @c "exponential" or @c "custom") and
  *   @c curve_points (a custom curve's, at most eight @c vec2s of a

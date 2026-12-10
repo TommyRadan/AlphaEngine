@@ -62,8 +62,11 @@
 
 #include <alpha/config.hpp>
 #if ALPHA_WITH_AUDIO
+#include <assets/sound_container.hpp>
 #include <runtime/components/audio_event_component.hpp>
 #include <runtime/components/audio_source_component.hpp>
+#include <runtime/scene_assets.hpp>
+#include <runtime/sound_player.hpp>
 #endif
 #if ALPHA_WITH_PHYSICS
 #include <runtime/components/buoyancy_component.hpp>
@@ -1582,6 +1585,40 @@ namespace
                                             { self.resolve().set_concurrency(group); });
         type["virtual"] =
             sol::readonly_property([](const audio_source_ref& self) { return self.resolve().is_virtual(); });
+        type["sound"] = sol::property(
+            [](const audio_source_ref& self)
+            {
+                const std::shared_ptr<const assets::sound_container>& sound = self.resolve().sound();
+                return sound != nullptr ? runtime::file_reference(sound->key) : std::string{};
+            },
+            [](const audio_source_ref& self, const std::string& reference)
+            {
+                runtime::audio_source_component& source = self.resolve();
+                if (reference.empty())
+                {
+                    source.set_sound(nullptr);
+                    return;
+                }
+                const runtime::engine_services* services = runtime::services_of(self.owner.resolve());
+                std::shared_ptr<const assets::sound_container> sound =
+                    services != nullptr && services->sounds != nullptr ? services->sounds->load(reference) : nullptr;
+                if (sound == nullptr)
+                {
+                    raise("'" + reference + "' is no sound container");
+                }
+                source.set_sound(std::move(sound));
+            });
+        type["set_parameter"] =
+            runtime::scripting::function_member(type.lua_state(),
+                                                [](const audio_source_ref& self, const std::string& name, float value)
+                                                { self.resolve().set_parameter(name, value); });
+        type["parameter"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const audio_source_ref& self, const std::string& name) { return self.resolve().parameter(name); });
+        type["set_switch"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const audio_source_ref& self, const std::string& name, const std::string& value)
+            { self.resolve().set_switch(name, value); });
         type["pitch"] =
             sol::property([](const audio_source_ref& self) { return self.resolve().pitch(); },
                           [](const audio_source_ref& self, float pitch) { self.resolve().set_pitch(pitch); });

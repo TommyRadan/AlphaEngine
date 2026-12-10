@@ -39,6 +39,7 @@ target_sources(alpha_tests PRIVATE
     scatter_tests.cpp
     sequence_tests.cpp
     skin_bounds_tests.cpp
+    sound_container_tests.cpp
     state_tree_tests.cpp
     string_table_tests.cpp
     terrain_edit_tests.cpp

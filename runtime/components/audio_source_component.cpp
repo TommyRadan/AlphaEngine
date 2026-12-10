@@ -16,6 +16,7 @@
 #include <core/log.hpp>
 #include <runtime/engine_services.hpp>
 #include <runtime/node.hpp>
+#include <runtime/sound_player.hpp>
 
 namespace
 {
@@ -38,6 +39,7 @@ void runtime::audio_source_component::on_attach(node& owner)
 {
     const engine_services* services = services_of(owner);
     m_audio = services != nullptr ? services->audio : nullptr;
+    m_sounds = services != nullptr ? services->sounds : nullptr;
     m_position = owner.world_position();
     if (m_config.play_on_attach)
     {
@@ -55,6 +57,10 @@ void runtime::audio_source_component::sync(node& owner)
             audio->set_position(m_voice, audio->local_position(m_position));
         }
     }
+    if (m_config.spatial && m_instance.valid() && m_sounds != nullptr)
+    {
+        m_sounds->set_position(m_instance, m_position);
+    }
 }
 
 void runtime::audio_source_component::on_destroy()
@@ -65,6 +71,10 @@ void runtime::audio_source_component::on_destroy()
 void runtime::audio_source_component::on_active_changed(node& owner, bool active)
 {
     (void)owner;
+    if (m_instance.valid() && m_sounds != nullptr)
+    {
+        m_sounds->set_paused(m_instance, !active);
+    }
     if (!m_voice.valid())
     {
         return;
@@ -77,6 +87,11 @@ void runtime::audio_source_component::on_active_changed(node& owner, bool active
 
 void runtime::audio_source_component::play()
 {
+    if (m_config.sound != nullptr)
+    {
+        play_sound(m_config.sound);
+        return;
+    }
     if (m_config.clip == nullptr)
     {
         return;
@@ -89,11 +104,50 @@ void runtime::audio_source_component::play()
 
     // Retriggering an already-playing source replaces its voice rather than
     // layering a second one.
-    if (m_voice.valid())
-    {
-        audio->stop(m_voice);
-    }
+    stop();
+    m_voice = audio->play(play_params(*audio));
+    // A new voice starts open: hand it the occlusion again.
+    m_posted_occlusion = -1.0f;
+}
 
+void runtime::audio_source_component::play_sound(const std::shared_ptr<const assets::sound_container>& sound)
+{
+    core::audio* audio = m_audio;
+    if (sound == nullptr || audio == nullptr || m_sounds == nullptr)
+    {
+        return;
+    }
+    stop();
+    m_instance = m_sounds->play(sound, play_params(*audio), m_controls);
+    m_posted_occlusion = -1.0f;
+}
+
+void runtime::audio_source_component::set_parameter(const std::string& name, float value)
+{
+    m_controls.parameters[name] = value;
+    if (m_instance.valid() && m_sounds != nullptr)
+    {
+        m_sounds->set_parameter(m_instance, name, value);
+    }
+}
+
+float runtime::audio_source_component::parameter(const std::string& name) const
+{
+    const auto found = m_controls.parameters.find(name);
+    return found != m_controls.parameters.end() ? found->second : 0.0f;
+}
+
+void runtime::audio_source_component::set_switch(const std::string& name, const std::string& value)
+{
+    m_controls.switches[name] = value;
+    if (m_instance.valid() && m_sounds != nullptr)
+    {
+        m_sounds->set_switch(m_instance, name, value);
+    }
+}
+
+core::audio_play_params runtime::audio_source_component::play_params(const core::audio& audio) const
+{
     core::audio_play_params params;
     params.clip = m_config.clip;
     params.gain = m_config.gain;
@@ -101,26 +155,24 @@ void runtime::audio_source_component::play()
     params.loop = m_config.loop;
     params.pan = m_config.pan;
     params.spatial = m_config.spatial;
-    params.position = audio->local_position(m_position);
+    params.position = audio.local_position(m_position);
     params.min_distance = m_config.min_distance;
     params.max_distance = m_config.max_distance;
     params.rolloff = m_config.rolloff;
     params.curve = m_config.curve;
     params.curve_points = m_config.curve_points;
-    params.bus = bus_of(*audio, m_config.bus);
+    params.bus = bus_of(audio, m_config.bus);
     params.priority = m_config.priority;
     if (!m_config.concurrency.empty())
     {
-        params.concurrency = audio->find_concurrency(m_config.concurrency);
+        params.concurrency = audio.find_concurrency(m_config.concurrency);
         if (params.concurrency == 0)
         {
             LOG_WRN("runtime::audio_source_component: no concurrency group '%s'; it plays in none",
                     m_config.concurrency.c_str());
         }
     }
-    m_voice = audio->play(params);
-    // A new voice starts open: hand it the occlusion again.
-    m_posted_occlusion = -1.0f;
+    return params;
 }
 
 void runtime::audio_source_component::set_bus(std::string bus)
@@ -155,6 +207,14 @@ bool runtime::audio_source_component::is_virtual() const
 
 void runtime::audio_source_component::stop()
 {
+    if (m_instance.valid())
+    {
+        if (m_sounds != nullptr)
+        {
+            m_sounds->stop(m_instance);
+        }
+        m_instance = sound_instance_id{};
+    }
     if (!m_voice.valid())
     {
         return;
@@ -168,6 +228,10 @@ void runtime::audio_source_component::stop()
 
 bool runtime::audio_source_component::is_playing() const
 {
+    if (m_instance.valid())
+    {
+        return m_sounds != nullptr && m_sounds->is_playing(m_instance);
+    }
     if (!m_voice.valid())
     {
         return false;
@@ -179,6 +243,10 @@ bool runtime::audio_source_component::is_playing() const
 void runtime::audio_source_component::set_gain(float gain)
 {
     m_config.gain = gain;
+    if (m_instance.valid() && m_sounds != nullptr)
+    {
+        m_sounds->set_gain(m_instance, gain);
+    }
     if (m_voice.valid())
     {
         if (core::audio* audio = m_audio)
@@ -291,12 +359,26 @@ void runtime::audio_source_component::apply_occlusion(float target, float delta_
     {
         m_occlusion = goal;
     }
-    if (!m_voice.valid() || m_audio == nullptr || std::abs(m_occlusion - m_posted_occlusion) < 1e-4f)
+    if (m_audio == nullptr)
     {
         return;
     }
     const occlusion_shaping shaping =
         shape_occlusion(m_occlusion, m_config.occlusion_gain_db, m_config.occlusion_cutoff);
+    // A sound's instance starts voices as it plays, each open, so all of
+    // them are handed the occlusion every frame.
+    if (m_instance.valid() && m_sounds != nullptr)
+    {
+        for (const core::audio_voice_id voice : m_sounds->voices(m_instance))
+        {
+            m_audio->set_occlusion(voice, shaping.gain, shaping.cutoff);
+        }
+        return;
+    }
+    if (!m_voice.valid() || std::abs(m_occlusion - m_posted_occlusion) < 1e-4f)
+    {
+        return;
+    }
     m_audio->set_occlusion(m_voice, shaping.gain, shaping.cutoff);
     m_posted_occlusion = m_occlusion;
 }

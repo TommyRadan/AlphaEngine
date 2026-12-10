@@ -28,6 +28,7 @@
 #include <runtime/scene_manager.hpp>
 #if ALPHA_WITH_AUDIO
 #include <runtime/components/audio_source_component.hpp>
+#include <runtime/sound_player.hpp>
 #endif
 
 namespace runtime
@@ -356,7 +357,15 @@ namespace runtime
 #if ALPHA_WITH_AUDIO
                     if (audio_source_component* source = target->get_component<audio_source_component>())
                     {
-                        source->play();
+                        const engine_services* services = services_of(owner);
+                        if (key->name.empty())
+                        {
+                            source->play();
+                        }
+                        else if (services != nullptr && services->sounds != nullptr)
+                        {
+                            source->play_sound(services->sounds->load(key->name));
+                        }
                     }
                     else
                     {

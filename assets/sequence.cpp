@@ -88,7 +88,7 @@ namespace assets
             case sequence_track_kind::animation:
                 return field == "clip" || field == "fade" || field == "loop";
             case sequence_track_kind::audio:
-                return false;
+                return field == "sound";
             case sequence_track_kind::event:
                 return field == "event";
             }
@@ -202,7 +202,20 @@ namespace assets
                 return true;
             }
             case sequence_track_kind::audio:
+            {
+                const auto found = entry.find("sound");
+                if (found == entry.end())
+                {
+                    return true;
+                }
+                if (!found->is_string() || found->get<std::string>().empty())
+                {
+                    error = "a key's sound is not a sound container's path or GUID";
+                    return false;
+                }
+                key.name = found->get<std::string>();
                 return true;
+            }
             }
             return false;
         }

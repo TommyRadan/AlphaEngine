@@ -80,6 +80,8 @@ if(ALPHAENGINE_WITH_AUDIO)
     target_sources(alpha_world PRIVATE
         audio_middleware.cpp
         audio_middleware.hpp
+        sound_player.cpp
+        sound_player.hpp
     )
 endif()
 if(ALPHAENGINE_WITH_NETWORKING)

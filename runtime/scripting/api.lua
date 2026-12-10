@@ -1000,6 +1000,7 @@ function soft_body:particle_position(index) end
 ---@field priority integer how much it matters, 0 to 255 (128 by default), when the mixer chooses the real voices
 ---@field concurrency string the concurrency group it plays in from its next play, by name; empty for none
 ---@field virtual boolean read only: whether its voice plays virtually, silent while more important ones play
+---@field sound string the sound container it plays in place of its clip, by path; empty for none
 ---@field bus string the mixer bus it plays into, by name
 ---@field min_distance number a spatial source's full gain at or inside this distance
 ---@field max_distance number where the linear curve reaches silence and the others stop falling
@@ -1016,6 +1017,38 @@ function soft_body:particle_position(index) end
 local audio_source = {}
 function audio_source:play() end
 function audio_source:stop() end
+--- Sets a blend parameter its sound reads, live while it plays.
+---@param name string
+---@param value number
+function audio_source:set_parameter(name, value) end
+--- A blend parameter set on it; 0 when unset.
+---@param name string
+---@return number
+function audio_source:parameter(name) end
+--- Sets its own value of a switch its sound reads, from the switch's next choice.
+---@param name string
+---@param value string
+function audio_source:set_switch(name, value) end
+
+--- A play of a sound container (audio.play_sound).
+---@class sound_instance
+---@field playing boolean read only: whether a voice of it plays or waits to start
+---@field voices integer read only: its voices playing now
+local sound_instance = {}
+function sound_instance:stop() end
+---@param name string
+---@param value number
+function sound_instance:set_parameter(name, value) end
+---@param name string
+---@return number
+function sound_instance:parameter(name) end
+---@param name string
+---@param value string
+function sound_instance:set_switch(name, value) end
+---@param position vec3
+function sound_instance:set_position(position) end
+---@param gain number
+function sound_instance:set_gain(gain) end
 
 --- An event of the audio middleware (FMOD, Wwise) a plugin plays in place of the mixer.
 ---@class audio_event
@@ -1239,6 +1272,21 @@ function audio.binaural_voices() end
 ---@param max_voices integer
 ---@param rule? "oldest"|"quietest"|"farthest"|"lowest_priority"|"refuse"
 function audio.define_concurrency(name, max_voices, rule) end
+--- Plays a sound container (a .sound.json path or GUID): at a position, spatially, when options give one, with
+--- options' gain, pitch, min_distance, max_distance, priority, bus, parameters (name = value) and switches
+--- (name = value). Nil when it started nothing (a switch with no child for its value).
+---@param sound string
+---@param options? { position: vec3?, gain: number?, pitch: number?, min_distance: number?, max_distance: number?, priority: integer?, bus: string?, parameters: table<string, number>?, switches: table<string, string>? }
+---@return sound_instance?
+function audio.play_sound(sound, options) end
+--- Sets the global value of a switch, which every sound's switch of that name reads where its source sets none.
+---@param name string
+---@param value string
+function audio.set_switch(name, value) end
+--- The global value of a switch; empty when unset.
+---@param name string
+---@return string
+function audio.switch(name) end
 --- The voices playing now: those the mix plays and those virtual, silent until one is important enough.
 ---@return {real: integer, virtual: integer}
 function audio.voice_counts() end

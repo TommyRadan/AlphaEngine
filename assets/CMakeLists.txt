@@ -95,6 +95,8 @@ target_sources(alpha_assets PRIVATE
     sequence.hpp
     skin_bounds.cpp
     skin_bounds.hpp
+    sound_container.cpp
+    sound_container.hpp
     state_tree.cpp
     state_tree.hpp
     string_table.cpp

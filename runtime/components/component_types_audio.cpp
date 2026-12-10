@@ -5,7 +5,7 @@
  * @file component_types_audio.cpp
  * @brief Registers the audio components (with the engine's audio).
  *
- * - @c "audio_source": the clip as a VFS path and how it plays;
+ * - @c "audio_source": the clip, or the sound container, as a VFS path and how it plays;
  *   @c "audio_listener" has no settings.
  */
 
@@ -17,6 +17,7 @@
 #include <string>
 #include <vector>
 
+#include <assets/sound_container.hpp>
 #include <core/audio/audio.hpp>
 #include <core/audio/audio_clip.hpp>
 #include <core/log.hpp>
@@ -29,6 +30,7 @@
 #include <runtime/engine_services.hpp>
 #include <runtime/reflection.hpp>
 #include <runtime/scene_assets.hpp>
+#include <runtime/sound_player.hpp>
 
 namespace
 {
@@ -68,6 +70,31 @@ namespace
             return std::nullopt;
         }
         return clip;
+    }
+
+    std::string sound_reference(const std::shared_ptr<const assets::sound_container>& sound)
+    {
+        return sound != nullptr && !sound->key.empty() ? runtime::file_reference(sound->key) : std::string{};
+    }
+
+    std::optional<std::shared_ptr<const assets::sound_container>> load_sound(const std::string& reference,
+                                                                             const runtime::engine_services* services)
+    {
+        if (reference.empty())
+        {
+            return std::shared_ptr<const assets::sound_container>{};
+        }
+        if (services == nullptr || services->sounds == nullptr)
+        {
+            LOG_WRN("runtime::audio_source_component: no sound player to load sound '%s' with", reference.c_str());
+            return std::nullopt;
+        }
+        std::shared_ptr<const assets::sound_container> sound = services->sounds->load(reference);
+        if (sound == nullptr)
+        {
+            return std::nullopt;
+        }
+        return sound;
     }
 
     bool is_spatial(const audio_source_component& source)
@@ -121,6 +148,12 @@ namespace
         registry.register_component<audio_source_component>("audio_source")
             .field("clip", &audio_source_component::clip, &audio_source_component::set_clip, clip_reference, load_clip)
             .asset("audio")
+            .field("sound",
+                   &audio_source_component::sound,
+                   &audio_source_component::set_sound,
+                   sound_reference,
+                   load_sound)
+            .asset("sound")
             .field("gain", &audio_source_component::gain, &audio_source_component::set_gain)
             .field("pitch", &audio_source_component::pitch, &audio_source_component::set_pitch)
             .field("loop", &audio_source_component::loop, &audio_source_component::set_loop)

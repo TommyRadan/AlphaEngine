@@ -18,12 +18,18 @@
 #include <core/export.hpp>
 #include <core/math/dvec3.hpp>
 #include <core/math/vec3.hpp>
+#include <runtime/sound_player.hpp>
 
 namespace core
 {
     struct audio;
     struct audio_clip;
 } // namespace core
+
+namespace assets
+{
+    struct sound_container;
+} // namespace assets
 
 namespace runtime
 {
@@ -68,6 +74,9 @@ namespace runtime
         struct config
         {
             std::shared_ptr<core::audio_clip> clip;
+            // A sound container (assets/sound_container.hpp) the source plays in place of the clip when set,
+            // through the engine's sound player (runtime/sound_player.hpp).
+            std::shared_ptr<const assets::sound_container> sound;
             float gain{1.0f};
             float pitch{1.0f}; // playback-rate multiplier; 1 = the clip's original speed and pitch
             bool loop{false};
@@ -125,15 +134,16 @@ namespace runtime
         void on_active_changed(node& owner, bool active);
 
         /**
-         * @brief Starts (or restarts) playback of @ref config::clip. No-op if it has none, or before the
-         *        component is attached to a node of a scene with an audio mixer (see @ref on_attach).
+         * @brief Starts (or restarts) playback of @ref config::sound when set, else of @ref config::clip. No-op if
+         *        it has neither, or before the component is attached to a node of a scene with an audio mixer
+         *        (see @ref on_attach).
          */
         void play();
 
         /** @brief Stops playback. No-op if nothing is playing. */
         void stop();
 
-        /** @brief Whether this source's voice is still playing (or paused). */
+        /** @brief Whether this source's voice, or its sound's instance, is still playing (or paused). */
         bool is_playing() const;
 
         void set_clip(std::shared_ptr<core::audio_clip> clip) noexcept
@@ -215,6 +225,35 @@ namespace runtime
         /** @brief Whether the source's voice plays virtually: silent while more important voices hold the mix. */
         bool is_virtual() const;
 
+        /** @brief Sets the sound container the source plays in place of its clip from its next @ref play; null for
+         * none. */
+        void set_sound(std::shared_ptr<const assets::sound_container> sound) noexcept
+        {
+            m_config.sound = std::move(sound);
+        }
+        const std::shared_ptr<const assets::sound_container>& sound() const noexcept
+        {
+            return m_config.sound;
+        }
+
+        /**
+         * @brief Plays @p sound now as this source plays (its position, gain,
+         *        distance curve, bus, priority, parameters and switches),
+         *        replacing what it plays, without making it the source's own
+         *        sound. A sequence's audio key that names a sound plays it so.
+         */
+        void play_sound(const std::shared_ptr<const assets::sound_container>& sound);
+
+        /** @brief Sets the value of the blend parameter @p name the source's sound reads, live while it plays. */
+        void set_parameter(const std::string& name, float value);
+
+        /** @brief The value of the blend parameter @p name set on the source; 0 when unset. */
+        float parameter(const std::string& name) const;
+
+        /** @brief Sets the source's own value of the switch @p name, which its sound's switches read from their next
+         * choice. */
+        void set_switch(const std::string& name, const std::string& value);
+
         /**
          * @brief Changes the distances and rolloff of the distance curve,
          *        live if a voice is currently playing; the curve keeps its shape.
@@ -263,11 +302,19 @@ namespace runtime
         }
 
     private:
+        // The play parameters of a voice or sound of this source, from its settings.
+        core::audio_play_params play_params(const core::audio& audio) const;
+
         config m_config;
         // The mixer of the engine whose scene the owner belongs to, taken in
         // on_attach; null before that, or without one.
         core::audio* m_audio{nullptr};
         core::audio_voice_id m_voice;
+        // The engine's sound player, taken in on_attach, the instance of a
+        // sound playing, and the parameters and switches it plays with.
+        sound_player* m_sounds{nullptr};
+        sound_instance_id m_instance;
+        sound_controls m_controls;
         core::math::dvec3 m_position;
         // The occlusion eased to so far, and the one last handed to the voice (-1 for none yet).
         float m_occlusion{0.0f};
