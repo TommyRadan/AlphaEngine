@@ -2148,18 +2148,24 @@ jobs:
           retention-days: 14
 
   # ---------------------------------------------------------------------------
-  # web: the web build (Emscripten, cmake/web.cmake), single-threaded, with
-  # the emsdk release EMSDK_VERSION names. The host tools (alpha_cook,
-  # alpha_shaderc) are built natively first and handed to the unit tests'
-  # build through ALPHAENGINE_HOST_TOOLS; the consumer games build their own
-  # (the external project cmake/web.cmake runs). The unit tests run under
-  # Node; the consumer games run 60 frames in headless Chromium on the null
-  # backend with --fail-on-error, served without cross-origin isolation
-  # (scripts/run_web_game.mjs).
+  # web: the web build (Emscripten, cmake/web.cmake), with WebAssembly
+  # threads and single-threaded (ALPHAENGINE_WEB_THREADS), with the emsdk
+  # release EMSDK_VERSION names. The host tools (alpha_cook, alpha_shaderc)
+  # are built natively first and handed to the unit tests' build through
+  # ALPHAENGINE_HOST_TOOLS; the consumer games build their own (the external
+  # project cmake/web.cmake runs). The unit tests run under Node; the
+  # consumer games run 60 frames in headless Chromium on the null backend
+  # with --fail-on-error (scripts/run_web_game.mjs), the threaded build on a
+  # cross-origin-isolated page and the single-threaded one on a page without
+  # the headers.
   # ---------------------------------------------------------------------------
   web:
-    name: web (single-threaded)
+    name: web (${{ matrix.threads == 'ON' && 'threaded' || 'single-threaded' }})
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        threads: ["ON", "OFF"]
     env:
       EMSDK_VERSION: "7.0.1"
       CCACHE_DIR: ${{ github.workspace }}/.ccache
@@ -2187,8 +2193,8 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ env.CCACHE_DIR }}
-          key: ccache-linux-web-${{ github.sha }}
-          restore-keys: ccache-linux-web-
+          key: ccache-linux-web-${{ matrix.threads }}-${{ github.sha }}
+          restore-keys: ccache-linux-web-${{ matrix.threads }}-
 
       - name: Build the host tools
         run: |
@@ -2207,6 +2213,7 @@ jobs:
           cmake --preset web \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DALPHAENGINE_WARNINGS_AS_ERRORS=ON \
+            -DALPHAENGINE_WEB_THREADS=${{ matrix.threads }} \
             -DALPHAENGINE_HOST_TOOLS="${PWD}/build-host/bin"
 
       - name: Build engine and unit tests
@@ -2225,6 +2232,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DALPHAENGINE_WARNINGS_AS_ERRORS=ON \
+            -DALPHAENGINE_WEB_THREADS=${{ matrix.threads }} \
             -DALPHAENGINE_HOST_C_COMPILER=gcc -DALPHAENGINE_HOST_CXX_COMPILER=g++
           cmake --build "${RUNNER_TEMP}/consumer"
 
@@ -2234,10 +2242,13 @@ jobs:
           npm install --no-save --no-audit --no-fund playwright@1.49.1
           npx playwright install --with-deps chromium
           bin="${RUNNER_TEMP}/consumer/bin"
+          # WebAssembly threads need a cross-origin-isolated page.
+          isolated=()
+          if [ "${{ matrix.threads }}" = "ON" ]; then isolated=(--isolated); fi
           for page in lua_game/alpha_consumer_lua.html native_game/alpha_consumer_native.html \
                       module_game/alpha_consumer_runner.html; do
             echo "::group::${page}"
-            node scripts/run_web_game.mjs "${bin}/${page}" -- --backend null --frames 60 --fail-on-error
+            node scripts/run_web_game.mjs "${bin}/${page}" "${isolated[@]}" -- --backend null --frames 60 --fail-on-error
             echo "::endgroup::"
           done
 
