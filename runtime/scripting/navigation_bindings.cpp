@@ -20,7 +20,7 @@
 #include <vector>
 
 #include <assets/navmesh_data.hpp>
-#include <core/math/vec3.hpp>
+#include <core/math/dvec3.hpp>
 #include <core/os/os.hpp>
 #include <core/vfs/vfs.hpp>
 #include <runtime/engine_services.hpp>
@@ -41,7 +41,7 @@ namespace
         return *host.services->navigation;
     }
 
-    sol::object point_or_nil(const sol::state_view& lua, const std::optional<math::vec3>& point)
+    sol::object point_or_nil(const sol::state_view& lua, const std::optional<math::dvec3>& point)
     {
         return point.has_value() ? sol::make_object(lua, *point) : sol::make_object(lua, sol::lua_nil);
     }
@@ -53,24 +53,24 @@ void runtime::scripting::bind_navigation(script_host::state& host)
     sol::table navigation = host.lua.create_named_table("navigation");
     navigation["ready"] = [owner]() { return navigation_of(*owner).ready(); };
     navigation["find_path"] =
-        [owner](const math::vec3& from, const math::vec3& to, sol::this_state state) -> sol::object
+        [owner](const math::dvec3& from, const math::dvec3& to, sol::this_state state) -> sol::object
     {
-        const std::vector<math::vec3> path = navigation_of(*owner).find_path(from, to);
+        const std::vector<math::dvec3> path = navigation_of(*owner).find_path(from, to);
         sol::state_view lua{state};
         if (path.empty())
         {
             return sol::make_object(lua, sol::lua_nil);
         }
         sol::table points = lua.create_table(static_cast<int>(path.size()), 0);
-        for (const math::vec3& point : path)
+        for (const math::dvec3& point : path)
         {
             points.add(point);
         }
         return points;
     };
-    navigation["nearest"] = [owner](const math::vec3& point, sol::this_state state)
+    navigation["nearest"] = [owner](const math::dvec3& point, sol::this_state state)
     { return point_or_nil(sol::state_view{state}, navigation_of(*owner).nearest_point(point)); };
-    navigation["raycast"] = [owner](const math::vec3& from, const math::vec3& to, sol::this_state state)
+    navigation["raycast"] = [owner](const math::dvec3& from, const math::dvec3& to, sol::this_state state)
     { return point_or_nil(sol::state_view{state}, navigation_of(*owner).raycast(from, to)); };
     navigation["rebuild"] = [owner]() { return navigation_of(*owner).rebuild(); };
     navigation["set_debug_draw"] = [owner](bool enabled) { navigation_of(*owner).set_debug_draw(enabled); };

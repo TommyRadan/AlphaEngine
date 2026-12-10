@@ -67,6 +67,7 @@
 
 #include <assets/env_query.hpp>
 #include <core/export.hpp>
+#include <core/math/dvec3.hpp>
 #include <core/math/vec3.hpp>
 #include <runtime/node_handle.hpp>
 
@@ -88,7 +89,9 @@ namespace runtime::ai
     /** @brief A context a query measures from: a position, a forward axis and the node it is, if any. */
     struct query_context
     {
-        core::math::vec3 position{};
+        /** @brief Where it is, in world space; doubles, so a query far from the world's origin measures as one near it.
+         */
+        core::math::dvec3 position{};
         /** @brief The forward axis (a @c direction test's reference); @c core::math::world_forward for a point. */
         core::math::vec3 forward{1.0f, 0.0f, 0.0f};
         /** @brief The node it stands for; its bodies are passed through by a line of sight from it. */
@@ -98,7 +101,8 @@ namespace runtime::ai
     /** @brief One candidate a query answers. */
     struct query_item
     {
-        core::math::vec3 position{};
+        /** @brief Where it is, in world space. */
+        core::math::dvec3 position{};
         /** @brief The node a @c nodes generator made it from; empty for a point. */
         node_handle node;
         /** @brief Its score: the sum of the scoring tests' weighted, normalised values. */

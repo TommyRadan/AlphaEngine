@@ -13,6 +13,7 @@
 #include <assets/env_query.hpp>
 #include <core/event_engine.hpp>
 #include <core/job_pool.hpp>
+#include <core/math/dvec3.hpp>
 #include <core/math/vec3.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <runtime/ai/env_query.hpp>
@@ -49,7 +50,8 @@ namespace
 
     struct world_fixture
     {
-        world_fixture()
+        // A world whose ground, boxes and querier stand @p at from the world's origin.
+        explicit world_fixture(const math::dvec3& at = {}) : offset{at}
         {
             physics.init(&events, jobs);
             services.physics = &physics;
@@ -57,6 +59,7 @@ namespace
             services.queries = &queries;
             scenes.init();
             owner = &scene().create_node(core::string_id{"agent"});
+            owner->transform.set_position(offset);
         }
 
         ~world_fixture()
@@ -77,7 +80,7 @@ namespace
         runtime::node& add_box(const math::vec3& position, const math::vec3& half_extents)
         {
             runtime::node& made = scene().create_node(core::string_id{"box"});
-            made.transform.set_position(position);
+            made.transform.set_position(offset + math::dvec3{position});
             made.add_component(runtime::collider_component::box(half_extents));
             return made;
         }
@@ -87,6 +90,7 @@ namespace
         {
             add_box(math::vec3{0.0f, 0.0f, -0.5f}, math::vec3{10.0f, 10.0f, 0.5f});
             runtime::node& mesh = scene().create_node(core::string_id{"navmesh"});
+            mesh.transform.set_position(offset);
             mesh.add_component(runtime::navmesh_component{assets::navmesh::build_settings{}});
             settle();
             navigation.update(0.0f);
@@ -118,6 +122,7 @@ namespace
         rendering_engine::render_world world;
         runtime::scene_manager scenes{world, &services};
         runtime::node* owner{nullptr};
+        math::dvec3 offset{};
     };
 
     bool has_point(const ai::query_result& result, const math::vec3& point)
@@ -185,9 +190,9 @@ TEST_CASE("env query: the navmesh generator draws points of the mesh within its 
     {
         CHECK(again.items[i].position == result.items[i].position);
     }
-    const std::vector<math::vec3> other = fixture.navigation.sample_points(math::vec3{2.0f, -1.0f, 0.0f}, 3.0f, 16, 6);
+    const std::vector<math::dvec3> other = fixture.navigation.sample_points(math::vec3{2.0f, -1.0f, 0.0f}, 3.0f, 16, 6);
     CHECK_FALSE(other.empty());
-    CHECK_FALSE(other.front() == result.items.front().position);
+    CHECK_FALSE(math::vec3{other.front()} == result.items.front().position);
 }
 
 TEST_CASE("env query: a grid projected onto the mesh drops the points off it")
@@ -224,4 +229,54 @@ TEST_CASE("env query: a path test drops what the mesh cannot reach and scores th
     // The querier's own point is the shortest walk.
     CHECK(math::length(result.items.front().position) < 0.5f);
     CHECK(result.items.front().score == doctest::Approx(1.0f));
+}
+
+TEST_CASE("env query: a query 100 km from the origin answers as one at it")
+{
+    // The pen of the path test with a wall the line of sight meets, at the origin and 100 km out.
+    const auto answer = [](const math::dvec3& at)
+    {
+        world_fixture fixture{at};
+        fixture.add_box(math::vec3{6.0f, 4.5f, 1.0f}, math::vec3{1.75f, 0.25f, 1.0f});
+        fixture.add_box(math::vec3{6.0f, 7.5f, 1.0f}, math::vec3{1.75f, 0.25f, 1.0f});
+        fixture.add_box(math::vec3{4.5f, 6.0f, 1.0f}, math::vec3{0.25f, 1.75f, 1.0f});
+        fixture.add_box(math::vec3{7.5f, 6.0f, 1.0f}, math::vec3{0.25f, 1.75f, 1.0f});
+        fixture.add_box(math::vec3{-3.0f, 0.0f, 1.5f}, math::vec3{0.25f, 2.0f, 2.0f});
+        fixture.build_navmesh();
+        ai::query_result result = fixture.run(parse(R"({"type": "grid", "extent": 6, "spacing": 3})",
+                                                    R"([{"type": "line_of_sight", "filter": true},
+                                                        {"type": "path", "score": {"prefer": "low"}}])"));
+        for (ai::query_item& item : result.items)
+        {
+            item.position = item.position - at;
+        }
+        return result;
+    };
+    const ai::query_result near = answer(math::dvec3{});
+    const ai::query_result far = answer(math::dvec3{100000.37, -100000.81, 0.0});
+    REQUIRE(near.candidates == 25);
+    CHECK(far.candidates == near.candidates);
+    REQUIRE(near.items.size() > 4);
+    REQUIRE(near.items.size() < 25);
+    REQUIRE(far.items.size() == near.items.size());
+    // Items of equal score come in no set order: compare them by place.
+    const auto by_place = [](std::vector<ai::query_item> items)
+    {
+        std::sort(items.begin(),
+                  items.end(),
+                  [](const ai::query_item& a, const ai::query_item& b)
+                  {
+                      return std::lround(a.position.x) != std::lround(b.position.x)
+                                 ? std::lround(a.position.x) < std::lround(b.position.x)
+                                 : std::lround(a.position.y) < std::lround(b.position.y);
+                  });
+        return items;
+    };
+    const std::vector<ai::query_item> near_items = by_place(near.items);
+    const std::vector<ai::query_item> far_items = by_place(far.items);
+    for (std::size_t i = 0; i < near_items.size(); ++i)
+    {
+        CHECK(math::length(math::vec3{far_items[i].position - near_items[i].position}) < 1e-3f);
+        CHECK(far_items[i].score == doctest::Approx(near_items[i].score).epsilon(1e-4));
+    }
 }

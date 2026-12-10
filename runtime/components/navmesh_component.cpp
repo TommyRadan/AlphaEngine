@@ -63,7 +63,8 @@ namespace runtime
         }
         m_world = services->navigation;
         m_scene = owner.scene();
-        m_world->set_source(*m_scene, m_settings, mesh_of(m_baked));
+        m_origin = navigation::world::origin_near(owner.world_position());
+        m_world->set_source(*m_scene, m_settings, mesh_of(m_baked), m_origin);
     }
 
     void navmesh_component::on_destroy()
@@ -81,7 +82,7 @@ namespace runtime
         m_settings = settings;
         if (m_world != nullptr && m_scene != nullptr)
         {
-            m_world->set_source(*m_scene, m_settings, mesh_of(m_baked));
+            m_world->set_source(*m_scene, m_settings, mesh_of(m_baked), m_origin);
         }
     }
 
@@ -90,7 +91,7 @@ namespace runtime
         m_baked = std::move(baked);
         if (m_world != nullptr && m_scene != nullptr)
         {
-            m_world->set_source(*m_scene, m_settings, mesh_of(m_baked));
+            m_world->set_source(*m_scene, m_settings, mesh_of(m_baked), m_origin);
         }
     }
 } // namespace runtime

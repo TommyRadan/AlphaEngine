@@ -717,7 +717,7 @@ namespace
         methods["character_controller"] = character;
 
         sol::table agent = lua.create_table();
-        agent["set_destination"] = [](const component_ref& self, const math::vec3& destination)
+        agent["set_destination"] = [](const component_ref& self, const math::dvec3& destination)
         { resolve_as<runtime::nav_agent_component>(self).set_destination(destination); };
         agent["stop"] = [](const component_ref& self) { resolve_as<runtime::nav_agent_component>(self).stop(); };
         agent["destination"] = [](const component_ref& self, sol::this_state state) -> sol::object

@@ -14,6 +14,7 @@
 #include <assets/navmesh_build.hpp>
 #include <assets/navmesh_data.hpp>
 #include <core/export.hpp>
+#include <core/math/dvec3.hpp>
 
 namespace assets
 {
@@ -93,5 +94,7 @@ namespace runtime
         // Set while attached in a scene of an engine with navigation.
         navigation::world* m_world{nullptr};
         scene* m_scene{nullptr};
+        /** @brief The origin the mesh is built about: the 1024 m grid point nearest the node as it attached. */
+        core::math::dvec3 m_origin{};
     };
 } // namespace runtime
