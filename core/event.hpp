@@ -443,6 +443,26 @@ namespace core
     };
 
     /**
+     * @brief The window entered (@c true) or left (@c false) fullscreen,
+     *        whether the game asked for it or the user left it (Escape, the
+     *        browser's own UI).
+     */
+    struct window_fullscreen
+    {
+        bool m_fullscreen;
+    };
+
+    /**
+     * @brief The user left the pointer lock relative mouse mode holds
+     *        (Escape, the browser's own UI) while the game still asked for
+     *        it; relative mouse mode is off from here, until the game asks
+     *        for it again (from a click's handler, in a browser).
+     */
+    struct pointer_lock_lost
+    {
+    };
+
+    /**
      * @brief The window manager asked for the window to be closed (close
      *        button, Alt+F4, ...). @ref quit_requested follows when it is
      *        the last window; this event lets a listener react to the

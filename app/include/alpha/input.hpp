@@ -50,10 +50,12 @@ namespace alpha
     using core::mouse_key_up;
     using core::mouse_move;
     using core::mouse_wheel;
+    using core::pointer_lock_lost;
     using core::quit_requested;
     using core::text_input;
     using core::window_close_requested;
     using core::window_focus;
+    using core::window_fullscreen;
     using core::window_minimized;
     using core::window_resized;
 } // namespace alpha

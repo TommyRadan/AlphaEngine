@@ -10,6 +10,10 @@ target_sources(alpha_platform PRIVATE
     dynamic_library.hpp
     platform.cpp
     platform.hpp
+    pointer_lock.cpp
+    pointer_lock.hpp
+    screen_keyboard.cpp
+    screen_keyboard.hpp
     sdl_input.cpp
     sdl_input.hpp
     window.cpp

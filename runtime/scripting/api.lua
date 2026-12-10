@@ -2227,8 +2227,9 @@ function ai.log(node, text) end
 
 events = {}
 --- Subscribes from a hook; the subscription belongs to that behaviour. Engine events: "quit", "app_suspended" and
---- "app_resumed" (the window hidden or minimised, game time and audio stopped, and back), "key_down", "key_up",
---- "mouse_down", "mouse_up", "scene_loaded", "locale_changed", "chunk_mounted", "data_layer_streamed"
+--- "app_resumed" (the window hidden or minimised, game time and audio stopped, and back), "fullscreen_changed"
+--- ({fullscreen}), "pointer_lock_lost" (the user left relative mouse mode), "key_down", "key_up", "mouse_down",
+--- "mouse_up", "scene_loaded", "locale_changed", "chunk_mounted", "data_layer_streamed"
 --- (name, state), "music_beat" and "music_bar" (state, bar, beat (music_beat only) and the mix frame they land
 --- on), "dialogue_line_started" (id, line, channel, speaker, text, duration, elapsed, relocalized),
 --- "dialogue_line_finished" (id, line, channel) and "dialogue_line_interrupted" (id, line, channel and by, the
@@ -2623,6 +2624,21 @@ function engine.quit() end
 ---@param name string
 ---@return string?
 function engine.environment(name) end
+
+window = {}
+--- Whether the window is fullscreen.
+---@return boolean
+function window.fullscreen() end
+--- Enters or leaves fullscreen; a browser enters it only from a click or key, so asked for elsewhere it enters at the
+--- next one. "fullscreen_changed" reports each change.
+---@param fullscreen boolean
+function window.set_fullscreen(fullscreen) end
+--- Whether relative mouse mode (the pointer lock, in a browser) is on.
+---@return boolean
+function window.relative_mouse() end
+--- Turns relative mouse mode on or off; "pointer_lock_lost" reports the user leaving it.
+---@param relative boolean
+function window.set_relative_mouse(relative) end
 
 log = {}
 ---@param ... any

@@ -108,6 +108,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     core/type_key.hpp
     core/vfs/async_io.hpp
     platform/app_suspension.hpp
+    platform/pointer_lock.hpp
     platform/window.hpp
     platform/window_settings.hpp
     rendering_engine/camera/camera.hpp

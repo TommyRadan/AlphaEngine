@@ -765,9 +765,11 @@
  *   @c text, @c duration, @c elapsed, @c relocalized),
  *   @c "dialogue_line_finished" (@c id, @c line, @c channel),
  *   @c "dialogue_line_interrupted" (those and @c by; see @c dialogue),
- *   and @c "app_suspended" and @c "app_resumed" (no payload: the window
- *   hidden or minimised, which stops game time and the audio, and back);
- *   a script cannot emit those.
+ *   @c "app_suspended" and @c "app_resumed" (no payload: the window
+ *   hidden or minimised, which stops game time and the audio, and back),
+ *   and @c "fullscreen_changed" (@c fullscreen) and @c "pointer_lock_lost"
+ *   (the user left relative mouse mode; see @c window); a script cannot
+ *   emit those.
  * - @c music (with the engine's audio) — interactive music
  *   (runtime/music_player.hpp): @c play(path, state), @c set_state(state),
  *   @c state(), @c playing(), @c stop([seconds]), @c set_parameter(name,
@@ -982,6 +984,10 @@
  *   the engine's threads) and @c validation (the API's validation checks
  *   every call), or @c nil while the engine does not render; a script
  *   that checks a time budget reads it to know what the time stands for.
+ * - @c window — @c fullscreen() and @c set_fullscreen(b) (a browser enters
+ *   fullscreen only from a click or key), @c relative_mouse() and
+ *   @c set_relative_mouse(b) (the pointer lock, in a browser); without a
+ *   window each reads off and asks for nothing.
  * - @c engine — @c quit() asks the engine to quit, as closing the window
  *   does: the frame loop ends after the frame (and @c "quit" reaches the
  *   listeners in the next input stage); @c environment(name) reads one of
