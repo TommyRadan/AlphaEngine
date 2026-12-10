@@ -47,7 +47,7 @@ A material whose template draws by index hands the fragment stage its slot throu
 and reads its declarations through `material_param(name)`, `material_texture_2d(name)` / `material_texture_cube(name)` and `material_sampler(name)`.
 A lit material reads its diffuse ambient through `include/baked_lighting.hlsli`: `BAKED_LIGHTING_VERTEX_INPUT` in its vertex input (the vertex index),
 `BAKED_LIGHTING_VARYING` in the struct its stages hand over (a float4 at location 14, `BINDING_BAKED_LIGHTING_LOCATION`), `baked_lighting_vertex(draw, input, output)` in its vertex stage, and `scene_diffuse_irradiance(worldPosition, N, BAKED_LIGHTING_COORD(input), environment)` in its fragment stage,
-the light its albedo is multiplied by: the draw's lightmap where it has one (read through the scene's set 0 at 25 and 26, its UV fetched by vertex index),
+the light its albedo is multiplied by: the screen probes' irradiance where dynamic global illumination gathered it for the pixel (set 0 at 52), else the draw's lightmap where it has one (read through the scene's set 0 at 25 and 26, its UV fetched by vertex index),
 else the irradiance volume around the fragment (its probe tiles in a page of the same array, its record in the same buffer), else `environment`.
 Every DXIL compile defines `AE_VERTEX_INDEX_EXCLUDES_BASE_VERTEX`, since Direct3D 12's vertex index of an indexed draw leaves out the base vertex (`device_features::vertex_index_includes_base_vertex`), so a mesh stage that hands the baked lighting a vertex index of its own (`ms_main` in `include/lit_vertex.hlsli`) hands it the one the device's vertex stages see.
 

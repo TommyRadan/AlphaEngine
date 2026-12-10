@@ -876,6 +876,9 @@ namespace rendering_engine
         // (graphics_settings::surface_target).
         bool m_surface_target{false};
         bool m_dynamic_gi{false};
+        // Whether the screen probes trace the surface cache: dynamic global
+        // illumination on a device with ray queries.
+        bool m_screen_probes{false};
 
         // The drawable's pixel size, which views on the swapchain follow
         // (and, through pass::resize, every pass). @ref on_resize compares

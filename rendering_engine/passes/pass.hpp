@@ -66,6 +66,7 @@ namespace rendering_engine
         // Ambient occlusion and the sun's soft shadow from the global distance field.
         inline constexpr const char* distance_field_lighting = "distance_field_lighting";
         inline constexpr const char* ray_traced_reflections = "ray_traced_reflections";
+        inline constexpr const char* screen_probes = "screen_probes";
         inline constexpr const char* dynamic_irradiance = "dynamic_irradiance";
         inline constexpr const char* screen_space_reflections = "screen_space_reflections";
         inline constexpr const char* scene = "scene";

@@ -407,9 +407,12 @@ namespace rendering_engine
     void ray_tracing_scene::update(const render_world& world, gpu::command_encoder& encoder, uint64_t frame_index)
     {
         m_instances.clear();
+        m_instance_keys.clear();
         m_surface_records.clear();
-        for (const mesh_proxy& proxy : world.meshes())
+        const std::span<const mesh_proxy> proxies = world.meshes();
+        for (std::size_t position = 0; position < proxies.size(); ++position)
         {
+            const mesh_proxy& proxy = proxies[position];
             if (!ray_traceable(proxy))
             {
                 continue;
@@ -437,6 +440,8 @@ namespace rendering_engine
             instance.flags = gpu::instance_cull_disable;
             instance.bottom_level = structure;
             m_instances.push_back(instance);
+            const mesh_proxy_handle handle = world.mesh_at(position);
+            m_instance_keys.push_back((static_cast<uint64_t>(handle.generation) << 32u) | handle.index);
         }
 
         // Geometry no ray has seen for a while goes, with its structure.

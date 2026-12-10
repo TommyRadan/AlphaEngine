@@ -70,6 +70,7 @@
 #include <rendering_engine/passes/ray_traced_reflection_pass.hpp>
 #include <rendering_engine/passes/ray_traced_shadow_pass.hpp>
 #include <rendering_engine/passes/scene_pass.hpp>
+#include <rendering_engine/passes/screen_probe_pass.hpp>
 #include <rendering_engine/passes/screen_space_reflection_pass.hpp>
 #include <rendering_engine/passes/shadow_pass.hpp>
 #include <rendering_engine/passes/shadow_settings.hpp>
@@ -519,9 +520,14 @@ void rendering_engine::renderer::init(const render_services& services)
     }
     // The reflections, like the dynamic volumes, light what their rays hit
     // and need the scene's surfaces to.
-    if (m_ray_traced_shadows || m_ray_traced_reflections || m_dynamic_gi)
+    // Dynamic global illumination's screen probes trace the scene and its
+    // surfaces too, where the device has ray queries and keeps the surface
+    // cache they read.
+    const bool screen_probes = graphics.global_illumination == global_illumination_mode::dynamic && ray_queries;
+    if (m_ray_traced_shadows || m_ray_traced_reflections || m_dynamic_gi || screen_probes)
     {
-        m_ray_tracing = std::make_unique<ray_tracing_scene>(device, m_dynamic_gi || m_ray_traced_reflections);
+        m_ray_tracing =
+            std::make_unique<ray_tracing_scene>(device, m_dynamic_gi || m_ray_traced_reflections || screen_probes);
     }
     // The global distance field, on a device with compute; the asset cache
     // then builds the fields of the rigid meshes that arrive without one.
@@ -596,6 +602,12 @@ void rendering_engine::renderer::init(const render_services& services)
         {
             LOG_WRN("renderer: dynamic global illumination asked for, but the device cannot keep a surface cache; "
                     "the lighting stays baked");
+        }
+        m_screen_probes = m_surface_cache != nullptr && m_ray_tracing != nullptr && m_ray_tracing->has_surfaces();
+        if (m_surface_cache != nullptr && !m_screen_probes)
+        {
+            LOG_WRN("renderer: the device has no ray queries; the screen probes of dynamic global illumination do "
+                    "not run and the lighting stays baked");
         }
     }
     // The skybox composites the environment cube map into the HDR target
@@ -760,6 +772,10 @@ void rendering_engine::renderer::init(const render_services& services)
     // surface target and denoised for the scene pass; it dispatches
     // nothing while the renderer publishes no ray-tracing scene.
     add_pass(std::make_unique<ray_traced_reflection_pass>(device), pass_placement::in(render_stage::scene));
+    // Dynamic global illumination's screen probes, traced from the same
+    // pre-pass into the surface cache and gathered for the scene pass; it
+    // dispatches nothing while the renderer publishes no probe scene.
+    add_pass(std::make_unique<screen_probe_pass>(device), pass_placement::in(render_stage::scene));
     // The screen-space reflections hand the scene pass the view's previous
     // frame to trace through, and the history pass records this frame into
     // it once the sky is drawn; both do nothing until
@@ -878,6 +894,7 @@ void rendering_engine::renderer::init(const render_services& services)
     m_passes.import_external(frame_resources::reflection_probes.name);
     m_passes.import_external(frame_resources::particles.name);
     m_passes.import_external(frame_resources::surface_cache.name);
+    m_passes.import_external(frame_resources::screen_probe_scene.name);
     m_passes.import_external(frame_resources::decal_atlas.name);
     m_passes.import_external(frame_resources::baked_lighting.name);
     m_passes.import_external(frame_resources::light_profiles.name);
@@ -1231,7 +1248,8 @@ void rendering_engine::renderer::render()
     // The scene's acceleration structures, built before any view traces
     // them: every frame while ray-traced shadows or reflections run, else
     // on a frame with a dynamic irradiance volume to update.
-    if (m_ray_tracing != nullptr && (m_ray_traced_shadows || m_ray_traced_reflections || dynamic_irradiance_runs()))
+    if (m_ray_tracing != nullptr &&
+        (m_ray_traced_shadows || m_ray_traced_reflections || m_screen_probes || dynamic_irradiance_runs()))
     {
         m_ray_tracing->update(m_world, *encoder, m_frame_index);
     }
@@ -1255,6 +1273,12 @@ void rendering_engine::renderer::render()
     {
         const core::math::mat4& eye = m_frame_views[primary].proxy->world;
         m_surface_cache->update(m_world, core::math::vec3{eye.m[12], eye.m[13], eye.m[14]});
+        // The records the screen probes' rays find each instance's cards
+        // through, in the ray-tracing scene's instance order.
+        if (m_screen_probes)
+        {
+            m_surface_cache->update_trace_records(m_ray_tracing->instance_keys());
+        }
     }
     // The particle effects take their places in the particle buffer and
     // the frame's emitter tables are uploaded before any view simulates or
@@ -1469,7 +1493,7 @@ void rendering_engine::renderer::begin_view(frame_context& ctx,
     // So do ray-traced shadows, which trace from that depth.
     // The surface target is drawn while a pass asks for it, or the
     // settings do, beside the depth the pre-pass then lays down.
-    ctx.surface_target = m_surface_target || m_ray_traced_reflections;
+    ctx.surface_target = m_surface_target || m_ray_traced_reflections || m_screen_probes;
     ctx.depth_prepass = m_depth_prepass_enabled ||
                         (ambient_occlusion_active(ctx.post.ambient_occlusion) && gpu.features().compute) ||
                         m_ray_traced_shadows || ctx.surface_target || m_distance_field_lighting;
@@ -1608,6 +1632,14 @@ void rendering_engine::renderer::begin_view(frame_context& ctx,
         store.publish(
             frame_resources::ray_tracing_surfaces,
             ray_tracing_surface_data{m_ray_tracing->top_level(), m_ray_tracing->surfaces(), m_ray_tracing->normals()});
+    }
+    if (m_screen_probes && m_ray_tracing->top_level().valid() && m_ray_tracing->surfaces().valid())
+    {
+        store.publish(frame_resources::screen_probe_scene,
+                      screen_probe_scene_data{ray_tracing_surface_data{m_ray_tracing->top_level(),
+                                                                       m_ray_tracing->surfaces(),
+                                                                       m_ray_tracing->normals()},
+                                              m_surface_cache.get()});
     }
     if (dynamic_irradiance_runs())
     {

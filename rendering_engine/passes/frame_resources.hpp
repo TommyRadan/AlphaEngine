@@ -376,6 +376,17 @@ namespace rendering_engine
     };
 
     /**
+     * @brief What the screen probes trace (passes/screen_probe_pass.hpp):
+     *        the ray-tracing scene with its surfaces, and the surface cache
+     *        whose trace records name each of its instances' cards.
+     */
+    struct screen_probe_scene_data
+    {
+        ray_tracing_surface_data scene{};
+        const surface_cache* cache{nullptr};
+    };
+
+    /**
      * @brief What the dynamic irradiance pass updates the dynamic volumes'
      *        probes from (see @c lighting/dynamic_irradiance.hpp): the
      *        renderer's baked lighting, which holds the volumes' pages, and
@@ -691,6 +702,18 @@ namespace rendering_engine
         // runs; the scene pass binds both for the lit materials.
         inline constexpr resource_key<gpu::texture> ray_traced_reflections{"ray_traced_reflections"};
         inline constexpr resource_key<gpu::texture> ray_traced_reflection_depth{"ray_traced_reflection_depth"};
+
+        // The screen probes' irradiance gathered into each pixel of the
+        // view (over pi in rgb, 1 in a where the probes held the pixel),
+        // published on a frame the screen probe pass runs; the scene pass
+        // binds it, and the lit materials take it in place of the baked
+        // diffuse light where alpha is 1.
+        inline constexpr resource_key<gpu::texture> screen_probe_irradiance{"screen_probe_irradiance"};
+
+        // What the screen probes trace, published to every view while the
+        // renderer runs dynamic global illumination on a device with ray
+        // queries.
+        inline constexpr resource_key<screen_probe_scene_data> screen_probe_scene{"screen_probe_scene"};
 
         // The global distance field's levels and where they lie, published
         // by the renderer to every view while its distance fields run

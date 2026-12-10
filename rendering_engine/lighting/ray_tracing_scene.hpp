@@ -28,6 +28,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <unordered_map>
 #include <vector>
 
@@ -173,6 +174,17 @@ namespace rendering_engine
             return m_instance_count;
         }
 
+        /**
+         * @brief The key of each instance the last @ref update put in the
+         *        top-level structure, in instance order (a ray's
+         *        @c CommittedInstanceID): its proxy's handle, generation
+         *        above index.
+         */
+        std::span<const uint64_t> instance_keys() const noexcept
+        {
+            return m_instance_keys;
+        }
+
         /** @brief The geometries with a bottom-level structure. */
         size_t geometry_count() const noexcept
         {
@@ -225,6 +237,7 @@ namespace rendering_engine
         gpu::device* m_device{nullptr};
         std::unordered_map<const mesh_asset*, geometry> m_geometries;
         std::vector<gpu::acceleration_structure_instance> m_instances;
+        std::vector<uint64_t> m_instance_keys;
         gpu::acceleration_structure m_top_level{};
         uint32_t m_capacity{0};
         uint32_t m_instance_count{0};

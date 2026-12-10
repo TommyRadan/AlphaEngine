@@ -57,6 +57,8 @@ target_sources(alpha_render PRIVATE
     reflection_probes.hpp
     rect_light.cpp
     rect_light.hpp
+    screen_probes.cpp
+    screen_probes.hpp
     shading_tables.cpp
     shading_tables.hpp
     spot_light.cpp

@@ -221,6 +221,7 @@ namespace rendering_engine
             // frame the ray-traced reflection pass ran.
             io.read_optional(frame_resources::ray_traced_reflections, gpu::resource_state::shader_read);
             io.read_optional(frame_resources::ray_traced_reflection_depth, gpu::resource_state::shader_read);
+            io.read_optional(frame_resources::screen_probe_irradiance, gpu::resource_state::shader_read);
             // The lit materials read their diffuse ambient from the lightmaps,
             // while a drawn mesh names one.
             io.read_optional(frame_resources::baked_lighting);
@@ -354,6 +355,7 @@ namespace rendering_engine
                                       gpu::texture light_functions,
                                       gpu::texture ray_traced_reflections,
                                       gpu::texture ray_traced_reflection_depth,
+                                      gpu::texture screen_probe_irradiance,
                                       gpu::texture scene_color_copy);
 
         // Makes @p state's copy of the opaque scene colour, at the view's
@@ -498,6 +500,7 @@ namespace rendering_engine
         // a texel of no reflection and one of no traced depth.
         gpu::texture m_no_ray_traced_reflections{};
         gpu::texture m_no_ray_traced_reflection_depth{};
+        gpu::texture m_no_screen_probe_irradiance{};
         // Which layer of the published profile atlas holds which profile,
         // for this frame's packing; null while none is published.
         const light_profile_layers* m_light_profile_layers{nullptr};
