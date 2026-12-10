@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -24,6 +25,7 @@
 #include <core/math/math.hpp>
 #include <runtime/animation/animation_clip.hpp>
 #include <runtime/animation/animation_graph.hpp>
+#include <runtime/animation/distance_matching.hpp>
 #include <runtime/animation/full_body_ik.hpp>
 #include <runtime/animation/inertialization.hpp>
 #include <runtime/animation/motion_matching.hpp>
@@ -256,6 +258,13 @@ namespace runtime::animation
         /** @brief Where motion matching motion @p motion stands; an empty status for another motion. */
         motion_matching_status motion_matching(std::size_t motion) const noexcept;
 
+        /**
+         * @brief The distance curve of the clip motion @p motion plays, built
+         *        for a distance matching state that plays it; null for any
+         *        other motion.
+         */
+        const distance_curve* distance_curve_of(std::size_t motion) const noexcept;
+
         /** @brief Where layer @p layer stands; an empty status for an unknown layer. */
         graph_layer_status status(std::size_t layer) const noexcept;
 
@@ -466,6 +475,7 @@ namespace runtime::animation
         void collect(std::size_t motion, float normalized_time, float weight, std::vector<clip_sample>& out) const;
         void collect_layer(std::size_t layer, std::vector<clip_sample>& out) const;
         float state_speed(const graph_state& state) const;
+        std::optional<float> distance_matched_time(const graph_state& state) const;
         bool conditions_hold(const graph_transition& transition) const;
         const active_state* active_of(const layer_state& layer, std::size_t state) const;
         bool try_transitions(std::size_t layer, std::size_t from_state, bool any_state);
@@ -539,6 +549,10 @@ namespace runtime::animation
         warp_rig m_warp;
         float m_stride_scale{1.0f};
         float m_warp_angle{0.0f};
+
+        // Per graph motion, the distance curve of its clip, built for the
+        // clip motions distance matching states play.
+        std::vector<distance_curve> m_distance_curves;
 
         // Scratch reused across evaluations.
         std::vector<clip_sample> m_samples;

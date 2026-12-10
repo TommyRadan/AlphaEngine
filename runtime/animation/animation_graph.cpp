@@ -693,6 +693,31 @@ namespace runtime::animation
                         state.speed_parameter =
                             parameter_named(state_entry["speed_parameter"], state_where + "'s speed_parameter");
                     }
+                    if (const auto matching = state_entry.find("distance_matching"); matching != state_entry.end())
+                    {
+                        const std::string matching_where = state_where + "'s distance_matching";
+                        if (!matching->is_object())
+                        {
+                            fail(matching_where + " is not an object");
+                        }
+                        state.distance_parameter =
+                            parameter_named(member(*matching, "parameter", matching_where), matching_where);
+                        const std::string mode = matching->contains("mode")
+                                                     ? string_of((*matching)["mode"], matching_where + "'s mode")
+                                                     : std::string{"stop"};
+                        if (mode == "stop")
+                        {
+                            state.distance = distance_mode::stop;
+                        }
+                        else if (mode == "start")
+                        {
+                            state.distance = distance_mode::start;
+                        }
+                        else
+                        {
+                            fail(matching_where + "'s mode is neither 'stop' nor 'start'");
+                        }
+                    }
                     layer.states.push_back(std::move(state));
                 }
                 if (layer.states.empty())
@@ -896,9 +921,14 @@ namespace runtime::animation
             }
             for (const graph_state& state : layer.states)
             {
-                if (state.motion >= motions.size() || !parameter_ok(state.speed_parameter, true))
+                if (state.motion >= motions.size() || !parameter_ok(state.speed_parameter, true) ||
+                    !parameter_ok(state.distance_parameter, true))
                 {
                     return report(where + "'s state '" + state.name + "' names what the graph does not have");
+                }
+                if (state.distance_parameter != no_graph_index && motions[state.motion].kind != motion_kind::clip)
+                {
+                    return report(where + "'s state '" + state.name + "' matches distance on a motion that is no clip");
                 }
             }
             for (const graph_transition& transition : layer.transitions)

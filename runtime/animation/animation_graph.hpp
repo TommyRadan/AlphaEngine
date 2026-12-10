@@ -184,6 +184,20 @@ namespace runtime::animation
     };
 
     /** @brief A state of a layer's state machine: the motion it plays and how fast. */
+    /**
+     * @brief What a state's distance matching parameter measures
+     *        (runtime/animation/distance_matching.hpp).
+     */
+    enum class distance_mode : uint8_t
+    {
+        // The distance left to a mark the character stops on: the playhead
+        // stands where the clip has that far left to travel.
+        stop,
+        // The distance travelled since the character set off: the playhead
+        // stands where the clip has travelled that far.
+        start,
+    };
+
     struct graph_state
     {
         std::string name;
@@ -191,6 +205,11 @@ namespace runtime::animation
         float speed{1.0f};
         // A parameter the speed is multiplied by, or no_graph_index.
         std::size_t speed_parameter{no_graph_index};
+        // Distance matching: a parameter whose value, a distance, sets the
+        // state's playhead in place of time (a clip state only), and what it
+        // measures; no_graph_index: time plays it.
+        std::size_t distance_parameter{no_graph_index};
+        distance_mode distance{distance_mode::stop};
     };
 
     /** @brief How a layer's pose combines with the layers under it. */
@@ -503,7 +522,10 @@ namespace runtime::animation
      *         "exit_time": 0.9, "interruption": "none" } ] } ]
      * }
      * @endcode
-     * A motion is a clip's name, @c {"clip", "loop", "speed"},
+     * A state may give a @c "distance_matching" object, the @c "parameter"
+     * whose distance sets its playhead and its @c "mode", @c "stop" (the
+     * default) or @c "start" (see @ref distance_mode); its motion is then a
+     * clip. A motion is a clip's name, @c {"clip", "loop", "speed"},
      * @c {"blend_1d": <parameter>, "children"} or
      * @c {"blend_2d": [<x>, <y>], "children"} (positions @c [x, y]) or
      * @c {"motion_matching": <database>, "search_interval", "blend_time",

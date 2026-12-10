@@ -193,6 +193,32 @@ namespace runtime::animation
             }
         }
 
+        // The distance curves of the clips distance matching states play.
+        m_distance_curves.resize(m_graph->motions.size());
+        for (const graph_layer& layer : m_graph->layers)
+        {
+            for (const graph_state& state : layer.states)
+            {
+                if (state.distance_parameter == no_graph_index)
+                {
+                    continue;
+                }
+                const animation_clip* clip = m_motion_clips[state.motion];
+                if (m_root_joint == no_joint)
+                {
+                    LOG_WRN("animation graph: state '%s' matches distance, which it measures by root motion, which the "
+                            "graph has none of; time plays it",
+                            state.name.c_str());
+                    continue;
+                }
+                if (clip != nullptr && m_distance_curves[state.motion].times.empty())
+                {
+                    m_distance_curves[state.motion] =
+                        build_distance_curve(*clip, m_root_joint, m_graph->root_motion.up);
+                }
+            }
+        }
+
         m_layers.resize(m_graph->layers.size());
         for (std::size_t l = 0; l < m_layers.size(); ++l)
         {
@@ -853,6 +879,31 @@ namespace runtime::animation
         }
     }
 
+    std::optional<float> graph_instance::distance_matched_time(const graph_state& state) const
+    {
+        if (state.distance_parameter == no_graph_index || state.motion >= m_distance_curves.size())
+        {
+            return std::nullopt;
+        }
+        const distance_curve& curve = m_distance_curves[state.motion];
+        const animation_clip* clip = m_motion_clips[state.motion];
+        if (curve.times.empty() || clip == nullptr || clip->duration() <= weight_epsilon)
+        {
+            return std::nullopt;
+        }
+        const float total = curve.total();
+        const float value = parameter(state.distance_parameter);
+        const float travelled = state.distance == distance_mode::stop ? total - value : value;
+        return curve.time_at(std::clamp(travelled, 0.0f, total)) / clip->duration();
+    }
+
+    const distance_curve* graph_instance::distance_curve_of(std::size_t motion) const noexcept
+    {
+        return motion < m_distance_curves.size() && !m_distance_curves[motion].times.empty()
+                   ? &m_distance_curves[motion]
+                   : nullptr;
+    }
+
     float graph_instance::state_speed(const graph_state& state) const
     {
         const float scale = state.speed_parameter != no_graph_index ? parameter(state.speed_parameter) : 1.0f;
@@ -1045,7 +1096,25 @@ namespace runtime::animation
                     advance_matcher(state.motion, dt * std::max(state_speed(state), 0.0f));
                 }
                 const float length = motion_length(state.motion);
-                if (length > weight_epsilon)
+                if (const std::optional<float> matched = distance_matched_time(state); matched.has_value())
+                {
+                    // The distance sets the playhead, which never goes back.
+                    // Entering, it starts there: the root moves on from it.
+                    // A stop also plays on by time, so it ends however the
+                    // character moves, and lands on its mark when its own
+                    // root motion moves the character.
+                    if (active.time <= 0.0f)
+                    {
+                        active.previous_time = *matched;
+                        active.time = *matched;
+                    }
+                    else if (state.distance == distance_mode::stop && length > weight_epsilon)
+                    {
+                        active.time += dt * std::max(state_speed(state), 0.0f) / length;
+                    }
+                    active.time = std::max(active.time, *matched);
+                }
+                else if (length > weight_epsilon)
                 {
                     active.time += dt * state_speed(state) / length;
                     // A state played backwards counts down, never below its start.
