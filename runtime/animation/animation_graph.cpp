@@ -522,6 +522,64 @@ namespace runtime::animation
                 }
             }
 
+            void read_warping(const json& entry)
+            {
+                const std::string where = "the graph's warping";
+                if (!entry.is_object())
+                {
+                    fail(where + " is not an object");
+                }
+                warping_settings& warping = graph.warping;
+                if (entry.contains("speed"))
+                {
+                    warping.speed_parameter = parameter_named(entry["speed"], where + "'s speed");
+                }
+                if (entry.contains("direction"))
+                {
+                    warping.direction_parameter = parameter_named(entry["direction"], where + "'s direction");
+                }
+                if (!warping.enabled())
+                {
+                    fail(where + " names neither a speed nor a direction parameter");
+                }
+                if (entry.contains("pelvis"))
+                {
+                    warping.pelvis = string_of(entry["pelvis"], where + "'s pelvis");
+                }
+                for (const auto& [key, joints] : {std::pair{"feet", &warping.feet}, std::pair{"spine", &warping.spine}})
+                {
+                    if (!entry.contains(key))
+                    {
+                        continue;
+                    }
+                    joints->clear();
+                    for (const json& joint : array_of(entry, key, where))
+                    {
+                        joints->push_back(string_of(joint, where + "'s " + key));
+                    }
+                }
+                if (entry.contains("up"))
+                {
+                    warping.up = vector_of(entry["up"], where + "'s up");
+                }
+                if (entry.contains("forward"))
+                {
+                    warping.forward = vector_of(entry["forward"], where + "'s forward");
+                }
+                warping.min_scale = number_or(entry, "min_scale", warping.min_scale, where);
+                warping.max_scale = number_or(entry, "max_scale", warping.max_scale, where);
+                if (entry.contains("max_angle"))
+                {
+                    warping.max_angle = number_of(entry["max_angle"], where + "'s max_angle") * 0.017453292f;
+                }
+                warping.max_drop = number_or(entry, "max_drop", warping.max_drop, where);
+                if (!(warping.min_scale > 0.0f) || warping.max_scale < warping.min_scale || warping.max_angle < 0.0f ||
+                    warping.max_drop < 0.0f)
+                {
+                    fail(where + "'s scales, angle or drop are out of range");
+                }
+            }
+
             void read_root_motion(const json& entry)
             {
                 const std::string where = "the graph's root_motion";
@@ -778,6 +836,10 @@ namespace runtime::animation
         };
         const auto parameter_ok = [this](std::size_t p, bool optional)
         { return p < parameters.size() || (optional && p == no_graph_index); };
+        if (!parameter_ok(warping.speed_parameter, true) || !parameter_ok(warping.direction_parameter, true))
+        {
+            return report("the graph's warping reads a parameter the graph does not have");
+        }
 
         for (std::size_t m = 0; m < motions.size(); ++m)
         {
@@ -899,6 +961,10 @@ namespace runtime::animation
             if (const auto body = document.find("full_body"); body != document.end())
             {
                 in.read_full_body(*body);
+            }
+            if (const auto warping = document.find("warping"); warping != document.end())
+            {
+                in.read_warping(*warping);
             }
             const json& layers = array_of(document, "layers", "the graph");
             if (layers.empty())

@@ -22,4 +22,6 @@ target_sources(alpha_world PRIVATE
     skeleton.hpp
     update_lod.cpp
     update_lod.hpp
+    warping.cpp
+    warping.hpp
 )

@@ -28,6 +28,7 @@
 #include <runtime/animation/inertialization.hpp>
 #include <runtime/animation/motion_matching.hpp>
 #include <runtime/animation/skeleton.hpp>
+#include <runtime/animation/warping.hpp>
 
 namespace runtime::animation
 {
@@ -290,6 +291,19 @@ namespace runtime::animation
          */
         const core::math::trs& root_motion() const noexcept;
 
+        /**
+         * @brief The stride warping's scale the latest @ref advance took
+         *        (@ref warping_settings): 1 without stride warping.
+         */
+        float stride_scale() const noexcept;
+
+        /**
+         * @brief The orientation warping's angle the latest @ref advance
+         *        took, in radians about the warping's up axis, to the left: 0
+         *        without orientation warping.
+         */
+        float orientation_angle() const noexcept;
+
         /** @brief The joint root motion is taken from, or @ref no_joint. */
         std::size_t root_motion_joint() const noexcept;
 
@@ -440,6 +454,8 @@ namespace runtime::animation
         void advance_matcher(std::size_t motion, float dt);
         void search_matcher(std::size_t motion, bool forced);
         void measure_root_motion();
+        void warp_root_motion(float dt);
+        float stride_scale_for(float speed, float animated_speed) const noexcept;
         void collect_events();
         void motion_events(std::size_t motion, float from, float to, float weight, std::size_t layer);
         void apply_ik(std::vector<core::math::trs>& pose);
@@ -517,6 +533,12 @@ namespace runtime::animation
         std::uint64_t m_advances{0};
         std::vector<float> m_raw_query;
         std::vector<float> m_query;
+
+        // Warping: its joints resolved, and the scale and angle the latest advance took.
+        bool m_warping{false};
+        warp_rig m_warp;
+        float m_stride_scale{1.0f};
+        float m_warp_angle{0.0f};
 
         // Scratch reused across evaluations.
         std::vector<clip_sample> m_samples;
