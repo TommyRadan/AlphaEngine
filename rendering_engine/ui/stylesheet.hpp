@@ -97,6 +97,7 @@
 
 #include <assets/color.hpp>
 #include <core/export.hpp>
+#include <core/math/easing.hpp>
 
 namespace rendering_engine::ui
 {
@@ -211,6 +212,35 @@ namespace rendering_engine::ui
 
         bool operator==(const box_sides&) const = default;
     };
+
+    /**
+     * @brief One property's transition (@c transition: opacity 0.2s
+     *        ease-out 0.1s): how long a change of it takes, along which
+     *        curve, after how long a delay.
+     *
+     * The property is one a transition animates (@ref transitioned_properties),
+     * @c transform for @c translate, @c scale and @c rotate together, or
+     * @c all for every one.
+     */
+    struct style_transition
+    {
+        std::string property;
+        /** @brief Seconds. */
+        float duration{0.0f};
+        /** @brief Seconds before it starts. */
+        float delay{0.0f};
+        core::math::easing curve{core::math::easing::out_cubic};
+
+        bool operator==(const style_transition&) const = default;
+    };
+
+    /**
+     * @brief The properties a transition animates: @c opacity, @c color,
+     *        @c background-color, @c background-tint, @c border-color,
+     *        @c border-width, @c border-radius, @c padding, @c width,
+     *        @c height, @c translate, @c scale and @c rotate.
+     */
+    ALPHA_API std::span<const std::string_view> transitioned_properties();
 
     /** @brief A layout length: unset, @c auto, points or a percentage of the parent's. */
     struct style_length
@@ -367,6 +397,22 @@ namespace rendering_engine::ui
         /** @brief The icon atlas a rich label's icons come from (@c .icons.json, assets/icon_atlas.hpp); empty for
          * none. */
         std::string icon_atlas;
+
+        /**
+         * @brief The widget transform, outside layout (@c translate: 10px 0,
+         *        @c scale: 1.2, @c rotate: 15deg): its rect moved by the
+         *        translation, in points, and scaled and turned about its pivot,
+         *        its children with it; the layout places every widget as if
+         *        it had none.
+         */
+        float translate_x{0.0f};
+        float translate_y{0.0f};
+        float scale_x{1.0f};
+        float scale_y{1.0f};
+        /** @brief Radians, clockwise on the screen. */
+        float rotate{0.0f};
+        /** @brief The transitions of its properties (@c transition), each property's last one winning. */
+        std::vector<style_transition> transitions;
     };
 
     /** @brief Whether @p a and @p b set every property alike. */

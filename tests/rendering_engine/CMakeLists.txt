@@ -108,6 +108,7 @@ target_sources(alpha_tests PRIVATE
     ui_rich_text_tests.cpp
     ui_stylesheet_tests.cpp
     ui_text_edit_tests.cpp
+    ui_transitions_tests.cpp
     ui_widgets_tests.cpp
     upload_ring_tests.cpp
     upscaler_selection_tests.cpp
