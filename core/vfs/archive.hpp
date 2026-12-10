@@ -146,6 +146,7 @@ namespace core
         std::filesystem::path native_path(const std::string& relative) const override;
         /** @brief The archive file's own modification time, for every entry. */
         std::optional<std::filesystem::file_time_type> last_write_time(const std::string& relative) const override;
+        void list(const std::string& relative, std::vector<std::string>& names) const override;
 
     private:
         const archive_entry* find(const std::string& relative) const;

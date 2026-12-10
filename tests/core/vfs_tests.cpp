@@ -187,3 +187,40 @@ TEST_CASE("vfs: a mount prefix is two or more lowercase letters, digits or under
     CHECK_FALSE(core::vfs::valid_prefix("en-gine"));
     CHECK_FALSE(core::vfs::valid_prefix(""));
 }
+
+TEST_CASE("vfs: a directory lists the files every mount holds there once, and a file is deleted where it is read")
+{
+    const tests::temporary_directory base;
+    base.write_file("objects/a.json", "a");
+    base.write_file("objects/b.json", "b");
+    base.write_file("objects/deeper/c.json", "c");
+    const tests::temporary_directory overlay;
+    overlay.write_file("objects/b.json", "b2");
+    overlay.write_file("objects/d.json", "d");
+    const tests::temporary_directory packed;
+    packed.write_file("objects/e.json", "e");
+    packed.write_file("objects/deeper/f.json", "f");
+    const tests::temporary_directory output;
+    const std::filesystem::path archive = output.path() / "content.apak";
+    std::string error;
+    REQUIRE(core::write_archive_from_directory(packed.path(), archive, error));
+
+    core::vfs files;
+    files.mount(std::make_unique<core::archive_mount>(archive));
+    files.mount_directory(base.path());
+    files.mount_directory(overlay.path());
+    CHECK(files.list_directory("objects") == std::vector<std::string>{"a.json", "b.json", "d.json", "e.json"});
+    CHECK(files.list_directory("objects/deeper") == std::vector<std::string>{"c.json", "f.json"});
+    CHECK(files.list_directory(base.path() / "objects") == std::vector<std::string>{"a.json", "b.json"});
+    CHECK(files.list_directory("nowhere").empty());
+
+    // The overlay's copy goes first, then the base's shows through; an archive's entry cannot be deleted.
+    CHECK(files.remove_file("objects/b.json", &error));
+    CHECK_FALSE(std::filesystem::exists(overlay.path() / "objects/b.json"));
+    CHECK(files.exists("objects/b.json"));
+    CHECK(files.remove_file("objects/b.json", &error));
+    CHECK_FALSE(files.exists("objects/b.json"));
+    CHECK_FALSE(files.remove_file("objects/b.json", &error));
+    CHECK_FALSE(files.remove_file("objects/e.json", &error));
+    CHECK(files.exists("objects/e.json"));
+}
