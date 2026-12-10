@@ -738,3 +738,94 @@ TEST_CASE("input: a prompt shows the binding of the device the player used last,
                             core::gamepad_family::unknown) == "mouse_right");
     CHECK(core::gamepad_family_name(core::gamepad_family::nintendo) == "nintendo");
 }
+
+TEST_CASE("input: touches report each finger once a frame, with its motion and its press and lift")
+{
+    input_fixture fixture;
+    core::input& input = fixture.input;
+    CHECK(input.touches().empty());
+
+    fixture.bus.emit<core::finger_down>(3u, 10.0f, 20.0f);
+    fixture.bus.emit<core::finger_motion>(3u, 14.0f, 23.0f, 4.0f, 3.0f);
+    fixture.bus.emit<core::finger_down>(5u, 100.0f, 200.0f);
+    // Not latched until the frame ends.
+    CHECK(input.touches().empty());
+    input.end_frame();
+    REQUIRE(input.touches().size() == 2);
+    const core::touch_point first = input.touches()[0];
+    CHECK(first.id == 3);
+    CHECK(first.position == core::math::vec2{14.0f, 23.0f});
+    CHECK(first.delta == core::math::vec2{4.0f, 3.0f});
+    CHECK(first.pressed);
+    CHECK_FALSE(first.released);
+    CHECK(input.touches()[1].id == 5);
+
+    // Held still for a frame: still listed, no motion, no press.
+    fixture.bus.emit<core::finger_up>(5u, 102.0f, 200.0f);
+    input.end_frame();
+    REQUIRE(input.touches().size() == 2);
+    CHECK_FALSE(input.touches()[0].pressed);
+    CHECK(input.touches()[0].delta == core::math::vec2{});
+    CHECK(input.touches()[1].released);
+    CHECK(input.touches()[1].position == core::math::vec2{102.0f, 200.0f});
+    CHECK(input.touches()[1].delta == core::math::vec2{2.0f, 0.0f});
+
+    // A lifted finger is gone the frame after.
+    input.end_frame();
+    REQUIRE(input.touches().size() == 1);
+    CHECK(input.touches()[0].id == 3);
+
+    // A tap within one frame reports both its press and its lift.
+    fixture.bus.emit<core::finger_down>(8u, 1.0f, 1.0f);
+    fixture.bus.emit<core::finger_up>(8u, 1.0f, 1.0f);
+    input.end_frame();
+    REQUIRE(input.touches().size() == 2);
+    CHECK(input.touches()[1].pressed);
+    CHECK(input.touches()[1].released);
+}
+
+TEST_CASE("input: a finger the UI takes is left out of the touches")
+{
+    input_fixture fixture;
+    core::input& input = fixture.input;
+    input.set_pointer_claim([](core::mouse_key_code button, const core::math::vec2& position)
+                            { return button == core::mouse_key_code::left && position.x < 50.0f; });
+    fixture.bus.emit<core::finger_down>(1u, 10.0f, 10.0f);
+    fixture.bus.emit<core::finger_down>(2u, 90.0f, 10.0f);
+    fixture.bus.emit<core::finger_motion>(1u, 12.0f, 10.0f, 2.0f, 0.0f);
+    input.end_frame();
+    REQUIRE(input.touches().size() == 1);
+    CHECK(input.touches()[0].id == 2);
+}
+
+TEST_CASE("input: the mouse the OS makes from a finger drives gameplay unless turned off")
+{
+    input_fixture fixture;
+    core::input& input = fixture.input;
+    input.bind_action("fire", {core::action_binding::from_mouse_button(core::mouse_key_code::left)});
+    CHECK(input.touch_drives_mouse());
+
+    fixture.bus.emit<core::mouse_key_down>(core::mouse_key_code::left, 5.0f, 6.0f, true);
+    input.begin_step();
+    CHECK(input.was_action_pressed("fire"));
+    CHECK(input.mouse_position() == core::math::vec2{5.0f, 6.0f});
+
+    // Turned off while held, its release still lands, so nothing stays pressed.
+    input.set_touch_drives_mouse(false);
+    fixture.bus.emit<core::mouse_key_up>(core::mouse_key_code::left, 7.0f, 8.0f, true);
+    input.begin_step();
+    CHECK(input.was_action_released("fire"));
+    CHECK(input.mouse_position() == core::math::vec2{5.0f, 6.0f});
+
+    fixture.bus.emit<core::mouse_move>(3.0f, 3.0f, 8.0f, 9.0f, true);
+    fixture.bus.emit<core::mouse_key_down>(core::mouse_key_code::left, 8.0f, 9.0f, true);
+    input.begin_step();
+    input.end_frame();
+    CHECK_FALSE(input.is_action_down("fire"));
+    CHECK(input.mouse_position() == core::math::vec2{5.0f, 6.0f});
+    CHECK(input.mouse_delta() == core::math::vec2{});
+
+    // A real mouse is read as ever.
+    fixture.bus.emit<core::mouse_key_down>(core::mouse_key_code::left, 1.0f, 2.0f);
+    CHECK(input.is_action_down("fire"));
+}

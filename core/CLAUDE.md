@@ -51,7 +51,9 @@ It holds:
   and `load_user_bindings`/`save_user_bindings` read and write those per-player rebinds as JSON at a caller-given path;
   each player's last device, the keyboard and mouse or a gamepad of a family (`gamepad_connected::m_family`, from `SDL_GetGamepadType`), is kept (`last_device`),
   and an action's prompt is the icon name of its binding on that device, else the other (`prompt`, `prompt_icon`: `key_space`, `mouse_left`, `playstation_south`), `prompt_revision` advancing with a change of device or binding;
-  a press another reader takes, the UI's, reaches no binding: `set_pointer_claim` and `set_key_claim` are asked on each mouse button and key press, and a press claimed, and its release, are left out);
+  a press another reader takes, the UI's, reaches no binding: `set_pointer_claim` and `set_key_claim` are asked on each mouse button and key press, and a press claimed, and its release, are left out;
+  `touches` lists the fingers on the window during the last rendered frame (`touch_point`: id, position, motion, pressed, released), latched by `end_frame`, a finger the UI claims as it touches down left out,
+  and the mouse the OS makes from the first finger drives gameplay's cursor and left button unless `set_touch_drives_mouse(false)`, the UI taking fingers as pointers of their own either way);
 - `core::audio` (a software mixer, voices, listeners and a clip cache, with no dependency on the renderer,
   playing and decoding through the `core::audio_output` / `core::audio_decoder` interfaces in `core/audio/audio_backend.hpp` that the engine fills with the platform's;
   the device pulls the mix on its own thread through the render function `audio_output::open` is handed, the voices belong to that thread,
