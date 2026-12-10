@@ -381,6 +381,8 @@ namespace rendering_engine::gpu::backend::metal
 
         texture placeholder_texture(texture_dimension dimension) const noexcept override;
 
+        bool map_rasterization_rate(const rasterization_rate_map& map, rasterization_rate_layout& layout) override;
+
 #if defined(ALPHAENGINE_TOOLS)
         bool reload_shader_modules(const std::vector<shader_module_update>& updates) override;
         bool shader_module_live(shader_module module) override;
@@ -397,6 +399,11 @@ namespace rendering_engine::gpu::backend::metal
         {
             return m_queue;
         }
+
+        // The rate map made from @p map, from the cache of the last few
+        // made (@ref m_rate_maps); null for a map that is not valid or one
+        // Metal refuses. Main thread only, as a render pass begins.
+        MTL::RasterizationRateMap* rate_map(const rasterization_rate_map& map);
 
         // Whether @p handle is the swapchain target.
         bool is_swapchain(render_target handle) const noexcept
@@ -704,6 +711,16 @@ namespace rendering_engine::gpu::backend::metal
         // Compiled MSL, keyed by its source, shared by every pipeline whose
         // stage translates to the same source.
         std::unordered_map<std::string, MTL::Library*> m_libraries;
+        // The rate maps made last, most recently used first, each with the
+        // description it was made from; one past the cache's size is
+        // released once the frames that may use it are done.
+        struct cached_rate_map
+        {
+            rasterization_rate_map description;
+            uint64_t hash{0};
+            MTL::RasterizationRateMap* map{nullptr};
+        };
+        std::vector<cached_rate_map> m_rate_maps;
         // The pipeline cache: a binary archive in the shader cache directory.
         MTL::BinaryArchive* m_archive{nullptr};
         std::string m_archive_path;

@@ -28,6 +28,7 @@
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu/overlay_renderer.hpp>
 #include <rendering_engine/gpu/pipeline.hpp>
+#include <rendering_engine/gpu/rasterization_rate.hpp>
 #include <rendering_engine/gpu/render_target.hpp>
 #include <rendering_engine/gpu/shader.hpp>
 #include <rendering_engine/gpu/surface.hpp>
@@ -182,6 +183,12 @@ namespace rendering_engine::gpu
         // Whether the rates above 2x2 (2x4, 4x2, 4x4) are there; a device
         // without them shades those at 2x2.
         bool shading_rate_4x4{false};
+        // A render pass may draw through a rasterization rate map
+        // (rasterization_rate.hpp, @c render_pass_descriptor::rasterization_rate):
+        // Metal's, where the device supports a map of one layer. Without
+        // it the map is ignored and @c device::map_rasterization_rate
+        // returns false.
+        bool rasterization_rate_map{false};
     };
 
     // Numeric limits of the device, filled beside @ref device_features.
@@ -888,6 +895,17 @@ namespace rendering_engine::gpu
         // this device (see @ref overlay_renderer). Null by default and in
         // a build that does not link ImGui.
         virtual std::unique_ptr<overlay_renderer> create_overlay_renderer();
+
+        // -- Rasterization rate maps ---------------------------------------
+
+        // Where @p map puts the screen on this device (rasterization_rate.hpp):
+        // the physical size of the target a pass drawing through it needs,
+        // and the physical position of each screen pixel column's and
+        // row's centre, written into @p layout. False, leaving @p layout
+        // as it was, on a device without
+        // @c device_features::rasterization_rate_map (the default) or for a
+        // map that is not @c rasterization_rate_map_valid.
+        virtual bool map_rasterization_rate(const rasterization_rate_map& map, rasterization_rate_layout& layout);
 
 #if defined(ALPHAENGINE_TOOLS)
         // -- Shader hot reload (tools builds) ------------------------------

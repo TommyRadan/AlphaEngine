@@ -28,6 +28,13 @@
  * device's shading rate tile size (gpu/shading_rate.hpp), which the scene
  * pass's opaque queue reads the next frame; its other queues, and the UI,
  * shade at full rate.
+ *
+ * A device with no shading rate image but rasterization rate maps
+ * (gpu/rasterization_rate.hpp: Metal) cannot vary the rate tile by tile,
+ * only column by column and row by row; @ref vrs_rasterization_rate_map
+ * collapses the classification to that, each column of tiles taking the
+ * finest horizontal rate any of its tiles asks for and each row the
+ * finest vertical one, so no tile shades coarser than it asked.
  */
 
 #pragma once
@@ -37,6 +44,7 @@
 #include <span>
 
 #include <core/export.hpp>
+#include <rendering_engine/gpu/rasterization_rate.hpp>
 #include <rendering_engine/gpu/shading_rate.hpp>
 
 namespace rendering_engine
@@ -94,6 +102,34 @@ namespace rendering_engine
     {
         return (texels + 3u) / 4u;
     }
+
+    /**
+     * @brief The rate of texel @p index of the rate buffer the pass writes,
+     *        four texels to a word, the first in the low byte; 1x1 past
+     *        the end of @p words.
+     */
+    constexpr gpu::shading_rate vrs_unpack_rate(std::span<const uint32_t> words, uint32_t index) noexcept
+    {
+        const uint32_t word = index / 4u;
+        if (word >= words.size())
+        {
+            return gpu::shading_rate::r1x1;
+        }
+        return static_cast<gpu::shading_rate>((words[word] >> ((index % 4u) * 8u)) & 0xffu);
+    }
+
+    /**
+     * @brief The rasterization rate map of a @p width x @p height screen
+     *        from the classification of its @p tiles_x x @p tiles_y tiles
+     *        in @p rate_words (as the pass writes them, @ref vrs_unpack_rate):
+     *        a column zone per column of tiles at the finest horizontal
+     *        rate of its tiles, and a row zone per row of tiles at the
+     *        finest vertical rate. A zone is an equal share of the screen,
+     *        so where the tiles do not divide it the zones lie within a
+     *        tile of them. An empty map (no zones) for an empty screen.
+     */
+    ALPHA_API gpu::rasterization_rate_map vrs_rasterization_rate_map(
+        std::span<const uint32_t> rate_words, uint32_t tiles_x, uint32_t tiles_y, uint32_t width, uint32_t height);
 
     /** @brief The colour the tools' overlay shows the rate @p rate in: red where it is coarsest, clear at 1x1. */
     ALPHA_API std::array<float, 4> vrs_overlay_color(gpu::shading_rate rate) noexcept;

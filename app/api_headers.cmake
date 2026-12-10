@@ -131,6 +131,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     rendering_engine/gpu/handle.hpp
     rendering_engine/gpu/overlay_renderer.hpp
     rendering_engine/gpu/pipeline.hpp
+    rendering_engine/gpu/rasterization_rate.hpp
     rendering_engine/gpu/render_target.hpp
     rendering_engine/gpu/resource_state.hpp
     rendering_engine/gpu/shader.hpp

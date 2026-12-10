@@ -160,6 +160,9 @@ namespace rendering_engine::gpu::backend::metal
         // Object and mesh functions, drawn with drawMeshThreadgroups: the
         // Metal 3 family.
         m_features.mesh_shader = m_device->supportsFamily(MTL::GPUFamilyMetal3);
+        // Rasterization rate maps of one layer, which a render pass draws
+        // through into a smaller physical target.
+        m_features.rasterization_rate_map = m_device->supportsRasterizationRateMap(1);
 
         m_limits = {};
         m_limits.max_texture_size_2d = 16384;
@@ -311,6 +314,11 @@ namespace rendering_engine::gpu::backend::metal
         m_uniform_pages.clear();
         m_uniform_slabs.reset();
         m_sampler_cache.clear([](uint64_t native) { reinterpret_cast<MTL::SamplerState*>(native)->release(); });
+        for (cached_rate_map& cached : m_rate_maps)
+        {
+            cached.map->release();
+        }
+        m_rate_maps.clear();
         for (auto& [source, library] : m_libraries)
         {
             library->release();
@@ -386,6 +394,87 @@ namespace rendering_engine::gpu::backend::metal
             it->slabs->free(it->block);
         }
         m_slab_garbage.erase(freed, m_slab_garbage.end());
+    }
+
+    MTL::RasterizationRateMap* mtl_device::rate_map(const rasterization_rate_map& map)
+    {
+        // A view's map changes as its classification does, a few times a
+        // second at most; a handful covers the views of a frame.
+        constexpr size_t cached_rate_maps = 8;
+        // The zones along each axis a map is made with, past which
+        // neighbouring zones merge: well within what Metal takes, and
+        // still a zone per 60 pixels across a 1080p screen.
+        constexpr size_t most_zones = 32;
+        if (!m_features.rasterization_rate_map || !rasterization_rate_map_valid(map))
+        {
+            return nullptr;
+        }
+        const uint64_t hash = rasterization_rate_map_hash(map);
+        for (size_t i = 0; i < m_rate_maps.size(); ++i)
+        {
+            if (m_rate_maps[i].hash == hash && m_rate_maps[i].description == map)
+            {
+                std::rotate(m_rate_maps.begin(),
+                            m_rate_maps.begin() + static_cast<std::ptrdiff_t>(i),
+                            m_rate_maps.begin() + static_cast<std::ptrdiff_t>(i) + 1);
+                return m_rate_maps.front().map;
+            }
+        }
+
+        const autorelease_scope pool;
+        const std::vector<float> columns = reduce_rasterization_rates(map.columns, most_zones);
+        const std::vector<float> rows = reduce_rasterization_rates(map.rows, most_zones);
+        // The layer copies the qualities it is given.
+        MTL::RasterizationRateLayerDescriptor* const layer = MTL::RasterizationRateLayerDescriptor::alloc()->init(
+            MTL::Size(columns.size(), rows.size(), 1), columns.data(), rows.data());
+        MTL::RasterizationRateMapDescriptor* const descriptor =
+            MTL::RasterizationRateMapDescriptor::rasterizationRateMapDescriptor(
+                MTL::Size(map.screen_width, map.screen_height, 1), layer);
+        MTL::RasterizationRateMap* const made = m_device->newRasterizationRateMap(descriptor);
+        layer->release();
+        if (made == nullptr)
+        {
+            LOG_ERR("metal: a rasterization rate map of %zux%zu zones over %ux%u pixels could not be made",
+                    columns.size(),
+                    rows.size(),
+                    map.screen_width,
+                    map.screen_height);
+            return nullptr;
+        }
+        m_rate_maps.insert(m_rate_maps.begin(), cached_rate_map{map, hash, made});
+        if (m_rate_maps.size() > cached_rate_maps)
+        {
+            release_deferred(m_rate_maps.back().map);
+            m_rate_maps.pop_back();
+        }
+        return made;
+    }
+
+    bool mtl_device::map_rasterization_rate(const rasterization_rate_map& map, rasterization_rate_layout& layout)
+    {
+        MTL::RasterizationRateMap* const rate = rate_map(map);
+        if (rate == nullptr)
+        {
+            return false;
+        }
+        const MTL::Size physical = rate->physicalSize(0);
+        layout.physical_width = static_cast<uint32_t>(physical.width);
+        layout.physical_height = static_cast<uint32_t>(physical.height);
+        // The mapping is separable: a column's physical x is the same on
+        // every row, and a row's y on every column.
+        layout.physical_x.resize(map.screen_width);
+        for (uint32_t x = 0; x < map.screen_width; ++x)
+        {
+            layout.physical_x[x] =
+                rate->mapScreenToPhysicalCoordinates(MTL::Coordinate2D(static_cast<float>(x) + 0.5f, 0.5f), 0).x;
+        }
+        layout.physical_y.resize(map.screen_height);
+        for (uint32_t y = 0; y < map.screen_height; ++y)
+        {
+            layout.physical_y[y] =
+                rate->mapScreenToPhysicalCoordinates(MTL::Coordinate2D(0.5f, static_cast<float>(y) + 0.5f), 0).y;
+        }
+        return true;
     }
 
     void mtl_device::release_deferred(NS::Object* object)

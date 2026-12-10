@@ -176,3 +176,52 @@ TEST_CASE("variable-rate shading: the classification and the overlay compile to 
                         .empty());
     }
 }
+
+TEST_CASE("variable-rate shading: the rate buffer's texels unpack four to a word, low byte first")
+{
+    const std::vector<uint32_t> words{0x0a050401u, 0x00000006u};
+    CHECK(re::vrs_unpack_rate(words, 0) == gpu::shading_rate::r1x2);
+    CHECK(re::vrs_unpack_rate(words, 1) == gpu::shading_rate::r2x1);
+    CHECK(re::vrs_unpack_rate(words, 2) == gpu::shading_rate::r2x2);
+    CHECK(re::vrs_unpack_rate(words, 3) == gpu::shading_rate::r4x4);
+    CHECK(re::vrs_unpack_rate(words, 4) == gpu::shading_rate::r2x4);
+    CHECK(re::vrs_unpack_rate(words, 5) == gpu::shading_rate::r1x1);
+    CHECK(re::vrs_unpack_rate(words, 8) == gpu::shading_rate::r1x1);
+}
+
+TEST_CASE("variable-rate shading: the rate map takes each column's and row's finest rate")
+{
+    // A 3x2 grid of tiles, row by row:
+    //   4x4  2x4  4x2
+    //   4x4  1x1  4x4
+    std::vector<uint8_t> texels{0x0a, 0x06, 0x09, 0x0a, 0x00, 0x0a};
+    std::vector<uint32_t> words(re::vrs_rate_words(static_cast<uint32_t>(texels.size())), 0u);
+    for (size_t i = 0; i < texels.size(); ++i)
+    {
+        words[i / 4] |= static_cast<uint32_t>(texels[i]) << ((i % 4) * 8);
+    }
+    const gpu::rasterization_rate_map map = re::vrs_rasterization_rate_map(words, 3, 2, 48, 32);
+    CHECK(map.screen_width == 48);
+    CHECK(map.screen_height == 32);
+    // Columns: min width of {4,4}, {2,1}, {4,4}.
+    CHECK(map.columns == std::vector<float>{0.25f, 1.0f, 0.25f});
+    // Rows: min height of {4,4,2}, {4,1,4}.
+    CHECK(map.rows == std::vector<float>{0.5f, 1.0f});
+    CHECK(gpu::rasterization_rate_map_valid(map));
+}
+
+TEST_CASE("variable-rate shading: a flat image's rate map is coarse everywhere, and an empty screen has none")
+{
+    std::vector<uint32_t> words(re::vrs_rate_words(4), 0x0a0a0a0au);
+    const gpu::rasterization_rate_map flat = re::vrs_rasterization_rate_map(words, 2, 2, 32, 32);
+    CHECK(flat.columns == std::vector<float>{0.25f, 0.25f});
+    CHECK(flat.rows == std::vector<float>{0.25f, 0.25f});
+
+    // Missing words read as full rate, never coarser than asked.
+    const gpu::rasterization_rate_map short_buffer = re::vrs_rasterization_rate_map({}, 2, 1, 32, 16);
+    CHECK(short_buffer.columns == std::vector<float>{1.0f, 1.0f});
+
+    const gpu::rasterization_rate_map empty = re::vrs_rasterization_rate_map(words, 0, 2, 32, 32);
+    CHECK_FALSE(gpu::rasterization_rate_map_valid(empty));
+    CHECK(empty.columns.empty());
+}

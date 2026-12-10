@@ -1083,6 +1083,22 @@ namespace rendering_engine::gpu::backend::metal
                 }
             }
         }
+        // The extent the pass's viewport and scissor start at and clamp to:
+        // the target's, or through a rate map the screen's, since its
+        // positions are in screen coordinates.
+        uint32_t pass_width = target->descriptor.width;
+        uint32_t pass_height = target->descriptor.height;
+        if (ok && descriptor.rasterization_rate != nullptr)
+        {
+            // Null on a device without rate maps: the pass draws one to one.
+            MTL::RasterizationRateMap* const rate = m_device.rate_map(*descriptor.rasterization_rate);
+            pass->setRasterizationRateMap(rate);
+            if (rate != nullptr)
+            {
+                pass_width = descriptor.rasterization_rate->screen_width;
+                pass_height = descriptor.rasterization_rate->screen_height;
+            }
+        }
         MTL::RenderCommandEncoder* encoder = nullptr;
         MTL::ParallelRenderCommandEncoder* parallel = nullptr;
         if (ok && descriptor.parallel)
@@ -1111,14 +1127,13 @@ namespace rendering_engine::gpu::backend::metal
         m_device.note_render_pass_opened(descriptor.target);
         const bool use_depth = descriptor.use_depth && (target->swapchain ? m_device.swapchain_depth() != nullptr
                                                                           : target->descriptor.with_depth);
-        // The target's extent is its attachments' at the level they are attached at.
         auto opened = std::make_unique<mtl_render_pass_encoder>(m_device,
                                                                 true,
                                                                 encoder,
                                                                 descriptor.parallel,
                                                                 m_device.target_formats(*target, use_depth),
-                                                                target->descriptor.width,
-                                                                target->descriptor.height);
+                                                                pass_width,
+                                                                pass_height);
         opened->set_parallel_encoder(parallel);
         opened->set_pass_descriptor(pass);
         opened->set_command_buffer(commands);

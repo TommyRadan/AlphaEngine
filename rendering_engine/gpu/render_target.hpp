@@ -32,6 +32,8 @@
 
 namespace rendering_engine::gpu
 {
+    struct rasterization_rate_map;
+
     // The most colour attachments one target may carry.
     // @c device_limits::max_color_attachments reports how many the
     // device takes (Vulkan guarantees 4, desktop hardware offers 8) and
@@ -275,5 +277,13 @@ namespace rendering_engine::gpu
         // default, or a device without @c device_features::shading_rate_image
         // leaves every draw at the rate it sets alone.
         texture shading_rate_image{};
+
+        // The rasterization rate map the pass draws through
+        // (gpu/rasterization_rate.hpp), read while the pass begins: its
+        // attachments are then of the map's physical size and its
+        // viewport and scissor in screen coordinates. Null, the default,
+        // or a device without @c device_features::rasterization_rate_map
+        // draws one to one.
+        const rasterization_rate_map* rasterization_rate{nullptr};
     };
 } // namespace rendering_engine::gpu
