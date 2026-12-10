@@ -280,6 +280,9 @@ namespace runtime
         // The focused widget's entry when it is a text field, else null.
         ui_document_state::widget_entry* focused_text_field() const;
 
+        // Lays every rich label holding a prompt out again.
+        void refresh_prompts(scene_manager& scenes) const;
+
         // Presses, and repeats while held, the navigation actions held this frame.
         void poll_navigation(scene_manager& scenes, float seconds);
 
@@ -319,5 +322,7 @@ namespace runtime
         std::array<bool, navigation_action_count> m_navigation_down{};
         std::array<float, navigation_action_count> m_navigation_held{};
         std::function<bool(const ui_document_state&)> m_document_filter;
+        // The input's prompt revision the prompts were last laid out at.
+        std::uint64_t m_prompt_revision{0};
     };
 } // namespace runtime

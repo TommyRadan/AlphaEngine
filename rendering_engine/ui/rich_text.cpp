@@ -90,7 +90,7 @@ namespace rendering_engine::ui
         return a.text == b.text && a.icon == b.icon && same_style(a, b);
     }
 
-    std::vector<rich_run> parse_markup(std::string_view markup)
+    std::vector<rich_run> parse_markup(std::string_view markup, const prompt_resolver& prompts)
     {
         std::vector<rich_run> runs;
         std::vector<open_tag> open;
@@ -184,6 +184,16 @@ namespace rendering_engine::ui
                     rich_run style = current();
                     style.size = size;
                     open.push_back(open_tag{"size", std::move(style)});
+                }
+            }
+            else if (name == "action" && equals != std::string_view::npos && !trim(argument).empty())
+            {
+                std::string icon = prompts ? prompts(trim(argument)) : std::string{};
+                if (!icon.empty())
+                {
+                    rich_run prompt = current();
+                    prompt.icon = std::move(icon);
+                    runs.push_back(std::move(prompt));
                 }
             }
             else if (name == "icon" && equals != std::string_view::npos && !trim(argument).empty())

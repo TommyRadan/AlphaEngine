@@ -370,6 +370,13 @@ namespace runtime
      * @brief Reads the stylesheet @p path (a @c .uistyle asset) through the VFS.
      * @return The sheet, or null with @p error saying why.
      */
+    /**
+     * @brief The prompt resolver a rich label names its @c [action=...]
+     *        icons by: player 0's prompt for the action, through
+     *        @p services' input (@c core::input::prompt); none without one.
+     */
+    ALPHA_API std::function<std::string(std::string_view)> ui_prompts(const engine_services* services);
+
     ALPHA_API std::shared_ptr<const rendering_engine::ui::stylesheet> load_ui_stylesheet(const std::string& path,
                                                                                          std::string& error);
 

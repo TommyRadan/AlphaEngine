@@ -49,6 +49,8 @@ It holds:
   and its player is remembered by the device key `gamepad_connected` carries (GUID plus serial), since a reconnected pad gets a new id;
   `rebind_action`/`rebind_axis` replace one player's bindings for an already-registered name, `listen_for_next_input` drives that from the next input one of the player's own devices reports,
   and `load_user_bindings`/`save_user_bindings` read and write those per-player rebinds as JSON at a caller-given path;
+  each player's last device, the keyboard and mouse or a gamepad of a family (`gamepad_connected::m_family`, from `SDL_GetGamepadType`), is kept (`last_device`),
+  and an action's prompt is the icon name of its binding on that device, else the other (`prompt`, `prompt_icon`: `key_space`, `mouse_left`, `playstation_south`), `prompt_revision` advancing with a change of device or binding;
   a press another reader takes, the UI's, reaches no binding: `set_pointer_claim` and `set_key_claim` are asked on each mouse button and key press, and a press claimed, and its release, are left out);
 - `core::audio` (a software mixer, voices, listeners and a clip cache, with no dependency on the renderer,
   playing and decoding through the `core::audio_output` / `core::audio_decoder` interfaces in `core/audio/audio_backend.hpp` that the engine fills with the platform's;

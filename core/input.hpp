@@ -40,6 +40,37 @@ namespace core
     /** @brief The name a binding string uses for the mouse button @p code (@c "left", ...), or @c std::nullopt. */
     ALPHA_API std::optional<std::string> mouse_button_name(mouse_key_code code);
 
+    struct action_binding;
+
+    /** @brief The kind of device a player used last. */
+    enum class input_device
+    {
+        keyboard_mouse,
+        gamepad,
+    };
+
+    /** @brief What a player used last: the keyboard and mouse, or a gamepad of a family. */
+    struct last_input_device
+    {
+        input_device device{input_device::keyboard_mouse};
+        gamepad_family family{gamepad_family::unknown};
+
+        bool operator==(const last_input_device&) const = default;
+    };
+
+    /** @brief The name of a gamepad family as a prompt's icon starts with it: @c "xbox", @c "playstation", @c
+     * "nintendo" or @c "gamepad". */
+    ALPHA_API std::string_view gamepad_family_name(gamepad_family family);
+
+    /**
+     * @brief The name of the icon a prompt shows for @p binding on a pad of
+     *        @p family, which a game's icon atlas holds: @c "key_<key>",
+     *        @c "mouse_<button>", @c "<family>_<button>" or
+     *        @c "<family>_<axis>_positive" / @c "_negative", in the names a
+     *        binding string uses (@c "key_space", @c "playstation_south").
+     */
+    ALPHA_API std::string prompt_icon(const action_binding& binding, gamepad_family family);
+
     /** @brief Input / mouse configuration. */
     struct input_settings
     {
@@ -300,6 +331,30 @@ namespace core
 
         /** @brief Whether an action named @p name is bound. */
         bool has_action(std::string_view name) const;
+
+        /**
+         * @brief What @p player used last: the keyboard or mouse (a key or a
+         *        button pressed), or a gamepad (a button pressed or a stick
+         *        pushed past half way), with its family.
+         */
+        last_input_device last_device(int player = 0) const;
+
+        /** @brief Advances whenever a player's last device changes or an action is bound or rebound: what a prompt
+         * shows may have changed. */
+        std::uint64_t prompt_revision() const noexcept
+        {
+            return m_prompt_revision;
+        }
+
+        /** @brief @p player's first binding of @p action for @p device; nothing when it has none. */
+        std::optional<action_binding> binding_for(int player, std::string_view action, input_device device) const;
+
+        /**
+         * @brief The icon @p player's prompt for @p action shows (@ref prompt_icon):
+         *        its binding for the device the player used last, else for the
+         *        other; empty for an action with no binding.
+         */
+        std::string prompt(int player, std::string_view action) const;
 
         /** @brief Registers (or replaces) an analog axis for every player; see @ref bind_action. */
         void bind_axis(const std::string& name, std::initializer_list<axis_binding> bindings);
@@ -581,6 +636,12 @@ namespace core
         std::array<bool, k_key_count> m_keys{};
         std::array<bool, k_mouse_button_count> m_mouse_buttons{};
         pointer_claim m_pointer_claim;
+        // Each player's last device, each pad's family, and what a prompt shows' revision.
+        std::vector<last_input_device> m_last_devices;
+        std::unordered_map<std::uint32_t, gamepad_family> m_gamepad_families;
+        std::uint64_t m_prompt_revision{1};
+        void note_device(int player, last_input_device device);
+        gamepad_family family_of(std::uint32_t gamepad) const;
         key_claim m_key_claim;
         core::math::vec2 m_mouse_position;
         core::math::vec2 m_mouse_delta_accum;

@@ -697,3 +697,44 @@ TEST_CASE("input: an input context that blocks lower layers hides every action i
     CHECK(input.top_context().empty());
     CHECK(input.is_action_down("jump"));
 }
+
+TEST_CASE("input: a prompt shows the binding of the device the player used last, and follows a rebind")
+{
+    input_fixture fixture;
+    core::input& input = fixture.input;
+    input.bind_action("jump",
+                      {core::action_binding::from_key(core::key_code::space),
+                       core::action_binding::from_gamepad_button(core::gamepad_button_code::south)});
+    input.bind_action(
+        "aim",
+        {core::action_binding::from_gamepad_axis(core::gamepad_axis_code::left_trigger, core::axis_sign::positive)});
+    // Until a device is used, the keyboard and mouse.
+    CHECK(input.last_device() == core::last_input_device{});
+    CHECK(input.prompt(0, "jump") == "key_space");
+    // An action with no binding on that device shows the other device's.
+    CHECK(input.prompt(0, "aim") == "gamepad_left_trigger_positive");
+    CHECK(input.prompt(0, "missing").empty());
+
+    fixture.bus.emit<core::gamepad_connected>(7u, std::string{"pad"}, core::gamepad_family::playstation);
+    const std::uint64_t before = input.prompt_revision();
+    fixture.button(7, core::gamepad_button_code::east, true);
+    CHECK(input.last_device() ==
+          core::last_input_device{core::input_device::gamepad, core::gamepad_family::playstation});
+    CHECK(input.prompt_revision() != before);
+    CHECK(input.prompt(0, "jump") == "playstation_south");
+    CHECK(input.prompt(0, "aim") == "playstation_left_trigger_positive");
+
+    // A stick resting near the middle is no use of the pad; the keyboard takes the prompts back.
+    fixture.press(core::key_code::a);
+    fixture.axis(7, core::gamepad_axis_code::left_x, 0.2f);
+    CHECK(input.last_device().device == core::input_device::keyboard_mouse);
+    CHECK(input.prompt(0, "jump") == "key_space");
+
+    const std::uint64_t bound = input.prompt_revision();
+    input.rebind_action(0, "jump", {core::action_binding::from_key(core::key_code::f)});
+    CHECK(input.prompt_revision() != bound);
+    CHECK(input.prompt(0, "jump") == "key_f");
+    CHECK(core::prompt_icon(core::action_binding::from_mouse_button(core::mouse_key_code::right),
+                            core::gamepad_family::unknown) == "mouse_right");
+    CHECK(core::gamepad_family_name(core::gamepad_family::nintendo) == "nintendo");
+}
