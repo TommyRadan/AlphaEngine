@@ -156,7 +156,7 @@ It holds:
   each entry checked against its own digest as it is read; the cook takes every processed asset's output from it, `cook_options::cache`, and counts hits and misses,
   its shared store a folder or a team's server, `alpha_ddc_server`, reached over HTTP with a bearer token (`ddc_http.hpp`: the client, `http_ddc_remote`, and the server, `ddc_http_server`, built into the build tools alone, never into the engine),
   and a tools build keeps in it its compiled shader binaries, `runtime/shader_binary_cache.hpp`, its loose glTF imports, `rendering_engine::import_loose_gltf`, and its navigation tiles by signature, `engine::derived_data`; `add_gltf_files` keys a model with the files it reads);
-- the cook step (`cook.hpp`: `cook_content` / `cook_project`, which the `alpha_cook` tool, `cook_main.cpp`, runs) that writes a project's content as a shipped build loads it —
+- the cook step (`cook.hpp`: `cook_content` / `cook_project`, which the `alpha_cook` tool, `cook_main.cpp`, runs; each asset a unit of its own, `cook_options::jobs` at once, and those another machine can make, `remote_cook_unit`, handed first to a `cook_distributor`, `alpha_cook --coordinator`'s client of a build coordinator, `build_coordinator.hpp`, whose workers make them into the derived data cache with `cook_into_cache`) that writes a project's content as a shipped build loads it —
   - each texture as KTX2 through `encode_ktx2_rgba8` (`ktx2_writer.hpp`: RGBA8 in the meta's colour space, with its mip chain),
   - each string table in its cooked form (`cooked/<guid>.astr`),
   - each glTF model as a cooked model (`cooked_model.hpp`: the imported document in the engine's own binary format, read back by `read_cooked_model` with the same keys),

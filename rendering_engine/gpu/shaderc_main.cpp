@@ -666,69 +666,13 @@ namespace
         gpu::set_shader_binary_store(&store);
 
         assets::build_coordinator_client client{url, token};
-        const std::string version = tool_version();
-        std::optional<std::uint64_t> id;
         std::vector<std::pair<std::string, std::filesystem::path>> laid_out;
-        std::size_t leased = 0;
-        bool waiting = false;
-        for (;;)
-        {
-            core::logging::flush();
-            if (!id.has_value())
-            {
-                id = client.register_worker(k_tool, version);
-                if (!id.has_value())
-                {
-                    if (!waiting)
-                    {
-                        LOG_WRN("worker: the coordinator %s cannot be reached; trying again",
-                                client.describe().c_str());
-                        waiting = true;
-                    }
-                    std::this_thread::sleep_for(std::chrono::seconds{1});
-                    continue;
-                }
-                waiting = false;
-                LOG_INF("worker: worker %llu of %s at %s (%s)",
-                        static_cast<unsigned long long>(*id),
-                        std::string{k_tool}.c_str(),
-                        client.describe().c_str(),
-                        version.c_str());
-            }
-            assets::build_lease lease;
-            switch (client.lease(*id, lease))
-            {
-            case assets::build_coordinator_client::lease_answer::leased:
-                break;
-            case assets::build_coordinator_client::lease_answer::none:
-                std::this_thread::sleep_for(std::chrono::milliseconds{200});
-                continue;
-            case assets::build_coordinator_client::lease_answer::unknown_worker:
-                id.reset();
-                continue;
-            case assets::build_coordinator_client::lease_answer::unreachable:
-                std::this_thread::sleep_for(std::chrono::seconds{1});
-                continue;
-            }
-            if (exit_after != 0 && ++leased >= exit_after)
-            {
-                LOG_WRN("worker: leaving unit %zu of job %llu without completing it, as --exit-after asks",
-                        lease.unit,
-                        static_cast<unsigned long long>(lease.job));
-                core::logging::flush();
-                std::_Exit(3);
-            }
-            std::string error;
-            const bool ok = run_unit(lease.payload, scratch, laid_out, error);
-            if (!ok)
-            {
-                LOG_ERR("worker: unit %zu of job %llu: %s",
-                        lease.unit,
-                        static_cast<unsigned long long>(lease.job),
-                        error.c_str());
-            }
-            client.complete(*id, lease.job, lease.unit, ok, error);
-        }
+        assets::run_build_worker(client,
+                                 k_tool,
+                                 tool_version(),
+                                 exit_after,
+                                 [&](const std::string& payload, std::string& error)
+                                 { return run_unit(payload, scratch, laid_out, error); });
     }
 
     // --coordinator: hands the units a worker can compile (all but WGSL, which no store keeps) to the coordinator's
@@ -751,84 +695,29 @@ namespace
         {
             return;
         }
-        const std::optional<std::uint64_t> job = client.submit(k_tool, tool_version(), payloads);
-        if (!job.has_value())
-        {
-            LOG_WRN("the coordinator %s cannot be reached; compiling every unit here", client.describe().c_str());
-            return;
-        }
-        LOG_INF("job %llu: %zu units handed to the coordinator %s",
-                static_cast<unsigned long long>(*job),
-                remote.size(),
-                client.describe().c_str());
-        std::atomic<bool> finished{false};
-        std::atomic<std::size_t> here{0};
-        const unsigned int threads = jobs != 0 ? jobs : std::max(1u, std::thread::hardware_concurrency());
-        run_units(
-            threads,
-            threads,
-            [&](std::size_t)
+        assets::run_distributed_job(
+            client,
+            k_tool,
+            tool_version(),
+            payloads,
+            jobs,
+            [&](std::size_t unit)
             {
-                while (!finished.load())
+                const variant_unit& taken = units[remote[unit]];
+                // A failure is reported by the caller's pass, which compiles it again; here it
+                // is only noted.
+                try
                 {
-                    std::size_t unit = 0;
-                    bool reached = false;
-                    if (client.take(*job, unit, reached) && unit < remote.size())
-                    {
-                        const variant_unit& taken = units[remote[unit]];
-                        // A failure is reported by the caller's pass, which compiles it again; here it
-                        // is only noted.
-                        try
-                        {
-                            gpu::compile_library_shader(
-                                taken.variant->path, taken.variant->stage, taken.variant->defines, taken.target);
-                        }
-                        catch (const std::exception& e)
-                        {
-                            LOG_DBG("%s: %s",
-                                    describe(taken.variant->path, taken.variant->stage, taken.variant->defines).c_str(),
-                                    e.what());
-                        }
-                        ++here;
-                        continue;
-                    }
-                    const std::optional<std::vector<assets::build_unit_status>> states =
-                        reached ? client.status(*job) : std::nullopt;
-                    if (!states.has_value() || std::none_of(states->begin(),
-                                                            states->end(),
-                                                            [](const assets::build_unit_status& state) {
-                                                                return state.state ==
-                                                                           assets::build_unit_state::pending ||
-                                                                       state.state == assets::build_unit_state::leased;
-                                                            }))
-                    {
-                        finished = true;
-                        break;
-                    }
-                    std::this_thread::sleep_for(std::chrono::milliseconds{100});
+                    gpu::compile_library_shader(
+                        taken.variant->path, taken.variant->stage, taken.variant->defines, taken.target);
+                }
+                catch (const std::exception& e)
+                {
+                    LOG_DBG("%s: %s",
+                            describe(taken.variant->path, taken.variant->stage, taken.variant->defines).c_str(),
+                            e.what());
                 }
             });
-        const std::optional<std::vector<assets::build_unit_status>> states = client.status(*job);
-        std::size_t made = 0;
-        std::size_t failed = 0;
-        if (states.has_value())
-        {
-            for (const assets::build_unit_status& state : *states)
-            {
-                made += state.state == assets::build_unit_state::done ? 1 : 0;
-                failed += state.state == assets::build_unit_state::failed ? 1 : 0;
-            }
-        }
-        else
-        {
-            LOG_WRN("the coordinator %s went out of reach; compiling the rest here", client.describe().c_str());
-        }
-        LOG_INF("job %llu: %zu units made by workers, %zu here, %zu failed on a worker",
-                static_cast<unsigned long long>(*job),
-                made,
-                here.load(),
-                failed);
-        client.finish(*job);
     }
 
 #if defined(ALPHAENGINE_TOOLS)

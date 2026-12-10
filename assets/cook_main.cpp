@@ -13,6 +13,7 @@
  *            [--ddc-limit <MiB>] [--no-ddc] [--patch-against <release_manifest.json>] [--jobs <n>]
  *            <project.json or its directory> <output directory>
  * alpha_cook --ddc-trim [--ddc <dir>] [--ddc-limit <MiB>]
+ * alpha_cook --worker <url> --ddc-shared <dir or http://host:port> [--token <token>] [--ddc-token <token>]
  * <game> --project <output directory>
  * @endcode
  *
@@ -39,6 +40,20 @@
  * cook. @c --no-ddc cooks everything with no cache, and @c --ddc-trim
  * trims the local store and cooks nothing.
  *
+ * The first form takes @c --coordinator @c <url> (and @c --token, else
+ * @c ALPHAENGINE_BUILD_COORDINATOR_TOKEN) with a shared store, to hand the
+ * assets another machine can cook (@c assets::remote_cook_unit) to the
+ * workers of a build coordinator (assets/build_coordinator.hpp,
+ * @c alpha_build_coordinator) before it cooks: each unit's files go into
+ * the shared store, a worker of the same engine version, operating system
+ * and features (@c alpha_cook @c --worker) cooks it into the shared store
+ * under the key the cook takes it by, and this run cooks the units no
+ * worker took; then it cooks as it would without one, taking from the
+ * cache what the workers made, so the output is the same bytes whatever
+ * they did. A worker cooks one unit at a time until it is stopped;
+ * @c --exit-after @c <n> makes it exit on leasing its @c n th unit without
+ * completing it, as a worker that dies does.
+ *
  * A tool of its own rather than a mode of the engine: it needs the CPU
  * importers and nothing else, so it starts no window, GPU device, audio
  * device or scripting, links none of them, and runs on a build machine
@@ -49,20 +64,28 @@
 #define LOG_CATEGORY "cook"
 
 #include <charconv>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
+#include <nlohmann/json.hpp>
+
+#include <assets/build_coordinator.hpp>
 #include <assets/cook.hpp>
 #include <assets/ddc_http.hpp>
 #include <assets/derived_data_cache.hpp>
 #include <assets/engine_content.hpp>
 #include <assets/release_manifest.hpp>
+#include <core/guid.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
 
@@ -72,7 +95,7 @@ namespace
         "usage: alpha_cook [--archive] [--frozen] [--engine-content <dir>] [--engine-asset engine:/<path>]...\n"
         "                  [--ddc <dir>] [--ddc-shared <dir or http://host:port>] [--ddc-token <token>]\n"
         "                  [--ddc-limit <MiB>] [--no-ddc] [--patch-against <release_manifest.json>] [--jobs <n>]\n"
-        "                  <project.json or its directory> <output directory>\n"
+        "                  [--coordinator <url> [--token <token>]] <project.json or its directory> <output directory>\n"
         "Cooks the project's content, with the engine assets it uses, into <output directory>/content\n"
         "and writes <output directory>/project.json, which a game's executable runs with\n"
         "`--project <output directory>`. --archive packs the content into\n"
@@ -91,7 +114,156 @@ namespace
         "Every cook writes <output directory>/release_manifest.json, what it released. --patch-against\n"
         "<release_manifest.json> also writes, for each chunk, a patch of what changed since that release\n"
         "beside the content, content[.<chunk>].patch.<content_version>.apak, which the engine mounts\n"
-        "above the release.\n";
+        "above the release.\n"
+        "--coordinator <url> (--token, else ALPHAENGINE_BUILD_COORDINATOR_TOKEN) hands the assets another\n"
+        "machine can cook to the workers of alpha_build_coordinator at <url> through the --ddc-shared store;\n"
+        "the cook is the same bytes as without one. `alpha_cook --worker <url> --ddc-shared <store>` runs as\n"
+        "such a worker until stopped.\n";
+
+    /** @brief The tool a worker registers as and a job names (assets/build_coordinator.hpp). */
+    constexpr std::string_view k_tool = "alpha_cook";
+
+    // The key a unit's input file is held under in the derived data cache, by its bytes.
+    std::string input_key(const std::filesystem::path& file)
+    {
+        assets::derived_data_key key{"cook_input", 1};
+        key.add_file("file", file);
+        return key.finish();
+    }
+
+    /**
+     * @brief Hands the cook's remote units to the workers of a build coordinator: each unit's files go into the
+     *        derived data cache, whose shared store the workers read them from and write the units' output to.
+     */
+    class coordinator_distributor final : public assets::cook_distributor
+    {
+    public:
+        coordinator_distributor(assets::build_coordinator_client& client,
+                                assets::derived_data_cache& cache,
+                                unsigned int jobs)
+            : m_client{client}, m_cache{cache}, m_jobs{jobs}
+        {
+        }
+
+        void distribute(const std::vector<assets::remote_cook_unit>& units,
+                        const std::function<void(std::size_t)>& cook_here) override
+        {
+            std::vector<std::string> payloads;
+            payloads.reserve(units.size());
+            for (const assets::remote_cook_unit& unit : units)
+            {
+                nlohmann::json files = nlohmann::json::array();
+                for (const auto& [path, file] : unit.files)
+                {
+                    std::vector<std::byte> bytes;
+                    std::string key = input_key(file);
+                    if (!core::os::read_file(file, bytes) || !m_cache.put(key, bytes))
+                    {
+                        key.clear();
+                    }
+                    files.push_back(nlohmann::json::array({path, key}));
+                }
+                payloads.push_back(nlohmann::json{
+                    {"path", unit.record.path},
+                    {"importer", unit.record.importer},
+                    {"guid", unit.record.guid.to_string()},
+                    {"settings", unit.record.settings},
+                    {"files",
+                     std::move(files)}}.dump());
+            }
+            assets::run_distributed_job(m_client, k_tool, assets::cook_identity(), payloads, m_jobs, cook_here);
+        }
+
+    private:
+        assets::build_coordinator_client& m_client;
+        assets::derived_data_cache& m_cache;
+        unsigned int m_jobs;
+    };
+
+    // Whether @p file is a relative path that stays below the directory it is joined to.
+    bool stays_below(const std::filesystem::path& file)
+    {
+        if (file.empty() || file.is_absolute() || file.has_root_name())
+        {
+            return false;
+        }
+        for (const std::filesystem::path& part : file)
+        {
+            if (part == "..")
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // A worker's unit: its files read from @p cache and laid out under @p scratch at their paths, then cooked into
+    // @p cache, then removed. False, with @p error set, when it does not cook.
+    bool cook_remote_unit(const std::string& payload,
+                          const std::filesystem::path& scratch,
+                          assets::derived_data_cache& cache,
+                          std::string& error)
+    {
+        std::vector<std::filesystem::path> laid_out;
+        const auto clean = [&]
+        {
+            std::error_code ignored;
+            for (const std::filesystem::path& file : laid_out)
+            {
+                std::filesystem::remove(file, ignored);
+            }
+        };
+        try
+        {
+            const nlohmann::json unit = nlohmann::json::parse(payload);
+            assets::asset_record record;
+            record.path = unit.at("path").get<std::string>();
+            record.importer = unit.at("importer").get<std::string>();
+            record.guid = core::guid::parse(unit.at("guid").get<std::string>()).value_or(core::guid{});
+            record.settings = unit.at("settings");
+            for (const nlohmann::json& entry : unit.at("files"))
+            {
+                const std::string path = entry.at(0).get<std::string>();
+                const std::string key = entry.at(1).get<std::string>();
+                if (!stays_below(core::os::utf8_path(path)))
+                {
+                    error = "the unit names a file outside its content root: " + path;
+                    clean();
+                    return false;
+                }
+                const std::optional<std::vector<std::byte>> bytes = key.empty() ? std::nullopt : cache.get(key);
+                if (!bytes.has_value())
+                {
+                    error = "the shared cache holds no " + path;
+                    clean();
+                    return false;
+                }
+                const std::filesystem::path file = scratch / core::os::utf8_path(path);
+                std::error_code ignored;
+                std::filesystem::create_directories(file.parent_path(), ignored);
+                std::string write_error;
+                if (!core::os::write_file(file, bytes->data(), bytes->size(), &write_error))
+                {
+                    error = "cannot lay out ";
+                    error += path;
+                    error += ": ";
+                    error += write_error;
+                    clean();
+                    return false;
+                }
+                laid_out.push_back(file);
+            }
+            const bool cooked = assets::cook_into_cache(scratch, record, cache, &error);
+            clean();
+            return cooked;
+        }
+        catch (const std::exception& e)
+        {
+            error = e.what();
+            clean();
+            return false;
+        }
+    }
 } // namespace
 
 int main(int argc, char** argv)
@@ -111,6 +283,10 @@ int main(int argc, char** argv)
     std::string shared_text;
     std::optional<std::string> cache_token;
     std::uint64_t cache_limit = assets::derived_data_cache::default_limit;
+    std::optional<std::string> worker_url;
+    std::optional<std::string> coordinator_url;
+    std::optional<std::string> coordinator_token;
+    std::size_t exit_after = 0;
     for (int i = 1; i < argc; ++i)
     {
         const std::string_view argument{argv[i]};
@@ -198,6 +374,21 @@ int main(int argc, char** argv)
                 options.engine_assets.emplace_back(value);
             }
         }
+        else if ((argument == "--worker" || argument == "--coordinator" || argument == "--token") && i + 1 < argc)
+        {
+            (argument == "--worker"        ? worker_url
+             : argument == "--coordinator" ? coordinator_url
+                                           : coordinator_token) = std::string{argv[++i]};
+        }
+        else if (argument == "--exit-after" && i + 1 < argc)
+        {
+            const std::string_view value{argv[++i]};
+            if (std::from_chars(value.data(), value.data() + value.size(), exit_after).ec != std::errc{})
+            {
+                std::fputs(k_usage, stderr);
+                return 2;
+            }
+        }
         else if (argument.starts_with("--"))
         {
             std::fputs(k_usage, stderr);
@@ -208,12 +399,27 @@ int main(int argc, char** argv)
             positional.push_back(argument);
         }
     }
-    if (positional.size() != (trim_only ? 0u : 2u))
+    if (positional.size() != (trim_only || worker_url.has_value() ? 0u : 2u) ||
+        (worker_url.has_value() && (coordinator_url.has_value() || trim_only)))
     {
         std::fputs(k_usage, stderr);
         return 2;
     }
     core::logging::init(argc, argv);
+    if (!coordinator_token.has_value())
+    {
+        coordinator_token =
+            core::os::environment_variable("ALPHAENGINE_BUILD_COORDINATOR_TOKEN").value_or(std::string{});
+    }
+    // A worker's local store is its own, so a hit there is one it also put into the shared store, which the
+    // senders read.
+    std::filesystem::path worker_scratch;
+    if (worker_url.has_value())
+    {
+        worker_scratch =
+            std::filesystem::temp_directory_path() / ("alpha_cook_worker_" + core::guid::generate().to_string());
+        cache_local = worker_scratch / "ddc";
+    }
     if (cache_local.empty())
     {
         cache_local = assets::derived_data_cache::default_local_directory();
@@ -267,6 +473,36 @@ int main(int argc, char** argv)
                     static_cast<unsigned long long>(trimmed.kept_bytes >> 20));
         }
     };
+    // A worker and a sender reach the shared store the units' inputs and output travel through.
+    std::optional<assets::build_coordinator_client> coordinator;
+    std::optional<coordinator_distributor> distributor;
+    for (const std::optional<std::string>* url : {&worker_url, &coordinator_url})
+    {
+        if (!url->has_value())
+        {
+            continue;
+        }
+        const std::optional<assets::http_url> parsed = assets::parse_http_url(**url);
+        if (!parsed.has_value() || !cache.has_value() || (cache_shared.empty() && !remote.has_value()))
+        {
+            LOG_ERR("cook: %s needs a coordinator's http://<host>:<port> URL and a shared store (--ddc-shared)",
+                    url == &worker_url ? "--worker" : "--coordinator");
+            return 2;
+        }
+        coordinator.emplace(*parsed, *coordinator_token);
+        if (url == &worker_url)
+        {
+            const std::filesystem::path content = worker_scratch / "content";
+            assets::run_build_worker(*coordinator,
+                                     k_tool,
+                                     assets::cook_identity(),
+                                     exit_after,
+                                     [&](const std::string& payload, std::string& error)
+                                     { return cook_remote_unit(payload, content, *cache, error); });
+        }
+        distributor.emplace(*coordinator, *cache, options.jobs);
+        options.distributor = &*distributor;
+    }
     if (trim_only)
     {
         if (!cache.has_value())
