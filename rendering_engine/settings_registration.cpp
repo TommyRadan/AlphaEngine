@@ -387,6 +387,23 @@ namespace rendering_engine
             .with_env("ALPHAENGINE_RAY_TRACED_REFLECTIONS")
             .with_cli("--ray-traced-reflections", core::settings_cli_style::presence)
             .with_help("  --ray-traced-reflections ray trace the reflections where the device has ray queries\n");
+        graphics_section.add_flag("distance_fields", &graphics_settings::distance_fields)
+            .with_env("ALPHAENGINE_DISTANCE_FIELDS")
+            .with_cli("--distance-fields", core::settings_cli_style::presence)
+            .with_help("  --distance-fields        keep a global distance field around the camera\n");
+        graphics_section
+            .add_count("distance_field_bricks",
+                       &graphics_settings::distance_field_bricks,
+                       graphics_settings::min_distance_field_bricks,
+                       graphics_settings::max_distance_field_bricks)
+            .with_env("ALPHAENGINE_DISTANCE_FIELD_BRICKS")
+            .with_cli("--distance-field-bricks")
+            .with_help("  --distance-field-bricks <n>\n"
+                       "                           bricks the distance field atlas holds\n");
+        graphics_section.add_flag("distance_field_debug", &graphics_settings::distance_field_debug)
+            .with_env("ALPHAENGINE_DISTANCE_FIELD_DEBUG")
+            .with_cli("--distance-field-debug", core::settings_cli_style::presence)
+            .with_help("  --distance-field-debug   draw the global distance field over the image (tools builds)\n");
         graphics_section.add_flag("surface_target", &graphics_settings::surface_target)
             .with_env("ALPHAENGINE_SURFACE_TARGET")
             .with_cli("--surface-target", core::settings_cli_style::presence)
@@ -517,47 +534,49 @@ namespace rendering_engine
         graphics_section.set_log_resolved(
             [](const graphics_settings& s)
             {
-                LOG_INF("Graphics settings resolved: backend=%s d3d12_adapter=%s d3d12_debug_layer=%s temporal_aa=%s "
-                        "upscaler=%s upscaler_quality=%s render_scale=%.3f depth_prepass=%s "
-                        "gpu_culling=%s cluster_culling=%s mesh_shaders=%s anisotropy=%u frames_in_flight=%u "
-                        "parallel_draw_threshold=%u local_light_budget=%u lod_error_pixels=%.2f split_submit=%s "
-                        "async_compute=%s "
-                        "reflection_probe_resolution=%u reflection_probe_budget=%u decal_budget=%u decal_atlas_size=%u "
-                        "particle_budget=%u lightmap_page_size=%u lightmap_pages=%u hdr_output=%s paper_white=%.0f "
-                        "hdr_peak=%.0f ray_traced_shadows=%s ray_traced_reflections=%s dynamic_gi=%s "
-                        "dynamic_gi_probe_budget=%u",
-                        graphics_backend_name(s.backend),
-                        d3d12_adapter_name(s.adapter),
-                        debug_layer_mode_name(s.debug_layer),
-                        core::on_off(s.temporal_aa),
-                        upscaler_kind_name(s.upscaler),
-                        upscaler_quality_mode_name(s.upscaler_quality),
-                        static_cast<double>(s.render_scale),
-                        core::on_off(s.depth_prepass),
-                        core::on_off(s.gpu_culling),
-                        core::on_off(s.cluster_culling),
-                        core::on_off(s.mesh_shaders),
-                        s.anisotropy,
-                        s.frames_in_flight,
-                        s.parallel_draw_threshold,
-                        s.local_light_budget,
-                        static_cast<double>(s.lod_error_pixels),
-                        core::on_off(s.split_submit),
-                        async_compute_mode_name(s.async_compute),
-                        s.reflection_probe_resolution,
-                        s.reflection_probe_budget,
-                        s.decal_budget,
-                        s.decal_atlas_size,
-                        s.particle_budget,
-                        s.lightmap_page_size,
-                        s.lightmap_pages,
-                        hdr_output_mode_name(s.hdr_output),
-                        static_cast<double>(s.paper_white),
-                        static_cast<double>(s.hdr_peak),
-                        core::on_off(s.ray_traced_shadows),
-                        core::on_off(s.ray_traced_reflections),
-                        core::on_off(s.dynamic_gi),
-                        s.dynamic_gi_probe_budget);
+                LOG_INF(
+                    "Graphics settings resolved: backend=%s d3d12_adapter=%s d3d12_debug_layer=%s temporal_aa=%s "
+                    "upscaler=%s upscaler_quality=%s render_scale=%.3f depth_prepass=%s "
+                    "gpu_culling=%s cluster_culling=%s mesh_shaders=%s anisotropy=%u frames_in_flight=%u "
+                    "parallel_draw_threshold=%u local_light_budget=%u lod_error_pixels=%.2f split_submit=%s "
+                    "async_compute=%s "
+                    "reflection_probe_resolution=%u reflection_probe_budget=%u decal_budget=%u decal_atlas_size=%u "
+                    "particle_budget=%u lightmap_page_size=%u lightmap_pages=%u hdr_output=%s paper_white=%.0f "
+                    "hdr_peak=%.0f ray_traced_shadows=%s ray_traced_reflections=%s distance_fields=%s dynamic_gi=%s "
+                    "dynamic_gi_probe_budget=%u",
+                    graphics_backend_name(s.backend),
+                    d3d12_adapter_name(s.adapter),
+                    debug_layer_mode_name(s.debug_layer),
+                    core::on_off(s.temporal_aa),
+                    upscaler_kind_name(s.upscaler),
+                    upscaler_quality_mode_name(s.upscaler_quality),
+                    static_cast<double>(s.render_scale),
+                    core::on_off(s.depth_prepass),
+                    core::on_off(s.gpu_culling),
+                    core::on_off(s.cluster_culling),
+                    core::on_off(s.mesh_shaders),
+                    s.anisotropy,
+                    s.frames_in_flight,
+                    s.parallel_draw_threshold,
+                    s.local_light_budget,
+                    static_cast<double>(s.lod_error_pixels),
+                    core::on_off(s.split_submit),
+                    async_compute_mode_name(s.async_compute),
+                    s.reflection_probe_resolution,
+                    s.reflection_probe_budget,
+                    s.decal_budget,
+                    s.decal_atlas_size,
+                    s.particle_budget,
+                    s.lightmap_page_size,
+                    s.lightmap_pages,
+                    hdr_output_mode_name(s.hdr_output),
+                    static_cast<double>(s.paper_white),
+                    static_cast<double>(s.hdr_peak),
+                    core::on_off(s.ray_traced_shadows),
+                    core::on_off(s.ray_traced_reflections),
+                    core::on_off(s.distance_fields),
+                    core::on_off(s.dynamic_gi),
+                    s.dynamic_gi_probe_budget);
             });
 
         core::typed_section<camera_settings> camera_section = core::add_typed_section(registry, "camera", camera);

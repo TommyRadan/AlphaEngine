@@ -55,6 +55,7 @@ namespace rendering_engine
     class baked_lighting;
     class light_function_atlas;
     class light_profile_atlas;
+    class global_distance_field_volume;
     class ray_tracing_scene;
     class reflection_probe_atlas;
     struct particle_system;
@@ -430,6 +431,12 @@ namespace rendering_engine
         bool ray_traced_reflections_active() const noexcept;
 
         /**
+         * @brief The global distance field, while @c graphics_settings::distance_fields was on at init and the
+         *        device composes it; null otherwise.
+         */
+        const global_distance_field_volume* global_distance_field() const noexcept;
+
+        /**
          * @brief Whether the dynamic irradiance volumes update their probes: @c graphics_settings::dynamic_gi was
          *        on at @ref init and the device has ray queries (see @ref dynamic_irradiance_pass).
          */
@@ -713,6 +720,8 @@ namespace rendering_engine
         // built at the head of every frame while ray-traced shadows run or
         // a dynamic irradiance volume is updated; null while neither can.
         std::unique_ptr<ray_tracing_scene> m_ray_tracing;
+        // The global distance field (graphics_settings::distance_fields).
+        std::unique_ptr<global_distance_field_volume> m_global_distance_field;
 
         // Whether the frame has a dynamic irradiance volume to update.
         bool dynamic_irradiance_runs() const noexcept;

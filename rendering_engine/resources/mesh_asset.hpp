@@ -103,6 +103,13 @@ namespace rendering_engine
         // @c assets::mesh_data::cluster_pages), which the cluster page
         // streamer streams; null for geometry without them.
         std::shared_ptr<const assets::cluster_paging> cluster_pages;
+        // The signed distance field of the full level (copied from
+        // @c assets::mesh_data::distance_field, or built on the job pool
+        // and set by @c asset_cache::pump while the renderer's distance
+        // fields are on), which the global distance field is composed
+        // from; null for geometry without one. Set and read on the main
+        // thread only.
+        std::shared_ptr<const assets::mesh_distance_field> distance_field;
         // Where the clusters sit in the arena's cluster buffer
         // (@ref mesh_arena::cluster_buffer), for the GPU culling, and how
         // many: the whole @ref cluster_hierarchy where the geometry has one,

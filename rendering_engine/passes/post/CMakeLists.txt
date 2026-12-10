@@ -12,6 +12,8 @@ target_sources(alpha_render PRIVATE
     depth_of_field_pass.hpp
     display_output_pass.cpp
     display_output_pass.hpp
+    distance_field_debug_pass.cpp
+    distance_field_debug_pass.hpp
     film_effects.cpp
     film_effects.hpp
     fsr2_constants.cpp

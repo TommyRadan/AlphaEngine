@@ -29,6 +29,7 @@
 #include <rendering_engine/graphics_settings.hpp>
 #include <rendering_engine/lighting/baked_lighting.hpp>
 #include <rendering_engine/lighting/environment_probe.hpp>
+#include <rendering_engine/lighting/global_distance_field_volume.hpp>
 #include <rendering_engine/lighting/light_functions.hpp>
 #include <rendering_engine/lighting/light_profiles.hpp>
 #include <rendering_engine/lighting/ray_tracing_scene.hpp>
@@ -50,6 +51,7 @@
 #include <rendering_engine/passes/post/bloom_pass.hpp>
 #include <rendering_engine/passes/post/depth_of_field_pass.hpp>
 #include <rendering_engine/passes/post/display_output_pass.hpp>
+#include <rendering_engine/passes/post/distance_field_debug_pass.hpp>
 #include <rendering_engine/passes/post/fsr2_pass.hpp>
 #include <rendering_engine/passes/post/fxaa_pass.hpp>
 #include <rendering_engine/passes/post/light_cluster_heatmap_pass.hpp>
@@ -516,6 +518,33 @@ void rendering_engine::renderer::init(const render_services& services)
     {
         m_ray_tracing = std::make_unique<ray_tracing_scene>(device, m_dynamic_gi || m_ray_traced_reflections);
     }
+    // The global distance field, on a device with compute; the asset cache
+    // then builds the fields of the rigid meshes that arrive without one.
+    if (graphics.distance_fields)
+    {
+        if (device.features().compute)
+        {
+            m_global_distance_field =
+                std::make_unique<global_distance_field_volume>(device, graphics.distance_field_bricks);
+            if (!m_global_distance_field->supported())
+            {
+                m_global_distance_field.reset();
+            }
+        }
+        if (m_global_distance_field != nullptr)
+        {
+            LOG_INF("renderer: a global distance field of %u levels runs around the camera",
+                    global_distance_field_levels);
+            if (m_services.assets != nullptr)
+            {
+                m_services.assets->set_distance_fields(true);
+            }
+        }
+        else
+        {
+            LOG_WRN("renderer: distance fields asked for, but the device cannot compose them; they stay off");
+        }
+    }
     m_split_submit = graphics.split_submit;
     // The passes that can run on the async compute queue run there when
     // the device has one of its own (auto) or always (on), as work on the
@@ -696,6 +725,13 @@ void rendering_engine::renderer::init(const render_services& services)
     add_pass(std::make_unique<light_cluster_heatmap_pass>(device, scene_frame_layout),
              pass_placement::in(render_stage::post));
     set_pass_enabled(builtin_passes::light_cluster_heatmap, false);
+#if defined(ALPHAENGINE_TOOLS)
+    // The global distance field's debug view, disabled until the settings
+    // or a tool turn it on.
+    add_pass(std::make_unique<distance_field_debug_pass>(device), pass_placement::in(render_stage::post));
+    set_pass_enabled(builtin_passes::distance_field_debug,
+                     graphics.distance_field_debug && m_global_distance_field != nullptr);
+#endif
     add_pass(std::move(fxaa), pass_placement::in(render_stage::post));
     add_pass(std::move(ui), pass_placement::in(render_stage::ui));
 #if defined(ALPHAENGINE_TOOLS)
@@ -801,6 +837,11 @@ void rendering_engine::renderer::quit()
     m_light_profiles.reset();
     m_light_functions.reset();
     m_ray_tracing.reset();
+    m_global_distance_field.reset();
+    if (m_services.assets != nullptr)
+    {
+        m_services.assets->set_distance_fields(false);
+    }
     m_pass_list_changed = false;
     m_overlay = nullptr;
     m_frame_lights.clear();
@@ -1085,6 +1126,13 @@ void rendering_engine::renderer::render()
     if (m_light_functions != nullptr)
     {
         m_light_functions->draw(*encoder, frame.time_seconds);
+    }
+    // The global distance field's chunks around the primary view's camera,
+    // composed before any view reads them.
+    if (m_global_distance_field != nullptr && primary < m_frame_views.size() && m_frame_views[primary].proxy != nullptr)
+    {
+        const core::math::mat4& eye = m_frame_views[primary].proxy->world;
+        m_global_distance_field->update(m_world, core::math::vec3{eye.m[12], eye.m[13], eye.m[14]}, *encoder);
     }
     // The particle effects take their places in the particle buffer and
     // the frame's emitter tables are uploaded before any view simulates or
@@ -1416,6 +1464,10 @@ void rendering_engine::renderer::begin_view(frame_context& ctx,
     store.publish(frame_resources::scene_depth, resources.scene_depth());
     store.publish(frame_resources::ldr_color, resources.ldr_color());
     store.publish(frame_resources::reflection_probes, m_reflection_probes->data());
+    if (m_global_distance_field != nullptr)
+    {
+        store.publish(frame_resources::global_distance_field, m_global_distance_field->data());
+    }
     store.publish(frame_resources::particles, particle_data{m_particles.get()});
     // The top level, for the ray-traced shadows, whose pass runs while it
     // is published, and with the surfaces for the ray-traced reflections.
@@ -1998,6 +2050,11 @@ bool rendering_engine::renderer::ray_traced_shadows_active() const noexcept
 bool rendering_engine::renderer::ray_traced_reflections_active() const noexcept
 {
     return m_ray_traced_reflections;
+}
+
+const rendering_engine::global_distance_field_volume* rendering_engine::renderer::global_distance_field() const noexcept
+{
+    return m_global_distance_field.get();
 }
 
 bool rendering_engine::renderer::dynamic_gi_active() const noexcept

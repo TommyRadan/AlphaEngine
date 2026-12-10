@@ -16,6 +16,8 @@ Shader sources under `shaders/`:
   - `light_function` and `light_function_stages`, what a light function graph's generated shader is built on: a fullscreen triangle over a layer of the light-function atlas, evaluating the graph over the light's space,
     whose mapping `light_function_space` holds for the stages and for `lights`, which reads the layers,
   - `surface_target`, the texel a lit material's fragment stage compiled with `AE_SURFACE_PREPASS` returns for the depth pre-pass's surface target (its normal and roughness) instead of lighting the surface,
+  - `global_distance_field_layout`, `mesh_distance_field` and `global_distance_field`, the global distance field's sizes and records, the sampling of a mesh's field in the atlas the composition kernel reads,
+    and the distance and gradient a pass reads from the clipmap's levels, filtered texel by texel,
   - `order_independent`, the fragment output a material shader that blends order-independently writes through (`ae_fragment_output`, `AE_FRAGMENT_TARGET` and `ae_fragment_result`:
     its colour as is, or under the `ORDER_INDEPENDENT` keyword its weighted contribution to the accumulation and optical depth targets of `order_independent_transparency_pass`),
   - `per_frame`, `per_draw` and `per_material`, the headers a material shader, built-in or a game's, reads the view, the draw and its declared parameters and textures through,

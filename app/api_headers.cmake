@@ -138,7 +138,10 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     rendering_engine/lighting/clouds.hpp
     rendering_engine/lighting/directional_light.hpp
     rendering_engine/lighting/disc_light.hpp
+    rendering_engine/lighting/distance_field_atlas.hpp
     rendering_engine/lighting/environment_probe.hpp
+    rendering_engine/lighting/global_distance_field.hpp
+    rendering_engine/lighting/global_distance_field_volume.hpp
     rendering_engine/lighting/light.hpp
     rendering_engine/lighting/light_selection.hpp
     rendering_engine/lighting/packed_lights.hpp

@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
@@ -545,6 +546,17 @@ namespace rendering_engine
         void set_derived_data_cache(assets::derived_data_cache* cache) noexcept;
 
         /**
+         * @brief Whether a mesh that arrives without a signed distance field
+         *        (a loose glTF primitive, a procedural mesh) has one built,
+         *        on the worker pool, and set on its asset by @ref pump: the
+         *        renderer turns it on while its global distance field runs
+         *        (@c graphics_settings::distance_fields). Only indexed, rigid
+         *        geometry whose records lead with a position gets one, as
+         *        the cook builds it (@c assets::build_mesh_distance_field).
+         */
+        void set_distance_fields(bool enabled) noexcept;
+
+        /**
          * @brief The path, relative to the content root, of the asset @p id
          *        names in the installed database, or @c std::nullopt (no
          *        database, or a GUID it does not know).
@@ -596,6 +608,11 @@ namespace rendering_engine
 
         const assets::asset_database* m_database{nullptr};
         assets::derived_data_cache* m_derived_data{nullptr};
+        std::atomic<bool> m_distance_fields{false};
+
+        // Builds @p geometry's distance field on the worker pool and sets it
+        // on @p asset in pump().
+        void queue_distance_field(const std::shared_ptr<mesh_asset>& asset, assets::mesh_data geometry);
 
         // One piece of asynchronous work. `run` executes on a worker (or
         // inline without a pool) and touches only the state its closure

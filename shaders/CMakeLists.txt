@@ -40,12 +40,15 @@ set(ALPHAENGINE_SHADER_SOURCES
     include/light_function_space.hlsli
     include/light_function_stages.hlsli
     include/lights.hlsli
+    include/global_distance_field.hlsli
+    include/global_distance_field_layout.hlsli
     include/lit_shading.hlsli
     include/lit_vertex.hlsli
     include/local_reflections.hlsli
     include/material_graph.hlsli
     include/material_graph_caster.hlsli
     include/material_graph_stages.hlsli
+    include/mesh_distance_field.hlsli
     include/order_independent.hlsli
     include/particles.hlsli
     include/per_draw.hlsli
@@ -98,6 +101,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/depth_pyramid_copy.hlsl
     passes/depth_pyramid_reduce.hlsl
     passes/display_output.hlsl
+    passes/distance_field_debug.hlsl
     passes/dynamic_irradiance.hlsl
     passes/editor_grid.hlsl
     passes/exposure_adapt.hlsl
@@ -112,6 +116,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/fsr2_reconstruct_previous_depth.hlsl
     passes/fullscreen.hlsl
     passes/fxaa.hlsl
+    passes/global_distance_field.hlsl
     passes/gpu_cull.hlsl
     passes/gpu_cull_clusters.hlsl
     passes/gpu_cull_compact.hlsl

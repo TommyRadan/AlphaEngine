@@ -1169,6 +1169,28 @@ namespace rendering_engine
         m_derived_data = cache;
     }
 
+    void asset_cache::set_distance_fields(bool enabled) noexcept
+    {
+        m_distance_fields = enabled;
+    }
+
+    void asset_cache::queue_distance_field(const std::shared_ptr<mesh_asset>& asset, assets::mesh_data geometry)
+    {
+        auto source = std::make_shared<assets::mesh_data>(std::move(geometry));
+        auto field = std::make_shared<std::optional<assets::mesh_distance_field>>();
+        auto job = std::make_shared<pending_job>();
+        job->run = [source, field] { *field = assets::build_mesh_distance_field(*source); };
+        job->complete = [asset, field]
+        {
+            if (field->has_value())
+            {
+                asset->distance_field = std::make_shared<const assets::mesh_distance_field>(std::move(**field));
+            }
+        };
+        job->abandon = [] {};
+        submit(job);
+    }
+
     const assets::asset_database* asset_cache::database() const noexcept
     {
         return m_database;
@@ -1358,14 +1380,30 @@ namespace rendering_engine
             return nullptr;
         }
 
-        std::unique_lock lock{m_mutex};
-        if (auto raced = find_live(m_meshes, key))
         {
-            // The builder (or something it called) cached this key meanwhile;
-            // share that upload and let ours go with the local handle.
-            return raced;
+            std::unique_lock lock{m_mutex};
+            if (auto raced = find_live(m_meshes, key))
+            {
+                // The builder (or something it called) cached this key
+                // meanwhile; share that upload and let ours go with the
+                // local handle.
+                return raced;
+            }
+            m_meshes[key] = asset;
         }
-        m_meshes[key] = asset;
+        // Rigid geometry whose records lead with a position, as the cook
+        // gives its fields to, while the renderer's distance fields run.
+        const bool positioned = format == assets::vertex_format::position ||
+                                format == assets::vertex_format::position_uv ||
+                                format == assets::vertex_format::position_normal ||
+                                format == assets::vertex_format::position_color_normal ||
+                                format == assets::vertex_format::position_uv_normal ||
+                                format == assets::vertex_format::position_uv_normal_tangent;
+        if (m_distance_fields && asset->distance_field == nullptr && positioned && !data.indices.empty() &&
+            data.morph_targets.empty())
+        {
+            queue_distance_field(asset, std::move(data));
+        }
         return asset;
     }
 

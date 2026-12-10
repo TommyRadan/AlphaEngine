@@ -26,6 +26,7 @@
 #include <core/math/vec4.hpp>
 #include <rendering_engine/gpu/acceleration_structure.hpp>
 #include <rendering_engine/gpu/handle.hpp>
+#include <rendering_engine/lighting/global_distance_field_volume.hpp>
 #include <rendering_engine/lighting/packed_lights.hpp>
 #include <rendering_engine/passes/resource_store.hpp>
 #include <rendering_engine/passes/shadow_settings.hpp>
@@ -679,6 +680,11 @@ namespace rendering_engine
         // runs; the scene pass binds both for the lit materials.
         inline constexpr resource_key<gpu::texture> ray_traced_reflections{"ray_traced_reflections"};
         inline constexpr resource_key<gpu::texture> ray_traced_reflection_depth{"ray_traced_reflection_depth"};
+
+        // The global distance field's levels and where they lie, published
+        // by the renderer to every view while its distance fields run
+        // (lighting/global_distance_field_volume.hpp).
+        inline constexpr resource_key<global_distance_field_data> global_distance_field{"global_distance_field"};
 
         // The renderer's reflection probes, published at the top of every
         // view; the light cluster pass assigns them and the scene pass binds

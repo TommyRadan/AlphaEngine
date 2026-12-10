@@ -304,6 +304,34 @@ namespace rendering_engine
         bool ray_traced_reflections{false};
 
         /**
+         * @brief Whether the renderer keeps a global distance field around the camera.
+         *
+         * When on and the device has compute, the asset cache builds a signed distance field for every rigid mesh
+         * that arrives without one (the cook gives cooked models theirs), the renderer places those fields in an atlas
+         * and composes a clipmap of the distance to the placed meshes around the primary view's camera each frame,
+         * a budget of chunks at a time (@c rendering_engine::global_distance_field_volume), and publishes it to every
+         * view for the passes that read it. Off by default. Read once during rendering-engine init.
+         */
+        bool distance_fields{false};
+
+        /** @brief The fewest bricks @ref distance_field_bricks takes. */
+        static constexpr uint32_t min_distance_field_bricks = 256;
+        /** @brief The most bricks @ref distance_field_bricks takes. */
+        static constexpr uint32_t max_distance_field_bricks = 1u << 20;
+
+        /**
+         * @brief The bricks of 8x8x8 samples the distance field atlas's pool holds, 512 bytes each; a mesh whose field
+         *        does not fit adds nothing to the global distance field. Read once during rendering-engine init.
+         */
+        uint32_t distance_field_bricks{16384};
+
+        /**
+         * @brief Whether the global distance field's debug view draws over the image from the first frame (tools
+         *        builds, with @ref distance_fields on).
+         */
+        bool distance_field_debug{false};
+
+        /**
          * @brief Whether the depth pre-pass draws the surface target on every view, whether or not a pass reads it.
          *
          * The surface target (@c rendering_engine/passes/surface_target.hpp: each pixel's normal and roughness) is
