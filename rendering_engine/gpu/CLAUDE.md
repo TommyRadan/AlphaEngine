@@ -230,3 +230,8 @@ Every WebGPU call is made on the main thread: a parallel pass's secondary encode
 Mip chains are rendered a level at a time with a WGSL pass of the device's own, as Direct3D 12 builds them.
 What WebGPU lacks falls back: `rgb8_unorm` is RGBA8 (its uploads widened), `clamp_border` clamps to the edge, a 24-bit depth format copies to no buffer, and there are no geometry, tessellation or mesh shaders, no indirect count, no ray queries, no atomics on a storage texture and no timestamp queries.
 Dawn's validation errors and a lost device reach the log as `[ERR]`.
+In the web build it runs on the browser's WebGPU through emdawnwebgpu (`cmake/webgpu.cmake`), which has no Tint, so every shader is the table's WGSL.
+The browser answers a request only once the page yields, so the page requests the adapter and the device before `main()` runs and holds it back until they come (`cmake/web/webgpu.js`),
+and the device imports that one, whose errors and loss the page hands the log;
+the surface is the page's canvas, which the browser presents at the end of each animation frame;
+and nothing waits inside a frame: `read_buffer` maps a copy asynchronously and returns the bytes of the last copy that has mapped, a frame or more old, and `read_texture` reads nothing.
