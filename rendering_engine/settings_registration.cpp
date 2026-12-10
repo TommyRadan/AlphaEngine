@@ -383,6 +383,10 @@ namespace rendering_engine
             .with_env("ALPHAENGINE_RAY_TRACED_SHADOWS")
             .with_cli("--ray-traced-shadows", core::settings_cli_style::presence)
             .with_help("  --ray-traced-shadows     ray trace the sun's shadow where the device has ray queries\n");
+        graphics_section.add_flag("ray_traced_reflections", &graphics_settings::ray_traced_reflections)
+            .with_env("ALPHAENGINE_RAY_TRACED_REFLECTIONS")
+            .with_cli("--ray-traced-reflections", core::settings_cli_style::presence)
+            .with_help("  --ray-traced-reflections ray trace the reflections where the device has ray queries\n");
         graphics_section.add_flag("surface_target", &graphics_settings::surface_target)
             .with_env("ALPHAENGINE_SURFACE_TARGET")
             .with_cli("--surface-target", core::settings_cli_style::presence)
@@ -520,7 +524,8 @@ namespace rendering_engine
                         "async_compute=%s "
                         "reflection_probe_resolution=%u reflection_probe_budget=%u decal_budget=%u decal_atlas_size=%u "
                         "particle_budget=%u lightmap_page_size=%u lightmap_pages=%u hdr_output=%s paper_white=%.0f "
-                        "hdr_peak=%.0f ray_traced_shadows=%s dynamic_gi=%s dynamic_gi_probe_budget=%u",
+                        "hdr_peak=%.0f ray_traced_shadows=%s ray_traced_reflections=%s dynamic_gi=%s "
+                        "dynamic_gi_probe_budget=%u",
                         graphics_backend_name(s.backend),
                         d3d12_adapter_name(s.adapter),
                         debug_layer_mode_name(s.debug_layer),
@@ -550,6 +555,7 @@ namespace rendering_engine
                         static_cast<double>(s.paper_white),
                         static_cast<double>(s.hdr_peak),
                         core::on_off(s.ray_traced_shadows),
+                        core::on_off(s.ray_traced_reflections),
                         core::on_off(s.dynamic_gi),
                         s.dynamic_gi_probe_budget);
             });

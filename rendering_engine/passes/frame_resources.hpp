@@ -347,6 +347,23 @@ namespace rendering_engine
     class ray_tracing_scene;
 
     /**
+     * @brief The frame's ray-tracing scene for the ray-traced reflections
+     *        (see @c lighting/ray_tracing_scene.hpp): its top level, and what
+     *        a ray tells of the surface it hit, each instance's surface and
+     *        the geometries' triangle normals.
+     *
+     * The top level travels here rather than as
+     * @ref frame_resources::ray_tracing_scene, whose presence turns the
+     * ray-traced shadows on.
+     */
+    struct ray_tracing_surface_data
+    {
+        gpu::acceleration_structure scene{};
+        gpu::buffer surfaces{};
+        gpu::buffer normals{};
+    };
+
+    /**
      * @brief What the dynamic irradiance pass updates the dynamic volumes'
      *        probes from (see @c lighting/dynamic_irradiance.hpp): the
      *        renderer's baked lighting, which holds the volumes' pages, and
@@ -651,6 +668,17 @@ namespace rendering_engine
         // published on a frame it runs; the scene pass binds it for the lit
         // materials.
         inline constexpr resource_key<gpu::texture> ray_traced_shadows{"ray_traced_shadows"};
+
+        // The ray-tracing scene with its surfaces, published by the renderer
+        // while the ray-traced reflections run.
+        inline constexpr resource_key<ray_tracing_surface_data> ray_tracing_surfaces{"ray_tracing_surfaces"};
+
+        // The ray-traced reflection pass's result (the radiance its rays'
+        // hits brought in rgb, the share of them that hit in a) and the
+        // view depth each pixel was traced at (r), published on a frame it
+        // runs; the scene pass binds both for the lit materials.
+        inline constexpr resource_key<gpu::texture> ray_traced_reflections{"ray_traced_reflections"};
+        inline constexpr resource_key<gpu::texture> ray_traced_reflection_depth{"ray_traced_reflection_depth"};
 
         // The renderer's reflection probes, published at the top of every
         // view; the light cluster pass assigns them and the scene pass binds

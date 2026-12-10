@@ -290,6 +290,18 @@ namespace rendering_engine
         bool ray_traced_shadows{false};
 
         /**
+         * @brief Whether the view's reflections are ray traced, on a device with ray queries.
+         *
+         * When on and the device has them (@c gpu::device_features::ray_query), the renderer builds the scene's
+         * acceleration structures with their surfaces each frame and the ray-traced reflection pass traces one
+         * GGX-sampled ray per pixel below its roughness cutoff and denoises it, which the lit materials take in place
+         * of the screen-space reflections (@c rendering_engine::ray_traced_reflection_pass); the depth pre-pass then
+         * draws the surface target on every view. Without ray queries the renderer warns once and the reflections
+         * stay as they are. Off by default. Read once during rendering-engine init.
+         */
+        bool ray_traced_reflections{false};
+
+        /**
          * @brief Whether the depth pre-pass draws the surface target on every view, whether or not a pass reads it.
          *
          * The surface target (@c rendering_engine/passes/surface_target.hpp: each pixel's normal and roughness) is

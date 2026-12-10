@@ -63,8 +63,8 @@ namespace rendering_engine::gpu::shader_bindings
     // standard material's extension maps take 32 to 39 and 41 to 44, the
     // virtual shadow map 40, the ray-traced shadows 45, the mesh
     // pipelines' set 1 40 to 46, the shadow transmittance map 47, the
-    // light profiles 48, the light functions 49 and the scene colour copy
-    // 63; 50 to 62 are free.
+    // light profiles 48, the light functions 49, the ray-traced reflections
+    // 50 and 51 and the scene colour copy 63; 52 to 62 are free.
     constexpr uint32_t material_params = 3;
     constexpr uint32_t material_albedo_map = 4;
     constexpr uint32_t material_normal_map = 5;
@@ -251,6 +251,14 @@ namespace rendering_engine::gpu::shader_bindings
     // light (lighting/light_functions.hpp, include/lights.hlsli), read
     // texel by texel through no sampler.
     constexpr uint32_t light_functions = 49;
+    // Set 0, published by the ray-traced reflection pass and bound by the
+    // scene pass: the view's ray-traced reflections (the radiance the hits
+    // brought and the share of rays that hit) and the view depth each pixel
+    // was traced at (passes/ray_traced_reflection_pass.hpp,
+    // include/ray_traced_reflections.hlsli), read texel by texel through no
+    // sampler.
+    constexpr uint32_t ray_traced_reflections = 50;
+    constexpr uint32_t ray_traced_reflection_depth = 51;
 
     // Set 0 as well, owned by the scene pass: the copy of the view's opaque
     // scene colour with its mip chain, which the transmissive surfaces

@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
 
 #include <assets/vertex.hpp>
 #include <core/log.hpp>
@@ -86,10 +87,34 @@ namespace rendering_engine
                    standard->emissive_intensity();
     }
 
+    uint32_t pack_ray_tracing_reflectance(const core::math::vec3& f0, float roughness) noexcept
+    {
+        const auto unorm8 = [](float value)
+        { return static_cast<uint32_t>(std::lround(std::clamp(value, 0.0f, 1.0f) * 255.0f)); };
+        return unorm8(f0.x) | (unorm8(f0.y) << 8u) | (unorm8(f0.z) << 16u) | (unorm8(roughness) << 24u);
+    }
+
+    uint32_t ray_tracing_surface_reflectance(const material* mat) noexcept
+    {
+        constexpr float dielectric = 0.04f;
+        const auto* standard = dynamic_cast<const standard_material*>(mat);
+        if (standard == nullptr)
+        {
+            return pack_ray_tracing_reflectance(core::math::vec3{dielectric, dielectric, dielectric}, 1.0f);
+        }
+        const assets::color base = standard->base_color();
+        const float metalness = standard->metalness();
+        const auto channel = [&](uint8_t value)
+        { return dielectric + (static_cast<float>(value) / 255.0f - dielectric) * metalness; };
+        return pack_ray_tracing_reflectance(core::math::vec3{channel(base.r), channel(base.g), channel(base.b)},
+                                            standard->roughness());
+    }
+
     ray_tracing_surface pack_ray_tracing_surface(const core::math::mat4& normal_matrix,
                                                  const core::math::vec3& albedo,
                                                  const core::math::vec3& emission,
-                                                 uint32_t first_triangle) noexcept
+                                                 uint32_t first_triangle,
+                                                 uint32_t reflectance) noexcept
     {
         ray_tracing_surface surface{};
         // mat4 is column major: element (row r, column c) is m[c * 4 + r].
@@ -104,6 +129,7 @@ namespace rendering_engine
         surface.albedo = {albedo.x, albedo.y, albedo.z};
         surface.emission = {emission.x, emission.y, emission.z};
         surface.first_triangle = first_triangle;
+        surface.reflectance = reflectance;
         return surface;
     }
 
@@ -400,7 +426,8 @@ namespace rendering_engine
                 core::math::vec3 albedo{};
                 core::math::vec3 emission{};
                 ray_tracing_surface_colors(proxy.source.mat, albedo, emission);
-                m_surface_records.push_back(pack_ray_tracing_surface(proxy.normal, albedo, emission, first_triangle));
+                m_surface_records.push_back(pack_ray_tracing_surface(
+                    proxy.normal, albedo, emission, first_triangle, ray_tracing_surface_reflectance(proxy.source.mat)));
             }
             gpu::acceleration_structure_instance instance{};
             instance.transform = gpu::instance_transform(proxy.world);
