@@ -200,6 +200,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     rendering_engine/passes/view_history.hpp
     rendering_engine/post_process_settings.hpp
     rendering_engine/post_settings.hpp
+    rendering_engine/render_feature_plan.hpp
     rendering_engine/render_proxies.hpp
     rendering_engine/render_services.hpp
     rendering_engine/render_stats.hpp

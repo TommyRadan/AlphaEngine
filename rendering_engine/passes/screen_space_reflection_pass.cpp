@@ -18,6 +18,7 @@
 #include <rendering_engine/gpu/shader_compiler.hpp>
 #include <rendering_engine/gpu/texture.hpp>
 #include <rendering_engine/passes/screen_space_reflections.hpp>
+#include <rendering_engine/render_feature_plan.hpp>
 
 namespace
 {
@@ -254,7 +255,7 @@ namespace rendering_engine
     screen_space_reflection_pass::screen_space_reflection_pass(gpu::device& device) : m_device(&device)
     {
         auto& gpu = *m_device;
-        if (!gpu.features().compute)
+        if (!plan_render_features(gpu).runs(render_feature::screen_space_effects))
         {
             LOG_INF("screen-space reflections: the device has no compute; the pass never runs");
             return;

@@ -20,6 +20,7 @@
 #include <rendering_engine/lighting/light_selection.hpp>
 #include <rendering_engine/passes/gpu_culling.hpp>
 #include <rendering_engine/passes/post/fullscreen_triangle.hpp>
+#include <rendering_engine/render_feature_plan.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <rendering_engine/renderables/draw_data.hpp>
 
@@ -125,11 +126,7 @@ namespace rendering_engine
 
         // A power-of-two square, so the tiles' quadtree divides it exactly,
         // within the device's 2D limit.
-        uint32_t atlas_size = std::max(settings.atlas_size, 1u);
-        if (const uint32_t max_size = gpu.limits().max_texture_size_2d; max_size != 0)
-        {
-            atlas_size = std::min(atlas_size, max_size);
-        }
+        const uint32_t atlas_size = plan_render_features(gpu).clamp_texture_size(std::max(settings.atlas_size, 1u));
         m_atlas_size = std::bit_floor(atlas_size);
         m_min_tile_size = std::min(std::bit_floor(std::max(settings.min_tile_size, 1u)), m_atlas_size);
         m_spot_tile_size = std::clamp(settings.spot_tile_size, m_min_tile_size, m_atlas_size);

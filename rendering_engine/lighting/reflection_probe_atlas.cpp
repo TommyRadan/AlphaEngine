@@ -22,6 +22,7 @@
 #include <rendering_engine/gpu/shader.hpp>
 #include <rendering_engine/gpu/shader_compiler.hpp>
 #include <rendering_engine/gpu/texture.hpp>
+#include <rendering_engine/render_feature_plan.hpp>
 #include <rendering_engine/render_world.hpp>
 
 namespace
@@ -183,7 +184,7 @@ namespace rendering_engine
             gpu.set_debug_name(m_atlas, "reflection probe atlas");
         }
 
-        if (!gpu.features().compute)
+        if (!plan_render_features(gpu).runs(render_feature::reflection_probes))
         {
             LOG_INF("reflection probes: the device has no compute; no probe is captured");
             return;

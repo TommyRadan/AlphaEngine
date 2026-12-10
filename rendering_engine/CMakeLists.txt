@@ -25,6 +25,8 @@ target_sources(alpha_render PRIVATE
     post_process_settings.cpp
     post_process_settings.hpp
     post_settings.hpp
+    render_feature_plan.cpp
+    render_feature_plan.hpp
     render_origin.cpp
     render_origin.hpp
     render_proxies.hpp

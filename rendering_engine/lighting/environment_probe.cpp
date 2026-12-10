@@ -22,6 +22,7 @@
 #include <rendering_engine/gpu/shader_compiler.hpp>
 #include <rendering_engine/gpu/texture.hpp>
 #include <rendering_engine/gpu/types.hpp>
+#include <rendering_engine/render_feature_plan.hpp>
 
 namespace
 {
@@ -372,7 +373,7 @@ namespace rendering_engine
         upload_source(face_size, faces);
 
         auto& gpu = *m_device;
-        if (gpu.features().compute_prefilter)
+        if (plan_render_features(gpu).runs(render_feature::gpu_prefilter))
         {
             build_derived_gpu(face_size);
         }

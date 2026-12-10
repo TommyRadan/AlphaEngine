@@ -29,6 +29,7 @@
 #include <rendering_engine/passes/scene_color_copy.hpp>
 #include <rendering_engine/passes/translucent_shadow.hpp>
 #include <rendering_engine/passes/view_globals.hpp>
+#include <rendering_engine/render_feature_plan.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <rendering_engine/renderables/draw_data.hpp>
 #include <rendering_engine/renderables/draw_state.hpp>
@@ -166,7 +167,7 @@ namespace rendering_engine
                 if (culling->supported())
                 {
                     pyramid = std::make_unique<depth_pyramid>(*device);
-                    if (device->features().mesh_shader)
+                    if (plan_render_features(*device).runs(render_feature::mesh_shader_clusters))
                     {
                         mesh_layout = device->create_bind_group_layout(mesh_draw_layout_descriptor());
                     }
@@ -373,7 +374,7 @@ namespace rendering_engine
         // A lit material's mesh stage reads what its vertex stage reads of
         // the group, where the device has mesh shaders.
         gpu::bind_group_layout_descriptor frame_layout = frame_layout_descriptor();
-        if (gpu.features().mesh_shader)
+        if (plan_render_features(gpu).runs(render_feature::mesh_shader_clusters))
         {
             for (gpu::bind_group_layout_entry& entry : frame_layout.entries)
             {

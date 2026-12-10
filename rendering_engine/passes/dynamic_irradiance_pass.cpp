@@ -18,6 +18,7 @@
 #include <rendering_engine/gpu/texture.hpp>
 #include <rendering_engine/lighting/baked_lighting.hpp>
 #include <rendering_engine/lighting/ray_tracing_scene.hpp>
+#include <rendering_engine/render_feature_plan.hpp>
 
 namespace
 {
@@ -59,7 +60,7 @@ namespace rendering_engine
         : m_device(&device), m_budget(std::clamp(probe_budget, 1u, max_dynamic_irradiance_budget))
     {
         auto& gpu = *m_device;
-        if (!gpu.features().compute || !gpu.features().ray_query)
+        if (!plan_render_features(gpu).runs(render_feature::dynamic_irradiance))
         {
             return;
         }

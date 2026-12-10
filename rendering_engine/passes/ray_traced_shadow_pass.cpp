@@ -16,6 +16,7 @@
 #include <rendering_engine/gpu/texture.hpp>
 #include <rendering_engine/lighting/light_selection.hpp>
 #include <rendering_engine/passes/projection_jitter.hpp>
+#include <rendering_engine/render_feature_plan.hpp>
 
 namespace
 {
@@ -181,7 +182,7 @@ namespace rendering_engine
     ray_traced_shadow_pass::ray_traced_shadow_pass(gpu::device& device) : m_device(&device)
     {
         auto& gpu = *m_device;
-        if (!gpu.features().compute || !gpu.features().ray_query)
+        if (!plan_render_features(gpu).runs(render_feature::ray_traced_shadows))
         {
             LOG_INF("ray-traced shadows: the device has no ray queries; the pass never runs");
             return;
