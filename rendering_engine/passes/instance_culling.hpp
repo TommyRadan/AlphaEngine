@@ -11,6 +11,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -40,9 +41,21 @@ namespace rendering_engine
         // instance is culled, 0 for none.
         core::math::vec4 camera{};
         std::array<uint32_t, 4> counts{};
+        // x the vec4s of an instance record, y the vec4 of a record its own
+        // box starts at, 0 for @ref bounds_min and @ref bounds_max.
+        std::array<uint32_t, 4> layout{};
     };
 
-    static_assert(sizeof(gpu_instance_cull_params) == 160, "the parameters are nine vec4s and a uvec4");
+    static_assert(sizeof(gpu_instance_cull_params) == 176, "the parameters are nine vec4s and two uvec4s");
+
+    /**
+     * @brief The layout word of @ref gpu_instance_cull_params for instance
+     *        records of @p stride bytes: a mesh_instance's, tested by the
+     *        geometry's bounds, or a GPU-animated instance's, tested by the
+     *        box its record carries (animated_instances.hpp); none for any
+     *        other stride, which the culling cannot read.
+     */
+    std::optional<std::array<uint32_t, 4>> instance_cull_layout(uint32_t stride) noexcept;
 
     /**
      * @brief Culls each instance of a pass's instanced draws against its
@@ -128,6 +141,16 @@ namespace rendering_engine
             return m_last_kept;
         }
 
+        /** @brief Of @ref last_tested and @ref last_kept, the GPU-animated instances. */
+        uint32_t last_animated_tested() const noexcept
+        {
+            return m_last_animated_tested;
+        }
+        uint32_t last_animated_kept() const noexcept
+        {
+            return m_last_animated_kept;
+        }
+
     private:
         // What one draw record's culling keeps across frames: the kept
         // stream and the indirect record it writes, the group over them,
@@ -137,6 +160,8 @@ namespace rendering_engine
         {
             gpu::buffer kept{};
             uint32_t capacity{0};
+            // The bytes of a record the kept stream was made for.
+            uint32_t stride{0};
             gpu::buffer args{};
             gpu::bind_group group{};
             gpu::buffer group_source{};
@@ -156,6 +181,9 @@ namespace rendering_engine
             uint32_t capacity{0};
             uint32_t draws{0};
             uint32_t tested{0};
+            // Which of its draws were GPU-animated, and their instances.
+            std::vector<uint8_t> animated;
+            uint32_t animated_tested{0};
         };
 
         gpu::device* m_device;
@@ -171,9 +199,14 @@ namespace rendering_engine
         std::vector<uint32_t> m_readback_scratch;
         uint32_t m_last_tested{0};
         uint32_t m_last_kept{0};
+        uint32_t m_last_animated_tested{0};
+        uint32_t m_last_animated_kept{0};
         std::unordered_map<uint32_t, entry> m_entries;
         // The draw records add took this frame, in order.
         std::vector<uint32_t> m_frame_records;
+        // Whether each of them is GPU-animated, and the animated instances.
+        std::vector<uint8_t> m_frame_animated;
+        uint32_t m_frame_animated_tested{0};
         uint32_t m_frame_draws{0};
         uint64_t m_frame{0};
     };

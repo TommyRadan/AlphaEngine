@@ -233,6 +233,9 @@ and against the draw's distance from the camera when it has one (`mesh_descripti
 into a stream and an indexed-indirect record of the view's own, which the pass's copy of the draw issues in place of the proxy's,
 so an instanced mesh of thousands draws only the instances in view.
 How many it tested and kept is read back a few frames later into the primary view's `render_stats` (`gpu_instances`, `gpu_instances_culled`).
+A **GPU-animated** instanced draw (`animated_instances.hpp`, device-free and unit-tested) carries beside each instance's record an `instance_animation`: the clip of an animation texture (`assets/animation_texture.hpp`) it plays, as its first row, its rows, the rows a second of the material's animation time plays and its frame at time 0, a second clip it blends toward, and the box every pose of them keeps within;
+the mesh draw builder uploads both as one 144-byte record (`animated_instance_stride`, `pack_animated_instances`), the draw's vertex base in its last word, the culling tests each instance by its own box, and `render_stats` counts them apart (`gpu_animated_instances`, `gpu_animated_instances_culled`, `--stats-out`'s too);
+the `animated_instance` material (`materials/animated_instance_material.hpp`, `shaders/materials/animated_instance.hlsl`) poses each vertex in the vertex stage from the texture, a palette's joints or a vertex texture's skinned vertices, at the animation time its material carries, through the lit vertex stage's deformation hook, which its shadow caster runs too, so the shadow passes cast a GPU-animated draw through the template's caster, posed (`shadow_casters.hpp`).
 A batch spans the instances of one material variant where the template **draws by index** (`material_template::draws_by_index`: a template with a `material_record_size` —
 `standard`, and every template that declares parameters or textures, a game's included —
 on a device with the bindless tier): the template keeps every instance's parameters and the bindless indices of its maps in one table (`materials/material_records.hpp`,
@@ -319,6 +322,8 @@ so the components reach it through `scene::world()` rather than a global.
     its vertex stage hands the fragment stage the node's frame (`AE_OBJECT_FRAME` in `shaders/include/lit_vertex.hlsli`);
     a material graph whose `shading_model` is `"eye"` is shaded by the same model (`shaders/include/eye_shading.hlsli`), its outputs colouring the iris and the sclera and its instances `eye_material`s;
   - `eye_occlusion` (`shaders/materials/eye_occlusion.hlsl`), a shell over the eye multiplied over it, darkening it under the lids and at its corners.
+
+  So does `animated_instance` (`materials/animated_instance_material.hpp`, `animated_instance_material_template`), the material of GPU-animated instanced draws, lit as the standard material through `shaders/include/material_graph.hlsli`.
 - **`renderables/`** — what is drawn in the scene: the mesh sources (`mesh_source.hpp`) a `runtime::renderable_component` puts in a scene — `instanced_mesh`,
   `line_mesh` and `point_cloud` — which describe their geometry and material for a mesh proxy and upload the geometry when it is set
   (a line or a point cloud uploads a private `mesh_asset` on every change;

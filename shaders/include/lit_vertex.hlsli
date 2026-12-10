@@ -30,6 +30,19 @@
 //   AE_VERTEX_DISPLACEMENT the material moves each vertex in the world once
 //                         it is placed: its source defines displace_vertex,
 //                         declared below, after including this file
+//   AE_VERTEX_DEFORMATION the material moves each vertex in the mesh's own
+//                         space before it is placed: its source defines
+//                         deform_vertex, declared below, after including
+//                         this file (the animated instances' animation
+//                         textures)
+//   AE_VERTEX_JOINTS      the joint indices (location 4) and weights (5) are
+//                         read without SKINNED, for deform_vertex to skin by
+//   AE_INSTANCE_ANIMATION with INSTANCED, each instance's animation
+//                         (rendering_engine::instance_animation) comes from
+//                         the per-instance stream after its tint: its clip
+//                         (11), the clip it blends toward (12), its box's
+//                         minimum with the blend (13) and maximum with the
+//                         draw's vertex base (14)
 //   AE_OBJECT_FRAME       the draw's frame is handed to the fragment stage:
 //                         the origin of its model matrix and each of its
 //                         axes, in the world, so the fragment stage can
@@ -50,7 +63,7 @@ struct vertex_input
 #ifdef HAS_TANGENTS
     [[vk::location(3)]] float4 tangent : TANGENT;
 #endif
-#ifdef SKINNED
+#if defined(SKINNED) || defined(AE_VERTEX_JOINTS)
     [[vk::location(4)]] uint4 joints : BLENDINDICES;
     [[vk::location(5)]] float4 weights : BLENDWEIGHT;
 #endif
@@ -62,6 +75,12 @@ struct vertex_input
     [[vk::location(8)]] float4 instanceModel2 : INSTANCE_MODEL2;
     [[vk::location(9)]] float4 instanceModel3 : INSTANCE_MODEL3;
     [[vk::location(10)]] float4 instanceTint : INSTANCE_TINT;
+#ifdef AE_INSTANCE_ANIMATION
+    [[vk::location(11)]] float4 instanceClip : INSTANCE_CLIP;
+    [[vk::location(12)]] float4 instanceBlendClip : INSTANCE_BLEND_CLIP;
+    [[vk::location(13)]] float4 instanceBoundsMin : INSTANCE_BOUNDS_MIN;
+    [[vk::location(14)]] float4 instanceBoundsMax : INSTANCE_BOUNDS_MAX;
+#endif
 #endif
     uint instance : SV_InstanceID;
     BAKED_LIGHTING_VERTEX_INPUT
@@ -124,6 +143,18 @@ void displace_vertex(inout float3 world_position,
                      float3 camera_position);
 #endif
 
+#ifdef AE_VERTEX_DEFORMATION
+// Moves the vertex input describes, at local_position with the normal
+// local_normal and the tangent local_tangent (zero without HAS_TANGENTS),
+// in the mesh's own space, before the model matrix places it. Defined by
+// the material's source, after it includes the lit vertex stage; a graph's
+// shadow caster runs it as well (include/material_graph_caster.hlsli).
+void deform_vertex(vertex_input input,
+                   inout float3 local_position,
+                   inout float3 local_normal,
+                   inout float3 local_tangent);
+#endif
+
 // The vertex stage's whole work, which a lit surface's vs_main returns.
 vertex_output lit_vertex(vertex_input input)
 {
@@ -138,6 +169,12 @@ vertex_output lit_vertex(vertex_input input)
     DrawData draw = draw_record(input.instance);
 #endif
     vertex_output output;
+#if defined(AE_MATERIAL_BY_INDEX) && defined(AE_PER_MATERIAL_HLSLI) && \
+    (defined(AE_VERTEX_DEFORMATION) || defined(AE_VERTEX_DISPLACEMENT))
+    // The vertex stage's own reads of the material (material_param in the
+    // material's hooks) find its record at the draw's slot.
+    ae_material_slot = draw_material_slot(draw);
+#endif
 #ifdef SKINNED
     // The palette maps the bind pose into the mesh node's space, so the
     // skinned vertex then rides the model matrix like any other. Joints
@@ -150,6 +187,20 @@ vertex_output lit_vertex(vertex_input input)
 #else
     float4 localPosition = float4(input.position, 1.0);
     float3 localNormal = input.normal;
+#endif
+#ifdef HAS_TANGENTS
+    // The tangent is a direction along the surface, so it rides the skin
+    // and the model matrix as a direction.
+#ifdef SKINNED
+    float3 localTangent = mul((float3x3)skin, input.tangent.xyz);
+#else
+    float3 localTangent = input.tangent.xyz;
+#endif
+#else
+    float3 localTangent = (float3)0.0;
+#endif
+#ifdef AE_VERTEX_DEFORMATION
+    deform_vertex(input, localPosition.xyz, localNormal, localTangent);
 #endif
 
 #ifdef INSTANCED
@@ -189,14 +240,7 @@ vertex_output lit_vertex(vertex_input input)
     }
 #endif
 #ifdef HAS_TANGENTS
-    // The tangent is a direction along the surface, so it rides
-    // the model matrix directly; the handedness sign passes
-    // through in .w to rebuild the bitangent.
-#ifdef SKINNED
-    float3 localTangent = mul((float3x3)skin, input.tangent.xyz);
-#else
-    float3 localTangent = input.tangent.xyz;
-#endif
+    // The handedness sign passes through in .w to rebuild the bitangent.
     output.worldTangent = float4(mul((float3x3)modelMatrix, localTangent), input.tangent.w);
 #endif
     output.texCoord = input.uv;

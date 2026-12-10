@@ -161,6 +161,23 @@ namespace rendering_engine
                                   uint32_t changed_end,
                                   const mesh_indirect_args& args);
 
+        /**
+         * @brief Captures a GPU-animated instance source's records, their
+         *        animations and its draw arguments into @p mesh's instance
+         *        snapshot, as the overload without animations does.
+         *
+         * @p animations holds one animation per record, or none for a draw
+         * that is not animated; a draw that starts or stops being animated
+         * is copied whole. Animations of another count than the records
+         * are dropped, with an error.
+         */
+        void write_mesh_instances(mesh_proxy_handle mesh,
+                                  std::span<const mesh_instance> records,
+                                  std::span<const instance_animation> animations,
+                                  uint32_t changed_begin,
+                                  uint32_t changed_end,
+                                  const mesh_indirect_args& args);
+
         /** @brief The proxy @p mesh names, or @c nullptr for a stale handle. */
         mesh_proxy* mesh(mesh_proxy_handle mesh) noexcept;
 

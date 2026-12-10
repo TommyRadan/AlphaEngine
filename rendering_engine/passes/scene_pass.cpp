@@ -1415,6 +1415,9 @@ namespace rendering_engine
             {
                 m_stats->gpu_instances = m_instance_culling->last_tested();
                 m_stats->gpu_instances_culled = m_instance_culling->last_tested() - m_instance_culling->last_kept();
+                m_stats->gpu_animated_instances = m_instance_culling->last_animated_tested();
+                m_stats->gpu_animated_instances_culled =
+                    m_instance_culling->last_animated_tested() - m_instance_culling->last_animated_kept();
             }
             // The binds a serial walk of the shading pass issues (see
             // @ref dispatch); a parallel walk adds a pipeline and a

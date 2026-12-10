@@ -503,7 +503,17 @@ namespace assets
                         source->model.c_str());
                 return {};
             }
-            const gltf_document document = import_gltf(model.file);
+            gltf_document document = import_gltf(model.file);
+            if (source->kind == animation_texture_kind::vertices && model.record->settings.value("optimize", true))
+            {
+                // A vertex texture holds its mesh's vertices in the order the
+                // cooked model draws them, which the cook reorders for the
+                // GPU (skinned geometry gets no lightmap UVs or clusters).
+                for (gltf_primitive& primitive : document.primitives)
+                {
+                    optimize_mesh(primitive.geometry);
+                }
+            }
             const std::optional<animation_texture> baked = bake_animation_texture(*source, document, &error);
             if (!baked)
             {
@@ -1485,7 +1495,7 @@ namespace assets
                 {"navvolume", 1},
                 {"audio", 1},
                 {"motion_database", 2},
-                {"animation_texture", 1},
+                {"animation_texture", 2},
             };
             for (const versioned& entry : versions)
             {

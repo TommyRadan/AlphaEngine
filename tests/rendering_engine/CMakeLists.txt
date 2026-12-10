@@ -6,6 +6,7 @@
 target_sources(alpha_tests PRIVATE
     acceleration_structure_tests.cpp
     ambient_occlusion_tests.cpp
+    animated_instances_tests.cpp
     animation_texture_upload_tests.cpp
     area_light_sampling_tests.cpp
     asset_cache_guid_tests.cpp

@@ -8,7 +8,8 @@ Shader sources under `shaders/`:
   - `instance_matrix`, an instanced draw's per-instance model matrix,
   - `lit_vertex` and `lit_shading`, the standard material's vertex stage and lighting, which it shares with the shaders generated from material graphs,
     `lit_vertex` also holding the mesh stage, `ms_main` under `AE_MESH_SHADER`, which a lit material's mesh pipeline draws the clusters the GPU culling keeps with
-    (a shader that defines `AE_VERTEX_DISPLACEMENT` moves each vertex in the world through the `displace_vertex` it defines, which its shadow caster runs too: the foliage material's wind),
+    (a shader that defines `AE_VERTEX_DISPLACEMENT` moves each vertex in the world through the `displace_vertex` it defines, which its shadow caster runs too: the foliage material's wind;
+    one that defines `AE_VERTEX_DEFORMATION` moves it in the mesh's space before the model matrix through its `deform_vertex`, reading the joints with `AE_VERTEX_JOINTS` and each instance's animation with `AE_INSTANCE_ANIMATION`: the animated instance material's animation textures),
   - `material_graph` and `material_graph_stages`, the frame a generated shader is built on,
   - `eye_shading`, the eye shading model the eye material and the eye material graphs shade with (the view ray bent by the cornea onto the iris plane in the node's frame, `AE_OBJECT_FRAME`),
     and `eye_graph` and `eye_graph_stages`, the frame an eye graph's generated shader is built on,
