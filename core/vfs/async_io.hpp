@@ -33,6 +33,8 @@
 #include <thread>
 #include <vector>
 
+#include <alpha/config.hpp>
+
 #include <core/export.hpp>
 #include <core/memory_tracking.hpp>
 
@@ -84,6 +86,7 @@ namespace core
     };
 
     class io_ticket;
+    class async_io;
 
     namespace detail
     {
@@ -105,6 +108,10 @@ namespace core
             std::function<void(io_ticket&)> completion;
             std::mutex mutex;
             std::condition_variable finished;
+            // The owner that serves the request on the thread that waits for
+            // it, when it has no I/O thread; null once it is served or
+            // cancelled, and with an I/O thread.
+            async_io* server{nullptr};
         };
     } // namespace detail
 
@@ -166,6 +173,12 @@ namespace core
      * Thread-safe: any thread may submit, re-prioritise, cancel and wait.
      * The destructor cancels every request not yet started and joins the
      * thread after the one being read finishes.
+     *
+     * Without an I/O thread (a build without threads, the single-threaded
+     * web build, where @ref threads_by_default is false) the requests queue
+     * until the owner serves them, between two frames, with
+     * @ref serve_pending; a ticket's @c wait and @ref wait_idle serve them
+     * on the waiting thread, and completions run there.
      */
     class ALPHA_API async_io
     {
@@ -173,8 +186,15 @@ namespace core
         /** @brief Runs on the I/O thread when a request finishes (done or failed), with its ticket. */
         using completion = std::function<void(io_ticket&)>;
 
-        /** @brief Starts the I/O thread, reading through @p files. */
-        explicit async_io(vfs& files);
+        /** @brief Whether an I/O object has an I/O thread unless told otherwise: whether the build has threads. */
+        static constexpr bool threads_by_default = ALPHA_WITH_THREADS != 0;
+
+        /**
+         * @brief Reads through @p files, on an I/O thread it starts when
+         *        @p threaded, else on the thread that serves the requests
+         *        (@ref serve_pending).
+         */
+        explicit async_io(vfs& files, bool threaded = threads_by_default);
         ~async_io();
 
         async_io(const async_io&) = delete;
@@ -211,18 +231,39 @@ namespace core
             return m_bytes_written.load(std::memory_order_relaxed);
         }
 
-        /** @brief Blocks until no request is queued or being served. */
+        /** @brief Blocks until no request is queued or being served; without an I/O thread, serves them. */
         void wait_idle();
 
+        /** @brief Whether the requests are served on an I/O thread. */
+        bool threaded() const noexcept
+        {
+            return m_thread.joinable();
+        }
+
+        /**
+         * @brief Without an I/O thread, serves every queued request on the
+         *        calling thread, by priority, and runs their completions;
+         *        with one, does nothing. The engine calls it once a frame.
+         */
+        void serve_pending();
+
     private:
+        friend class io_ticket;
+
         void run();
+        // Serves @p state, taken from the queue, and runs its completion;
+        // called without m_mutex held.
+        void finish(const std::shared_ptr<detail::io_state>& state);
+        // Without an I/O thread: serves queued requests until @p state is
+        // ready.
+        void serve_until(const detail::io_state& state);
+        // The queued request to serve next, removed from the queue; null
+        // when there is none. Called with m_mutex held.
+        std::shared_ptr<detail::io_state> take_next();
         // Queues @p state; the caller made it.
         io_ticket submit(std::shared_ptr<detail::io_state> state);
         // Serves one read or write; fills the state's bytes or error.
         bool serve(detail::io_state& state, std::vector<std::byte>& bytes, std::string& error);
-        // The queued request to serve next, removed from the queue; null
-        // when the thread should stop. Called with m_mutex held.
-        std::shared_ptr<detail::io_state> next(std::unique_lock<std::mutex>& lock);
 
         vfs& m_files;
         mutable std::mutex m_mutex;

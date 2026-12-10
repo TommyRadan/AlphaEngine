@@ -7,6 +7,8 @@
 #include <string>
 #include <utility>
 
+#include <alpha/config.hpp>
+
 #include <core/log.hpp>
 #include <core/profiler.hpp>
 
@@ -50,7 +52,8 @@ core::job_pool::job_pool()
     // Leave one hardware thread for the main thread, which participates in
     // every wait. hardware_concurrency() can report 0 (unknown); treat that —
     // and a genuine single core — as "no workers, run everything inline".
-    const unsigned int hardware = std::thread::hardware_concurrency();
+    // A build without threads (the single-threaded web build) has none.
+    const unsigned int hardware = alpha::config::threads ? std::thread::hardware_concurrency() : 0;
     const unsigned int count = hardware > 1 ? hardware - 1 : 0;
 
     m_workers.reserve(count);

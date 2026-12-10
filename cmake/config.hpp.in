@@ -43,6 +43,8 @@
 #define ALPHA_WITH_WEBGPU @ALPHA_WITH_WEBGPU@
 /** @brief 1 when the build's Debug and Development configurations have the tools, else 0. */
 #define ALPHA_WITH_TOOLS @ALPHA_WITH_TOOLS@
+/** @brief 1 when the engine starts threads of its own, 0 in the single-threaded web build. */
+#define ALPHA_WITH_THREADS @ALPHA_WITH_THREADS@
 
 namespace alpha::config
 {
@@ -64,4 +66,10 @@ namespace alpha::config
     inline constexpr bool webgpu = ALPHA_WITH_WEBGPU != 0;
     /** @brief Whether the build's tools configurations have the tools. */
     inline constexpr bool tools = ALPHA_WITH_TOOLS != 0;
+    /**
+     * @brief Whether the engine starts threads of its own: the job pool's
+     *        workers and the I/O thread. Not in the single-threaded web
+     *        build, which runs jobs inline and serves I/O between frames.
+     */
+    inline constexpr bool threads = ALPHA_WITH_THREADS != 0;
 } // namespace alpha::config
