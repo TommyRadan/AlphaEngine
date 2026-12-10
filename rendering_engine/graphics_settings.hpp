@@ -418,7 +418,12 @@ namespace rendering_engine
          * compute, keeps a surface cache of the placed, rigid meshes: the asset cache places surface cards on every
          * mesh that arrives without them (the cook gives cooked models theirs), and the renderer captures each card of
          * each mesh proxy into an atlas of albedo, normal, emission and depth, @ref surface_cache_capture_budget cards
-         * a frame (@c rendering_engine::surface_cache). Read once during rendering-engine init.
+         * a frame (@c rendering_engine::surface_cache), lights them and lights each view from screen probes traced
+         * into it (@c rendering_engine::screen_probe_pass), through the ray-tracing scene on a device with ray queries
+         * and through the global distance field elsewhere (@ref screen_probes_distance_field). While the probes run,
+         * the lightmaps and the irradiance volumes' baked probes no longer feed the diffuse light; the dynamic
+         * irradiance volumes (@ref dynamic_gi) still do where the probes hold no pixel. On a device without compute
+         * the lighting stays baked. Read once during rendering-engine init.
          */
         global_illumination_mode global_illumination{global_illumination_mode::baked};
 

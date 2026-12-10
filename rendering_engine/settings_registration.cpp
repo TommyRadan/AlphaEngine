@@ -472,7 +472,7 @@ namespace rendering_engine
             .with_env("ALPHAENGINE_GLOBAL_ILLUMINATION")
             .with_cli("--global-illumination")
             .with_help("  --global-illumination <m> diffuse indirect light: baked (lightmaps and volumes) or\n"
-                       "                           dynamic (the surface cache)\n");
+                       "                           dynamic (screen probes traced into the surface cache)\n");
         graphics_section
             .add_count("surface_cache_resolution",
                        &graphics_settings::surface_cache_resolution,
