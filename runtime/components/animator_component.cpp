@@ -770,7 +770,7 @@ namespace runtime
         }
 
         // The skeleton's model space in the world for the tree @p joint is in.
-        math::mat4 model_to_world(std::size_t joint) const
+        math::dmat4 model_to_world(std::size_t joint) const
         {
             const std::vector<animation::skeleton_joint>& joints = skeleton->joints();
             std::size_t top = joint;
@@ -787,11 +787,11 @@ namespace runtime
                     continue;
                 }
                 const node* parent = bound->parent();
-                const math::mat4 above = parent != nullptr ? math::mat4{parent->world_matrix()} : math::mat4{1.0f};
+                const math::dmat4 above = parent != nullptr ? parent->world_matrix() : math::dmat4{1.0};
                 return above * math::to_mat4(binding.pre_rotation);
             }
             const node* owner_node = owner.get();
-            return owner_node != nullptr ? math::mat4{owner_node->world_matrix()} : math::mat4{1.0f};
+            return owner_node != nullptr ? owner_node->world_matrix() : math::dmat4{1.0};
         }
 
         std::size_t find_state(std::string_view name) const
@@ -1610,12 +1610,12 @@ namespace runtime
         state.skeleton->model_matrices(state.pose, out);
     }
 
-    core::math::mat4 animator_component::model_to_world(std::size_t joint) const
+    core::math::dmat4 animator_component::model_to_world(std::size_t joint) const
     {
         if (!m_impl || !m_impl->skeleton)
         {
             const node* owner = m_impl ? m_impl->owner.get() : nullptr;
-            return owner != nullptr ? core::math::mat4{owner->world_matrix()} : core::math::mat4{1.0f};
+            return owner != nullptr ? owner->world_matrix() : core::math::dmat4{1.0};
         }
         return m_impl->model_to_world(joint);
     }

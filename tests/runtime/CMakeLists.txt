@@ -58,6 +58,7 @@ if(ALPHAENGINE_WITH_PHYSICS)
         destruction_tests.cpp
         foliage_collision_tests.cpp
         joint_tests.cpp
+        large_world_physics_tests.cpp
         navigation_tests.cpp
         perception_tests.cpp
         physics_fixture.hpp

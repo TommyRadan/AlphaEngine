@@ -159,7 +159,7 @@ namespace runtime
         /** @brief Its particles (0 before it was first made from the mesh). */
         std::size_t particle_count() const;
         /** @brief Particle @p index's position in world space after the latest step; the origin out of range. */
-        core::math::vec3 particle_position(std::size_t index) const;
+        core::math::dvec3 particle_position(std::size_t index) const;
         /** @brief The simulation mesh the mesh component's shape was welded into, or null before it was made. */
         std::shared_ptr<const physics::soft_body_mesh> mesh() const;
 

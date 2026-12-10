@@ -202,7 +202,7 @@ namespace runtime
         state().force += force;
     }
 
-    void rigidbody_component::add_force_at(const core::math::vec3& force, const core::math::vec3& point, bool wake)
+    void rigidbody_component::add_force_at(const core::math::vec3& force, const core::math::dvec3& point, bool wake)
     {
         state().forces_at.push_back(physics::point_force{force, point, wake});
     }
@@ -217,7 +217,7 @@ namespace runtime
         state().impulse += impulse;
     }
 
-    void rigidbody_component::add_impulse_at(const core::math::vec3& impulse, const core::math::vec3& point)
+    void rigidbody_component::add_impulse_at(const core::math::vec3& impulse, const core::math::dvec3& point)
     {
         state().impulses_at.push_back(physics::point_force{impulse, point});
     }

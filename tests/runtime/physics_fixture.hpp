@@ -20,6 +20,7 @@
 
 #include <core/event_engine.hpp>
 #include <core/job_pool.hpp>
+#include <core/math/dvec3.hpp>
 #include <core/math/vec3.hpp>
 #include <runtime/node.hpp>
 #include <runtime/physics/physics_body.hpp>
@@ -51,7 +52,7 @@ namespace tests
 
         // A static box of @p half_extents centred at @p center on @p layer.
         runtime::physics::collider_state&
-        add_box(const core::math::vec3& center, const core::math::vec3& half_extents, std::uint32_t layer = 0)
+        add_box(const core::math::dvec3& center, const core::math::vec3& half_extents, std::uint32_t layer = 0)
         {
             runtime::node& box = scene.create_node();
             box.transform.set_position(center);
@@ -71,7 +72,7 @@ namespace tests
 
         // A dynamic body of @p mass shaped by @p shape, centred at @p center.
         runtime::physics::rigidbody_state&
-        add_body(const core::math::vec3& center, const runtime::physics::collider_settings& shape, float mass = 10.0f)
+        add_body(const core::math::dvec3& center, const runtime::physics::collider_settings& shape, float mass = 10.0f)
         {
             runtime::node& owner = scene.create_node();
             owner.transform.set_position(center);
@@ -87,7 +88,7 @@ namespace tests
         }
 
         // A dynamic unit cube centred at @p center on @p layer.
-        runtime::physics::rigidbody_state& add_cube(const core::math::vec3& center, std::uint32_t layer = 0)
+        runtime::physics::rigidbody_state& add_cube(const core::math::dvec3& center, std::uint32_t layer = 0)
         {
             runtime::physics::collider_settings shape;
             shape.layer = layer;
@@ -95,7 +96,7 @@ namespace tests
         }
 
         // A character standing with its feet at @p feet.
-        runtime::physics::character_state& add_character(const core::math::vec3& feet,
+        runtime::physics::character_state& add_character(const core::math::dvec3& feet,
                                                          const runtime::physics::character_settings& settings = {})
         {
             runtime::node& owner = scene.create_node();
@@ -116,7 +117,7 @@ namespace tests
             world.interpolate(1.0f);
         }
 
-        static core::math::vec3 position(const runtime::physics::rigidbody_state& body)
+        static core::math::dvec3 position(const runtime::physics::rigidbody_state& body)
         {
             return body.owner->transform.get_position();
         }

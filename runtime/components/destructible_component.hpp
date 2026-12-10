@@ -131,7 +131,7 @@ namespace runtime
          *        at its next update. False, and nothing happens, when it is
          *        broken already, has no fracture or its node no engine.
          */
-        bool break_apart(node& owner, const core::math::vec3& point, const core::math::vec3& impulse);
+        bool break_apart(node& owner, const core::math::dvec3& point, const core::math::vec3& impulse);
 
         /**
          * @brief Makes @p owner whole again: lets it break anew and enables

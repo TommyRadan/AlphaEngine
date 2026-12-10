@@ -110,9 +110,9 @@ namespace runtime::physics
         // "Game code moved this dynamic body's node" thresholds. Writing a
         // pose through the node's transform and reading it back out of the
         // recomposed world matrix loses a few ulps, which must not count as a
-        // teleport. The position tolerance is relative to the distance from
-        // the origin (with a floor of one metre), like float precision.
-        constexpr float k_position_tolerance = 1.0e-5f;
+        // teleport. Positions are doubles, whose noise stays far below the
+        // position tolerance, in metres, wherever in the world the body is.
+        constexpr double k_position_tolerance = 1.0e-5;
         constexpr float k_rotation_tolerance = 1.0e-6f;
         // Relative tolerance for "the resolved shape changed" (world scale is
         // re-derived from the node's matrix every step).
@@ -554,7 +554,7 @@ namespace runtime::physics
             return JPH::Vec3{v.x, v.y, v.z};
         }
 
-        JPH::RVec3 to_jolt_position(const math::vec3& v)
+        JPH::RVec3 to_jolt_position(const math::dvec3& v)
         {
             return JPH::RVec3{JPH::Real(v.x), JPH::Real(v.y), JPH::Real(v.z)};
         }
@@ -569,9 +569,9 @@ namespace runtime::physics
             return math::vec3{v.GetX(), v.GetY(), v.GetZ()};
         }
 
-        math::vec3 from_jolt_position(JPH::RVec3Arg v)
+        math::dvec3 from_jolt_position(JPH::RVec3Arg v)
         {
-            return math::vec3{static_cast<float>(v.GetX()), static_cast<float>(v.GetY()), static_cast<float>(v.GetZ())};
+            return math::dvec3{v.GetX(), v.GetY(), v.GetZ()};
         }
 
         math::quat from_jolt(JPH::QuatArg q)
@@ -598,18 +598,21 @@ namespace runtime::physics
         // and rotation) and what goes into its shape (scale).
         struct pose
         {
-            math::vec3 position{};
+            math::dvec3 position{};
             math::quat rotation{};
             math::vec3 scale{1.0f, 1.0f, 1.0f};
         };
 
-        pose decompose(const math::mat4& m)
+        pose decompose(const math::dmat4& world)
         {
+            // The rotation and scale from the float axes the node composes
+            // them in; the position in doubles.
+            const math::mat4 m{world};
             const math::vec3 x_axis{m.m[0], m.m[1], m.m[2]};
             const math::vec3 y_axis{m.m[4], m.m[5], m.m[6]};
             const math::vec3 z_axis{m.m[8], m.m[9], m.m[10]};
             pose out;
-            out.position = math::vec3{m.m[12], m.m[13], m.m[14]};
+            out.position = math::get_translation(world);
             math::vec3 scale{math::length(x_axis), math::length(y_axis), math::length(z_axis)};
             constexpr float degenerate = 1.0e-8f;
             if (scale.x < degenerate || scale.y < degenerate || scale.z < degenerate)
@@ -635,12 +638,10 @@ namespace runtime::physics
 
         // Whether @p node_pose is not (within write-back noise) the pose last
         // written to the node.
-        bool pose_moved(const pose& node_pose, const math::vec3& position, const math::quat& rotation)
+        bool pose_moved(const pose& node_pose, const math::dvec3& position, const math::quat& rotation)
         {
-            const math::vec3 delta = node_pose.position - position;
-            const float reach = std::max({1.0f, std::fabs(position.x), std::fabs(position.y), std::fabs(position.z)});
-            const float tolerance = k_position_tolerance * reach;
-            if (math::dot(delta, delta) > tolerance * tolerance)
+            const math::dvec3 delta = node_pose.position - position;
+            if (math::dot(delta, delta) > k_position_tolerance * k_position_tolerance)
             {
                 return true;
             }
@@ -650,7 +651,7 @@ namespace runtime::physics
         // Whether @p node_pose differs at all from the pose last pushed into a
         // body the node drives (static, kinematic): nothing writes to such a
         // node, so any change is the game's.
-        bool pose_changed(const pose& node_pose, const math::vec3& position, const math::quat& rotation)
+        bool pose_changed(const pose& node_pose, const math::dvec3& position, const math::quat& rotation)
         {
             const math::quat& q = node_pose.rotation;
             return node_pose.position != position || q.w != rotation.w || q.x != rotation.x || q.y != rotation.y ||
@@ -659,7 +660,7 @@ namespace runtime::physics
 
         // Places @p target at world @p position / @p rotation. Exact for a
         // root, and under ancestors that are unscaled or uniformly scaled.
-        void write_pose(runtime::node& target, const math::vec3& position, const math::quat& rotation)
+        void write_pose(runtime::node& target, const math::dvec3& position, const math::quat& rotation)
         {
             runtime::node* parent = target.parent();
             if (parent == nullptr)
@@ -1064,15 +1065,15 @@ namespace runtime::physics
 
             // The node's world pose as last pushed into the body or written
             // back to the node; a node found elsewhere was moved by game code.
-            math::vec3 synced_position{};
+            math::dvec3 synced_position{};
             math::quat synced_rotation{};
             bool kinematic_moving{false};
 
             // A dynamic body's pose after the previous step and after the
             // latest one; the node is drawn blended between the two.
-            math::vec3 previous_position{};
+            math::dvec3 previous_position{};
             math::quat previous_rotation{};
-            math::vec3 current_position{};
+            math::dvec3 current_position{};
             math::quat current_rotation{};
             // The node still has to be moved towards current_*.
             bool interpolating{false};
@@ -1081,7 +1082,7 @@ namespace runtime::physics
 
         // Puts a body's pose bookkeeping at rest at @p position / @p rotation:
         // nothing to interpolate, and the node is taken to be there.
-        void settle_at(body_record& record, const math::vec3& position, const math::quat& rotation)
+        void settle_at(body_record& record, const math::dvec3& position, const math::quat& rotation)
         {
             record.synced_position = position;
             record.synced_rotation = rotation;
@@ -1117,9 +1118,9 @@ namespace runtime::physics
             // The capsule as the debug draw shows it.
             shape_desc drawn;
 
-            math::vec3 synced_position{};
-            math::vec3 previous_position{};
-            math::vec3 current_position{};
+            math::dvec3 synced_position{};
+            math::dvec3 previous_position{};
+            math::dvec3 current_position{};
             bool interpolating{false};
 
             // Standing on a kinematic body at the end of the latest step:
@@ -1131,7 +1132,7 @@ namespace runtime::physics
             // to and fro on the platform between steps.
             bool riding{false};
             JPH::BodyID ride_body{};
-            math::vec3 ride_position{};
+            math::dvec3 ride_position{};
             math::quat ride_rotation{};
             math::vec3 ride_previous_local{};
             math::vec3 ride_current_local{};
@@ -1242,12 +1243,10 @@ namespace runtime::physics
             return desc;
         }
 
-        bool position_moved(const math::vec3& node_position, const math::vec3& position)
+        bool position_moved(const math::dvec3& node_position, const math::dvec3& position)
         {
-            const math::vec3 delta = node_position - position;
-            const float reach = std::max({1.0f, std::fabs(position.x), std::fabs(position.y), std::fabs(position.z)});
-            const float tolerance = k_position_tolerance * reach;
-            return math::dot(delta, delta) > tolerance * tolerance;
+            const math::dvec3 delta = node_position - position;
+            return math::dot(delta, delta) > k_position_tolerance * k_position_tolerance;
         }
 
         ground_state from_jolt(JPH::CharacterBase::EGroundState state)
@@ -1776,7 +1775,7 @@ namespace runtime::physics
         // columns are its three axes.
         struct joint_world_frame
         {
-            math::vec3 position{};
+            math::dvec3 position{};
             math::quat rotation{};
 
             math::vec3 axis(int index) const
@@ -1820,10 +1819,10 @@ namespace runtime::physics
             case joint_type::hinge:
             {
                 auto hinge = new JPH::HingeConstraintSettings();
-                hinge->mPoint1 = point1;
+                hinge->mPoint1 = JPH::RVec3{point1};
                 hinge->mHingeAxis1 = x1;
                 hinge->mNormalAxis1 = y1;
-                hinge->mPoint2 = point2;
+                hinge->mPoint2 = JPH::RVec3{point2};
                 hinge->mHingeAxis2 = x2;
                 hinge->mNormalAxis2 = y2;
                 if (settings.limits_enabled)
@@ -1868,10 +1867,10 @@ namespace runtime::physics
             case joint_type::cone:
             {
                 auto cone = new JPH::SwingTwistConstraintSettings();
-                cone->mPosition1 = point1;
+                cone->mPosition1 = JPH::RVec3{point1};
                 cone->mTwistAxis1 = x1;
                 cone->mPlaneAxis1 = y1;
-                cone->mPosition2 = point2;
+                cone->mPosition2 = JPH::RVec3{point2};
                 cone->mTwistAxis2 = x2;
                 cone->mPlaneAxis2 = y2;
                 // The library swings about its plane axis (the frame's second)
@@ -2318,10 +2317,10 @@ namespace runtime::physics
             {
                 auto hinge = new JPH::HingeConstraintSettings();
                 hinge->mSpace = JPH::EConstraintSpace::LocalToBodyCOM;
-                hinge->mPoint1 = point1;
+                hinge->mPoint1 = JPH::RVec3{point1};
                 hinge->mHingeAxis1 = to_jolt(part.parent_axis);
                 hinge->mNormalAxis1 = to_jolt(part.parent_normal);
-                hinge->mPoint2 = point2;
+                hinge->mPoint2 = JPH::RVec3{point2};
                 hinge->mHingeAxis2 = to_jolt(part.axis);
                 hinge->mNormalAxis2 = to_jolt(part.normal);
                 hinge->mLimitsMin = part.limit_min;
@@ -2331,10 +2330,10 @@ namespace runtime::physics
             }
             auto cone = new JPH::SwingTwistConstraintSettings();
             cone->mSpace = JPH::EConstraintSpace::LocalToBodyCOM;
-            cone->mPosition1 = point1;
+            cone->mPosition1 = JPH::RVec3{point1};
             cone->mTwistAxis1 = to_jolt(part.parent_axis);
             cone->mPlaneAxis1 = to_jolt(part.parent_normal);
-            cone->mPosition2 = point2;
+            cone->mPosition2 = JPH::RVec3{point2};
             cone->mTwistAxis2 = to_jolt(part.axis);
             cone->mPlaneAxis2 = to_jolt(part.normal);
             // As a cone joint's: the plane angle swings about the frame's
@@ -3051,7 +3050,8 @@ namespace runtime::physics
                     record.interpolating = false;
                     continue;
                 }
-                record.synced_position = math::lerp(record.previous_position, record.current_position, t);
+                record.synced_position =
+                    math::lerp(record.previous_position, record.current_position, static_cast<double>(t));
                 record.synced_rotation = math::slerp(record.previous_rotation, record.current_rotation, t);
                 write_pose(*record.owner, record.synced_position, record.synced_rotation);
                 // Once the two poses agree the node is where the body rests.
@@ -3484,7 +3484,7 @@ namespace runtime::physics
             released_characters = 0;
         }
 
-        void settle_character(character_record& record, const math::vec3& position)
+        void settle_character(character_record& record, const math::dvec3& position)
         {
             record.synced_position = position;
             record.previous_position = position;
@@ -3511,7 +3511,7 @@ namespace runtime::physics
                                      JPH::ShapeFilter{}};
         }
 
-        bool create_character(character_record& record, const math::vec3& position)
+        bool create_character(character_record& record, const math::dvec3& position)
         {
             const character_settings& settings = record.state->settings;
             const shape_desc desc = character_capsule(settings);
@@ -3608,7 +3608,7 @@ namespace runtime::physics
                     state.velocity_set = false;
                     continue;
                 }
-                const math::vec3 position = decompose(record.owner->world_matrix()).position;
+                const math::dvec3 position = decompose(record.owner->world_matrix()).position;
                 if (record.character != nullptr &&
                     (state.settings.radius != record.built_radius || state.settings.height != record.built_height))
                 {
@@ -3801,17 +3801,18 @@ namespace runtime::physics
                     continue;
                 }
                 record.synced_position =
-                    record.riding ? record.ride_position + record.ride_rotation * math::lerp(record.ride_previous_local,
-                                                                                             record.ride_current_local,
-                                                                                             t)
-                                  : math::lerp(record.previous_position, record.current_position, t);
+                    record.riding
+                        ? record.ride_position + record.ride_rotation * math::lerp(record.ride_previous_local,
+                                                                                   record.ride_current_local,
+                                                                                   t)
+                        : math::lerp(record.previous_position, record.current_position, static_cast<double>(t));
                 record.owner->set_world_position(record.synced_position);
                 record.interpolating = record.previous_position != record.current_position;
             }
         }
 
         // The pose of the body @p id, or the world's frame for an invalid id.
-        void body_pose(const JPH::BodyID& id, math::vec3& position, math::quat& rotation) const
+        void body_pose(const JPH::BodyID& id, math::dvec3& position, math::quat& rotation) const
         {
             if (id.IsInvalid())
             {
@@ -3830,7 +3831,7 @@ namespace runtime::physics
         // the second's, as its bodies are now.
         std::pair<joint_world_frame, joint_world_frame> joint_frames(const joint_record& record) const
         {
-            math::vec3 position;
+            math::dvec3 position;
             math::quat rotation;
             body_pose(record.body1, position, rotation);
             joint_world_frame frame1{position + rotation * record.local_position1,
@@ -3931,12 +3932,12 @@ namespace runtime::physics
         {
             const joint_settings& settings = record.state->settings;
             set_owner_frame(record);
-            math::vec3 position2;
+            math::dvec3 position2;
             math::quat rotation2;
             body_pose(body2, position2, rotation2);
-            const math::vec3 anchor2 = position2 + rotation2 * record.local_position2;
+            const math::dvec3 anchor2 = position2 + rotation2 * record.local_position2;
             const math::quat frame2 = math::normalize(rotation2 * record.local_rotation2);
-            math::vec3 position1;
+            math::dvec3 position1;
             math::quat rotation1;
             body_pose(body1, position1, rotation1);
             const math::quat inverse1 = math::inverse(rotation1);
@@ -4417,7 +4418,7 @@ namespace runtime::physics
                         continue;
                     }
                     const ragdoll_part_pose& target = state.targets[i];
-                    const math::vec3 position = from_jolt_position(bodies.GetPosition(ids[i]));
+                    const math::dvec3 position = from_jolt_position(bodies.GetPosition(ids[i]));
                     if (math::length(target.position - position) > reach)
                     {
                         bodies.SetPositionAndRotation(ids[i],
@@ -4738,7 +4739,7 @@ namespace runtime::physics
                     vehicle_wheel_state& report = state.wheels[index];
                     report.contact = wheel.HasContact();
                     report.contact_point =
-                        report.contact ? from_jolt_position(wheel.GetContactPosition()) : math::vec3{};
+                        report.contact ? from_jolt_position(wheel.GetContactPosition()) : math::dvec3{};
                     const body_record* ground = report.contact ? find(raw_id(wheel.GetContactBodyID())) : nullptr;
                     report.contact_node = ground != nullptr ? ground->owner->handle() : runtime::node_handle{};
                     report.suspension_length = wheel.GetSuspensionLength();
@@ -5011,7 +5012,7 @@ namespace runtime::physics
         template<typename Impl>
         std::vector<runtime::node*> overlapping(const Impl& self,
                                                 const JPH::Shape& shape,
-                                                const math::vec3& center,
+                                                const math::dvec3& center,
                                                 const math::quat& rotation,
                                                 bool include_triggers,
                                                 std::uint32_t layer_mask)
@@ -5126,7 +5127,7 @@ namespace runtime::physics
         template<typename Impl>
         std::optional<raycast_hit> cast(const Impl& self,
                                         const JPH::Shape& shape,
-                                        const math::vec3& center,
+                                        const math::dvec3& center,
                                         const JPH::Quat& rotation,
                                         const math::vec3& direction,
                                         float max_distance,
@@ -5182,7 +5183,7 @@ namespace runtime::physics
         }
     } // namespace
 
-    std::vector<runtime::node*> world::overlap_capsule(const math::vec3& center,
+    std::vector<runtime::node*> world::overlap_capsule(const math::dvec3& center,
                                                        float radius,
                                                        float half_height,
                                                        const math::quat& rotation,
@@ -5201,7 +5202,7 @@ namespace runtime::physics
         return overlapping(*m_impl, shape, center, from_jolt(capsule_rotation(rotation)), include_triggers, layer_mask);
     }
 
-    std::optional<raycast_hit> world::sphere_cast(const math::vec3& center,
+    std::optional<raycast_hit> world::sphere_cast(const math::dvec3& center,
                                                   float radius,
                                                   const math::vec3& direction,
                                                   float max_distance,
@@ -5217,7 +5218,7 @@ namespace runtime::physics
             *m_impl, shape, center, JPH::Quat::sIdentity(), direction, max_distance, include_triggers, layer_mask);
     }
 
-    std::optional<raycast_hit> world::box_cast(const math::vec3& center,
+    std::optional<raycast_hit> world::box_cast(const math::dvec3& center,
                                                const math::vec3& half_extents,
                                                const math::quat& rotation,
                                                const math::vec3& direction,
@@ -5233,7 +5234,7 @@ namespace runtime::physics
         return cast(*m_impl, shape, center, to_jolt(rotation), direction, max_distance, include_triggers, layer_mask);
     }
 
-    std::optional<raycast_hit> world::capsule_cast(const math::vec3& center,
+    std::optional<raycast_hit> world::capsule_cast(const math::dvec3& center,
                                                    float radius,
                                                    float half_height,
                                                    const math::quat& rotation,
@@ -5285,8 +5286,10 @@ namespace runtime::physics
         return m_impl->layers;
     }
 
-    std::vector<runtime::node*>
-    world::overlap_sphere(const math::vec3& center, float radius, bool include_triggers, std::uint32_t layer_mask) const
+    std::vector<runtime::node*> world::overlap_sphere(const math::dvec3& center,
+                                                      float radius,
+                                                      bool include_triggers,
+                                                      std::uint32_t layer_mask) const
     {
         if (!(radius > 0.0f) || !std::isfinite(radius))
         {
@@ -5296,7 +5299,7 @@ namespace runtime::physics
         return overlapping(*m_impl, shape, center, math::quat{}, include_triggers, layer_mask);
     }
 
-    std::vector<runtime::node*> world::overlap_box(const math::vec3& center,
+    std::vector<runtime::node*> world::overlap_box(const math::dvec3& center,
                                                    const math::vec3& half_extents,
                                                    const math::quat& rotation,
                                                    bool include_triggers,
@@ -5314,7 +5317,7 @@ namespace runtime::physics
         return overlapping(*m_impl, shape, center, rotation, include_triggers, layer_mask);
     }
 
-    std::optional<raycast_hit> world::raycast(const core::math::ray& ray,
+    std::optional<raycast_hit> world::raycast(const core::math::dray& ray,
                                               float max_distance,
                                               bool include_triggers,
                                               std::uint32_t layer_mask) const
@@ -5322,7 +5325,7 @@ namespace runtime::physics
         return raycast(ray, max_distance, include_triggers, layer_mask, {});
     }
 
-    std::optional<raycast_hit> world::raycast(const core::math::ray& ray,
+    std::optional<raycast_hit> world::raycast(const core::math::dray& ray,
                                               float max_distance,
                                               bool include_triggers,
                                               std::uint32_t layer_mask,
