@@ -9,7 +9,8 @@
  *
  * @code
  * alpha_cook [--archive] [--frozen] [--engine-content <dir>] [--engine-asset engine:/<path>]...
- *            [--ddc <dir>] [--ddc-shared <dir>] [--ddc-limit <MiB>] [--no-ddc]
+ *            [--ddc <dir>] [--ddc-shared <dir or http://host:port>] [--ddc-token <token>]
+ *            [--ddc-limit <MiB>] [--no-ddc]
  *            <project.json or its directory> <output directory>
  * alpha_cook --ddc-trim [--ddc <dir>] [--ddc-limit <MiB>]
  * <game> --project <output directory>
@@ -26,7 +27,9 @@
  * The processors' output goes through the derived data cache
  * (assets/derived_data_cache.hpp): its local store is @c --ddc, else
  * @c ALPHAENGINE_DDC, else the user's cache directory; its shared store
- * @c --ddc-shared, else @c ALPHAENGINE_DDC_SHARED, else none; the local
+ * @c --ddc-shared, else @c ALPHAENGINE_DDC_SHARED, else none — a folder,
+ * or an @c alpha_ddc_server's @c http:// URL, sent @c --ddc-token (else
+ * @c ALPHAENGINE_DDC_TOKEN) — the local
  * store is trimmed to @c --ddc-limit MiB (10 GiB by default) after the
  * cook. @c --no-ddc cooks everything with no cache, and @c --ddc-trim
  * trims the local store and cooks nothing.
@@ -51,6 +54,7 @@
 #include <vector>
 
 #include <assets/cook.hpp>
+#include <assets/ddc_http.hpp>
 #include <assets/derived_data_cache.hpp>
 #include <assets/engine_content.hpp>
 #include <core/log.hpp>
@@ -60,7 +64,8 @@ namespace
 {
     constexpr const char* k_usage =
         "usage: alpha_cook [--archive] [--frozen] [--engine-content <dir>] [--engine-asset engine:/<path>]...\n"
-        "                  [--ddc <dir>] [--ddc-shared <dir>] [--ddc-limit <MiB>] [--no-ddc]\n"
+        "                  [--ddc <dir>] [--ddc-shared <dir or http://host:port>] [--ddc-token <token>]\n"
+        "                  [--ddc-limit <MiB>] [--no-ddc]\n"
         "                  <project.json or its directory> <output directory>\n"
         "Cooks the project's content, with the engine assets it uses, into <output directory>/content\n"
         "and writes <output directory>/project.json, which a game's executable runs with\n"
@@ -73,7 +78,9 @@ namespace
         "The derived data cache keeps what the processors made by their inputs: --ddc <dir> is its\n"
         "local store (else ALPHAENGINE_DDC, else the user's cache directory), --ddc-shared <dir> a\n"
         "store shared with other machines (else ALPHAENGINE_DDC_SHARED), trimmed to --ddc-limit MiB\n"
-        "(10 GiB) after the cook; --no-ddc cooks without it. `alpha_cook --ddc-trim` only trims.\n";
+        "(10 GiB) after the cook; --no-ddc cooks without it. `alpha_cook --ddc-trim` only trims.\n"
+        "--ddc-shared may name an alpha_ddc_server instead, http://<host>:<port>, sent --ddc-token\n"
+        "(else ALPHAENGINE_DDC_TOKEN).\n";
 } // namespace
 
 int main(int argc, char** argv)
@@ -89,7 +96,9 @@ int main(int argc, char** argv)
     bool use_cache = true;
     bool trim_only = false;
     std::filesystem::path cache_local;
-    std::filesystem::path cache_shared;
+    // As given: a folder, or a server's http:// URL, which a path would not keep whole.
+    std::string shared_text;
+    std::optional<std::string> cache_token;
     std::uint64_t cache_limit = assets::derived_data_cache::default_limit;
     for (int i = 1; i < argc; ++i)
     {
@@ -110,9 +119,20 @@ int main(int argc, char** argv)
         {
             trim_only = true;
         }
+        else if (argument == "--ddc-token" && i + 1 < argc)
+        {
+            cache_token = std::string{argv[++i]};
+        }
         else if ((argument == "--ddc" || argument == "--ddc-shared") && i + 1 < argc)
         {
-            (argument == "--ddc" ? cache_local : cache_shared) = core::os::utf8_path(argv[++i]);
+            if (argument == "--ddc")
+            {
+                cache_local = core::os::utf8_path(argv[++i]);
+            }
+            else
+            {
+                shared_text = argv[++i];
+            }
         }
         else if (argument == "--ddc-limit" && i + 1 < argc)
         {
@@ -158,22 +178,44 @@ int main(int argc, char** argv)
     {
         cache_local = assets::derived_data_cache::default_local_directory();
     }
-    if (cache_shared.empty())
+    if (shared_text.empty())
     {
         if (const std::optional<std::string> shared = core::os::environment_variable("ALPHAENGINE_DDC_SHARED"))
         {
-            cache_shared = core::os::utf8_path(*shared);
+            shared_text = *shared;
         }
     }
+    // A shared store named by an http:// URL is a server (assets/ddc_http.hpp), not a folder.
+    std::optional<assets::http_ddc_remote> remote;
+    std::filesystem::path cache_shared;
+    if (shared_text.starts_with("http://"))
+    {
+        const std::optional<assets::http_url> url = assets::parse_http_url(shared_text);
+        if (!url.has_value())
+        {
+            LOG_ERR("cook: '%s' is not an http:// URL of a derived data cache server", shared_text.c_str());
+            return 2;
+        }
+        remote.emplace(*url,
+                       cache_token.value_or(core::os::environment_variable("ALPHAENGINE_DDC_TOKEN").value_or("")));
+    }
+    else if (!shared_text.empty())
+    {
+        cache_shared = core::os::utf8_path(shared_text);
+    }
     std::optional<assets::derived_data_cache> cache;
-    if (use_cache && (!cache_local.empty() || !cache_shared.empty()))
+    if (use_cache && (!cache_local.empty() || !cache_shared.empty() || remote.has_value()))
     {
         cache.emplace(cache_local, cache_shared, cache_limit);
+        if (remote.has_value())
+        {
+            cache->set_remote(&*remote);
+        }
         options.cache = &*cache;
         LOG_INF("cook: derived data cache in %s%s%s",
                 core::os::path_to_utf8(cache_local).c_str(),
-                cache_shared.empty() ? "" : ", shared ",
-                core::os::path_to_utf8(cache_shared).c_str());
+                shared_text.empty() ? "" : ", shared ",
+                shared_text.c_str());
     }
     const auto trim = [&]
     {

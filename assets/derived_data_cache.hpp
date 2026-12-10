@@ -87,6 +87,27 @@ namespace assets
      */
     ALPHA_API void add_gltf_files(derived_data_key& key, const std::filesystem::path& gltf);
 
+    /**
+     * @brief A shared store a @ref derived_data_cache reaches through a
+     *        protocol of its own (an HTTP server, assets/ddc_http.hpp), in
+     *        whole entry files — header and payload — so the cache checks
+     *        each against its digest as it does its own files.
+     */
+    class ALPHA_API derived_data_remote
+    {
+    public:
+        virtual ~derived_data_remote() = default;
+
+        /** @brief The entry file stored under @p key, or @c std::nullopt. */
+        virtual std::optional<std::vector<std::byte>> get(std::string_view key) = 0;
+
+        /** @brief Stores the entry file @p entry under @p key; false when it could not. */
+        virtual bool put(std::string_view key, std::span<const std::byte> entry) = 0;
+
+        /** @brief A one-line description for the log. */
+        virtual std::string describe() const = 0;
+    };
+
     /** @brief What @ref derived_data_cache::trim did. */
     struct derived_data_trim
     {
@@ -131,6 +152,31 @@ namespace assets
          */
         bool put(std::string_view key, std::span<const std::byte> bytes);
 
+        /**
+         * @brief Installs @p remote, a shared store read after the local
+         *        store misses, before the shared folder, and written with
+         *        both (@c nullptr for none); it must outlive its use here.
+         */
+        void set_remote(derived_data_remote* remote) noexcept
+        {
+            m_remote = remote;
+        }
+
+        /**
+         * @brief The whole entry file the local store holds under @p key,
+         *        checked against its digest, or @c std::nullopt: what a
+         *        server hands a remote client. Touches the entry as a hit does
+         *        and counts nothing.
+         */
+        std::optional<std::vector<std::byte>> get_entry(std::string_view key);
+
+        /**
+         * @brief Stores the entry file @p entry under @p key in the local
+         *        store, when it is a whole one (its header matches its
+         *        payload); what a server does with a remote client's put.
+         */
+        bool put_entry(std::string_view key, std::span<const std::byte> entry);
+
         /** @brief Deletes the local entries used longest ago until the store is within its limit. */
         derived_data_trim trim();
 
@@ -171,6 +217,7 @@ namespace assets
         std::filesystem::path m_local;
         std::filesystem::path m_shared;
         std::uint64_t m_limit;
+        derived_data_remote* m_remote{nullptr};
         std::atomic<std::size_t> m_hits{0};
         std::atomic<std::size_t> m_shared_hits{0};
         std::atomic<std::size_t> m_misses{0};

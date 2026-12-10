@@ -99,7 +99,7 @@ It holds:
   re-prioritised or cancelled until they start, each returning an `io_ticket` to wait on or poll and an optional completion run on the I/O thread;
   the bytes of a finished read are charged to the `io` memory tag until taken, and a write's until it is written);
 - `core::os` (the OS services core itself needs, on the C++ standard library alone: file I/O, UTF-8 paths, reading the environment, local time, directory-watch polling;
-  plus a loopback TCP listener and connection, `core/os/tcp_socket.hpp`, on POSIX sockets or Winsock, which the script debugger serves its client through).
+  plus a TCP listener and connection, `core/os/tcp_socket.hpp`, on POSIX sockets or Winsock, which the script debugger serves its client through on the loopback interface and the derived data cache's server on every interface).
 
 ## The network transport
 

@@ -19,6 +19,7 @@
 #else
 #include <arpa/inet.h>
 #include <cerrno>
+#include <netdb.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <poll.h>
@@ -243,7 +244,7 @@ namespace core::os
         return *this;
     }
 
-    bool tcp_listener::listen(std::uint16_t port, std::string* error)
+    bool tcp_listener::listen(std::uint16_t port, std::string* error, bool every_interface)
     {
         close();
         if (!start_sockets())
@@ -264,10 +265,10 @@ namespace core::os
 #endif
         sockaddr_in address{};
         address.sin_family = AF_INET;
-        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        address.sin_addr.s_addr = htonl(every_interface ? INADDR_ANY : INADDR_LOOPBACK);
         address.sin_port = htons(port);
         if (::bind(socket, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) != 0 ||
-            ::listen(socket, 1) != 0)
+            ::listen(socket, every_interface ? 16 : 1) != 0)
         {
             set_error(error, last_error());
             close_native(socket);
@@ -328,8 +329,18 @@ namespace core::os
         const std::string text{host};
         if (inet_pton(AF_INET, text.c_str(), &address.sin_addr) != 1)
         {
-            set_error(error, "'" + text + "' is not a numeric IPv4 address");
-            return tcp_connection{};
+            // A host name: its first IPv4 address.
+            addrinfo hints{};
+            hints.ai_family = AF_INET;
+            hints.ai_socktype = SOCK_STREAM;
+            addrinfo* found = nullptr;
+            if (getaddrinfo(text.c_str(), nullptr, &hints, &found) != 0 || found == nullptr)
+            {
+                set_error(error, "'" + text + "' is neither a numeric IPv4 address nor a name that resolves to one");
+                return tcp_connection{};
+            }
+            address.sin_addr = reinterpret_cast<const sockaddr_in*>(found->ai_addr)->sin_addr;
+            freeaddrinfo(found);
         }
         const native_socket socket = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
         if (socket == k_no_socket)

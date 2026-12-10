@@ -289,7 +289,13 @@ endif()
 # on the CPU asset module alone, so it starts no window or GPU device.
 # The engine depends on it, so every build of the engine has its cook.
 add_executable(alpha_cook)
-target_sources(alpha_cook PRIVATE assets/cook_main.cpp)
+target_sources(alpha_cook PRIVATE assets/cook_main.cpp assets/ddc_http.cpp assets/ddc_http.hpp)
+# alpha_ddc_server is a minimal derived data cache server (assets/
+# ddc_server_main.cpp) for a team without a shared folder: the cook's
+# derived data over HTTP. Its HTTP layer (assets/ddc_http.hpp) is built
+# into the build tools alone, never into the engine.
+add_executable(alpha_ddc_server)
+target_sources(alpha_ddc_server PRIVATE assets/ddc_server_main.cpp assets/ddc_http.cpp assets/ddc_http.hpp)
 # alpha_shaderc is the build's shader compiler (rendering_engine/gpu/
 # shaderc_main.cpp): it compiles the shader variants the engine's
 # shaders/variants.json and a game's variants.json list into the table a
@@ -337,6 +343,7 @@ if(ALPHAENGINE_BUILD_TESTS)
     target_link_libraries(alpha_tests PRIVATE alpha_world alpha_app)
 endif()
 target_link_libraries(alpha_cook PRIVATE alpha_assets)
+target_link_libraries(alpha_ddc_server PRIVATE alpha_assets)
 target_link_libraries(alpha_shaderc PRIVATE alpha_rhi alpha_assets)
 # The table holds each variant in the code the build's backends read
 # (cmake/features.cmake): SPIR-V for Vulkan and for Metal, which
@@ -387,7 +394,7 @@ endfunction()
 # the games alpha_add_game() defines.
 set(ALPHAENGINE_TARGETS
     alpha_core alpha_platform alpha_rhi alpha_assets alpha_render alpha_world alpha_app
-    alpha_runner alpha_cook alpha_shaderc)
+    alpha_runner alpha_cook alpha_shaderc alpha_ddc_server)
 if(ALPHAENGINE_SHARED)
     list(APPEND ALPHAENGINE_TARGETS alpha_engine_shared)
 endif()
@@ -536,6 +543,7 @@ set_target_properties(alpha_engine PROPERTIES
     ALPHAENGINE_ENGINE_CONTENT_DIR "${PROJECT_SOURCE_DIR}/engine_content")
 add_executable(AlphaEngine::cook ALIAS alpha_cook)
 add_executable(AlphaEngine::shaderc ALIAS alpha_shaderc)
+add_executable(AlphaEngine::ddc_server ALIAS alpha_ddc_server)
 
 # Threads — the core worker pool (core/job_pool) uses std::thread. MSVC links its
 # threading support implicitly; on Linux this pulls in pthread.
