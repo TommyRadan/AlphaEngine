@@ -83,12 +83,23 @@ namespace assets
      */
     ALPHA_API hlod_mesh_loader content_mesh_loader(std::filesystem::path content_root);
 
+    /** @brief The objects of one set of data layers in a cell @ref partition_world made. */
+    struct partitioned_part
+    {
+        /** @brief The set's layers, joined by '+' in their order in the world. */
+        std::string layers;
+        /** @brief Indices into the objects partitioned, in their order. */
+        std::vector<std::size_t> objects;
+    };
+
     /** @brief One cell @ref partition_world made: the cell, with no scene yet, and its objects. */
     struct partitioned_cell
     {
         world_cell cell;
-        /** @brief Indices into the objects partitioned, in their order. */
+        /** @brief Indices into the objects partitioned that belong to no data layer, in their order; may be empty. */
         std::vector<std::size_t> objects;
+        /** @brief Its objects of data layers, a part per set of layers, by the set's name. */
+        std::vector<partitioned_part> parts;
     };
 
     /** @brief What @ref partition_world made of a world's objects. */
@@ -106,17 +117,24 @@ namespace assets
      *
      * An object's bounds are what @p bounds gives (without it, or when it
      * gives none, its root's position); an object whose file names no
-     * grid streams on the first.
+     * grid streams on the first. An object whose @c world_object names
+     * @c data_layers (comma-separated) goes to its cell's part of that set
+     * of layers.
      *
      * @return @c std::nullopt, with @p error set when it is not null, for an
      *         object file that is not one, a grid an object names that the
      *         world has not, a grid with no @c cell_size or whose name could
-     *         not name a scene file (a @c '.', @c '/', @c '\\' or @c ':').
+     *         not name a scene file (a @c '.', @c '/', @c '\\' or @c ':'), a
+     *         data layer an object names that the world has not, or an
+     *         always-loaded object of a data layer.
      */
     ALPHA_API std::optional<world_partition> partition_world(const world_layout& layout,
                                                              const std::vector<scene_object_source>& objects,
                                                              const world_object_bounds_fn& bounds = {},
                                                              std::string* error = nullptr);
+
+    /** @brief The file name of a cell's part of the data layers @p layers: @c "<cell>__<layers>.scene.json". */
+    ALPHA_API std::string world_cell_part_scene_name(std::string_view cell, std::string_view layers);
 
     /**
      * @brief The directory, beside the world file @p world_path, a

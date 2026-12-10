@@ -1365,3 +1365,65 @@ TEST_CASE("cook: a world edited as one is partitioned into cells by what its obj
     CHECK(tests::read_file(output.path() / "world/main.partition/persistent_level.scene.json").find("sky") !=
           std::string::npos);
 }
+
+TEST_CASE("cook: a world's editor-only data layers, and their objects, are left out of the cooked world")
+{
+    tests::temporary_directory source;
+    source.write_file("world/objects.scene.json",
+                      R"({"format": "alphaengine.scene", "version": 4, "layout": "split"})");
+    const auto write_object = [&source](int index, const std::string& name, const std::string& layers)
+    {
+        const std::string guid = "abcdef0000000000000000000000000" + std::to_string(index);
+        source.write_file("world/objects.objects/" + guid + ".object.json",
+                          R"({"format": "alphaengine.scene.object", "version": 4, "guid": ")" + guid +
+                              R"(", "order": )" + std::to_string(index) + R"(, "nodes": [
+            {"id": 1, "name": ")" +
+                              name + R"(", "parent": null, "active": true,
+             "transform": {"position": [)" +
+                              std::to_string(index * 10 + 5) +
+                              R"(, 5, 0], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]},
+             "components": [{"type": "world_object", "fields": {"data_layers": ")" +
+                              layers + R"("}}]}]})");
+    };
+    write_object(1, "lamp", "night");
+    write_object(2, "greybox", "blockout");
+    write_object(3, "marker", "night, blockout");
+    source.write_file("world/main.world.json", R"({"format": "alphaengine.world", "version": 2,
+        "objects": "world/objects.scene.json", "grids": [{"name": "main", "cell_size": 10}],
+        "data_layers": [{"name": "night", "initial_state": "unloaded"}, {"name": "blockout", "editor_only": true}],
+        "cells": []})");
+
+    tests::temporary_directory output;
+    assets::cook_report report;
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::error};
+        report = assets::cook_content(source.path(), output.path());
+    }
+    CHECK(report.ok());
+    std::string error;
+    const std::optional<assets::world_layout> layout =
+        assets::parse_world_layout(tests::read_file(output.path() / "world/main.world.json"), &error);
+    REQUIRE_MESSAGE(layout.has_value(), error);
+    REQUIRE(layout->data_layers.size() == 1);
+    CHECK(layout->data_layers[0].name == "night");
+    // The greybox's and the marker's cells hold nothing that ships, so they go; the lamp's keeps its part.
+    REQUIRE(layout->cells.size() == 1);
+    CHECK(layout->cells[0].name == "main_1_0");
+    CHECK(layout->cells[0].scene.empty());
+    REQUIRE(layout->cells[0].parts.size() == 1);
+    CHECK(layout->cells[0].parts[0].scene == "world/main.partition/main_1_0__night.scene.json");
+    CHECK(tests::read_file(output.path() / "world/main.partition/main_1_0__night.scene.json").find("lamp") !=
+          std::string::npos);
+    CHECK_FALSE(std::filesystem::exists(output.path() / "world/main.partition/main_2_0__blockout.scene.json"));
+    CHECK_FALSE(std::filesystem::exists(output.path() / "world/main.partition/main_3_0__night+blockout.scene.json"));
+
+    // A world already partitioned loses its editor-only parts the same way.
+    assets::world_layout split;
+    split.data_layers = {{.name = "blockout", .editor_only = true}};
+    split.cells = {{.name = "a", .scene = "a.scene.json", .parts = {{"blockout", "a__blockout.scene.json"}}},
+                   {.name = "b", .parts = {{"blockout", "b__blockout.scene.json"}}}};
+    assets::strip_editor_only_layers(split);
+    CHECK(split.data_layers.empty());
+    REQUIRE(split.cells.size() == 1);
+    CHECK(split.cells[0].parts.empty());
+}

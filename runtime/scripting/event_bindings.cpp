@@ -46,13 +46,14 @@
 #include <runtime/music_player.hpp>
 #endif
 #include <runtime/node.hpp>
+#include <runtime/world_streaming.hpp>
 
 namespace
 {
     using runtime::scripting::raise;
 
     // The events the engine emits; a script listens to them but cannot emit them.
-    constexpr std::array<std::string_view, 15> k_engine_events = {
+    constexpr std::array<std::string_view, 16> k_engine_events = {
         "quit",
         "key_down",
         "key_up",
@@ -63,6 +64,7 @@ namespace
         "save_loaded",
         "locale_changed",
         "chunk_mounted",
+        "data_layer_streamed",
         "music_beat",
         "music_bar",
         "dialogue_line_started",
@@ -327,6 +329,15 @@ void runtime::scripting::bind_events(script_host::state& host)
                                         payload["name"] = event.name;
                                         return sol::object{payload};
                                     });
+    forward<runtime::data_layer_streamed>(host,
+                                          "data_layer_streamed",
+                                          [](sol::state_view& view, const runtime::data_layer_streamed& event)
+                                          {
+                                              sol::table payload = view.create_table(0, 2);
+                                              payload["name"] = event.name;
+                                              payload["state"] = std::string{assets::to_string(event.state)};
+                                              return sol::object{payload};
+                                          });
     forward<core::key_down>(host,
                             "key_down",
                             [](sol::state_view& view, const core::key_down& event)

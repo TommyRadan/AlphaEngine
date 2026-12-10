@@ -751,7 +751,8 @@
  *   @c x, @c y in window points), in the frame's input stage, and
  *   @c "scene_loaded" (see @c scenes), @c "locale_changed"
  *   (@c locale, @c previous; see @c localization), @c "chunk_mounted"
- *   (@c name; see @c content), @c "music_beat" and @c "music_bar"
+ *   (@c name; see @c content), @c "data_layer_streamed" (@c name,
+ *   @c state; see @c world), @c "music_beat" and @c "music_bar"
  *   (@c state, @c bar, @c beat for a beat, @c frame; see @c music), and
  *   @c "dialogue_line_started" (@c id, @c line, @c channel, @c speaker,
  *   @c text, @c duration, @c elapsed, @c relocalized),
@@ -920,9 +921,13 @@
  *   its box's @c min and @c max; and @c stats(), the streamer's @c ms (its last
  *   update's main-thread time), @c peak_ms, @c loaded, @c activated, @c pending,
  *   @c hlods, @c peak_hlods, @c peak_loaded, @c cells_loaded,
- *   @c cells_unloaded, @c sources and @c grids, each grid's @c name, @c ms, @c peak_ms,
+ *   @c cells_unloaded, @c sources, @c parts, @c parts_activated and @c grids, each grid's @c name, @c ms, @c peak_ms,
  *   @c loaded, @c activated, @c pending and @c peak_loaded in the world's
- *   order.
+ *   order; @c set_layer(name, state), which sets a data layer of the world
+ *   loaded or asked for to @c "unloaded", @c "loaded" or @c "activated"
+ *   (false for a layer it has not), its parts following from the next
+ *   update and @c "data_layer_streamed" emitted once they settle; and
+ *   @c layer(name), a data layer's state, or nil for one it has not.
  * - @c render — the renderer's scene-wide settings: @c set_fog(settings)
  *   sets the distance fog from a table (@c mode, @c "linear" by default,
  *   @c "exponential" or @c "none"; @c color, a linear @c vec3; @c near and

@@ -295,3 +295,72 @@ TEST_CASE("world layout: the camera source's radius, activation radius and prior
         "cells": []})")
                     .empty());
 }
+
+TEST_CASE("world layout: a world's data layers and its cells' layered parts are read and written")
+{
+    constexpr const char* k_layered = R"({
+    "format": "alphaengine.world",
+    "version": 2,
+    "persistent_level": "persistent.scene.json",
+    "data_layers": [ { "name": "night", "initial_state": "unloaded" },
+                     { "name": "quest", "initial_state": "loaded" },
+                     { "name": "blockout", "editor_only": true } ],
+    "cells": [
+        { "name": "a", "scene": "a.scene.json", "bounds": { "min": [0, 0, 0], "max": [8, 8, 8] },
+          "parts": [ { "layers": "night", "scene": "a__night.scene.json" },
+                     { "layers": "night+quest", "scene": "a__night+quest.scene.json" } ] },
+        { "name": "b", "bounds": { "min": [8, 0, 0], "max": [16, 8, 8] },
+          "parts": [ { "layers": "blockout", "scene": "b__blockout.scene.json" } ] }
+    ]
+})";
+    std::string error;
+    const std::optional<assets::world_layout> layout = assets::parse_world_layout(k_layered, &error);
+    REQUIRE_MESSAGE(layout.has_value(), error);
+    REQUIRE(layout->data_layers.size() == 3);
+    CHECK(layout->data_layers[0].initial_state == assets::data_layer_state::unloaded);
+    CHECK(layout->data_layers[1].initial_state == assets::data_layer_state::loaded);
+    CHECK(layout->data_layers[2].initial_state == assets::data_layer_state::activated);
+    CHECK(layout->data_layers[2].editor_only);
+    REQUIRE(layout->cells[0].parts.size() == 2);
+    CHECK(assets::layer_set_names(layout->cells[0].parts[1].layers) == std::vector<std::string>{"night", "quest"});
+    CHECK(layout->cells[1].scene.empty());
+    REQUIRE(layout->cells[1].parts.size() == 1);
+
+    const std::optional<assets::world_layout> again = assets::parse_world_layout(assets::to_json(*layout), &error);
+    REQUIRE_MESSAGE(again.has_value(), error);
+    REQUIRE(again->data_layers.size() == 3);
+    CHECK(again->data_layers[0].initial_state == assets::data_layer_state::unloaded);
+    CHECK(again->data_layers[2].editor_only);
+    CHECK(again->cells[0].parts[1].scene == "a__night+quest.scene.json");
+    CHECK(again->cells[1].scene.empty());
+}
+
+TEST_CASE("world layout: data layers and parts that are wrong are refused")
+{
+    const auto world = [](const std::string& layers, const std::string& cell)
+    {
+        return R"({"format":"alphaengine.world","version":2,"persistent_level":"p.scene.json","data_layers":)" +
+               layers + R"(,"cells":[)" + cell + "]}";
+    };
+    const std::string plain_cell = R"({"name":"a","scene":"a.scene.json","bounds":{"min":[0,0,0],"max":[1,1,1]}})";
+    CHECK_FALSE(refusal(world(R"([{"name":"a.b"}])", plain_cell)).empty());
+    CHECK_FALSE(refusal(world(R"([{"name":"a+b"}])", plain_cell)).empty());
+    CHECK_FALSE(refusal(world(R"([{"name":"x"},{"name":"x"}])", plain_cell)).empty());
+    CHECK_FALSE(refusal(world(R"([{"name":"x","initial_state":"on"}])", plain_cell)).empty());
+    CHECK_FALSE(refusal(world(R"([{"name":"x","editor_only":1}])", plain_cell)).empty());
+    CHECK_FALSE(
+        refusal(world(R"([{"name":"x"}])",
+                      R"({"name":"a","bounds":{"min":[0,0,0],"max":[1,1,1]},"parts":[{"layers":"y","scene":"s"}]})"))
+            .empty());
+    CHECK_FALSE(
+        refusal(world(R"([{"name":"x"}])",
+                      R"({"name":"a","bounds":{"min":[0,0,0],"max":[1,1,1]},"parts":[{"layers":"x","scene":"s"},)"
+                      R"({"layers":"x","scene":"t"}]})"))
+            .empty());
+    CHECK_FALSE(refusal(world("[]", R"({"name":"a","bounds":{"min":[0,0,0],"max":[1,1,1]}})")).empty());
+    CHECK(refusal(world(R"([{"name":"x"}])",
+                        R"({"name":"a","bounds":{"min":[0,0,0],"max":[1,1,1]},"parts":[{"layers":"x","scene":"s"}]})"))
+              .empty());
+    CHECK(assets::parse_data_layer_state("loaded") == assets::data_layer_state::loaded);
+    CHECK_FALSE(assets::parse_data_layer_state("enabled").has_value());
+}

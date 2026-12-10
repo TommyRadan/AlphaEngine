@@ -117,6 +117,8 @@ namespace runtime
         std::uint64_t cells_unloaded{0}; ///< cells unloaded since the world loaded
         /** @brief The sources the last update streamed around: the nodes', the node-less ones and the camera. */
         std::uint32_t sources{0};
+        std::uint32_t parts{0};           ///< cells' parts of data layers loaded or activated now
+        std::uint32_t parts_activated{0}; ///< cells' parts of data layers activated now
         /** @brief Each grid's part, in the world's order of grids. */
         std::vector<grid_streaming_stats> grids;
     };
@@ -143,6 +145,20 @@ namespace runtime
     private:
         friend class world_streamer;
         std::unique_ptr<request> m_request;
+    };
+
+    /**
+     * @brief Emitted on the event bus once a data layer set to another state
+     *        has settled (Lua's @c "data_layer_streamed"): every part of it
+     *        in the cells loaded then is in, enabled or out as the state
+     *        asks (a part that fails counts as settled).
+     */
+    struct data_layer_streamed
+    {
+        /** @brief The layer's name. */
+        std::string name;
+        /** @brief The state it settled in. */
+        assets::data_layer_state state{assets::data_layer_state::activated};
     };
 
     /**
@@ -252,6 +268,21 @@ namespace runtime
      * the world starts. A cell a single-mode load elsewhere took loses what
      * it held.
      *
+     * **Data layers.** A world's data layers (@c assets::world_data_layer)
+     * each have a state, their initial one as the world starts, which
+     * @ref set_layer_state changes. A cell's part of a set of layers streams
+     * with the cell, as an additive scene named @c "world:<cell>:<layers>":
+     * read, parsed and instantiated once the cell is loaded or activated and
+     * every layer of the set is loaded or activated, within the cell's
+     * grid's budget after the first; enabled while the cell is activated and
+     * every layer of the set is activated, else disabled; unloaded with the
+     * cell or once a layer of the set is unloaded, keeping what it holds as
+     * a cell does (by @c "<cell>:<layers>"). A cell of parts alone loads an
+     * empty scene of its own, so it streams as any cell. Once every part of
+     * a layer set to another state has settled, @ref data_layer_streamed is
+     * emitted. A save game holds every layer's state, and a restore and the
+     * same world loaded again keep it.
+     *
      * That main-thread work runs in the @c "world_streaming" profiler zone,
      * and @ref stats reports its time. A cell scene's assets resolve through
      * the asset database by GUID or by path, from loose content or a cooked
@@ -299,15 +330,32 @@ namespace runtime
         /** @brief The name of the scene @p cell's HLOD loads as: @c "world:hlod:<cell>". */
         static core::string_id hlod_scene_name(const assets::world_cell& cell);
 
-        /** @brief Whether @p target is the loaded world's persistent level, a cell's scene or an HLOD's. */
+        /** @brief The scene name of cell @p cell's part of the data layers @p layers: @c "world:<cell>:<layers>". */
+        static core::string_id part_scene_name(const assets::world_cell& cell, std::string_view layers);
+
+        /**
+         * @brief Sets the data layer @p name of the world loaded, or asked
+         *        for, to @p state: its parts stream in, enable, disable or
+         *        unload from the next update on, and @ref data_layer_streamed
+         *        is emitted once they have settled. False, changing nothing,
+         *        without a world or for a layer it has not.
+         */
+        bool set_layer_state(std::string_view name, assets::data_layer_state state);
+
+        /** @brief The state of the data layer @p name of the world loaded, or asked for; none for a layer it has not.
+         */
+        std::optional<assets::data_layer_state> layer_state(std::string_view name) const;
+
+        /** @brief Whether @p target is the loaded world's persistent level, a cell's scene, a part's or an HLOD's. */
         bool owns(const scene& target) const;
 
         /**
          * @brief The world loaded (or asked for) as a save game holds it
          *        (runtime/save_game.hpp): its world file by reference, or its
          *        layout when it was loaded from one in memory, the difference
-         *        its persistent level holds and the difference of every cell
-         *        that has one, loaded or not, as compact JSON text;
+         *        its persistent level holds, the difference of every cell
+         *        and cell part that has one, loaded or not, and the state of
+         *        every data layer, as compact JSON text;
          *        @c std::nullopt without a world, or, logged, when a script's
          *        @c on_save fails.
          */

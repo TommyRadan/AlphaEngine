@@ -13,7 +13,8 @@
  *   every cell it loads) and its priority at a grid's cell limit
  *   (runtime/components/streaming_source_component.hpp).
  * - @c "world_object": the grid an object of a world edited as one streams
- *   on, or that it is always loaded (runtime/components/world_object_component.hpp).
+ *   on, or that it is always loaded, and the data layers it belongs to
+ *   (runtime/components/world_object_component.hpp).
  */
 
 #include <runtime/components/component_types_areas.hpp>
@@ -37,5 +38,6 @@ void runtime::register_world_component_types(type_registry& registry)
 
     registry.register_component<runtime::world_object_component>("world_object")
         .field("grid", &runtime::world_object_component::grid)
-        .field("always_loaded", &runtime::world_object_component::always_loaded);
+        .field("always_loaded", &runtime::world_object_component::always_loaded)
+        .field("data_layers", &runtime::world_object_component::data_layers);
 }

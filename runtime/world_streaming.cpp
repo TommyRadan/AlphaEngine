@@ -20,6 +20,7 @@
 
 #include <assets/asset_database.hpp>
 #include <assets/scene_objects.hpp>
+#include <core/event_engine.hpp>
 #include <core/guid.hpp>
 #include <core/job_pool.hpp>
 #include <core/log.hpp>
@@ -77,6 +78,10 @@ namespace
         return math::length(math::vec3{point - nearest});
     }
 
+    // Which slot of a cell a log line names: the cell's own, its HLOD's, or (from 0) one of its parts'.
+    constexpr int k_cell_slot = -1;
+    constexpr int k_hlod_slot = -2;
+
     double milliseconds_since(clock::time_point start) noexcept
     {
         return std::chrono::duration<double, std::milli>(clock::now() - start).count();
@@ -128,6 +133,8 @@ struct runtime::saved_world::request
     bool persistent_active{false};
     // Whether the differences of the same world, loaded when this one starts, go over to it.
     bool carry{false};
+    // The data layers' states it starts with, by name, in place of their initial states.
+    std::unordered_map<std::string, assets::data_layer_state> layers;
 };
 
 runtime::saved_world::saved_world(std::unique_ptr<request> held) noexcept : m_request{std::move(held)} {}
@@ -150,11 +157,22 @@ struct runtime::world_streamer::state
         std::filesystem::path path;
     };
 
+    // One of a cell's parts of a set of data layers: its scene file on its way in or loaded, where it stands, the
+    // layers of its set (indices into the layout's data layers) and the name its kept difference goes by.
+    struct part_work
+    {
+        load_slot slot;
+        cell_state state{cell_state::unloaded};
+        std::vector<std::size_t> layers;
+        std::string key;
+    };
+
     // What the main thread keeps of one cell besides its status.
     struct cell_work
     {
         load_slot cell;
         load_slot hlod;
+        std::vector<part_work> parts;
     };
 
     state(scene_manager& scene_set, core::async_io& reader, core::job_pool& workers)
@@ -203,6 +221,9 @@ struct runtime::world_streamer::state
     core::string_id persistent_scene;
     std::vector<cell_status> statuses;
     std::vector<cell_work> work;
+    // Each data layer's state, in the layout's order, and whether it was set since it last settled.
+    std::vector<assets::data_layer_state> layer_states;
+    std::vector<bool> layer_unsettled;
     world_streaming_stats stats;
 
     // The path the scene file @p reference names reads from: by GUID through the database, else as it is.
@@ -258,20 +279,35 @@ struct runtime::world_streamer::state
         state = cell_state::unloaded;
     }
 
-    // How the log names cell @p index's scene file, or its HLOD's; built only for a line it logs.
-    std::string label(std::size_t index, bool hlod) const
+    // How the log names cell @p index's scene file, its HLOD's or a part's (@p which: k_cell_slot, k_hlod_slot or
+    // the part's index); built only for a line it logs.
+    std::string label(std::size_t index, int which) const
     {
-        return (hlod ? "the HLOD of cell '" : "cell '") + layout->cells[index].name + "'";
+        const assets::world_cell& cell = layout->cells[index];
+        if (which >= 0)
+        {
+            return "the part " + cell.parts[static_cast<std::size_t>(which)].layers + " of cell '" + cell.name + "'";
+        }
+        return (which == k_hlod_slot ? "the HLOD of cell '" : "cell '") + cell.name + "'";
     }
 
-    // Starts reading the scene file @p reference names into @p slot, cell @p index's or (@p hlod) its HLOD's.
-    void start_read(load_slot& slot, cell_state& state, const std::string& reference, std::size_t index, bool hlod)
+    // Starts reading the scene file @p reference names into @p slot, of cell @p index (@p which, as for label).
+    // A cell of parts alone names no scene file: its own scene is empty, ready at once.
+    void start_read(load_slot& slot, cell_state& state, const std::string& reference, std::size_t index, int which)
     {
+        if (reference.empty())
+        {
+            slot.parse = std::make_shared<parse_slot>();
+            slot.parse->document.emplace();
+            slot.parse->done.store(true, std::memory_order_release);
+            state = cell_state::ready;
+            return;
+        }
         const std::optional<std::filesystem::path> path = resolve(reference);
         if (!path)
         {
             LOG_ERR("world: %s names the scene '%s', which the asset database does not know",
-                    label(index, hlod).c_str(),
+                    label(index, which).c_str(),
                     reference.c_str());
             state = cell_state::failed;
             return;
@@ -282,13 +318,13 @@ struct runtime::world_streamer::state
     }
 
     // Moves @p slot's read or parse along: a read file goes to the job pool to parse, a parsed one is ready.
-    void advance(load_slot& slot, cell_state& state, std::size_t index, bool hlod)
+    void advance(load_slot& slot, cell_state& state, std::size_t index, int which)
     {
         if (state == cell_state::reading && slot.ticket.ready())
         {
             if (slot.ticket.status() != core::io_status::done)
             {
-                LOG_ERR("world: %s could not be read: %s", label(index, hlod).c_str(), slot.ticket.error().c_str());
+                LOG_ERR("world: %s could not be read: %s", label(index, which).c_str(), slot.ticket.error().c_str());
                 slot.ticket = {};
                 state = cell_state::failed;
                 return;
@@ -315,7 +351,7 @@ struct runtime::world_streamer::state
                 state = cell_state::ready;
                 return;
             }
-            LOG_ERR("world: %s could not be parsed: %s", label(index, hlod).c_str(), slot.parse->error.c_str());
+            LOG_ERR("world: %s could not be parsed: %s", label(index, which).c_str(), slot.parse->error.c_str());
             slot.parse.reset();
             state = cell_state::failed;
         }
@@ -327,7 +363,7 @@ struct runtime::world_streamer::state
     {
         PROFILE_SCOPE("world_streaming: instantiate");
         scene& target = scenes.load(slot.scene, load_mode::additive);
-        if (from_file)
+        if (from_file && !slot.path.empty())
         {
             target.set_source_path(slot.path);
         }
@@ -360,6 +396,14 @@ struct runtime::world_streamer::state
                 }
                 drop(*slot, *state);
             }
+            for (part_work& part : work[index].parts)
+            {
+                if (instantiated(part.state))
+                {
+                    unload(part.slot, part.state);
+                }
+                drop(part.slot, part.state);
+            }
         }
         if (!persistent_scene.empty() && scenes.find(persistent_scene) != nullptr)
         {
@@ -372,6 +416,8 @@ struct runtime::world_streamer::state
         activates_on_load.clear();
         statuses.clear();
         work.clear();
+        layer_states.clear();
+        layer_unsettled.clear();
         stats = {};
         reference.clear();
         source_file.clear();
@@ -433,10 +479,21 @@ struct runtime::world_streamer::state
             {
                 keep_cell_state(index);
             }
+            for (const part_work& part : work[index].parts)
+            {
+                if (instantiated(part.state))
+                {
+                    keep_scene_state(part.slot.scene, part.key);
+                }
+            }
         }
         for (auto& [name, kept] : cell_states)
         {
             next.cells.try_emplace(name, std::move(kept));
+        }
+        for (std::size_t layer = 0; layer < layer_states.size(); ++layer)
+        {
+            next.layers.try_emplace(layout->data_layers[layer].name, layer_states[layer]);
         }
         scene* level = persistent_scene.empty() ? nullptr : scenes.find(persistent_scene);
         if (level == nullptr || next.persistent)
@@ -474,10 +531,21 @@ struct runtime::world_streamer::state
         cell_states = std::move(request.cells);
         for (auto kept = cell_states.begin(); kept != cell_states.end();)
         {
+            // A cell's by its name, a part's by "<cell>:<layers>".
             const bool known =
                 std::any_of(next.cells.begin(),
                             next.cells.end(),
-                            [&kept](const assets::world_cell& cell) { return cell.name == kept->first; });
+                            [&kept](const assets::world_cell& cell)
+                            {
+                                if (cell.name == kept->first)
+                                {
+                                    return true;
+                                }
+                                return std::any_of(cell.parts.begin(),
+                                                   cell.parts.end(),
+                                                   [&](const assets::world_cell_part& part)
+                                                   { return cell.name + ":" + part.layers == kept->first; });
+                            });
             if (known)
             {
                 ++kept;
@@ -499,6 +567,23 @@ struct runtime::world_streamer::state
         {
             work[index].cell.scene = world_streamer::scene_name(next.cells[index]);
             work[index].hlod.scene = world_streamer::hlod_scene_name(next.cells[index]);
+            for (const assets::world_cell_part& made : next.cells[index].parts)
+            {
+                part_work part;
+                part.slot.scene = world_streamer::part_scene_name(next.cells[index], made.layers);
+                part.key = next.cells[index].name + ":" + made.layers;
+                for (const std::string& name : assets::layer_set_names(made.layers))
+                {
+                    for (std::size_t layer = 0; layer < next.data_layers.size(); ++layer)
+                    {
+                        if (next.data_layers[layer].name == name)
+                        {
+                            part.layers.push_back(layer);
+                        }
+                    }
+                }
+                work[index].parts.push_back(std::move(part));
+            }
             std::optional<std::size_t> grid = assets::grid_index(grids, next.cells[index]);
             if (!grid)
             {
@@ -510,6 +595,22 @@ struct runtime::world_streamer::state
             }
             statuses[index].grid = static_cast<std::uint32_t>(*grid);
             grid_cells[*grid].push_back(index);
+        }
+        layer_states.clear();
+        for (const assets::world_data_layer& layer : next.data_layers)
+        {
+            const auto asked = request.layers.find(layer.name);
+            layer_states.push_back(asked != request.layers.end() ? asked->second : layer.initial_state);
+        }
+        layer_unsettled.assign(layer_states.size(), false);
+        for (const auto& [name, asked] : request.layers)
+        {
+            if (std::none_of(next.data_layers.begin(),
+                             next.data_layers.end(),
+                             [&name](const assets::world_data_layer& layer) { return layer.name == name; }))
+            {
+                LOG_WRN("world: the world has no data layer '%s'; the state kept for it is dropped", name.c_str());
+            }
         }
         LOG_INF("world: streaming %zu cells on %zu grids", next.cells.size(), grids.size());
         layout = std::move(next);
@@ -580,6 +681,13 @@ struct runtime::world_streamer::state
             {
                 statuses[index].hlod = cell_state::unloaded;
             }
+            for (part_work& part : work[index].parts)
+            {
+                if (instantiated(part.state) && scenes.find(part.slot.scene) == nullptr)
+                {
+                    part.state = cell_state::unloaded;
+                }
+            }
         }
         return true;
     }
@@ -589,18 +697,42 @@ struct runtime::world_streamer::state
     {
         keep_cell_state(index);
         unload(work[index].cell, statuses[index].state);
+        for (part_work& part : work[index].parts)
+        {
+            unload_part(part);
+        }
         ++stats.cells_unloaded;
+    }
+
+    // Unloads @p part, keeping what it holds as a cell does, or drops it on its way in.
+    void unload_part(part_work& part)
+    {
+        if (instantiated(part.state))
+        {
+            keep_scene_state(part.slot.scene, part.key);
+            unload(part.slot, part.state);
+        }
+        else if (in_flight(part.state))
+        {
+            drop(part.slot, part.state);
+        }
     }
 
     // Keeps the difference loaded cell @p index holds against its file, or forgets it when there is none.
     void keep_cell_state(std::size_t index)
     {
-        scene* loaded = scenes.find(work[index].cell.scene);
+        keep_scene_state(work[index].cell.scene, layout->cells[index].name);
+    }
+
+    // Keeps the difference the loaded scene @p scene_name holds against its file under @p name, or forgets it when
+    // there is none.
+    void keep_scene_state(core::string_id scene_name, const std::string& name)
+    {
+        scene* loaded = scenes.find(scene_name);
         if (loaded == nullptr)
         {
             return;
         }
-        const std::string& name = layout->cells[index].name;
         std::optional<std::string> state = capture_scene_state(*loaded);
         if (state && !scene_state_empty(*state))
         {
@@ -617,8 +749,13 @@ struct runtime::world_streamer::state
     {
         for (std::size_t index = 0; index < work.size(); ++index)
         {
-            advance(work[index].cell, statuses[index].state, index, false);
-            advance(work[index].hlod, statuses[index].hlod, index, true);
+            advance(work[index].cell, statuses[index].state, index, k_cell_slot);
+            advance(work[index].hlod, statuses[index].hlod, index, k_hlod_slot);
+            for (std::size_t part = 0; part < work[index].parts.size(); ++part)
+            {
+                part_work& each = work[index].parts[part];
+                advance(each.slot, each.state, index, static_cast<int>(part));
+            }
         }
     }
 
@@ -848,7 +985,7 @@ struct runtime::world_streamer::state
             {
                 break;
             }
-            start_read(work[index].cell, statuses[index].state, layout->cells[index].scene, index, false);
+            start_read(work[index].cell, statuses[index].state, layout->cells[index].scene, index, k_cell_slot);
             if (statuses[index].state == cell_state::reading)
             {
                 ++active;
@@ -930,7 +1067,7 @@ struct runtime::world_streamer::state
                 }
                 --active;
             }
-            start_read(work[index].hlod, statuses[index].hlod, layout->cells[index].hlod, index, true);
+            start_read(work[index].hlod, statuses[index].hlod, layout->cells[index].hlod, index, k_hlod_slot);
             if (statuses[index].hlod == cell_state::reading)
             {
                 ++active;
@@ -1057,6 +1194,132 @@ struct runtime::world_streamer::state
         }
     }
 
+    // The lowest state among the layers @p layers: a part streams as the least of its layers.
+    assets::data_layer_state part_layer_state(const std::vector<std::size_t>& layers) const
+    {
+        assets::data_layer_state lowest = assets::data_layer_state::activated;
+        for (const std::size_t layer : layers)
+        {
+            lowest = std::min(lowest, layer_states[layer]);
+        }
+        return lowest;
+    }
+
+    // Whether the part @p part of cell @p index stands where its layers and its cell ask: out, or in and enabled or
+    // disabled as asked, or failed. A part waiting on its way in has not settled.
+    bool part_settled(std::size_t index, const part_work& part) const
+    {
+        if (part.state == cell_state::failed)
+        {
+            return true;
+        }
+        const assets::data_layer_state wanted = part_layer_state(part.layers);
+        if (!instantiated(statuses[index].state) || wanted == assets::data_layer_state::unloaded)
+        {
+            return part.state == cell_state::unloaded;
+        }
+        const bool enabled =
+            statuses[index].state == cell_state::activated && wanted == assets::data_layer_state::activated;
+        return instantiated(part.state) && (part.state == cell_state::activated) == enabled;
+    }
+
+    // The cells' parts: each follows its cell and its layers. A part of a loaded cell whose layers are all loaded or
+    // activated starts reading, and once parsed is instantiated, within its cell's grid's budget after the first of
+    // the grid's this update; it runs while its cell is activated and its layers are all activated, and waits
+    // disabled otherwise. A part of a cell not loaded, or with a layer unloaded, unloads keeping what it holds, or
+    // is dropped on its way in.
+    void stream_parts()
+    {
+        std::vector<bool> made(grids.size(), false);
+        const clock::time_point start = clock::now();
+        for (std::size_t index = 0; index < work.size(); ++index)
+        {
+            const cell_status& status = statuses[index];
+            for (std::size_t which = 0; which < work[index].parts.size(); ++which)
+            {
+                part_work& part = work[index].parts[which];
+                const assets::data_layer_state wanted = part_layer_state(part.layers);
+                if (!instantiated(status.state) || wanted == assets::data_layer_state::unloaded)
+                {
+                    unload_part(part);
+                    continue;
+                }
+                const bool enabled =
+                    status.state == cell_state::activated && wanted == assets::data_layer_state::activated;
+                if (part.state == cell_state::unloaded)
+                {
+                    start_read(
+                        part.slot, part.state, layout->cells[index].parts[which].scene, index, static_cast<int>(which));
+                }
+                if (part.state == cell_state::ready)
+                {
+                    if (made[status.grid] &&
+                        milliseconds_since(start) >= static_cast<double>(grids[status.grid].budget_ms))
+                    {
+                        continue;
+                    }
+                    scene& target = instantiate_slot(part.slot, part.state, true);
+                    if (!enabled)
+                    {
+                        scenes.set_enabled(target, false);
+                    }
+                    part.state = enabled ? cell_state::activated : cell_state::loaded;
+                    mark_save_baseline(target);
+                    if (const auto kept = cell_states.find(part.key); kept != cell_states.end())
+                    {
+                        apply_scene_state(target, kept->second.state, kept->second.game_version);
+                    }
+                    made[status.grid] = true;
+                    continue;
+                }
+                if (instantiated(part.state) && (part.state == cell_state::activated) != enabled)
+                {
+                    if (scene* target = scenes.find(part.slot.scene))
+                    {
+                        scenes.set_enabled(*target, enabled);
+                    }
+                    part.state = enabled ? cell_state::activated : cell_state::loaded;
+                }
+            }
+        }
+        settle_layers();
+    }
+
+    // Emits data_layer_streamed for each layer set since it last settled whose parts have all settled.
+    void settle_layers()
+    {
+        for (std::size_t layer = 0; layer < layer_unsettled.size(); ++layer)
+        {
+            if (!layer_unsettled[layer])
+            {
+                continue;
+            }
+            bool settled = true;
+            for (std::size_t index = 0; index < work.size() && settled; ++index)
+            {
+                for (const part_work& part : work[index].parts)
+                {
+                    if (std::find(part.layers.begin(), part.layers.end(), layer) != part.layers.end() &&
+                        !part_settled(index, part))
+                    {
+                        settled = false;
+                        break;
+                    }
+                }
+            }
+            if (!settled)
+            {
+                continue;
+            }
+            layer_unsettled[layer] = false;
+            const engine_services* services = scenes.services();
+            if (services != nullptr && services->events != nullptr)
+            {
+                services->events->emit<data_layer_streamed>(layout->data_layers[layer].name, layer_states[layer]);
+            }
+        }
+    }
+
     // An activated cell draws itself: its HLOD goes in the update the cell came in, so the two never draw together
     // past it and nothing is left uncovered meanwhile. An HLOD read ahead for the cell stays (stream_hlods).
     void hide_covered_hlods()
@@ -1105,6 +1368,16 @@ struct runtime::world_streamer::state
                 ++stats.hlods;
             }
         }
+        stats.parts = 0;
+        stats.parts_activated = 0;
+        for (const cell_work& cell : work)
+        {
+            for (const part_work& part : cell.parts)
+            {
+                stats.parts += instantiated(part.state) ? 1U : 0U;
+                stats.parts_activated += part.state == cell_state::activated ? 1U : 0U;
+            }
+        }
         for (grid_streaming_stats& grid : stats.grids)
         {
             grid.peak_loaded = std::max(grid.peak_loaded, grid.loaded);
@@ -1127,6 +1400,10 @@ runtime::world_streamer::~world_streamer()
     {
         state::drop(m_state->work[index].cell, m_state->statuses[index].state);
         state::drop(m_state->work[index].hlod, m_state->statuses[index].hlod);
+        for (state::part_work& part : m_state->work[index].parts)
+        {
+            state::drop(part.slot, part.state);
+        }
     }
 }
 
@@ -1213,6 +1490,76 @@ core::string_id runtime::world_streamer::hlod_scene_name(const assets::world_cel
     return core::string_id{"world:hlod:" + cell.name};
 }
 
+core::string_id runtime::world_streamer::part_scene_name(const assets::world_cell& cell, std::string_view layers)
+{
+    std::string name = "world:" + cell.name + ":";
+    name += layers;
+    return core::string_id{name};
+}
+
+bool runtime::world_streamer::set_layer_state(std::string_view name, assets::data_layer_state layer_state)
+{
+    state& self = *m_state;
+    if (self.requested)
+    {
+        const std::vector<assets::world_data_layer>& layers = self.requested->layout.data_layers;
+        if (std::none_of(layers.begin(),
+                         layers.end(),
+                         [name](const assets::world_data_layer& each) { return each.name == name; }))
+        {
+            return false;
+        }
+        self.requested->layers[std::string{name}] = layer_state;
+        return true;
+    }
+    if (!self.layout || self.unload_requested)
+    {
+        return false;
+    }
+    for (std::size_t layer = 0; layer < self.layout->data_layers.size(); ++layer)
+    {
+        if (self.layout->data_layers[layer].name == name)
+        {
+            if (self.layer_states[layer] != layer_state)
+            {
+                self.layer_states[layer] = layer_state;
+                self.layer_unsettled[layer] = true;
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
+std::optional<assets::data_layer_state> runtime::world_streamer::layer_state(std::string_view name) const
+{
+    const state& self = *m_state;
+    if (self.requested)
+    {
+        const std::vector<assets::world_data_layer>& layers = self.requested->layout.data_layers;
+        const auto found = std::find_if(
+            layers.begin(), layers.end(), [name](const assets::world_data_layer& each) { return each.name == name; });
+        if (found == layers.end())
+        {
+            return std::nullopt;
+        }
+        const auto asked = self.requested->layers.find(found->name);
+        return asked != self.requested->layers.end() ? asked->second : found->initial_state;
+    }
+    if (!self.layout || self.unload_requested)
+    {
+        return std::nullopt;
+    }
+    for (std::size_t layer = 0; layer < self.layout->data_layers.size(); ++layer)
+    {
+        if (self.layout->data_layers[layer].name == name)
+        {
+            return self.layer_states[layer];
+        }
+    }
+    return std::nullopt;
+}
+
 void runtime::world_streamer::update()
 {
     state& self = *m_state;
@@ -1247,6 +1594,7 @@ void runtime::world_streamer::update()
     self.stream();
     self.instantiate_ready();
     self.activate();
+    self.stream_parts();
     self.hide_covered_hlods();
     self.count();
     self.stats.last_ms = milliseconds_since(start);
@@ -1270,6 +1618,13 @@ bool runtime::world_streamer::owns(const scene& target) const
         if (name == work.cell.scene || name == work.hlod.scene)
         {
             return true;
+        }
+        for (const state::part_work& part : work.parts)
+        {
+            if (name == part.slot.scene)
+            {
+                return true;
+            }
         }
     }
     return false;
@@ -1313,6 +1668,13 @@ std::optional<std::string> runtime::world_streamer::capture_state()
         {
             cells[name] = state::saved_entry(kept, written);
         }
+        json layers = json::object();
+        for (const assets::world_data_layer& layer : asked->layout.data_layers)
+        {
+            const auto set = asked->layers.find(layer.name);
+            layers[layer.name] = assets::to_string(set != asked->layers.end() ? set->second : layer.initial_state);
+        }
+        section["layers"] = std::move(layers);
     }
     else
     {
@@ -1357,7 +1719,34 @@ std::optional<std::string> runtime::world_streamer::capture_state()
             {
                 cells[name] = json::parse(*held);
             }
+            for (const state::part_work& part : self.work[index].parts)
+            {
+                scene* part_scene = state::instantiated(part.state) ? self.scenes.find(part.slot.scene) : nullptr;
+                if (part_scene == nullptr)
+                {
+                    continue;
+                }
+                const std::optional<std::string> part_held = capture_scene_state(*part_scene);
+                if (!part_held)
+                {
+                    return std::nullopt;
+                }
+                if (scene_state_empty(*part_held))
+                {
+                    cells.erase(part.key);
+                }
+                else
+                {
+                    cells[part.key] = json::parse(*part_held);
+                }
+            }
         }
+        json layers = json::object();
+        for (std::size_t layer = 0; layer < self.layer_states.size(); ++layer)
+        {
+            layers[self.layout->data_layers[layer].name] = assets::to_string(self.layer_states[layer]);
+        }
+        section["layers"] = std::move(layers);
     }
     section["cells"] = std::move(cells);
     return section.dump();
@@ -1424,6 +1813,21 @@ std::optional<runtime::saved_world> runtime::world_streamer::prepare_restore(std
         }
     }
     request.persistent_active = section.value("active", false);
+    if (const auto layers = section.find("layers"); layers != section.end() && layers->is_object())
+    {
+        for (auto it = layers->begin(); it != layers->end(); ++it)
+        {
+            const std::optional<assets::data_layer_state> layer_state =
+                it.value().is_string() ? assets::parse_data_layer_state(it.value().get<std::string>()) : std::nullopt;
+            if (!layer_state)
+            {
+                LOG_WRN("world: the saved world's data layer '%s' has no state it knows; it keeps its own",
+                        it.key().c_str());
+                continue;
+            }
+            request.layers[it.key()] = *layer_state;
+        }
+    }
     return saved_world{std::move(held)};
 }
 

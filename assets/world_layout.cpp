@@ -200,6 +200,51 @@ namespace assets
             }
         }
 
+        if (const auto layers = document.find("data_layers"); layers != document.end())
+        {
+            if (read_version < 2 || !layers->is_array())
+            {
+                return fail("\"data_layers\" is not an array of a world of version 2");
+            }
+            std::set<std::string> layer_names;
+            for (const json& entry : *layers)
+            {
+                world_data_layer layer;
+                const auto name = entry.is_object() ? entry.find("name") : entry.end();
+                if (!entry.is_object() || name == entry.end() || !name->is_string() ||
+                    name->get<std::string>().empty() ||
+                    name->get<std::string>().find_first_of("/\\.:+,") != std::string::npos)
+                {
+                    return fail("a data layer has no name, or one with a path separator, '.', ':', '+' or ','");
+                }
+                layer.name = name->get<std::string>();
+                if (!layer_names.insert(layer.name).second)
+                {
+                    return fail("the data layer name '" + layer.name + "' is used twice");
+                }
+                if (const auto state = entry.find("initial_state"); state != entry.end())
+                {
+                    const std::optional<data_layer_state> parsed =
+                        state->is_string() ? parse_data_layer_state(state->get<std::string>()) : std::nullopt;
+                    if (!parsed)
+                    {
+                        return fail("the data layer '" + layer.name +
+                                    "' has an initial state that is not \"unloaded\", \"loaded\" or \"activated\"");
+                    }
+                    layer.initial_state = *parsed;
+                }
+                if (const auto editor_only = entry.find("editor_only"); editor_only != entry.end())
+                {
+                    if (!editor_only->is_boolean())
+                    {
+                        return fail("the data layer '" + layer.name + "' has an \"editor_only\" that is not a boolean");
+                    }
+                    layer.editor_only = editor_only->get<bool>();
+                }
+                layout.data_layers.push_back(std::move(layer));
+            }
+        }
+
         const auto cells = document.find("cells");
         if (cells == document.end() || !cells->is_array())
         {
@@ -211,8 +256,11 @@ namespace assets
             world_cell cell;
             const auto name = entry.find("name");
             const auto scene = entry.find("scene");
+            const auto parts = entry.is_object() ? entry.find("parts") : entry.end();
+            const bool has_parts = parts != entry.end() && parts->is_array() && !parts->empty();
             if (!entry.is_object() || name == entry.end() || !name->is_string() || name->get<std::string>().empty() ||
-                scene == entry.end() || !scene->is_string() || scene->get<std::string>().empty())
+                (scene == entry.end() && !has_parts) || (scene != entry.end() && !scene->is_string()) ||
+                (scene != entry.end() && scene->get<std::string>().empty()))
             {
                 return fail("a cell has no name or no scene");
             }
@@ -221,7 +269,47 @@ namespace assets
             {
                 return fail("the cell name '" + cell.name + "' holds a path separator or a ':'");
             }
-            cell.scene = scene->get<std::string>();
+            if (scene != entry.end())
+            {
+                cell.scene = scene->get<std::string>();
+            }
+            if (parts != entry.end())
+            {
+                if (!parts->is_array())
+                {
+                    return fail("the cell '" + cell.name + "' has \"parts\" that are not an array");
+                }
+                std::set<std::string> sets;
+                for (const json& part_entry : *parts)
+                {
+                    const auto set = part_entry.is_object() ? part_entry.find("layers") : part_entry.end();
+                    const auto part_scene = part_entry.is_object() ? part_entry.find("scene") : part_entry.end();
+                    if (set == part_entry.end() || !set->is_string() || part_scene == part_entry.end() ||
+                        !part_scene->is_string() || part_scene->get<std::string>().empty())
+                    {
+                        return fail("a part of the cell '" + cell.name + "' has no layers or no scene");
+                    }
+                    world_cell_part part{set->get<std::string>(), part_scene->get<std::string>()};
+                    const std::vector<std::string> names = layer_set_names(part.layers);
+                    for (const std::string& layer : names)
+                    {
+                        const bool known =
+                            std::any_of(layout.data_layers.begin(),
+                                        layout.data_layers.end(),
+                                        [&layer](const world_data_layer& each) { return each.name == layer; });
+                        if (!known)
+                        {
+                            return fail("a part of the cell '" + cell.name + "' names the data layer '" + layer +
+                                        "', which there is not");
+                        }
+                    }
+                    if (names.empty() || !sets.insert(part.layers).second)
+                    {
+                        return fail("the cell '" + cell.name + "' has a part of no layers, or two of the same");
+                    }
+                    cell.parts.push_back(std::move(part));
+                }
+            }
             if (!names.insert(cell.name).second)
             {
                 return fail("the cell name '" + cell.name + "' is used twice");
@@ -325,6 +413,20 @@ namespace assets
             grids.push_back(std::move(entry));
         }
         document["grids"] = std::move(grids);
+        if (!layout.data_layers.empty())
+        {
+            json layers = json::array();
+            for (const world_data_layer& layer : layout.data_layers)
+            {
+                json entry = {{"name", layer.name}, {"initial_state", to_string(layer.initial_state)}};
+                if (layer.editor_only)
+                {
+                    entry["editor_only"] = true;
+                }
+                layers.push_back(std::move(entry));
+            }
+            document["data_layers"] = std::move(layers);
+        }
         json cells = json::array();
         for (const world_cell& cell : layout.cells)
         {
@@ -333,16 +435,106 @@ namespace assets
             {
                 entry["grid"] = cell.grid;
             }
-            entry["scene"] = cell.scene;
+            if (!cell.scene.empty())
+            {
+                entry["scene"] = cell.scene;
+            }
             entry["bounds"] = {{"min", write_dvec3(cell.min)}, {"max", write_dvec3(cell.max)}};
             if (!cell.hlod.empty())
             {
                 entry["hlod"] = cell.hlod;
             }
+            if (!cell.parts.empty())
+            {
+                json parts = json::array();
+                for (const world_cell_part& part : cell.parts)
+                {
+                    parts.push_back({{"layers", part.layers}, {"scene", part.scene}});
+                }
+                entry["parts"] = std::move(parts);
+            }
             cells.push_back(std::move(entry));
         }
         document["cells"] = std::move(cells);
         return document.dump(4) + "\n";
+    }
+
+    std::string_view to_string(data_layer_state state) noexcept
+    {
+        switch (state)
+        {
+        case data_layer_state::unloaded:
+            return "unloaded";
+        case data_layer_state::loaded:
+            return "loaded";
+        case data_layer_state::activated:
+            return "activated";
+        }
+        return {};
+    }
+
+    std::optional<data_layer_state> parse_data_layer_state(std::string_view name) noexcept
+    {
+        for (const data_layer_state state :
+             {data_layer_state::unloaded, data_layer_state::loaded, data_layer_state::activated})
+        {
+            if (to_string(state) == name)
+            {
+                return state;
+            }
+        }
+        return std::nullopt;
+    }
+
+    std::vector<std::string> layer_set_names(std::string_view set)
+    {
+        std::vector<std::string> names;
+        std::size_t start = 0;
+        while (start <= set.size() && !set.empty())
+        {
+            const std::size_t plus = set.find('+', start);
+            const std::size_t end = plus == std::string_view::npos ? set.size() : plus;
+            if (end > start)
+            {
+                names.emplace_back(set.substr(start, end - start));
+            }
+            if (plus == std::string_view::npos)
+            {
+                break;
+            }
+            start = plus + 1;
+        }
+        return names;
+    }
+
+    void strip_editor_only_layers(world_layout& layout)
+    {
+        std::set<std::string> editor_only;
+        for (const world_data_layer& layer : layout.data_layers)
+        {
+            if (layer.editor_only)
+            {
+                editor_only.insert(layer.name);
+            }
+        }
+        if (editor_only.empty())
+        {
+            return;
+        }
+        std::erase_if(layout.data_layers, [](const world_data_layer& layer) { return layer.editor_only; });
+        for (world_cell& cell : layout.cells)
+        {
+            std::erase_if(cell.parts,
+                          [&editor_only](const world_cell_part& part)
+                          {
+                              const std::vector<std::string> names = layer_set_names(part.layers);
+                              return std::any_of(names.begin(),
+                                                 names.end(),
+                                                 [&editor_only](const std::string& name)
+                                                 { return editor_only.contains(name); });
+                          });
+        }
+        std::erase_if(layout.cells, [](const world_cell& cell) { return cell.scene.empty() && cell.parts.empty(); });
     }
 
     std::vector<world_grid> resolved_grids(const world_layout& layout)
