@@ -110,6 +110,7 @@
 #include <rendering_engine/ui/flex_layout.hpp>
 #include <rendering_engine/ui/layout_rect.hpp>
 #include <rendering_engine/ui/stylesheet.hpp>
+#include <rendering_engine/ui/ui_animation.hpp>
 
 namespace rendering_engine::ui
 {
@@ -290,6 +291,8 @@ namespace rendering_engine::ui
         /** @brief Its own rules, after its stylesheets in the cascade. */
         stylesheet rules;
         std::vector<widget> widgets;
+        /** @brief Its keyframed animations, by name (rendering_engine/ui/ui_animation.hpp). */
+        std::vector<ui_animation> animations;
     };
 
     /**

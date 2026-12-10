@@ -125,6 +125,8 @@ its own helpers the same way (`<tests/support/test_support.hpp>`), and nothing f
 - `dynamic_gi` is the window-lit room of `baked_room` with a dynamic irradiance volume around its inner faces and nothing baked, whose sun a script turns from behind the solid wall to the window half a second in;
   the same job runs it to a frame before the turn, 30 frames after it and long after it, and `check_dynamic_gi.py` fails unless the far wall and the sphere, lit by the probes alone,
   are brighter after the turn by a margin and near their settled light, printing each one's means and the dynamic irradiance pass's GPU time.
+- `ui_animation` is a UI document whose card turns, grows, slides and changes colour in a looping keyframed animation, its child carried with it, beside a badge eased by a transition each time the loop's event comes round;
+  run twice on one device with the same `--frame-time` (`--hdr-output scrgb --screenshot <file>.pfm`, which holds the UI), it gives the same capture byte for byte.
 - `cook_determinism` is a project whose content gives every kind of output the cook writes, with a meta beside every asset:
   textures (one cut into a virtual texture's pages), the crate model with lightmap UVs and a dense sphere that cooks into clusters, their hierarchy and pages,
   a Vorbis and a looping Opus clip, a string table, a fracture, a baked navigation mesh, a world whose cell gets an HLOD, a scene and a script,

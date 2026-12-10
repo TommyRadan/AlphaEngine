@@ -218,6 +218,8 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     rendering_engine/ui/rich_text.hpp
     rendering_engine/ui/sprite_batch.hpp
     rendering_engine/ui/stylesheet.hpp
+    rendering_engine/ui/transitions.hpp
+    rendering_engine/ui/ui_animation.hpp
     rendering_engine/ui/ui_settings.hpp
     rendering_engine/ui/widgets.hpp
     rendering_engine/ui_clip.hpp

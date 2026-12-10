@@ -968,7 +968,8 @@ namespace rendering_engine::ui
             {
                 fail("document", "expected an object");
             }
-            check_keys(root, {"format", "version", "styles", "stylesheets", "rules", "widgets"}, "document");
+            check_keys(
+                root, {"format", "version", "styles", "stylesheets", "rules", "widgets", "animations"}, "document");
             if (!root.contains("format") || !root["format"].is_string() ||
                 root["format"].get<std::string>() != document_format)
             {
@@ -1013,6 +1014,17 @@ namespace rendering_engine::ui
                     fail("rules", style_error);
                 }
                 doc.rules = std::move(*rules);
+            }
+            if (root.contains("animations"))
+            {
+                std::string animation_error;
+                std::optional<std::vector<ui_animation>> animations =
+                    parse_ui_animation_list(root["animations"].dump(), "animations", animation_error);
+                if (!animations)
+                {
+                    throw parse_error{animation_error};
+                }
+                doc.animations = std::move(*animations);
             }
             if (root.contains("widgets"))
             {
@@ -1083,6 +1095,10 @@ namespace rendering_engine::ui
             widgets.push_back(write_widget(entry));
         }
         root["widgets"] = std::move(widgets);
+        if (!doc.animations.empty())
+        {
+            root["animations"] = ordered_json::parse(serialize_ui_animation_list(doc.animations));
+        }
         return root.dump(4) + "\n";
     }
 

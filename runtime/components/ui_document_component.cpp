@@ -7,12 +7,14 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <exception>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <utility>
 
 #include <assets/color.hpp>
@@ -284,6 +286,22 @@ namespace runtime
             }
         }
     } // namespace
+
+    namespace
+    {
+        // The process's reduced-motion hook, which a game's accessibility setting sets.
+        std::atomic<bool> reduced_motion{false};
+    } // namespace
+
+    void set_ui_reduced_motion(bool reduced)
+    {
+        reduced_motion.store(reduced, std::memory_order_relaxed);
+    }
+
+    bool ui_reduced_motion() noexcept
+    {
+        return reduced_motion.load(std::memory_order_relaxed);
+    }
 
     std::string_view ui_event_name(ui_event_type type)
     {
@@ -846,9 +864,143 @@ namespace runtime
         }
     }
 
+    void ui_document_state::add_animations(std::vector<ui::ui_animation> added)
+    {
+        for (ui::ui_animation& animation : added)
+        {
+            auto shared = std::make_shared<const ui::ui_animation>(std::move(animation));
+            const auto same = std::find_if(animations.begin(),
+                                           animations.end(),
+                                           [&shared](const std::shared_ptr<const ui::ui_animation>& held)
+                                           { return held->name == shared->name; });
+            if (same != animations.end())
+            {
+                *same = std::move(shared);
+            }
+            else
+            {
+                animations.push_back(std::move(shared));
+            }
+        }
+    }
+
+    std::shared_ptr<const ui::ui_animation> ui_document_state::find_animation(std::string_view name) const
+    {
+        for (const std::shared_ptr<const ui::ui_animation>& animation : animations)
+        {
+            if (animation->name == name)
+            {
+                return animation;
+            }
+        }
+        return nullptr;
+    }
+
+    bool ui_document_state::play(std::string_view name,
+                                 const ui::ui_play_options& options,
+                                 std::function<void(const std::string&)> on_event,
+                                 std::function<void()> on_finished)
+    {
+        std::shared_ptr<const ui::ui_animation> animation = find_animation(name);
+        if (animation == nullptr)
+        {
+            return false;
+        }
+        std::erase_if(plays, [name](const animation_play& held) { return held.animation->name == name; });
+        animation_play started;
+        started.playhead = ui::ui_animation_playhead{*animation, options};
+        started.animation = std::move(animation);
+        started.on_event = std::move(on_event);
+        started.on_finished = std::move(on_finished);
+        plays.push_back(std::move(started));
+        animating = true;
+        if (ui_reduced_motion())
+        {
+            // Straight to its end: its events and its end are heard at once.
+            std::vector<std::string> events;
+            animation_play& now = plays.back();
+            const bool ended = now.playhead.finish(events);
+            const std::function<void(const std::string&)> heard = now.on_event;
+            const std::function<void()> finished = ended ? now.on_finished : nullptr;
+            for (const std::string& event : events)
+            {
+                if (heard)
+                {
+                    heard(event);
+                }
+            }
+            if (finished)
+            {
+                finished();
+            }
+        }
+        return true;
+    }
+
+    bool ui_document_state::stop(std::string_view name)
+    {
+        const std::size_t before = plays.size();
+        std::erase_if(plays, [name](const animation_play& held) { return held.animation->name == name; });
+        if (plays.size() == before)
+        {
+            return false;
+        }
+        // The widgets it moved take their own styles again at the next restyle.
+        animating = true;
+        return true;
+    }
+
+    bool ui_document_state::is_playing(std::string_view name) const
+    {
+        return std::any_of(plays.begin(),
+                           plays.end(),
+                           [name](const animation_play& held)
+                           { return held.animation->name == name && held.playhead.playing(); });
+    }
+
+    void ui_document_state::advance_animations(float seconds)
+    {
+        // The handlers run once every play has moved, since one may play or stop an animation.
+        std::vector<std::function<void()>> calls;
+        for (animation_play& held : plays)
+        {
+            if (!held.playhead.playing())
+            {
+                continue;
+            }
+            animating = true;
+            std::vector<std::string> events;
+            bool ended = false;
+            if (ui_reduced_motion())
+            {
+                ended = held.playhead.finish(events);
+            }
+            else
+            {
+                ended = held.playhead.advance(seconds, events);
+            }
+            for (std::string& event : events)
+            {
+                if (held.on_event)
+                {
+                    calls.emplace_back([handler = held.on_event, event = std::move(event)]() { handler(event); });
+                }
+            }
+            if (ended && held.on_finished)
+            {
+                calls.push_back(held.on_finished);
+            }
+        }
+        for (const std::function<void()>& call : calls)
+        {
+            call();
+        }
+    }
+
     void ui_document_state::tick(float seconds, const node_handle& held)
     {
         advance_transitions(seconds);
+        advance_animations(seconds);
         for (widget_entry& entry : widgets)
         {
             if (entry.edit != nullptr && (entry.states & ui::widget_state::focus) != 0)
@@ -1189,6 +1341,10 @@ namespace runtime
                         if (entry.transitions != nullptr)
                         {
                             entry.transitions->retarget(entry.style, entry.target, styles[index]);
+                            if (ui_reduced_motion())
+                            {
+                                entry.transitions->finish();
+                            }
                         }
                     }
                     entry.target = styles[index];
@@ -1213,6 +1369,33 @@ namespace runtime
                     styles[index] = entry.transitions->sample(styles[index]);
                     running = true;
                     moving = moving || entry.transitions->moves_layout();
+                }
+            }
+            // The animations' values go over the styles, the later play's over the earlier's.
+            if (!plays.empty())
+            {
+                std::unordered_map<std::string_view, std::size_t> by_name;
+                by_name.reserve(widgets.size());
+                for (std::size_t index = 0; index < widgets.size(); ++index)
+                {
+                    by_name.emplace(widgets[index].name, index);
+                }
+                for (const animation_play& held : plays)
+                {
+                    for (const ui::ui_animation_track& track : held.animation->tracks)
+                    {
+                        const auto found = by_name.find(track.widget);
+                        const std::optional<ui::style_values> value = ui::sample_track(track, held.playhead.time());
+                        if (found == by_name.end() || found->second >= styles.size() || !value)
+                        {
+                            continue;
+                        }
+                        ui::set_style_property_values(styles[found->second], track.property, *value);
+                        running = running || held.playhead.playing();
+                        moving = moving || track.property == "width" || track.property == "height" ||
+                                 track.property == "padding" || track.property == "translate" ||
+                                 track.property == "scale" || track.property == "rotate";
+                    }
                 }
             }
             if (running || animating)

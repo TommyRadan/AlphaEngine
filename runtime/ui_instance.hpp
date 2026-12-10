@@ -168,6 +168,31 @@ namespace runtime
          *        write the player's changes into it.
          */
         void set_view_model(std::shared_ptr<ui_view_model> model) const;
+
+        /**
+         * @brief Plays the document's animation @p name (its own, or one
+         *        @ref load_animations added) on real time; see
+         *        ui_document_state::play.
+         * @return false for an animation the document lacks.
+         */
+        bool play(std::string_view name,
+                  const rendering_engine::ui::ui_play_options& options = {},
+                  std::function<void(const std::string&)> on_event = {},
+                  std::function<void()> on_finished = {}) const;
+
+        /** @brief Stops the animation @p name, its widgets taking their styles back; false when it was not playing. */
+        bool stop(std::string_view name) const;
+
+        /** @brief Whether the animation @p name is playing. */
+        bool is_playing(std::string_view name) const;
+
+        /**
+         * @brief Adds the animations of the @c .uianim.json asset @p path
+         *        (read through the VFS) to the document's, each in place of
+         *        one of the same name.
+         * @return false, with @p error saying why, when it does not read.
+         */
+        bool load_animations(const std::string& path, std::string& error) const;
     };
 
     /**
@@ -182,6 +207,14 @@ namespace runtime
      *        ui_document_state::update_bindings.
      */
     void reconcile_ui_rows(ui_document_state& document, const engine_services* services);
+
+    /**
+     * @brief Reads the @c .uianim.json asset @p path through the VFS
+     *        (rendering_engine/ui/ui_animation.hpp).
+     * @return Its animations, or nothing with @p error saying why.
+     */
+    ALPHA_API std::optional<std::vector<rendering_engine::ui::ui_animation>> load_ui_animations(const std::string& path,
+                                                                                                std::string& error);
 
     /** @brief What @ref instantiate_ui needs besides the document. */
     struct ui_instantiate_options

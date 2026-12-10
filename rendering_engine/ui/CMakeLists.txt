@@ -30,6 +30,8 @@ target_sources(alpha_render PRIVATE
     text_edit.hpp
     transitions.cpp
     transitions.hpp
+    ui_animation.cpp
+    ui_animation.hpp
     ui_settings.hpp
     widget_transform.cpp
     widget_transform.hpp

@@ -1,0 +1,62 @@
+{
+    "format": "alphaengine.ui",
+    "version": 2,
+    "rules": ".badge { opacity: 0.2; transition: opacity 0.3s in-out-sine, scale 0.3s out-back; } .badge:selected { opacity: 1; scale: 1.5; }",
+    "widgets": [
+        {
+            "name": "card",
+            "type": "panel",
+            "anchor": "center",
+            "pivot": [0.5, 0.5],
+            "size": [240, 140],
+            "inline_style": "background-color: #3366cc; border-radius: 12px",
+            "children": [
+                {
+                    "name": "stripe",
+                    "type": "panel",
+                    "position": [20, 20],
+                    "size": [200, 24],
+                    "inline_style": "background-color: #ffcc33"
+                }
+            ]
+        },
+        {
+            "name": "badge",
+            "type": "panel",
+            "position": [40, 40],
+            "size": [60, 60],
+            "classes": ["badge"],
+            "inline_style": "background-color: #ee4444; border-radius: 30px"
+        }
+    ],
+    "animations": [
+        {
+            "name": "spin",
+            "duration": 2.0,
+            "loop": true,
+            "tracks": [
+                {
+                    "widget": "card",
+                    "property": "rotate",
+                    "keys": [ { "time": 0, "value": 0 }, { "time": 2, "value": 6.2831853, "easing": "in_out_cubic" } ]
+                },
+                {
+                    "widget": "card",
+                    "property": "scale",
+                    "keys": [ { "time": 0, "value": 1 }, { "time": 1, "value": 1.4, "easing": "out_back" }, { "time": 2, "value": 1, "easing": "in_quad" } ]
+                },
+                {
+                    "widget": "card",
+                    "property": "translate",
+                    "keys": [ { "time": 0, "value": [-120, 0] }, { "time": 1, "value": [120, 40], "easing": "in_out_sine" }, { "time": 2, "value": [-120, 0], "easing": "in_out_sine" } ]
+                },
+                {
+                    "widget": "card",
+                    "property": "background-color",
+                    "keys": [ { "time": 0, "value": "#3366cc" }, { "time": 1, "value": "#cc3366" }, { "time": 2, "value": "#3366cc" } ]
+                }
+            ],
+            "events": [ { "time": 0.5, "name": "toggle" } ]
+        }
+    ]
+}

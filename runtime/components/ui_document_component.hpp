@@ -22,6 +22,7 @@
 #include <core/export.hpp>
 #include <rendering_engine/ui/document.hpp>
 #include <rendering_engine/ui/stylesheet.hpp>
+#include <rendering_engine/ui/ui_animation.hpp>
 #include <rendering_engine/ui/widgets.hpp>
 #include <runtime/node_handle.hpp>
 #include <runtime/ui_events.hpp>
@@ -250,6 +251,21 @@ namespace runtime
         std::uint64_t model_revision{0};
         /** @brief Whether the bindings are being applied, so a widget's change is not written back. */
         bool applying_bindings{false};
+        /** @brief A play of one of its animations, playing or holding its last frame until it is stopped. */
+        struct animation_play
+        {
+            std::shared_ptr<const rendering_engine::ui::ui_animation> animation;
+            rendering_engine::ui::ui_animation_playhead playhead;
+            /** @brief Called with each event its time passes. */
+            std::function<void(const std::string&)> on_event;
+            /** @brief Called once it reaches its end (never for a loop). */
+            std::function<void()> on_finished;
+        };
+        /** @brief Its animations, the document's and those loaded since (@ref add_animations), by name. */
+        std::vector<std::shared_ptr<const rendering_engine::ui::ui_animation>> animations;
+        /** @brief Its animations' plays, the later's values over the earlier's. */
+        std::vector<animation_play> plays;
+
         /** @brief The containers whose rows a collection builds (runtime/ui_binding.hpp). */
         std::vector<row_list> row_lists;
 
@@ -380,6 +396,34 @@ namespace runtime
         /** @brief Moves every widget's style transitions on by @p seconds of real time (run by @ref tick). */
         void advance_transitions(float seconds);
 
+        /** @brief Adds @p added to its animations, each in place of one of the same name. */
+        void add_animations(std::vector<rendering_engine::ui::ui_animation> added);
+
+        /** @brief The animation named @p name, or null. */
+        std::shared_ptr<const rendering_engine::ui::ui_animation> find_animation(std::string_view name) const;
+
+        /**
+         * @brief Plays the animation @p name from its start (its end in
+         *        reverse), in place of a play of it already running, on real
+         *        time, @p on_event called with each event its time passes and
+         *        @p on_finished once it reaches its end; with reduced motion
+         *        on (@ref ui_reduced_motion) it goes to its end at once.
+         * @return false for an animation the document lacks.
+         */
+        bool play(std::string_view name,
+                  const rendering_engine::ui::ui_play_options& options = {},
+                  std::function<void(const std::string&)> on_event = {},
+                  std::function<void()> on_finished = {});
+
+        /** @brief Stops the animation @p name, its widgets taking their styles back; false when it was not playing. */
+        bool stop(std::string_view name);
+
+        /** @brief Whether the animation @p name is playing (not holding its end). */
+        bool is_playing(std::string_view name) const;
+
+        /** @brief Moves every play on by @p seconds of real time, calling its handlers (run by @ref tick). */
+        void advance_animations(float seconds);
+
         /**
          * @brief Swaps the theme sheet for @p sheet, read from @p path;
          *        null (and an empty path) for none.
@@ -440,6 +484,16 @@ namespace runtime
          */
         static rendering_engine::ui::layout_context context_of(const engine_services* services);
     };
+
+    /**
+     * @brief Turns reduced motion on or off for every UI document of the
+     *        process: on, each transition and each play goes to its end at
+     *        once, as a player who asks for less motion wants.
+     */
+    ALPHA_API void set_ui_reduced_motion(bool reduced);
+
+    /** @brief Whether reduced motion is on (@ref set_ui_reduced_motion). */
+    ALPHA_API bool ui_reduced_motion() noexcept;
 
     /**
      * @brief Applies @p style to the element of @p entry's node (a panel's

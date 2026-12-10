@@ -220,6 +220,7 @@ namespace assets
             {".foliage.json", "foliage_layer"},
             {".foliage", "foliage"},
             {".icons.json", "icon_atlas"},
+            {".uianim.json", "ui_animation"},
         };
         for (const claim& entry : compound_claims)
         {

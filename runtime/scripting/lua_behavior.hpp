@@ -854,6 +854,14 @@
  *   before the next frame, an array of tables among them being a collection
  *   a list or a container's rows bind to; runtime/ui_binding.hpp), @c nil
  *   unbinding them.
+ *   @c play(name [, options]) plays one of the document's keyframed
+ *   animations (its @c animations, or a @c .uianim.json file's added with
+ *   @c load_animations(path); rendering_engine/ui/ui_animation.hpp) on real
+ *   time, with @c speed, @c reverse, @c loop, @c on_event(name) and
+ *   @c on_finished(); @c stop(name) puts its widgets' styles back and
+ *   @c is_playing(name) asks; the global @c ui.set_reduced_motion(on) and
+ *   @c ui.reduced_motion() send every transition and animation to its end
+ *   at once.
  * - @c localization — the game's text in every locale its string tables
  *   hold (runtime/localization.hpp): @c text(key), the key's text in the
  *   current locale, else the default locale's, else the key itself;
