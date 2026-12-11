@@ -77,7 +77,11 @@ namespace core
      * (@ref set_time_scale): every voice's playback rate — its pitch — is
      * multiplied by it, so slowed-down game time sounds slowed down, and at
      * 0 (paused) every voice holds its place and is silent while the device
-     * keeps being fed.
+     * keeps being fed. A voice played with @ref audio_play_params::unscaled
+     * plays at real time whatever the scale (a tool's audition, a pause
+     * menu). While the mixer is suspended (@ref set_suspended: the game's
+     * window hidden or the application in the background) every voice,
+     * unscaled ones too, holds its place in silence.
      *
      * **Graceful degradation.** A container or CI runner with no usable
      * playback device is expected, not exceptional: @ref init logs one
@@ -402,14 +406,24 @@ namespace core
         void fire_graph_trigger(audio_voice_id id, std::size_t index);
 
         /**
-         * @brief Sets the game time scale every voice plays at (see the class
-         *        notes): 1 plays voices as they are, 0 pauses every one of
-         *        them. A negative scale is taken as 0.
+         * @brief Sets the game time scale every voice but an unscaled one
+         *        plays at (see the class notes): 1 plays voices as they are,
+         *        0 pauses them. A negative scale is taken as 0.
          */
         void set_time_scale(float scale);
 
         /** @brief The time scale set through @ref set_time_scale. */
         float time_scale() const noexcept;
+
+        /**
+         * @brief Suspends or resumes the mix: while suspended every voice,
+         *        an unscaled one too, holds its place in silence, as at a
+         *        time scale of 0, and virtual voices stand still.
+         */
+        void set_suspended(bool suspended);
+
+        /** @brief Whether the mix is suspended (@ref set_suspended). */
+        bool suspended() const noexcept;
 
         // --- Buses -------------------------------------------------------
         //
@@ -731,6 +745,7 @@ namespace core
             set_attenuation,
             set_occlusion,
             set_time_scale,
+            set_suspended,
             set_listener,
             set_spatialization,
             set_voice_bus,
@@ -771,12 +786,14 @@ namespace core
             audio_doppler doppler{};              // set_doppler
             float gain{1.0f};                     // play, set_gain
             float pitch{1.0f};                    // play, set_pitch
+            bool unscaled{false};                 // play
             float pan{0.0f};                      // play, set_pan
             float lfe_send{0.0f};                 // play, set_lfe_send
             audio_attenuation attenuation{};      // play, set_attenuation
             float occlusion_gain{1.0f};           // set_occlusion
             float occlusion_cutoff{0.0f};         // set_occlusion
             float time_scale{1.0f};               // set_time_scale
+            bool suspended{false};                // set_suspended
             audio_spatialization spatialization{audio_spatialization::panning}; // set_spatialization
             audio_bus_id bus{0};      // play, set_voice_bus, add_bus, set_bus_volume, set_bus_muted
             audio_bus_id parent{0};   // add_bus
@@ -841,6 +858,8 @@ namespace core
             float pan{0.0f};
             float lfe_send{0.0f};
             bool loop{false};
+            // Whether it plays at real time whatever the game's time scale (audio_play_params::unscaled).
+            bool unscaled{false};
             bool spatial{false};
             bool paused{false};
             core::math::vec3 position{};
@@ -926,6 +945,7 @@ namespace core
             bool paused{false};
             float gain{1.0f};
             float pitch{1.0f};
+            bool unscaled{false}; // plays at real time whatever the time scale
             float pan{0.0f};
             float lfe_send{0.0f};
             // In a layout of more than two channels, this block's gain of the
@@ -1090,6 +1110,7 @@ namespace core
             std::array<duck_mix, k_max_ducks> ducks;
             listener_pose listener;
             float time_scale{1.0f};
+            bool suspended{false};
             audio_doppler doppler{};
             audio_spatialization spatialization{audio_spatialization::panning};
             // The layout the mix plays to, its channels and LFE channel, and
@@ -1330,6 +1351,7 @@ namespace core
         listener_token m_next_listener_token{1};
         listener_pose m_posted_listener;
         float m_time_scale{1.0f};
+        bool m_suspended{false};
         audio_spatialization m_spatialization{audio_spatialization::panning};
         audio_speakers m_speakers{audio_speakers::stereo};
         std::uint32_t m_output_channels{2};

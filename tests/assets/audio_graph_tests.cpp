@@ -310,6 +310,44 @@ TEST_CASE("audio graph: a 440 Hz sine node plays 440 Hz through the mixer, and i
     mixer.quit();
 }
 
+TEST_CASE("audio graph: an unscaled graph voice plays while the game's time scale is 0 and a scaled one is silent")
+{
+    auto output = std::make_unique<fake_output>();
+    const std::shared_ptr<core::audio_output::render_function> device = output->m_render;
+    core::audio mixer{std::move(output), nullptr};
+    mixer.init();
+    const auto program = program_of(R"(
+        { "id": "tone", "type": "sine", "inputs": { "frequency": 440, "amplitude": 0.5 } },
+        { "id": "out", "type": "output", "inputs": { "in": { "from": "tone" } } })");
+    const auto peak_of = [&](bool unscaled)
+    {
+        core::audio_play_params params;
+        params.graph =
+            std::make_shared<core::audio_graph_instance>(program, std::vector<std::shared_ptr<core::audio_clip>>{}, 1);
+        params.unscaled = unscaled;
+        const core::audio_voice_id voice = mixer.play(params);
+        mixer.update(0.0);
+        std::vector<float> block(4800 * 2);
+        (*device)(block.data(), 4800);
+        float peak = 0.0f;
+        for (const float sample : block)
+        {
+            peak = std::max(peak, std::abs(sample));
+        }
+        CHECK(mixer.is_playing(voice));
+        mixer.stop(voice);
+        mixer.update(0.0);
+        (*device)(block.data(), 512);
+        mixer.update(0.0);
+        return peak;
+    };
+    mixer.set_time_scale(0.0f);
+    mixer.update(0.0);
+    CHECK(peak_of(true) == doctest::Approx(0.5f).epsilon(0.01));
+    CHECK(peak_of(false) == 0.0f);
+    mixer.quit();
+}
+
 TEST_CASE("audio graph: a spatial graph voice is shifted by Doppler and shaped by its cone as a clip voice is")
 {
     const auto heard = [](float speed_towards, bool facing_away)

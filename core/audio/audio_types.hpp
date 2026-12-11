@@ -216,6 +216,10 @@ namespace core
         float gain{1.0f};
         float pitch{1.0f}; // playback-rate multiplier: 1 = the clip's original speed and pitch
         bool loop{false};
+        // Whether the voice plays at real time whatever the game's time scale (audio::set_time_scale): a tool's
+        // audition while the game is held, a pause menu's sounds. Otherwise it slows, speeds up and, at 0, holds its
+        // place in silence with the game.
+        bool unscaled{false};
 
         float pan{0.0f}; // -1 (left) .. 1 (right); only used when !spatial
         // The share of the voice sent to the low-frequency channel of a layout that has one (5.1, 7.1), 0 to 1.

@@ -219,7 +219,9 @@
  *   @c set_gain), @c play_graph(path, [options]) plays an audio graph
  *   (assets/audio_graph.hpp) and gives a @c graph_voice (@c stop(),
  *   @c playing, @c set_parameter(name, value), @c trigger(name),
- *   @c set_position, @c set_gain), and @c set_switch(name, value) and
+ *   @c set_position, @c set_gain), either option table's @c unscaled
+ *   playing it at real time whatever the game's time scale, and
+ *   @c set_switch(name, value) and
  *   @c switch(name) set and read a switch's global value; @c save_settings() writes the
  *   built-in buses' volumes and the spatialization to the user's settings
  *   file for the next start; @c middleware() names the audio middleware

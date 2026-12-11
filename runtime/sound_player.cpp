@@ -768,7 +768,8 @@ namespace runtime
 
     void sound_player::update(double delta_seconds)
     {
-        const double elapsed = std::max(delta_seconds, 0.0) * static_cast<double>(m_mixer->time_scale());
+        const double real = m_mixer->suspended() ? 0.0 : std::max(delta_seconds, 0.0);
+        const double scaled = real * static_cast<double>(m_mixer->time_scale());
         for (std::size_t index = 0; index < m_instances.size(); ++index)
         {
             instance& record = *m_instances[index];
@@ -776,6 +777,8 @@ namespace runtime
             {
                 continue;
             }
+            // An unscaled instance's delays and gaps run on real time, as its voices play.
+            const double elapsed = record.params.unscaled ? real : scaled;
             std::erase_if(record.voices,
                           [this](const instance::voice_entry& entry) { return !m_mixer->is_playing(entry.voice); });
 
