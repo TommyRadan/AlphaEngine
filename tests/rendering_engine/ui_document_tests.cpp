@@ -166,6 +166,25 @@ TEST_CASE("ui document: a label's text key reads and writes beside its text")
     CHECK(written.find("text_key") == written.rfind("text_key"));
 }
 
+TEST_CASE("ui document: a widget's accessible name and description read and write")
+{
+    const ui::document doc = parse("{" + header + R"(,
+        "widgets": [ { "name": "volume", "type": "slider", "accessible_name": "Volume",
+                       "accessible_description": "How loud the game plays" },
+                     { "name": "plain", "type": "button", "text": "OK" } ] })");
+    REQUIRE(doc.widgets.size() == 2);
+    CHECK(doc.widgets[0].accessible_name == "Volume");
+    CHECK(doc.widgets[0].accessible_description == "How loud the game plays");
+    CHECK(doc.widgets[1].accessible_name.empty());
+
+    const std::string written = ui::serialize_document(doc);
+    const ui::document again = parse(written);
+    CHECK(again.widgets[0].accessible_name == "Volume");
+    CHECK(again.widgets[0].accessible_description == "How loud the game plays");
+    // A widget with neither writes neither.
+    CHECK(written.find("accessible_name") == written.rfind("accessible_name"));
+}
+
 TEST_CASE("ui document: a vertical layout stacks the children and a clip reaches every descendant")
 {
     const ui::document doc = parse("{" + header + R"(,

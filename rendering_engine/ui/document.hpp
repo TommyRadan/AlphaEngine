@@ -275,6 +275,13 @@ namespace rendering_engine::ui
         std::string tooltip;
         /** @brief A text field's text shown while it is empty; empty for none. */
         std::string placeholder;
+        /**
+         * @brief What a screen reader calls the widget (runtime/ui_accessibility.hpp), in place of its text; empty
+         *        for its text.
+         */
+        std::string accessible_name;
+        /** @brief What a screen reader says of the widget besides its name; empty for its tooltip, if any. */
+        std::string accessible_description;
         /** @brief The most characters (codepoints) a text field takes; unset for no limit. */
         std::optional<int> max_length;
         /** @brief Whether a text field shows its text as @c '*'s. */
