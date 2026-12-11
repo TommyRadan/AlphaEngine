@@ -24,6 +24,10 @@ target_sources(alpha_render PRIVATE
     fsr2_constants.hpp
     fsr2_pass.cpp
     fsr2_pass.hpp
+    fsr3_frame_generator.cpp
+    fsr3_frame_generator.hpp
+    fsr3_frame_interpolation_constants.cpp
+    fsr3_frame_interpolation_constants.hpp
     fullscreen_triangle.hpp
     frame_generator.cpp
     frame_generator.hpp

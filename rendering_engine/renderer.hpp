@@ -342,6 +342,17 @@ namespace rendering_engine
         }
 
         /**
+         * @brief The image the last frame generated and presented before its own, an @c rgba16_float texture at
+         *        the composition's size: the generator's output (@ref frame_resources::generated_frame), after the
+         *        post chain and with the UI and overlay stages drawn over it, before the display encoding; invalid
+         *        when the frame presented none.
+         */
+        gpu::texture generated_frame_texture() const noexcept
+        {
+            return m_generated_frame;
+        }
+
+        /**
          * @brief Enables or disables the pass named @p name from the next
          *        frame; false when there is none. A disabled pass keeps its
          *        place and follows resizes, but neither prepares nor
@@ -1001,9 +1012,13 @@ namespace rendering_engine
         bool m_frame_generator_offered{false};
         frame_generation_views m_warned_generation_views{};
         std::string m_frame_generation_warning;
+        // Why FSR 3, the generator init sets by default, cannot run on the device, which set_frame_generator
+        // warns of when it is handed no generator; empty when it runs or another generator was asked for.
+        std::string m_default_generator_problem;
         uint64_t m_rendered_frames{0};
         uint64_t m_presented_frames{0};
         uint32_t m_last_frame_presents{0};
+        gpu::texture m_generated_frame{};
 
         // The render scale fixed at init and the primary view's scene size it
         // gives (@ref render_width).

@@ -52,12 +52,14 @@
 void runtime::frame_capture::init(const diagnostics_settings& settings)
 {
     m_screenshot_path = settings.screenshot_path;
+    m_generated_path = settings.screenshot_generated_path;
     m_screenshot_frame = settings.screenshot_frame != 0 ? settings.screenshot_frame : settings.frame_limit;
-    if (!m_screenshot_path.empty() && m_screenshot_frame == 0)
+    if ((!m_screenshot_path.empty() || !m_generated_path.empty()) && m_screenshot_frame == 0)
     {
         LOG_WRN("--screenshot needs --screenshot-frame or --frames to know which frame to capture; none will be "
                 "written");
         m_screenshot_path.clear();
+        m_generated_path.clear();
     }
 
     m_stats_path = settings.stats_path;
@@ -436,21 +438,55 @@ void runtime::frame_capture::after_frame(unsigned int frame_number,
             write_screenshot(renderer, frame_number);
         }
     }
+    if (!m_generated_path.empty() && frame_number == m_screenshot_frame)
+    {
+        // The image the frame generated and presented before its own, as
+        // composed for the display with the UI drawn over it.
+        const rendering_engine::gpu::texture generated = renderer.generated_frame_texture();
+        if (!generated.valid())
+        {
+            LOG_ERR("Frame %u generated no image for --screenshot-generated", frame_number);
+        }
+        else
+        {
+            write_png(renderer,
+                      generated,
+                      rendering_engine::gpu::texture_format::rgba16_float,
+                      renderer.composition_width(),
+                      renderer.composition_height(),
+                      m_generated_path,
+                      frame_number);
+        }
+    }
 }
 
 void runtime::frame_capture::write_screenshot(rendering_engine::renderer& renderer, unsigned int frame_number)
 {
+    write_png(renderer,
+              renderer.ldr_color_texture(),
+              renderer.ldr_color_format(),
+              renderer.ldr_color_width(),
+              renderer.ldr_color_height(),
+              m_screenshot_path,
+              frame_number);
+}
+
+void runtime::frame_capture::write_png(rendering_engine::renderer& renderer,
+                                       rendering_engine::gpu::texture texture,
+                                       rendering_engine::gpu::texture_format format,
+                                       std::uint32_t width,
+                                       std::uint32_t height,
+                                       const std::string& path,
+                                       unsigned int frame_number)
+{
     namespace gpu = rendering_engine::gpu;
 
-    const std::uint32_t width = renderer.ldr_color_width();
-    const std::uint32_t height = renderer.ldr_color_height();
-    const gpu::texture_format format = renderer.ldr_color_format();
     gpu::texture_copy_region region{};
     region.width = width;
     region.height = height;
     std::vector<std::uint8_t> read(gpu::texture_region_bytes(format, region));
-    if (width == 0 || height == 0 ||
-        !renderer.device().read_texture(renderer.ldr_color_texture(), region, read.data(), read.size()))
+    if (width == 0 || height == 0 || !texture.valid() ||
+        !renderer.device().read_texture(texture, region, read.data(), read.size()))
     {
         LOG_ERR("Cannot read back frame %u for the screenshot", frame_number);
         return;
@@ -487,12 +523,12 @@ void runtime::frame_capture::write_screenshot(rendering_engine::renderer& render
 
     const std::vector<std::uint8_t> png = assets::encode_png_rgba8(pixels.data(), width, height);
     std::string error;
-    if (!core::os::write_file(core::os::utf8_path(m_screenshot_path), png.data(), png.size(), &error))
+    if (!core::os::write_file(core::os::utf8_path(path), png.data(), png.size(), &error))
     {
-        LOG_ERR("Cannot write the screenshot '%s': %s", m_screenshot_path.c_str(), error.c_str());
+        LOG_ERR("Cannot write the screenshot '%s': %s", path.c_str(), error.c_str());
         return;
     }
-    LOG_INF("Wrote frame %u (%ux%u) to '%s'", frame_number, width, height, m_screenshot_path.c_str());
+    LOG_INF("Wrote frame %u (%ux%u) to '%s'", frame_number, width, height, path.c_str());
 }
 
 void runtime::frame_capture::write_float_screenshot(rendering_engine::renderer& renderer, unsigned int frame_number)

@@ -439,6 +439,54 @@ namespace rendering_engine::gpu::shader_bindings
     // first four are.
     constexpr uint32_t fsr2_input_reactive_mask = 31;
 
+    // Set 0 of the FSR 3 frame interpolation kernels
+    // (shaders/include/fsr3_frame_interpolation.hlsli), one number per
+    // resource across all of them, each kernel binding the ones it uses.
+    // The textures they read, each with its sampler at
+    // sampler_offset past it: the frame's motion vectors and depth at the
+    // render resolution, what the preparation dilates and reconstructs
+    // from them, the previous and current composed images, the
+    // disocclusion mask, the game motion vector field, the inpainting
+    // pyramid and the interpolated image.
+    constexpr uint32_t fsr3_fi_input_motion_vectors = 0;
+    constexpr uint32_t fsr3_fi_input_depth = 1;
+    constexpr uint32_t fsr3_fi_dilated_motion_vectors = 2;
+    constexpr uint32_t fsr3_fi_dilated_depth = 3;
+    constexpr uint32_t fsr3_fi_reconstructed_previous_depth = 4;
+    constexpr uint32_t fsr3_fi_reconstructed_interpolated_depth = 5;
+    constexpr uint32_t fsr3_fi_previous_source = 6;
+    constexpr uint32_t fsr3_fi_current_source = 7;
+    constexpr uint32_t fsr3_fi_disocclusion_mask = 8;
+    constexpr uint32_t fsr3_fi_game_field_x = 9;
+    constexpr uint32_t fsr3_fi_game_field_y = 10;
+    constexpr uint32_t fsr3_fi_inpainting_pyramid = 11;
+    constexpr uint32_t fsr3_fi_output = 12;
+    // The counters (a storage buffer of two words: the inpainting
+    // pyramid's work groups and the frames since the last reset), read.
+    constexpr uint32_t fsr3_fi_counters = 13;
+    // The storage images and buffer the kernels write.
+    constexpr uint32_t fsr3_fi_rw_reconstructed_previous_depth = 14;
+    constexpr uint32_t fsr3_fi_rw_dilated_motion_vectors = 15;
+    constexpr uint32_t fsr3_fi_rw_dilated_depth = 16;
+    constexpr uint32_t fsr3_fi_rw_reconstructed_interpolated_depth = 17;
+    constexpr uint32_t fsr3_fi_rw_game_field_x = 18;
+    constexpr uint32_t fsr3_fi_rw_game_field_y = 19;
+    constexpr uint32_t fsr3_fi_rw_disocclusion_mask = 20;
+    constexpr uint32_t fsr3_fi_rw_counters = 21;
+    constexpr uint32_t fsr3_fi_rw_output = 22;
+    // The inpainting pyramid's levels, 13 consecutive numbers from this
+    // one, each a storage image of one level.
+    constexpr uint32_t fsr3_fi_rw_inpainting_pyramid = 23;
+    // The per-frame constants every kernel reads, and the inpainting
+    // pyramids' own.
+    constexpr uint32_t fsr3_fi_constants = 36;
+    constexpr uint32_t fsr3_fi_pyramid_constants = 37;
+    // The depth image the clear kernel resets to the far plane.
+    constexpr uint32_t fsr3_fi_rw_clear_depth = 38;
+    // The copy of the current image the next frame interpolates from, which
+    // the keep kernel writes from fsr3_fi_current_source.
+    constexpr uint32_t fsr3_fi_rw_previous_source = 39;
+
     // The bindless tier's group (gpu/bindless.hpp): the set number a
     // pipeline places it at and its two tables' bindings, equal to
     // gpu::bindless_group, bindless_texture_binding and

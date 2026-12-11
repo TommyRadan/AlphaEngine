@@ -51,6 +51,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -205,6 +206,25 @@ namespace rendering_engine::gpu
      * @p path alone, and the compile of @p path reports why.
      */
     ALPHA_API std::vector<std::string> shader_dependencies(std::string_view path);
+
+    /**
+     * @brief The library directories an @c #include is looked up under
+     *        after the including file's directory and the library's root:
+     *        the roots of vendored shader trees whose headers include one
+     *        another by paths from their own root (FidelityFX SDK 1.1.4's,
+     *        @c "spd/ffx_spd.h" from @c frameinterpolation/). DXC is handed
+     *        each as an include directory.
+     */
+    inline constexpr std::array<std::string_view, 1> shader_include_roots{"vendor/fsr3"};
+
+    /**
+     * @brief The library path @c #include "<name>" in the library file
+     *        @p includer reads, looked up as DXC looks it up: @p name next to
+     *        @p includer, then from the library's root, then under each of
+     *        @ref shader_include_roots; empty when the library holds none of
+     *        them.
+     */
+    ALPHA_API std::string resolve_shader_include(std::string_view includer, std::string_view name);
 
     /**
      * @brief The directory the SPIR-V cache uses when

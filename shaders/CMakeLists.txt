@@ -29,6 +29,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     include/eye_shading.hlsli
     include/fog.hlsli
     include/fsr2.hlsli
+    include/fsr3_frame_interpolation.hlsli
     include/fullscreen.hlsli
     include/gpu_cull.hlsli
     include/grid.hlsli
@@ -122,6 +123,17 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/fsr2_luminance_pyramid.hlsl
     passes/fsr2_output.hlsl
     passes/fsr2_reconstruct_previous_depth.hlsl
+    passes/fsr3_fi_clear_depth.hlsl
+    passes/fsr3_fi_disocclusion_mask.hlsl
+    passes/fsr3_fi_game_motion_vector_field.hlsl
+    passes/fsr3_fi_game_vector_field_inpainting_pyramid.hlsl
+    passes/fsr3_fi_inpainting.hlsl
+    passes/fsr3_fi_inpainting_pyramid.hlsl
+    passes/fsr3_fi_interpolate.hlsl
+    passes/fsr3_fi_keep_source.hlsl
+    passes/fsr3_fi_reconstruct_and_dilate.hlsl
+    passes/fsr3_fi_reconstruct_previous_depth.hlsl
+    passes/fsr3_fi_setup.hlsl
     passes/fullscreen.hlsl
     passes/fxaa.hlsl
     passes/global_distance_field.hlsl
@@ -200,7 +212,12 @@ set(ALPHAENGINE_SHADER_SOURCES
 # by that path (vendor/<file>), each listed by name like the engine's
 # own: the shader sources of AMD FidelityFX Super Resolution 2.2
 # (v2.2.1, MIT, vendor/fsr2/LICENSE.txt), unmodified, which
-# include/fsr2.hlsli and the FSR 2 passes build on, and PNanoVDB (v12.0.0,
+# include/fsr2.hlsli and the FSR 2 passes build on, the frame interpolation
+# shader sources of AMD FidelityFX SDK 1.1.4 (MIT,
+# vendor/fsr3/LICENSE.txt), unmodified and in the SDK's layout (their
+# headers include one another from vendor/fsr3, an include root of the
+# shader compiler's), which include/fsr3_frame_interpolation.hlsli and the
+# FSR 3 frame interpolation passes build on, and PNanoVDB (v12.0.0,
 # Apache-2.0, vendor/pnanovdb/LICENSE.txt), unmodified, which the
 # volumetric fog march reads the sparse volumes' grids through.
 set(ALPHAENGINE_VENDOR_SHADER_SOURCES
@@ -219,6 +236,24 @@ set(ALPHAENGINE_VENDOR_SHADER_SOURCES
     fsr2/ffx_fsr2_sample.h
     fsr2/ffx_fsr2_upsample.h
     fsr2/ffx_spd.h
+    fsr3/ffx_common_types.h
+    fsr3/ffx_core.h
+    fsr3/ffx_core_gpu_common.h
+    fsr3/ffx_core_gpu_common_half.h
+    fsr3/ffx_core_hlsl.h
+    fsr3/ffx_core_portability.h
+    fsr3/frameinterpolation/ffx_frameinterpolation.h
+    fsr3/frameinterpolation/ffx_frameinterpolation_common.h
+    fsr3/frameinterpolation/ffx_frameinterpolation_compute_game_vector_field_inpainting_pyramid.h
+    fsr3/frameinterpolation/ffx_frameinterpolation_compute_inpainting_pyramid.h
+    fsr3/frameinterpolation/ffx_frameinterpolation_disocclusion_mask.h
+    fsr3/frameinterpolation/ffx_frameinterpolation_game_motion_vector_field.h
+    fsr3/frameinterpolation/ffx_frameinterpolation_inpainting.h
+    fsr3/frameinterpolation/ffx_frameinterpolation_reconstruct_dilated_velocity_and_previous_depth.h
+    fsr3/frameinterpolation/ffx_frameinterpolation_reconstruct_previous_depth.h
+    fsr3/frameinterpolation/ffx_frameinterpolation_resources.h
+    fsr3/frameinterpolation/ffx_frameinterpolation_setup.h
+    fsr3/spd/ffx_spd.h
     pnanovdb/PNanoVDB.h
 )
 

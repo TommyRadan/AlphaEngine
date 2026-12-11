@@ -3,8 +3,12 @@
 
 #pragma once
 
+#include <cstdint>
 #include <fstream>
 #include <string>
+
+#include <rendering_engine/gpu/handle.hpp>
+#include <rendering_engine/gpu/types.hpp>
 
 namespace core
 {
@@ -93,10 +97,20 @@ namespace runtime
     private:
         void write_screenshot(rendering_engine::renderer& renderer, unsigned int frame_number);
 
+        /** @brief Writes @p texture, @p width x @p height in @p format, as a PNG at @p path. */
+        void write_png(rendering_engine::renderer& renderer,
+                       rendering_engine::gpu::texture texture,
+                       rendering_engine::gpu::texture_format format,
+                       std::uint32_t width,
+                       std::uint32_t height,
+                       const std::string& path,
+                       unsigned int frame_number);
+
         /** @brief Writes the float screenshot (a @c .pfm path) of @p frame_number. */
         void write_float_screenshot(rendering_engine::renderer& renderer, unsigned int frame_number);
 
         std::string m_screenshot_path;
+        std::string m_generated_path;
         unsigned int m_screenshot_frame{0};
         std::ofstream m_stats;
         std::string m_stats_path;

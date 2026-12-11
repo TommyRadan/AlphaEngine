@@ -46,6 +46,7 @@ target_sources(alpha_tests PRIVATE
     frame_pacing_tests.cpp
     frame_regions_tests.cpp
     fsr2_tests.cpp
+    fsr3_frame_interpolation_tests.cpp
     global_distance_field_tests.cpp
     gltf_material_tests.cpp
     graphics_settings_tests.cpp

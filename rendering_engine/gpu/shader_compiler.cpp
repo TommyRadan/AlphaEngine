@@ -136,12 +136,14 @@ namespace rendering_engine::gpu
             return line.substr(1, end - 1);
         }
 
-        // Calls visit(name, included_text) for every library file text
-        // (transitively) includes, each once, in first-seen order: a file
-        // is visited before the files it includes itself. seen collects
-        // the names visited.
+        // Calls visit(name, included_text) for every library file text, the
+        // source of the library file includer (empty for a source outside
+        // the library), (transitively) includes, each once, in first-seen
+        // order: a file is visited before the files it includes itself.
+        // seen collects the names visited.
         template<typename Visit>
-        void visit_includes(std::string_view text, std::vector<std::string>& seen, Visit&& visit)
+        void
+        visit_includes(std::string_view includer, std::string_view text, std::vector<std::string>& seen, Visit&& visit)
         {
             std::size_t pos = 0;
             while (pos < text.size())
@@ -151,25 +153,33 @@ namespace rendering_engine::gpu
                 {
                     end = text.size();
                 }
-                const std::string_view name = include_name(text.substr(pos, end - pos));
+                const std::string_view written = include_name(text.substr(pos, end - pos));
                 pos = end + 1;
-                if (name.empty() || std::find(seen.begin(), seen.end(), name) != seen.end() ||
-                    !shader_library::contains(name))
+                if (written.empty())
                 {
                     continue;
                 }
-                seen.emplace_back(name);
+                const std::string name = resolve_shader_include(includer, written);
+                if (name.empty() || std::find(seen.begin(), seen.end(), name) != seen.end())
+                {
+                    continue;
+                }
+                seen.push_back(name);
                 const std::string_view included = shader_library::source(name);
                 visit(name, included);
-                visit_includes(included, seen, visit);
+                visit_includes(name, included, seen, visit);
             }
         }
 
         // Folds every library file text (transitively) includes into the
         // hasher, each once, in first-seen order.
-        void mix_includes(std::string_view text, std::vector<std::string>& seen, core::fnv1a_64_hasher& hasher)
+        void mix_includes(std::string_view includer,
+                          std::string_view text,
+                          std::vector<std::string>& seen,
+                          core::fnv1a_64_hasher& hasher)
         {
-            visit_includes(text,
+            visit_includes(includer,
+                           text,
                            seen,
                            [&hasher](std::string_view name, std::string_view included)
                            {
@@ -196,7 +206,7 @@ namespace rendering_engine::gpu
             hasher.mix(source);
             hasher.mix("\0", 1);
             std::vector<std::string> seen;
-            mix_includes(source, seen, hasher);
+            mix_includes({}, source, seen, hasher);
             return hasher.value();
         }
 
@@ -647,7 +657,7 @@ namespace rendering_engine::gpu
         hasher.mix(source);
         hasher.mix("\0", 1);
         std::vector<std::string> seen;
-        mix_includes(source, seen, hasher);
+        mix_includes(path, source, seen, hasher);
         return hasher.value();
     }
 
@@ -772,6 +782,37 @@ namespace rendering_engine::gpu
         return compile_library_shader(variant.path, stage, variant.defines, target);
     }
 
+    std::string resolve_shader_include(std::string_view includer, std::string_view name)
+    {
+        const auto held = [](const std::string& path) { return !path.empty() && shader_library::contains(path); };
+        const std::size_t slash = includer.rfind('/');
+        if (slash != std::string_view::npos)
+        {
+            std::string beside{includer.substr(0, slash + 1)};
+            beside += name;
+            if (held(beside))
+            {
+                return beside;
+            }
+        }
+        std::string from_root{name};
+        if (held(from_root))
+        {
+            return from_root;
+        }
+        for (const std::string_view root : shader_include_roots)
+        {
+            std::string under{root};
+            under += '/';
+            under += name;
+            if (held(under))
+            {
+                return under;
+            }
+        }
+        return {};
+    }
+
     std::vector<std::string> shader_dependencies(std::string_view path)
     {
         std::vector<std::string> files{std::string{path}};
@@ -785,7 +826,7 @@ namespace rendering_engine::gpu
                 return files;
             }
             std::vector<std::string> includes;
-            visit_includes(shader_library::source(path), includes, [](std::string_view, std::string_view) {});
+            visit_includes(path, shader_library::source(path), includes, [](std::string_view, std::string_view) {});
             files.insert(files.end(), includes.begin(), includes.end());
         }
         catch (const std::exception&)
@@ -853,7 +894,8 @@ namespace rendering_engine::gpu
         mix(shader_target_name(target));
         mix(source);
         std::vector<std::string> seen;
-        visit_includes(source,
+        visit_includes({},
+                       source,
                        seen,
                        [&mix](std::string_view name, std::string_view included)
                        {

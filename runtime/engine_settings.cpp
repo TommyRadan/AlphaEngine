@@ -72,6 +72,11 @@ namespace runtime
                 .with_cli("--screenshot-frame")
                 .with_help("  --screenshot-frame <n>   frame --screenshot captures (0 = the last of --frames, the "
                            "default)\n");
+            diagnostics_section.add_text("screenshot_generated", &diagnostics_settings::screenshot_generated_path)
+                .with_env("ALPHAENGINE_SCREENSHOT_GENERATED")
+                .with_cli("--screenshot-generated")
+                .with_help("  --screenshot-generated <file.png>  write the image frame generation presented before "
+                           "the --screenshot-frame's own, with the UI\n");
             diagnostics_section.add_text("stats_out", &diagnostics_settings::stats_path)
                 .with_env("ALPHAENGINE_STATS_OUT")
                 .with_cli("--stats-out")

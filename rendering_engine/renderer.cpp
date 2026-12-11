@@ -59,6 +59,8 @@
 #include <rendering_engine/passes/post/distance_field_debug_pass.hpp>
 #include <rendering_engine/passes/post/frame_generator.hpp>
 #include <rendering_engine/passes/post/fsr2_pass.hpp>
+#include <rendering_engine/passes/post/fsr3_frame_generator.hpp>
+#include <rendering_engine/passes/post/fsr3_frame_interpolation_constants.hpp>
 #include <rendering_engine/passes/post/fxaa_pass.hpp>
 #include <rendering_engine/passes/post/light_cluster_heatmap_pass.hpp>
 #include <rendering_engine/passes/post/motion_blur_pass.hpp>
@@ -966,26 +968,57 @@ void rendering_engine::renderer::init(const render_services& services)
     m_composed = false;
     // Frame generation runs once a generator is in the list and the device
     // presents twice a frame (set_frame_generator decides): the copy
-    // generator where the settings name it, for tests and smoke runs.
-    // Otherwise a game may set one before its first frame, which says
-    // whether none arrived (render).
+    // generator where the settings name it, for tests and smoke runs, and
+    // otherwise FSR 3's frame interpolation, on a device that presents
+    // twice and has what its kernels need. A game may set a generator of
+    // its own before its first frame, which says why none runs when none
+    // does (render).
     m_frame_generation_asked = graphics.frame_generation;
     m_frame_generation = false;
     m_frame_generator_offered = false;
+    m_default_generator_problem.clear();
     m_warned_generation_views = frame_generation_views::whole;
     m_frame_generation_warning.clear();
-    if (m_frame_generation_asked && graphics.frame_generator == frame_generator_kind::copy)
+    if (m_frame_generation_asked)
     {
         std::unique_ptr<frame_generator> generator;
-        try
+        if (graphics.frame_generator == frame_generator_kind::copy)
         {
-            generator = std::make_unique<copy_frame_generator>(device);
+            try
+            {
+                generator = std::make_unique<copy_frame_generator>(device);
+            }
+            catch (const std::exception& e)
+            {
+                LOG_WRN("renderer: the copy frame generator could not be built (%s)", e.what());
+            }
+            set_frame_generator(std::move(generator));
         }
-        catch (const std::exception& e)
+        else
         {
-            LOG_WRN("renderer: the copy frame generator could not be built (%s)", e.what());
+            const bool intermediate_present = device.features().intermediate_present;
+            const std::string problem = fsr3_frame_generation_device_problem(device.features().compute,
+                                                                             [&device](gpu::texture_format format)
+                                                                             { return device.format_support(format); });
+            m_default_generator_problem =
+                select_frame_generation(true, true, intermediate_present, problem).fallback_reason;
+            if (m_default_generator_problem.empty())
+            {
+                try
+                {
+                    generator = std::make_unique<fsr3_frame_generator>(device);
+                }
+                catch (const std::exception& e)
+                {
+                    m_default_generator_problem =
+                        std::string("FSR 3 frame interpolation could not be built (") + e.what() + ")";
+                }
+            }
+            if (generator != nullptr)
+            {
+                set_frame_generator(std::move(generator));
+            }
         }
-        set_frame_generator(std::move(generator));
     }
     m_hdr_headroom = 1.0f;
     m_hdr_metadata_peak = 0.0f;
@@ -1188,14 +1221,15 @@ void rendering_engine::renderer::render()
     // the pass list is validated and the frame graph compiles.
     update_display_output();
 
-    // A pass added or removed since the last frame: validate the new
-    // list and resize the GPU profiler to it before anything records.
     // Frame generation asked for and no generator set before the first
-    // frame: set_frame_generator warns that none is registered.
+    // frame: set_frame_generator warns why none runs, once.
     if (m_frame_generation_asked && !m_frame_generator_offered)
     {
         set_frame_generator(nullptr);
     }
+
+    // A pass added or removed since the last frame: validate the new
+    // list and resize the GPU profiler to it before anything records.
     if (m_pass_list_changed)
     {
         rebuild_pass_list();
@@ -1536,6 +1570,7 @@ void rendering_engine::renderer::render()
     // untimed, so the frame's GPU time spans one encoder and no wait for
     // the second image.
     bool profiler_ended = false;
+    m_generated_frame = {};
     if (has_presenting)
     {
         // The frame generator, from the composition every view left, with
@@ -1593,6 +1628,7 @@ void rendering_engine::renderer::render()
             if (gpu.present_intermediate())
             {
                 m_last_frame_presents = 2;
+                m_generated_frame = generated->texture;
             }
             encoder = gpu.create_command_encoder();
             presenting.resources->publish(frame_resources::composition, composition);
@@ -1641,8 +1677,14 @@ void rendering_engine::renderer::set_frame_generator(std::unique_ptr<frame_gener
     }
     const bool intermediate_present =
         m_services.device != nullptr && m_services.device->features().intermediate_present;
-    const frame_generation_selection selection =
+    frame_generation_selection selection =
         select_frame_generation(m_frame_generation_asked, placed, intermediate_present, problem);
+    // Without a generator, the reason FSR 3, the one init would have set,
+    // could not run says more than that none is registered.
+    if (!placed && !selection.runs && !m_default_generator_problem.empty())
+    {
+        selection.fallback_reason = m_default_generator_problem;
+    }
     // Each reason is warned of once, however often a generator is set.
     if (!selection.fallback_reason.empty() && selection.fallback_reason != m_frame_generation_warning)
     {
