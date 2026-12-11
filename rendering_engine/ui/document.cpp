@@ -186,12 +186,40 @@ namespace rendering_engine::ui
                 fail(where, "expected an object");
             }
             check_keys(value,
-                       {"name",         "type",    "anchor",      "anchor_min", "anchor_max",    "pivot",
-                        "position",     "size",    "rotation",    "style",      "color",         "text",
-                        "text_key",     "font",    "font_size",   "layout",     "clip_children", "classes",
-                        "inline_style", "value",   "min",         "max",        "step",          "image",
-                        "items",        "tooltip", "placeholder", "max_length", "password",      "rich",
-                        "bind",         "children"},
+                       {"name",
+                        "type",
+                        "anchor",
+                        "anchor_min",
+                        "anchor_max",
+                        "pivot",
+                        "position",
+                        "size",
+                        "rotation",
+                        "style",
+                        "color",
+                        "text",
+                        "text_key",
+                        "font",
+                        "font_size",
+                        "layout",
+                        "clip_children",
+                        "classes",
+                        "inline_style",
+                        "value",
+                        "min",
+                        "max",
+                        "step",
+                        "image",
+                        "items",
+                        "tooltip",
+                        "placeholder",
+                        "max_length",
+                        "password",
+                        "rich",
+                        "bind",
+                        "children",
+                        "accessible_name",
+                        "accessible_description"},
                        where);
             widget result;
             if (!value.contains("name"))
@@ -316,6 +344,15 @@ namespace rendering_engine::ui
             if (value.contains("placeholder"))
             {
                 result.placeholder = read_string(value["placeholder"], at + ".placeholder");
+            }
+            if (value.contains("accessible_name"))
+            {
+                result.accessible_name = read_string(value["accessible_name"], at + ".accessible_name");
+            }
+            if (value.contains("accessible_description"))
+            {
+                result.accessible_description =
+                    read_string(value["accessible_description"], at + ".accessible_description");
             }
             if (value.contains("max_length"))
             {
@@ -616,6 +653,14 @@ namespace rendering_engine::ui
             if (!entry.placeholder.empty())
             {
                 out["placeholder"] = entry.placeholder;
+            }
+            if (!entry.accessible_name.empty())
+            {
+                out["accessible_name"] = entry.accessible_name;
+            }
+            if (!entry.accessible_description.empty())
+            {
+                out["accessible_description"] = entry.accessible_description;
             }
             if (entry.max_length)
             {

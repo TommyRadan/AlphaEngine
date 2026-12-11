@@ -947,7 +947,12 @@
  *   @c on_finished(); @c stop(name) puts its widgets' styles back and
  *   @c is_playing(name) asks; the global @c ui.set_reduced_motion(on) and
  *   @c ui.reduced_motion() send every transition and animation to its end
- *   at once.
+ *   at once. @c ui.accessibility_tree() reads the accessibility tree of the
+ *   UI shown (runtime/ui_accessibility.hpp): its @c nodes (each with its
+ *   @c id, @c role, @c name, @c description, @c value, its range, its
+ *   states, its @c widget, its @c parent and its @c children),
+ *   @c by_widget, @c by_id, @c roots, @c focus_order, @c focused and
+ *   @c revision.
  * - @c localization — the game's text in every locale its string tables
  *   hold (runtime/localization.hpp): @c text(key), the key's text in the
  *   current locale, else the default locale's, else the key itself;
