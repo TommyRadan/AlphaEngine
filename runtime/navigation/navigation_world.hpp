@@ -16,8 +16,9 @@
  * its links (@ref nav_link_component), at the first update after the
  * component attaches, so a scene file is whole by then. A box is the box, a
  * sphere or a capsule an eight-sided prism around it and a convex hull the
- * box around its points, each in its node's world pose and scale; a
- * collider fitted to what its node draws takes those bounds, as physics
+ * box around its points, each in its node's world pose and scale, and a
+ * heightfield the surface of its node's terrain as physics collides with it,
+ * its holes left out, at most 256 quads a side; a collider fitted to what its node draws takes those bounds, as physics
  * does. The mesh is tiled (@c assets::navmesh::plan_tiles): when a collider
  * or a link moves, appears or goes (a door that closes is a collider whose
  * node is enabled), only the tiles it touched and touches are built again,
