@@ -108,6 +108,7 @@ The renderer sees a scene's meshes, lights and cameras only through **render ext
 - `mesh_component` (with the baked lightmap it may be drawn with, `lightmap`, a `.lightmap.ktx2` asset loaded by `load_lightmap` and shared while held, and where its lightmap UVs lie in it,
   `lightmap_scale_offset`),
 - `renderable_component`,
+- `animated_instances_component` (a GPU-animated crowd, its records written only when a copy, the node or the render origin changed),
 - `terrain_component`
 - `scatter_component` (procedural placement, `"scatter"`: copies of a mesh scattered over the terrain on its node or the nearest above by a rule, `assets/scatter.hpp`, one instanced draw,
   the cells a brush stroke reached placed again in the frame of the stroke, or baked placements read from a `.scatter` file that `bake` writes)
@@ -465,6 +466,10 @@ a `face_state` easing each one to the weight `set_expression` asks over the seco
 a spoken line adds its visemes' poses over the expressions (`lip_sync.hpp`: `play_line` with a viseme track, `play_line_estimated` with a line's audio, `set_line_time` to follow its voice, each viseme rising and falling over a few hundredths of a second, so the sounds blend into one another).
 
 **Animation textures** (`animation_textures.hpp`): `load_animation_texture` loads a `.animtex.json` source's baked texture (`assets/animation_texture.hpp`: a model's clips as its joint palette, or its skinned vertices, a row a frame, for the vertex stage of a GPU-animated crowd), the cooked file in cooked content, else baked from the model it names as it loads, shared while held.
+
+**GPU-animated crowds** (`runtime/components/animated_instances_component.hpp`): an `animated_instances_component` (`"animated_instances"`: its `model`, its `animation` texture baked from it, the `mesh` node drawn, `near_count`, `near_distance`, `release_distance` and `casts_shadow`) draws many copies of one skinned model as one GPU-animated instanced draw per skinned primitive (`rendering_engine/animated_instances.hpp`), each placed under its node and playing its own clip of the texture at a speed, looping or held, cross-fading on a switch, by one animation time the component advances in its `on_update` on game time, so a copy that keeps playing is never written again;
+the nearest `near_count` copies within `near_distance` of the active camera (or `set_viewer`'s point) are handed to full characters, the model instantiated in a pool of hidden nodes spawned under its node at the deferred commands, each placed where its copy stands and its animator playing the same clip from the same time (`animator_component::seek`), so the pose does not pop, and handed back, with the clip and time its animator plays then, beyond `release_distance`;
+the render extraction writes its draws (`extract`), and C++ (`<alpha/components.hpp>`) and Lua (`node:get_component("animated_instances")`: `add`, `play`, `set_speed`, `set_placement`, `time`, `clip`, `character`, ...) place the copies and switch their clips.
 
 **Motion matching** (`motion_matching.hpp`): a graph state whose motion is a `motion_matching` one plays the frames of a motion database (`assets/motion_database.hpp`) in place of a clip,
 one clip of it at a time, and every `search_interval` seconds, or when its clip runs out of frames, measures the frame playing, puts the trajectory it is asked to follow in place of the frame's own,

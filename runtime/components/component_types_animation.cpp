@@ -23,6 +23,7 @@
 #include <vector>
 
 #include <core/log.hpp>
+#include <runtime/components/animated_instances_component.hpp>
 #include <runtime/components/animator_component.hpp>
 #include <runtime/components/sequence_player_component.hpp>
 #include <runtime/engine_services.hpp>
@@ -98,6 +99,20 @@ namespace
                                                                          : "";
                 });
     }
+    void register_animated_instances(runtime::type_registry& registry)
+    {
+        using component = runtime::animated_instances_component;
+        registry.register_component<component>("animated_instances")
+            .field("model", &component::model)
+            .asset("model")
+            .field("animation", &component::animation)
+            .asset("animation_texture")
+            .field("mesh", &component::mesh)
+            .field("near_count", &component::near_count)
+            .field("near_distance", &component::near_distance)
+            .field("release_distance", &component::release_distance)
+            .field("casts_shadow", &component::casts_shadow);
+    }
 } // namespace
 
 void runtime::register_sequence_component_types(type_registry& registry)
@@ -108,4 +123,5 @@ void runtime::register_sequence_component_types(type_registry& registry)
 void runtime::register_animation_component_types(type_registry& registry)
 {
     register_animator(registry);
+    register_animated_instances(registry);
 }

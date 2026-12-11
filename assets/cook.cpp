@@ -1495,7 +1495,7 @@ namespace assets
                 {"navvolume", 1},
                 {"audio", 1},
                 {"motion_database", 2},
-                {"animation_texture", 2},
+                {"animation_texture", 3},
             };
             for (const versioned& entry : versions)
             {

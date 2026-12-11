@@ -174,6 +174,92 @@ TEST_CASE("animation texture: a vertex texture holds the mesh skinned at each fr
     }
 }
 
+TEST_CASE("animation texture: a clip baked in place keeps its root's bob and loses its drift along the model's ground")
+{
+    // The strip with a walk: its root joint (node 1) carried a metre along
+    // its parent's X and half a metre along its Z over a second, bobbing on
+    // the way; once as the file has it, once under an armature turned a
+    // quarter turn about X, as a Z-up exporter writes one.
+    for (const bool turned : {false, true})
+    {
+        CAPTURE(turned);
+        assets::gltf_document document = strip();
+        if (turned)
+        {
+            assets::gltf_node armature;
+            armature.name = "armature";
+            armature.rotation = math::quat{0.70710678f, -0.70710678f, 0.0f, 0.0f};
+            armature.children = {1};
+            document.nodes.push_back(armature);
+            document.nodes[1].parent = document.nodes.size() - 1;
+        }
+        assets::gltf_animation walk;
+        walk.name = "walk";
+        assets::gltf_node_track root;
+        root.node = 1;
+        root.translation.keys = {{0.0f, math::vec3{0.0f, 0.0f, 0.0f}},
+                                 {0.5f, math::vec3{0.5f, 0.2f, 0.25f}},
+                                 {1.0f, math::vec3{1.0f, 0.1f, 0.5f}}};
+        walk.tracks.push_back(root);
+        document.animations.push_back(walk);
+
+        assets::animation_texture_source source;
+        source.model = strip_path().generic_string();
+        source.clips = {"walk"};
+        std::string error;
+        const std::optional<assets::animation_texture> moving =
+            assets::bake_animation_texture(source, document, &error);
+        REQUIRE_MESSAGE(moving.has_value(), error);
+        source.in_place = true;
+        const std::optional<assets::animation_texture> on_the_spot =
+            assets::bake_animation_texture(source, document, &error);
+        REQUIRE_MESSAGE(on_the_spot.has_value(), error);
+
+        // The root's palette entry is its model-space matrix (its inverse
+        // bind is the identity, the mesh's node at the origin).
+        const auto root_at = [](const assets::animation_texture& texture, float time)
+        {
+            std::vector<math::mat4> palette;
+            assets::sample_animation_palette(texture, 0, time, false, palette);
+            REQUIRE(!palette.empty());
+            return math::vec3{palette[0].m[12], palette[0].m[13], palette[0].m[14]};
+        };
+        // The drift is the walk's travel along the model's ground (X and Z,
+        // +Y up), whatever the armature turns the joint by.
+        const math::vec3 travel = root_at(*moving, 1.0f) - root_at(*moving, 0.0f);
+        CHECK(moving->clips[0].drift.x == doctest::Approx(0.0f));
+        CHECK(on_the_spot->clips[0].drift.x == doctest::Approx(travel.x));
+        CHECK(on_the_spot->clips[0].drift.y == doctest::Approx(0.0f));
+        CHECK(on_the_spot->clips[0].drift.z == doctest::Approx(travel.z));
+        CHECK(std::fabs(travel.x) + std::fabs(travel.z) > 0.5f);
+        for (const float time : {0.0f, 0.25f, 0.5f, 1.0f})
+        {
+            CAPTURE(time);
+            const math::vec3 raw = root_at(*moving, time);
+            const math::vec3 placed = root_at(*on_the_spot, time);
+            CHECK(placed.x == doctest::Approx(raw.x - travel.x * time).epsilon(1e-4));
+            CHECK(placed.z == doctest::Approx(raw.z - travel.z * time).epsilon(1e-4));
+            CHECK(placed.y == doctest::Approx(raw.y).epsilon(1e-4));
+        }
+
+        // The drift reads back from the binary form.
+        const std::optional<assets::animation_texture> read =
+            assets::read_animation_texture(assets::write_animation_texture(*on_the_spot), &error);
+        REQUIRE_MESSAGE(read.has_value(), error);
+        CHECK(read->clips[0].drift.x == doctest::Approx(on_the_spot->clips[0].drift.x));
+        CHECK(read->clips[0].drift.z == doctest::Approx(on_the_spot->clips[0].drift.z));
+    }
+
+    // The source reads the option, and refuses one that is not a boolean.
+    const std::optional<assets::animation_texture_source> parsed = assets::parse_animation_texture_source(
+        R"({"format":"alphaengine.animation_texture","version":1,"model":"m.gltf","in_place":true})");
+    REQUIRE(parsed.has_value());
+    CHECK(parsed->in_place);
+    CHECK_FALSE(assets::parse_animation_texture_source(
+                    R"({"format":"alphaengine.animation_texture","version":1,"model":"m.gltf","in_place":1})")
+                    .has_value());
+}
+
 TEST_CASE("animation texture: the binary form reads back the texture written, and a wrong source is refused")
 {
     const assets::animation_texture texture = bake(assets::animation_texture_kind::palette);

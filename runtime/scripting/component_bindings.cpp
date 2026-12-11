@@ -35,13 +35,16 @@
 #include <utility>
 #include <vector>
 
+#include <assets/animation_texture.hpp>
 #include <assets/face_rig.hpp>
+#include <core/math/constants.hpp>
 #include <core/math/math.hpp>
 #include <rendering_engine/resources/gltf_model.hpp>
 #include <runtime/animation/animation_graph.hpp>
 #include <runtime/animation/face.hpp>
 #include <runtime/animation/graph_instance.hpp>
 #include <runtime/animation/lip_sync.hpp>
+#include <runtime/components/animated_instances_component.hpp>
 #include <runtime/components/animator_component.hpp>
 #include <runtime/components/behavior_tree_component.hpp>
 #include <runtime/components/mesh_component.hpp>
@@ -915,6 +918,135 @@ namespace
         methods["sequence_player"] = sequence;
 
         bind_animator_methods(methods, lua);
+
+        // A GPU-animated crowd: its instances, numbered from 1, each placed,
+        // playing a clip of its animation texture (by name or number) at a
+        // speed, and the full character the nearest are handed to.
+        sol::table crowd = lua.create_table();
+        const auto crowd_clip = [](const runtime::animated_instances_component& self, const sol::object& clip)
+        {
+            if (clip.is<std::string>())
+            {
+                return self.find_clip(clip.as<std::string>());
+            }
+            if (clip.is<double>())
+            {
+                const double number = clip.as<double>();
+                return number >= 1.0 ? static_cast<std::size_t>(number) - 1
+                                     : runtime::animated_instances_component::no_clip;
+            }
+            return runtime::animated_instances_component::no_clip;
+        };
+        const auto crowd_placement =
+            [](const math::vec3& position, std::optional<float> yaw, std::optional<float> scale)
+        {
+            math::trs placement;
+            placement.translation = position;
+            placement.rotation = math::quat_from_euler(math::vec3{0.0f, 0.0f, yaw.value_or(0.0f) * math::pi / 180.0f});
+            const float uniform = scale.value_or(1.0f);
+            placement.scale = math::vec3{uniform, uniform, uniform};
+            return placement;
+        };
+        crowd["add"] = [crowd_clip, crowd_placement](const component_ref& self,
+                                                     const math::vec3& position,
+                                                     sol::optional<sol::object> clip,
+                                                     sol::optional<float> speed,
+                                                     sol::optional<float> time,
+                                                     sol::optional<bool> loop,
+                                                     sol::optional<float> yaw) -> sol::optional<std::size_t>
+        {
+            auto& instances = resolve_as<runtime::animated_instances_component>(self);
+            const std::size_t played = clip.has_value() ? crowd_clip(instances, *clip) : 0;
+            if (played == runtime::animated_instances_component::no_clip)
+            {
+                return sol::nullopt;
+            }
+            const std::size_t added =
+                instances.add_instance(crowd_placement(position, yaw.value_or(0.0f), std::nullopt),
+                                       played,
+                                       speed.value_or(1.0f),
+                                       time.value_or(0.0f),
+                                       loop.value_or(true));
+            if (added == runtime::animated_instances_component::no_instance)
+            {
+                return sol::nullopt;
+            }
+            return added + 1;
+        };
+        crowd["velocity"] = [crowd_clip](const component_ref& self, const sol::object& clip)
+        {
+            const auto& instances = resolve_as<runtime::animated_instances_component>(self);
+            return instances.clip_velocity(crowd_clip(instances, clip));
+        };
+        crowd["set_placement"] = [crowd_placement](const component_ref& self,
+                                                   std::size_t index,
+                                                   const math::vec3& position,
+                                                   sol::optional<float> yaw,
+                                                   sol::optional<float> scale)
+        {
+            return index >= 1 && resolve_as<runtime::animated_instances_component>(self).set_instance_placement(
+                                     index - 1,
+                                     crowd_placement(position,
+                                                     yaw.has_value() ? std::optional<float>{*yaw} : std::nullopt,
+                                                     scale.has_value() ? std::optional<float>{*scale} : std::nullopt));
+        };
+        crowd["position"] = [](const component_ref& self, std::size_t index)
+        {
+            return resolve_as<runtime::animated_instances_component>(self)
+                .instance_placement(index >= 1 ? index - 1 : static_cast<std::size_t>(-1))
+                .translation;
+        };
+        crowd["play"] = [crowd_clip](const component_ref& self,
+                                     std::size_t index,
+                                     const sol::object& clip,
+                                     sol::optional<float> fade,
+                                     sol::optional<float> time,
+                                     sol::optional<bool> loop)
+        {
+            auto& instances = resolve_as<runtime::animated_instances_component>(self);
+            const std::size_t played = crowd_clip(instances, clip);
+            return index >= 1 && played != runtime::animated_instances_component::no_clip &&
+                   instances.play_instance(
+                       index - 1, played, fade.value_or(0.0f), time.value_or(0.0f), loop.value_or(true));
+        };
+        crowd["set_speed"] = [](const component_ref& self, std::size_t index, float speed) {
+            return index >= 1 &&
+                   resolve_as<runtime::animated_instances_component>(self).set_instance_speed(index - 1, speed);
+        };
+        crowd["speed"] = [](const component_ref& self, std::size_t index) {
+            return index >= 1 ? resolve_as<runtime::animated_instances_component>(self).instance_speed(index - 1)
+                              : 0.0f;
+        };
+        crowd["time"] = [](const component_ref& self, std::size_t index) {
+            return index >= 1 ? resolve_as<runtime::animated_instances_component>(self).instance_time(index - 1) : 0.0f;
+        };
+        crowd["clip"] = [](const component_ref& self, std::size_t index, sol::this_state state)
+        {
+            const auto& instances = resolve_as<runtime::animated_instances_component>(self);
+            const std::size_t clip =
+                index >= 1 ? instances.instance_clip(index - 1) : runtime::animated_instances_component::no_clip;
+            sol::state_view view{state};
+            if (instances.texture() == nullptr || clip >= instances.texture()->clips.size())
+            {
+                return sol::make_object(view, sol::lua_nil);
+            }
+            return sol::make_object(view, instances.texture()->clips[clip].name);
+        };
+        crowd["count"] = [](const component_ref& self)
+        { return resolve_as<runtime::animated_instances_component>(self).instance_count(); };
+        crowd["clear"] = [](const component_ref& self)
+        { resolve_as<runtime::animated_instances_component>(self).clear_instances(); };
+        crowd["is_handed"] = [](const component_ref& self, std::size_t index)
+        { return index >= 1 && resolve_as<runtime::animated_instances_component>(self).is_handed(index - 1); };
+        crowd["character"] = [](const component_ref& self, std::size_t index, sol::this_state state)
+        {
+            runtime::node* character =
+                index >= 1 ? resolve_as<runtime::animated_instances_component>(self).character(index - 1) : nullptr;
+            sol::state_view view{state};
+            return character != nullptr ? sol::make_object(view, runtime::scripting::make_node_ref(*character))
+                                        : sol::make_object(view, sol::lua_nil);
+        };
+        methods["animated_instances"] = crowd;
 
 #if ALPHA_WITH_PHYSICS
         sol::table rigidbody = lua.create_table();

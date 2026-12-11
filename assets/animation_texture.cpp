@@ -28,7 +28,7 @@ namespace assets
 
         // The binary form's magic, "AANT", and its version.
         constexpr std::uint32_t k_magic = 0x544e4141u;
-        constexpr std::uint32_t k_version = 1;
+        constexpr std::uint32_t k_version = 2;
 
         bool fail(std::string* error, std::string message)
         {
@@ -39,12 +39,24 @@ namespace assets
             return false;
         }
 
+        // The drift a baked-in-place clip takes off a joint and everything
+        // under it: the joint, and how far along the model's ground per
+        // second of the clip, in the model's space.
+        struct root_drift
+        {
+            std::size_t node{gltf_npos};
+            math::vec3 per_second{};
+        };
+
         // Every node's model-space matrix (in the file's space) with the
         // channels @p animation drives sampled at @p time over the nodes' own
-        // poses, as the CPU animator poses its skeleton.
+        // poses, as the CPU animator poses its skeleton, less @p drift's
+        // travel by @p time.
+
         void pose_nodes(const gltf_document& document,
                         const gltf_animation& animation,
                         float time,
+                        const root_drift& drift,
                         std::vector<math::mat4>& out)
         {
             std::vector<math::trs> local(document.nodes.size());
@@ -98,6 +110,25 @@ namespace assets
             for (std::size_t node = 0; node < document.nodes.size(); ++node)
             {
                 compose(compose, node, 0);
+            }
+            if (drift.node == gltf_npos || drift.node >= document.nodes.size())
+            {
+                return;
+            }
+            // The joint and every node under it move back by the travel.
+            const math::mat4 back = math::translate(-(drift.per_second * time));
+            for (std::size_t node = 0; node < document.nodes.size(); ++node)
+            {
+                std::size_t above = node;
+                for (std::size_t depth = 0; above != gltf_npos && above != drift.node && depth <= document.nodes.size();
+                     ++depth)
+                {
+                    above = document.nodes[above].parent;
+                }
+                if (above == drift.node)
+                {
+                    out[node] = back * out[node];
+                }
             }
         }
 
@@ -301,7 +332,7 @@ namespace assets
         for (const auto& [key, value] : json.items())
         {
             if (key != "format" && key != "version" && key != "model" && key != "mesh" && key != "clips" &&
-                key != "frame_rate" && key != "kind")
+                key != "frame_rate" && key != "kind" && key != "in_place")
             {
                 LOG_WRN("%.*s: the key '%s' is not one the format lists",
                         static_cast<int>(label.size()),
@@ -371,6 +402,15 @@ namespace assets
                 return std::nullopt;
             }
             source.kind = *kind == "palette" ? animation_texture_kind::palette : animation_texture_kind::vertices;
+        }
+        if (const auto in_place = json.find("in_place"); in_place != json.end())
+        {
+            if (!in_place->is_boolean())
+            {
+                fail(error, "its 'in_place' is not true or false");
+                return std::nullopt;
+            }
+            source.in_place = in_place->get<bool>();
         }
         return source;
     }
@@ -495,18 +535,51 @@ namespace assets
             return std::nullopt;
         }
 
+        // The skin's root joint, which a clip baked in place holds on the spot.
+        std::size_t root_joint = gltf_npos;
+        if (source.in_place)
+        {
+            for (const std::size_t joint : skin.joints)
+            {
+                if (joint == gltf_npos || joint >= document.nodes.size())
+                {
+                    continue;
+                }
+                const std::size_t parent = document.nodes[joint].parent;
+                if (std::find(skin.joints.begin(), skin.joints.end(), parent) == skin.joints.end())
+                {
+                    root_joint = joint;
+                    break;
+                }
+            }
+        }
+
         texture.texels.assign(static_cast<std::size_t>(texture.width) * texture.height * 4, 0.0f);
         std::vector<math::mat4> model;
         std::vector<math::mat4> palette;
         for (std::size_t c = 0; c < animations.size(); ++c)
         {
             animation_texture_clip& clip = texture.clips[c];
+            root_drift drift;
+            if (root_joint != gltf_npos && clip.duration > 0.0f)
+            {
+                // Where the clip takes the root joint in the model's space,
+                // from its first frame to its last, along the ground (glTF's
+                // +Y is up), whatever the joint's parents turn it by.
+                pose_nodes(document, *animations[c], 0.0f, drift, model);
+                const math::vec3 start{model[root_joint].m[12], model[root_joint].m[13], model[root_joint].m[14]};
+                pose_nodes(document, *animations[c], clip.duration, drift, model);
+                const math::vec3 end{model[root_joint].m[12], model[root_joint].m[13], model[root_joint].m[14]};
+                drift.node = root_joint;
+                drift.per_second = math::vec3{end.x - start.x, 0.0f, end.z - start.z} / clip.duration;
+                clip.drift = drift.per_second;
+            }
             bool first_box = true;
             for (std::uint32_t frame = 0; frame < clip.frame_count; ++frame)
             {
                 const float time =
                     frame + 1 == clip.frame_count ? clip.duration : static_cast<float>(frame) * clip.frame_step();
-                pose_nodes(document, *animations[c], time, model);
+                pose_nodes(document, *animations[c], time, drift, model);
                 skin_palette(skin, model, mesh.node, palette);
                 float* row =
                     texture.texels.data() + static_cast<std::size_t>(clip.first_frame + frame) * texture.width * 4;
@@ -653,6 +726,7 @@ namespace assets
             out.u32(clip.frame_count);
             out.raw(&clip.bounds.min, sizeof(math::vec3));
             out.raw(&clip.bounds.max, sizeof(math::vec3));
+            out.raw(&clip.drift, sizeof(math::vec3));
         }
         out.raw(texture.texels.data(), texture.texels.size() * sizeof(float));
         return std::move(out.bytes);
@@ -666,7 +740,9 @@ namespace assets
             fail(error, "not an animation texture");
             return std::nullopt;
         }
-        if (in.u32() != k_version)
+        // Version 1 carried no drift: its clips were never baked in place.
+        const std::uint32_t version = in.u32();
+        if (version != 1 && version != k_version)
         {
             fail(error, "an animation texture of another version");
             return std::nullopt;
@@ -694,6 +770,10 @@ namespace assets
             clip.frame_count = in.u32();
             in.raw(&clip.bounds.min, sizeof(math::vec3));
             in.raw(&clip.bounds.max, sizeof(math::vec3));
+            if (version >= 2)
+            {
+                in.raw(&clip.drift, sizeof(math::vec3));
+            }
             if (clip.frame_count < 2 || clip.first_frame > texture.height ||
                 clip.frame_count > texture.height - clip.first_frame)
             {

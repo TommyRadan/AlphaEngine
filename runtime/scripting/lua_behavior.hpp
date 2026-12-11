@@ -488,7 +488,17 @@
  *   once it has finished), @c pause(), @c stop() (back to the start, the
  *   cameras it cut to put back), @c seek(time) (posing the sequence there
  *   at once; the events before it do not fire), @c time(), @c length() and
- *   @c is_playing(); a sequence's event keys emit their events to
+ *   @c is_playing(); for a GPU-animated crowd (@c "animated_instances"),
+ *   instances numbered from 1: @c add(position[, clip[, speed[, time[,
+ *   loop[, yaw]]]]]) (a clip by name or number; the new instance's number,
+ *   @c nil for a clip the texture lacks), @c velocity(clip) (the travel a
+ *   second a clip baked in place carries a copy, in the node's space, a
+ *   @c vec3), @c set_placement(i, position[, yaw[,
+ *   scale]]) (@c yaw in degrees about +Z), @c position(i), @c play(i, clip[,
+ *   fade[, time[, loop]]]), @c set_speed(i, speed), @c speed(i),
+ *   @c time(i), @c clip(i) (its name), @c count(), @c clear(),
+ *   @c is_handed(i) and @c character(i) (the node of the full character
+ *   drawing it, or @c nil); a sequence's event keys emit their events to
  *   @c events.on's listeners, with a table of @c sequence (the player's
  *   node) and @c time as the payload; for a particle effect
  *   (@c "particles", also reached as @c node:particles()), @c play(),
