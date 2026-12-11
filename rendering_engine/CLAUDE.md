@@ -563,8 +563,8 @@ so the components reach it through `scene::world()` rather than a global.
   and each draw asking the scene pass's GPU culling to cull its plants one by one against the view and past the draw distance
   (a billboard's by the upright box its card sweeps, `mesh_description::instance_bounds`, casting no shadow).
 - **`terrain/`** — heightmap terrains: the quadtree over a terrain's heightfield and the tiles a viewer picks from it, each the same grid of quads, finer near the viewer,
-  with hysteresis so a tile at the threshold keeps its level (`terrain_lod.hpp`, device-free and unit-tested);
-  the terrain material, four layers blended by a splat map's channels with holes cut out,
+  with hysteresis so a tile at the threshold keeps its level, and skirts along every edge inside the terrain and along those of its border it shares with another tile of a terrain cut into tiles (`assets::terrain_heightfield::joined_edges`) (`terrain_lod.hpp`, device-free and unit-tested);
+  the terrain material, four layers blended by a splat map's channels with holes cut out, tiling across the whole terrain a tile was cut from (its `terrain` parameter: the whole terrain's side and the tile's place in its texture space),
   lit as the standard material through `shaders/include/material_graph.hlsli` and registered with the material library by the first terrain,
   or, with its `VIRTUAL_ALBEDO` keyword, a virtual texture spread once across the terrain as its albedo,
   its page table and atlas bound in the first two layers' slots (`terrain_material.hpp`);

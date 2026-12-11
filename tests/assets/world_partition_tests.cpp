@@ -3,12 +3,18 @@
 
 #include <doctest/doctest.h>
 
+#include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <string>
 #include <vector>
 
+#include <nlohmann/json.hpp>
+
+#include <assets/hlod_build.hpp>
 #include <assets/scene_objects.hpp>
+#include <assets/terrain.hpp>
 #include <assets/world_layout.hpp>
 #include <assets/world_partition.hpp>
 #include <core/math/dvec3.hpp>
@@ -286,4 +292,82 @@ TEST_CASE("world partition: a world file's layered parts are written as scenes o
     REQUIRE_MESSAGE(lamp.has_value(), error);
     CHECK(lamp->find("lamp") != std::string::npos);
     CHECK_FALSE(std::filesystem::exists(directory.path() / "world/main.cells/props_0_0.scene.json"));
+}
+
+TEST_CASE("world partition: a streamed terrain is cut into a tile per cell, each landing in its own")
+{
+    assets::heightmap heights;
+    heights.resolution = 9;
+    for (uint32_t i = 0; i < 81; ++i)
+    {
+        heights.samples.push_back(static_cast<uint16_t>(i * 100));
+    }
+    const std::vector<std::byte> height_bytes = assets::encode_heightmap(heights, "terrain/ground.r16");
+    const assets::hlod_file_loader load = [&height_bytes](const std::string& path,
+                                                          const std::string&) -> const std::vector<std::byte>*
+    { return path == "terrain/ground.r16" ? &height_bytes : nullptr; };
+
+    // A 20 m terrain centred on (10, 10) on the 10 m props grid, beside a crate.
+    const std::string terrain_text =
+        R"({"format": "alphaengine.scene.object", "version": 4, "guid": ")" + object_guid(1) +
+        R"(", "order": 1, "nodes": [{"id": 1, "name": "ground", "parent": null, "active": true,
+            "transform": {"position": [10, 10, 2], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]},
+            "components": [{"type": "world_object", "fields": {"grid": "props"}},
+                           {"type": "terrain", "fields": {"heightmap": "terrain/ground.r16", "size": 20,
+                                                          "height_scale": 8}}]}]})";
+    const std::vector<assets::scene_object_source> objects{
+        object(0, "crate", core::math::dvec3{105.0, 5.0, 0.0}, "props"),
+        assets::scene_object_source{object_guid(1) + ".object.json", terrain_text}};
+    std::vector<assets::world_partition_file> files;
+    std::string error;
+    const std::optional<std::vector<assets::scene_object_source>> tiled =
+        assets::cut_streamed_objects(two_grids(), objects, load, "world/objects.cells/streamed", files, &error);
+    REQUIRE_MESSAGE(tiled.has_value(), error);
+    REQUIRE(tiled->size() == 5u);
+    CHECK((*tiled)[0].text == objects[0].text);
+    REQUIRE(files.size() == 4u);
+    for (const assets::world_partition_file& file : files)
+    {
+        CHECK(file.path.starts_with("world/objects.cells/streamed/"));
+        CHECK(file.path.ends_with(".heightmap.r16"));
+    }
+    // Each tile is a 10 m terrain on its padded heightmap file, placed at its cell's centre.
+    const nlohmann::json tile = nlohmann::json::parse((*tiled)[1].text);
+    const nlohmann::json& root = tile["nodes"][0];
+    CHECK(root["transform"]["position"][0].get<double>() == doctest::Approx(5.0));
+    CHECK(root["transform"]["position"][1].get<double>() == doctest::Approx(5.0));
+    CHECK(root["transform"]["position"][2].get<double>() == doctest::Approx(2.0));
+    const nlohmann::json& fields = root["components"][1]["fields"];
+    CHECK(fields["size"].get<double>() == doctest::Approx(10.0));
+    CHECK(fields["apron"].get<bool>());
+    CHECK(fields["joined_edges"].get<int>() == (assets::terrain_edge::east | assets::terrain_edge::north));
+    CHECK(fields["source_size"].get<double>() == doctest::Approx(20.0));
+    CHECK(fields["heightmap"].get<std::string>() == files[0].path);
+    CHECK(tile["guid"].get<std::string>() != object_guid(1));
+    std::string reason;
+    const std::optional<assets::heightmap> padded = assets::decode_heightmap(files[0].bytes, files[0].path, reason);
+    REQUIRE(padded.has_value());
+    CHECK(padded->resolution == 7u);
+
+    const std::optional<assets::world_partition> partition = assets::partition_world(two_grids(), *tiled);
+    REQUIRE(partition.has_value());
+    for (const char* name : {"props_0_0", "props_1_0", "props_0_1", "props_1_1", "props_10_0"})
+    {
+        CAPTURE(name);
+        const assets::partitioned_cell* cell = find_cell(*partition, name);
+        REQUIRE(cell != nullptr);
+        CHECK(cell->objects.size() == 1u);
+    }
+
+    // A terrain off its grid's cells is refused, naming why.
+    std::string moved = terrain_text;
+    moved.replace(moved.find("[10, 10, 2]"), 11, "[13, 10, 2]");
+    CHECK_FALSE(assets::cut_streamed_objects(two_grids(),
+                                             {assets::scene_object_source{object_guid(1) + ".object.json", moved}},
+                                             load,
+                                             "world/objects.cells/streamed",
+                                             files,
+                                             &error)
+                    .has_value());
+    CHECK(error.find("corner") != std::string::npos);
 }

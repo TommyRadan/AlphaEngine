@@ -31,6 +31,7 @@
 #include <assets/image.hpp>
 #include <assets/virtual_texture.hpp>
 #include <core/export.hpp>
+#include <core/math/vec2.hpp>
 #include <core/math/vec4.hpp>
 #include <rendering_engine/terrain/terrain_material.hpp>
 
@@ -52,19 +53,29 @@ namespace rendering_engine
         core::math::vec4 scale{8.0f, 8.0f, 8.0f, 8.0f};
         /** @brief The terrain's side in metres. */
         float size{1.0f};
+        /**
+         * @brief Where the terrain's -X, +Y corner lies, in metres, in the
+         *        space the layers tile across: a tile's place in the terrain
+         *        it was cut from (assets/terrain_tiles.hpp), so its layers
+         *        meet its neighbours'; zero for a terrain that is no tile.
+         */
+        core::math::vec2 origin{};
     };
 
     /**
      * @brief A composite source of @p splat and the layers' albedos
      *        @p layers (empty images for none), building each one's mip
-     *        chain; shared, so the generator and its copies hold it.
+     *        chain, the layers tiling from @p origin
+     *        (@ref terrain_composite_source::origin); shared, so the
+     *        generator and its copies hold it.
      */
     ALPHA_API std::shared_ptr<const terrain_composite_source>
     make_terrain_composite_source(const assets::image& splat,
                                   const std::array<assets::image, terrain_layer_count>& layers,
                                   const std::array<core::math::vec4, terrain_layer_count>& colors,
                                   const core::math::vec4& scale,
-                                  float size);
+                                  float size,
+                                  core::math::vec2 origin = {});
 
     /**
      * @brief The layout of a terrain's virtual albedo: a square of about

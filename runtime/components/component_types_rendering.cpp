@@ -2085,6 +2085,10 @@ namespace
         auto terrain = registry.register_component<component>("terrain");
         terrain
             .field(
+                "apron",
+                [](const component& c) { return c.apron(); },
+                [](component& c, bool value) { c.set_apron(value); })
+            .field(
                 "heightmap",
                 [](const component& c) { return c.heightmap_reference(); },
                 [](component& c, const std::string& reference, const runtime::engine_services* services)
@@ -2119,7 +2123,21 @@ namespace
             .asset("texture")
             .field("virtual_texels_per_metre", &component::virtual_texels_per_metre)
             .field("lod_distance", &component::lod_distance)
-            .field("casts_shadow", &component::casts_shadow);
+            .field("casts_shadow", &component::casts_shadow)
+            .field(
+                "joined_edges",
+                [](const component& c) { return static_cast<int64_t>(c.joined_edges); },
+                [](component& c, int64_t value)
+                {
+                    if (value < 0 || value > assets::terrain_edge::all)
+                    {
+                        return false;
+                    }
+                    c.joined_edges = static_cast<uint8_t>(value);
+                    return true;
+                })
+            .field("source_size", &component::source_size)
+            .field("source_offset", &component::source_offset);
     }
 
     // A float of a water surface's wave, by member.

@@ -123,7 +123,8 @@ namespace rendering_engine
                                   const std::array<assets::image, terrain_layer_count>& layers,
                                   const std::array<core::math::vec4, terrain_layer_count>& colors,
                                   const core::math::vec4& scale,
-                                  float size)
+                                  float size,
+                                  core::math::vec2 origin)
     {
         auto source = std::make_shared<terrain_composite_source>();
         source->splat = splat;
@@ -137,6 +138,7 @@ namespace rendering_engine
         source->colors = colors;
         source->scale = scale;
         source->size = std::max(size, 1e-3f);
+        source->origin = origin;
         return source;
     }
 
@@ -221,8 +223,14 @@ namespace rendering_engine
                     float albedo[4]{1.0f, 1.0f, 1.0f, 1.0f};
                     if (!source.layers[i].empty())
                     {
-                        const float repeat = source.size / std::max(scale[i], 1e-3f);
-                        bilinear(source.layers[i][mips[i]], u * repeat, v * repeat, true, albedo, read_srgb);
+                        const float metres = std::max(scale[i], 1e-3f);
+                        const float repeat = source.size / metres;
+                        bilinear(source.layers[i][mips[i]],
+                                 source.origin.x / metres + u * repeat,
+                                 source.origin.y / metres + v * repeat,
+                                 true,
+                                 albedo,
+                                 read_srgb);
                     }
                     const core::math::vec4& tint = source.colors[i];
                     colour.r += weights[i] * albedo[0] * tint.x;
