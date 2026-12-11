@@ -95,6 +95,8 @@ target_sources(alpha_render PRIVATE
     transient_pool.hpp
     ui_backdrop.cpp
     ui_backdrop.hpp
+    ui_draw_recorder.cpp
+    ui_draw_recorder.hpp
     ui_pass.cpp
     ui_pass.hpp
     view_bind_group.hpp

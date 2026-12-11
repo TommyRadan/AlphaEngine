@@ -429,7 +429,12 @@ namespace runtime
             {
                 element->set_clip(*placed.clip);
             }
-            ui_element_component* component = created.add_component(ui_element_component{std::move(element)});
+            ui_element_component made{std::move(element)};
+            if (options.canvas)
+            {
+                made.set_canvas(options.canvas->canvas);
+            }
+            ui_element_component* component = created.add_component(std::move(made));
             if (component != nullptr && !placed.source->text_key.empty())
             {
                 component->set_text_key(placed.source->text_key);
@@ -453,6 +458,7 @@ namespace runtime
         state->default_font = options.font;
         state->source = options.source;
         state->events = services != nullptr ? services->events : nullptr;
+        state->canvas = options.canvas;
         for (const std::string& path : doc.stylesheets)
         {
             std::string error;
@@ -472,7 +478,7 @@ namespace runtime
         }
         const std::vector<ui::computed_style> styles = state->compute();
         const std::vector<ui::placed_widget> placed =
-            ui::place_document(state->doc, styles, ui_document_state::context_of(services));
+            ui::place_document(state->doc, styles, state->layout_of(services));
 
         ui_instance instance;
         instance.document = state;
@@ -734,9 +740,9 @@ namespace runtime
 
             const std::vector<ui::computed_style> styles = document.compute();
             const std::vector<ui::placed_widget> placed =
-                ui::place_document(document.doc, styles, ui_document_state::context_of(services));
-            const ui_instantiate_options options{document.default_font, document.source};
-            const float scale = ui_document_state::context_of(services).scale;
+                ui::place_document(document.doc, styles, document.layout_of(services));
+            const ui_instantiate_options options{document.default_font, document.source, document.canvas};
+            const float scale = document.layout_of(services).scale;
             std::size_t first_made = document.widgets.size();
             for (std::size_t index = 0; index < document.widgets.size() && index < placed.size(); ++index)
             {

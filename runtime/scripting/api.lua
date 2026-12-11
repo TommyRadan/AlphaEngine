@@ -353,6 +353,9 @@ function node:ui() end
 ---@param options? { font: string? } font: the font of a label the document gives none
 ---@return ui_document
 function node:load_ui(path, options) end
+--- The world panel on the node: a UI document drawn into a texture and shown on a quad; nil without one.
+---@return ui_panel?
+function node:ui_panel() end
 --- The material the node's mesh draws with, when the mesh shares its ownership (a mesh a scene file or a
 --- script gave a material); it may be shared with other meshes built from the same description.
 ---@return material?
@@ -1415,6 +1418,26 @@ function ui_input:stop() end
 function ui_input:prevent_default() end
 --- Sends the pointer's events to the current widget until the press ends.
 function ui_input:capture_pointer() end
+
+--- A world panel (node:ui_panel()): a UI document drawn into a texture of width x height pixels and shown on a
+--- quad in the node's Y-Z plane facing its +X axis. A change of a setting takes effect at rebuild().
+---@class ui_panel
+---@field document string the VFS path of the .ui.json file it shows
+---@field width integer the texture's width in pixels, at most the device's largest texture
+---@field height integer the texture's height in pixels, at most the device's largest texture
+---@field size number the quad's width in metres, along the node's Y axis, above 0
+---@field scale number the pixels a point of the document's styles takes, above 0
+---@field lit boolean whether the scene's lights light it
+---@field two_sided boolean whether it shows from behind as well
+---@field background vec4 the colour the texture is cleared to, linear (the quad is opaque)
+---@field font string the font of a label the document gives none; "" for the engine's
+---@field world_size vec2 the quad's width and height in metres (read-only)
+local ui_panel = {}
+--- The document the panel shows, its widgets by name; nil before it is built.
+---@return ui_document?
+function ui_panel:ui() end
+--- Builds the panel again from its settings as they are now.
+function ui_panel:rebuild() end
 
 --- The widgets node:load_ui built, by name.
 ---@class ui_document
