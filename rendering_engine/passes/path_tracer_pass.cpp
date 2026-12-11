@@ -136,27 +136,28 @@ namespace rendering_engine
             return;
         }
         auto& gpu = *m_device;
-        gpu::shader_module_descriptor shader_descriptor{};
-        shader_descriptor.stage = gpu::shader_stage::compute;
-        shader_descriptor.code = gpu::compile_library_shader(
-            "passes/path_trace.hlsl", gpu::shader_stage::compute, {}, gpu.shader_code_target());
-        m_trace_shader = gpu.create_shader_module(shader_descriptor);
-
-        gpu::bind_group_layout_descriptor trace_layout{};
-        trace_layout.entries.push_back(compute_entry(0, gpu::binding_kind::uniform_buffer));
-        for (const uint32_t binding : {1u, 2u, 3u, 4u, 5u})
+        // The maps are read through the bindless tables, at their group,
+        // with empty groups below it.
+        m_maps = gpu.features().bindless && gpu.bindless_bind_group_layout().valid();
+        if (m_maps)
         {
-            trace_layout.entries.push_back(compute_entry(binding, gpu::binding_kind::storage_buffer));
+            m_empty_layout = gpu.create_bind_group_layout({});
+            if (!make_kernel(false, true, m_software_kernel))
+            {
+                LOG_WRN("path tracer: the kernel that reads the materials' maps could not be built; the hits read "
+                        "their factors alone");
+                m_software_kernel.release(gpu);
+                m_maps = false;
+            }
         }
-        gpu::bind_group_layout_entry sky = compute_entry(6, gpu::binding_kind::texture);
-        sky.dimension = gpu::texture_dimension::cube;
-        trace_layout.entries.push_back(sky);
-        m_trace_layout = gpu.create_bind_group_layout(trace_layout);
-
-        gpu::compute_pipeline_descriptor trace_pipeline{};
-        trace_pipeline.compute_shader = m_trace_shader;
-        trace_pipeline.bind_group_layouts.push_back(m_trace_layout);
-        m_trace_pipeline = gpu.create_compute_pipeline(trace_pipeline);
+        else
+        {
+            LOG_INF("path tracer: the device has no bindless tier; the hits read their materials' factors alone");
+        }
+        if (!m_maps)
+        {
+            make_kernel(false, false, m_software_kernel);
+        }
 
         m_resolve_vertex = gpu::create_library_shader_module(gpu, "passes/fullscreen.hlsl", gpu::shader_stage::vertex);
         m_resolve_fragment =
@@ -196,70 +197,138 @@ namespace rendering_engine
         resolve_pipeline.attachments = {gpu::attachment_formats::single_color(view_scene_color_format)};
         m_resolve_pipeline = gpu.create_pipeline(resolve_pipeline);
 
-        m_supported = m_trace_pipeline.valid() && m_resolve_pipeline.valid() && m_resolve_vertices.valid();
+        m_supported = m_software_kernel.pipeline.valid() && m_resolve_pipeline.valid() && m_resolve_vertices.valid();
 
+        // The hardware traversal reads its triangles' texture coordinates
+        // from the scene, which keeps them only when made to.
         if (m_hardware != nullptr && gpu.features().ray_query)
         {
-            gpu::shader_module_descriptor hardware_descriptor{};
-            hardware_descriptor.stage = gpu::shader_stage::compute;
-            hardware_descriptor.code = gpu::compile_library_shader("passes/path_trace.hlsl",
-                                                                   gpu::shader_stage::compute,
-                                                                   {{"PATH_TRACE_RAY_QUERY", "1"}},
-                                                                   gpu.shader_code_target());
-            m_hardware_shader = gpu.create_shader_module(hardware_descriptor);
-            gpu::bind_group_layout_descriptor hardware_layout{};
-            hardware_layout.entries.push_back(compute_entry(0, gpu::binding_kind::uniform_buffer));
-            for (const uint32_t binding : {1u, 2u, 3u, 4u, 5u})
-            {
-                hardware_layout.entries.push_back(compute_entry(binding, gpu::binding_kind::storage_buffer));
-            }
-            hardware_layout.entries.push_back(sky);
-            hardware_layout.entries.push_back(compute_entry(7, gpu::binding_kind::acceleration_structure));
-            m_hardware_layout = gpu.create_bind_group_layout(hardware_layout);
-            gpu::compute_pipeline_descriptor hardware_pipeline{};
-            hardware_pipeline.compute_shader = m_hardware_shader;
-            hardware_pipeline.bind_group_layouts.push_back(m_hardware_layout);
-            m_hardware_pipeline = gpu.create_compute_pipeline(hardware_pipeline);
+            make_kernel(true, m_maps, m_hardware_kernel);
         }
-        if (m_hardware != nullptr && !m_hardware_pipeline.valid())
+        if (m_hardware != nullptr && !m_hardware_kernel.pipeline.valid())
         {
             LOG_WRN("path tracer: the hardware traversal could not be built; the rays walk the software hierarchy");
             m_hardware = nullptr;
         }
     }
 
+    void path_tracer_pass::kernel::release(gpu::device& device)
+    {
+        if (pipeline.valid())
+        {
+            device.destroy(pipeline);
+        }
+        if (layout.valid())
+        {
+            device.destroy(layout);
+        }
+        if (shader.valid())
+        {
+            device.destroy(shader);
+        }
+        *this = {};
+    }
+
+    bool path_tracer_pass::make_kernel(bool hardware, bool maps, kernel& out)
+    {
+        auto& gpu = *m_device;
+        gpu::shader_defines defines;
+        if (hardware)
+        {
+            defines.push_back({"PATH_TRACE_RAY_QUERY", "1"});
+        }
+        if (maps)
+        {
+            defines.push_back({"PATH_TRACE_MAPS", "1"});
+        }
+        gpu::shader_module_descriptor shader_descriptor{};
+        shader_descriptor.stage = gpu::shader_stage::compute;
+        shader_descriptor.code = gpu::compile_library_shader(
+            "passes/path_trace.hlsl", gpu::shader_stage::compute, defines, gpu.shader_code_target());
+        out.shader = gpu.create_shader_module(shader_descriptor);
+
+        gpu::bind_group_layout_descriptor layout{};
+        layout.entries.push_back(compute_entry(0, gpu::binding_kind::uniform_buffer));
+        for (const uint32_t binding : {1u, 2u, 3u, 4u, 5u})
+        {
+            layout.entries.push_back(compute_entry(binding, gpu::binding_kind::storage_buffer));
+        }
+        gpu::bind_group_layout_entry sky = compute_entry(6, gpu::binding_kind::texture);
+        sky.dimension = gpu::texture_dimension::cube;
+        layout.entries.push_back(sky);
+        if (hardware)
+        {
+            layout.entries.push_back(compute_entry(7, gpu::binding_kind::acceleration_structure));
+        }
+        if (maps)
+        {
+            layout.entries.push_back(compute_entry(8, gpu::binding_kind::storage_buffer));
+        }
+        out.layout = gpu.create_bind_group_layout(layout);
+
+        gpu::compute_pipeline_descriptor pipeline{};
+        pipeline.compute_shader = out.shader;
+        pipeline.bind_group_layouts.push_back(out.layout);
+        if (maps)
+        {
+            while (pipeline.bind_group_layouts.size() < gpu::bindless_group)
+            {
+                pipeline.bind_group_layouts.push_back(m_empty_layout);
+            }
+            pipeline.bind_group_layouts.push_back(gpu.bindless_bind_group_layout());
+        }
+        out.pipeline = gpu.create_compute_pipeline(pipeline);
+        return out.pipeline.valid();
+    }
+
     path_tracer_pass::~path_tracer_pass()
     {
         auto& gpu = *m_device;
-        for (gpu::buffer* buffer :
-             {&m_triangles, &m_nodes, &m_materials, &m_lights, &m_resolve_vertices, &m_instance_materials})
+        for (gpu::buffer* buffer : {&m_triangles,
+                                    &m_nodes,
+                                    &m_materials,
+                                    &m_texcoords,
+                                    &m_lights,
+                                    &m_resolve_vertices,
+                                    &m_instance_materials})
         {
             if (buffer->valid())
             {
                 gpu.destroy(*buffer);
             }
         }
-        for (gpu::pipeline* pipeline : {&m_trace_pipeline, &m_resolve_pipeline, &m_hardware_pipeline})
+        m_software_kernel.release(gpu);
+        m_hardware_kernel.release(gpu);
+        if (m_resolve_pipeline.valid())
         {
-            if (pipeline->valid())
-            {
-                gpu.destroy(*pipeline);
-            }
+            gpu.destroy(m_resolve_pipeline);
         }
-        for (gpu::bind_group_layout* layout : {&m_trace_layout, &m_resolve_layout, &m_hardware_layout})
+        for (gpu::bind_group_layout* layout : {&m_resolve_layout, &m_empty_layout})
         {
             if (layout->valid())
             {
                 gpu.destroy(*layout);
             }
         }
-        for (gpu::shader_module* shader : {&m_trace_shader, &m_resolve_vertex, &m_resolve_fragment, &m_hardware_shader})
+        for (gpu::shader_module* shader : {&m_resolve_vertex, &m_resolve_fragment})
         {
             if (shader->valid())
             {
                 gpu.destroy(*shader);
             }
         }
+    }
+
+    path_tracing_map_resolver path_tracer_pass::map_resolver() const
+    {
+        gpu::device* device = m_device;
+        path_tracing_map_resolver resolver{};
+        resolver.texture = [device](gpu::texture texture) { return device->texture_bindless_index(texture); };
+        resolver.sampler = [device](gpu::texture texture, gpu::sampler sampler) {
+            return sampler.valid() ? device->sampler_bindless_index(sampler)
+                                   : device->texture_sampler_bindless_index(texture);
+        };
+        return resolver;
     }
 
     gpu::buffer path_tracer_pass::storage_buffer(const void* data, size_t size, const char* debug_name)
@@ -292,10 +361,11 @@ namespace rendering_engine
     {
         m_instances.clear();
         uint32_t skipped = 0;
+        const path_tracing_map_resolver resolver = map_resolver();
         for (const mesh_proxy& proxy : m_world->meshes())
         {
             path_tracing_instance instance{};
-            if (path_tracing_instance_of(proxy, instance, skipped, build))
+            if (path_tracing_instance_of(proxy, instance, skipped, build, m_maps ? &resolver : nullptr))
             {
                 m_instances.push_back(instance);
             }
@@ -329,6 +399,13 @@ namespace rendering_engine
                 storage_buffer(scene.materials.data(),
                                scene.materials.size() * sizeof(path_tracing_material_record),
                                "path tracer materials"));
+        if (m_maps)
+        {
+            replace(m_texcoords,
+                    storage_buffer(scene.texcoords.data(),
+                                   scene.texcoords.size() * sizeof(path_tracing_texcoord),
+                                   "path tracer texture coordinates"));
+        }
         m_node_count = static_cast<uint32_t>(scene.nodes.size());
         LOG_DBG("path tracer: traced scene of %zu triangles in %zu nodes, %zu materials",
                 scene.triangles.size(),
@@ -339,9 +416,10 @@ namespace rendering_engine
     bool path_tracer_pass::update_instance_materials()
     {
         m_instance_records.clear();
+        const path_tracing_map_resolver resolver = map_resolver();
         for (const material* m : m_hardware->instance_materials())
         {
-            m_instance_records.push_back(pack_path_tracing_material(m));
+            m_instance_records.push_back(pack_path_tracing_material(m, m_maps ? &resolver : nullptr));
         }
         uint64_t signature = 14695981039346656037ull;
         mix_bytes(
@@ -400,12 +478,12 @@ namespace rendering_engine
         if (hardware)
         {
             if (!m_hardware->top_level().valid() || !m_hardware->surfaces().valid() || !m_hardware->normals().valid() ||
-                !update_instance_materials())
+                (m_maps && !m_hardware->texcoords().valid()) || !update_instance_materials())
             {
                 return;
             }
         }
-        else if (!m_triangles.valid() || !m_nodes.valid() || !m_materials.valid())
+        else if (!m_triangles.valid() || !m_nodes.valid() || !m_materials.valid() || (m_maps && !m_texcoords.valid()))
         {
             return;
         }
@@ -476,7 +554,7 @@ namespace rendering_engine
         {
             state.release_groups();
             gpu::bind_group_descriptor trace_group{};
-            trace_group.layout = hardware ? m_hardware_layout : m_trace_layout;
+            trace_group.layout = hardware ? m_hardware_kernel.layout : m_software_kernel.layout;
             trace_group.entries.push_back(
                 buffer_slot(0, gpu::binding_kind::uniform_buffer, gpu.upload_buffer(), sizeof(trace_params)));
             if (hardware)
@@ -504,6 +582,11 @@ namespace rendering_engine
             sky_value.kind = gpu::binding_kind::texture;
             sky_value.texture_value = sky;
             trace_group.entries.push_back(sky_value);
+            if (m_maps)
+            {
+                trace_group.entries.push_back(buffer_slot(
+                    8, gpu::binding_kind::storage_buffer, hardware ? m_hardware->texcoords() : m_texcoords));
+            }
             state.trace_group = gpu.create_bind_group(trace_group);
 
             gpu::bind_group_descriptor resolve_group{};
@@ -547,8 +630,12 @@ namespace rendering_engine
         if (m_trace)
         {
             auto pass = encoder.begin_compute_pass();
-            pass->set_pipeline(m_hardware != nullptr ? m_hardware_pipeline : m_trace_pipeline);
+            pass->set_pipeline(m_hardware != nullptr ? m_hardware_kernel.pipeline : m_software_kernel.pipeline);
             pass->set_bind_group(0, state.trace_group, {&m_trace_offset, 1});
+            if (m_maps)
+            {
+                pass->set_bind_group(gpu::bindless_group, m_device->bindless_bind_group(), {});
+            }
             pass->dispatch((state.width + 7) / 8, (state.height + 7) / 8, 1);
             pass->end();
             state.samples += std::max(m_settings.samples_per_frame, 1u);

@@ -1593,7 +1593,11 @@ jobs:
       # scene (lavapipe has ray queries); check_furnace.py fails unless the
       # sphere is as bright as the sky within its tolerance and the rerun is
       # the same bytes. The two traversals then trace the area shadow fixture,
-      # whose images must agree within a PSNR and SSIM.
+      # whose images must agree within a PSNR and SSIM, and the textured
+      # fixture (tests/fixtures/path_tracer_textured), whose hits read their
+      # maps through the bindless tables: check_textured.py fails unless the
+      # floor shows its albedo map's checker and the box its emissive map's
+      # stripes, and the two images must agree as well.
       - name: Check the path tracer's white furnace and its two traversals
         if: matrix.name == 'linux-gcc-tools'
         timeout-minutes: 10
@@ -1620,6 +1624,14 @@ jobs:
               --screenshot "traced-${traversal}.png" 2>&1 | tee "traced-${traversal}.log"
           done
           python3 scripts/compare_capture.py metric traced-software.png traced-hardware.png --min-psnr 30 --min-ssim 0.9
+          rm -rf traced-textured
+          cp -r tests/fixtures/path_tracer_textured traced-textured
+          for traversal in software hardware; do
+            trace --project traced-textured --frames 70 --path-trace 64 --path-trace-traversal "${traversal}" \
+              --screenshot "textured-${traversal}.png" 2>&1 | tee "textured-${traversal}.log"
+            python3 tests/fixtures/path_tracer_textured/check_textured.py "textured-${traversal}.png"
+          done
+          python3 scripts/compare_capture.py metric textured-software.png textured-hardware.png --min-psnr 30 --min-ssim 0.9
       # Double-precision positions (tests/fixtures/far_crate): a camera
       # following a spinning crate 100 km out, and the same scene at the
       # origin. The renderer draws the far one relative to a render origin
