@@ -4,9 +4,18 @@
 /**
  * @file ray_tracing_scene.hpp
  * @brief The scene as rays see it: a bottom-level acceleration structure per
- *        mesh geometry the world places, and a top-level structure over
- *        every placed mesh that casts a shadow, built on the GPU each frame
- *        ray-traced effects run (gpu/acceleration_structure.hpp).
+ *        mesh geometry the world places, and a top-level structure over the
+ *        placed meshes a ray sees, built on the GPU each frame ray-traced
+ *        effects run (gpu/acceleration_structure.hpp): the shadow casters,
+ *        and, made for the path tracer, the meshes that cast no shadow too.
+ *
+ * Each instance carries an instance mask (@ref ray_tracing_instance_mask):
+ * a shadow caster both @ref ray_tracing_casters_mask and
+ * @ref ray_tracing_every_mask, a mesh that casts no shadow, which the scene
+ * places only when made for the path tracer's hardware traversal (its
+ * @c shadowless), the second alone. The other effects trace the casters'
+ * bit and meet the shadow casters alone; the path tracer traces the other
+ * and meets every mesh.
  *
  * Made with surfaces, the scene also tells a ray what it hit: each
  * geometry's triangle normals, in object space, are computed on the GPU
@@ -48,12 +57,34 @@ namespace rendering_engine
 
     /**
      * @brief Whether a ray sees @p proxy: a visible, placed, uninstanced
-     *        scene mesh that casts a shadow, drawn from indexed triangle
-     *        geometry whose records start with a position, neither skinned
-     *        nor morphed (their vertex streams move on the GPU, which the
-     *        structure built from the bind pose would not follow).
+     *        scene mesh that casts a shadow (or, with @p shadowless, any
+     *        such mesh), drawn from indexed triangle geometry whose records
+     *        start with a position, neither skinned nor morphed (their
+     *        vertex streams move on the GPU, which the structure built from
+     *        the bind pose would not follow).
      */
-    bool ray_traceable(const mesh_proxy& proxy);
+    ALPHA_API bool ray_traceable(const mesh_proxy& proxy, bool shadowless = false);
+
+    /**
+     * @brief The instance mask of a shadow-casting instance, the one every
+     *        ray-traced effect but the path tracer traces with
+     *        (@c RAY_TRACING_CASTERS in @c shaders/include/ray_tracing_masks.hlsli).
+     */
+    constexpr uint8_t ray_tracing_casters_mask = 0x01;
+
+    /**
+     * @brief The instance mask every instance carries, which the path tracer
+     *        traces with, so it sees the meshes that cast no shadow as well
+     *        (@c RAY_TRACING_EVERY).
+     */
+    constexpr uint8_t ray_tracing_every_mask = 0x02;
+
+    /**
+     * @brief The instance mask @p proxy is placed under: both bits for a
+     *        shadow caster, @ref ray_tracing_every_mask alone for a mesh that
+     *        casts no shadow.
+     */
+    ALPHA_API uint8_t ray_tracing_instance_mask(const mesh_proxy& proxy) noexcept;
 
     /** @brief The frames a geometry's structure is kept after the last frame a ray saw it. */
     constexpr uint64_t ray_tracing_geometry_lifetime = 120;
@@ -151,9 +182,11 @@ namespace rendering_engine
         /**
          * @brief A scene on @p device; with @p surfaces it also keeps the
          *        triangle normals and the instances' surfaces (see the file's
-         *        description).
+         *        description), and with @p shadowless it also places the
+         *        meshes that cast no shadow, masked so that only a ray traced
+         *        with @ref ray_tracing_every_mask meets them.
          */
-        explicit ray_tracing_scene(gpu::device& device, bool surfaces = false);
+        explicit ray_tracing_scene(gpu::device& device, bool surfaces = false, bool shadowless = false);
         ~ray_tracing_scene();
 
         ray_tracing_scene(const ray_tracing_scene&) = delete;
@@ -247,6 +280,7 @@ namespace rendering_engine
         bool reserve_surfaces(uint32_t count);
 
         gpu::device* m_device{nullptr};
+        bool m_shadowless{false};
         std::unordered_map<const mesh_asset*, geometry> m_geometries;
         std::vector<gpu::acceleration_structure_instance> m_instances;
         std::vector<uint64_t> m_instance_keys;

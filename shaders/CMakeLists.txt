@@ -58,6 +58,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     include/ray_traced_reflection_common.hlsli
     include/ray_traced_reflections.hlsli
     include/ray_traced_shadows.hlsli
+    include/ray_tracing_masks.hlsli
     include/reflection_probes.hlsli
     include/reprojection.hlsli
     include/scene_color_copy.hlsli

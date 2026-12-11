@@ -133,11 +133,11 @@ namespace rendering_engine
         return surface;
     }
 
-    bool ray_traceable(const mesh_proxy& proxy)
+    bool ray_traceable(const mesh_proxy& proxy, bool shadowless)
     {
         const mesh_description& source = proxy.source;
-        if (!proxy.visible || !source.casts_shadow || source.overlay || !source.placed || source.instanced ||
-            !proxy.joints.empty() || source.mesh == nullptr)
+        if (!proxy.visible || (!source.casts_shadow && !shadowless) || source.overlay || !source.placed ||
+            source.instanced || !proxy.joints.empty() || source.mesh == nullptr)
         {
             return false;
         }
@@ -160,12 +160,19 @@ namespace rendering_engine
                mesh.vertex_count != 0 && mesh.vertex_stride >= 3 * sizeof(float) && mesh.morph_target_count == 0;
     }
 
+    uint8_t ray_tracing_instance_mask(const mesh_proxy& proxy) noexcept
+    {
+        return proxy.source.casts_shadow ? static_cast<uint8_t>(ray_tracing_casters_mask | ray_tracing_every_mask)
+                                         : ray_tracing_every_mask;
+    }
+
     uint32_t ray_tracing_instance_capacity(uint32_t instances) noexcept
     {
         return std::bit_ceil(std::max(instances, ray_tracing_min_instance_capacity));
     }
 
-    ray_tracing_scene::ray_tracing_scene(gpu::device& device, bool surfaces) : m_device(&device)
+    ray_tracing_scene::ray_tracing_scene(gpu::device& device, bool surfaces, bool shadowless)
+        : m_device(&device), m_shadowless(shadowless)
     {
         if (surfaces)
         {
@@ -414,7 +421,7 @@ namespace rendering_engine
         for (std::size_t position = 0; position < proxies.size(); ++position)
         {
             const mesh_proxy& proxy = proxies[position];
-            if (!ray_traceable(proxy))
+            if (!ray_traceable(proxy, m_shadowless))
             {
                 continue;
             }
@@ -439,6 +446,7 @@ namespace rendering_engine
             // A shadow ray is blocked by either side of a triangle, as the
             // shadow maps render both.
             instance.flags = gpu::instance_cull_disable;
+            instance.mask = ray_tracing_instance_mask(proxy);
             instance.bottom_level = structure;
             m_instances.push_back(instance);
             const mesh_proxy_handle handle = world.mesh_at(position);

@@ -10,10 +10,12 @@
  *        @c shaders/passes/path_trace.hlsl reads them. Device-free and
  *        unit-tested.
  *
- * Each placed, visible scene mesh whose geometry kept its triangles
- * (@c mesh_asset::trace_triangles) adds them, placed by its world matrix;
- * a skinned or morphed mesh, and one whose geometry kept none, is left out
- * and counted. A material is read as the standard material's factors
+ * Each mesh a ray of the hardware scene would see, shadow caster or not
+ * (@c ray_traceable with its @c shadowless), whose geometry kept its
+ * triangles (@c mesh_asset::trace_triangles) adds them, placed by its world
+ * matrix, so both traversals trace the same meshes; a skinned or morphed
+ * mesh is left out and counted, as is one whose geometry kept none. A
+ * material is read as the standard material's factors
  * (@ref pack_path_tracing_material: its maps are not sampled), any other
  * material as a grey diffuse surface. The scene's signature changes with
  * anything the image depends on, so the tracer restarts its accumulation
@@ -106,10 +108,13 @@ namespace rendering_engine
 
     /**
      * @brief The instance @p proxy adds to the scene, or false, leaving
-     *        @p out, where it adds none: hidden, drawn by the overlay or
-     *        instanced, skinned or morphed (@p skinned_or_morphed counts
-     *        those), or, with @p needs_triangles, its geometry kept no
-     *        triangles (a tracer that walks the hardware scene needs none).
+     *        @p out, where it adds none: skinned or morphed
+     *        (@p skinned_or_morphed counts those), one a ray of the hardware
+     *        scene would not see whether it casts a shadow or not (hidden,
+     *        drawn by the overlay, instanced or unplaced, or of geometry the
+     *        hardware scene does not build), or, with @p needs_triangles, its
+     *        geometry kept no triangles (a tracer that walks the hardware
+     *        scene needs none).
      */
     ALPHA_API bool path_tracing_instance_of(const mesh_proxy& proxy,
                                             path_tracing_instance& out,

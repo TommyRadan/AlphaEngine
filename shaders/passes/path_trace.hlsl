@@ -34,6 +34,7 @@
 
 #include "include/bindings.hlsli"
 #include "include/path_tracing_brdf.hlsli"
+#include "include/ray_tracing_masks.hlsli"
 #include "include/traced_lights.hlsli"
 
 struct Params
@@ -134,7 +135,7 @@ bool find_hit(float3 origin, float3 direction, out Hit hit)
     ray.TMin = 0.0;
     ray.TMax = 1e30;
     RayQuery<RAY_FLAG_FORCE_OPAQUE> query;
-    query.TraceRayInline(u_scene, 0, 0xff, ray);
+    query.TraceRayInline(u_scene, 0, RAY_TRACING_EVERY, ray);
     while (query.Proceed())
     {
     }
@@ -161,7 +162,7 @@ bool occluded(float3 origin, float3 direction, float far)
     ray.TMin = 0.0;
     ray.TMax = far;
     RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_FORCE_OPAQUE> query;
-    query.TraceRayInline(u_scene, 0, 0xff, ray);
+    query.TraceRayInline(u_scene, 0, RAY_TRACING_EVERY, ray);
     while (query.Proceed())
     {
     }
