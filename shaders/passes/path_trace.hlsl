@@ -396,8 +396,10 @@ void frame_of(float3 n, out float3 t, out float3 b)
                 throughput /= survive;
             }
         }
-        // A NaN or an infinity from a degenerate surface is dropped, never summed.
-        if (all(isfinite(radiance)))
+        // A NaN or an infinity from a degenerate surface is dropped, never
+        // summed: its exponent bits are all set. From the bit pattern, as
+        // WGSL has no isfinite().
+        if (all((asuint(radiance) & 0x7f800000u) != 0x7f800000u))
         {
             sum += radiance;
         }
