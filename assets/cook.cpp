@@ -66,6 +66,7 @@
 #include <assets/sequence.hpp>
 #include <assets/sound_container.hpp>
 #include <assets/state_tree.hpp>
+#include <assets/strands.hpp>
 #include <assets/string_table.hpp>
 #include <assets/terrain.hpp>
 #include <assets/texture_decode.hpp>
@@ -279,6 +280,15 @@ namespace assets
                 if (surface_cards)
                 {
                     primitive.geometry.surface_cards = build_mesh_surface_cards(primitive.geometry, card_options);
+                }
+            }
+            // The strands' roots name the triangles of the scalp as the cook
+            // reordered them.
+            for (gltf_strands& strands : document.strands)
+            {
+                if (strands.scalp != gltf_npos && strands.scalp < document.primitives.size())
+                {
+                    bind_strand_roots(strands.strands, document.primitives[strands.scalp].geometry);
                 }
             }
             // Each animation is compressed within the meta's error bound (or
@@ -556,7 +566,8 @@ namespace assets
             if (importer == "behavior_tree" || importer == "env_query" || importer == "state_tree" ||
                 importer == "world" || importer == "material_graph" || importer == "visual_script" ||
                 importer == "sequence" || importer == "particle_effect" || importer == "sound" || importer == "music" ||
-                importer == "dialogue" || importer == "audio_graph" || importer == "face" || importer == "visemes")
+                importer == "dialogue" || importer == "audio_graph" || importer == "face" || importer == "visemes" ||
+                importer == "groom")
             {
                 std::string text;
                 std::string error;
@@ -637,6 +648,11 @@ namespace assets
                 if (importer == "visual_script" && !generate_visual_script(text, label, error).has_value())
                 {
                     LOG_ERR("cook: %s is not a visual script: %s", label.c_str(), error.c_str());
+                    return false;
+                }
+                if (importer == "groom" && !parse_groom(text, error).has_value())
+                {
+                    LOG_ERR("cook: %s is not a groom: %s", label.c_str(), error.c_str());
                     return false;
                 }
                 if (importer == "particle_effect" && !parse_particle_effect(text, label, &error).has_value())

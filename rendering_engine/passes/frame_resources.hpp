@@ -409,6 +409,13 @@ namespace rendering_engine
     struct volume_proxy;
     struct volume_grid_pack;
     struct fluid_frame_entry;
+    struct hair_frame_entry;
+
+    /** @brief The strand hair the renderer stepped this frame (see @c hair/hair_simulator.hpp), with its buffers. */
+    struct hair_data
+    {
+        const std::vector<hair_frame_entry>* entries{nullptr};
+    };
 
     /** @brief The grid fluids the renderer stepped this frame (see @c volumes/fluid_simulator.hpp), with their
      * textures. */
@@ -676,6 +683,11 @@ namespace rendering_engine
         // renderer before any pass records and published while one is
         // drawn; the volumetric fog pass marches the nearest in view.
         inline constexpr resource_key<fluid_data> fluids{"fluids"};
+
+        // The strand hair (hair/hair_simulator.hpp), stepped by the renderer
+        // before any pass records and published while any is drawn: each
+        // hair's render strands' points in render space.
+        inline constexpr resource_key<hair_data> hair{"hair"};
 
         // The IES profile atlas (lighting/light_profiles.hpp), published by
         // the renderer while a light names a profile; the scene pass packs

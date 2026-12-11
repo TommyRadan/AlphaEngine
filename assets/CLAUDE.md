@@ -105,6 +105,10 @@ It holds:
 - sparse volumes (`volume_grid.hpp`: the grids of a NanoVDB file, `.nvdb`, which the asset database claims for the `volume` importer and the cook checks and ships as it is; `read_volume` reads an uncompressed file of NanoVDB's major version 32 and grids of 32-bit floats, refusing any other with the reason (an OpenVDB `.vdb` file is converted with NanoVDB's `nanovdb_convert`),
   each grid's buffer kept as NanoVDB wrote it, in 32-bit words, which PNanoVDB (`vendor/pnanovdb/`, Apache-2.0) reads on the CPU here and in the shaders alike;
   `volume_value` reads a voxel and `sample_volume_index` and `sample_volume_world` blend the eight around a point trilinearly, the CPU twins of the shaders' sampling);
+- strands (`strands.hpp`: strand hair and fur as runs of points from root to tip with a radius per point, each root bound to a triangle of the mesh it grows from by the triangle and its barycentrics, `bind_strand_roots`;
+  the guides simulated in the render strands' place, picked over the roots by farthest-point sampling, each strand weighted by its three nearest, `make_strand_asset`;
+  the glTF importer reads a mesh's LINES and LINE_STRIP primitives as its `gltf_strands`, bound to the first of its TRIANGLES primitives it imports, a LINES primitive's segments chained by shared index and a `_RADIUS` attribute giving the radii, and the cooked model carries them, bound again to that primitive once the cook has reordered its triangles;
+  a groom, a `.groom.json` file of the `groom` importer, which the cook checks and copies, read by `parse_groom`, grows strands over a scalp's triangles by area with a length, a density, a comb, clumps and a curl, all drawn from its seed, `grow_groom`);
 - material graphs (`material_graph.hpp`: a lit material as nodes — the fragment's inputs, constants, parameters, textures, math and keyword switches
   — read from a `.matgraph.json` file under a content root's `shaders/`, which the asset database claims for the `material_graph` importer and the cook checks and copies;
   `generate_material_graph` checks the graph and writes the HLSL of its material template and its declarations,
@@ -203,7 +207,8 @@ It holds:
   - the node hierarchy with each node's default morph-target weights,
   - skins,
   - animation channels (translation, rotation, scale and morph-target weights),
-  - each primitive's morph targets in `mesh_data::morph_targets` (`morph_targets.hpp`: which geometry can be morphed, the reach of its targets, and the CPU blend the GPU's morph pass is held to).
+  - each primitive's morph targets in `mesh_data::morph_targets` (`morph_targets.hpp`: which geometry can be morphed, the reach of its targets, and the CPU blend the GPU's morph pass is held to),
+  - each mesh's line primitives as strands (`gltf_strands`, `strands.hpp`).
 
 With the engine's physics it also builds navigation meshes (`navmesh_build.hpp`, namespace `assets::navmesh`, on Recast and Detour): the tiles of a mesh,
 each built on its own from triangles in the engine's coordinates into the Detour tile data the runtime's navigation holds (`plan_tiles`, `tiles_touching`, `build_tile`; `to_recast` / `from_recast` turn the engine's +Z up into Recast's +Y up;

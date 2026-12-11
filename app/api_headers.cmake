@@ -54,6 +54,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     assets/sequence.hpp
     assets/sound_container.hpp
     assets/state_tree.hpp
+    assets/strands.hpp
     assets/string_table.hpp
     assets/surface_cards.hpp
     assets/tangent.hpp
@@ -153,6 +154,8 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     rendering_engine/gpu/types.hpp
     rendering_engine/gpu_profiler.hpp
     rendering_engine/graphics_settings.hpp
+    rendering_engine/hair/hair.hpp
+    rendering_engine/hair/hair_simulation.hpp
     rendering_engine/lighting/ambient_light.hpp
     rendering_engine/lighting/atmosphere.hpp
     rendering_engine/lighting/clouds.hpp

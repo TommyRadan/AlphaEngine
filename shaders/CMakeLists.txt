@@ -129,6 +129,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/gtao.hlsl
     passes/gtao_temporal.hlsl
     passes/gtao_upsample.hlsl
+    passes/hair_simulation.hlsl
     passes/ibl_brdf_lut.hlsl
     passes/ibl_irradiance.hlsl
     passes/ibl_prefilter.hlsl

@@ -236,11 +236,12 @@ TEST_CASE("model animation: a cooked model carries its humanoid rig, and an earl
     CHECK(cooked.humanoid == source.humanoid);
 
     // Version 9 ends where the rig would start (without the face rig's
-    // absent byte after it), and reads as a model with none.
+    // absent byte, the strands' empty count and each node's strands after
+    // it), and reads as a model with none.
     assets::gltf_document plain = source;
     plain.humanoid = assets::humanoid_map{};
     std::vector<std::byte> version_9 = assets::write_cooked_model(plain, core::os::utf8_path("/content"));
-    version_9.resize(version_9.size() - sizeof(uint32_t) - 1);
+    version_9.resize(version_9.size() - sizeof(uint32_t) - 1 - sizeof(uint32_t) - 3 * sizeof(uint64_t));
     const uint32_t nine = 9;
     std::memcpy(version_9.data() + 8, &nine, sizeof(nine));
     const assets::gltf_document earlier = assets::read_cooked_model(as_text(version_9), "models/walker.glb", no_image);
