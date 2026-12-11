@@ -66,6 +66,33 @@ namespace
         return std::make_shared<const assets::animation_texture>(std::move(*baked));
     }
 
+    // The strip with a walk, its root joint (node 1) carried a metre along X
+    // and half a metre along Z over a second, and its texture baked in place.
+    assets::gltf_document walking_strip()
+    {
+        assets::gltf_document document = strip();
+        assets::gltf_animation walk;
+        walk.name = "walk";
+        assets::gltf_node_track root;
+        root.node = 1;
+        root.translation.keys = {{0.0f, math::vec3{0.0f, 0.0f, 0.0f}}, {1.0f, math::vec3{1.0f, 0.0f, 0.5f}}};
+        walk.tracks.push_back(root);
+        document.animations.push_back(walk);
+        return document;
+    }
+
+    std::shared_ptr<const assets::animation_texture> bake_in_place(const assets::gltf_document& document)
+    {
+        assets::animation_texture_source source;
+        source.model = strip_path().generic_string();
+        source.clips = {"walk"};
+        source.in_place = true;
+        std::string error;
+        std::optional<assets::animation_texture> baked = assets::bake_animation_texture(source, document, &error);
+        REQUIRE_MESSAGE(baked.has_value(), error);
+        return std::make_shared<const assets::animation_texture>(std::move(*baked));
+    }
+
     std::shared_ptr<const rendering_engine::gltf_model> model()
     {
         auto loaded = std::make_shared<rendering_engine::gltf_model>();
@@ -155,7 +182,7 @@ function crowd:on_start()
     local instances = self.node:add_component("animated_instances", { animation = self.animation })
     self.first = instances:add(vec3(1, 2, 0), "sway", 2.0, 0.5)
     self.second = instances:add(vec3(4, 0, 0), 1, 1.0, 0.0, true, 90)
-    self.unknown = instances:add(vec3(0, 0, 0), "dance") == nil
+    self.unknown = instances:add(vec3(0, 0, 0), "dance") == nil and instances:add(vec3(0, 0, 0), 99) == nil
     instances:play(self.second, "sway", 0, 0.25)
     instances:set_speed(self.second, 0.5)
     instances:set_placement(self.first, vec3(3, 2, 0), 45)
@@ -351,4 +378,122 @@ TEST_CASE("animated instances component: a script adds the crowd, places instanc
     // Saved with its settings and its texture's reference, as a scene file holds it.
     const runtime::type_info* type = runtime::default_type_registry().find("animated_instances");
     REQUIRE(type != nullptr);
+}
+
+TEST_CASE("animated instances component: a character of a clip baked in place walks on the spot its copy stands on")
+{
+    scene_fixture fixture;
+    runtime::node& owner = fixture.scene.create_node(core::string_id{"crowd"});
+    runtime::animated_instances_component* added = owner.add_component(runtime::animated_instances_component{});
+    REQUIRE(added != nullptr);
+    runtime::animated_instances_component& crowd = *added;
+    crowd.near_count = 1;
+    crowd.near_distance = 5.0f;
+    const assets::gltf_document document = walking_strip();
+    const std::shared_ptr<const assets::animation_texture> texture = bake_in_place(document);
+    auto loaded = std::make_shared<rendering_engine::gltf_model>();
+    loaded->document = document;
+    crowd.set_sources(texture, loaded, "walking strip");
+    const std::size_t walk = crowd.find_clip("walk");
+    REQUIRE(walk == 0);
+
+    // The clip's travel, in the node's space: the file's X and Z stood up.
+    const math::vec3 velocity = crowd.clip_velocity(walk);
+    CHECK(math::length(velocity) == doctest::Approx(std::sqrt(1.25f)));
+    CHECK(velocity.z == doctest::Approx(0.0f));
+
+    const math::trs placement = at(1.0f, 0.0f);
+    const std::size_t copy = crowd.add_instance(placement, walk, 1.0f, 0.5f);
+    const math::vec3 viewer{0.0f, -2.0f, 0.0f};
+    crowd.update_hand_offs(owner, viewer);
+    fixture.scene.apply_deferred();
+    crowd.update_hand_offs(owner, viewer);
+    REQUIRE(crowd.is_handed(copy));
+
+    // The character stands back by the travel its clip has taken it, so the
+    // root the animator carries forward lands where the copy's stands.
+    const auto stands_at = [&](float time)
+    {
+        const math::dvec3 position = crowd.character(copy)->transform.get_position();
+        const math::vec3 expected = placement.translation - velocity * time;
+        CHECK(position.x == doctest::Approx(expected.x).epsilon(1e-4));
+        CHECK(position.y == doctest::Approx(expected.y).epsilon(1e-4));
+        CHECK(position.z == doctest::Approx(expected.z).epsilon(1e-4));
+    };
+    stands_at(0.5f);
+    runtime::animator_component* animator = animator_of(crowd, copy);
+    REQUIRE(animator != nullptr);
+    animator->advance(0.25);
+    crowd.advance(0.25);
+    crowd.update_hand_offs(owner, viewer);
+    stands_at(0.75f);
+
+    // The copy's pose on the GPU is the character's with its travel taken off.
+    std::vector<math::mat4> raw;
+    animator->animated_model_pose(raw);
+    std::vector<math::mat4> gpu_pose;
+    assets::sample_animation_palette(*texture, walk, 0.75f, true, gpu_pose);
+    CHECK(gpu_pose[0].m[12] == doctest::Approx(raw[1].m[12] - texture->clips[walk].drift.x * 0.75f).epsilon(1e-3));
+    CHECK(gpu_pose[0].m[14] == doctest::Approx(raw[1].m[14] - texture->clips[walk].drift.z * 0.75f).epsilon(1e-3));
+}
+
+TEST_CASE("animated instances component: the pool spawns again what was destroyed, grows with its count and is no "
+          "part of a clone")
+{
+    scene_fixture fixture;
+    runtime::node& owner = fixture.scene.create_node(core::string_id{"crowd"});
+    runtime::animated_instances_component* added = owner.add_component(runtime::animated_instances_component{});
+    REQUIRE(added != nullptr);
+    runtime::animated_instances_component& crowd = *added;
+    crowd.near_count = 1;
+    crowd.near_distance = 5.0f;
+    // A release nearer than the hand-off is taken as the hand-off's.
+    crowd.release_distance = 1.0f;
+    crowd.set_sources(bake(), model(), "strip");
+    const std::size_t sway = crowd.find_clip("sway");
+    CHECK(crowd.add_instance(at(0.0f, 0.0f), 7) == runtime::animated_instances_component::no_instance);
+    const std::size_t first = crowd.add_instance(at(0.0f, 1.0f), sway);
+    const std::size_t second = crowd.add_instance(at(0.0f, -1.0f), sway);
+    const math::vec3 viewer{-3.0f, 0.0f, 0.0f};
+    const auto update = [&]
+    {
+        crowd.update_hand_offs(owner, viewer);
+        fixture.scene.apply_deferred();
+        crowd.update_hand_offs(owner, viewer);
+    };
+    update();
+    REQUIRE(crowd.is_handed(first) != crowd.is_handed(second));
+    const std::size_t handed = crowd.is_handed(first) ? first : second;
+    // Within the hand-off's reach, it stays handed however often it is asked.
+    crowd.update_hand_offs(owner, viewer);
+    crowd.update_hand_offs(owner, viewer);
+    CHECK(crowd.is_handed(handed));
+
+    // The characters stand at the scene's root, so a clone of the crowd
+    // holds none of them.
+    CHECK(owner.children().empty());
+    runtime::node& copy = fixture.scene.clone(owner);
+    CHECK(copy.children().empty());
+    runtime::animated_instances_component* cloned = copy.get_component<runtime::animated_instances_component>();
+    REQUIRE(cloned != nullptr);
+    // A clone takes the settings, as a scene file saves them, and none of
+    // the copies, which code places at run time.
+    CHECK(cloned->near_count == 1);
+    CHECK(cloned->instance_count() == 0);
+
+    // A character something destroys gives its copy back, and is spawned again.
+    fixture.scene.destroy_node(*crowd.character(handed));
+    fixture.scene.apply_deferred();
+    crowd.update_hand_offs(owner, viewer);
+    CHECK_FALSE(crowd.is_handed(first));
+    CHECK_FALSE(crowd.is_handed(second));
+    fixture.scene.apply_deferred();
+    crowd.update_hand_offs(owner, viewer);
+    CHECK(crowd.is_handed(first) != crowd.is_handed(second));
+
+    // A larger pool spawns the rest.
+    crowd.near_count = 2;
+    update();
+    CHECK(crowd.is_handed(first));
+    CHECK(crowd.is_handed(second));
 }

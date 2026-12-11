@@ -491,7 +491,9 @@
  *   @c is_playing(); for a GPU-animated crowd (@c "animated_instances"),
  *   instances numbered from 1: @c add(position[, clip[, speed[, time[,
  *   loop[, yaw]]]]]) (a clip by name or number; the new instance's number,
- *   @c nil for an unknown clip), @c set_placement(i, position[, yaw[,
+ *   @c nil for a clip the texture lacks), @c velocity(clip) (the travel a
+ *   second a clip baked in place carries a copy, in the node's space, a
+ *   @c vec3), @c set_placement(i, position[, yaw[,
  *   scale]]) (@c yaw in degrees about +Z), @c position(i), @c play(i, clip[,
  *   fade[, time[, loop]]]), @c set_speed(i, speed), @c speed(i),
  *   @c time(i), @c clip(i) (its name), @c count(), @c clear(),

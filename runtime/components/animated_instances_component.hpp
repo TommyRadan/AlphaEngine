@@ -80,9 +80,13 @@ namespace runtime
      * **Hand-off.** Up to @ref near_count instances nearest the viewer (the
      * active camera, or the point @ref set_viewer gives), within
      * @ref near_distance, are drawn by full characters instead: the model
-     * instantiated under a node of its own, kept hidden in a pool of that
-     * many, placed where the instance stands, its animator playing the same
-     * clip at the same time and speed, so the pose does not pop. An instance
+     * instantiated under a node of its own at the scene's root (so a clone of
+     * the crowd's node copies none of them), kept hidden in a pool of that
+     * many, spawned again when something destroys one and grown when the
+     * count grows, placed where the instance stands every update, its animator
+     * playing the same clip at the same time and speed, so the pose does not
+     * pop; a clip baked in place steps the character back by the travel its
+     * clip has taken it, so it walks on the spot as its copy does. An instance
      * whose character falls behind @ref release_distance is handed back the
      * clip and time its animator plays then (by name; one the texture lacks
      * keeps the instance's own). While an instance is handed, its record is
@@ -90,13 +94,16 @@ namespace runtime
      * (IK, ragdolls, a look at the player: whatever a full animator does).
      *
      * Every frame the render extraction (@ref extract) brings the draws up to
-     * the instances. Not saved: the instances, which code and scripts place
-     * at run time.
+     * the instances. Not saved, nor copied by a clone of the node: the
+     * instances, which code and scripts place at run time.
      */
     struct ALPHA_API animated_instances_component
     {
         /** @brief Index of no clip, as @ref find_clip answers an unknown name. */
         static constexpr std::size_t no_clip = static_cast<std::size_t>(-1);
+
+        /** @brief Index of no instance, as @ref add_instance answers a clip the texture lacks. */
+        static constexpr std::size_t no_instance = static_cast<std::size_t>(-1);
 
         /** @brief The glTF model drawn: a path, or a GUID of the asset database. */
         std::string model;
@@ -113,7 +120,10 @@ namespace runtime
         /** @brief How near the viewer, in metres, an instance is handed to a character. */
         float near_distance{10.0f};
 
-        /** @brief How far from the viewer, in metres, a character hands its instance back. */
+        /**
+         * @brief How far from the viewer, in metres, a character hands its
+         *        instance back; never nearer than @ref near_distance.
+         */
         float release_distance{12.5f};
 
         /** @brief Whether the instances cast shadows. */
@@ -133,9 +143,13 @@ namespace runtime
          * @brief Draws @p texture's clips over @p model in place of what
          *        @ref model and @ref animation name. Either may be null: the
          *        instances then keep time with nothing drawn or handed.
+         *        @p reference names the texture's upload in the asset cache, so
+         *        crowds of one texture share it; each call without one uploads
+         *        it apart.
          */
         void set_sources(std::shared_ptr<const assets::animation_texture> texture,
-                         std::shared_ptr<const rendering_engine::gltf_model> model);
+                         std::shared_ptr<const rendering_engine::gltf_model> model,
+                         std::string_view reference = {});
 
         /** @brief The animation texture the instances play, or null before it loaded. */
         const assets::animation_texture* texture() const noexcept;
@@ -144,9 +158,19 @@ namespace runtime
         std::size_t find_clip(std::string_view name) const noexcept;
 
         /**
+         * @brief How far a second clip @p clip carries a copy at speed 1 and
+         *        an unturned placement, in the node's space: the travel a bake
+         *        in place took off it (@ref assets::animation_texture_clip::drift),
+         *        which the code that places the copies moves them by; zero for a
+         *        clip not baked in place.
+         */
+        core::math::vec3 clip_velocity(std::size_t clip) const noexcept;
+
+        /**
          * @brief Adds an instance at @p placement playing clip @p clip from
          *        @p time seconds into it at @p speed, looping or held at its
-         *        end; returns its index.
+         *        end; returns its index, or @ref no_instance for a clip the
+         *        loaded texture lacks.
          */
         std::size_t add_instance(const core::math::trs& placement,
                                  std::size_t clip = 0,
@@ -220,7 +244,11 @@ namespace runtime
          */
         void update_hand_offs(node& owner, const core::math::vec3& viewer);
 
-        /** @brief The world-space box around every instance the GPU draws, as the last extraction placed them. */
+        /**
+         * @brief The box around every instance the GPU draws, as the last
+         *        extraction placed them, in its render world's render space
+         *        (rendering_engine/render_origin.hpp).
+         */
         std::optional<core::math::aabb> world_bounds() const noexcept;
 
         void on_attach(node& owner);
@@ -246,7 +274,9 @@ namespace runtime
         // Spawns the character pool, at the scene's next deferred commands.
         void request_characters(node& owner);
         void spawn_characters(node& owner);
-        void hand_to_character(std::size_t index, std::size_t slot);
+        void hand_to_character(node& owner, std::size_t index, std::size_t slot);
+        // Places instance @p index's character where its copy stands.
+        void place_character(node& owner, std::size_t index);
         void take_back(std::size_t index);
         // The clip time of instance @p data at the animation time.
         float clip_time(const instance& data) const;

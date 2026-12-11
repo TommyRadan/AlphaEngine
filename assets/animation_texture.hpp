@@ -27,11 +27,13 @@
  * each clip, 30 by default, between 1 and 240; @c kind, @c "palette" (the
  * default) or @c "vertices"; @c in_place, when true, bakes each clip in
  * place: the skin's root joint (the first of its joints whose parent is
- * not one of them, a character's hips) loses the drift across the ground
- * its clip carries it by, the straight line from where the clip starts it
- * to where it ends it along the file's horizontal axes (X and Z, +Y up),
- * keeping every other motion, so a copy walks on the spot and the code
- * that places it moves it (false by default).
+ * not one of them, a character's hips), and everything under it, loses
+ * the drift across the ground its clip carries it by, the straight line
+ * from where the clip starts the joint to where it ends it in the model's
+ * space, along its ground (X and Z: glTF's +Y is up, whatever the joint's
+ * parents turn it by), keeping every other motion, so a copy walks on the
+ * spot and the code that places it moves it at the travel each clip
+ * records (@ref animation_texture_clip::drift; false by default).
  *
  * **Palette textures** hold, for every frame of every clip, the joint
  * palette the mesh is skinned with, as the CPU animator gives it
@@ -134,6 +136,12 @@ namespace assets
         std::uint32_t frame_count{0};
         /** @brief The box of the mesh over its frames, in the mesh's space. */
         core::math::aabb bounds{};
+        /**
+         * @brief The travel across the ground, in metres a second of the
+         *        clip, that a bake in place took off it, in the model's space
+         *        (+Y up); zero for a clip not baked in place.
+         */
+        core::math::vec3 drift{};
 
         /** @brief Seconds between two of its rows. */
         float frame_step() const noexcept
