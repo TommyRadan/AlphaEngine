@@ -399,6 +399,7 @@ namespace rendering_engine
     {
         m_instances.clear();
         uint32_t skipped = 0;
+        uint32_t untraced = 0;
         const path_tracing_map_resolver resolver = map_resolver();
         for (const mesh_proxy& proxy : m_world->meshes())
         {
@@ -407,6 +408,22 @@ namespace rendering_engine
             {
                 m_instances.push_back(instance);
             }
+            else if (uint32_t counted = 0; build && path_tracing_instance_of(proxy, instance, counted, false))
+            {
+                // One the hardware scene would hold whose geometry kept no
+                // triangles: uploaded before the tracer ran.
+                ++untraced;
+            }
+        }
+        if (untraced != m_untraced)
+        {
+            if (untraced != 0)
+            {
+                LOG_WRN("path tracer: %u meshes kept no triangles for the software hierarchy and are left out of the "
+                        "traced scene",
+                        untraced);
+            }
+            m_untraced = untraced;
         }
         const uint64_t signature = path_tracing_signature(m_instances);
         if (m_scene_built && signature == m_scene_signature)

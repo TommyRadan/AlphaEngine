@@ -210,6 +210,9 @@ namespace rendering_engine
         bool m_scene_built{false};
         uint32_t m_node_count{0};
         uint32_t m_skipped{0};
+        // The meshes the software hierarchy last left out for keeping no
+        // triangles, warned of when it changes.
+        uint32_t m_untraced{0};
         gpu::buffer m_triangles{};
         gpu::buffer m_nodes{};
         gpu::buffer m_materials{};

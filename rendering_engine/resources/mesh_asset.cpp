@@ -4,14 +4,18 @@
 #include <rendering_engine/resources/mesh_asset.hpp>
 
 #include <array>
+#include <atomic>
 #include <optional>
 #include <utility>
 
+#include <assets/bvh.hpp>
 #include <assets/mesh_data.hpp>
+#include <assets/mesh_distance_field.hpp>
 #include <assets/morph_targets.hpp>
 #include <assets/skin_bounds.hpp>
 #include <rendering_engine/gpu/buffer.hpp>
 #include <rendering_engine/gpu/device.hpp>
+#include <rendering_engine/lighting/path_tracing_scene.hpp>
 #include <rendering_engine/resources/cluster_streaming.hpp>
 
 namespace rendering_engine
@@ -78,6 +82,48 @@ namespace rendering_engine
             return bounds;
         }
         return core::math::aabb{bounds.min + reach->min, bounds.max + reach->max};
+    }
+
+    namespace
+    {
+        std::atomic<bool>& trace_geometry_flag() noexcept
+        {
+            static std::atomic<bool> kept{false};
+            return kept;
+        }
+    } // namespace
+
+    void set_trace_geometry_kept(bool kept) noexcept
+    {
+        trace_geometry_flag().store(kept, std::memory_order_relaxed);
+    }
+
+    bool trace_geometry_kept() noexcept
+    {
+        return trace_geometry_flag().load(std::memory_order_relaxed);
+    }
+
+    void keep_trace_geometry(mesh_asset& mesh, const assets::mesh_data& data, assets::vertex_format format)
+    {
+        // Rigid, indexed geometry whose records lead with a position, as the
+        // hardware scene builds its own from (ray_traceable).
+        const bool positioned = format == assets::vertex_format::position ||
+                                format == assets::vertex_format::position_uv ||
+                                format == assets::vertex_format::position_normal ||
+                                format == assets::vertex_format::position_color_normal ||
+                                format == assets::vertex_format::position_uv_normal ||
+                                format == assets::vertex_format::position_uv_normal_tangent;
+        if (!positioned || data.indices.empty() || !data.morph_targets.empty())
+        {
+            return;
+        }
+        mesh.trace_triangles =
+            std::make_shared<const std::vector<assets::bvh_triangle>>(assets::full_level_triangles(data));
+        std::vector<path_tracing_triangle_uvs> uvs = path_tracing_triangle_uvs_of(data, format);
+        if (!uvs.empty())
+        {
+            mesh.trace_uvs = std::make_shared<const std::vector<path_tracing_triangle_uvs>>(std::move(uvs));
+        }
     }
 
     std::shared_ptr<mesh_asset> upload_mesh(gpu::device& device,
@@ -167,6 +213,13 @@ namespace rendering_engine
                     asset->morph_target_names.push_back(target.name);
                 }
             }
+        }
+
+        // The path tracer's software hierarchy reads the triangles on the
+        // CPU's side, whoever uploads the geometry.
+        if (trace_geometry_kept() && !morphed)
+        {
+            keep_trace_geometry(*asset, data, format);
         }
 
         // Indexed geometry goes into the arena when there is one: its draw

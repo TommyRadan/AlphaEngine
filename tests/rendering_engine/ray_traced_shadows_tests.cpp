@@ -5,7 +5,10 @@
 
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
+#include <filesystem>
 #include <memory>
+#include <string>
 
 #include <assets/vertex.hpp>
 #include <core/math/mat4.hpp>
@@ -15,6 +18,7 @@
 #include <rendering_engine/mesh_proxy.hpp>
 #include <rendering_engine/passes/ray_traced_shadow_pass.hpp>
 #include <rendering_engine/resources/mesh_asset.hpp>
+#include <tests/support/test_support.hpp>
 
 namespace
 {
@@ -144,4 +148,34 @@ TEST_CASE("ray-traced shadows: without ray queries the scene makes no structure 
     re::ray_tracing_scene scene{device};
     CHECK_FALSE(scene.top_level().valid());
     CHECK(scene.instance_count() == 0);
+}
+
+TEST_CASE("ray-traced shadows: a shadow caster carries both instance masks, any other mesh the path tracer's alone")
+{
+    rendering_engine::gpu::backend::null::null_device device;
+    const auto mesh = lit_mesh(device);
+    re::mesh_proxy caster = placed(mesh);
+    CHECK(re::ray_tracing_instance_mask(caster) == (re::ray_tracing_casters_mask | re::ray_tracing_every_mask));
+    re::mesh_proxy shadowless = placed(mesh);
+    shadowless.source.casts_shadow = false;
+    CHECK(re::ray_tracing_instance_mask(shadowless) == re::ray_tracing_every_mask);
+    // The effects that trace the casters' bit never meet the second.
+    CHECK((re::ray_tracing_instance_mask(shadowless) & re::ray_tracing_casters_mask) == 0);
+}
+
+TEST_CASE("ray-traced shadows: the shaders' instance masks are the ones the scene places instances under")
+{
+    const std::string header =
+        tests::read_file(std::filesystem::path{ALPHAENGINE_SOURCE_DIR} / "shaders/include/ray_tracing_masks.hlsli");
+    REQUIRE_FALSE(header.empty());
+    // The value a #define gives @p name, read as an integer.
+    const auto defined = [&header](const std::string& name) -> long
+    {
+        const std::string marker = "#define " + name + " ";
+        const std::size_t at = header.find(marker);
+        REQUIRE(at != std::string::npos);
+        return std::strtol(header.c_str() + at + marker.size(), nullptr, 0);
+    };
+    CHECK(defined("RAY_TRACING_CASTERS") == re::ray_tracing_casters_mask);
+    CHECK(defined("RAY_TRACING_EVERY") == re::ray_tracing_every_mask);
 }

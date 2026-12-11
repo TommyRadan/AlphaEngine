@@ -409,3 +409,43 @@ TEST_CASE("path tracing scene: without the bindless tier the tracer reads its ma
     CHECK(tracer.reads_map_array());
     CHECK(device.pipeline_errors().empty());
 }
+
+TEST_CASE("path tracing scene: a mesh uploaded from mesh data keeps its triangles while the tracer asks for them")
+{
+    rendering_engine::gpu::backend::null::null_device device;
+    assets::mesh_data mesh;
+    const std::vector<assets::vertex_position_uv_normal> vertices{
+        {vec3{0.0f, 0.0f, 0.0f}, core::math::vec2{0.0f, 0.0f}, vec3{0.0f, 0.0f, 1.0f}},
+        {vec3{1.0f, 0.0f, 0.0f}, core::math::vec2{1.0f, 0.0f}, vec3{0.0f, 0.0f, 1.0f}},
+        {vec3{1.0f, 1.0f, 0.0f}, core::math::vec2{1.0f, 1.0f}, vec3{0.0f, 0.0f, 1.0f}}};
+    mesh.vertex_stride = sizeof(assets::vertex_position_uv_normal);
+    mesh.vertex_bytes.resize(vertices.size() * mesh.vertex_stride);
+    std::memcpy(mesh.vertex_bytes.data(), vertices.data(), mesh.vertex_bytes.size());
+    mesh.indices = {0, 1, 2};
+    mesh.format = assets::vertex_format::position_uv_normal;
+
+    // As a component's private mesh, a deformed mesh or a debris piece
+    // uploads it, outside the asset cache.
+    REQUIRE_FALSE(re::trace_geometry_kept());
+    const std::shared_ptr<re::mesh_asset> before = re::upload_mesh(device, mesh, mesh.format);
+    REQUIRE(before != nullptr);
+    CHECK(before->trace_triangles == nullptr);
+
+    re::set_trace_geometry_kept(true);
+    const std::shared_ptr<re::mesh_asset> kept = re::upload_mesh(device, mesh, mesh.format);
+    re::set_trace_geometry_kept(false);
+    REQUIRE(kept != nullptr);
+    REQUIRE(kept->trace_triangles != nullptr);
+    CHECK(kept->trace_triangles->size() == 1);
+    REQUIRE(kept->trace_uvs != nullptr);
+    CHECK((*kept->trace_uvs)[0] == re::path_tracing_triangle_uvs{0.0f, 0.0f, 1.0f, 0.0f, 1.0f, 1.0f});
+
+    // Geometry the hardware scene does not build keeps none either.
+    re::set_trace_geometry_kept(true);
+    assets::mesh_data unindexed = mesh;
+    unindexed.indices.clear();
+    const std::shared_ptr<re::mesh_asset> loose = re::upload_mesh(device, unindexed, unindexed.format);
+    re::set_trace_geometry_kept(false);
+    REQUIRE(loose != nullptr);
+    CHECK(loose->trace_triangles == nullptr);
+}

@@ -289,6 +289,30 @@ namespace rendering_engine
      * Returns null, uploading nothing, when @p data holds no whole vertex
      * record.
      */
+    /**
+     * @brief Whether every mesh uploaded from now on (@ref upload_mesh, the
+     *        asset cache's and those a component, a renderable, a terrain, a
+     *        water surface or the debris uploads for itself alike) keeps the
+     *        triangles of its full level and their texture coordinates on the
+     *        CPU's side (@ref keep_trace_geometry), for the path tracer's
+     *        software hierarchy: the renderer turns it on while its path
+     *        tracer walks that hierarchy (@c asset_cache::set_trace_geometry),
+     *        and off at quit. Process-wide, as the engine is one per process.
+     */
+    ALPHA_API void set_trace_geometry_kept(bool kept) noexcept;
+
+    /** @brief Whether meshes uploaded now keep their triangles (@ref set_trace_geometry_kept). */
+    ALPHA_API bool trace_geometry_kept() noexcept;
+
+    /**
+     * @brief Keeps @p data's full-level triangles in @p mesh
+     *        (@ref mesh_asset::trace_triangles) and their corners' texture
+     *        coordinates (@ref mesh_asset::trace_uvs) where its @p format has
+     *        them, for indexed geometry of no morph target whose records lead
+     *        with a position; leaves @p mesh as it is otherwise.
+     */
+    ALPHA_API void keep_trace_geometry(mesh_asset& mesh, const assets::mesh_data& data, assets::vertex_format format);
+
     ALPHA_API std::shared_ptr<mesh_asset> upload_mesh(gpu::device& device,
                                                       const assets::mesh_data& data,
                                                       assets::vertex_format format,

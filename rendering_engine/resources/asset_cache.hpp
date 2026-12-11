@@ -590,7 +590,9 @@ namespace rendering_engine
          *        for the path tracer's bounding volume hierarchy: the
          *        renderer turns it on while its path tracer runs
          *        (@c graphics_settings::path_tracer). Only indexed, rigid
-         *        geometry whose records lead with a position keeps them.
+         *        geometry whose records lead with a position keeps them. It
+         *        sets @c set_trace_geometry_kept, which every upload reads,
+         *        the meshes uploaded outside the cache among them.
          */
         void set_trace_geometry(bool enabled) noexcept;
 
@@ -648,7 +650,6 @@ namespace rendering_engine
         assets::derived_data_cache* m_derived_data{nullptr};
         std::atomic<bool> m_distance_fields{false};
         std::atomic<bool> m_surface_cards{false};
-        std::atomic<bool> m_trace_geometry{false};
 
         // Builds @p geometry's distance field on the worker pool and sets it
         // on @p asset in pump().

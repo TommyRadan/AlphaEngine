@@ -77,6 +77,13 @@ namespace rendering_engine
      */
     constexpr uint8_t ray_tracing_every_mask = 0x02;
 
+    /**
+     * @brief The instance mask @p proxy is placed under: both bits for a
+     *        shadow caster, @ref ray_tracing_every_mask alone for a mesh that
+     *        casts no shadow.
+     */
+    ALPHA_API uint8_t ray_tracing_instance_mask(const mesh_proxy& proxy) noexcept;
+
     /** @brief The frames a geometry's structure is kept after the last frame a ray saw it. */
     constexpr uint64_t ray_tracing_geometry_lifetime = 120;
 

@@ -180,6 +180,12 @@ namespace rendering_engine
                mesh.vertex_count != 0 && mesh.vertex_stride >= 3 * sizeof(float) && mesh.morph_target_count == 0;
     }
 
+    uint8_t ray_tracing_instance_mask(const mesh_proxy& proxy) noexcept
+    {
+        return proxy.source.casts_shadow ? static_cast<uint8_t>(ray_tracing_casters_mask | ray_tracing_every_mask)
+                                         : ray_tracing_every_mask;
+    }
+
     uint32_t ray_tracing_instance_capacity(uint32_t instances) noexcept
     {
         return std::bit_ceil(std::max(instances, ray_tracing_min_instance_capacity));
@@ -496,8 +502,7 @@ namespace rendering_engine
             // A shadow ray is blocked by either side of a triangle, as the
             // shadow maps render both.
             instance.flags = gpu::instance_cull_disable;
-            instance.mask =
-                proxy.source.casts_shadow ? ray_tracing_casters_mask | ray_tracing_every_mask : ray_tracing_every_mask;
+            instance.mask = ray_tracing_instance_mask(proxy);
             instance.bottom_level = structure;
             m_instances.push_back(instance);
             const mesh_proxy_handle handle = world.mesh_at(position);
