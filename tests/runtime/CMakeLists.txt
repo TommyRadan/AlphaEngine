@@ -33,6 +33,7 @@ target_sources(alpha_tests PRIVATE
     game_module_tests.cpp
     gameplay_tests.cpp
     graph_material_tests.cpp
+    hair_component_tests.cpp
     hlod_scene_tests.cpp
     ik_tests.cpp
     lighting_bake_tests.cpp

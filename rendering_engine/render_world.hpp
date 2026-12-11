@@ -24,6 +24,7 @@
 #include <rendering_engine/decals/decal.hpp>
 #include <rendering_engine/fog.hpp>
 #include <rendering_engine/gpu/handle.hpp>
+#include <rendering_engine/hair/hair.hpp>
 #include <rendering_engine/lighting/atmosphere.hpp>
 #include <rendering_engine/lighting/clouds.hpp>
 #include <rendering_engine/mesh_proxy.hpp>
@@ -57,6 +58,8 @@ namespace rendering_engine
      *   orders volumes equally far from a view;
      * - the fluid proxies (@ref fluid_proxy), in creation order, each
      *   under an id of its own the renderer keeps its grid by;
+     * - the hair proxies (@ref hair_proxy), in creation order, each under
+     *   an id of its own the renderer keeps its strands' buffers by;
      * - the particle effect proxies (@ref particle_proxy), in creation
      *   order, the order their emitters are simulated and drawn in
      *   (@ref particle_effects);
@@ -438,6 +441,26 @@ namespace rendering_engine
          */
         void collect_drawn_fluids(std::vector<const fluid_proxy*>& out) const;
 
+        /** @brief Adds a hair proxy holding @p proxy, under an id no other hair of the world has, and returns its
+         * handle. */
+        hair_proxy_handle create_hair(const hair_proxy& proxy);
+
+        /** @brief Removes the hair proxy @p hair names. No-op for a stale handle. */
+        void destroy_hair(hair_proxy_handle hair);
+
+        /** @brief The proxy @p hair names, or @c nullptr for a stale handle. */
+        hair_proxy* hair(hair_proxy_handle hair) noexcept;
+
+        /** @copydoc hair(hair_proxy_handle) */
+        const hair_proxy* hair(hair_proxy_handle hair) const noexcept;
+
+        /**
+         * @brief Replaces @p out with the hair that is active, enabled and has
+         *        strands, in creation order. The pointers stay valid until a
+         *        hair proxy is created or destroyed.
+         */
+        void collect_drawn_hair(std::vector<const hair_proxy*>& out) const;
+
         /**
          * @brief Adds a particle effect proxy holding @p proxy, under an
          *        @c id no proxy of this world had before, and returns its
@@ -755,6 +778,9 @@ namespace rendering_engine
         core::dense_pool<fluid_proxy, fluid_proxy_tag> m_fluids;
         // The id the next fluid proxy gets.
         uint64_t m_next_fluid_id{1};
+        core::dense_pool<hair_proxy, hair_proxy_tag> m_hair;
+        // The id the next hair proxy gets.
+        uint64_t m_next_hair_id{1};
         core::dense_pool<particle_proxy, particle_proxy_tag> m_particle_effects;
         // The id the next particle effect proxy gets.
         uint64_t m_next_particle_effect_id{1};

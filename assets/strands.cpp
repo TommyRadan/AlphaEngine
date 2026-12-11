@@ -4,6 +4,7 @@
 #include <assets/strands.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -509,14 +510,33 @@ namespace assets
     {
         // The area of each usable triangle, summed into a table a uniform
         // draw picks a triangle from by area.
+        // Each usable triangle with its corners turned to start at the
+        // smallest by position (its winding kept), in an order of its
+        // corners' positions alone, so the strands grown do not depend on
+        // the order the triangles or their corners are listed in (the cook
+        // reorders them for the GPU).
         struct scalp_triangle
         {
             uint32_t index;
+            // Which listed corner each canonical corner is.
+            std::array<uint32_t, 3> corner;
+            std::array<math::vec3, 3> points;
             math::vec3 normal;
+            double area;
+        };
+        const auto before = [](const math::vec3& a, const math::vec3& b)
+        {
+            if (a.x != b.x)
+            {
+                return a.x < b.x;
+            }
+            if (a.y != b.y)
+            {
+                return a.y < b.y;
+            }
+            return a.z < b.z;
         };
         std::vector<scalp_triangle> triangles;
-        std::vector<double> cumulative;
-        double area = 0.0;
         for (std::size_t t = 0; t + 2 < indices.size(); t += 3)
         {
             const uint32_t i0 = indices[t];
@@ -532,8 +552,48 @@ namespace assets
             {
                 continue;
             }
-            area += 0.5 * twice;
-            triangles.push_back({static_cast<uint32_t>(t / 3), across * (1.0f / twice)});
+            const std::array<math::vec3, 3> listed{positions[i0], positions[i1], positions[i2]};
+            uint32_t first = 0;
+            for (uint32_t c = 1; c < 3; ++c)
+            {
+                if (before(listed[c], listed[first]))
+                {
+                    first = c;
+                }
+            }
+            scalp_triangle triangle{};
+            triangle.index = static_cast<uint32_t>(t / 3);
+            for (uint32_t c = 0; c < 3; ++c)
+            {
+                triangle.corner[c] = (first + c) % 3;
+                triangle.points[c] = listed[triangle.corner[c]];
+            }
+            triangle.normal = across * (1.0f / twice);
+            triangle.area = 0.5 * static_cast<double>(twice);
+            triangles.push_back(triangle);
+        }
+        std::sort(triangles.begin(),
+                  triangles.end(),
+                  [&before](const scalp_triangle& a, const scalp_triangle& b)
+                  {
+                      for (std::size_t c = 0; c < 3; ++c)
+                      {
+                          if (before(a.points[c], b.points[c]))
+                          {
+                              return true;
+                          }
+                          if (before(b.points[c], a.points[c]))
+                          {
+                              return false;
+                          }
+                      }
+                      return false;
+                  });
+        std::vector<double> cumulative;
+        double area = 0.0;
+        for (const scalp_triangle& triangle : triangles)
+        {
+            area += triangle.area;
             cumulative.push_back(area);
         }
 
@@ -568,10 +628,17 @@ namespace assets
                 triangles.size() - 1);
             const scalp_triangle& triangle = triangles[slot];
 
-            // A uniform point of the triangle.
+            // A uniform point of the triangle, drawn over its canonical
+            // corners and given back over its listed ones.
             const float r1 = std::sqrt(random.next());
             const float r2 = random.next();
-            const math::vec3 barycentric{1.0f - r1, r1 * (1.0f - r2), r1 * r2};
+            const std::array<float, 3> canonical{1.0f - r1, r1 * (1.0f - r2), r1 * r2};
+            std::array<float, 3> listed{};
+            for (std::size_t c = 0; c < 3; ++c)
+            {
+                listed[triangle.corner[c]] = canonical[c];
+            }
+            const math::vec3 barycentric{listed[0], listed[1], listed[2]};
             const uint32_t i0 = indices[static_cast<std::size_t>(triangle.index) * 3];
             const uint32_t i1 = indices[static_cast<std::size_t>(triangle.index) * 3 + 1];
             const uint32_t i2 = indices[static_cast<std::size_t>(triangle.index) * 3 + 2];

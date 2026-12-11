@@ -273,6 +273,8 @@ function node:terrain() end
 function node:volume() end
 ---@return fluid?
 function node:fluid() end
+---@return hair?
+function node:hair() end
 --- The node's particle effect, the handle get_component("particles") gives.
 ---@return particles?
 function node:particles() end
@@ -765,6 +767,26 @@ function fluid:source_rates(index) end
 ---@param density_rate number
 ---@param temperature_rate number
 function fluid:set_source_rates(index, density_rate, temperature_rate) end
+
+--- Strand hair or fur growing at its node, simulated on the GPU.
+---@class hair
+---@field playing boolean whether the simulation runs
+---@field steps number the steps run since it was made or last reset (read only)
+---@field strands number the render strands (read only)
+---@field guides number the guides simulated (read only)
+---@field enabled boolean
+---@field wind vec3 an acceleration every free point takes, in the world
+---@field gravity vec3 metres per second squared, in the world
+---@field damping number the share of a point's velocity lost each step
+---@field root_stiffness number the pull toward the rest shape at the root
+---@field tip_stiffness number the pull toward the rest shape at the tip
+local hair = {}
+--- Starts or resumes the simulation.
+function hair:play() end
+--- Holds the simulation where it is.
+function hair:pause() end
+--- Puts the hair back at rest before its next step.
+function hair:reset() end
 
 --- A sparse volume: a NanoVDB file's density grid, and temperature grid where it has one, placed by its node
 --- and marched by the volumetric fog pass.

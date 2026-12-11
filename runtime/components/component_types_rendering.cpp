@@ -58,6 +58,14 @@
  *   centre, size, density and temperature rates and velocity) and four
  *   obstacles (@c "obstacle0_shape" ..., with centre and size), whether it
  *   plays and the enabled flag. The box stands on its node.
+ * - @c "hair": strand hair, the model whose line primitives are its strands
+ *   as an asset reference and the node of it drawing them, or a groom as
+ *   an asset reference, the guides, the gravity, the wind, the damping,
+ *   the stiffness at the root and at the tip, the time step, the distance
+ *   a jump in one frame puts it back at rest past, the colliders
+ *   in use and each of the eight (@c "collider0_a" ..., its two ends, its
+ *   radius and the node whose space they are in), whether it plays and the
+ *   enabled flag. Its strands are placed by its node.
  * - @c "volume": the NanoVDB file of the volume's grids as an asset
  *   reference, the density scale, the albedo, the emission strength at
  *   1500 K, the temperature's scale and offset to kelvin and the enabled
@@ -134,6 +142,7 @@
 #include <runtime/components/decal_component.hpp>
 #include <runtime/components/fluid_component.hpp>
 #include <runtime/components/foliage_component.hpp>
+#include <runtime/components/hair_component.hpp>
 #include <runtime/components/irradiance_volume_component.hpp>
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/mesh_component.hpp>
@@ -2059,6 +2068,71 @@ namespace
             [](fluid_component& c, bool value) { c.enabled = value; });
     }
 
+    void register_hair(runtime::type_registry& registry)
+    {
+        using runtime::hair_component;
+        auto hair = registry.register_component<hair_component>("hair");
+        hair.field("model", &hair_component::model).asset("model");
+        hair.field("strands_node", &hair_component::strands_node);
+        hair.field("groom", &hair_component::groom).asset("groom");
+        hair.field(
+            "guides",
+            [](const hair_component& c) { return static_cast<int64_t>(c.guides); },
+            [](hair_component& c, int64_t value)
+            {
+                if (value < 1 || value > 1'000'000)
+                {
+                    return false;
+                }
+                c.guides = static_cast<uint32_t>(value);
+                return true;
+            });
+        hair.field("gravity", &hair_component::gravity);
+        hair.field("wind", &hair_component::wind);
+        hair.field("damping", &hair_component::damping);
+        hair.field("root_stiffness", &hair_component::root_stiffness);
+        hair.field("tip_stiffness", &hair_component::tip_stiffness);
+        hair.field("time_step", &hair_component::time_step);
+        hair.field("teleport_distance", &hair_component::teleport_distance);
+        hair.field(
+            "collider_count",
+            [](const hair_component& c) { return static_cast<int64_t>(c.collider_count); },
+            [](hair_component& c, int64_t value)
+            {
+                if (value < 0 || value > static_cast<int64_t>(rendering_engine::max_hair_capsules))
+                {
+                    return false;
+                }
+                c.collider_count = static_cast<uint32_t>(value);
+                return true;
+            });
+        for (std::size_t i = 0; i < rendering_engine::max_hair_capsules; ++i)
+        {
+            const std::string prefix = "collider" + std::to_string(i) + "_";
+            hair.field(
+                prefix + "a",
+                [i](const hair_component& c) { return c.colliders[i].a; },
+                [i](hair_component& c, const math::vec3& value) { c.colliders[i].a = value; });
+            hair.field(
+                prefix + "b",
+                [i](const hair_component& c) { return c.colliders[i].b; },
+                [i](hair_component& c, const math::vec3& value) { c.colliders[i].b = value; });
+            hair.field(
+                prefix + "radius",
+                [i](const hair_component& c) { return c.colliders[i].radius; },
+                [i](hair_component& c, float value) { c.colliders[i].radius = value; });
+            hair.field(
+                prefix + "node",
+                [i](const hair_component& c) { return c.colliders[i].node; },
+                [i](hair_component& c, const std::string& value) { c.colliders[i].node = value; });
+        }
+        hair.field(
+            "playing",
+            [](const hair_component& c) { return c.playing(); },
+            [](hair_component& c, bool value) { c.set_playing(value); });
+        hair.field("enabled", &hair_component::enabled);
+    }
+
     // A terrain layer's albedo field: the path it was loaded from, which
     // setting loads through the scene's asset cache.
     template<uint32_t Layer>
@@ -2478,6 +2552,7 @@ void runtime::register_rendering_component_types(type_registry& registry)
     register_decal(registry);
     register_volume(registry);
     register_fluid(registry);
+    register_hair(registry);
     register_terrain(registry);
     register_water(registry);
     register_particles(registry);

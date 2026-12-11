@@ -645,3 +645,27 @@ TEST_CASE("strands: offsets that wrap around are refused, and a cooked model hol
                                            "models/wrapped.glb",
                                            [](const std::string&) { return std::optional<assets::image>{}; }));
 }
+
+TEST_CASE("strands: a groom grows the same roots over a scalp whatever order its triangles and corners are listed in")
+{
+    assets::groom_description groom;
+    groom.density = 300.0f;
+    groom.guides = 4;
+    const std::vector<math::vec3> positions{{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}, {2, 0, 0}, {2, 1, 0}};
+    const std::vector<uint32_t> listed{0, 1, 2, 0, 2, 3, 1, 4, 5, 1, 5, 2};
+    // The triangles reversed, each turned to start at another corner.
+    const std::vector<uint32_t> reordered{5, 2, 1, 4, 5, 1, 3, 0, 2, 2, 0, 1};
+    const assets::strand_asset a = assets::grow_groom(groom, positions, listed);
+    const assets::strand_asset b = assets::grow_groom(groom, positions, reordered);
+    REQUIRE(a.render.count() == b.render.count());
+    REQUIRE(a.render.count() > 0);
+    for (std::size_t s = 0; s < a.render.count(); ++s)
+    {
+        CAPTURE(s);
+        CHECK(near(a.render.strand(s)[0], b.render.strand(s)[0], 1e-5f));
+        CHECK(near(assets::strand_root_position(a.render.roots[s], positions, listed),
+                   assets::strand_root_position(b.render.roots[s], positions, reordered),
+                   1e-5f));
+    }
+    CHECK(a.guide_strands == b.guide_strands);
+}

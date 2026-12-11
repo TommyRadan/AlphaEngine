@@ -52,6 +52,7 @@
 #include <runtime/components/decal_component.hpp>
 #include <runtime/components/fluid_component.hpp>
 #include <runtime/components/foliage_component.hpp>
+#include <runtime/components/hair_component.hpp>
 #include <runtime/components/irradiance_volume_component.hpp>
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/reflection_probe_component.hpp>
@@ -385,6 +386,16 @@ namespace
                       ", not " + std::to_string(index));
             }
             return resolve().settings().sources[static_cast<std::size_t>(index - 1)];
+        }
+    };
+
+    struct hair_ref
+    {
+        node_ref owner;
+
+        runtime::hair_component& resolve() const
+        {
+            return component_of<runtime::hair_component>(owner, "hair");
         }
     };
 
@@ -729,6 +740,46 @@ namespace
         type["light_function_size"] =
             sol::property([](const light_ref& self) { return self.component().light_function_size(); },
                           [](const light_ref& self, float size) { self.component().set_light_function_size(size); });
+    }
+
+    void bind_hair(sol::table& types)
+    {
+        sol::usertype<hair_ref> type = types.new_usertype<hair_ref>("hair", sol::no_constructor);
+        type["play"] = [](const hair_ref& self) { self.resolve().play(); };
+        type["pause"] = [](const hair_ref& self) { self.resolve().pause(); };
+        type["reset"] = [](const hair_ref& self) { self.resolve().reset(); };
+        type["playing"] = sol::property([](const hair_ref& self) { return self.resolve().playing(); },
+                                        [](const hair_ref& self, bool value) { self.resolve().set_playing(value); });
+        type["steps"] =
+            sol::property([](const hair_ref& self) { return static_cast<double>(self.resolve().steps_run()); });
+        type["strands"] = sol::property(
+            [](const hair_ref& self)
+            {
+                const auto& strands = self.resolve().strands();
+                return strands != nullptr ? static_cast<double>(strands->strands.render.count()) : 0.0;
+            });
+        type["guides"] = sol::property(
+            [](const hair_ref& self)
+            {
+                const auto& strands = self.resolve().strands();
+                return strands != nullptr ? static_cast<double>(strands->strands.guides.count()) : 0.0;
+            });
+        type["enabled"] = sol::property([](const hair_ref& self) { return self.resolve().enabled; },
+                                        [](const hair_ref& self, bool value) { self.resolve().enabled = value; });
+        type["wind"] =
+            sol::property([](const hair_ref& self) { return self.resolve().wind; },
+                          [](const hair_ref& self, const math::vec3& value) { self.resolve().wind = value; });
+        type["gravity"] =
+            sol::property([](const hair_ref& self) { return self.resolve().gravity; },
+                          [](const hair_ref& self, const math::vec3& value) { self.resolve().gravity = value; });
+        type["damping"] = sol::property([](const hair_ref& self) { return self.resolve().damping; },
+                                        [](const hair_ref& self, float value) { self.resolve().damping = value; });
+        type["root_stiffness"] =
+            sol::property([](const hair_ref& self) { return self.resolve().root_stiffness; },
+                          [](const hair_ref& self, float value) { self.resolve().root_stiffness = value; });
+        type["tip_stiffness"] =
+            sol::property([](const hair_ref& self) { return self.resolve().tip_stiffness; },
+                          [](const hair_ref& self, float value) { self.resolve().tip_stiffness = value; });
     }
 
     void bind_fluid(sol::table& types)
@@ -2148,6 +2199,9 @@ namespace
         type["fluid"] = runtime::scripting::function_member(
             type.lua_state(),
             [](const node_ref& self) { return component_ref<runtime::fluid_component, fluid_ref>(self); });
+        type["hair"] = runtime::scripting::function_member(
+            type.lua_state(),
+            [](const node_ref& self) { return component_ref<runtime::hair_component, hair_ref>(self); });
         type["volume"] = runtime::scripting::function_member(
             type.lua_state(),
             [](const node_ref& self) { return component_ref<runtime::volume_component, volume_ref>(self); });
@@ -2615,6 +2669,7 @@ void runtime::scripting::bind_world(sol::state& lua,
     bind_decal(types);
     bind_volume(types);
     bind_fluid(types);
+    bind_hair(types);
     bind_terrain(types);
     bind_foliage(types);
     bind_water(types);
