@@ -15,10 +15,12 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstring>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <core/job_pool.hpp>
@@ -29,6 +31,15 @@
 
 namespace rendering_engine::gpu::backend::vulkan
 {
+    namespace
+    {
+        // Seconds on the steady clock, for the frame pacer.
+        double steady_seconds() noexcept
+        {
+            return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        }
+    } // namespace
+
     vk_device::vk_device() = default;
 
     vk_device::~vk_device()
@@ -292,6 +303,9 @@ namespace rendering_engine::gpu::backend::vulkan
         // transitions the IBL convolution needs are implemented, so
         // the GPU prefilter path is taken.
         m_features.compute_prefilter = true;
+        // A frame may present an image before its last one: a second
+        // image-available semaphore per slot carries its second acquire.
+        m_features.intermediate_present = true;
         // The portable binding model promises min_push_constants_size
         // bytes of push constants. The spec guarantees as many, so only a
         // non-conformant device falls short.
@@ -349,6 +363,7 @@ namespace rendering_engine::gpu::backend::vulkan
     void vk_device::resize_swapchain(uint32_t width, uint32_t height)
     {
         m_swapchain.set_window_size(width, height);
+        m_pacer.reset();
         if (!m_initialised || m_device.handle() == VK_NULL_HANDLE)
         {
             return;
@@ -458,6 +473,7 @@ namespace rendering_engine::gpu::backend::vulkan
 
     bool vk_device::recreate_swapchain()
     {
+        m_pacer.reset();
         if (m_device.handle() == VK_NULL_HANDLE || m_instance.surface() == VK_NULL_HANDLE || m_device.device_lost())
         {
             return false;
@@ -707,11 +723,15 @@ namespace rendering_engine::gpu::backend::vulkan
             LOG_DBG("vk_device: the last frame compiled %u pipeline variant(s) while recording", compiled_last_frame);
         }
         // Wait for the frame that last recorded into this slot, before
-        // anything is written for the new one (see vk_frame::begin).
+        // anything is written for the new one (see vk_frame::begin). How
+        // long it blocked is the slack a paced present may take.
+        m_presented_intermediate = false;
+        const double wait_start = steady_seconds();
         if (!m_frame.begin() && m_device.device_lost())
         {
             return;
         }
+        m_pacer.note_slot_wait(steady_seconds() - wait_start);
         // That frame's upload slices are free again.
         {
             const std::lock_guard lock{m_upload_mutex};
@@ -768,6 +788,16 @@ namespace rendering_engine::gpu::backend::vulkan
         {
             m_swapchain.note_submitted(m_frame.frame_slot());
         }
+        // A frame that presented an image inside itself shows its last one
+        // half a frame later (frame_pacing.hpp).
+        if (m_presented_intermediate && render_finished != VK_NULL_HANDLE)
+        {
+            const double delay = m_pacer.final_present_delay(steady_seconds());
+            if (delay > 0.0)
+            {
+                std::this_thread::sleep_for(std::chrono::duration<double>(delay));
+            }
+        }
         m_swapchain.present();
 
         if (m_device.device_lost() && !m_device_lost_thrown)
@@ -787,6 +817,29 @@ namespace rendering_engine::gpu::backend::vulkan
             m_upload_ring.end_frame(m_frame.frame_slot());
         }
         m_frame.end();
+    }
+
+    bool vk_device::present_intermediate()
+    {
+        if (!m_initialised || m_device.device_lost() || m_presented_intermediate || !m_swapchain.have_current_image())
+        {
+            return false;
+        }
+        // The frame's submissions so far end by signalling the image's
+        // render-finished semaphore, which its present waits; the rest of
+        // the frame acquires another image.
+        m_presented_intermediate = true;
+        if (!m_frame.intermediate_submissions(m_swapchain.render_finished()))
+        {
+            // Nothing drew the image: it is dropped, as end_frame drops
+            // one, and the frame goes on to the next.
+            m_swapchain.present();
+            return false;
+        }
+        m_swapchain.note_submitted(m_frame.frame_slot());
+        m_swapchain.present();
+        m_pacer.note_intermediate_present(steady_seconds());
+        return true;
     }
 
     // -- Internal accessors --------------------------------------------

@@ -17,6 +17,8 @@ target_sources(alpha_rhi PRIVATE
     display.cpp
     display.hpp
     factory.cpp
+    frame_pacing.cpp
+    frame_pacing.hpp
     frame_regions.hpp
     handle.hpp
     overlay_renderer.cpp

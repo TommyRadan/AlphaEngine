@@ -42,6 +42,7 @@ target_sources(alpha_tests PRIVATE
     fluid_simulation_tests.cpp
     foliage_tests.cpp
     frame_graph_tests.cpp
+    frame_pacing_tests.cpp
     frame_regions_tests.cpp
     fsr2_tests.cpp
     global_distance_field_tests.cpp

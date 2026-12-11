@@ -128,7 +128,9 @@ namespace rendering_engine::gpu::backend::vulkan
         for (uint32_t slot = 0; slot < m_frames_in_flight; ++slot)
         {
             if (!vk_check(vkCreateSemaphore(m_device.handle(), &si, nullptr, &m_image_available[slot]),
-                          "vkCreateSemaphore (image-available)"))
+                          "vkCreateSemaphore (image-available)") ||
+                !vk_check(vkCreateSemaphore(m_device.handle(), &si, nullptr, &m_second_image_available[slot]),
+                          "vkCreateSemaphore (second image-available)"))
             {
                 throw std::runtime_error{"vk sync objects"};
             }
@@ -166,10 +168,14 @@ namespace rendering_engine::gpu::backend::vulkan
         }
         for (uint32_t slot = 0; slot < k_max_frames_in_flight; ++slot)
         {
-            if (m_image_available[slot] != VK_NULL_HANDLE)
+            for (std::array<VkSemaphore, k_max_frames_in_flight>* semaphores :
+                 {&m_image_available, &m_second_image_available})
             {
-                vkDestroySemaphore(m_device.handle(), m_image_available[slot], nullptr);
-                m_image_available[slot] = VK_NULL_HANDLE;
+                if ((*semaphores)[slot] != VK_NULL_HANDLE)
+                {
+                    vkDestroySemaphore(m_device.handle(), (*semaphores)[slot], nullptr);
+                    (*semaphores)[slot] = VK_NULL_HANDLE;
+                }
             }
         }
         if (m_timeline != VK_NULL_HANDLE)
@@ -204,6 +210,7 @@ namespace rendering_engine::gpu::backend::vulkan
         m_held = VK_NULL_HANDLE;
         m_held_uses_image = false;
         m_image_wait_pending = false;
+        m_second_image = false;
         // Block until the frame that last used this slot —
         // frames_in_flight frames ago — has finished executing. This
         // runs before the renderer records anything for the new frame,
@@ -280,7 +287,7 @@ namespace rendering_engine::gpu::backend::vulkan
         {
             VkSemaphoreSubmitInfoKHR& wait = waits[wait_count++];
             wait.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO_KHR;
-            wait.semaphore = m_image_available[m_frame_slot];
+            wait.semaphore = image_available();
             wait.stageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT_KHR;
         }
         if (async_wait != 0 && m_async_timeline != VK_NULL_HANDLE)
@@ -417,6 +424,35 @@ namespace rendering_engine::gpu::backend::vulkan
         m_submit_serial = serial;
         m_slot_serial[m_frame_slot] = serial;
         return present;
+    }
+
+    bool vk_frame::intermediate_submissions(VkSemaphore render_finished)
+    {
+        if (!m_in_frame || m_second_image || m_device.device_lost())
+        {
+            return false;
+        }
+        // As the frame's last submission does, but with no serial: the
+        // frame's own last submission signals it, after this one in queue
+        // order, so the slot's next wait covers this image too.
+        const VkCommandBuffer cmd = m_held;
+        const bool uses_image = m_held_uses_image;
+        const uint64_t async_wait = m_held_async_wait;
+        m_held = VK_NULL_HANDLE;
+        m_held_uses_image = false;
+        m_held_async_wait = 0;
+        const bool wait_image = m_image_wait_pending;
+        const bool present = render_finished != VK_NULL_HANDLE && (uses_image || !wait_image);
+        const bool submitted = queue_submit(cmd, wait_image, present ? render_finished : VK_NULL_HANDLE, 0, async_wait);
+        if (submitted)
+        {
+            m_async_waited = std::max(m_async_waited, async_wait);
+        }
+        // The frame's next acquire signals the slot's other semaphore:
+        // this one's wait may still be pending on the queue.
+        m_image_wait_pending = false;
+        m_second_image = true;
+        return submitted && present;
     }
 
     VkCommandBuffer vk_frame::acquire_compute_command_buffer()
@@ -736,6 +772,6 @@ namespace rendering_engine::gpu::backend::vulkan
     }
     VkSemaphore vk_frame::image_available() const noexcept
     {
-        return m_image_available[m_frame_slot];
+        return m_second_image ? m_second_image_available[m_frame_slot] : m_image_available[m_frame_slot];
     }
 } // namespace rendering_engine::gpu::backend::vulkan

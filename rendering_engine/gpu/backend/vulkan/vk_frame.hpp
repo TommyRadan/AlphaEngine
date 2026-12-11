@@ -115,6 +115,13 @@ namespace rendering_engine::gpu::backend::vulkan
         // Returns true when @p render_finished was signalled; the image
         // may then be presented.
         bool end_frame_submissions(VkSemaphore render_finished);
+        // Submit the frame's held command buffer, if any, as the last to
+        // draw the image a present inside the frame shows, signalling
+        // @p render_finished (that image's) but not the timeline, which the
+        // frame's last submission signals. The frame's next acquire then
+        // signals the slot's second image-available semaphore. Once a
+        // frame; returns true when @p render_finished was signalled.
+        bool intermediate_submissions(VkSemaphore render_finished);
 
         // A command buffer for the async compute queue, from the current
         // slot's compute pool when that queue's family is not the
@@ -280,6 +287,9 @@ namespace rendering_engine::gpu::backend::vulkan
         // signal its value) does not leave a begin_frame waiting
         // forever.
         std::array<VkSemaphore, k_max_frames_in_flight> m_image_available{};
+        // The semaphore of the frame's second acquire, after a present
+        // inside the frame (intermediate_submissions).
+        std::array<VkSemaphore, k_max_frames_in_flight> m_second_image_available{};
         std::array<uint64_t, k_max_frames_in_flight> m_slot_serial{};
         // Signalled by every frame, and every submission outside one,
         // with the next submission serial; the semaphore every wait for
@@ -308,6 +318,9 @@ namespace rendering_engine::gpu::backend::vulkan
         // An image was acquired this frame and no submission has waited
         // its image-available semaphore yet.
         bool m_image_wait_pending{false};
+        // The frame is past a present inside it: its acquire signals the
+        // slot's second image-available semaphore.
+        bool m_second_image{false};
 
         // See enqueue_destroy: the closure, the frame submission it
         // waits for, and the newest transfer batch id at the time it

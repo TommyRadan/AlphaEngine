@@ -105,6 +105,7 @@
 #include <rendering_engine/gpu/backend/vulkan/vk_swapchain.hpp>
 #include <rendering_engine/gpu/backend/vulkan/vk_transfer.hpp>
 #include <rendering_engine/gpu/device.hpp>
+#include <rendering_engine/gpu/frame_pacing.hpp>
 #include <rendering_engine/gpu/sampler_cache.hpp>
 #include <rendering_engine/gpu/upload_ring.hpp>
 #include <rendering_engine/gpu/vertex_input.hpp>
@@ -246,6 +247,7 @@ namespace rendering_engine::gpu::backend::vulkan
         // date or suboptimal, and advances to the next slot.
         void begin_frame() override;
         void end_frame() override;
+        bool present_intermediate() override;
 
         // Dear ImGui's Vulkan renderer backend behind the overlay
         // interface, drawing into the debug pass's swapchain render
@@ -739,6 +741,11 @@ namespace rendering_engine::gpu::backend::vulkan
         // end_frame has already raised the device loss to the main
         // loop, so it is thrown exactly once.
         bool m_device_lost_thrown{false};
+
+        // When a frame that presented inside itself presents its final
+        // image (present_intermediate), and whether this frame did.
+        frame_pacer m_pacer;
+        bool m_presented_intermediate{false};
 
         render_target m_swapchain_target{};
         // The swapchain generation and the metadata revision last handed
