@@ -97,6 +97,12 @@ namespace runtime
         core::math::vec3 velocity() const noexcept;
         /** @brief Whether it is in the crowd: the mesh is built and its node stands on it. */
         bool on_mesh() const noexcept;
+        /**
+         * @brief Whether it stands on ground of a streamed world's cell that
+         *        is not loaded, waiting out of the crowd until the cell loads
+         *        (runtime/navigation/navigation_world.hpp).
+         */
+        bool on_unloaded_ground() const noexcept;
 
     private:
         std::unique_ptr<navigation::agent_state> m_state;

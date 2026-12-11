@@ -460,6 +460,15 @@ namespace runtime::navigation
             std::vector<query_filter> crowd_filters;
             // The filter of a query that names none.
             dtQueryFilter filter;
+            // In a streamed world, the cells whose boxes hold each tile's
+            // centre, by tile index (none: the tile is always in the mesh),
+            // and whether each tile is in the mesh.
+            std::vector<std::vector<std::size_t>> tile_cells;
+            std::vector<std::uint8_t> present;
+            // Whether the bake was made with this layer's settings and
+            // tiling, and its tiles by coordinate.
+            bool bake_usable{false};
+            std::map<std::pair<int, int>, const assets::navmesh::baked_tile*> baked_tiles;
 
             void reset()
             {
@@ -468,6 +477,10 @@ namespace runtime::navigation
                 mesh.reset();
                 dirty_tiles.clear();
                 crowd_filters.clear();
+                tile_cells.clear();
+                present.clear();
+                bake_usable = false;
+                baked_tiles.clear();
             }
 
             std::array<float, 3> extents() const
@@ -502,6 +515,10 @@ namespace runtime::navigation
         std::vector<agent_state*> agents;
         bool debug_draw{false};
         std::vector<volume_state*> volumes;
+        // The cells of the streamed world the source belongs to, as the
+        // provider gave them at the last update; empty outside one.
+        std::function<std::vector<streamed_cell>()> cell_provider;
+        std::vector<streamed_cell> cells;
         // Names already warned about, so each is warned about once.
         mutable std::set<std::string> warned;
 
@@ -621,11 +638,229 @@ namespace runtime::navigation
 
         // The source's triangles, links and volumes now, and a record of
         // each collider, link and volume, by node.
+        // Calls @p visit for every @p Component of @p scenes.
+        template<typename Component, typename Visit>
+        static void for_each_input(const std::vector<scene*>& scenes, Visit&& visit)
+        {
+            for (scene* part : scenes)
+            {
+                part->each<Component>(visit);
+            }
+        }
+
+        // Asks the provider for the streamed world's cells, and plans the
+        // mesh again when their names or boxes changed.
+        void poll_cells()
+        {
+            std::vector<streamed_cell> now = cell_provider ? cell_provider() : std::vector<streamed_cell>{};
+            const bool same = std::equal(now.begin(),
+                                         now.end(),
+                                         cells.begin(),
+                                         cells.end(),
+                                         [](const streamed_cell& a, const streamed_cell& b)
+                                         {
+                                             return a.name == b.name && a.min.x == b.min.x && a.min.y == b.min.y &&
+                                                    a.min.z == b.min.z && a.max.x == b.max.x && a.max.y == b.max.y &&
+                                                    a.max.z == b.max.z;
+                                         });
+            if (!same && source != nullptr)
+            {
+                build_requested = true;
+            }
+            cells = std::move(now);
+        }
+
+        // The scenes the mesh is built from: the source, then each loaded cell's.
+        std::vector<scene*> input_scenes() const
+        {
+            std::vector<scene*> scenes;
+            if (source == nullptr)
+            {
+                return scenes;
+            }
+            scenes.push_back(source);
+            for (const streamed_cell& cell : cells)
+            {
+                if (!cell.loaded)
+                {
+                    continue;
+                }
+                for (scene* part : cell.scenes)
+                {
+                    if (part != nullptr && std::find(scenes.begin(), scenes.end(), part) == scenes.end())
+                    {
+                        scenes.push_back(part);
+                    }
+                }
+            }
+            return scenes;
+        }
+
+        // What the tiles are planned over: the geometry's bounds and, in a
+        // streamed world, every cell's box, so the tiling does not depend on
+        // which cells are loaded.
+        math::aabb plan_bounds(const assets::navmesh::input_geometry& geometry) const
+        {
+            std::optional<math::aabb> bounds;
+            if (!geometry.empty())
+            {
+                bounds = geometry.bounds();
+            }
+            for (const streamed_cell& cell : cells)
+            {
+                const math::vec3 low = math::relative_to(cell.min, origin);
+                const math::vec3 high = math::relative_to(cell.max, origin);
+                bounds = bounds.has_value() ? math::merge(math::merge(*bounds, low), high) : math::aabb{low, high};
+            }
+            return bounds.value_or(math::aabb{});
+        }
+
+        // Whether the tile @p index of @p layer belongs in the mesh: every
+        // cell it lies in is loaded (none for a tile outside them), so a
+        // tile of two grids' cells is not built without one grid's
+        // obstacles.
+        bool tile_wanted(const mesh_layer& layer, std::size_t index) const
+        {
+            if (index >= layer.tile_cells.size())
+            {
+                return true;
+            }
+            const std::vector<std::size_t>& owners = layer.tile_cells[index];
+            return std::all_of(owners.begin(),
+                               owners.end(),
+                               [&](std::size_t cell) { return cell < cells.size() && cells[cell].loaded; });
+        }
+
+        // Finds the cells each tile of @p layer lies in and whether it is wanted.
+        void plan_cells(mesh_layer& layer) const
+        {
+            const std::size_t count =
+                static_cast<std::size_t>(layer.layout.tiles_x) * static_cast<std::size_t>(layer.layout.tiles_z);
+            layer.tile_cells.assign(cells.empty() ? 0 : count, {});
+            layer.present.assign(count, 1);
+            if (cells.empty())
+            {
+                return;
+            }
+            for (int z = 0; z < layer.layout.tiles_z; ++z)
+            {
+                for (int x = 0; x < layer.layout.tiles_x; ++x)
+                {
+                    const std::size_t index = assets::navmesh::tile_index(layer.layout, x, z);
+                    // Recast's X is the engine's X, Recast's Z the engine's -Y.
+                    const double center_x =
+                        origin.x + layer.layout.origin[0] + (static_cast<double>(x) + 0.5) * layer.layout.tile_width;
+                    const double center_y =
+                        origin.y - (layer.layout.origin[2] + (static_cast<double>(z) + 0.5) * layer.layout.tile_width);
+                    for (std::size_t cell = 0; cell < cells.size(); ++cell)
+                    {
+                        const streamed_cell& box = cells[cell];
+                        if (center_x >= box.min.x && center_x < box.max.x && center_y >= box.min.y &&
+                            center_y < box.max.y)
+                        {
+                            layer.tile_cells[index].push_back(cell);
+                        }
+                    }
+                    layer.present[index] = tile_wanted(layer, index) ? 1 : 0;
+                }
+            }
+        }
+
+        // The index of @p layer's tile under the world point @p point, if the tiling reaches it.
+        std::optional<std::size_t> tile_at(const mesh_layer& layer, const math::dvec3& point) const
+        {
+            if (layer.layout.tile_width <= 0.0f)
+            {
+                return std::nullopt;
+            }
+            const math::vec3 local = math::relative_to(point, origin);
+            const int x = static_cast<int>(std::floor((local.x - layer.layout.origin[0]) / layer.layout.tile_width));
+            const int z = static_cast<int>(std::floor((-local.y - layer.layout.origin[2]) / layer.layout.tile_width));
+            if (x < 0 || z < 0 || x >= layer.layout.tiles_x || z >= layer.layout.tiles_z)
+            {
+                return std::nullopt;
+            }
+            return assets::navmesh::tile_index(layer.layout, x, z);
+        }
+
+        // Whether @p layer's tile under @p point is in the mesh (or the tiling does not reach it).
+        bool loaded_at(const mesh_layer& layer, const math::dvec3& point) const
+        {
+            const std::optional<std::size_t> tile = tile_at(layer, point);
+            return !tile.has_value() || *tile >= layer.present.size() || layer.present[*tile] != 0;
+        }
+
+        // Takes the tiles of cells that loaded into @p layer's dirty tiles
+        // and the tiles of cells that unloaded out of the mesh; the number
+        // taken out.
+        int apply_presence(mesh_layer& layer)
+        {
+            int removed = 0;
+            if (!layer.mesh || cells.empty())
+            {
+                return removed;
+            }
+            for (int z = 0; z < layer.layout.tiles_z; ++z)
+            {
+                for (int x = 0; x < layer.layout.tiles_x; ++x)
+                {
+                    const std::size_t index = assets::navmesh::tile_index(layer.layout, x, z);
+                    if (index >= layer.present.size())
+                    {
+                        continue;
+                    }
+                    const bool wanted = tile_wanted(layer, index);
+                    if (wanted == (layer.present[index] != 0))
+                    {
+                        continue;
+                    }
+                    layer.present[index] = wanted ? 1 : 0;
+                    if (wanted)
+                    {
+                        layer.dirty_tiles.insert({x, z});
+                        continue;
+                    }
+                    layer.dirty_tiles.erase({x, z});
+                    ++removed;
+                    if (const dtTileRef existing = layer.mesh->getTileRefAt(x, z, 0); existing != 0)
+                    {
+                        layer.mesh->removeTile(existing, nullptr, nullptr);
+                    }
+                }
+            }
+            return removed;
+        }
+
+        // Snaps @p to, on ground that is not loaded, to the loaded ground of
+        // @p layer nearest it, looking as far as @p from, which is on the mesh.
+        bool snap_loaded(const mesh_layer& layer,
+                         const dtQueryFilter& filter,
+                         const math::dvec3& from,
+                         const math::dvec3& to,
+                         dtPolyRef& ref,
+                         std::array<float, 3>& snapped) const
+        {
+            if (!layer.query || cells.empty() || loaded_at(layer, to))
+            {
+                return false;
+            }
+            const std::array<float, 3> near = layer.extents();
+            const float across = static_cast<float>(std::hypot(to.x - from.x, to.y - from.y)) + near[0];
+            const float up = static_cast<float>(std::abs(to.z - from.z)) + near[1];
+            const std::array<float, 3> half{across, up, across};
+            const std::array<float, 3> center = to_recast(math::relative_to(to, origin));
+            ref = 0;
+            return dtStatusSucceed(
+                       layer.query->findNearestPoly(center.data(), half.data(), &filter, &ref, snapped.data())) &&
+                   ref != 0;
+        }
+
         assets::navmesh::input_geometry collect(std::map<source_key, source_record>& records) const
         {
             assets::navmesh::input_geometry geometry;
             geometry.area_flags = areas.flags;
-            if (source == nullptr)
+            const std::vector<scene*> scenes = input_scenes();
+            if (scenes.empty())
             {
                 return geometry;
             }
@@ -638,31 +873,34 @@ namespace runtime::navigation
                 }
                 return id;
             };
-            source->each<collider_component>(
-                [&](node& owner, collider_component& collider)
-                {
-                    if (!counts(owner, collider))
-                    {
-                        return;
-                    }
-                    const std::size_t first = geometry.vertices.size();
-                    add_collider(geometry, owner, collider, origin);
-                    if (geometry.vertices.size() == first)
-                    {
-                        return;
-                    }
-                    source_record record;
-                    record.bounds = math::aabb{geometry.vertices[first], geometry.vertices[first]};
-                    for (std::size_t i = first; i < geometry.vertices.size(); ++i)
-                    {
-                        record.bounds = math::merge(record.bounds, geometry.vertices[i]);
-                    }
-                    record.hash = hash_floats(
-                        &geometry.vertices[first].x, (geometry.vertices.size() - first) * 3, 14695981039346656037ull);
-                    const node_handle handle = owner.handle();
-                    records[{handle.slot, handle.generation}] = record;
-                });
-            source->each<nav_link_component>(
+            for_each_input<collider_component>(scenes,
+                                               [&](node& owner, collider_component& collider)
+                                               {
+                                                   if (!counts(owner, collider))
+                                                   {
+                                                       return;
+                                                   }
+                                                   const std::size_t first = geometry.vertices.size();
+                                                   add_collider(geometry, owner, collider, origin);
+                                                   if (geometry.vertices.size() == first)
+                                                   {
+                                                       return;
+                                                   }
+                                                   source_record record;
+                                                   record.bounds =
+                                                       math::aabb{geometry.vertices[first], geometry.vertices[first]};
+                                                   for (std::size_t i = first; i < geometry.vertices.size(); ++i)
+                                                   {
+                                                       record.bounds = math::merge(record.bounds, geometry.vertices[i]);
+                                                   }
+                                                   record.hash = hash_floats(&geometry.vertices[first].x,
+                                                                             (geometry.vertices.size() - first) * 3,
+                                                                             14695981039346656037ull);
+                                                   const node_handle handle = owner.handle();
+                                                   records[{handle.slot, handle.generation}] = record;
+                                               });
+            for_each_input<nav_link_component>(
+                scenes,
                 [&](node& owner, nav_link_component& link)
                 {
                     if (!owner.is_effective_active() || owner.is_destroy_pending())
@@ -697,7 +935,8 @@ namespace runtime::navigation
                     // A link's key is apart from a collider's on the same node.
                     records[{handle.slot, handle.generation | 0x80000000u}] = record;
                 });
-            source->each<nav_area_component>(
+            for_each_input<nav_area_component>(
+                scenes,
                 [&](node& owner, nav_area_component& marked)
                 {
                     if (!owner.is_effective_active() || owner.is_destroy_pending())
@@ -824,7 +1063,7 @@ namespace runtime::navigation
         // Builds @p layer's whole mesh from @p geometry; false when it could not be made.
         bool build_layer(mesh_layer& layer, const assets::navmesh::input_geometry& geometry)
         {
-            layer.layout = assets::navmesh::plan_tiles(geometry.bounds(), layer.settings);
+            layer.layout = assets::navmesh::plan_tiles(plan_bounds(geometry), layer.settings);
             dtNavMeshParams params{};
             std::memcpy(params.orig, layer.layout.origin.data(), sizeof(params.orig));
             params.tileWidth = layer.layout.tile_width;
@@ -843,9 +1082,11 @@ namespace runtime::navigation
             const bool use_baked = layer.baked != nullptr &&
                                    assets::navmesh::same_settings(layer.baked->settings, layer.settings) &&
                                    assets::navmesh::same_tiling(layer.baked->layout, layer.layout);
+            plan_cells(layer);
 
             std::vector<std::uint64_t> signatures;
-            std::map<std::pair<int, int>, const assets::navmesh::baked_tile*> baked_tiles;
+            layer.bake_usable = use_baked;
+            layer.baked_tiles.clear();
             if (use_baked || cache != nullptr)
             {
                 signatures = assets::navmesh::tile_signatures(geometry, layer.settings, layer.layout);
@@ -854,16 +1095,23 @@ namespace runtime::navigation
             {
                 for (const assets::navmesh::baked_tile& tile : layer.baked->tiles)
                 {
-                    baked_tiles[{tile.coordinate.x, tile.coordinate.z}] = &tile;
+                    layer.baked_tiles[{tile.coordinate.x, tile.coordinate.z}] = &tile;
                 }
             }
             std::uint64_t loaded = 0;
+            int tile_total = 0;
             for (int z = 0; z < layer.layout.tiles_z; ++z)
             {
                 for (int x = 0; x < layer.layout.tiles_x; ++x)
                 {
-                    const auto found = baked_tiles.find({x, z});
-                    if (found != baked_tiles.end() &&
+                    if (layer.present[assets::navmesh::tile_index(layer.layout, x, z)] == 0)
+                    {
+                        // Its cells are not loaded; it is added as one loads.
+                        continue;
+                    }
+                    ++tile_total;
+                    const auto found = layer.baked_tiles.find({x, z});
+                    if (found != layer.baked_tiles.end() &&
                         found->second->signature == signatures[assets::navmesh::tile_index(layer.layout, x, z)])
                     {
                         add_tile(layer, found->second->data);
@@ -879,8 +1127,10 @@ namespace runtime::navigation
                 }
             }
             tiles_loaded += loaded;
-            const int tile_total = layer.layout.tiles_x * layer.layout.tiles_z;
-            if (layer.baked != nullptr && loaded != static_cast<std::uint64_t>(tile_total))
+            // In a streamed world a tile on the border of a loaded cell and
+            // one that is not was baked from both, so it is built as long as
+            // the other is out: no sign of a stale bake there.
+            if (layer.baked != nullptr && cells.empty() && loaded != static_cast<std::uint64_t>(tile_total))
             {
                 // A stale bake costs build time; one line shows it in a run.
                 LOG_WRN("navigation: the baked mesh of scene '%s' is out of date (%s): %llu of %d tiles were built",
@@ -926,7 +1176,7 @@ namespace runtime::navigation
                 return false;
             }
             const assets::navmesh::input_geometry geometry = collect(sources);
-            if (geometry.empty())
+            if (geometry.empty() && cells.empty())
             {
                 LOG_WRN("navigation: the scene has no colliders to build a navigation mesh from");
                 return false;
@@ -1016,13 +1266,61 @@ namespace runtime::navigation
                 {
                     continue;
                 }
+                const int removed = apply_presence(layer);
+                int from_bake = 0;
                 int budget = max_tile_rebuilds_per_update;
-                while (!layer.dirty_tiles.empty() && budget-- > 0)
+                std::vector<std::uint64_t> signatures;
+                for (auto tile = layer.dirty_tiles.begin(); tile != layer.dirty_tiles.end();)
                 {
-                    const auto [x, z] = *layer.dirty_tiles.begin();
-                    layer.dirty_tiles.erase(layer.dirty_tiles.begin());
+                    const auto [x, z] = *tile;
+                    const std::size_t index = assets::navmesh::tile_index(layer.layout, x, z);
+                    if (index < layer.present.size() && layer.present[index] == 0)
+                    {
+                        tile = layer.dirty_tiles.erase(tile);
+                        continue;
+                    }
+                    // A baked tile whose geometry is the tile's now stands in
+                    // for building it, whatever the budget: a cell that loads
+                    // brings its baked tiles at once.
+                    if (const auto baked_tile = layer.baked_tiles.find({x, z});
+                        layer.bake_usable && baked_tile != layer.baked_tiles.end())
+                    {
+                        if (signatures.empty())
+                        {
+                            signatures = assets::navmesh::tile_signatures(geometry, layer.settings, layer.layout);
+                        }
+                        if (baked_tile->second->signature == signatures[index])
+                        {
+                            if (const dtTileRef existing = layer.mesh->getTileRefAt(x, z, 0); existing != 0)
+                            {
+                                layer.mesh->removeTile(existing, nullptr, nullptr);
+                            }
+                            add_tile(layer, baked_tile->second->data);
+                            ++tiles_loaded;
+                            ++from_bake;
+                            tile = layer.dirty_tiles.erase(tile);
+                            built = true;
+                            continue;
+                        }
+                    }
+                    if (budget <= 0)
+                    {
+                        ++tile;
+                        continue;
+                    }
+                    --budget;
                     build_tile(layer, geometry, x, z);
+                    tile = layer.dirty_tiles.erase(tile);
                     built = true;
+                }
+                if (removed > 0 || from_bake > 0)
+                {
+                    LOG_DBG("navigation: %d tiles%s%s taken from the bake and %d taken out as cells streamed, %d built",
+                            from_bake,
+                            layer.name.empty() ? "" : " of agent type ",
+                            layer.name.c_str(),
+                            removed,
+                            max_tile_rebuilds_per_update - budget);
                 }
             }
             return built;
@@ -1038,7 +1336,7 @@ namespace runtime::navigation
             }
             std::map<source_key, source_record> now;
             const assets::navmesh::input_geometry geometry = collect(now);
-            if (!assets::navmesh::same_tiling(assets::navmesh::plan_tiles(geometry.bounds(), base().settings),
+            if (!assets::navmesh::same_tiling(assets::navmesh::plan_tiles(plan_bounds(geometry), base().settings),
                                               base().layout))
             {
                 // Planned again, so a load of the bake plans the same tiles.
@@ -1132,8 +1430,12 @@ namespace runtime::navigation
                 *layer.crowd->getFilter(crowd_agent != nullptr ? crowd_agent->params.queryFilterType : 0);
             dtPolyRef ref = 0;
             std::array<float, 3> target{};
-            if (snap(layer, filter, origin, agent.destination, ref, target))
+            if (snap(layer, filter, origin, agent.destination, ref, target) ||
+                (crowd_agent != nullptr &&
+                 snap_loaded(layer, filter, origin + from_recast(crowd_agent->npos), agent.destination, ref, target)))
             {
+                // A destination on ground that is not loaded: the loaded
+                // ground nearest it, until its cell loads and the agents plan again.
                 layer.crowd->requestMoveTarget(agent.crowd_index, ref, target.data());
             }
             else
@@ -1351,6 +1653,19 @@ namespace runtime::navigation
                 {
                     continue;
                 }
+                if (wanted && !loaded_at(layer, owner->world_position()))
+                {
+                    // Its ground's cell unloaded: it stands where it is,
+                    // out of the crowd, and joins again once the cell loads.
+                    if (agent->crowd_index >= 0)
+                    {
+                        leave(*agent);
+                    }
+                    agent->on_unloaded_ground = true;
+                    agent->velocity = math::vec3{};
+                    continue;
+                }
+                agent->on_unloaded_ground = false;
                 if (wanted && agent->crowd_index < 0)
                 {
                     dtPolyRef ref = 0;
@@ -1543,12 +1858,24 @@ namespace runtime::navigation
 
     bool world::rebuild()
     {
+        m_impl->poll_cells();
         return m_impl->build_all();
+    }
+
+    void world::set_cell_provider(std::function<std::vector<streamed_cell>()> provider)
+    {
+        m_impl->cell_provider = std::move(provider);
+    }
+
+    bool world::tile_loaded(const core::math::dvec3& point) const
+    {
+        return m_impl->loaded_at(m_impl->base(), point);
     }
 
     void world::update(float delta_seconds)
     {
         impl& self = *m_impl;
+        self.poll_cells();
         const bool volumes_built = self.update_volumes();
         self.step_flying(delta_seconds, volumes_built);
         bool replan = false;
@@ -1566,22 +1893,42 @@ namespace runtime::navigation
     std::vector<core::math::dvec3>
     world::find_path(const core::math::dvec3& from, const core::math::dvec3& to, const query_filter& filter) const
     {
+        path_result path = plan_path(from, to, filter);
+        if (path.ends_unloaded)
+        {
+            return {};
+        }
+        return std::move(path.points);
+    }
+
+    path_result
+    world::plan_path(const core::math::dvec3& from, const core::math::dvec3& to, const query_filter& filter) const
+    {
         const impl& self = *m_impl;
-        std::vector<core::math::dvec3> points;
+        path_result result;
+        std::vector<core::math::dvec3>& points = result.points;
         const mesh_layer* layer = self.layer_of(filter);
         if (layer == nullptr || !layer->query)
         {
-            return points;
+            return result;
         }
         const dtQueryFilter detour = self.resolve(*layer, filter);
         dtPolyRef start_ref = 0;
         dtPolyRef end_ref = 0;
         std::array<float, 3> start{};
         std::array<float, 3> end{};
-        if (!impl::snap(*layer, detour, self.origin, from, start_ref, start) ||
-            !impl::snap(*layer, detour, self.origin, to, end_ref, end))
+        if (!impl::snap(*layer, detour, self.origin, from, start_ref, start))
         {
-            return points;
+            return result;
+        }
+        bool unloaded = false;
+        if (!impl::snap(*layer, detour, self.origin, to, end_ref, end))
+        {
+            if (!self.snap_loaded(*layer, detour, from, to, end_ref, end))
+            {
+                return result;
+            }
+            unloaded = true;
         }
         std::array<dtPolyRef, k_max_path_polys> polys{};
         int poly_count = 0;
@@ -1589,10 +1936,11 @@ namespace runtime::navigation
                 start_ref, end_ref, start.data(), end.data(), &detour, polys.data(), &poly_count, k_max_path_polys)) ||
             poly_count == 0)
         {
-            return points;
+            return result;
         }
         std::array<float, 3> goal = end;
-        if (polys[static_cast<std::size_t>(poly_count - 1)] != end_ref)
+        const bool reached = polys[static_cast<std::size_t>(poly_count - 1)] == end_ref;
+        if (!reached)
         {
             layer->query->closestPointOnPoly(
                 polys[static_cast<std::size_t>(poly_count - 1)], end.data(), goal.data(), nullptr);
@@ -1612,13 +1960,15 @@ namespace runtime::navigation
                                                           k_max_path_polys,
                                                           0)))
         {
-            return points;
+            return result;
         }
         for (int i = 0; i < straight_count; ++i)
         {
             points.push_back(self.origin + from_recast(&straight[static_cast<std::size_t>(i) * 3]));
         }
-        return points;
+        result.complete = reached && !unloaded;
+        result.ends_unloaded = unloaded;
+        return result;
     }
 
     std::optional<core::math::dvec3> world::nearest_point(const core::math::dvec3& point,
@@ -1811,11 +2161,16 @@ namespace runtime::navigation
     std::optional<assets::navmesh::baked_mesh> world::bake()
     {
         impl& self = *m_impl;
+        self.poll_cells();
         if (self.source == nullptr)
         {
             return std::nullopt;
         }
-        const bool replan = self.settle();
+        // A tile's bytes hold its links to its neighbours, which depend on
+        // the order the tiles were added in; a streamed world adds and
+        // removes them in the order its cells stream, so its bake builds
+        // the whole mesh again, in tile order.
+        const bool replan = self.cells.empty() ? self.settle() : self.build_all();
         const mesh_layer& layer = self.base();
         if (!layer.mesh)
         {
