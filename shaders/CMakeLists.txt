@@ -95,6 +95,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/bloom_blur.hlsl
     passes/bloom_composite.hlsl
     passes/bloom_threshold.hlsl
+    passes/copy_image.hlsl
     passes/decal_atlas.hlsl
     passes/depth_of_field_composite.hlsl
     passes/depth_of_field_dilate.hlsl

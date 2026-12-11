@@ -373,9 +373,10 @@ namespace rendering_engine
         }
         ctx.resources->publish(frame_resources::velocity, velocity.texture());
 
-        // Only the TAA resolve and motion blur read the motion vectors;
-        // with neither running this frame there is nothing to write.
-        if (!ctx.post.taa.enabled && !motion_blur_active(ctx.post.motion_blur))
+        // Only the TAA resolve, motion blur and the frame generator read
+        // the motion vectors; with none running this frame there is nothing
+        // to write.
+        if (!ctx.post.taa.enabled && !motion_blur_active(ctx.post.motion_blur) && !ctx.frame_generation)
         {
             return;
         }

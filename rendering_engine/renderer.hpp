@@ -989,9 +989,13 @@ namespace rendering_engine
         bool m_composed{false};
 
         // Frame generation: whether the settings ask for it, whether it runs
-        // (decide_frame_generation), and the frames rendered and presented.
+        // (set_frame_generator), the last reason it does not that was warned
+        // of, whether a frame with more than one view on the swapchain was,
+        // and the frames rendered and presented.
         bool m_frame_generation_asked{false};
         bool m_frame_generation{false};
+        bool m_warned_generation_views{false};
+        std::string m_frame_generation_warning;
         uint64_t m_rendered_frames{0};
         uint64_t m_presented_frames{0};
         uint32_t m_last_frame_presents{0};

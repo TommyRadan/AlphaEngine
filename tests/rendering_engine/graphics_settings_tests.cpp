@@ -177,6 +177,26 @@ TEST_CASE("graphics settings: the null backend runs headless at a frame rate of 
     CHECK(s.graphics.headless_frame_rate == 0);
 }
 
+TEST_CASE("graphics settings: frame generation is off, and its generator is the engine's own unless named")
+{
+    using rendering_engine::frame_generator_kind;
+
+    registered_graphics s;
+    CHECK_FALSE(s.graphics.frame_generation);
+    CHECK(s.graphics.frame_generator == frame_generator_kind::automatic);
+    CHECK(s.registry.help_lines_for("graphics").find("--frame-generator <name>") != std::string::npos);
+
+    s.apply_command_line({"--frame-generation", "--frame-generator", "copy"});
+    CHECK(s.graphics.frame_generation);
+    CHECK(s.graphics.frame_generator == frame_generator_kind::copy);
+    s.apply_command_line({"--frame-generator", "AUTO"});
+    CHECK(s.graphics.frame_generator == frame_generator_kind::automatic);
+    // An unknown generator keeps the setting.
+    s.apply_command_line({"--frame-generator", "dlss"});
+    CHECK(s.graphics.frame_generator == frame_generator_kind::automatic);
+    CHECK(std::string{rendering_engine::frame_generator_kind_name(frame_generator_kind::copy)} == "copy");
+}
+
 TEST_CASE("graphics settings: the upscaler, its quality preset and an explicit render scale")
 {
     using rendering_engine::upscaler_kind;

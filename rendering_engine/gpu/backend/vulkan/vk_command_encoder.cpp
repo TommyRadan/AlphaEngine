@@ -122,12 +122,20 @@ namespace rendering_engine::gpu::backend::vulkan
         // pool: the reset at the next begin_frame reclaims it along with
         // the frame's submitted one.
         m_cmd = VK_NULL_HANDLE;
+        if (m_uses_swapchain_image)
+        {
+            m_device.note_swapchain_encoder(-1);
+        }
     }
 
     std::unique_ptr<render_pass_encoder> vk_command_encoder::begin_render_pass(const render_pass_descriptor& descriptor)
     {
         auto pass = std::make_unique<vk_render_pass_encoder>(m_device, m_cmd, descriptor, m_states);
-        m_uses_swapchain_image = m_uses_swapchain_image || pass->renders_swapchain_image();
+        if (!m_uses_swapchain_image && pass->renders_swapchain_image())
+        {
+            m_uses_swapchain_image = true;
+            m_device.note_swapchain_encoder(1);
+        }
         return pass;
     }
 

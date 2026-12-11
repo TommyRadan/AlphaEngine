@@ -5,8 +5,11 @@
 
 #include <string>
 
+#include <rendering_engine/gpu/backend/null/null_device.hpp>
 #include <rendering_engine/passes/pass_list.hpp>
+#include <rendering_engine/passes/post/copy_frame_generator.hpp>
 #include <rendering_engine/passes/post/frame_generator.hpp>
+#include <tests/support/test_support.hpp>
 
 namespace
 {
@@ -70,4 +73,18 @@ TEST_CASE("frame generation: its stage comes after the views' stages and before 
 {
     CHECK(re::render_stage::post < re::render_stage::generation);
     CHECK(re::render_stage::generation < re::render_stage::ui);
+}
+
+TEST_CASE("frame generation: the copy generator builds on a device that computes and names one that does not")
+{
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+    re::gpu::backend::null::null_device device;
+    device.set_runs_compute(true);
+    // The null device holds the pipeline to what its kernel binds.
+    re::copy_frame_generator generator{device};
+    CHECK(std::string{generator.name()} == re::builtin_passes::frame_generation);
+    CHECK(generator.device_problem(device).empty());
+
+    device.set_runs_compute(false);
+    CHECK(generator.device_problem(device) == "the device has no compute shaders");
 }

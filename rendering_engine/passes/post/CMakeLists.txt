@@ -6,6 +6,8 @@ target_sources(alpha_render PRIVATE
     auto_exposure_pass.hpp
     bloom_pass.cpp
     bloom_pass.hpp
+    copy_frame_generator.cpp
+    copy_frame_generator.hpp
     depth_of_field.cpp
     depth_of_field.hpp
     depth_of_field_pass.cpp

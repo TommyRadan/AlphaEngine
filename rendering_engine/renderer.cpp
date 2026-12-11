@@ -53,6 +53,7 @@
 #include <rendering_engine/passes/path_tracer_pass.hpp>
 #include <rendering_engine/passes/post/auto_exposure_pass.hpp>
 #include <rendering_engine/passes/post/bloom_pass.hpp>
+#include <rendering_engine/passes/post/copy_frame_generator.hpp>
 #include <rendering_engine/passes/post/depth_of_field_pass.hpp>
 #include <rendering_engine/passes/post/display_output_pass.hpp>
 #include <rendering_engine/passes/post/distance_field_debug_pass.hpp>
@@ -962,12 +963,27 @@ void rendering_engine::renderer::init(const render_services& services)
     m_hdr_output = false;
     m_composed = false;
     // Frame generation runs once a generator is in the list and the device
-    // presents twice a frame (set_frame_generator decides).
+    // presents twice a frame (set_frame_generator decides): the copy
+    // generator where the settings name it, for tests and smoke runs.
     m_frame_generation_asked = graphics.frame_generation;
     m_frame_generation = false;
+    m_warned_generation_views = false;
+    m_frame_generation_warning.clear();
     if (m_frame_generation_asked)
     {
-        set_frame_generator(nullptr);
+        std::unique_ptr<frame_generator> generator;
+        if (graphics.frame_generator == frame_generator_kind::copy)
+        {
+            try
+            {
+                generator = std::make_unique<copy_frame_generator>(device);
+            }
+            catch (const std::exception& e)
+            {
+                LOG_WRN("renderer: the copy frame generator could not be built (%s)", e.what());
+            }
+        }
+        set_frame_generator(std::move(generator));
     }
     m_hdr_headroom = 1.0f;
     m_hdr_metadata_peak = 0.0f;
@@ -1352,6 +1368,26 @@ void rendering_engine::renderer::render()
     {
         m_primary_view = m_frame_views[primary].key;
     }
+    // The frame generator runs on a frame whose one view on the swapchain
+    // draws the whole of it, so the composition it interpolates holds that
+    // view's image alone, moved as its depth and motion vectors say.
+    bool generation_runs = false;
+    const bool suspended = gpu.swapchain_suspended();
+    if (m_frame_generation && ui_stages_begin > view_stages_end && !suspended)
+    {
+        const auto swapchain_views =
+            std::count_if(m_frame_views.begin(), m_frame_views.end(), [](const view& v) { return v.on_swapchain(); });
+        const view_rect whole{0, 0, m_target_width, m_target_height};
+        generation_runs = swapchain_views == 1 && first_on_swapchain->viewport == whole;
+        if (!generation_runs && !m_warned_generation_views)
+        {
+            LOG_WRN("renderer: frame generation runs with one view drawing the whole swapchain; frames with %d views "
+                    "on it are presented as rendered",
+                    static_cast<int>(swapchain_views));
+            m_warned_generation_views = true;
+        }
+    }
+    frame.frame_generation = generation_runs;
     auto encoder = gpu.create_command_encoder();
     m_gpu_profiler.begin_frame(*encoder);
     // The morphed meshes' vertex streams, written before any view draws
@@ -1464,21 +1500,31 @@ void rendering_engine::renderer::render()
     // The UI and overlay stages composite over the swapchain once, with
     // the store of the last view drawn to it (the debug pass binds that
     // view's camera group for its gizmos).
-    m_last_frame_presents = 1;
+    m_last_frame_presents = has_presenting && !suspended ? 1 : 0;
+    // Whether the GPU profiler closed its frame early: a frame that presents
+    // a generated image times the walk over that image, in the encoder the
+    // views recorded into, and leaves the walk over the rendered image
+    // untimed, so the frame's GPU time spans one encoder and no wait for
+    // the second image.
+    bool profiler_ended = false;
     if (has_presenting)
     {
         // The frame generator, from the composition every view left, with
-        // the presenting view's depth and motion vectors.
+        // the presenting view's depth and motion vectors, at the
+        // composition's size.
         const color_target* generated = nullptr;
-        if (m_frame_generation && ui_stages_begin > view_stages_end)
+        if (generation_runs)
         {
+            frame_context generation = presenting;
+            generation.output_width = m_target_width;
+            generation.output_height = m_target_height;
             {
                 PROFILE_SCOPE("passes prepare");
-                m_passes.prepare_range(presenting, view_stages_end, ui_stages_begin);
+                m_passes.prepare_range(generation, view_stages_end, ui_stages_begin);
             }
             {
                 PROFILE_SCOPE("passes record");
-                record_passes(encoder, presenting, &m_gpu_profiler, view_stages_end, ui_stages_begin);
+                record_passes(encoder, generation, &m_gpu_profiler, view_stages_end, ui_stages_begin);
             }
             generated = presenting.resources->find(frame_resources::generated_frame);
         }
@@ -1496,16 +1542,21 @@ void rendering_engine::renderer::render()
         {
             const color_target composition = presenting.resources->get(frame_resources::composition);
             presenting.resources->publish(frame_resources::composition, *generated);
+            // The tools' overlay is drawn once a frame, over the rendered
+            // image: its renderers keep one set of buffers per draw in
+            // flight.
+            frame_context generated_ctx = ctx;
+            generated_ctx.overlay = nullptr;
             {
                 PROFILE_SCOPE("passes prepare");
-                m_passes.prepare_range(ctx, ui_stages_begin, m_passes.size());
+                m_passes.prepare_range(generated_ctx, ui_stages_begin, m_passes.size());
             }
             {
-                // Untimed: the GPU profiler times each pass once a frame, in
-                // the walk over the rendered image.
                 PROFILE_SCOPE("passes record");
-                record_passes(encoder, ctx, nullptr, ui_stages_begin, m_passes.size());
+                record_passes(encoder, generated_ctx, &m_gpu_profiler, ui_stages_begin, m_passes.size());
             }
+            m_gpu_profiler.end_frame(*encoder);
+            profiler_ended = true;
             {
                 PROFILE_SCOPE("gpu submit");
                 gpu.submit(std::move(encoder));
@@ -1523,12 +1574,15 @@ void rendering_engine::renderer::render()
         }
         {
             PROFILE_SCOPE("passes record");
-            record_passes(encoder, ctx, &m_gpu_profiler, ui_stages_begin, m_passes.size());
+            record_passes(encoder, ctx, profiler_ended ? nullptr : &m_gpu_profiler, ui_stages_begin, m_passes.size());
         }
     }
     ++m_rendered_frames;
     m_presented_frames += m_last_frame_presents;
-    m_gpu_profiler.end_frame(*encoder);
+    if (!profiler_ended)
+    {
+        m_gpu_profiler.end_frame(*encoder);
+    }
     {
         PROFILE_SCOPE("gpu submit");
         gpu.submit(std::move(encoder));
@@ -1559,10 +1613,12 @@ void rendering_engine::renderer::set_frame_generator(std::unique_ptr<frame_gener
         m_services.device != nullptr && m_services.device->features().intermediate_present;
     const frame_generation_selection selection =
         select_frame_generation(m_frame_generation_asked, placed, intermediate_present, problem);
-    if (!selection.fallback_reason.empty())
+    // Each reason is warned of once, however often a generator is set.
+    if (!selection.fallback_reason.empty() && selection.fallback_reason != m_frame_generation_warning)
     {
         LOG_WRN("renderer: frame generation asked for, but %s; frames are presented as rendered",
                 selection.fallback_reason.c_str());
+        m_frame_generation_warning = selection.fallback_reason;
     }
     else if (selection.runs && !m_frame_generation)
     {

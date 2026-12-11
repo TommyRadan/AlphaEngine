@@ -1777,6 +1777,26 @@ jobs:
             ${{ matrix.run_args }} --width 640 --height 360 --frames 30 --fail-on-error 2>&1 \
             | tee consumer-native-source-project.log
           grep -q "Consumer greeter: hello from the native game's project" consumer-native-source-project.log
+          # Frame generation through the copy generator, which presents the
+          # rendered image twice: the present inside the frame, the UI
+          # stages walked over two images and the display output of both.
+          # Where the device presents once a frame (Metal) the run presents
+          # the rendered frames alone, with a warning.
+          ${{ matrix.launcher }} "${directory}/alpha_consumer_native${suffix}" ${{ matrix.run_args }} \
+            --frame-generation --frame-generator copy --width 640 --height 360 --frames 60 --fail-on-error \
+            --stats-out consumer-frame-generation.jsonl 2>&1 | tee consumer-frame-generation.log
+          if [ "${RUNNER_OS}" != "macOS" ]; then
+            python3 - consumer-frame-generation.jsonl <<'PY'
+          import json
+          import sys
+
+          lines = [json.loads(line) for line in open(sys.argv[1]) if line.strip()]
+          generation = lines[-1].get("frame_generation")
+          if generation is None or generation["presented_frames"] <= generation["rendered_frames"]:
+              sys.exit("frame generation presented no generated image: " + json.dumps(generation))
+          print("frame generation:", json.dumps(generation))
+          PY
+          fi
           if [ -e Binaries ]; then
             echo "The subproject build wrote to the engine's Binaries/" >&2
             exit 1

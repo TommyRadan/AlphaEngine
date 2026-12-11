@@ -128,8 +128,15 @@ namespace rendering_engine
      * it as @ref frame_resources::generated_frame on a frame the
      * implementation generates. An implementation fills in the work:
      * @ref prepare_generation, which says whether it generates this frame,
-     * and @ref record_generation; and what the device must have for it,
+     * and @ref record_generation; what it reads beyond the base's,
+     * @ref declare_inputs; and what the device must have for it,
      * @ref device_problem.
+     *
+     * The renderer walks the stage only on a frame whose one view on the
+     * swapchain draws the whole of it (@c frame_context::frame_generation,
+     * which also has the velocity pass write the motion vectors), warning
+     * once otherwise, and hands it a context whose output size is the
+     * composition's.
      */
     struct ALPHA_API frame_generator : pass
     {
@@ -164,6 +171,13 @@ namespace rendering_engine
         // @p device is the one the implementation creates its resources
         // on; it outlives the pass.
         explicit frame_generator(gpu::device& device);
+
+        /**
+         * @brief Declares what the implementation reads beyond what the base
+         *        declares (the reactive mask, the exposure): @ref declare_io
+         *        calls it last. None by default.
+         */
+        virtual void declare_inputs(pass_io_builder& io) const;
 
         gpu::device& device() const noexcept
         {

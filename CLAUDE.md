@@ -565,7 +565,8 @@ its include check (`cmake/module_includes.cmake`) resolves every first-party hea
   without physics and audio (Linux GCC, static and shared), without physics, audio and scripting (Linux Clang, which leaves the Lua game out) and on Direct3D 12 alone, without physics, audio and Vulkan (Windows Ninja),
   which adds the engine with `add_subdirectory()` and fails if the engine changed the game's build settings or left out a contract target,
   builds its two games with `alpha_add_game()` (on Linux checking that neither executable, nor the shared engine, links anything of a feature its build leaves out) and runs each for 60 frames at 640x360 with `--fail-on-error` (lavapipe under `xvfb-run` on Linux, Direct3D 12 on WARP on Windows, Metal on macOS), checking that the Lua game's label loaded the engine's built-in font and that the native game's plugin ran its module,
-  read its content and resolved its settings section (and, with the shared engine, loaded its module library), failing as well if the build wrote to the engine's `Binaries/`;
+  read its content and resolved its settings section (and, with the shared engine, loaded its module library), failing as well if the build wrote to the engine's `Binaries/`,
+  then runs the native game 60 frames more with frame generation through the copy generator (`--frame-generation --frame-generator copy`), failing outside macOS unless its statistics count a generated image presented;
   one entry on each OS (GCC, MSVC with Ninja, Apple Clang) does so against the shared engine (`ALPHAENGINE_SHARED`) and checks that each game's executable loads it.
   It also builds, runs and packages the module game (`tests/consumer/module_game/`) from the same sources in both forms,
   its runner loading the game module libraries with the shared engine and linking them in with the static engine, each package running the same project.

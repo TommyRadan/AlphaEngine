@@ -276,6 +276,12 @@ namespace rendering_engine
         // and @ref has_prev_view_projection is false.
         bool camera_cut{false};
 
+        // Whether the frame generator runs this frame (the renderer's frame
+        // generation, on a frame with one view drawing the whole swapchain):
+        // the velocity pass then writes the motion vectors whatever else
+        // reads them, and the generator reads them.
+        bool frame_generation{false};
+
         // Scene-wide atmospheric fog, copied from @ref renderer::set_fog
         // each frame. The scene pass packs it into the @ref view_globals
         // block so the lit materials can blend toward it by camera
