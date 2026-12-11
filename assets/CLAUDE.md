@@ -140,7 +140,7 @@ It holds:
   the materials' base colours times their albedo maps' means by triangles,
   or, `build_textured_cell_hlod`, unwrapped with xatlas and given textures baked on the CPU from the surface of the merged meshes nearest each texel: its base colour (the material's factor times its albedo map, a terrain's layers blended by its splat map), its normal in the HLOD's tangent frame and its roughness and metalness, `hlod_textures`;
   the cook gives each cell of a world with an HLOD distance one, a cooked model the manifest lists for `<world>.hlod/<guid>.glb`, its textures as KTX2 files the manifest lists for `<world>.hlod/<guid>.<kind>.png` and a scene drawing it with a standard material of them,
-  `<world>.hlod/<guid>.scene.json`, which the cooked world names, the GUID made from the world's and the cell's names);
+  `<world>.hlod/<guid>.scene.json`, which the cooked world names, the GUID made from the world's and the cell's names, built again only when the cell's scene or a file its last build read changed: through the cook's derived data cache, which keeps the files each build read and the files it gave, `cook_report::hlods_reused`);
 - split scene files (`scene_objects.hpp`: a scene file of the split form and its object files, one per top-level node, `<scene>.objects/<guid>.object.json`, which no importer claims,
   so they get no meta; `join_scene_objects` joins them into the whole form, by their orders and GUIDs, and `read_scene_source` reads a native scene file of either form as one document,
   which the cook ships in place of a split scene and scans for the engine assets it names);

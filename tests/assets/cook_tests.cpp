@@ -1437,7 +1437,9 @@ TEST_CASE("cook: a warm derived data cache, local or shared, cooks with no misse
     assets::derived_data_cache second{stores.path() / "other-local", stores.path() / "shared"};
     const assets::cook_report shared = cook(&second, "shared");
     CHECK(shared.cache_misses == 0);
-    CHECK(second.shared_hits() == cold.cache_misses);
+    // Each world cell's HLOD is taken whole too, from two entries: the files it read and the files it gave.
+    CHECK(shared.hlods_reused == shared.hlods);
+    CHECK(second.shared_hits() == cold.cache_misses + 2 * shared.hlods_reused);
 
     const std::map<std::string, std::string> reference = files_under(outputs.path() / "plain");
     for (const char* name : {"cold", "warm", "shared"})
