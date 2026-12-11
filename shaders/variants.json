@@ -129,6 +129,7 @@
     {"path": "passes/bloom_blur.hlsl", "stage": "fragment", "defines": []},
     {"path": "passes/bloom_composite.hlsl", "stage": "fragment", "defines": []},
     {"path": "passes/bloom_threshold.hlsl", "stage": "fragment", "defines": []},
+    {"path": "passes/copy_image.hlsl", "stage": "compute", "defines": []},
     {"path": "passes/decal_atlas.hlsl", "stage": "fragment", "defines": []},
     {"path": "passes/depth_of_field_composite.hlsl", "stage": "fragment", "defines": []},
     {"path": "passes/depth_of_field_dilate.hlsl", "stage": "fragment", "defines": []},

@@ -113,6 +113,16 @@ namespace rendering_engine
     /** @brief The lowercase name of @p upscaler (`taa`, `fsr2`). */
     ALPHA_API const char* upscaler_kind_name(upscaler_kind upscaler) noexcept;
 
+    /** @brief The frame generator frame generation runs (@ref graphics_settings::frame_generator). */
+    enum class frame_generator_kind
+    {
+        automatic, /**< The engine's own, where the device runs it. */
+        copy,      /**< The rendered image again, for tests and smoke runs of the frame generation path. */
+    };
+
+    /** @brief The lowercase name of @p generator (`auto`, `copy`). */
+    ALPHA_API const char* frame_generator_kind_name(frame_generator_kind generator) noexcept;
+
     /** @brief The render-scale presets of @ref graphics_settings::upscaler_quality, after FSR 2's quality modes. */
     enum class upscaler_quality_mode
     {
@@ -650,6 +660,14 @@ namespace rendering_engine
          *        during rendering-engine init.
          */
         bool frame_generation{false};
+
+        /**
+         * @brief The frame generator @ref frame_generation runs: `auto` (the default), the engine's own where the
+         *        device runs it; or `copy`, which presents the rendered image twice, for tests and smoke runs of the
+         *        frame generation path (the intermediate present, the double walk of the UI stages). Read once
+         *        during rendering-engine init.
+         */
+        frame_generator_kind frame_generator{frame_generator_kind::automatic};
 
         /**
          * @brief Where the passes that can run on the async compute queue run (the light-cluster build).

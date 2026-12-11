@@ -119,6 +119,18 @@ namespace rendering_engine
         return "unknown";
     }
 
+    const char* frame_generator_kind_name(frame_generator_kind generator) noexcept
+    {
+        switch (generator)
+        {
+        case frame_generator_kind::automatic:
+            return "auto";
+        case frame_generator_kind::copy:
+            return "copy";
+        }
+        return "unknown";
+    }
+
     const char* upscaler_quality_mode_name(upscaler_quality_mode quality) noexcept
     {
         switch (quality)

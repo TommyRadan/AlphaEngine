@@ -249,6 +249,14 @@ namespace rendering_engine::gpu::backend::vulkan
         void end_frame() override;
         bool present_intermediate() override;
 
+        // A command encoder began drawing into the swapchain (@p delta 1),
+        // or one that did was submitted or dropped (-1): a present inside
+        // the frame requires every such encoder submitted first.
+        void note_swapchain_encoder(int delta) noexcept
+        {
+            m_swapchain_encoders += delta;
+        }
+
         // Dear ImGui's Vulkan renderer backend behind the overlay
         // interface, drawing into the debug pass's swapchain render
         // pass (vk_overlay_renderer.cpp); null in a build without ImGui.
@@ -746,6 +754,9 @@ namespace rendering_engine::gpu::backend::vulkan
         // image (present_intermediate), and whether this frame did.
         frame_pacer m_pacer;
         bool m_presented_intermediate{false};
+        // The command encoders that drew the swapchain and are not yet
+        // submitted or dropped.
+        int m_swapchain_encoders{0};
 
         render_target m_swapchain_target{};
         // The swapchain generation and the metadata revision last handed

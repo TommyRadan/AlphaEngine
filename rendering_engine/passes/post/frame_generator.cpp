@@ -69,7 +69,10 @@ namespace rendering_engine
         // two walks of the UI stages, not a pass.
         io.write(frame_resources::generated_frame, gpu::resource_state::render_target);
         io.side_effects();
+        declare_inputs(io);
     }
+
+    void frame_generator::declare_inputs(pass_io_builder& /*io*/) const {}
 
     void frame_generator::release_output()
     {
@@ -138,9 +141,11 @@ namespace rendering_engine
         frame.render_height = ctx.viewport_height;
         frame.jitter = ctx.jitter;
         frame.context = &ctx;
-        if (!frame.color.valid() || !frame.depth.valid() || !frame.velocity.valid() || ctx.active_camera == nullptr ||
-            frame.width == 0 || frame.height == 0 || frame.render_width == 0 || frame.render_height == 0 ||
-            !follow_output(frame.width, frame.height))
+        // The motion vectors hold this frame's motion on a frame the
+        // renderer runs the generator on (frame_context::frame_generation).
+        if (!ctx.frame_generation || !frame.color.valid() || !frame.depth.valid() || !frame.velocity.valid() ||
+            ctx.active_camera == nullptr || frame.width == 0 || frame.height == 0 || frame.render_width == 0 ||
+            frame.render_height == 0 || !follow_output(frame.width, frame.height))
         {
             // A frame it does not run on leaves a gap the next one resets at.
             m_history.valid = false;

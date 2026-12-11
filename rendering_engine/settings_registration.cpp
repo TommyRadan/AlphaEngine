@@ -193,6 +193,19 @@ namespace rendering_engine
             return std::nullopt;
         }
 
+        std::optional<frame_generator_kind> parse_frame_generator_kind(std::string_view text)
+        {
+            text = core::trim(text);
+            for (const frame_generator_kind generator : {frame_generator_kind::automatic, frame_generator_kind::copy})
+            {
+                if (core::equals_ignoring_case(text, frame_generator_kind_name(generator)))
+                {
+                    return generator;
+                }
+            }
+            return std::nullopt;
+        }
+
         std::optional<upscaler_quality_mode> parse_upscaler_quality_mode(std::string_view text)
         {
             text = core::trim(text);
@@ -645,6 +658,18 @@ namespace rendering_engine
             .with_env("ALPHAENGINE_FRAME_GENERATION")
             .with_cli("--frame-generation", core::settings_cli_style::presence)
             .with_help("  --frame-generation       present a generated image before each rendered one\n");
+        graphics_section
+            .add_choice(
+                "frame_generator",
+                [](std::string_view s) { return parse_frame_generator_kind(s).has_value(); },
+                [](graphics_settings& s, std::string_view text)
+                { s.frame_generator = *parse_frame_generator_kind(text); },
+                [](const graphics_settings& s) -> std::string { return frame_generator_kind_name(s.frame_generator); },
+                "auto or copy")
+            .with_env("ALPHAENGINE_FRAME_GENERATOR")
+            .with_cli("--frame-generator")
+            .with_help("  --frame-generator <name> the frame generator: auto, or copy (the rendered image again, for\n"
+                       "                           tests and smoke runs)\n");
         graphics_section
             .add_choice(
                 "async_compute",
