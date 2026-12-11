@@ -410,31 +410,77 @@ TEST_CASE("animated instances component: a character of a clip baked in place wa
     crowd.update_hand_offs(owner, viewer);
     REQUIRE(crowd.is_handed(copy));
 
-    // The character stands back by the travel its clip has taken it, so the
-    // root the animator carries forward lands where the copy's stands.
-    const auto stands_at = [&](float time)
+    // The character stands where its copy does, and its animator takes the
+    // drift off the root joint as it samples, so the two poses match.
+    const auto stands_at_copy = [&]
     {
         const math::dvec3 position = crowd.character(copy)->transform.get_position();
-        const math::vec3 expected = placement.translation - velocity * time;
-        CHECK(position.x == doctest::Approx(expected.x).epsilon(1e-4));
-        CHECK(position.y == doctest::Approx(expected.y).epsilon(1e-4));
-        CHECK(position.z == doctest::Approx(expected.z).epsilon(1e-4));
+        CHECK(position.x == doctest::Approx(placement.translation.x));
+        CHECK(position.y == doctest::Approx(placement.translation.y));
+        CHECK(position.z == doctest::Approx(placement.translation.z));
     };
-    stands_at(0.5f);
+    stands_at_copy();
     runtime::animator_component* animator = animator_of(crowd, copy);
     REQUIRE(animator != nullptr);
-    animator->advance(0.25);
-    crowd.advance(0.25);
-    crowd.update_hand_offs(owner, viewer);
-    stands_at(0.75f);
-
-    // The copy's pose on the GPU is the character's with its travel taken off.
-    std::vector<math::mat4> raw;
-    animator->animated_model_pose(raw);
     std::vector<math::mat4> gpu_pose;
-    assets::sample_animation_palette(*texture, walk, 0.75f, true, gpu_pose);
-    CHECK(gpu_pose[0].m[12] == doctest::Approx(raw[1].m[12] - texture->clips[walk].drift.x * 0.75f).epsilon(1e-3));
-    CHECK(gpu_pose[0].m[14] == doctest::Approx(raw[1].m[14] - texture->clips[walk].drift.z * 0.75f).epsilon(1e-3));
+    assets::sample_animation_palette(*texture, walk, 0.5f, true, gpu_pose);
+    CHECK(largest_difference(animator_palette(*animator), gpu_pose) < 2e-3f);
+
+    // The root joint's node, which the animator writes the sampled pose to.
+    runtime::node* root_joint = nullptr;
+    const auto find = [&](const auto& self, runtime::node& at) -> void
+    {
+        if (at.name().view() == "root")
+        {
+            root_joint = &at;
+        }
+        for (runtime::node* child : at.children())
+        {
+            self(self, *child);
+        }
+    };
+    find(find, *crowd.character(copy));
+    REQUIRE(root_joint != nullptr);
+    const auto on_the_spot = [&]
+    {
+        const math::dvec3 local = root_joint->transform.get_position();
+        CHECK(std::fabs(local.x) < 1e-4);
+        CHECK(std::fabs(local.z) < 1e-4);
+    };
+
+    // Across the loop's end, sampled between two steps as a frame is drawn:
+    // from 0.9 s to 1.1 s, a quarter and three quarters of the way.
+    animator->advance(0.4);
+    animator->advance(0.2);
+    for (const double alpha : {0.25, 0.5, 0.75})
+    {
+        animator->apply(alpha);
+        on_the_spot();
+    }
+    crowd.advance(0.6);
+    crowd.update_hand_offs(owner, viewer);
+    stands_at_copy();
+    assets::sample_animation_palette(*texture, walk, 0.1f, true, gpu_pose);
+    CHECK(largest_difference(animator_palette(*animator), gpu_pose) < 2e-3f);
+
+    // A cross-fade into a clip the bake did not hold keeps the walk's share
+    // on the spot: the root moves by the other clip's own motion alone,
+    // which for the strip's sway is none.
+    REQUIRE(animator->play(animator->find_clip("sway"), 0.3f));
+    animator->advance(0.1);
+    for (const double alpha : {0.0, 0.5, 1.0})
+    {
+        animator->apply(alpha);
+        on_the_spot();
+    }
+
+    // Moved by code, the character goes with its copy, through the crowd
+    // node's own place.
+    owner.transform.set_position(math::dvec3{100.0, 0.0, 0.0});
+    REQUIRE(crowd.set_instance_placement(copy, at(2.0f, 0.0f)));
+    const math::dvec3 moved = crowd.character(copy)->transform.get_position();
+    CHECK(moved.x == doctest::Approx(102.0));
+    CHECK(moved.y == doctest::Approx(0.0));
 }
 
 TEST_CASE("animated instances component: the pool spawns again what was destroyed, grows with its count and is no "
@@ -496,4 +542,15 @@ TEST_CASE("animated instances component: the pool spawns again what was destroye
     update();
     CHECK(crowd.is_handed(first));
     CHECK(crowd.is_handed(second));
+
+    // A smaller one hands back what it no longer holds, and the slot it
+    // keeps is spawned again when its character goes, whatever the others.
+    crowd.near_count = 1;
+    crowd.update_hand_offs(owner, viewer);
+    CHECK(crowd.is_handed(first) != crowd.is_handed(second));
+    const std::size_t kept = crowd.is_handed(first) ? first : second;
+    fixture.scene.destroy_node(*crowd.character(kept));
+    fixture.scene.apply_deferred();
+    update();
+    CHECK(crowd.is_handed(first) != crowd.is_handed(second));
 }

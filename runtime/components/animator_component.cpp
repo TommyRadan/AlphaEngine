@@ -305,6 +305,11 @@ namespace runtime
         // Scratch reused across frames.
         std::vector<math::trs> pose;
         std::vector<math::trs> layer_pose;
+
+        // The joint each clip's drift is taken off, and the drift per clip,
+        // in the skeleton's model space per second (set_root_drift).
+        std::size_t drift_joint{no_joint};
+        std::vector<math::vec3> drift;
         std::vector<math::vec3> sum_translation;
         std::vector<math::quat> sum_rotation;
         std::vector<math::vec3> sum_scale;
@@ -560,6 +565,30 @@ namespace runtime
             }
         }
 
+        // Takes the travel clip @p clip has made by @p clip_time off the drift
+        // joint in @p out, a local pose: the drift is a model-space move, so
+        // it reaches the joint's translation through its parents' matrix.
+        void remove_drift(std::size_t clip, float clip_time, std::vector<math::trs>& out) const
+        {
+            if (drift_joint >= out.size() || clip >= drift.size())
+            {
+                return;
+            }
+            const math::vec3 travel = drift[clip] * clip_time;
+            if (math::dot(travel, travel) <= 0.0f)
+            {
+                return;
+            }
+            const std::vector<animation::skeleton_joint>& joints = skeleton->joints();
+            math::mat4 parents{1.0f};
+            for (std::size_t p = joints[drift_joint].parent; p < out.size(); p = joints[p].parent)
+            {
+                parents = math::to_mat4(out[p]) * parents;
+            }
+            const math::vec4 local = math::inverse(parents) * math::vec4{-travel.x, -travel.y, -travel.z, 0.0f};
+            out[drift_joint].translation += math::vec3{local.x, local.y, local.z};
+        }
+
         // Fills `pose` with the blended pose alpha of the way between the
         // previous and the latest fixed step.
         void evaluate(double alpha)
@@ -583,7 +612,9 @@ namespace runtime
                     return;
                 }
                 const double time = l.previous_time + (l.time - l.previous_time) * alpha;
-                c->sample(static_cast<float>(wrapped_time(l, time)), out);
+                const auto clip_time = static_cast<float>(wrapped_time(l, time));
+                c->sample(clip_time, out);
+                remove_drift(l.clip, clip_time, out);
             };
 
             float total = 0.0f;
@@ -1977,6 +2008,13 @@ namespace runtime
         current.previous_time = seconds;
         m_impl->needs_apply = true;
         return true;
+    }
+
+    void animator_component::set_root_drift(std::size_t joint, std::vector<math::vec3> drift_per_second)
+    {
+        m_impl->drift_joint = m_impl->skeleton && joint < m_impl->skeleton->joint_count() ? joint : animation::no_joint;
+        m_impl->drift = std::move(drift_per_second);
+        m_impl->needs_apply = true;
     }
 
     bool animator_component::is_playing() const noexcept

@@ -577,6 +577,20 @@ namespace runtime
          */
         bool seek(float seconds);
 
+        /**
+         * @brief Holds @p joint on the spot along the ground as each clip
+         *        plays: the clip of index @c c is sampled with
+         *        @p drift_per_second[c] times its own time taken off where
+         *        @p joint stands in the skeleton's model space, so it keeps
+         *        every motion but the straight travel the drift describes.
+         *        The pose matches an animation texture baked in place
+         *        (assets::animation_texture_clip::drift) through loops and
+         *        cross-fades. A clip past the end of @p drift_per_second, and
+         *        an animation graph's pose, keep their travel; @ref
+         *        animation::no_joint, or no drift, holds nothing.
+         */
+        void set_root_drift(std::size_t joint, std::vector<core::math::vec3> drift_per_second);
+
         /** @brief Whether a clip is playing: started, and not a finished @ref playback::once. */
         bool is_playing() const noexcept;
 

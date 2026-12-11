@@ -984,11 +984,24 @@ namespace
                                                    sol::optional<float> yaw,
                                                    sol::optional<float> scale)
         {
-            return index >= 1 && resolve_as<runtime::animated_instances_component>(self).set_instance_placement(
-                                     index - 1,
-                                     crowd_placement(position,
-                                                     yaw.has_value() ? std::optional<float>{*yaw} : std::nullopt,
-                                                     scale.has_value() ? std::optional<float>{*scale} : std::nullopt));
+            auto& instances = resolve_as<runtime::animated_instances_component>(self);
+            if (index < 1 || index > instances.instance_count())
+            {
+                return false;
+            }
+            // What the call leaves out keeps the instance's own.
+            math::trs placement = instances.instance_placement(index - 1);
+            const math::trs given = crowd_placement(position, yaw.value_or(0.0f), scale.value_or(1.0f));
+            placement.translation = given.translation;
+            if (yaw.has_value())
+            {
+                placement.rotation = given.rotation;
+            }
+            if (scale.has_value())
+            {
+                placement.scale = given.scale;
+            }
+            return instances.set_instance_placement(index - 1, placement);
         };
         crowd["position"] = [](const component_ref& self, std::size_t index)
         {

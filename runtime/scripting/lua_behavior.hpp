@@ -494,7 +494,8 @@
  *   @c nil for a clip the texture lacks), @c velocity(clip) (the travel a
  *   second a clip baked in place carries a copy, in the node's space, a
  *   @c vec3), @c set_placement(i, position[, yaw[,
- *   scale]]) (@c yaw in degrees about +Z), @c position(i), @c play(i, clip[,
+ *   scale]]) (@c yaw in degrees about +Z; one left out keeps the
+ *   instance's own), @c position(i), @c play(i, clip[,
  *   fade[, time[, loop]]]), @c set_speed(i, speed), @c speed(i),
  *   @c time(i), @c clip(i) (its name), @c count(), @c clear(),
  *   @c is_handed(i) and @c character(i) (the node of the full character

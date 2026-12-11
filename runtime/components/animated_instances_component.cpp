@@ -186,6 +186,9 @@ namespace runtime
         double time{0.0};
         std::optional<math::vec3> viewer;
 
+        // The node the component is on, which places a handed character
+        // when code moves its instance.
+        node_handle owner;
         rendering_engine::render_world* world{nullptr};
         bool active{true};
         std::vector<draw> draws;
@@ -227,31 +230,6 @@ namespace runtime
 
     animated_instances_component&
     animated_instances_component::operator=(animated_instances_component&& other) noexcept = default;
-
-    animated_instances_component animated_instances_component::clone() const
-    {
-        animated_instances_component copy;
-        copy.model = model;
-        copy.animation = animation;
-        copy.mesh = mesh;
-        copy.near_count = near_count;
-        copy.near_distance = near_distance;
-        copy.release_distance = release_distance;
-        copy.casts_shadow = casts_shadow;
-        copy.m_state->texture = m_state->texture;
-        copy.m_state->model = m_state->model;
-        copy.m_state->texture_key = m_state->texture_key;
-        copy.m_state->texture_tried = m_state->texture_tried;
-        copy.m_state->model_tried = m_state->model_tried;
-        copy.m_state->time = m_state->time;
-        copy.m_state->viewer = m_state->viewer;
-        copy.m_state->instances = m_state->instances;
-        for (instance& data : copy.m_state->instances)
-        {
-            data.slot.reset();
-        }
-        return copy;
-    }
 
     void animated_instances_component::set_sources(std::shared_ptr<const assets::animation_texture> texture,
                                                    std::shared_ptr<const rendering_engine::gltf_model> model_source,
@@ -337,12 +315,9 @@ namespace runtime
         }
         instance& data = m_state->instances[index];
         data.placement = placement;
-        if (data.slot.has_value())
+        if (node* owner = m_state->owner.get(); owner != nullptr && data.slot.has_value())
         {
-            if (node* target = m_state->slots[*data.slot].node.get())
-            {
-                target->transform.set_trs(placement);
-            }
+            place_character(*owner, index);
         }
         mark_changed();
         return true;
@@ -551,20 +526,11 @@ namespace runtime
 
         // A character something destroyed gives its copy back to the GPU and
         // is spawned again.
+        free_dead_characters();
         std::size_t alive = 0;
-        for (character_slot& character : s.slots)
+        for (std::size_t slot = 0; slot < std::min<std::size_t>(s.slots.size(), near_count); ++slot)
         {
-            if (character.alive())
-            {
-                ++alive;
-                continue;
-            }
-            if (character.instance.has_value())
-            {
-                s.instances[*character.instance].slot.reset();
-                character.instance.reset();
-                mark_changed();
-            }
+            alive += s.slots[slot].alive() ? 1 : 0;
         }
         if (alive < near_count && !s.spawn_pending && !s.spawn_failed)
         {
@@ -638,6 +604,20 @@ namespace runtime
         }
     }
 
+    void animated_instances_component::free_dead_characters()
+    {
+        state& s = *m_state;
+        for (character_slot& character : s.slots)
+        {
+            if (!character.alive() && character.instance.has_value())
+            {
+                s.instances[*character.instance].slot.reset();
+                character.instance.reset();
+                mark_changed();
+            }
+        }
+    }
+
     void animated_instances_component::request_characters(node& owner)
     {
         scene* owner_scene = owner.scene();
@@ -682,9 +662,13 @@ namespace runtime
             const std::vector<node*> roots = instantiate_gltf(*s.model, placed);
             character_slot made;
             made.node = placed.handle();
-            if (!roots.empty() && roots.front()->get_component<animator_component>() != nullptr)
+            if (!roots.empty())
             {
-                made.root = roots.front()->handle();
+                if (auto* animator = roots.front()->get_component<animator_component>())
+                {
+                    made.root = roots.front()->handle();
+                    hold_in_place(*animator);
+                }
             }
             placed.set_active(false);
             if (made.root.get() == nullptr)
@@ -705,6 +689,59 @@ namespace runtime
         }
     }
 
+    void animated_instances_component::hold_in_place(animator_component& animator) const
+    {
+        const state& s = *m_state;
+        if (s.texture == nullptr || s.model == nullptr || animator.skeleton() == nullptr)
+        {
+            return;
+        }
+        // The animator's clips, by name, each with the drift its baked clip
+        // lost: none for a texture not baked in place.
+        std::vector<math::vec3> drift(animator.clips().size());
+        bool any = false;
+        for (std::size_t c = 0; c < drift.size(); ++c)
+        {
+            const std::size_t baked = animator.clips()[c] != nullptr ? find_clip(animator.clips()[c]->name()) : no_clip;
+            if (baked != no_clip)
+            {
+                drift[c] = s.texture->clips[baked].drift;
+                any = any || math::dot(drift[c], drift[c]) > 0.0f;
+            }
+        }
+        if (!any)
+        {
+            return;
+        }
+        // The skin's root joint, as the bake holds it: the first of the mesh
+        // node's skin whose parent is not one of its joints.
+        const assets::gltf_document& document = s.model->document;
+        const std::size_t mesh_node = find_mesh_node(document, mesh);
+        if (mesh_node == assets::gltf_npos || document.nodes[mesh_node].skin >= document.skins.size())
+        {
+            return;
+        }
+        const std::vector<std::size_t>& joints = document.skins[document.nodes[mesh_node].skin].joints;
+        for (const std::size_t joint : joints)
+        {
+            if (joint >= document.nodes.size() ||
+                std::find(joints.begin(), joints.end(), document.nodes[joint].parent) != joints.end())
+            {
+                continue;
+            }
+            const std::size_t held = animator.skeleton()->find_joint(document.nodes[joint].name);
+            if (held == animation::no_joint)
+            {
+                LOG_WRN("animated instances: the model '%s' has no joint '%s' to hold in place",
+                        model.c_str(),
+                        document.nodes[joint].name.c_str());
+                return;
+            }
+            animator.set_root_drift(held, std::move(drift));
+            return;
+        }
+    }
+
     void animated_instances_component::place_character(node& owner, std::size_t index)
     {
         state& s = *m_state;
@@ -716,29 +753,15 @@ namespace runtime
         character_slot& character = s.slots[*data.slot];
         node* target = character.node.get();
         node* root = character.root.get();
-        const auto* animator = root != nullptr ? root->get_component<animator_component>() : nullptr;
-        if (target == nullptr || animator == nullptr)
+        if (target == nullptr || root == nullptr)
         {
             return;
         }
-        // A clip baked in place carries the copy on the spot: the character,
-        // whose animator plays the clip as authored, goes back by the travel
-        // its clip has taken it so far, so it stands where its copy does.
-        math::vec3 back{};
-        const std::size_t playing = animator->current_clip();
-        if (playing < animator->clips().size() && animator->clips()[playing] != nullptr)
-        {
-            const std::size_t clip = find_clip(animator->clips()[playing]->name());
-            if (clip != no_clip)
-            {
-                back = clip_velocity(clip) * -animator->current_time();
-            }
-        }
-        // The owner's matrix, the copy's placement and the step back, about
-        // the owner's own position, which the character's keeps in doubles.
+        // The owner's matrix and the copy's placement, about the owner's own
+        // position, which the character's keeps in doubles.
         const math::dvec3 origin = owner.world_position();
-        const math::trs pose = math::to_trs(math::relative_to(owner.world_matrix(), origin) *
-                                            math::to_mat4(data.placement) * math::translate(back));
+        const math::trs pose =
+            math::to_trs(math::relative_to(owner.world_matrix(), origin) * math::to_mat4(data.placement));
         target->transform.set_trs(pose);
         target->transform.set_position(origin + math::dvec3{pose.translation});
     }
@@ -836,6 +859,7 @@ namespace runtime
     {
         scene* owner_scene = owner.scene();
         m_state->world = owner_scene != nullptr ? owner_scene->world() : nullptr;
+        m_state->owner = owner.handle();
         // Loaded now, so a script that adds the component can name the
         // texture's clips at once.
         load_sources(services_of(owner));
@@ -1061,6 +1085,9 @@ namespace runtime
         {
             return;
         }
+        // A character destroyed since the update gives its copy back to this
+        // frame's draw.
+        free_dead_characters();
         rendering_engine::render_world& world = *s.world;
         for (draw& made : s.draws)
         {
