@@ -14,6 +14,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -30,6 +31,7 @@
 #include <assets/cooked_model.hpp>
 #include <assets/derived_data_cache.hpp>
 #include <assets/engine_content.hpp>
+#include <assets/foliage.hpp>
 #include <assets/gltf_importer.hpp>
 #include <assets/image.hpp>
 #include <assets/ktx2_writer.hpp>
@@ -1558,6 +1560,64 @@ TEST_CASE("cook: a world's streamed terrain is cut into a tile per cell, each wi
         // Each tile, read from the cook's own output, gives its cell an HLOD.
         CHECK_FALSE(cell.hlod.empty());
     }
+}
+
+TEST_CASE("cook: a world's streamed foliage layer is split into a file of plants per cell, each plant in one")
+{
+    tests::temporary_directory source;
+    std::vector<assets::foliage_instance> plants;
+    for (int i = 0; i < 40; ++i)
+    {
+        plants.push_back(assets::foliage_instance{
+            .position = core::math::vec3{0.75f * static_cast<float>(i), 3.0f + 0.5f * static_cast<float>(i % 7), 0.0f},
+            .type = 0});
+    }
+    const std::vector<std::byte> plant_bytes = assets::encode_foliage(plants);
+    source.write_file("foliage/grove.foliage",
+                      std::string{reinterpret_cast<const char*>(plant_bytes.data()), plant_bytes.size()});
+    source.write_file("foliage/grove.foliage.json", R"({"format": "alphaengine.foliage_layer", "version": 1,
+        "types": [{"name": "grass", "levels": [{"mesh": "quad:1x1"}]}]})");
+    source.write_file("world/objects.scene.json",
+                      R"({"format": "alphaengine.scene", "version": 4, "layout": "split"})");
+    source.write_file("world/objects.objects/abcdef00000000000000000000000001.object.json",
+                      R"({"format": "alphaengine.scene.object", "version": 4,
+        "guid": "abcdef00000000000000000000000001", "order": 1, "nodes": [
+        {"id": 1, "name": "grove", "parent": null, "active": true,
+         "transform": {"position": [0, 0, 0], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]},
+         "components": [{"type": "world_object", "fields": {}},
+                        {"type": "foliage", "fields": {"layer": "foliage/grove.foliage.json",
+                                                       "instances": "foliage/grove.foliage"}}]}]})");
+    source.write_file("world/main.world.json", R"({"format": "alphaengine.world", "version": 2,
+        "objects": "world/objects.scene.json", "grids": [{"name": "main", "cell_size": 10}], "cells": []})");
+
+    tests::temporary_directory output;
+    assets::cook_report report;
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::error};
+        report = assets::cook_content(source.path(), output.path());
+    }
+    CHECK(report.ok());
+    std::string error;
+    const std::optional<assets::world_layout> layout =
+        assets::parse_world_layout(tests::read_file(output.path() / "world/main.world.json"), &error);
+    REQUIRE_MESSAGE(layout.has_value(), error);
+    // Plants from x = 0 to 29.25: three cells along X.
+    REQUIRE(layout->cells.size() == 3);
+    std::size_t total = 0;
+    for (const assets::world_cell& cell : layout->cells)
+    {
+        CAPTURE(cell.name);
+        const nlohmann::json scene = nlohmann::json::parse(tests::read_file(output.path() / cell.scene));
+        const std::string file = scene["nodes"][0]["components"][1]["fields"]["instances"].get<std::string>();
+        CHECK(file.starts_with("world/main.partition/streamed/"));
+        const std::string bytes = tests::read_file(output.path() / file);
+        std::string reason;
+        const std::optional<std::vector<assets::foliage_instance>> held =
+            assets::decode_foliage(std::span{reinterpret_cast<const std::byte*>(bytes.data()), bytes.size()}, reason);
+        REQUIRE(held.has_value());
+        total += held->size();
+    }
+    CHECK(total == plants.size());
 }
 
 TEST_CASE("cook: a world's editor-only data layers, and their objects, are left out of the cooked world")

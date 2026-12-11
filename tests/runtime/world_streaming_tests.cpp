@@ -20,10 +20,12 @@
 
 #include <alpha/config.hpp>
 #include <assets/asset_database.hpp>
+#include <assets/foliage.hpp>
 #include <assets/terrain.hpp>
 #include <assets/world_layout.hpp>
 #include <assets/world_partition.hpp>
 #include <core/event_engine.hpp>
+#include <core/log.hpp>
 #include <core/math/dvec3.hpp>
 #include <core/math/ray.hpp>
 #include <core/math/vec3.hpp>
@@ -2198,6 +2200,75 @@ TEST_CASE("world streaming: a streamed terrain's tiles load with their cells, ea
     REQUIRE(far.has_value());
     CHECK(*far == doctest::Approx(4.0).epsilon(0.01));
     CHECK_FALSE(ground_at(5.0, 5.0).has_value());
+
+    fixture.world().unload_world();
+    fixture.frame();
+    fixture.engine.physics->step(1.0 / 60.0);
+    fixture.engine.physics->quit();
+}
+
+TEST_CASE("world streaming: a streamed foliage layer's plants, and their colliders, load and unload with their cells")
+{
+    tests::temporary_directory directory;
+    // Two trees, at (5, 5) and (15, 5), of a layer whose trees collide, edited as one object of a world of 10 m cells.
+    directory.write_file("foliage/grove.foliage.json", R"({"format": "alphaengine.foliage_layer", "version": 1,
+        "cell_size": 8, "collision_layer": 0,
+        "types": [{"name": "tree", "levels": [{"mesh": "quad:1x1"}], "collision": {"radius": 0.3, "height": 2}}]})");
+    const std::vector<assets::foliage_instance> trees{
+        assets::foliage_instance{.position = core::math::vec3{5.0f, 5.0f, 0.0f}},
+        assets::foliage_instance{.position = core::math::vec3{15.0f, 5.0f, 0.0f}}};
+    const std::vector<std::byte> bytes = assets::encode_foliage(trees);
+    directory.write_file("foliage/grove.foliage",
+                         std::string{reinterpret_cast<const char*>(bytes.data()), bytes.size()});
+    directory.write_file("world/objects.scene.json",
+                         R"({"format": "alphaengine.scene", "version": 4, "layout": "split"})");
+    directory.write_file(
+        "world/objects.objects/0123456789abcdef0123456789abcdee.object.json",
+        R"({"format": "alphaengine.scene.object", "version": 4, "guid": "0123456789abcdef0123456789abcdee",
+            "order": 1, "nodes": [{"id": 1, "name": "grove", "parent": null, "active": true,
+            "transform": {"position": [0, 0, 0], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]},
+            "components": [{"type": "world_object", "fields": {}},
+                           {"type": "foliage", "fields": {"layer": "foliage/grove.foliage.json",
+                                                          "instances": "foliage/grove.foliage"}}]}]})");
+    assets::world_layout layout;
+    layout.objects = "world/objects.scene.json";
+    layout.streaming.unload_margin = 1.0f;
+    layout.grids = {{.name = "main", .cell_size = 10.0f}};
+    directory.write_file("world/grove.world.json", assets::to_json(layout));
+    std::string error;
+    REQUIRE_MESSAGE(assets::partition_world_file(directory.path(), "world/grove.world.json", {}, &error), error);
+
+    streaming_fixture fixture;
+    fixture.engine.physics->init(fixture.engine.events.get(), *fixture.engine.jobs);
+    core::default_vfs().mount_directory(directory.path(), {}, false);
+    REQUIRE(fixture.world().load_world("world/grove.world.json"));
+    const auto tree_at = [&fixture](double x, double y)
+    {
+        {
+            // The fixture's renderer is never brought up, so the layer's materials, which it logs, are not made;
+            // the extraction places its colliders all the same.
+            const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+            runtime::extract_render_proxies(*fixture.engine.scenes);
+        }
+        fixture.engine.physics->step(1.0 / 60.0);
+        const std::optional<runtime::physics::raycast_hit> hit = fixture.engine.physics->raycast(
+            core::math::dray{core::math::dvec3{x, y, 50.0}, core::math::vec3{0.0f, 0.0f, -1.0f}}, 100.0f);
+        return hit.has_value();
+    };
+
+    fixture.move_to(core::math::vec3{5.0f, 5.0f, 1.0f});
+    wait_for(fixture, 0, cell_state::activated);
+    fixture.settle();
+    REQUIRE(fixture.world().cells().size() == 2u);
+    CHECK(fixture.state(1) == cell_state::unloaded);
+    CHECK(tree_at(5.0, 5.0));
+    CHECK_FALSE(tree_at(15.0, 5.0));
+
+    fixture.move_to(core::math::vec3{15.0f, 5.0f, 1.0f});
+    wait_for(fixture, 1, cell_state::activated);
+    wait_for(fixture, 0, cell_state::unloaded);
+    CHECK(tree_at(15.0, 5.0));
+    CHECK_FALSE(tree_at(5.0, 5.0));
 
     fixture.world().unload_world();
     fixture.frame();

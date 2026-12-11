@@ -26,7 +26,9 @@
  * is not always loaded) is cut first into a tile per cell of its grid
  * (@ref cut_streamed_objects, assets/terrain_tiles.hpp), each an object of its
  * own at its cell's centre, so each tile streams with its cell, with its own
- * heightfield collider where the terrain has one.
+ * heightfield collider where the terrain has one; a streamed foliage layer's
+ * plants are split among the cells the same way, each cell's in a
+ * @c .foliage file of its own.
  *
  * @ref partition_world_file writes what an editor saves: each cell a split
  * scene of copies of its objects' files, and the always-loaded objects the
@@ -151,26 +153,39 @@ namespace assets
     };
 
     /**
-     * @brief @p objects with each streamed terrain cut into one object per
-     *        cell of its grid (assets/terrain_tiles.hpp), for
-     *        @ref partition_world to sort into those cells.
+     * @brief @p objects with each streamed terrain and foliage layer cut into
+     *        one object per cell of its grid, for @ref partition_world to sort
+     *        into those cells.
      *
-     * A streamed terrain is an object whose root has a @c "terrain" component
-     * with a heightmap and a @c "world_object" that is not always loaded. Its
-     * tiles are copies of the object, each named by a GUID made from the
-     * object's and its cell's, its root moved to the centre of its cell and
-     * its terrain a cell's side across, with its own heightmap (with the
-     * samples beyond its edges, @c "apron") and splat map, the edges it
-     * shares with another tile (@c "joined_edges") and where it lies in the
-     * whole terrain's texture space (@c "source_size", @c "source_offset").
-     * Their maps are added to @p files, under @p directory, named by the
-     * tile's GUID (@c "<guid>.heightmap.r16", @c "<guid>.splatmap.png").
-     * @p load_file reads the terrain's maps by the path and GUID its fields
-     * name. Every other object is kept as it is, in its place.
+     * A streamed object is one whose root has a @c "world_object" that is not
+     * always loaded. Each object it is cut into is a copy of it, named by a
+     * GUID made from the object's and its cell's, its root moved to the
+     * centre of its cell:
+     *
+     * - A terrain (a @c "terrain" component with a heightmap) is cut into its
+     *   tiles (assets/terrain_tiles.hpp), each a cell's side across, with its
+     *   own heightmap (with the samples beyond its edges, @c "apron") and
+     *   splat map, the edges it shares with another tile (@c "joined_edges")
+     *   and where it lies in the whole terrain's texture space
+     *   (@c "source_size", @c "source_offset").
+     * - A foliage layer (a @c "foliage" component) has its plants, its
+     *   @c "instances" file's or else its description's rules scattered as
+     *   the component scatters them (over the terrain on its node, the whole
+     *   terrain, or over the description's area on level ground), split
+     *   among the cells: each copy's @c "instances" names a file of the
+     *   plants standing in its cell, moved into its space, so every plant is
+     *   in one cell's file once. A layer on a terrain's node goes with the
+     *   terrain's tiles; one on its own is copied into each cell where a
+     *   plant stands.
+     *
+     * The maps and plants are added to @p files, under @p directory, named by
+     * the copy's GUID (@c "<guid>.heightmap.r16", @c "<guid>.splatmap.png",
+     * @c "<guid>.foliage"). @p load_file reads the files the components name
+     * by path and GUID. Every other object is kept as it is, in its place.
      *
      * @return @c std::nullopt, with @p error set when it is not null, for a
-     *         streamed terrain whose maps cannot be read, whose root is
-     *         turned or scaled, or that does not lie on its grid
+     *         streamed object whose files cannot be read, whose root is
+     *         turned or scaled, or a terrain that does not lie on its grid
      *         (assets/terrain_tiles.hpp says how).
      */
     ALPHA_API std::optional<std::vector<scene_object_source>>
@@ -209,9 +224,9 @@ namespace assets
      *        Without @p bounds, an object's bounds are those of what it
      *        draws, its meshes loaded from the content (@ref mesh_object_bounds
      *        over @ref content_mesh_loader), as the cook takes them. Its
-     *        streamed terrains are cut into tiles first
-     *        (@ref cut_streamed_objects), their maps read by path from the
-     *        content and the tiles' written under the cells directory's
+     *        streamed terrains and foliage layers are cut into cells first
+     *        (@ref cut_streamed_objects), their files read by path from the
+     *        content and the cells' written under the cells directory's
      *        @c streamed/.
      *
      * The world's objects scene must be of the split form. False, with

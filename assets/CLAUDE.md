@@ -215,7 +215,8 @@ the heightfield it makes placed at a size and a height scale (heights, normals, 
 a grid of quads with skirts (`build_terrain_tile`);
 a heightmap and a splat map (`.splatmap.png`) are assets of their own importers, `heightmap` and `splatmap`, which no texture claims and the cook checks and ships as they are.
 A terrain of a streamed world is cut into a tile per cell of its grid (`terrain_tiles.hpp`: `plan_terrain_tiles`, `cut_terrain_tile`), each a terrain of its own whose heightmap shares its edge samples with its neighbours' and carries theirs one step beyond as its apron (`heightmap::apron`, written as a ring around it, `pad_heightmap` and `unpad_heightmap`), so the normals along a shared edge match, with its splat map's texels, the edges it shares and its place in the whole terrain's texture space;
-`world_partition.hpp`'s `cut_streamed_objects` does so for the partition, an editor's save and the cook alike.
+`world_partition.hpp`'s `cut_streamed_objects` does so for the partition, an editor's save and the cook alike,
+and splits a streamed foliage layer's plants (its `.foliage` file's, or its rules' scattered over the whole terrain on its node or over its area) among the cells, each cell's in a `.foliage` file of its own beside the cells (`streamed/`), every plant in one cell's file once.
 Procedural placement is `scatter.hpp`: a rule (`scatter_rule`: a grid spacing with jitter, a density scaled by the terrain's splat layers and a mask, height and slope limits, a scale range, random yaw,
 alignment to the normal, a sink and a seed) scatters copies over a terrain, each grid cell's choices hashed from the seed and the cell alone,
 so the cells a terrain edit reaches are placed again on their own (`scatter_cells_over`, `scatter_cells_of_samples`, `scatter_cells`),

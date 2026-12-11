@@ -1052,8 +1052,8 @@ namespace assets
             {
                 const std::filesystem::path objects_scene = source_of(layout->objects);
                 const std::string directory = stem + ".partition/";
-                // Its streamed terrains cut into a tile per cell first, the tiles' maps written beside the cells,
-                // under streamed/, and kept for the HLODs, which read them as they read the content's.
+                // Its streamed terrains and foliage layers cut into cells first, their files written beside the
+                // cells, under streamed/, and kept for the HLODs, which read them as they read the content's.
                 std::vector<world_partition_file> tile_files;
                 const std::optional<std::vector<scene_object_source>> tiled =
                     cut_streamed_objects(edited,
