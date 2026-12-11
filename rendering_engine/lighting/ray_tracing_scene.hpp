@@ -8,6 +8,13 @@
  *        every placed mesh that casts a shadow, built on the GPU each frame
  *        ray-traced effects run (gpu/acceleration_structure.hpp).
  *
+ * Made for the path tracer's hardware traversal (its @c shadowless), the
+ * top level also holds every placed mesh that casts no shadow, each under
+ * @ref ray_tracing_every_mask alone, while a shadow caster carries
+ * @ref ray_tracing_casters_mask as well: the other effects trace the
+ * casters' bit and meet the shadow casters alone, and the path tracer
+ * traces the other and meets every mesh.
+ *
  * Made with surfaces, the scene also tells a ray what it hit: each
  * geometry's triangle normals, in object space, are computed on the GPU
  * from its vertex and index buffers the first frame a ray sees it
@@ -48,12 +55,27 @@ namespace rendering_engine
 
     /**
      * @brief Whether a ray sees @p proxy: a visible, placed, uninstanced
-     *        scene mesh that casts a shadow, drawn from indexed triangle
-     *        geometry whose records start with a position, neither skinned
-     *        nor morphed (their vertex streams move on the GPU, which the
-     *        structure built from the bind pose would not follow).
+     *        scene mesh that casts a shadow (or, with @p shadowless, any
+     *        such mesh), drawn from indexed triangle geometry whose records
+     *        start with a position, neither skinned nor morphed (their
+     *        vertex streams move on the GPU, which the structure built from
+     *        the bind pose would not follow).
      */
-    bool ray_traceable(const mesh_proxy& proxy);
+    ALPHA_API bool ray_traceable(const mesh_proxy& proxy, bool shadowless = false);
+
+    /**
+     * @brief The instance mask of a shadow-casting instance, the one every
+     *        ray-traced effect but the path tracer traces with
+     *        (@c RAY_TRACING_CASTERS in @c shaders/include/ray_tracing_masks.hlsli).
+     */
+    constexpr uint8_t ray_tracing_casters_mask = 0x01;
+
+    /**
+     * @brief The instance mask every instance carries, which the path tracer
+     *        traces with, so it sees the meshes that cast no shadow as well
+     *        (@c RAY_TRACING_EVERY).
+     */
+    constexpr uint8_t ray_tracing_every_mask = 0x02;
 
     /** @brief The frames a geometry's structure is kept after the last frame a ray saw it. */
     constexpr uint64_t ray_tracing_geometry_lifetime = 120;
@@ -151,9 +173,11 @@ namespace rendering_engine
         /**
          * @brief A scene on @p device; with @p surfaces it also keeps the
          *        triangle normals and the instances' surfaces (see the file's
-         *        description).
+         *        description), and with @p shadowless it also places the
+         *        meshes that cast no shadow, masked so that only a ray traced
+         *        with @ref ray_tracing_every_mask meets them.
          */
-        explicit ray_tracing_scene(gpu::device& device, bool surfaces = false);
+        explicit ray_tracing_scene(gpu::device& device, bool surfaces = false, bool shadowless = false);
         ~ray_tracing_scene();
 
         ray_tracing_scene(const ray_tracing_scene&) = delete;
@@ -247,6 +271,7 @@ namespace rendering_engine
         bool reserve_surfaces(uint32_t count);
 
         gpu::device* m_device{nullptr};
+        bool m_shadowless{false};
         std::unordered_map<const mesh_asset*, geometry> m_geometries;
         std::vector<gpu::acceleration_structure_instance> m_instances;
         std::vector<uint64_t> m_instance_keys;

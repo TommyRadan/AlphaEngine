@@ -88,6 +88,7 @@ struct Probe
 #define GDF_INSTANCES
 #include "include/global_distance_field.hlsli"
 #else
+#include "include/ray_tracing_masks.hlsli"
 [[vk::binding(3, 0)]] RaytracingAccelerationStructure u_scene;
 [[vk::binding(4, 0)]] StructuredBuffer<Surface> u_surfaces;
 [[vk::binding(5, 0)]] StructuredBuffer<float4> u_normals;
@@ -238,7 +239,7 @@ void cs_main(uint3 group : SV_GroupID, uint thread : SV_GroupIndex)
     ray.TMin = 0.0;
     ray.TMax = 1000.0;
     RayQuery<RAY_FLAG_FORCE_OPAQUE> query;
-    query.TraceRayInline(u_scene, 0, 0xff, ray);
+    query.TraceRayInline(u_scene, 0, RAY_TRACING_CASTERS, ray);
     while (query.Proceed())
     {
     }

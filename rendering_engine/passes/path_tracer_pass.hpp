@@ -65,13 +65,15 @@ namespace rendering_engine
     {
     public:
         /**
-         * @brief The tracer over @p world on @p device; with @p hardware, the
-         *        renderer's ray-tracing scene, its rays walk that.
+         * @brief The tracer over @p world on @p device; with @p hardware, on a
+         *        device with ray queries, it builds the hardware traversal,
+         *        whose rays walk the ray-tracing scene @ref set_hardware_scene
+         *        hands it (@ref uses_hardware says whether it could).
          */
         path_tracer_pass(gpu::device& device,
                          const render_world& world,
                          const path_tracer_settings& settings,
-                         const ray_tracing_scene* hardware = nullptr);
+                         bool hardware = false);
         ~path_tracer_pass() override;
 
         path_tracer_pass(const path_tracer_pass&) = delete;
@@ -97,11 +99,21 @@ namespace rendering_engine
             return m_supported;
         }
 
-        /** @brief Whether its rays walk the hardware ray-tracing scene. */
+        /**
+         * @brief Whether its rays walk the hardware ray-tracing scene: the
+         *        hardware traversal was asked for and could be built.
+         */
         bool uses_hardware() const noexcept
         {
-            return m_hardware != nullptr;
+            return m_hardware_pipeline.valid();
         }
+
+        /**
+         * @brief The renderer's ray-tracing scene, made with its surfaces and
+         *        its meshes that cast no shadow, which the hardware traversal
+         *        walks; ignored where @ref uses_hardware is false.
+         */
+        void set_hardware_scene(const ray_tracing_scene* scene) noexcept;
 
         /** @brief The paths each pixel of the view @p ctx renders holds, for a tool or a test. */
         uint32_t samples(const frame_context& ctx) const;
