@@ -695,9 +695,10 @@
  *   scene, built from the scene's colliders
  *   (runtime/navigation/navigation_world.hpp): @c ready([agent_type]);
  *   @c find_path(from, to[, filter]) (the points of the path, or @c nil);
- *   @c plan_path(from, to[, filter]) (a table of the path's @c points, and
- *   whether it is @c complete and @c ends_unloaded, on a streamed world's
- *   cell that is not loaded, or @c nil);
+ *   @c plan_path(from, to[, filter]) (a table of the path's @c points, how
+ *   many of them are @c detailed, walked over the loaded mesh before a
+ *   streamed world's coarse route, and whether it is @c complete and
+ *   @c ends_unloaded, on a cell that is not loaded, or @c nil);
  *   @c nearest(point[, filter]) (the mesh's nearest point, or @c nil);
  *   @c raycast(from, to[, filter]) (where a walk over the mesh meets a
  *   wall or a polygon the filter leaves out, or @c nil when it reaches

@@ -282,8 +282,10 @@ a `navmesh_component` whose `baked` field names one (read from its cooked file i
 whose full build takes each baked tile whose signature still matches the scene's geometry in place of building it, and warns once, naming the scene, when it builds any.
 In a streamed world (the `navmesh_component` in the world's persistent level) the mesh is built from the loaded cells' colliders as well, over tiles planned on the cells' boxes (`world::set_cell_provider`, which the engine fills from `world_streamer`):
 a tile comes into the mesh as the cells it lies in load, from the bake while its signature matches, and goes as one of them unloads;
-an agent on a tile that went stands out of the crowd (`nav_agent_component::on_unloaded_ground`) until it returns, one sent onto unloaded ground walks to the loaded ground nearest it, and `world::plan_path` (Lua's `navigation.plan_path`) says when a path ends at unloaded ground;
-`--bake-navmesh` loads the cells that are out (with the parts of the data layers that are in) and builds the whole mesh before it bakes, so the same world bakes the same bytes.
+an agent on a tile that went stands out of the crowd (`nav_agent_component::on_unloaded_ground`) until it returns;
+`--bake-navmesh` loads the cells that are out (with the parts of the data layers that are in) and builds the whole mesh before it bakes, so the same world bakes the same bytes, and bakes the world's coarse graph beside the tiles (`assets::navmesh::coarse_graph`: the regions its cells make, the portals where the mesh crosses between two and the cost of walking between two portals of a region);
+a path to unloaded ground is planned over that graph and walked over the loaded mesh to the farthest portal of the route on it, then planned again as cells stream in and out, so an agent sent there arrives once its destination's cell loads, and `world::plan_path` (Lua's `navigation.plan_path`) says how much of a path is walked over loaded ground (`detailed`) and that it ends at unloaded ground (without a graph it goes to the loaded ground nearest the destination);
+in tools builds the debug drawing shows the graph's portals and links.
 
 **Networking** (`runtime/networking.hpp`, with the engine's networking):
 the engine's `network_hub` (`engine::network`, `engine_services::network`) makes the servers and clients a game opens on the network transport (`core/net/transport.hpp`;
