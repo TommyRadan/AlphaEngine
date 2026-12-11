@@ -54,6 +54,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     assets/sequence.hpp
     assets/sound_container.hpp
     assets/state_tree.hpp
+    assets/strands.hpp
     assets/string_table.hpp
     assets/surface_cards.hpp
     assets/tangent.hpp
