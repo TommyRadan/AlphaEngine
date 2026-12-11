@@ -191,6 +191,14 @@ namespace rendering_engine::gpu::backend::d3d12
             return m_swapchain;
         }
 
+        // A command encoder began drawing into the swapchain (@p delta 1),
+        // or one that did was submitted or dropped (-1): a present inside
+        // the frame requires every such encoder submitted first.
+        void note_swapchain_encoder(int delta) noexcept
+        {
+            m_swapchain_encoders += delta;
+        }
+
         const d3d12_render_target* lookup_render_target(render_target handle) const;
         d3d12_buffer* lookup_buffer(buffer handle);
         d3d12_texture* lookup_texture(texture handle);
@@ -456,6 +464,8 @@ namespace rendering_engine::gpu::backend::d3d12
         // buffer (present_intermediate), and whether this frame did.
         frame_pacer m_pacer;
         bool m_presented_intermediate{false};
+        // The command encoders drawing into the swapchain not yet submitted.
+        int m_swapchain_encoders{0};
         // Whether the device records device-removal breadcrumbs
         // (enable_removal_reporting), which a removal then reports.
         bool m_removal_reporting{false};

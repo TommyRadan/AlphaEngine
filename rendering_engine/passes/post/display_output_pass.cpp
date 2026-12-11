@@ -3,6 +3,8 @@
 
 #include <rendering_engine/passes/post/display_output_pass.hpp>
 
+#include <algorithm>
+
 #include <rendering_engine/gpu/bind_group.hpp>
 #include <rendering_engine/gpu/buffer.hpp>
 #include <rendering_engine/gpu/device.hpp>
@@ -86,9 +88,12 @@ namespace rendering_engine
     display_output_pass::~display_output_pass()
     {
         auto& gpu = *m_device;
-        if (m_input_bind_group.valid())
+        for (const input_group& input : m_inputs)
         {
-            gpu.destroy(m_input_bind_group);
+            if (input.group.valid())
+            {
+                gpu.destroy(input.group);
+            }
         }
         if (m_pipeline.valid())
         {
@@ -123,13 +128,24 @@ namespace rendering_engine
             return;
         }
         // A new composition texture (the first frame, a resize) gets a new
-        // group; releasing the old one mid-frame is safe, the device defers
-        // the destroy until the command buffers that used it retire.
-        if (composition.texture != m_input_texture || !m_input_bind_group.valid())
+        // group in place of the one used less recently; releasing it
+        // mid-frame is safe, the device defers the destroy until the command
+        // buffers that used it retire.
+        const auto found = std::find_if(m_inputs.begin(),
+                                        m_inputs.end(),
+                                        [&](const input_group& input)
+                                        { return input.group.valid() && input.texture == composition.texture; });
+        if (found != m_inputs.end())
         {
-            if (m_input_bind_group.valid())
+            m_input = static_cast<std::size_t>(found - m_inputs.begin());
+        }
+        else
+        {
+            m_input = 1 - m_input;
+            input_group& input = m_inputs[m_input];
+            if (input.group.valid())
             {
-                m_device->destroy(m_input_bind_group);
+                m_device->destroy(input.group);
             }
             gpu::bind_group_descriptor descriptor{};
             descriptor.layout = m_input_layout;
@@ -144,8 +160,8 @@ namespace rendering_engine
             constants_slot.buffer_value = m_device->upload_buffer();
             constants_slot.size = sizeof(display_constants);
             descriptor.entries.push_back(constants_slot);
-            m_input_bind_group = m_device->create_bind_group(descriptor);
-            m_input_texture = composition.texture;
+            input.group = m_device->create_bind_group(descriptor);
+            input.texture = composition.texture;
         }
 
         display_constants constants{};
@@ -169,7 +185,7 @@ namespace rendering_engine
 
         auto pass_encoder = encoder.begin_render_pass(descriptor);
         pass_encoder->set_pipeline(m_pipeline);
-        pass_encoder->set_bind_group(0, m_input_bind_group, {&m_constants_offset, 1});
+        pass_encoder->set_bind_group(0, m_inputs[m_input].group, {&m_constants_offset, 1});
         pass_encoder->set_vertex_buffer(0, m_vertex_buffer, 0, 0);
         pass_encoder->draw(3);
         pass_encoder->end();

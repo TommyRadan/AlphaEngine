@@ -613,6 +613,12 @@ namespace rendering_engine
         // encodes into the swapchain.
         inline constexpr resource_key<color_target> composition{"composition"};
 
+        // The image the frame generator made between the frame before and
+        // this one (passes/post/frame_generator.hpp), published on a frame
+        // it generates; the renderer composes the UI over it and presents
+        // it before the rendered image.
+        inline constexpr resource_key<color_target> generated_frame{"generated_frame"};
+
         // The view's output (see @ref view_output); the renderer publishes
         // it for every view and imports it as valid at frame start. FXAA
         // writes the view's final image into it.

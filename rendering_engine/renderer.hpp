@@ -52,6 +52,7 @@ namespace rendering_engine
     struct grid_material;
     struct ui_material;
     struct temporal_upscaler;
+    struct frame_generator;
     class baked_lighting;
     class light_function_atlas;
     class light_profile_atlas;
@@ -299,6 +300,41 @@ namespace rendering_engine
          * is no upscaler's place to fill) or the pass could not be placed.
          */
         bool set_temporal_upscaler(std::unique_ptr<temporal_upscaler> upscaler);
+
+        /**
+         * @brief Puts @p generator in the frame generator's place of the
+         *        pass list (@ref builtin_passes::frame_generation, in
+         *        @ref render_stage::generation), replacing the one there, or,
+         *        for null, removes it, and decides again whether frames are
+         *        generated (@ref frame_generation_active). Between frames only.
+         */
+        void set_frame_generator(std::unique_ptr<frame_generator> generator);
+
+        /**
+         * @brief Whether each frame presents a generated image before its
+         *        rendered one: @c graphics_settings::frame_generation, with a
+         *        generator the device can run (@ref select_frame_generation).
+         */
+        bool frame_generation_active() const noexcept
+        {
+            return m_frame_generation;
+        }
+
+        /** @brief The frames rendered, and the images presented, since init. */
+        uint64_t rendered_frames() const noexcept
+        {
+            return m_rendered_frames;
+        }
+        uint64_t presented_frames() const noexcept
+        {
+            return m_presented_frames;
+        }
+
+        /** @brief The images the last frame presented: 2 when it presented a generated one first, else 1. */
+        uint32_t last_frame_presents() const noexcept
+        {
+            return m_last_frame_presents;
+        }
 
         /**
          * @brief Enables or disables the pass named @p name from the next
@@ -930,8 +966,17 @@ namespace rendering_engine
         display_output_pass* m_display_output{nullptr};
         // Whether HDR output was on for the last frame.
         bool m_hdr_output{false};
-        // Whether the frame composes into the composition target: in HDR output, or for a UI backdrop.
+        // Whether the frame composes into the composition target: in HDR output, for a UI backdrop, or for
+        // frame generation.
         bool m_composed{false};
+
+        // Frame generation: whether the settings ask for it, whether it runs
+        // (decide_frame_generation), and the frames rendered and presented.
+        bool m_frame_generation_asked{false};
+        bool m_frame_generation{false};
+        uint64_t m_rendered_frames{0};
+        uint64_t m_presented_frames{0};
+        uint32_t m_last_frame_presents{0};
 
         // The render scale fixed at init and the primary view's scene size it
         // gives (@ref render_width).

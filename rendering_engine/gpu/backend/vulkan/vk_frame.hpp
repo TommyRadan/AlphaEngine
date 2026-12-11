@@ -122,6 +122,13 @@ namespace rendering_engine::gpu::backend::vulkan
         // signals the slot's second image-available semaphore. Once a
         // frame; returns true when @p render_finished was signalled.
         bool intermediate_submissions(VkSemaphore render_finished);
+        // Whether a command buffer submitted, or held to be, renders into
+        // the image acquired this frame: the first one to waited its
+        // semaphore, or the held one renders into it.
+        bool image_submitted() const noexcept
+        {
+            return !m_image_wait_pending || m_held_uses_image;
+        }
 
         // A command buffer for the async compute queue, from the current
         // slot's compute pool when that queue's family is not the

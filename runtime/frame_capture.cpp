@@ -180,6 +180,16 @@ void runtime::frame_capture::after_frame(unsigned int frame_number,
                 {"ready_levels", ready},
             };
         }
+        // Frame generation, while it runs: the images the frame presented, 2
+        // when it presented a generated one before its own.
+        if (renderer.frame_generation_active())
+        {
+            line["frame_generation"] = {
+                {"presented", renderer.last_frame_presents()},
+                {"rendered_frames", renderer.rendered_frames()},
+                {"presented_frames", renderer.presented_frames()},
+            };
+        }
         // The surface cache of dynamic global illumination, while it runs.
         if (const rendering_engine::surface_cache* cache = renderer.surface_cache())
         {

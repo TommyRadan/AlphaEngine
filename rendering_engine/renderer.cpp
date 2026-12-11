@@ -55,6 +55,7 @@
 #include <rendering_engine/passes/post/depth_of_field_pass.hpp>
 #include <rendering_engine/passes/post/display_output_pass.hpp>
 #include <rendering_engine/passes/post/distance_field_debug_pass.hpp>
+#include <rendering_engine/passes/post/frame_generator.hpp>
 #include <rendering_engine/passes/post/fsr2_pass.hpp>
 #include <rendering_engine/passes/post/fxaa_pass.hpp>
 #include <rendering_engine/passes/post/light_cluster_heatmap_pass.hpp>
@@ -923,6 +924,14 @@ void rendering_engine::renderer::init(const render_services& services)
     m_display_output = nullptr;
     m_hdr_output = false;
     m_composed = false;
+    // Frame generation runs once a generator is in the list and the device
+    // presents twice a frame (set_frame_generator decides).
+    m_frame_generation_asked = graphics.frame_generation;
+    m_frame_generation = false;
+    if (m_frame_generation_asked)
+    {
+        set_frame_generator(nullptr);
+    }
     m_hdr_headroom = 1.0f;
     m_hdr_metadata_peak = 0.0f;
     m_logged_headroom = 0.0f;
@@ -1281,7 +1290,10 @@ void rendering_engine::renderer::render()
     // between the two; then the UI and overlay stages prepare and record
     // once, over the swapchain. The GPU profiler brackets the first view's
     // passes and the once-per-frame ones, one timing per pass.
-    const size_t view_stages_end = m_passes.first_index_of(render_stage::ui);
+    const size_t view_stages_end = m_passes.first_index_of(render_stage::generation);
+    // The frame generator walks once, after every view, and the UI, overlay
+    // and output stages after it.
+    const size_t ui_stages_begin = m_passes.first_index_of(render_stage::ui);
     // A reflection probe's capture view stops before the post chain: its
     // image is the scene's radiance, which the probe stores.
     const size_t capture_stages_end = m_passes.first_index_of(render_stage::post);
@@ -1407,23 +1419,70 @@ void rendering_engine::renderer::render()
     // The UI and overlay stages composite over the swapchain once, with
     // the store of the last view drawn to it (the debug pass binds that
     // view's camera group for its gizmos).
+    m_last_frame_presents = 1;
     if (has_presenting)
     {
+        // The frame generator, from the composition every view left, with
+        // the presenting view's depth and motion vectors.
+        const color_target* generated = nullptr;
+        if (m_frame_generation && ui_stages_begin > view_stages_end)
+        {
+            {
+                PROFILE_SCOPE("passes prepare");
+                m_passes.prepare_range(presenting, view_stages_end, ui_stages_begin);
+            }
+            {
+                PROFILE_SCOPE("passes record");
+                record_passes(encoder, presenting, &m_gpu_profiler, view_stages_end, ui_stages_begin);
+            }
+            generated = presenting.resources->find(frame_resources::generated_frame);
+        }
+
         frame_context ctx = presenting;
         ctx.current_view = nullptr;
         ctx.viewport_width = m_target_width;
         ctx.viewport_height = m_target_height;
         ctx.output_width = m_target_width;
         ctx.output_height = m_target_height;
+        // A frame it generated presents the generated image first, the UI
+        // composed over it in place of the composition, then the rendered
+        // one.
+        if (generated != nullptr && generated->target.valid())
+        {
+            const color_target composition = presenting.resources->get(frame_resources::composition);
+            presenting.resources->publish(frame_resources::composition, *generated);
+            {
+                PROFILE_SCOPE("passes prepare");
+                m_passes.prepare_range(ctx, ui_stages_begin, m_passes.size());
+            }
+            {
+                // Untimed: the GPU profiler times each pass once a frame, in
+                // the walk over the rendered image.
+                PROFILE_SCOPE("passes record");
+                record_passes(encoder, ctx, nullptr, ui_stages_begin, m_passes.size());
+            }
+            {
+                PROFILE_SCOPE("gpu submit");
+                gpu.submit(std::move(encoder));
+            }
+            if (gpu.present_intermediate())
+            {
+                m_last_frame_presents = 2;
+            }
+            encoder = gpu.create_command_encoder();
+            presenting.resources->publish(frame_resources::composition, composition);
+        }
         {
             PROFILE_SCOPE("passes prepare");
-            m_passes.prepare_range(ctx, view_stages_end, m_passes.size());
+            m_passes.prepare_range(ctx, ui_stages_begin, m_passes.size());
         }
         {
             PROFILE_SCOPE("passes record");
-            record_passes(encoder, ctx, &m_gpu_profiler, view_stages_end, m_passes.size());
+            record_passes(encoder, ctx, &m_gpu_profiler, ui_stages_begin, m_passes.size());
         }
     }
+    ++m_rendered_frames;
+    m_presented_frames += m_last_frame_presents;
     m_gpu_profiler.end_frame(*encoder);
     {
         PROFILE_SCOPE("gpu submit");
@@ -1438,6 +1497,37 @@ void rendering_engine::renderer::render()
         gpu.end_frame();
     }
     m_in_frame = false;
+}
+
+void rendering_engine::renderer::set_frame_generator(std::unique_ptr<frame_generator> generator)
+{
+    assert(!m_in_frame && "renderer::set_frame_generator must not run while a frame is being recorded");
+    remove_pass(builtin_passes::frame_generation);
+    std::string problem;
+    bool placed = false;
+    if (generator != nullptr && m_services.device != nullptr)
+    {
+        problem = generator->device_problem(*m_services.device);
+        placed = add_pass(std::move(generator), pass_placement::in(render_stage::generation)) != nullptr;
+    }
+    const bool intermediate_present =
+        m_services.device != nullptr && m_services.device->features().intermediate_present;
+    const frame_generation_selection selection =
+        select_frame_generation(m_frame_generation_asked, placed, intermediate_present, problem);
+    if (!selection.fallback_reason.empty())
+    {
+        LOG_WRN("renderer: frame generation asked for, but %s; frames are presented as rendered",
+                selection.fallback_reason.c_str());
+    }
+    else if (selection.runs && !m_frame_generation)
+    {
+        LOG_INF("renderer: each frame presents a generated image before its own");
+    }
+    m_frame_generation = selection.runs;
+    if (placed)
+    {
+        set_pass_enabled(builtin_passes::frame_generation, m_frame_generation);
+    }
 }
 
 void rendering_engine::renderer::collect_views()
@@ -1856,7 +1946,9 @@ void rendering_engine::renderer::update_display_output()
     {
         backdrop = backdrop || (proxy.data.backdrop.has_value() && !proxy.data.groups.empty());
     }
-    const bool composed = hdr_output || backdrop;
+    // Frame generation reads the frame before the UI from the composition, and composes the UI over its
+    // generated image in its place.
+    const bool composed = hdr_output || backdrop || m_frame_generation;
     if (hdr_output != m_hdr_output)
     {
         LOG_INF("Rendering Engine: HDR output %s", hdr_output ? hdr_output_mode_name(mode) : "off");
@@ -1877,7 +1969,7 @@ void rendering_engine::renderer::update_display_output()
         if (!hdr_output)
         {
             LOG_DBG("Rendering Engine: the frame composes off the swapchain %s",
-                    composed ? "for a UI backdrop" : "no more");
+                    !composed ? "no more" : (m_frame_generation ? "for frame generation" : "for a UI backdrop"));
         }
     }
     m_hdr_output = hdr_output;

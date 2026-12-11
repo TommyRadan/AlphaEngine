@@ -636,6 +636,10 @@ namespace rendering_engine
             .with_env("ALPHAENGINE_SPLIT_SUBMIT")
             .with_cli("--split-submit", core::settings_cli_style::presence)
             .with_help("  --split-submit           submit each frame as two command buffers\n");
+        graphics_section.add_flag("frame_generation", &graphics_settings::frame_generation)
+            .with_env("ALPHAENGINE_FRAME_GENERATION")
+            .with_cli("--frame-generation", core::settings_cli_style::presence)
+            .with_help("  --frame-generation       present a generated image before each rendered one\n");
         graphics_section
             .add_choice(
                 "async_compute",
