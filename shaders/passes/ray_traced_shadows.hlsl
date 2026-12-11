@@ -14,6 +14,7 @@
 // (include/ray_traced_shadows.hlsli).
 
 #include "include/coordinates.hlsli"
+#include "include/ray_tracing_masks.hlsli"
 
 // The pass's parameters, 160 bytes, matching ray_traced_shadow_pass:
 //     0   float4x4 inverseProjection  clip to view space (jittered, as rasterised)
@@ -95,7 +96,7 @@ void cs_main(uint3 dispatch_id : SV_DispatchThreadID)
         ray.TMin = 0.0;
         ray.TMax = u_params.settings.z;
         RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_FORCE_OPAQUE> query;
-        query.TraceRayInline(scene, 0, 0xff, ray);
+        query.TraceRayInline(scene, 0, RAY_TRACING_CASTERS, ray);
         while (query.Proceed())
         {
         }

@@ -20,6 +20,7 @@ Shader sources under `shaders/`:
     and, compiled with `AE_SURFACE_CAPTURE`, a lit material's fragment stage writes a surface card into the surface cache instead, through `ae_surface_capture_result` of `order_independent`,
   - `global_distance_field_layout`, `mesh_distance_field` and `global_distance_field`, the global distance field's sizes and records, the sampling of a mesh's field in the atlas the composition kernel reads,
     and the distance and gradient a pass reads from the clipmap's levels, filtered texel by texel,
+  - `ray_tracing_masks`, the instance masks of the ray-tracing scene: the shadow casters every effect but the path tracer traces, and every instance, which the path tracer traces,
   - `path_tracing_brdf`, the standard material's scattering as the reference path tracer samples and evaluates it at a hit (its CPU twin is `rendering_engine/lighting/path_tracing_brdf.hpp`),
   - `order_independent`, the fragment output a material shader that blends order-independently writes through (`ae_fragment_output`, `AE_FRAGMENT_TARGET` and `ae_fragment_result`:
     its colour as is, or under the `ORDER_INDEPENDENT` keyword its weighted contribution to the accumulation and optical depth targets of `order_independent_transparency_pass`),
