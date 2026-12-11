@@ -533,3 +533,51 @@ TEST_CASE("hlod build: a foliage layer's trees go into the HLOD as crossed cards
     CHECK(hlod->mesh.bounds->max.z == doctest::Approx(8.0f));
     CHECK(hlod->base_color.y == doctest::Approx(0.5f));
 }
+
+TEST_CASE("hlod build: a level-1 HLOD covers its children, its texels baked from theirs")
+{
+    // Two cells' textured HLODs, a red box and a blue one 6 m apart, merged into the HLOD a level up.
+    const assets::image red{4, 4, assets::color{255, 0, 0, 255}};
+    const assets::image blue{4, 4, assets::color{0, 0, 255, 255}};
+    const auto cell = [&](float x, const char* map)
+    {
+        return assets::build_textured_cell_hlod(
+            scene(textured_box(1, x, map)),
+            assets::hlod_loaders{.mesh = generate,
+                                 .texture = [&](const std::string& path, const std::string&) -> const assets::image*
+                                 { return path == "red.png" ? &red : &blue; }},
+            assets::hlod_options{.reduction = 1.0f, .max_error = 0.0f},
+            {.size = 32, .padding = 2});
+    };
+    const std::optional<assets::cell_hlod> left = cell(-3.0f, "red.png");
+    const std::optional<assets::cell_hlod> right = cell(3.0f, "blue.png");
+    REQUIRE(left.has_value());
+    REQUIRE(right.has_value());
+    REQUIRE(left->textures.has_value());
+
+    const std::optional<assets::cell_hlod> parent = assets::build_parent_hlod(
+        {&*left, &*right}, assets::hlod_options{.reduction = 1.0f, .max_error = 0.0f}, {.size = 64, .padding = 2});
+    REQUIRE(parent.has_value());
+    REQUIRE(parent->textures.has_value());
+    CHECK(parent->source_triangles == left->source_triangles + right->source_triangles);
+    // It covers both children's boxes.
+    REQUIRE(parent->mesh.bounds.has_value());
+    CHECK(parent->mesh.bounds->min.x == doctest::Approx(left->mesh.bounds->min.x));
+    CHECK(parent->mesh.bounds->max.x == doctest::Approx(right->mesh.bounds->max.x));
+    // Each of its triangles bakes the colour of the child it came from.
+    std::vector<assets::vertex_position_uv_normal_tangent> records(parent->mesh.vertex_bytes.size() /
+                                                                   sizeof(assets::vertex_position_uv_normal_tangent));
+    std::memcpy(records.data(), parent->mesh.vertex_bytes.data(), parent->mesh.vertex_bytes.size());
+    for (std::size_t t = 0; t + 2 < parent->mesh.indices.size(); t += 3)
+    {
+        const auto& a = records[parent->mesh.indices[t]];
+        const auto& b = records[parent->mesh.indices[t + 1]];
+        const auto& c = records[parent->mesh.indices[t + 2]];
+        const float x = (a.pos.x + b.pos.x + c.pos.x) / 3.0f;
+        const assets::color baked = texel_at(parent->textures->base_color, (a.uv + b.uv + c.uv) / 3.0f);
+        CAPTURE(x);
+        CHECK((x < 0.0f ? baked.r : baked.b) >= 250);
+        CHECK((x < 0.0f ? baked.b : baked.r) <= 5);
+    }
+    CHECK_FALSE(assets::build_parent_hlod({}).has_value());
+}

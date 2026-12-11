@@ -107,10 +107,11 @@ namespace runtime
         double last_ms{0.0};
         /** @brief The most any update took since the world loaded. */
         double peak_ms{0.0};
-        std::uint32_t loaded{0};    ///< cells loaded or activated now
-        std::uint32_t activated{0}; ///< cells activated now
-        std::uint32_t pending{0};   ///< cells reading, parsing or ready now
-        std::uint32_t hlods{0};     ///< HLODs drawn now
+        std::uint32_t loaded{0};     ///< cells loaded or activated now
+        std::uint32_t activated{0};  ///< cells activated now
+        std::uint32_t pending{0};    ///< cells reading, parsing or ready now
+        std::uint32_t hlods{0};      ///< cells' HLODs drawn now
+        std::uint32_t hlod_nodes{0}; ///< HLODs of the coarser levels drawn now
         std::uint32_t peak_loaded{0};
         std::uint32_t peak_hlods{0};     ///< the most HLODs drawn at once since the world loaded
         std::uint64_t cells_loaded{0};   ///< cells instantiated since the world loaded
@@ -215,6 +216,25 @@ namespace runtime
      *   nearest first, with the one kept farthest by the margin alone
      *   evicted at it. An HLOD scene remembers no file, so a save game
      *   leaves it out; an uncooked world names none and draws none.
+     *
+     * **Coarser levels.** A world the cook gave @c hlod_levels and
+     * @c hlod_nodes (assets/world_layout.hpp) draws each node, the HLOD of
+     * 2^level x 2^level cells of a grid, as @c "world:hlod<level>:<index>",
+     * instantiated disabled. Every update plans, from the coarsest nodes
+     * within their level's distance down, what stands for each region: a
+     * node stands for its own while the nearest source is beyond the level
+     * below's distance from its box (by the margin less once drawn) and no
+     * cell under it is activated, and otherwise opens into the level below;
+     * under a level 1 node that opened, every cell not activated needs its
+     * own HLOD, read whatever its distance, so every region within the
+     * coarsest level's distance is drawn by exactly one thing (a cell, its
+     * HLOD or a node). A node that stands for its region is read, the
+     * nearest first, counted against @c max_loaded_hlods with the cells'
+     * HLODs, and what lies under it stays until it is loaded; one that
+     * opened stays, drawn, until what lies under it can stand for its
+     * region, so neither walking in nor out, nor a teleport once read, shows
+     * a hole. A drawn node disables the HLODs under it, so no two HLODs and
+     * no cell and an HLOD over it draw over the same place.
      *
      * **Priorities.** Each cell takes the highest priority among the
      * sources within reach of it. At a grid's cell limit, the wanted cells

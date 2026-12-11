@@ -106,8 +106,12 @@
  *   world's path without @c .world.json, and the GUID is made from the
  *   world's and the cell's names, so a cook of the same content gives the
  *   same files); a cell with nothing to merge gets none, and a cook that
- *   would write over a file of the content fails; an engine's or a
- *   plugin's world is checked and copied as it is;
+ *   would write over a file of the content fails; for a world with
+ *   @c hlod_levels, each square of 2^level x 2^level cells of a grid gets
+ *   an HLOD of each level, built from the level below
+ *   (@c assets::build_parent_hlod) and written the same way, which the
+ *   cooked world lists as its @c hlod_nodes; an engine's or a plugin's
+ *   world is checked and copied as it is;
  * - every **baked reflection probe capture** (@c .probe.ktx2,
  *   assets/reflection_capture.hpp) as @c cooked/<guid>.probe.ktx2: its
  *   bytes as they are, checked as they are read;
@@ -274,7 +278,11 @@ namespace assets
         std::size_t animation_textures{0};
         /** @brief Baked reflection probe captures checked and shipped. */
         std::size_t reflection_captures{0};
-        /** @brief The worlds' cells given an HLOD (assets/hlod_build.hpp), each a cooked model and a scene. */
+        /**
+         * @brief The worlds' HLODs (assets/hlod_build.hpp), each a cooked model
+         *        and a scene: those of their cells and those of the coarser
+         *        levels' nodes (@c world_streaming_settings::hlod_levels).
+         */
         std::size_t hlods{0};
         /** @brief Baked lightmaps checked and shipped. */
         std::size_t lightmaps{0};

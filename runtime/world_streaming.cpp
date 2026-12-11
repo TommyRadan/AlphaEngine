@@ -11,10 +11,12 @@
 #include <cmath>
 #include <filesystem>
 #include <limits>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -82,6 +84,7 @@ namespace
     // Which slot of a cell a log line names: the cell's own, its HLOD's, or (from 0) one of its parts'.
     constexpr int k_cell_slot = -1;
     constexpr int k_hlod_slot = -2;
+    constexpr int k_node_slot = -3; // a coarser level's HLOD, its index a node's
 
     double milliseconds_since(clock::time_point start) noexcept
     {
@@ -225,6 +228,40 @@ struct runtime::world_streamer::state
     core::string_id persistent_scene;
     std::vector<cell_status> statuses;
     std::vector<cell_work> work;
+    // An HLOD of a level above the cells' own (assets::world_hlod_node): its scene on its way in or loaded, where it
+    // stands, the cells it covers (indices into the layout's), the nodes of the level below it covers, how far the
+    // nearest source is from its box, and whether it is drawn now.
+    // What an update asks of a node (plan_nodes): nothing; to stand for its region; to open into the level below,
+    // which stands for it; or to stay as it is, under a node that stands for its region but is not yet ready.
+    enum class node_role : std::uint8_t
+    {
+        none,
+        chosen,
+        opened,
+        kept,
+    };
+    struct node_work
+    {
+        load_slot slot;
+        cell_state state{cell_state::unloaded};
+        std::uint32_t level{1};
+        std::vector<std::size_t> cells;
+        std::vector<std::size_t> children;
+        std::size_t parent{std::numeric_limits<std::size_t>::max()};
+        float distance{std::numeric_limits<float>::infinity()};
+        node_role role{node_role::none};
+        bool drawn{false};
+    };
+    std::vector<node_work> nodes;
+    // What the nodes ask of each cell's HLOD this update: nothing more than its distance asks; to be loaded,
+    // standing for its cell under a node that opened; or to stay as it is, under a node not yet ready.
+    enum class cell_need : std::uint8_t
+    {
+        none,
+        needed,
+        kept,
+    };
+    std::vector<cell_need> cell_needs;
     // Each data layer's state, in the layout's order, and whether it was set since it last settled.
     std::vector<assets::data_layer_state> layer_states;
     std::vector<bool> layer_unsettled;
@@ -287,6 +324,10 @@ struct runtime::world_streamer::state
     // the part's index); built only for a line it logs.
     std::string label(std::size_t index, int which) const
     {
+        if (which == k_node_slot)
+        {
+            return "the level " + std::to_string(nodes[index].level) + " HLOD " + layout->hlod_nodes[index].hlod;
+        }
         const assets::world_cell& cell = layout->cells[index];
         if (which >= 0)
         {
@@ -420,6 +461,15 @@ struct runtime::world_streamer::state
         activates_on_load.clear();
         statuses.clear();
         work.clear();
+        for (node_work& node : nodes)
+        {
+            if (instantiated(node.state))
+            {
+                unload(node.slot, node.state);
+            }
+            drop(node.slot, node.state);
+        }
+        nodes.clear();
         layer_states.clear();
         layer_unsettled.clear();
         stats = {};
@@ -622,6 +672,81 @@ struct runtime::world_streamer::state
         }
         LOG_INF("world: streaming %zu cells on %zu grids", next.cells.size(), grids.size());
         layout = std::move(next);
+        nodes.clear();
+        // A layout handed in memory is held to what a parsed one is: its levels farther each than the one before,
+        // the first beyond the HLOD distance, and each node of one of them.
+        const std::vector<float>& levels = layout->streaming.hlod_levels;
+        bool levels_valid = levels.empty() || layout->streaming.hlod_distance > 0.0f;
+        for (std::size_t level = 0; level < levels.size(); ++level)
+        {
+            levels_valid =
+                levels_valid && levels[level] > (level == 0 ? layout->streaming.hlod_distance : levels[level - 1]);
+        }
+        if (!levels_valid)
+        {
+            LOG_ERR("world: the HLOD levels are not each farther than the one before, the first beyond the HLOD "
+                    "distance; no coarser level is drawn");
+            layout->streaming.hlod_levels.clear();
+        }
+        const std::size_t valid_nodes = static_cast<std::size_t>(
+            std::count_if(layout->hlod_nodes.begin(),
+                          layout->hlod_nodes.end(),
+                          [this](const assets::world_hlod_node& node)
+                          { return node.level >= 1 && node.level <= layout->streaming.hlod_levels.size(); }));
+        if (valid_nodes != layout->hlod_nodes.size())
+        {
+            LOG_ERR("world: %zu HLOD nodes are of no level from 1 to the world's %zu; they are left out",
+                    layout->hlod_nodes.size() - valid_nodes,
+                    layout->streaming.hlod_levels.size());
+            std::erase_if(layout->hlod_nodes,
+                          [this](const assets::world_hlod_node& node)
+                          { return node.level < 1 || node.level > layout->streaming.hlod_levels.size(); });
+        }
+        std::unordered_map<std::string, std::size_t> cell_index;
+        for (std::size_t index = 0; index < layout->cells.size(); ++index)
+        {
+            cell_index.emplace(layout->cells[index].name, index);
+        }
+        for (std::size_t index = 0; index < layout->hlod_nodes.size(); ++index)
+        {
+            const assets::world_hlod_node& source = layout->hlod_nodes[index];
+            node_work node;
+            node.level = source.level;
+            node.slot.scene =
+                core::string_id{"world:hlod" + std::to_string(source.level) + ":" + std::to_string(index)};
+            for (const std::string& name : source.cells)
+            {
+                if (const auto found = cell_index.find(name); found != cell_index.end())
+                {
+                    node.cells.push_back(found->second);
+                }
+            }
+            nodes.push_back(std::move(node));
+        }
+        // A node's children: the nodes a level down whose cells it covers, found through the node of each level
+        // that covers each cell.
+        std::map<std::pair<std::uint32_t, std::size_t>, std::size_t> owner;
+        for (std::size_t index = 0; index < nodes.size(); ++index)
+        {
+            for (const std::size_t cell : nodes[index].cells)
+            {
+                owner.emplace(std::pair{nodes[index].level, cell}, index);
+            }
+        }
+        for (std::size_t child = 0; child < nodes.size(); ++child)
+        {
+            if (nodes[child].cells.empty())
+            {
+                continue;
+            }
+            const auto found = owner.find(std::pair{nodes[child].level + 1, nodes[child].cells.front()});
+            if (found != owner.end() && layout->hlod_nodes[found->second].grid == layout->hlod_nodes[child].grid)
+            {
+                nodes[child].parent = found->second;
+                nodes[found->second].children.push_back(child);
+            }
+        }
+        cell_needs.assign(layout->cells.size(), cell_need::none);
     }
 
     // Every source this update: the nodes', the node-less ones and, where the world asks for it, the active camera
@@ -697,6 +822,14 @@ struct runtime::world_streamer::state
                 }
             }
         }
+        for (node_work& node : nodes)
+        {
+            if (instantiated(node.state) && scenes.find(node.slot.scene) == nullptr)
+            {
+                node.state = cell_state::unloaded;
+                node.drawn = false;
+            }
+        }
         return true;
     }
 
@@ -755,6 +888,10 @@ struct runtime::world_streamer::state
     // Moves the reads and parses under way along.
     void advance_in_flight()
     {
+        for (std::size_t index = 0; index < nodes.size(); ++index)
+        {
+            advance(nodes[index].slot, nodes[index].state, index, k_node_slot);
+        }
         for (std::size_t index = 0; index < work.size(); ++index)
         {
             advance(work[index].cell, statuses[index].state, index, k_cell_slot);
@@ -831,7 +968,9 @@ struct runtime::world_streamer::state
         {
             stream_grid(grid, nearest);
         }
+        plan_nodes(sources);
         stream_hlods(nearest);
+        stream_nodes();
     }
 
     // One grid's part of an update: drops what is on its way in past the
@@ -1026,9 +1165,12 @@ struct runtime::world_streamer::state
             // A cell draws itself only while activated; a loaded one, disabled, leaves its HLOD drawn.
             const bool cell_drawn = statuses[index].state == cell_state::activated;
             const bool within = nearest[index] <= settings.hlod_distance;
-            // An activated cell within activation reach stays so; its HLOD is neither drawn nor read ahead.
-            const bool keep = nearest[index] <= settings.hlod_distance + settings.unload_margin &&
-                              (!cell_drawn || statuses[index].activation_gap > 0.0f);
+            // An activated cell within activation reach stays so; its HLOD is neither drawn nor read ahead. A cell
+            // under a node that opened needs its HLOD wherever it is, and one under a node not yet ready keeps it.
+            const cell_need need = cell_needs[index];
+            const bool keep = (nearest[index] <= settings.hlod_distance + settings.unload_margin &&
+                               (!cell_drawn || statuses[index].activation_gap > 0.0f)) ||
+                              (!cell_drawn && need != cell_need::none);
             if (hlod == cell_state::loaded && (!keep || cell_drawn))
             {
                 unload(work[index].hlod, hlod);
@@ -1040,18 +1182,25 @@ struct runtime::world_streamer::state
             if (hlod == cell_state::loaded || in_flight(hlod))
             {
                 ++active;
-                if (!within)
+                if (!within && need == cell_need::none)
                 {
                     kept.push_back(index);
                 }
             }
-            else if (hlod == cell_state::unloaded && keep && within)
+            else if (hlod == cell_state::unloaded && ((keep && within) || (!cell_drawn && need == cell_need::needed)))
             {
                 wanted.push_back(index);
             }
         }
-        std::stable_sort(
-            wanted.begin(), wanted.end(), [&nearest](std::size_t a, std::size_t b) { return nearest[a] < nearest[b]; });
+        // The HLODs a node's region needs go first, then the nearest.
+        std::stable_sort(wanted.begin(),
+                         wanted.end(),
+                         [this, &nearest](std::size_t a, std::size_t b)
+                         {
+                             const bool needed_a = cell_needs[a] == cell_need::needed;
+                             const bool needed_b = cell_needs[b] == cell_need::needed;
+                             return needed_a != needed_b ? needed_a : nearest[a] < nearest[b];
+                         });
         std::stable_sort(
             kept.begin(), kept.end(), [&nearest](std::size_t a, std::size_t b) { return nearest[a] > nearest[b]; });
         std::size_t victim = 0;
@@ -1156,6 +1305,20 @@ struct runtime::world_streamer::state
                 return;
             }
             instantiate_slot(work[index].hlod, statuses[index].hlod, false);
+            first = false;
+        }
+        // The coarser levels' nodes come in disabled; resolve_hlod_levels draws them.
+        for (node_work& node : nodes)
+        {
+            if (node.state != cell_state::ready)
+            {
+                continue;
+            }
+            if (!first && milliseconds_since(start) >= static_cast<double>(grids.front().budget_ms))
+            {
+                return;
+            }
+            scenes.set_enabled(instantiate_slot(node.slot, node.state, false), false);
             first = false;
         }
     }
@@ -1333,6 +1496,259 @@ struct runtime::world_streamer::state
         }
     }
 
+    // The nearest a coarser level's node may be drawn at, @p level 1 or more: the level below's far distance.
+    float node_near(std::uint32_t level) const
+    {
+        return level <= 1 ? layout->streaming.hlod_distance : layout->streaming.hlod_levels[level - 2];
+    }
+
+    // The farthest it is drawn at: its own level's distance.
+    float node_far(std::uint32_t level) const
+    {
+        return layout->streaming.hlod_levels[level - 1];
+    }
+
+    // Whether @p state holds a node's or an HLOD's scene, loaded.
+    static bool held(cell_state state)
+    {
+        return state == cell_state::loaded;
+    }
+
+    // Whether cell @p index stands for itself or its HLOD does: activated, its HLOD loaded, or with none to draw.
+    bool cell_covered(std::size_t index) const
+    {
+        return statuses[index].state == cell_state::activated || held(statuses[index].hlod) || !has_hlod(index);
+    }
+
+    // Plans what the coarser levels ask of each node and cell this update, from the roots down: a node whose level
+    // is drawn at the nearest source's distance from it stands for its region (chosen) while that distance is
+    // beyond its near distance (by the margin less once drawn, so it does not flicker) and no cell under it is
+    // activated, and otherwise opens into the level below; under a level 1 node that opened, every cell not
+    // activated needs its HLOD, wherever it is, so the region is always drawn by something. Under a chosen node
+    // that is not yet loaded what is there stays (kept) until it is; under one that is, nothing is asked.
+    void plan_nodes(const std::vector<source>& sources)
+    {
+        std::fill(cell_needs.begin(), cell_needs.end(), cell_need::none);
+        for (std::size_t index = 0; index < nodes.size(); ++index)
+        {
+            node_work& node = nodes[index];
+            const assets::world_hlod_node& placed = layout->hlod_nodes[index];
+            node.distance = std::numeric_limits<float>::infinity();
+            for (const source& from : sources)
+            {
+                node.distance = std::min(node.distance, distance_to_box(from.position, placed.min, placed.max));
+            }
+            node.role = node_role::none;
+        }
+        const float margin = layout->streaming.unload_margin;
+        for (std::size_t index = 0; index < nodes.size(); ++index)
+        {
+            const node_work& node = nodes[index];
+            const bool in_band =
+                node.distance <= node_far(node.level) + (node.drawn || held(node.state) ? margin : 0.0f);
+            if (node.parent == std::numeric_limits<std::size_t>::max() && in_band)
+            {
+                plan_node(index);
+            }
+        }
+    }
+
+    // Plans node @p index and what lies under it (plan_nodes).
+    void plan_node(std::size_t index)
+    {
+        node_work& node = nodes[index];
+        const bool cell_active =
+            std::any_of(node.cells.begin(),
+                        node.cells.end(),
+                        [this](std::size_t cell) { return statuses[cell].state == cell_state::activated; });
+        const float near = node_near(node.level) - (node.drawn ? layout->streaming.unload_margin : 0.0f);
+        if (!cell_active && node.distance > near)
+        {
+            node.role = node_role::chosen;
+            if (!held(node.state))
+            {
+                keep_under(index);
+            }
+            return;
+        }
+        node.role = node_role::opened;
+        for (const std::size_t child : node.children)
+        {
+            plan_node(child);
+        }
+        if (node.level <= 1)
+        {
+            for (const std::size_t cell : node.cells)
+            {
+                if (statuses[cell].state != cell_state::activated && has_hlod(cell))
+                {
+                    cell_needs[cell] = cell_need::needed;
+                }
+            }
+        }
+    }
+
+    // Keeps what lies under node @p index as it is, a chosen node not yet ready to stand for it.
+    void keep_under(std::size_t index)
+    {
+        for (const std::size_t child : nodes[index].children)
+        {
+            nodes[child].role = node_role::kept;
+            keep_under(child);
+        }
+        for (const std::size_t cell : nodes[index].cells)
+        {
+            if (cell_needs[cell] == cell_need::none)
+            {
+                cell_needs[cell] = cell_need::kept;
+            }
+        }
+    }
+
+    // Whether what lies under node @p index can stand for it now: each cell it covers drawn by itself or its HLOD
+    // (or with none to draw), or, a level further up, each node it covers able to stand for its own region.
+    bool children_ready(std::size_t index) const
+    {
+        const node_work& node = nodes[index];
+        if (node.level <= 1)
+        {
+            return std::all_of(
+                node.cells.begin(), node.cells.end(), [this](std::size_t cell) { return cell_covered(cell); });
+        }
+        return std::all_of(
+            node.children.begin(), node.children.end(), [this](std::size_t child) { return can_cover(child); });
+    }
+
+    // Whether node @p index's region can be drawn now, by the node or by what lies under it.
+    bool can_cover(std::size_t index) const
+    {
+        return held(nodes[index].state) || children_ready(index);
+    }
+
+    // Reads the nodes plan_nodes chose, the nearest first, while the world's max_loaded_hlods, which the cells'
+    // HLODs count against too, has room; unloads a node nothing asks for, and one that opened once what lies under
+    // it can stand for it; leaves a kept one as it is.
+    void stream_nodes()
+    {
+        std::uint32_t active = 0;
+        for (const cell_status& status : statuses)
+        {
+            active += held(status.hlod) || in_flight(status.hlod) ? 1U : 0U;
+        }
+        std::vector<std::size_t> wanted;
+        for (std::size_t index = 0; index < nodes.size(); ++index)
+        {
+            node_work& node = nodes[index];
+            const bool release =
+                node.role == node_role::none || (node.role == node_role::opened && children_ready(index));
+            if (release)
+            {
+                if (instantiated(node.state))
+                {
+                    unload(node.slot, node.state);
+                }
+                else if (in_flight(node.state))
+                {
+                    drop(node.slot, node.state);
+                }
+                continue;
+            }
+            if (instantiated(node.state) || in_flight(node.state))
+            {
+                ++active;
+            }
+            else if (node.role == node_role::chosen || node.role == node_role::opened)
+            {
+                wanted.push_back(index);
+            }
+        }
+        std::stable_sort(wanted.begin(),
+                         wanted.end(),
+                         [this](std::size_t a, std::size_t b) { return nodes[a].distance < nodes[b].distance; });
+        for (const std::size_t index : wanted)
+        {
+            if (active >= layout->streaming.max_loaded_hlods)
+            {
+                break;
+            }
+            start_read(nodes[index].slot, nodes[index].state, layout->hlod_nodes[index].hlod, index, k_node_slot);
+            ++active;
+        }
+    }
+
+    // Draws, for every region the nodes plan, what stands for it now: a chosen node, or a kept one, when it is
+    // loaded, else what lies under it; an opened node's children, or the node itself while they cannot all stand
+    // for it yet, so a region is never left undrawn for what is on its way in. A drawn node disables every HLOD
+    // under it, of the cells' and of the levels between. An HLOD of a cell is drawn while no node above it is and
+    // its cell is not activated.
+    void resolve_hlod_levels()
+    {
+        if (nodes.empty())
+        {
+            return;
+        }
+        std::vector<bool> covered_cells(statuses.size(), false);
+        for (node_work& node : nodes)
+        {
+            node.drawn = false;
+        }
+        for (std::size_t index = 0; index < nodes.size(); ++index)
+        {
+            if (nodes[index].parent == std::numeric_limits<std::size_t>::max() && nodes[index].role != node_role::none)
+            {
+                draw_region(index, covered_cells);
+            }
+        }
+        const auto set_drawn = [this](load_slot& slot, bool drawn)
+        {
+            if (scene* target = scenes.find(slot.scene); target != nullptr && scenes.is_enabled(*target) != drawn)
+            {
+                scenes.set_enabled(*target, drawn);
+            }
+        };
+        for (node_work& node : nodes)
+        {
+            if (held(node.state))
+            {
+                set_drawn(node.slot, node.drawn);
+            }
+        }
+        for (std::size_t index = 0; index < statuses.size(); ++index)
+        {
+            if (held(statuses[index].hlod))
+            {
+                set_drawn(work[index].hlod, !covered_cells[index]);
+            }
+        }
+    }
+
+    // Draws node @p index's region (resolve_hlod_levels), marking the cells a drawn node covers.
+    void draw_region(std::size_t index, std::vector<bool>& covered_cells)
+    {
+        node_work& node = nodes[index];
+        const bool stands =
+            node.role == node_role::opened ? !children_ready(index) && held(node.state) : held(node.state);
+        if (stands)
+        {
+            node.drawn = true;
+            cover_cells(index, covered_cells);
+            return;
+        }
+        for (const std::size_t child : node.children)
+        {
+            draw_region(child, covered_cells);
+        }
+    }
+
+    // Marks every cell under node @p index covered.
+    void cover_cells(std::size_t index, std::vector<bool>& covered_cells) const
+    {
+        for (const std::size_t cell : nodes[index].cells)
+        {
+            covered_cells[cell] = true;
+        }
+    }
+
     // An activated cell draws itself: its HLOD goes in the update the cell came in, so the two never draw together
     // past it and nothing is left uncovered meanwhile. An HLOD read ahead for the cell stays (stream_hlods).
     void hide_covered_hlods()
@@ -1376,9 +1792,11 @@ struct runtime::world_streamer::state
                 ++stats.pending;
                 ++grid.pending;
             }
+            // An HLOD a coarser level covers is loaded but not drawn.
             if (status.hlod == cell_state::loaded)
             {
-                ++stats.hlods;
+                const scene* drawn = scenes.find(work[static_cast<std::size_t>(&status - statuses.data())].hlod.scene);
+                stats.hlods += drawn != nullptr && scenes.is_enabled(*drawn) ? 1U : 0U;
             }
         }
         stats.parts = 0;
@@ -1397,6 +1815,11 @@ struct runtime::world_streamer::state
             grid.peak_ms = std::max(grid.peak_ms, grid.last_ms);
         }
         stats.peak_loaded = std::max(stats.peak_loaded, stats.loaded);
+        stats.hlod_nodes = static_cast<std::uint32_t>(
+            std::count_if(nodes.begin(), nodes.end(), [](const node_work& node) { return node.drawn; }));
+        // A coarser level's node on its way in is pending as a cell is.
+        stats.pending += static_cast<std::uint32_t>(
+            std::count_if(nodes.begin(), nodes.end(), [](const node_work& node) { return in_flight(node.state); }));
         stats.peak_hlods = std::max(stats.peak_hlods, stats.hlods);
     }
 };
@@ -1417,6 +1840,10 @@ runtime::world_streamer::~world_streamer()
         {
             state::drop(part.slot, part.state);
         }
+    }
+    for (state::node_work& node : m_state->nodes)
+    {
+        state::drop(node.slot, node.state);
     }
 }
 
@@ -1612,6 +2039,7 @@ void runtime::world_streamer::update()
     self.activate();
     self.stream_parts();
     self.hide_covered_hlods();
+    self.resolve_hlod_levels();
     self.count();
     self.stats.last_ms = milliseconds_since(start);
     self.stats.peak_ms = std::max(self.stats.peak_ms, self.stats.last_ms);
@@ -1641,6 +2069,13 @@ bool runtime::world_streamer::owns(const scene& target) const
             {
                 return true;
             }
+        }
+    }
+    for (const state::node_work& node : self.nodes)
+    {
+        if (name == node.slot.scene)
+        {
+            return true;
         }
     }
     return false;

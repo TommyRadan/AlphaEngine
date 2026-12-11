@@ -577,6 +577,7 @@ a world the cook gave HLODs (`assets/hlod_build.hpp`) draws a cell's HLOD scene,
 while the cell is not loaded and a source is within the world's `hlod_distance` of it, no more than the world's `max_loaded_hlods` at once,
 reads and parses it ahead while the cell is loaded but beyond every radius and swaps it in the update the cell unloads, unloads it in the update the cell comes in, and gives it no source path,
 so a save game leaves it out;
+a world the cook gave coarser levels (`hlod_levels`, `hlod_nodes`) also draws the HLOD of 2^level x 2^level cells as `world:hlod<level>:<index>`: from the coarsest level down, a node stands for its region beyond the level below's distance with no activated cell under it and otherwise opens into the level below, a cell under an opened level 1 node drawing its own HLOD whatever its distance, so every region within the coarsest level's distance is drawn by exactly one thing, and what stands for a region stays until what replaces it is loaded;
 a cell unloads keeping what its nodes a `save_component` marks differ from its file, in a save game's difference form (`runtime::capture_scene_state`, `runtime/scene_state.hpp`),
 and loads again with it applied (`apply_scene_state`), so what a player changed in a cell persists while the game runs, and loading the same world file again keeps it;
 a save game holds the loaded world (its file, or its layout, with the difference of its persistent level and of every cell that has one, each with the game data version it was written in,

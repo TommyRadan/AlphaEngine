@@ -292,4 +292,18 @@ namespace assets
                                                                 const hlod_options& options = {},
                                                                 const hlod_bake_options& bake = {},
                                                                 std::string* error = nullptr);
+
+    /**
+     * @brief Builds an HLOD a level up from @p children, the HLODs of the
+     *        level below it covers (cells' own, or a level's): their meshes
+     *        merged, simplified as @p options ask and baked as
+     *        @ref build_textured_cell_hlod bakes, each texel taking the
+     *        nearest child's surface through its baked textures (a child
+     *        without them, its colour).
+     *
+     * @return @c std::nullopt when the children have nothing to merge.
+     */
+    ALPHA_API std::optional<cell_hlod> build_parent_hlod(const std::vector<const cell_hlod*>& children,
+                                                         const hlod_options& options = {},
+                                                         const hlod_bake_options& bake = {});
 } // namespace assets

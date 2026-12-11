@@ -320,6 +320,7 @@ void runtime::frame_capture::after_frame(unsigned int frame_number,
                              {"parts_activated", cells.parts_activated},
                              {"pending", cells.pending},
                              {"hlods", cells.hlods},
+                             {"hlod_nodes", cells.hlod_nodes},
                              {"peak_hlods", cells.peak_hlods},
                              {"cells_loaded", cells.cells_loaded},
                              {"cells_unloaded", cells.cells_unloaded}};
