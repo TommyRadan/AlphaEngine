@@ -359,6 +359,24 @@ namespace runtime
         }
 
         /**
+         * @brief Whether the node and its subtree are made by code at run
+         *        time from something else in the scene (a world panel's
+         *        widgets), which builds them again: a scene file, a prefab or
+         *        a save game does not save them, and @c scene::clone does not
+         *        copy them.
+         */
+        bool is_transient() const noexcept
+        {
+            return m_transient;
+        }
+
+        /** @brief Sets @ref is_transient. */
+        void set_transient(bool transient) noexcept
+        {
+            m_transient = transient;
+        }
+
+        /**
          * @brief Adds (or replaces) the @c C component on this node.
          *
          * Stores @p value in the scene's pool for @c C and records its handle,
@@ -629,5 +647,6 @@ namespace runtime
         bool m_active;
         bool m_effective_active;
         bool m_destroy_pending;
+        bool m_transient{false};
     };
 } // namespace runtime

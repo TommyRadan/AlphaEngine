@@ -4,11 +4,13 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/passes/frame_resources.hpp>
 #include <rendering_engine/passes/pass.hpp>
+#include <rendering_engine/passes/ui_draw_recorder.hpp>
 #include <rendering_engine/ui_draws.hpp>
 
 namespace rendering_engine
@@ -78,31 +80,10 @@ namespace rendering_engine
         // through; handed in by the renderer and outlives the pass.
         gpu::device* m_device{nullptr};
 
-        // Uploads a UiFrame block for m_width x m_height, cut to @p mask where it is given, and returns its offset.
-        uint32_t write_frame_block(const ui_mask* mask);
-
-        // The per-frame group over the upload buffer with @p image as the mask's image (white for none), made the
-        // first time an image is asked for and kept while draws use it.
-        gpu::bind_group frame_group_for(gpu::texture image);
-
+        // The layout of the UiFrame group, which the ui material template and the world panels' recorder share.
         gpu::bind_group_layout m_frame_layout{};
-        // Over the device's upload buffer and the white mask; bound with m_frame_offset.
-        gpu::bind_group m_frame_bind_group{};
-        uint32_t m_frame_offset{0};
-        // The mask image of a draw without one: a white texel.
-        gpu::texture m_white_mask{};
-        // The per-frame groups over each mask image in use, and whether this frame used it.
-        struct mask_group
-        {
-            gpu::texture image{};
-            gpu::bind_group group{};
-            bool used{false};
-        };
-        std::vector<mask_group> m_mask_groups;
-        // Each draw's per-frame group and offset, in m_items' order.
-        std::vector<gpu::bind_group> m_draw_groups;
-        std::vector<uint32_t> m_draw_offsets;
-
+        // The screen's draws, their blocks and their mask groups.
+        std::unique_ptr<ui_draw_recorder> m_recorder;
         // A panel's backdrop (rendering_engine/passes/ui_backdrop.hpp): the blur's two steps and the draw of what
         // they made, their constants and the regions they draw, for each draw that has one.
         struct backdrop_step
@@ -143,10 +124,6 @@ namespace rendering_engine
         // The drawable size the block is built for.
         uint32_t m_width{0};
         uint32_t m_height{0};
-
-        // Reused across frames so the underlying allocation persists.
-        // Copied by prepare(), drawn by record().
-        std::vector<ui_draw> m_items;
 
         // The swapchain target this frame composites over, looked up by
         // prepare().
