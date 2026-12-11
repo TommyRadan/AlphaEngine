@@ -20,6 +20,7 @@
 #include <rendering_engine/lighting/environment_probe.hpp>
 #include <rendering_engine/lighting/ray_tracing_scene.hpp>
 #include <rendering_engine/passes/post/fullscreen_triangle.hpp>
+#include <rendering_engine/render_feature_plan.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <rendering_engine/view_resources.hpp>
 
@@ -131,7 +132,7 @@ namespace rendering_engine
                                        const ray_tracing_scene* hardware)
         : m_device(&device), m_world(&world), m_hardware(hardware), m_settings(settings)
     {
-        if (!device.features().compute)
+        if (!plan_render_features(device).runs(render_feature::path_tracer))
         {
             return;
         }
@@ -198,7 +199,7 @@ namespace rendering_engine
 
         m_supported = m_trace_pipeline.valid() && m_resolve_pipeline.valid() && m_resolve_vertices.valid();
 
-        if (m_hardware != nullptr && gpu.features().ray_query)
+        if (m_hardware != nullptr && plan_render_features(gpu).runs(render_feature::path_tracer_hardware))
         {
             gpu::shader_module_descriptor hardware_descriptor{};
             hardware_descriptor.stage = gpu::shader_stage::compute;

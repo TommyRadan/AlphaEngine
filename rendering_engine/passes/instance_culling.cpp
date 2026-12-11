@@ -17,6 +17,7 @@
 #include <rendering_engine/gpu/shader_bindings.hpp>
 #include <rendering_engine/gpu/shader_compiler.hpp>
 #include <rendering_engine/mesh_proxy.hpp>
+#include <rendering_engine/render_feature_plan.hpp>
 #include <rendering_engine/renderables/draw_item.hpp>
 
 namespace
@@ -64,7 +65,7 @@ namespace rendering_engine
     instance_culling::instance_culling(gpu::device& device) : m_device(&device)
     {
         auto& gpu = *m_device;
-        if (!gpu.features().compute || !gpu.features().indirect_draw)
+        if (!plan_render_features(gpu).runs(render_feature::gpu_culling))
         {
             return;
         }

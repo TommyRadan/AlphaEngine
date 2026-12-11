@@ -21,6 +21,7 @@
 #include <rendering_engine/gpu/shader_bindings.hpp>
 #include <rendering_engine/gpu/shader_compiler.hpp>
 #include <rendering_engine/lighting/traced_lights.hpp>
+#include <rendering_engine/render_feature_plan.hpp>
 
 namespace rendering_engine
 {
@@ -207,7 +208,7 @@ namespace rendering_engine
             return true;
         }
         gpu::device& device = *m_device;
-        if (!device.features().compute)
+        if (!plan_render_features(device).runs(render_feature::lightmap_baking))
         {
             error = "the device has no compute";
             return false;

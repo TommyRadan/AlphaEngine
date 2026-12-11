@@ -21,6 +21,7 @@
 #include <rendering_engine/gpu/shader_compiler.hpp>
 #include <rendering_engine/gpu/texture.hpp>
 #include <rendering_engine/passes/depth_pyramid.hpp>
+#include <rendering_engine/render_feature_plan.hpp>
 
 namespace
 {
@@ -98,7 +99,7 @@ namespace rendering_engine
         : m_device(&device), m_name(name), m_history_enabled(history)
     {
         auto& gpu = *m_device;
-        if (!gpu.features().compute || !gpu.features().indirect_draw)
+        if (!plan_render_features(gpu).runs(render_feature::gpu_culling))
         {
             LOG_INF("%s: no compute or indirect draws on this device; drawing without GPU culling", m_name);
             return;

@@ -18,6 +18,7 @@
 #include <rendering_engine/gpu/texture.hpp>
 #include <rendering_engine/lighting/light_selection.hpp>
 #include <rendering_engine/passes/projection_jitter.hpp>
+#include <rendering_engine/render_feature_plan.hpp>
 #include <rendering_engine/render_proxies.hpp>
 
 namespace rendering_engine
@@ -175,7 +176,7 @@ namespace rendering_engine
                                                                bool shadow)
         : m_device(&device), m_shadow_from(shadow_from), m_occlusion(occlusion), m_shadow(shadow)
     {
-        if (!device.features().compute)
+        if (!plan_render_features(device).runs(render_feature::distance_fields))
         {
             return;
         }

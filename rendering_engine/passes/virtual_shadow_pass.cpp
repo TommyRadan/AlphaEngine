@@ -24,6 +24,7 @@
 #include <rendering_engine/passes/gpu_culling.hpp>
 #include <rendering_engine/passes/post/fullscreen_triangle.hpp>
 #include <rendering_engine/passes/shadow_atlas.hpp>
+#include <rendering_engine/render_feature_plan.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <rendering_engine/renderables/draw_data.hpp>
 
@@ -117,11 +118,8 @@ namespace rendering_engine
         auto& gpu = *m_device;
 
         // Whole pages a side, within the device's 2D limit.
-        uint32_t pool_size = std::max(settings.virtual_pool_size, virtual_shadow_page_texels);
-        if (const uint32_t max_size = gpu.limits().max_texture_size_2d; max_size != 0)
-        {
-            pool_size = std::min(pool_size, max_size);
-        }
+        const uint32_t pool_size = plan_render_features(gpu).clamp_texture_size(
+            std::max(settings.virtual_pool_size, virtual_shadow_page_texels));
         m_pool_size = std::max(pool_size / virtual_shadow_page_texels, 1u) * virtual_shadow_page_texels;
         const uint32_t slots_a_side = m_pool_size / virtual_shadow_page_texels;
         m_cache.reset(slots_a_side * slots_a_side);

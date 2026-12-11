@@ -19,6 +19,7 @@
 #include <rendering_engine/gpu/texture.hpp>
 #include <rendering_engine/lighting/light_selection.hpp>
 #include <rendering_engine/materials/material.hpp>
+#include <rendering_engine/render_feature_plan.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <rendering_engine/renderables/draw_data.hpp>
 
@@ -277,11 +278,7 @@ namespace rendering_engine
 
         // Every cascade is a full square layer, so the configured size
         // must fit the device's 2D limit.
-        const uint32_t max_size = gpu.limits().max_texture_size_2d;
-        if (max_size != 0)
-        {
-            m_resolution = std::min(m_resolution, max_size);
-        }
+        m_resolution = plan_render_features(gpu).clamp_texture_size(m_resolution);
 
         // One depth array, sampled by the lit materials as a
         // sampler2DArrayShadow, and one depth-only target per cascade
