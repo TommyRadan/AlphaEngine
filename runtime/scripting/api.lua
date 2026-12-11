@@ -1366,6 +1366,16 @@ function ui.set_reduced_motion(reduced) end
 --- Whether reduced motion is on.
 ---@return boolean
 function ui.reduced_motion() end
+--- The accessibility tree of the UI shown (runtime/ui_accessibility.hpp): every document's widgets that mean
+--- something, without what a modal screen covers. `nodes` lists them, each after its parent, as tables of `id`,
+--- `role` ("button", "checkbox", "slider", "progress_bar", "text_field", "list", "list_item", "tab_list", "tab",
+--- "combo_box", "option", "dialog", "text", "image", "group"), `name`, `description`, `value`, a slider's or
+--- progress bar's `number`, `min`, `max` and `step`, `disabled`, `focused`, `selected`, `checked`, `expanded`,
+--- `focusable`, `widget`, `parent` (an id; nil at the top) and `children` (ids); `by_widget` and `by_id` find them;
+--- `roots` and `focus_order` are ids in order, `focused` the focused node's id or nil, and `revision` moves when, and
+--- only when, what the tree holds changes.
+---@return table
+function ui.accessibility_tree() end
 
 --- An input event of the UI as a handler of widget:on gets it, lent for the call.
 ---@class ui_input

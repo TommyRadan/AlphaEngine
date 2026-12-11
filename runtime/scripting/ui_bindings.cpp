@@ -24,6 +24,7 @@
 #include <exception>
 #include <memory>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -52,6 +53,7 @@
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
 #include <runtime/scene_manager.hpp>
+#include <runtime/ui_accessibility.hpp>
 #include <runtime/ui_binding.hpp>
 #include <runtime/ui_events.hpp>
 #include <runtime/ui_instance.hpp>
@@ -1536,6 +1538,80 @@ void runtime::scripting::bind_ui(script_host::state& host)
     }
     ui_table.set_function("set_reduced_motion", [](bool reduced) { runtime::set_ui_reduced_motion(reduced); });
     ui_table.set_function("reduced_motion", []() { return runtime::ui_reduced_motion(); });
+    ui_table.set_function("accessibility_tree",
+                          [owner](sol::this_state state) -> sol::table
+                          {
+                              if (owner->services == nullptr || owner->services->scenes == nullptr)
+                              {
+                                  raise("ui.accessibility_tree needs a running engine");
+                              }
+                              const runtime::accessibility_tree tree = runtime::collect_accessibility_tree(
+                                  *owner->services->scenes, owner->services->ui_screens, owner->services->localization);
+                              sol::state_view lua{state};
+                              // An id is the 64 bits of the node's, as a Lua integer.
+                              const auto id_of = [&tree](std::size_t index)
+                              { return static_cast<lua_Integer>(tree.nodes[index].id); };
+                              const auto ids_of = [&](const std::vector<std::size_t>& indices)
+                              {
+                                  sol::table out = lua.create_table(static_cast<int>(indices.size()), 0);
+                                  for (std::size_t slot = 0; slot < indices.size(); ++slot)
+                                  {
+                                      out[slot + 1] = id_of(indices[slot]);
+                                  }
+                                  return out;
+                              };
+                              sol::table nodes = lua.create_table(static_cast<int>(tree.nodes.size()), 0);
+                              sol::table by_widget = lua.create_table();
+                              sol::table by_id = lua.create_table();
+                              std::set<std::string, std::less<>> named;
+                              for (std::size_t index = 0; index < tree.nodes.size(); ++index)
+                              {
+                                  const runtime::accessibility_node& node = tree.nodes[index];
+                                  sol::table entry = lua.create_table();
+                                  entry["id"] = id_of(index);
+                                  entry["role"] = std::string{runtime::accessibility_role_name(node.role)};
+                                  entry["name"] = node.name;
+                                  entry["description"] = node.description;
+                                  entry["value"] = node.value;
+                                  if (node.has_range)
+                                  {
+                                      entry["number"] = node.number;
+                                      entry["min"] = node.min;
+                                      entry["max"] = node.max;
+                                      entry["step"] = node.step;
+                                  }
+                                  entry["disabled"] = node.disabled;
+                                  entry["focused"] = node.focused;
+                                  entry["selected"] = node.selected;
+                                  entry["checked"] = node.checked;
+                                  entry["expanded"] = node.expanded;
+                                  entry["focusable"] = node.focusable;
+                                  entry["widget"] = node.widget;
+                                  if (node.parent != runtime::accessibility_node::npos)
+                                  {
+                                      entry["parent"] = id_of(node.parent);
+                                  }
+                                  entry["children"] = ids_of(node.children);
+                                  nodes[index + 1] = entry;
+                                  by_id[id_of(index)] = entry;
+                                  if (named.insert(node.widget).second)
+                                  {
+                                      by_widget[node.widget] = entry;
+                                  }
+                              }
+                              sol::table out = lua.create_table();
+                              out["nodes"] = nodes;
+                              out["by_widget"] = by_widget;
+                              out["by_id"] = by_id;
+                              out["roots"] = ids_of(tree.roots);
+                              out["focus_order"] = ids_of(tree.focus_order);
+                              if (tree.focused != runtime::accessibility_node::npos)
+                              {
+                                  out["focused"] = id_of(tree.focused);
+                              }
+                              out["revision"] = static_cast<lua_Integer>(tree.revision);
+                              return out;
+                          });
     ui_table.set_function("pop_screen",
                           [owner]() {
                               return owner->services != nullptr && owner->services->ui_screens != nullptr &&
