@@ -7,11 +7,14 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include <core/os/os.hpp>
 #include <core/string_id.hpp>
 #include <rendering_engine/render_world.hpp>
 #include <rendering_engine/ui/document.hpp>
+#include <rendering_engine/ui/layout_rect.hpp>
+#include <rendering_engine/ui/widgets.hpp>
 #include <runtime/components/ui_document_component.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
@@ -129,6 +132,69 @@ TEST_CASE("ui reload: a document of widgets with parts reloads in place, the pla
     scene.quit();
 }
 
+TEST_CASE(
+    "ui reload: a list keeps its items and its rows in view, an open dropdown its options, a typed field its text")
+{
+    const tests::temporary_directory directory;
+    const auto text = [](const char* opacity)
+    {
+        return std::string{R"({"format": "alphaengine.ui", "version": 2, "rules": "panel { opacity: )"} + opacity +
+               R"( }", "widgets": [
+            { "name": "list", "type": "list_view", "size": [200, 100],
+              "children": [ { "name": "slot", "type": "panel", "size": [200, 20] } ] },
+            { "name": "difficulty", "type": "dropdown", "position": [0, 120], "size": [160, 32], "value": 0,
+              "children": [ { "name": "easy", "type": "label" }, { "name": "hard", "type": "label" } ] },
+            { "name": "player", "type": "text_field", "position": [0, 160], "size": [200, 30] },
+            { "name": "box", "type": "panel", "position": [0, 200], "size": [20, 20] } ] })";
+    };
+    const std::filesystem::path path = directory.write_file("menu.ui.json", text("1"));
+
+    runtime::scene scene;
+    scene.init();
+    const runtime::ui_instance instance = instantiate(scene, path);
+    runtime::ui_document_state& state = *instance.document;
+    restyle(scene);
+    // What the game and the player did: thirty items, scrolled down, the dropdown opened and a name typed.
+    runtime::ui_document_state::widget_entry* list = state.find("list");
+    REQUIRE(list != nullptr);
+    state.set_items(*list, 30);
+    state.scroll_to(*list, 75.0f);
+    state.set_open(*state.find("difficulty"), true);
+    REQUIRE(state.set_text(*state.find("player"), "Ada"));
+    CHECK_FALSE(instance.has_class("player", "empty"));
+    restyle(scene);
+    const std::vector<int> rows = state.find("list")->rows;
+    REQUIRE_FALSE(rows.empty());
+    std::vector<rendering_engine::ui::layout_rect> placed;
+    for (std::size_t slot = 0; slot < rows.size(); ++slot)
+    {
+        const ui::widget* row = ui::find_widget(state.doc, ui::part_name("list", "row_" + std::to_string(slot)));
+        REQUIRE(row != nullptr);
+        placed.push_back(row->rect);
+    }
+    const std::vector<ui::declaration> options =
+        ui::find_widget(state.doc, ui::part_name("difficulty", "options"))->inline_style;
+
+    directory.write_file("menu.ui.json", text("0.5"));
+    const runtime::ui_reload_report report = runtime::reload_ui_file(scene, core::os::path_to_utf8(path));
+    CHECK(report.documents == 1);
+    restyle(scene);
+    CHECK(instance.style("box")->opacity == doctest::Approx(0.5f));
+
+    CHECK(ui::find_widget(state.doc, "list")->items == std::optional<int>{30});
+    CHECK(state.find("list")->scroll.offset == doctest::Approx(75.0f));
+    CHECK(state.find("list")->rows == rows);
+    for (std::size_t slot = 0; slot < rows.size(); ++slot)
+    {
+        CHECK(ui::find_widget(state.doc, ui::part_name("list", "row_" + std::to_string(slot)))->rect == placed[slot]);
+    }
+    CHECK(state.find("difficulty")->open);
+    CHECK(ui::find_widget(state.doc, ui::part_name("difficulty", "options"))->inline_style == options);
+    CHECK(state.text(*state.find("player")) == "Ada");
+    CHECK_FALSE(instance.has_class("player", "empty"));
+    scene.quit();
+}
+
 TEST_CASE("ui reload: a changed stylesheet restyles the documents that cascade it")
 {
     const tests::temporary_directory directory;
@@ -207,5 +273,43 @@ TEST_CASE("ui reload: the watcher reloads a live document's file once it changes
     restyle(level);
     CHECK(instance.style("go")->opacity == doctest::Approx(0.5f));
     CHECK(watcher.poll(scenes).applied() == 0);
+    scenes.quit();
+}
+
+TEST_CASE("ui reload: the watcher leaves a document instantiated since its last poll as code made it")
+{
+    const tests::temporary_directory directory;
+    const std::filesystem::path theme = directory.write_file("theme.uistyle", "panel { border-radius: 4px }");
+    const std::filesystem::path path = directory.write_file("menu.ui.json", menu_text(theme, "1", R"(["button"])"));
+
+    rendering_engine::render_world world;
+    runtime::scene_manager scenes{world};
+    scenes.init();
+    runtime::scene& level = scenes.load("level", runtime::load_mode::single);
+    runtime::ui_file_watcher watcher{directory.path()};
+    {
+        const runtime::ui_instance first = instantiate(level, path);
+        CHECK(watcher.poll(scenes).applied() == 0);
+        // The instance goes; the file is forgotten once no live document reads it.
+        runtime::node* holder = level.find(core::string_id{"holder"});
+        REQUIRE(holder != nullptr);
+        level.destroy_node(*holder);
+        level.apply_deferred();
+    }
+    CHECK(watcher.poll(scenes).applied() == 0);
+
+    // The file changes while no instance reads it, then the game instantiates it again and sets a class of its own.
+    directory.write_file("menu.ui.json", menu_text(theme, "0.5", R"(["button"])"));
+    std::filesystem::last_write_time(path, std::filesystem::last_write_time(path) + std::chrono::seconds{5});
+    const runtime::ui_instance second = instantiate(level, path);
+    REQUIRE(second.add_class("go", "chosen"));
+    CHECK(watcher.poll(scenes).applied() == 0);
+    CHECK(second.has_class("go", "chosen"));
+
+    // A change after the watcher has seen it reloads it, the game's class kept.
+    directory.write_file("menu.ui.json", menu_text(theme, "0.25", R"(["button"])"));
+    std::filesystem::last_write_time(path, std::filesystem::last_write_time(path) + std::chrono::seconds{10});
+    CHECK(watcher.poll(scenes).documents == 1);
+    CHECK(second.has_class("go", "chosen"));
     scenes.quit();
 }

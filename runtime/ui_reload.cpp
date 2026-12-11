@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <optional>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -50,8 +51,8 @@ namespace runtime
             return true;
         }
 
-        // What the player changed in @p live, carried over to @p fresh of the same shape: each widget's value, with
-        // the parts it sizes, and a text field's text.
+        // What the player and the game changed in @p live, carried over to @p fresh of the same shape: each widget's
+        // value, with the parts it sizes, a list's item count and a text field's text.
         void carry_state(const std::vector<ui::widget>& live, std::vector<ui::widget>& fresh)
         {
             for (std::size_t index = 0; index < live.size(); ++index)
@@ -61,6 +62,10 @@ namespace runtime
                 if (before.value.has_value() && before.value != after.value)
                 {
                     ui::set_widget_value(after, *before.value);
+                }
+                if (before.kind == ui::widget_kind::list_view && before.items != after.items)
+                {
+                    ui::set_list_items(after, before.items.value_or(0));
                 }
                 if (before.kind == ui::widget_kind::text_field)
                 {
@@ -186,115 +191,187 @@ namespace runtime
         state.dirty = true;
         state.laid_out = false;
         state.model_revision = 0;
+        // The parts placed outside the file: a scrolled view's for its offset and a list's rows for the items in view
+        // (each bound again), an open dropdown's options, a text field's text and whether it is empty.
+        for (ui_document_state::widget_entry& entry : state.widgets)
+        {
+            if (ui::is_scrollable(entry.kind))
+            {
+                entry.rows.clear();
+                state.scroll_by(entry, 0.0f);
+            }
+            if (entry.kind == ui::widget_kind::dropdown && entry.open)
+            {
+                if (ui::widget* source = ui::find_widget(state.doc, entry.name))
+                {
+                    ui::set_dropdown_open(*source, true);
+                }
+            }
+            if (entry.edit != nullptr)
+            {
+                state.place_text_field(entry);
+            }
+        }
         return true;
     }
 
-    ui_reload_report reload_ui_file(scene& target, const std::string& path)
+    namespace
     {
-        ui_reload_report report;
-        std::string error;
-        if (ends_with(path, ".uistyle"))
+        // Reads @p path, a stylesheet or a document, and applies it to those of @p states that use it.
+        ui_reload_report reload_documents(const std::vector<ui_document_state*>& states, const std::string& path)
         {
-            const std::shared_ptr<const ui::stylesheet> sheet = load_ui_stylesheet(path, error);
-            if (sheet == nullptr)
+            ui_reload_report report;
+            std::string error;
+            if (ends_with(path, ".uistyle"))
             {
-                LOG_WRN("ui reload: stylesheet '%s' did not load, so nothing was reloaded: %s",
-                        path.c_str(),
-                        error.c_str());
+                const bool used =
+                    std::any_of(states.begin(),
+                                states.end(),
+                                [&path](const ui_document_state* state)
+                                {
+                                    return state->theme_path == path || std::find(state->doc.stylesheets.begin(),
+                                                                                  state->doc.stylesheets.end(),
+                                                                                  path) != state->doc.stylesheets.end();
+                                });
+                if (!used)
+                {
+                    return report;
+                }
+                const std::shared_ptr<const ui::stylesheet> sheet = load_ui_stylesheet(path, error);
+                if (sheet == nullptr)
+                {
+                    LOG_WRN("ui reload: stylesheet '%s' did not load, so nothing was reloaded: %s",
+                            path.c_str(),
+                            error.c_str());
+                    return report;
+                }
+                for (ui_document_state* state : states)
+                {
+                    bool took = false;
+                    for (std::size_t index = 0; index < state->doc.stylesheets.size(); ++index)
+                    {
+                        if (state->doc.stylesheets[index] == path && index < state->stylesheets.size())
+                        {
+                            state->stylesheets[index] = sheet;
+                            took = true;
+                        }
+                    }
+                    if (state->theme_path == path)
+                    {
+                        state->theme = sheet;
+                        took = true;
+                    }
+                    if (took)
+                    {
+                        state->dirty = true;
+                        state->laid_out = false;
+                        ++report.stylesheets;
+                    }
+                }
                 return report;
             }
-            each_document(target,
-                          [&](ui_document_state& state)
-                          {
-                              bool took = false;
-                              for (std::size_t index = 0; index < state.doc.stylesheets.size(); ++index)
-                              {
-                                  if (state.doc.stylesheets[index] == path && index < state.stylesheets.size())
-                                  {
-                                      state.stylesheets[index] = sheet;
-                                      took = true;
-                                  }
-                              }
-                              if (state.theme_path == path)
-                              {
-                                  state.theme = sheet;
-                                  took = true;
-                              }
-                              if (took)
-                              {
-                                  state.dirty = true;
-                                  state.laid_out = false;
-                                  ++report.stylesheets;
-                              }
-                          });
+            std::optional<ui::document> fresh;
+            bool read = false;
+            for (ui_document_state* state : states)
+            {
+                if (state->source != path)
+                {
+                    continue;
+                }
+                if (!read)
+                {
+                    read = true;
+                    fresh = load_ui_document(path, error);
+                    if (!fresh.has_value())
+                    {
+                        LOG_WRN("ui reload: document '%s' did not load, so nothing was reloaded: %s",
+                                path.c_str(),
+                                error.c_str());
+                    }
+                }
+                if (!fresh.has_value())
+                {
+                    break;
+                }
+                if (reload_ui_document(*state, *fresh))
+                {
+                    ++report.documents;
+                }
+                else
+                {
+                    ++report.refused;
+                }
+            }
+            if (report.refused > 0)
+            {
+                LOG_WRN("ui reload: '%s' changed its widgets, so %zu live instance(s) of it kept the old ones until "
+                        "instantiated again",
+                        path.c_str(),
+                        report.refused);
+            }
             return report;
         }
-        bool read = false;
-        std::optional<ui::document> fresh;
-        each_document(target,
-                      [&](ui_document_state& state)
-                      {
-                          if (state.source != path)
-                          {
-                              return;
-                          }
-                          if (!read)
-                          {
-                              read = true;
-                              fresh = load_ui_document(path, error);
-                              if (!fresh.has_value())
-                              {
-                                  LOG_WRN("ui reload: document '%s' did not load, so nothing was reloaded: %s",
-                                          path.c_str(),
-                                          error.c_str());
-                              }
-                          }
-                          if (!fresh.has_value())
-                          {
-                              return;
-                          }
-                          if (reload_ui_document(state, *fresh))
-                          {
-                              ++report.documents;
-                          }
-                          else
-                          {
-                              ++report.refused;
-                          }
-                      });
-        if (report.refused > 0)
-        {
-            LOG_WRN("ui reload: '%s' changed its widgets, so %zu live instance(s) of it kept the old ones until "
-                    "instantiated again",
-                    path.c_str(),
-                    report.refused);
-        }
-        return report;
+    } // namespace
+
+    ui_reload_report reload_ui_file(scene& target, const std::string& path)
+    {
+        std::vector<ui_document_state*> states;
+        each_document(target, [&states](ui_document_state& state) { states.push_back(&state); });
+        return reload_documents(states, path);
     }
 
     ui_reload_report reload_ui_file(scene_manager& scenes, const std::string& path)
     {
-        ui_reload_report total;
+        std::vector<ui_document_state*> states;
         for (std::size_t index = 0; index < scenes.scene_count(); ++index)
         {
-            const ui_reload_report report = reload_ui_file(scenes.scene_at(index), path);
-            total.documents += report.documents;
-            total.stylesheets += report.stylesheets;
-            total.refused += report.refused;
+            each_document(scenes.scene_at(index), [&states](ui_document_state& state) { states.push_back(&state); });
         }
-        return total;
+        return reload_documents(states, path);
     }
 
     ui_file_watcher::ui_file_watcher(std::filesystem::path root) : m_root(std::move(root)) {}
 
     ui_reload_report ui_file_watcher::poll(scene_manager& scenes)
     {
-        std::vector<std::string> files;
+        // The live documents, and of them those an earlier poll saw: a document instantiated since was read from its
+        // file as it is now, and the state code gave it since is not to be lost to a reload.
+        std::vector<std::shared_ptr<ui_document_state>> live;
         for (std::size_t index = 0; index < scenes.scene_count(); ++index)
         {
-            each_document(scenes.scene_at(index),
-                          [&files](const ui_document_state& state) { watched_files(state, files); });
+            scenes.scene_at(index).each<ui_document_component>(
+                [&live](node&, ui_document_component& component)
+                {
+                    for (const std::shared_ptr<ui_document_state>& state : component.documents)
+                    {
+                        if (state != nullptr)
+                        {
+                            live.push_back(state);
+                        }
+                    }
+                });
         }
+        std::vector<ui_document_state*> known;
+        std::vector<std::string> files;
+        for (const std::shared_ptr<ui_document_state>& state : live)
+        {
+            watched_files(*state, files);
+            const bool seen =
+                std::any_of(m_seen.begin(),
+                            m_seen.end(),
+                            [&state](const std::weak_ptr<ui_document_state>& each) { return each.lock() == state; });
+            if (seen)
+            {
+                known.push_back(state.get());
+            }
+        }
+        m_seen.assign(live.begin(), live.end());
+
+        // A file no live document reads any more is forgotten, to be noted afresh when one reads it again.
+        std::erase_if(m_times,
+                      [&files](const auto& entry)
+                      { return std::find(files.begin(), files.end(), entry.first) == files.end(); });
+
         ui_reload_report total;
         for (const std::string& path : files)
         {
@@ -311,7 +388,7 @@ namespace runtime
                 continue;
             }
             entry->second = time;
-            const ui_reload_report report = reload_ui_file(scenes, path);
+            const ui_reload_report report = reload_documents(known, path);
             if (report.applied() > 0)
             {
                 LOG_INF("ui reload: %s changed: %zu document(s) restyled in place", path.c_str(), report.applied());

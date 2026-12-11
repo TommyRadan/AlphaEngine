@@ -316,15 +316,22 @@ namespace
                 }
                 at = value.as<sol::table>();
             }
-            // The named fields a binding reads or walks into, sorted, then the elements of the array part by number.
+            // The named fields a binding reads or walks into, sorted, then the elements of the array part by number. A
+            // name a path cannot reach is left out: digits alone, which a path reads as an element's number, or one
+            // with a dot, which a path splits.
             for (const auto& [key, value] : at)
             {
                 const sol::type type = value.get_type();
                 const bool listed = type == sol::type::boolean || type == sol::type::number ||
                                     type == sol::type::string || type == sol::type::table;
-                if (key.get_type() == sol::type::string && listed)
+                if (key.get_type() != sol::type::string || !listed)
                 {
-                    out.push_back(key.as<std::string>());
+                    continue;
+                }
+                std::string name = key.as<std::string>();
+                if (!name.empty() && name.find('.') == std::string::npos && !index_of(name).has_value())
+                {
+                    out.push_back(std::move(name));
                 }
             }
             std::sort(out.begin(), out.end());

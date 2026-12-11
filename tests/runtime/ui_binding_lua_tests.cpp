@@ -49,6 +49,9 @@ function binding:on_start()
         volume = 0.5,
         profile = { name = "Ada" },
         party = { { id = "k", name = "Knight" }, { id = "m", name = "Mage" } },
+        -- Names a path cannot reach: digits alone read as an element's number, a dot splits the path.
+        ["7"] = "seven",
+        ["a.b"] = 1,
     })
     self.document = self.node:load_ui(self.path)
     self.document:set_view_model(self.model)
@@ -120,10 +123,10 @@ TEST_CASE("ui binding: a Lua view model drives a document's widgets, and their c
 
     f.engine.scenes->update();
     f.engine.scenes->apply_deferred();
-    CHECK(property<float>(*behavior, "fields") == 3.0f);
+    CHECK(property<float>(*behavior, "fields") == 5.0f);
     CHECK(property<bool>(*behavior, "refused"));
 
-    // Its fields as a tool lists them: named ones sorted, a collection's elements by number.
+    // Its fields as a tool lists them: named ones a path reaches, sorted, a collection's elements by number.
     auto* holder_of_model = owner.get_component<runtime::ui_document_component>();
     REQUIRE(holder_of_model != nullptr);
     REQUIRE(holder_of_model->documents.size() == 1);
