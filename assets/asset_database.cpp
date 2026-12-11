@@ -199,6 +199,9 @@ namespace assets
             {".physmat.json", "physics_material"},
             {".ragdoll.json", "ragdoll"},
             {".particles.json", "particle_effect"},
+            // A groom: how strands grow over a scalp (assets/strands.hpp),
+            // which the cook checks and copies.
+            {".groom.json", "groom"},
             {".fracture.json", "fracture"},
             {".btree.json", "behavior_tree"},
             {".utility.json", "behavior_tree"},

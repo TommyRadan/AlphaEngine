@@ -659,9 +659,13 @@ namespace assets
         // reason one is skipped is logged.
         bool importable_primitive(const cgltf_primitive& primitive, const std::string& label)
         {
+            if (primitive.type == cgltf_primitive_type_lines || primitive.type == cgltf_primitive_type_line_strip)
+            {
+                return false; // strands, which import_strands reads
+            }
             if (primitive.type != cgltf_primitive_type_triangles)
             {
-                LOG_WRN("gltf: %s uses %s topology; only TRIANGLES are imported, skipped",
+                LOG_WRN("gltf: %s uses %s topology; only TRIANGLES, LINES and LINE_STRIP are imported, skipped",
                         label.c_str(),
                         topology_name(primitive.type));
                 return false;
@@ -786,6 +790,156 @@ namespace assets
                     primitives_by_mesh[i].push_back(document.primitives.size());
                     document.primitives.push_back(std::move(imported));
                 }
+            }
+        }
+
+        // The indices of @p primitive, or 0 to count - 1 for one without.
+        std::vector<uint32_t> read_primitive_indices(const cgltf_primitive& primitive, std::size_t vertex_count)
+        {
+            std::vector<uint32_t> indices;
+            if (primitive.indices != nullptr)
+            {
+                indices.resize(primitive.indices->count);
+                for (std::size_t i = 0; i < indices.size(); ++i)
+                {
+                    indices[i] = static_cast<uint32_t>(cgltf_accessor_read_index(primitive.indices, i));
+                }
+            }
+            else
+            {
+                indices.resize(vertex_count);
+                std::iota(indices.begin(), indices.end(), 0u);
+            }
+            return indices;
+        }
+
+        // Appends the strands of line primitive @p primitive to @p out: a
+        // LINE_STRIP is one strand; LINES chain segment to segment where one
+        // ends at the index the next starts at, each chain from the point
+        // no segment ends at.
+        void read_line_strands(const cgltf_primitive& primitive, const std::string& label, strand_set& out)
+        {
+            const cgltf_accessor* position = cgltf_find_accessor(&primitive, cgltf_attribute_type_position, 0);
+            std::vector<float> positions;
+            if (position == nullptr || !unpack_floats(*position, 3, positions, "POSITION", label))
+            {
+                LOG_WRN("gltf: %s has no readable POSITION attribute; its strands are skipped", label.c_str());
+                return;
+            }
+            const std::size_t vertex_count = position->count;
+            std::vector<float> radii;
+            for (std::size_t a = 0; a < primitive.attributes_count; ++a)
+            {
+                const cgltf_attribute& attribute = primitive.attributes[a];
+                if (attribute.name != nullptr && std::strcmp(attribute.name, "_RADIUS") == 0 &&
+                    attribute.data->count == vertex_count &&
+                    !unpack_floats(*attribute.data, 1, radii, "_RADIUS", label))
+                {
+                    radii.clear();
+                }
+            }
+            const std::vector<uint32_t> indices = read_primitive_indices(primitive, vertex_count);
+
+            std::vector<math::vec3> points;
+            std::vector<float> point_radii;
+            const auto emit = [&](const std::vector<uint32_t>& chain)
+            {
+                if (chain.size() < 2)
+                {
+                    return;
+                }
+                points.clear();
+                point_radii.clear();
+                for (const uint32_t index : chain)
+                {
+                    points.push_back(read_vec3(positions, index));
+                    if (!radii.empty())
+                    {
+                        point_radii.push_back(std::max(radii[index], 0.0f));
+                    }
+                }
+                out.add(points, point_radii);
+            };
+            for (const uint32_t index : indices)
+            {
+                if (index >= vertex_count)
+                {
+                    LOG_WRN("gltf: %s indexes past its vertices; its strands are skipped", label.c_str());
+                    return;
+                }
+            }
+
+            if (primitive.type == cgltf_primitive_type_line_strip)
+            {
+                emit(indices);
+                return;
+            }
+
+            // LINES: each segment's end leads to the segment starting there.
+            constexpr uint32_t none = std::numeric_limits<uint32_t>::max();
+            std::vector<uint32_t> next(vertex_count, none);
+            std::vector<bool> ends(vertex_count, false);
+            std::vector<bool> starts(vertex_count, false);
+            for (std::size_t i = 0; i + 1 < indices.size(); i += 2)
+            {
+                next[indices[i]] = indices[i + 1];
+                starts[indices[i]] = true;
+                ends[indices[i + 1]] = true;
+            }
+            std::vector<bool> visited(vertex_count, false);
+            std::vector<uint32_t> chain;
+            for (std::size_t i = 0; i + 1 < indices.size(); i += 2)
+            {
+                const uint32_t root = indices[i];
+                if (ends[root] || visited[root])
+                {
+                    continue;
+                }
+                chain.clear();
+                for (uint32_t at = root; at != none && !visited[at]; at = next[at])
+                {
+                    visited[at] = true;
+                    chain.push_back(at);
+                }
+                emit(chain);
+            }
+        }
+
+        // Every mesh's strands, bound to the first of its TRIANGLES
+        // primitives the importer read, @p primitives_by_mesh's first.
+        // Fills @p strands_by_mesh (glTF mesh index -> document strands
+        // index, or gltf_npos) for the node links.
+        void import_strands(import_context& ctx,
+                            const std::vector<std::vector<std::size_t>>& primitives_by_mesh,
+                            std::vector<std::size_t>& strands_by_mesh)
+        {
+            gltf_document& document = ctx.document;
+            strands_by_mesh.assign(ctx.data.meshes_count, gltf_npos);
+            for (std::size_t i = 0; i < ctx.data.meshes_count; ++i)
+            {
+                const cgltf_mesh& mesh = ctx.data.meshes[i];
+                gltf_strands imported;
+                for (std::size_t j = 0; j < mesh.primitives_count; ++j)
+                {
+                    const cgltf_primitive& primitive = mesh.primitives[j];
+                    if (primitive.type == cgltf_primitive_type_lines ||
+                        primitive.type == cgltf_primitive_type_line_strip)
+                    {
+                        read_line_strands(primitive, primitive_label(i, j, document.path), imported.strands);
+                    }
+                }
+                if (imported.strands.count() == 0)
+                {
+                    continue;
+                }
+                imported.key = document.identity + "#mesh" + std::to_string(i) + "/strands";
+                if (!primitives_by_mesh[i].empty())
+                {
+                    imported.scalp = primitives_by_mesh[i].front();
+                    bind_strand_roots(imported.strands, document.primitives[imported.scalp].geometry);
+                }
+                strands_by_mesh[i] = document.strands.size();
+                document.strands.push_back(std::move(imported));
             }
         }
 
@@ -1247,7 +1401,9 @@ namespace assets
 
         // The node tree, each node's primitives (numbered by
         // import_primitives) and which roots to instantiate.
-        void import_nodes(import_context& ctx, const std::vector<std::vector<std::size_t>>& primitives_by_mesh)
+        void import_nodes(import_context& ctx,
+                          const std::vector<std::vector<std::size_t>>& primitives_by_mesh,
+                          const std::vector<std::size_t>& strands_by_mesh)
         {
             gltf_document& document = ctx.document;
             document.nodes.resize(ctx.data.nodes_count);
@@ -1289,6 +1445,7 @@ namespace assets
                 if (source.mesh != nullptr)
                 {
                     node.primitives = primitives_by_mesh[cgltf_mesh_index(&ctx.data, source.mesh)];
+                    node.strands = strands_by_mesh[cgltf_mesh_index(&ctx.data, source.mesh)];
                     // The node's own weights override its mesh's defaults.
                     if (source.weights_count > 0)
                     {
@@ -1608,9 +1765,11 @@ namespace assets
 
         std::vector<std::vector<std::size_t>> primitives_by_mesh;
         import_primitives(ctx, primitives_by_mesh);
+        std::vector<std::size_t> strands_by_mesh;
+        import_strands(ctx, primitives_by_mesh, strands_by_mesh);
         import_textures(ctx);
         import_materials(ctx);
-        import_nodes(ctx, primitives_by_mesh);
+        import_nodes(ctx, primitives_by_mesh, strands_by_mesh);
         import_skins(ctx);
         import_animations(ctx);
         return document;

@@ -120,6 +120,8 @@ target_sources(alpha_assets PRIVATE
     sound_container.hpp
     state_tree.cpp
     state_tree.hpp
+    strands.cpp
+    strands.hpp
     string_table.cpp
     string_table.hpp
     surface_cards.cpp
