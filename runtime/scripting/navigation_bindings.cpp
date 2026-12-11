@@ -163,6 +163,29 @@ void runtime::scripting::bind_navigation(script_host::state& host)
         }
         return points;
     };
+    navigation["plan_path"] = [owner](const math::dvec3& from,
+                                      const math::dvec3& to,
+                                      const sol::optional<sol::table>& filter,
+                                      sol::this_state state) -> sol::object
+    {
+        const runtime::navigation::path_result path =
+            navigation_of(*owner).plan_path(from, to, filter_argument(filter));
+        sol::state_view lua{state};
+        if (path.points.empty())
+        {
+            return sol::make_object(lua, sol::lua_nil);
+        }
+        sol::table points = lua.create_table(static_cast<int>(path.points.size()), 0);
+        for (const math::dvec3& point : path.points)
+        {
+            points.add(point);
+        }
+        sol::table result = lua.create_table(0, 3);
+        result["points"] = points;
+        result["complete"] = path.complete;
+        result["ends_unloaded"] = path.ends_unloaded;
+        return result;
+    };
     navigation["nearest"] =
         [owner](const math::dvec3& point, const sol::optional<sol::table>& filter, sol::this_state state) {
             return point_or_nil(sol::state_view{state},

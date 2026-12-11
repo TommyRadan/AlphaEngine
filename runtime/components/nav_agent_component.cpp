@@ -195,4 +195,9 @@ namespace runtime
     {
         return m_state->crowd_index >= 0;
     }
+
+    bool nav_agent_component::on_unloaded_ground() const noexcept
+    {
+        return m_state->on_unloaded_ground;
+    }
 } // namespace runtime

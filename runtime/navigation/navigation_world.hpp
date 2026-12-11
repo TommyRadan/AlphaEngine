@@ -71,6 +71,25 @@
  * is placed where the crowd puts it every update. It stops within its
  * radius of the destination.
  *
+ * **A streamed world.** Given the cells of a streamed world
+ * (@ref world::set_cell_provider; the engine gives it the cells of the world
+ * that owns the source scene, runtime/world_streaming.hpp), the mesh is
+ * built from the source's colliders and those of every loaded cell's scenes,
+ * over tiles planned on the cells' boxes as well as the source's geometry,
+ * so the same tiles are planned whichever cells are loaded. A tile whose
+ * centre lies in cells' boxes, one of each grid that holds it, belongs to
+ * them and is in the mesh only while all of them are loaded: it is added as
+ * they load, from the baked mesh while the bake's tile matches the geometry
+ * (a tile on a border is baked from the cells on both sides, so while one
+ * of them is out it is built), and removed as one of them unloads. An agent
+ * on a removed tile leaves the crowd and stands
+ * (@ref agent_state::on_unloaded_ground) until the tile returns; an agent
+ * sent onto unloaded ground walks to the loaded ground nearest it, and goes
+ * on once it loads. @ref world::plan_path says when a path ends at unloaded
+ * ground. A bake of a streamed world (the engine's @c --bake-navmesh) loads
+ * every cell first, with the parts of the data layers that are in, so each
+ * tile is baked from all the cells it reaches.
+ *
  * **Debug drawing.** In tools builds, @ref world::set_debug_draw draws the
  * mesh's polygon edges, its links and each agent's path to its
  * destination through the debug-draw functions.
@@ -84,6 +103,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -157,6 +177,33 @@ namespace runtime::navigation
 
     struct world;
 
+    /** @brief One cell of a streamed world as the navigation mesh sees it (see the file notes). */
+    struct streamed_cell
+    {
+        std::string name;
+        /** @brief The box it covers, in world space. */
+        core::math::dvec3 min{};
+        core::math::dvec3 max{};
+        /** @brief Whether its scenes are loaded; its tiles are in the mesh while it is. */
+        bool loaded{false};
+        /** @brief Its scenes while it is loaded (its own and its data layers' parts), whose colliders join the mesh. */
+        std::vector<scene*> scenes;
+    };
+
+    /** @brief A path over the mesh and how it ends (@ref world::plan_path). */
+    struct path_result
+    {
+        /** @brief The points an agent walks through; empty when no path joins the ends. */
+        std::vector<core::math::dvec3> points;
+        /** @brief Whether it reaches the destination, not only the ground nearest it. */
+        bool complete{false};
+        /**
+         * @brief Whether the destination lies on ground of a cell that is not
+         *        loaded: the path ends at the loaded ground nearest it.
+         */
+        bool ends_unloaded{false};
+    };
+
     /**
      * @brief Heap state owned by a @ref nav_agent_component, at a stable
      *        address the world keeps while the component moves in its pool.
@@ -186,6 +233,12 @@ namespace runtime::navigation
         int crowd_index{-1};
         /** @brief The mesh whose crowd it is in; meaningful while @ref crowd_index is not -1. */
         int layer{-1};
+        /**
+         * @brief Whether it stands on ground of a streamed world's cell that
+         *        is not loaded: out of the crowd, it waits there until the
+         *        cell loads (see the file notes).
+         */
+        bool on_unloaded_ground{false};
         /** @brief A flying agent's path, in world space, and the point of it it flies to next. */
         std::vector<core::math::dvec3> flight_path;
         std::size_t flight_next{0};
@@ -321,6 +374,31 @@ namespace runtime::navigation
          */
         std::vector<core::math::dvec3>
         find_path(const core::math::dvec3& from, const core::math::dvec3& to, const query_filter& filter = {}) const;
+
+        /**
+         * @brief The path from @p from to @p to over the mesh, as
+         *        @ref find_path finds it, and how it ends: in a streamed
+         *        world, a destination on ground whose cell is not loaded
+         *        gives the path to the loaded ground nearest it, which says
+         *        so (@ref path_result::ends_unloaded).
+         */
+        path_result
+        plan_path(const core::math::dvec3& from, const core::math::dvec3& to, const query_filter& filter = {}) const;
+
+        /**
+         * @brief Installs what gives the cells of the streamed world the
+         *        source scene belongs to (an empty list for none), asked at
+         *        every update; a change of the cells' names or boxes plans
+         *        the mesh again (see the file notes). Empty for none.
+         */
+        void set_cell_provider(std::function<std::vector<streamed_cell>()> provider);
+
+        /**
+         * @brief Whether the mesh's tile under @p point is in the mesh: false
+         *        only for a tile of a streamed world's cells none of which is
+         *        loaded (see the file notes).
+         */
+        bool tile_loaded(const core::math::dvec3& point) const;
 
         /**
          * @brief The point of the mesh nearest @p point within @ref query_extents, on a polygon @p filter keeps, or
