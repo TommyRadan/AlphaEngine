@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include <rendering_engine/gpu/handle.hpp>
@@ -15,6 +16,7 @@
 namespace rendering_engine
 {
     struct render_world;
+    class path_tracing_map_array;
     class ray_tracing_scene;
 
     /** @brief How the reference path tracer traces. */
@@ -30,6 +32,12 @@ namespace rendering_engine
         uint32_t seed{1};
         /** @brief How far off a surface a ray starts, in world units. */
         float ray_bias{0.001f};
+        /**
+         * @brief Whether the hits read their maps from the map array
+         *        (@c path_tracing_map_array) even where the device has the
+         *        bindless tier.
+         */
+        bool map_array{false};
     };
 
     /**
@@ -53,13 +61,24 @@ namespace rendering_engine
      * tonemaps as usual, so @c --screenshot captures it.
      *
      * It runs on every backend with compute: five storage buffers, no ray
-     * queries, atomics or bindless textures. Handed the renderer's
+     * queries, atomics or bindless textures. Each hit also samples its
+     * standard material's albedo, normal, metalness (or packed), roughness
+     * and emissive maps (@c PATH_TRACE_MAPS), at the texture coordinates the
+     * hit interpolates and turned through the tangent frame they span, read
+     * from a sixth buffer: through the bindless tables where the device has
+     * them, else (or with @ref path_tracer_settings::map_array) from a
+     * texture array every map the traced materials read is resampled into
+     * (@c PATH_TRACE_MAP_ARRAY, @c path_tracing_map_array), its layers drawn
+     * at the head of the pass's record; where neither can be built it reads
+     * the factors alone and says so once. Handed the renderer's
      * ray-tracing scene (on a device with ray queries, built with its
      * surfaces), it walks that through inline ray queries instead
      * (@c PATH_TRACE_RAY_QUERY), each instance's material uploaded in the
      * order of the top level's instances
-     * (@c ray_tracing_scene::instance_materials); the scene is then not
-     * built again on the CPU, but its signature still restarts the sum.
+     * (@c ray_tracing_scene::instance_materials), with the triangles'
+     * texture coordinates from the scene's (@c ray_tracing_scene::texcoords);
+     * the scene is then not built again on the CPU, but its signature still
+     * restarts the sum.
      */
     class path_tracer_pass final : public pass
     {
@@ -97,6 +116,18 @@ namespace rendering_engine
             return m_supported;
         }
 
+        /** @brief Whether its hits sample their materials' maps. */
+        bool reads_maps() const noexcept
+        {
+            return m_maps;
+        }
+
+        /** @brief Whether they read them from the map array rather than through the bindless tables. */
+        bool reads_map_array() const noexcept
+        {
+            return m_map_array != nullptr;
+        }
+
         /** @brief Whether its rays walk the hardware ray-tracing scene. */
         bool uses_hardware() const noexcept
         {
@@ -115,6 +146,19 @@ namespace rendering_engine
     private:
         struct view_state;
 
+        // One variant of the tracing kernel.
+        struct kernel
+        {
+            gpu::shader_module shader{};
+            gpu::bind_group_layout layout{};
+            gpu::pipeline pipeline{};
+
+            void release(gpu::device& device);
+        };
+
+        bool make_kernel(bool hardware, bool maps, kernel& out);
+        bool make_kernels(bool maps);
+        path_tracing_map_resolver map_resolver() const;
         void update_scene(bool build);
         bool update_instance_materials();
         void update_lights(const frame_context& ctx);
@@ -126,10 +170,15 @@ namespace rendering_engine
         const ray_tracing_scene* m_hardware{nullptr};
         path_tracer_settings m_settings{};
         bool m_supported{false};
+        // Whether the hits read their maps, and the empty groups below the
+        // bindless one.
+        bool m_maps{false};
+        gpu::bind_group_layout m_empty_layout{};
+        // The array the maps are resampled into, where they are read from one.
+        std::unique_ptr<path_tracing_map_array> m_map_array;
+        uint64_t m_frame{0};
 
-        gpu::shader_module m_trace_shader{};
-        gpu::bind_group_layout m_trace_layout{};
-        gpu::pipeline m_trace_pipeline{};
+        kernel m_software_kernel{};
         gpu::shader_module m_resolve_vertex{};
         gpu::shader_module m_resolve_fragment{};
         gpu::buffer m_resolve_vertices{};
@@ -138,9 +187,7 @@ namespace rendering_engine
 
         // The hardware traversal's kernel, and the materials of the top
         // level's instances with their signature.
-        gpu::shader_module m_hardware_shader{};
-        gpu::bind_group_layout m_hardware_layout{};
-        gpu::pipeline m_hardware_pipeline{};
+        kernel m_hardware_kernel{};
         std::vector<path_tracing_material_record> m_instance_records;
         uint64_t m_instance_signature{0};
         gpu::buffer m_instance_materials{};
@@ -154,6 +201,7 @@ namespace rendering_engine
         gpu::buffer m_triangles{};
         gpu::buffer m_nodes{};
         gpu::buffer m_materials{};
+        gpu::buffer m_texcoords{};
         // A version that moves with every upload, so the views rebuild their groups.
         uint64_t m_scene_version{0};
 

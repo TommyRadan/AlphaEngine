@@ -31,9 +31,30 @@
 // its instance's normal matrix, as passes/dynamic_irradiance.hlsl finds it,
 // and its material the record of its instance. Everything else is the
 // same, so both traversals trace the same image.
+//
+// With PATH_TRACE_MAPS each hit also reads its standard material's maps
+// through the bindless tables (include/bindless.hlsli), at the base level:
+// the albedo, the packed occlusion-roughness-metalness map or the
+// metalness and roughness maps, the emissive map and the tangent-space
+// normal map, which turns the hit's normal through the frame the
+// triangle's texture coordinates span. A triangle's texture coordinates
+// and frame are four float4s at u_texcoords (rendering_engine::
+// path_tracing_texcoord), at its index in the hierarchy's order, or for
+// the hardware scene at its geometry's first triangle plus its primitive,
+// its frame there in object space.
+//
+// With PATH_TRACE_MAP_ARRAY as well the maps are read from the texture
+// array they were resampled into (rendering_engine::path_tracing_map_array)
+// in place of the bindless tables: a record names each map's layer and its
+// wrap modes (rendering_engine::path_tracing_wrap_word), and the hit's
+// texture coordinates are wrapped as those name before the layer is read.
 
 #include "include/bindings.hlsli"
+#if defined(PATH_TRACE_MAPS) && !defined(PATH_TRACE_MAP_ARRAY)
+#include "include/bindless.hlsli"
+#endif
 #include "include/path_tracing_brdf.hlsli"
+#include "include/ray_tracing_masks.hlsli"
 #include "include/traced_lights.hlsli"
 
 struct Params
@@ -73,7 +94,20 @@ struct Material
     float4 emissionSpecularWeight;
     float4 sheenColorRoughness;
     float4 clearcoatTransmission;
+    // The maps' texture and sampler slots in turn (albedo, normal,
+    // metalness, roughness, emissive), then which are bound.
+    uint4 maps0;
+    uint4 maps1;
+    uint4 maps2;
 };
+
+// The bits of a record's flags word (rendering_engine::path_tracing_map_bit).
+static const uint MAP_ALBEDO = 0u;
+static const uint MAP_NORMAL = 1u;
+static const uint MAP_METALNESS = 2u;
+static const uint MAP_ROUGHNESS = 3u;
+static const uint MAP_EMISSIVE = 4u;
+static const uint MAP_ORM_BIT = 1u << 5u;
 
 static const uint STACK_SIZE = 64u;
 
@@ -103,6 +137,13 @@ struct Surface
 [[vk::binding(5, 0)]] RWStructuredBuffer<float4> u_accumulation;
 [[vk::binding(6, 0)]] TextureCube u_sky;
 [[vk::binding(6 + BINDING_SAMPLER_OFFSET, 0)]] SamplerState u_sky_sampler;
+#ifdef PATH_TRACE_MAPS
+[[vk::binding(8, 0)]] StructuredBuffer<float4> u_texcoords;
+#endif
+#ifdef PATH_TRACE_MAP_ARRAY
+[[vk::binding(9, 0)]] Texture2DArray u_map_array;
+[[vk::binding(9 + BINDING_SAMPLER_OFFSET, 0)]] SamplerState u_map_array_sampler;
+#endif
 
 float3 sky_radiance(float3 direction)
 {
@@ -113,28 +154,55 @@ float3 sky_radiance(float3 direction)
     return u_params.sky.xyz;
 }
 
-// What a ray meets: how far along it, the surface's unit normal and its
-// material's record.
+// What a ray meets: how far along it, the surface's unit normal, its
+// material's record, and with the maps the texture coordinates at the hit
+// and the world-space directions u and v grow along there (zero where the
+// triangle has none).
 struct Hit
 {
     float distance;
     float3 normal;
     uint material;
+    float2 uv;
+    float3 tangent;
+    float3 bitangent;
 };
 
-#ifdef PATH_TRACE_RAY_QUERY
-bool find_hit(float3 origin, float3 direction, out Hit hit)
+void clear_hit(out Hit hit)
 {
     hit.distance = 0.0;
     hit.normal = float3(0.0, 0.0, 1.0);
     hit.material = 0u;
+    hit.uv = float2(0.0, 0.0);
+    hit.tangent = float3(0.0, 0.0, 0.0);
+    hit.bitangent = float3(0.0, 0.0, 0.0);
+}
+
+#ifdef PATH_TRACE_MAPS
+// The texture coordinates at barycentrics @p barycentric of the triangle
+// whose record is at @p slot, and its frame's directions as stored.
+float2 texcoord_at(uint slot, float2 barycentric, out float3 tangent, out float3 bitangent)
+{
+    uint at = slot * 4u;
+    float4 uvAB = u_texcoords[at];
+    float2 uvC = u_texcoords[at + 1u].xy;
+    tangent = u_texcoords[at + 2u].xyz;
+    bitangent = u_texcoords[at + 3u].xyz;
+    return uvAB.xy * (1.0 - barycentric.x - barycentric.y) + uvAB.zw * barycentric.x + uvC * barycentric.y;
+}
+#endif
+
+#ifdef PATH_TRACE_RAY_QUERY
+bool find_hit(float3 origin, float3 direction, out Hit hit)
+{
+    clear_hit(hit);
     RayDesc ray;
     ray.Origin = origin;
     ray.Direction = direction;
     ray.TMin = 0.0;
     ray.TMax = 1e30;
     RayQuery<RAY_FLAG_FORCE_OPAQUE> query;
-    query.TraceRayInline(u_scene, 0, 0xff, ray);
+    query.TraceRayInline(u_scene, 0, RAY_TRACING_EVERY, ray);
     while (query.Proceed())
     {
     }
@@ -150,6 +218,17 @@ bool find_hit(float3 origin, float3 direction, out Hit hit)
                                   dot(surface.normalRow2.xyz, objectNormal)));
     hit.distance = query.CommittedRayT();
     hit.material = instance;
+#ifdef PATH_TRACE_MAPS
+    float3 objectTangent;
+    float3 objectBitangent;
+    hit.uv = texcoord_at(surface.firstTriangle + query.CommittedPrimitiveIndex(),
+                         query.CommittedTriangleBarycentrics(),
+                         objectTangent,
+                         objectBitangent);
+    float3x4 objectToWorld = query.CommittedObjectToWorld3x4();
+    hit.tangent = mul(objectToWorld, float4(objectTangent, 0.0));
+    hit.bitangent = mul(objectToWorld, float4(objectBitangent, 0.0));
+#endif
     return true;
 }
 
@@ -161,15 +240,18 @@ bool occluded(float3 origin, float3 direction, float far)
     ray.TMin = 0.0;
     ray.TMax = far;
     RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_FORCE_OPAQUE> query;
-    query.TraceRayInline(u_scene, 0, 0xff, ray);
+    query.TraceRayInline(u_scene, 0, RAY_TRACING_EVERY, ray);
     while (query.Proceed())
     {
     }
     return query.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
 }
 #else
-float hit_distance(Triangle t, float3 origin, float3 direction)
+// How far along the ray it meets triangle @p t, or -1, and where on it:
+// @p barycentric the weights of its second and third corners.
+float hit_distance(Triangle t, float3 origin, float3 direction, out float2 barycentric)
 {
+    barycentric = float2(0.0, 0.0);
     float3 edge1 = t.b.xyz - t.a.xyz;
     float3 edge2 = t.c.xyz - t.a.xyz;
     float3 p = cross(direction, edge2);
@@ -191,6 +273,7 @@ float hit_distance(Triangle t, float3 origin, float3 direction)
     {
         return -1.0;
     }
+    barycentric = float2(u, v);
     return dot(edge2, q) * inverse;
 }
 
@@ -241,7 +324,8 @@ int trace(float3 origin, float3 direction, float far, bool anyHit, out float dis
         }
         for (uint i = first; i < first + count; ++i)
         {
-            float t = hit_distance(u_triangles[i], origin, direction);
+            float2 barycentric;
+            float t = hit_distance(u_triangles[i], origin, direction, barycentric);
             if (t > 0.0 && t < distance)
             {
                 distance = t;
@@ -258,16 +342,22 @@ int trace(float3 origin, float3 direction, float far, bool anyHit, out float dis
 
 bool find_hit(float3 origin, float3 direction, out Hit hit)
 {
-    hit.normal = float3(0.0, 0.0, 1.0);
-    hit.material = 0u;
-    int found = trace(origin, direction, 1e30, false, hit.distance);
+    clear_hit(hit);
+    float distance;
+    int found = trace(origin, direction, 1e30, false, distance);
     if (found < 0)
     {
         return false;
     }
+    hit.distance = distance;
     Triangle surface = u_triangles[found];
     hit.normal = normalize(cross(surface.b.xyz - surface.a.xyz, surface.c.xyz - surface.a.xyz));
     hit.material = uint(surface.a.w);
+#ifdef PATH_TRACE_MAPS
+    float2 barycentric;
+    hit_distance(surface, origin, direction, barycentric);
+    hit.uv = texcoord_at(uint(found), barycentric, hit.tangent, hit.bitangent);
+#endif
     return true;
 }
 
@@ -293,6 +383,106 @@ path_tracing_material material_of(Material record)
     m.transmission = record.clearcoatTransmission.z;
     return m;
 }
+
+#ifdef PATH_TRACE_MAPS
+uint map_word(Material record, uint word)
+{
+    uint4 block = word < 4u ? record.maps0 : (word < 8u ? record.maps1 : record.maps2);
+    return block[word & 3u];
+}
+
+bool has_map(Material record, uint map)
+{
+    return (record.maps2.z & (1u << map)) != 0u;
+}
+
+#ifdef PATH_TRACE_MAP_ARRAY
+// @p x wrapped as an assets::texture_wrap: repeat, clamp to the edge, or
+// repeat with every other tile mirrored.
+float wrap_coordinate(float x, uint mode)
+{
+    if (mode == 1u)
+    {
+        return saturate(x);
+    }
+    if (mode == 2u)
+    {
+        float t = frac(x * 0.5) * 2.0;
+        return t <= 1.0 ? t : 2.0 - t;
+    }
+    return frac(x);
+}
+
+float4 sample_map(Material record, uint map, float2 uv)
+{
+    uint layer = map_word(record, 2u * map);
+    uint wrap = map_word(record, 2u * map + 1u);
+    float2 wrapped = float2(wrap_coordinate(uv.x, wrap & 3u), wrap_coordinate(uv.y, (wrap >> 2u) & 3u));
+    return u_map_array.SampleLevel(u_map_array_sampler, float3(wrapped, float(layer)), 0.0);
+}
+#else
+float4 sample_map(Material record, uint map, float2 uv)
+{
+    uint textureIndex = map_word(record, 2u * map);
+    uint samplerIndex = map_word(record, 2u * map + 1u);
+    return bindless_textures_2d[NonUniformResourceIndex(textureIndex)].SampleLevel(
+        bindless_samplers[NonUniformResourceIndex(samplerIndex)], uv, 0.0);
+}
+#endif
+
+// The hit's material, emission and shading normal with its maps read:
+// @p normal faces the ray and stays the geometric normal where the
+// triangle has no frame or the turned normal would face away from the ray.
+void apply_maps(Material record, Hit hit, float3 toViewer, inout path_tracing_material m, inout float3 emission,
+                inout float3 normal)
+{
+    if (has_map(record, MAP_ALBEDO))
+    {
+        m.base_color *= sample_map(record, MAP_ALBEDO, hit.uv).rgb;
+    }
+    if ((record.maps2.z & MAP_ORM_BIT) != 0u)
+    {
+        float3 orm = sample_map(record, MAP_METALNESS, hit.uv).rgb;
+        m.roughness *= orm.g;
+        m.metalness *= orm.b;
+    }
+    else
+    {
+        if (has_map(record, MAP_METALNESS))
+        {
+            m.metalness *= sample_map(record, MAP_METALNESS, hit.uv).r;
+        }
+        if (has_map(record, MAP_ROUGHNESS))
+        {
+            m.roughness *= sample_map(record, MAP_ROUGHNESS, hit.uv).r;
+        }
+    }
+    if (has_map(record, MAP_EMISSIVE))
+    {
+        emission *= sample_map(record, MAP_EMISSIVE, hit.uv).rgb;
+    }
+    if (has_map(record, MAP_NORMAL))
+    {
+        float3 tangent = hit.tangent - normal * dot(normal, hit.tangent);
+        float length2 = dot(tangent, tangent);
+        if (length2 > 1e-20)
+        {
+            tangent *= rsqrt(length2);
+            float3 bitangent = cross(normal, tangent);
+            if (dot(bitangent, hit.bitangent) < 0.0)
+            {
+                bitangent = -bitangent;
+            }
+            float3 sampled = sample_map(record, MAP_NORMAL, hit.uv).xyz * 2.0 - 1.0;
+            float3 turned = normalize(tangent * sampled.x + bitangent * sampled.y + normal * sampled.z);
+            if (dot(turned, toViewer) > 0.0)
+            {
+                normal = turned;
+            }
+        }
+    }
+}
+#endif
 
 // An orthonormal frame about the unit normal @p n (Duff et al. 2017).
 void frame_of(float3 n, out float3 t, out float3 b)
@@ -346,7 +536,13 @@ void frame_of(float3 n, out float3 t, out float3 b)
                 normal = -normal;
             }
             float3 p = origin + direction * distance;
-            radiance += throughput * record.emissionSpecularWeight.rgb;
+            // The rays leave off the geometric surface, on the side they go.
+            float3 geometric = normal;
+            float3 emission = record.emissionSpecularWeight.rgb;
+#ifdef PATH_TRACE_MAPS
+            apply_maps(record, hit, -direction, m, emission, normal);
+#endif
+            radiance += throughput * emission;
 
             float3 t;
             float3 b;
@@ -365,7 +561,7 @@ void frame_of(float3 n, out float3 t, out float3 b)
                 {
                     continue;
                 }
-                if (occluded(p + normal * bias, toLight, far - bias))
+                if (dot(toLight, geometric) <= 0.0 || occluded(p + geometric * bias, toLight, far - bias))
                 {
                     continue;
                 }
@@ -385,7 +581,7 @@ void frame_of(float3 n, out float3 t, out float3 b)
             }
             throughput *= next.weight;
             direction = normalize(t * next.direction.x + b * next.direction.y + normal * next.direction.z);
-            origin = p + normal * (next.direction.z > 0.0 ? bias : -bias);
+            origin = p + geometric * (dot(direction, geometric) > 0.0 ? bias : -bias);
             if (bounce >= 3u)
             {
                 float survive = min(max(throughput.x, max(throughput.y, throughput.z)), 0.95);

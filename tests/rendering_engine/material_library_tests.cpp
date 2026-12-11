@@ -23,6 +23,7 @@
 #include <rendering_engine/gpu/shader_bindings.hpp>
 #include <rendering_engine/gpu/shader_hot_reload.hpp>
 #include <rendering_engine/gpu/texture.hpp>
+#include <rendering_engine/lighting/path_tracing_scene.hpp>
 #include <rendering_engine/material_library.hpp>
 #include <rendering_engine/materials/material.hpp>
 #include <rendering_engine/materials/material_parameters.hpp>
@@ -1243,4 +1244,82 @@ TEST_CASE("material library: a standard material map read with a sampling of its
     standard->clear_anisotropy_map();
     made.reset();
     CHECK(fixture.device.sampler_count() == samplers_before);
+}
+
+TEST_CASE("material library: a standard material hands the path tracer the slots of the maps it reads")
+{
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+    library_fixture fixture;
+    std::unique_ptr<rendering_engine::material> made = fixture.library.create_material("standard");
+    auto* const standard = dynamic_cast<rendering_engine::standard_material*>(made.get());
+    REQUIRE(standard != nullptr);
+
+    const auto cached_texture = [&fixture](bool loaded)
+    {
+        auto asset = std::make_shared<rendering_engine::texture_asset>(fixture.device);
+        if (loaded)
+        {
+            gpu::texture_descriptor descriptor{};
+            descriptor.width = 4;
+            descriptor.height = 4;
+            asset->texture = fixture.device.create_texture(descriptor);
+        }
+        return asset;
+    };
+    // A texture's slot is its id plus 100; a sampler of its own its id plus
+    // 1000, else the texture's id plus 2000; the unslotted texture has none.
+    const auto unslotted = cached_texture(true);
+    rendering_engine::path_tracing_map_resolver resolver{};
+    resolver.texture = [&unslotted](gpu::texture texture)
+    {
+        return texture == unslotted->texture ? rendering_engine::path_tracing_no_slot
+                                             : static_cast<uint32_t>(texture.id + 100);
+    };
+    resolver.sampler = [](gpu::texture texture, gpu::sampler sampler, const assets::texture_sampler&)
+    { return static_cast<uint32_t>(sampler.valid() ? sampler.id + 1000 : texture.id + 2000); };
+    const auto slot = [](const rendering_engine::path_tracing_material_record& record,
+                         rendering_engine::path_tracing_map map,
+                         uint32_t which) { return record.maps[2 * static_cast<uint32_t>(map) + which]; };
+    using map = rendering_engine::path_tracing_map;
+
+    // Without a resolver, or without maps, nothing is read.
+    CHECK(rendering_engine::pack_path_tracing_material(standard).maps[rendering_engine::path_tracing_map_flags] == 0);
+    CHECK(rendering_engine::pack_path_tracing_material(standard, &resolver)
+              .maps[rendering_engine::path_tracing_map_flags] == 0);
+
+    const auto albedo = cached_texture(true);
+    standard->set_albedo_map(albedo);
+    assets::texture_sampler pixelated;
+    pixelated.mag_filter = assets::texture_filter::nearest;
+    const auto orm = cached_texture(true);
+    standard->set_orm_map(orm, pixelated);
+    standard->set_roughness_map(cached_texture(true));
+    // Still loading: read as unbound.
+    standard->set_emissive_map(cached_texture(false));
+
+    const rendering_engine::path_tracing_material_record record =
+        rendering_engine::pack_path_tracing_material(standard, &resolver);
+    const uint32_t flags = record.maps[rendering_engine::path_tracing_map_flags];
+    CHECK(flags == (rendering_engine::path_tracing_map_bit(map::albedo) |
+                    rendering_engine::path_tracing_map_bit(map::metalness) | rendering_engine::path_tracing_map_orm));
+    CHECK(slot(record, map::albedo, 0) == albedo->texture.id + 100);
+    CHECK(slot(record, map::albedo, 1) == albedo->texture.id + 2000);
+    // The packed map rides the metalness slot, with its own sampler, and
+    // keeps the roughness map from being read.
+    CHECK(slot(record, map::metalness, 0) == orm->texture.id + 100);
+    CHECK(slot(record, map::metalness, 1) > 1000);
+    CHECK(slot(record, map::metalness, 1) < 2000);
+    CHECK(slot(record, map::roughness, 0) == 0);
+
+    // A texture the tables hold no slot for is read as unbound.
+    standard->clear_orm_map();
+    standard->set_normal_map(unslotted);
+    const rendering_engine::path_tracing_material_record without =
+        rendering_engine::pack_path_tracing_material(standard, &resolver);
+    CHECK((without.maps[rendering_engine::path_tracing_map_flags] &
+           rendering_engine::path_tracing_map_bit(map::normal)) == 0);
+    CHECK((without.maps[rendering_engine::path_tracing_map_flags] &
+           rendering_engine::path_tracing_map_bit(map::roughness)) != 0);
+    CHECK((without.maps[rendering_engine::path_tracing_map_flags] & rendering_engine::path_tracing_map_orm) == 0);
+    standard->clear_normal_map();
 }

@@ -48,12 +48,27 @@ namespace rendering_engine
 
     /**
      * @brief Whether a ray sees @p proxy: a visible, placed, uninstanced
-     *        scene mesh that casts a shadow, drawn from indexed triangle
-     *        geometry whose records start with a position, neither skinned
-     *        nor morphed (their vertex streams move on the GPU, which the
-     *        structure built from the bind pose would not follow).
+     *        scene mesh that casts a shadow (or, with @p shadowless, any
+     *        such mesh), drawn from indexed triangle geometry whose records
+     *        start with a position, neither skinned nor morphed (their
+     *        vertex streams move on the GPU, which the structure built from
+     *        the bind pose would not follow).
      */
-    bool ray_traceable(const mesh_proxy& proxy);
+    ALPHA_API bool ray_traceable(const mesh_proxy& proxy, bool shadowless = false);
+
+    /**
+     * @brief The instance mask of a shadow-casting instance, the one every
+     *        ray-traced effect but the path tracer traces with
+     *        (@c RAY_TRACING_CASTERS in @c shaders/include/ray_tracing_masks.hlsli).
+     */
+    constexpr uint8_t ray_tracing_casters_mask = 0x01;
+
+    /**
+     * @brief The instance mask every instance carries, which the path tracer
+     *        traces with, so it sees the meshes that cast no shadow as well
+     *        (@c RAY_TRACING_EVERY).
+     */
+    constexpr uint8_t ray_tracing_every_mask = 0x02;
 
     /** @brief The frames a geometry's structure is kept after the last frame a ray saw it. */
     constexpr uint64_t ray_tracing_geometry_lifetime = 120;
@@ -151,9 +166,16 @@ namespace rendering_engine
         /**
          * @brief A scene on @p device; with @p surfaces it also keeps the
          *        triangle normals and the instances' surfaces (see the file's
-         *        description).
+         *        description), and with @p shadowless it also places the
+         *        meshes that cast no shadow, masked so that only a ray traced
+         *        with @ref ray_tracing_every_mask meets them; with
+         *        @p texcoords it keeps beside the normals each triangle's
+         *        texture coordinates and tangent frame (@ref texcoords).
          */
-        explicit ray_tracing_scene(gpu::device& device, bool surfaces = false);
+        explicit ray_tracing_scene(gpu::device& device,
+                                   bool surfaces = false,
+                                   bool shadowless = false,
+                                   bool texcoords = false);
         ~ray_tracing_scene();
 
         ray_tracing_scene(const ray_tracing_scene&) = delete;
@@ -214,6 +236,17 @@ namespace rendering_engine
         }
 
         /**
+         * @brief The geometries' triangles' texture coordinates and object-space
+         *        tangent frames, four float4s each at a triangle normal's index
+         *        (@c rendering_engine::path_tracing_texcoord); invalid unless
+         *        the scene was made with them.
+         */
+        gpu::buffer texcoords() const noexcept
+        {
+            return m_built ? m_texcoords : gpu::buffer{};
+        }
+
+        /**
          * @brief The material of each instance of the top level built last,
          *        by its instance ID (the order the instances were placed in),
          *        for a tracer that shades what its rays hit by more than the
@@ -247,6 +280,7 @@ namespace rendering_engine
         bool reserve_surfaces(uint32_t count);
 
         gpu::device* m_device{nullptr};
+        bool m_shadowless{false};
         std::unordered_map<const mesh_asset*, geometry> m_geometries;
         std::vector<gpu::acceleration_structure_instance> m_instances;
         std::vector<uint64_t> m_instance_keys;
@@ -264,6 +298,9 @@ namespace rendering_engine
         gpu::bind_group_layout m_normal_layout{};
         gpu::pipeline m_normal_pipeline{};
         gpu::buffer m_normals{};
+        // Beside the normals, at the same index, where the scene keeps them.
+        bool m_texcoords_on{false};
+        gpu::buffer m_texcoords{};
         uint32_t m_normal_capacity{0};
         uint32_t m_normal_used{0};
         gpu::buffer m_surfaces{};

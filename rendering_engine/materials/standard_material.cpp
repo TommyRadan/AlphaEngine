@@ -1306,6 +1306,47 @@ namespace rendering_engine
         return (keywords() & keyword_bit(material_keyword::use_orm_map)) != 0;
     }
 
+    namespace
+    {
+        template<typename Slot>
+        standard_material::sampled_map sampled_slot(const Slot& slot)
+        {
+            standard_material::sampled_map map{};
+            if (slot.bound())
+            {
+                map.texture = slot.handle();
+                map.sampler = slot.sampler;
+                map.sampling = slot.sampling;
+            }
+            return map;
+        }
+    } // namespace
+
+    standard_material::sampled_map standard_material::sampled_albedo_map() const
+    {
+        return sampled_slot(m_albedo_map);
+    }
+
+    standard_material::sampled_map standard_material::sampled_normal_map() const
+    {
+        return sampled_slot(m_normal_map);
+    }
+
+    standard_material::sampled_map standard_material::sampled_metalness_map() const
+    {
+        return sampled_slot(m_orm_map.bound() ? m_orm_map : m_metalness_map);
+    }
+
+    standard_material::sampled_map standard_material::sampled_roughness_map() const
+    {
+        return m_orm_map.bound() ? sampled_map{} : sampled_slot(m_roughness_map);
+    }
+
+    standard_material::sampled_map standard_material::sampled_emissive_map() const
+    {
+        return sampled_slot(m_emissive_map);
+    }
+
     void standard_material::on_params_changed()
     {
         upload_params();

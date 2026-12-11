@@ -544,8 +544,14 @@ void rendering_engine::renderer::init(const render_services& services)
     }
     if (m_ray_traced_shadows || m_ray_traced_reflections || m_dynamic_gi || screen_probes || m_path_tracer_hardware)
     {
-        m_ray_tracing = std::make_unique<ray_tracing_scene>(
-            device, m_dynamic_gi || m_ray_traced_reflections || screen_probes || m_path_tracer_hardware);
+        // The path tracer sees every mesh its software hierarchy would,
+        // those that cast no shadow among them, which the other effects'
+        // rays pass by through their mask.
+        m_ray_tracing = std::make_unique<ray_tracing_scene>(device,
+                                                            m_dynamic_gi || m_ray_traced_reflections || screen_probes ||
+                                                                m_path_tracer_hardware,
+                                                            m_path_tracer_hardware,
+                                                            m_path_tracer_hardware);
     }
     // The global distance field, on a device with compute; the asset cache
     // then builds the fields of the rigid meshes that arrive without one.
@@ -850,6 +856,7 @@ void rendering_engine::renderer::init(const render_services& services)
     {
         path_tracer_settings tracer{};
         tracer.samples = graphics.path_tracer;
+        tracer.map_array = graphics.path_tracer_map_array;
         auto path_tracer = std::make_unique<path_tracer_pass>(
             device, m_world, tracer, m_path_tracer_hardware ? m_ray_tracing.get() : nullptr);
         if (path_tracer->supported())
@@ -1307,8 +1314,9 @@ void rendering_engine::renderer::render()
     // them (and skins them, in the passes' vertex stages).
     m_mesh_draws.record_morphs(*encoder);
     // The scene's acceleration structures, built before any view traces
-    // them: every frame while ray-traced shadows or reflections run, else
-    // on a frame with a dynamic irradiance volume to update.
+    // them: every frame while ray-traced shadows or reflections, the screen
+    // probes or the path tracer's hardware traversal run, else on a frame
+    // with a dynamic irradiance volume to update.
     if (m_ray_tracing != nullptr && (m_ray_traced_shadows || m_ray_traced_reflections || m_screen_probes ||
                                      m_path_tracer_hardware || dynamic_irradiance_runs()))
     {

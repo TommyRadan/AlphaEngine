@@ -60,6 +60,8 @@ TEST_CASE("ray-traced shadows: what a ray cannot see as built is left out")
     re::mesh_proxy no_shadow = placed(mesh);
     no_shadow.source.casts_shadow = false;
     CHECK_FALSE(re::ray_traceable(no_shadow));
+    // The path tracer's scene places it, masked from the others' rays.
+    CHECK(re::ray_traceable(no_shadow, true));
 
     re::mesh_proxy overlay = placed(mesh);
     overlay.source.overlay = true;

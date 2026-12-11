@@ -556,6 +556,31 @@ namespace rendering_engine
         bool has_tangents() const;
         bool uses_orm_map() const;
 
+        /**
+         * @brief A bound map as a shader that indexes the device's tables
+         *        reads it: its texture, invalid while the map is unbound or
+         *        its texture is still loading, the sampler its sampling
+         *        built, invalid where it is read through its texture's own,
+         *        and that sampling.
+         */
+        struct sampled_map
+        {
+            gpu::texture texture{};
+            gpu::sampler sampler{};
+            assets::texture_sampler sampling{};
+        };
+
+        /** @brief The albedo map (@ref set_albedo_map). */
+        sampled_map sampled_albedo_map() const;
+        /** @brief The tangent-space normal map (@ref set_normal_map), whatever @ref has_tangents says. */
+        sampled_map sampled_normal_map() const;
+        /** @brief The packed occlusion-roughness-metalness map where one is bound, else the metalness map. */
+        sampled_map sampled_metalness_map() const;
+        /** @brief The roughness map, none while a packed map is bound (it holds the roughness). */
+        sampled_map sampled_roughness_map() const;
+        /** @brief The emissive map (@ref set_emissive_map). */
+        sampled_map sampled_emissive_map() const;
+
         // Rebuild the per-material bind group when a bound texture asset
         // has had its texture replaced since the group was built (its
         // @c generation moved). The renderer calls this for every
