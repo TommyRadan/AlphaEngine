@@ -562,6 +562,7 @@ void rendering_engine::renderer::init(const render_services& services)
         m_ray_tracing = std::make_unique<ray_tracing_scene>(device,
                                                             m_dynamic_gi || m_ray_traced_reflections || screen_probes ||
                                                                 m_path_tracer_hardware,
+                                                            m_path_tracer_hardware,
                                                             m_path_tracer_hardware);
     }
     if (m_path_tracer_hardware)

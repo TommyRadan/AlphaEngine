@@ -53,13 +53,21 @@ namespace rendering_engine
      * tonemaps as usual, so @c --screenshot captures it.
      *
      * It runs on every backend with compute: five storage buffers, no ray
-     * queries, atomics or bindless textures. Handed the renderer's
+     * queries, atomics or bindless textures. Where the device has the
+     * bindless tier, each hit also samples its standard material's albedo,
+     * normal, metalness (or packed), roughness and emissive maps through
+     * the tables (@c PATH_TRACE_MAPS), at the texture coordinates the hit
+     * interpolates and turned through the tangent frame they span, read
+     * from a sixth buffer; elsewhere it reads the factors alone and says
+     * so once. Handed the renderer's
      * ray-tracing scene (on a device with ray queries, built with its
      * surfaces), it walks that through inline ray queries instead
      * (@c PATH_TRACE_RAY_QUERY), each instance's material uploaded in the
      * order of the top level's instances
-     * (@c ray_tracing_scene::instance_materials); the scene is then not
-     * built again on the CPU, but its signature still restarts the sum.
+     * (@c ray_tracing_scene::instance_materials), with the triangles'
+     * texture coordinates from the scene's (@c ray_tracing_scene::texcoords);
+     * the scene is then not built again on the CPU, but its signature still
+     * restarts the sum.
      */
     class path_tracer_pass final : public pass
     {
@@ -99,13 +107,19 @@ namespace rendering_engine
             return m_supported;
         }
 
+        /** @brief Whether its hits sample their materials' maps through the bindless tables. */
+        bool reads_maps() const noexcept
+        {
+            return m_maps;
+        }
+
         /**
          * @brief Whether its rays walk the hardware ray-tracing scene: the
          *        hardware traversal was asked for and could be built.
          */
         bool uses_hardware() const noexcept
         {
-            return m_hardware_pipeline.valid();
+            return m_hardware_kernel.pipeline.valid();
         }
 
         /**
@@ -127,6 +141,18 @@ namespace rendering_engine
     private:
         struct view_state;
 
+        // One variant of the tracing kernel.
+        struct kernel
+        {
+            gpu::shader_module shader{};
+            gpu::bind_group_layout layout{};
+            gpu::pipeline pipeline{};
+
+            void release(gpu::device& device);
+        };
+
+        bool make_kernel(bool hardware, bool maps, kernel& out);
+        path_tracing_map_resolver map_resolver() const;
         void update_scene(bool build);
         bool update_instance_materials();
         void update_lights(const frame_context& ctx);
@@ -138,10 +164,12 @@ namespace rendering_engine
         const ray_tracing_scene* m_hardware{nullptr};
         path_tracer_settings m_settings{};
         bool m_supported{false};
+        // Whether the hits read their maps, and the empty groups below the
+        // bindless one.
+        bool m_maps{false};
+        gpu::bind_group_layout m_empty_layout{};
 
-        gpu::shader_module m_trace_shader{};
-        gpu::bind_group_layout m_trace_layout{};
-        gpu::pipeline m_trace_pipeline{};
+        kernel m_software_kernel{};
         gpu::shader_module m_resolve_vertex{};
         gpu::shader_module m_resolve_fragment{};
         gpu::buffer m_resolve_vertices{};
@@ -150,9 +178,7 @@ namespace rendering_engine
 
         // The hardware traversal's kernel, and the materials of the top
         // level's instances with their signature.
-        gpu::shader_module m_hardware_shader{};
-        gpu::bind_group_layout m_hardware_layout{};
-        gpu::pipeline m_hardware_pipeline{};
+        kernel m_hardware_kernel{};
         std::vector<path_tracing_material_record> m_instance_records;
         uint64_t m_instance_signature{0};
         gpu::buffer m_instance_materials{};
@@ -166,6 +192,7 @@ namespace rendering_engine
         gpu::buffer m_triangles{};
         gpu::buffer m_nodes{};
         gpu::buffer m_materials{};
+        gpu::buffer m_texcoords{};
         // A version that moves with every upload, so the views rebuild their groups.
         uint64_t m_scene_version{0};
 
