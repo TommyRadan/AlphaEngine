@@ -84,11 +84,25 @@
  * of them is out it is built), and removed as one of them unloads. An agent
  * on a removed tile leaves the crowd and stands
  * (@ref agent_state::on_unloaded_ground) until the tile returns; an agent
- * sent onto unloaded ground walks to the loaded ground nearest it, and goes
- * on once it loads. @ref world::plan_path says when a path ends at unloaded
- * ground. A bake of a streamed world (the engine's @c --bake-navmesh) loads
- * every cell first, with the parts of the data layers that are in, so each
- * tile is baked from all the cells it reaches.
+ * sent onto unloaded ground walks towards it and goes on as it loads. A
+ * bake of a streamed world (the engine's @c --bake-navmesh) loads every cell
+ * first, with the parts of the data layers that are in, so each tile is
+ * baked from all the cells it reaches, and bakes the world's coarse graph
+ * beside the tiles (@c assets::navmesh::coarse_graph): the regions its
+ * cells make, the portals where the mesh crosses from one into another and
+ * the cost of walking between two portals of a region.
+ *
+ * **Paths to unloaded ground.** A path to a destination on ground that is
+ * not loaded is planned over the coarse graph first, from the portals the
+ * loaded mesh reaches to those of the destination's region, then walked
+ * over the loaded mesh as far as the farthest portal of that route on it:
+ * @ref world::find_path gives the walked part and then the route's portals
+ * and the destination, and @ref world::plan_path says how much of it is
+ * walked (@ref path_result::detailed) and that it ends at unloaded ground.
+ * An agent sent there walks to that portal and plans again as cells stream
+ * in and out, so it goes on as the ground ahead loads and arrives once its
+ * destination's cell has. Without a coarse graph (no bake, or one of other
+ * cells) such a path goes to the loaded ground nearest the destination.
  *
  * **Debug drawing.** In tools builds, @ref world::set_debug_draw draws the
  * mesh's polygon edges, its links and each agent's path to its
@@ -195,6 +209,13 @@ namespace runtime::navigation
     {
         /** @brief The points an agent walks through; empty when no path joins the ends. */
         std::vector<core::math::dvec3> points;
+        /**
+         * @brief How many of @ref points, from the first, are walked over
+         *        the loaded mesh; the rest are the portals of the coarse graph
+         *        the path crosses beyond it and the destination, planned
+         *        again as the cells there load.
+         */
+        std::size_t detailed{0};
         /** @brief Whether it reaches the destination, not only the ground nearest it. */
         bool complete{false};
         /**
@@ -370,17 +391,23 @@ namespace runtime::navigation
          *        joins them. A path that cannot reach @p to ends as close to
          *        it as the mesh gets. It walks the polygons @p filter keeps,
          *        cheapest by the costs it gives the areas; an unknown agent
-         *        type finds no path.
+         *        type finds no path. In a streamed world, a destination on
+         *        ground that is not loaded gives the path over the loaded mesh
+         *        and then the coarse route beyond it (see the file notes and
+         *        @ref plan_path).
          */
         std::vector<core::math::dvec3>
         find_path(const core::math::dvec3& from, const core::math::dvec3& to, const query_filter& filter = {}) const;
 
         /**
-         * @brief The path from @p from to @p to over the mesh, as
-         *        @ref find_path finds it, and how it ends: in a streamed
-         *        world, a destination on ground whose cell is not loaded
-         *        gives the path to the loaded ground nearest it, which says
-         *        so (@ref path_result::ends_unloaded).
+         * @brief The path from @p from to @p to, as @ref find_path finds
+         *        it, and how it ends: in a streamed world, a destination on
+         *        ground whose cell is not loaded gives the path over the
+         *        loaded mesh to the farthest portal of its route over the
+         *        coarse graph there, then the route's other portals and the
+         *        destination (@ref path_result::detailed), or without a route
+         *        the path to the loaded ground nearest it; either says so
+         *        (@ref path_result::ends_unloaded).
          */
         path_result
         plan_path(const core::math::dvec3& from, const core::math::dvec3& to, const query_filter& filter = {}) const;
