@@ -3,14 +3,17 @@
 
 #include <doctest/doctest.h>
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
 
+#include <assets/vertex.hpp>
 #include <core/math/mat4.hpp>
 #include <rendering_engine/gpu/backend/null/null_device.hpp>
 #include <rendering_engine/gpu/shader_compiler.hpp>
 #include <rendering_engine/lighting/path_tracing_scene.hpp>
+#include <rendering_engine/lighting/ray_tracing_scene.hpp>
 #include <rendering_engine/mesh_proxy.hpp>
 #include <rendering_engine/resources/mesh_asset.hpp>
 #include <tests/support/test_support.hpp>
@@ -29,6 +32,24 @@ namespace
     core::math::mat4 moved(float x)
     {
         return core::math::translate(vec3{x, 0.0f, 0.0f});
+    }
+
+    // A lit, indexed triangle mesh as the asset cache places one, its
+    // triangles kept for the tracer when @p kept.
+    std::shared_ptr<re::mesh_asset> lit_mesh(rendering_engine::gpu::backend::null::null_device& device, bool kept)
+    {
+        auto mesh = std::make_shared<re::mesh_asset>(device);
+        mesh->vertex_buffer.id = 1;
+        mesh->index_buffer.id = 2;
+        mesh->vertex_count = 4;
+        mesh->index_count = 6;
+        mesh->format = assets::vertex_format::position_uv_normal_tangent;
+        mesh->vertex_stride = assets::vertex_format_stride(mesh->format);
+        if (kept)
+        {
+            mesh->trace_triangles = std::make_shared<const std::vector<assets::bvh_triangle>>(quad());
+        }
+        return mesh;
     }
 } // namespace
 
@@ -92,7 +113,7 @@ TEST_CASE("path tracing scene: the signature follows the placement and the mater
 TEST_CASE("path tracing scene: a proxy adds an instance only when it is visible, rigid and kept its triangles")
 {
     rendering_engine::gpu::backend::null::null_device device;
-    auto mesh = std::make_shared<re::mesh_asset>(device);
+    auto mesh = lit_mesh(device, false);
     re::mesh_proxy proxy{};
     proxy.source.mesh = mesh;
     proxy.world = moved(3.0f);
@@ -122,6 +143,51 @@ TEST_CASE("path tracing scene: a proxy adds an instance only when it is visible,
     proxy.joints.push_back(core::math::mat4{1.0f});
     CHECK_FALSE(re::path_tracing_instance_of(proxy, instance, skipped));
     CHECK(skipped == 1);
+}
+
+TEST_CASE("path tracing scene: both traversals take the meshes the hardware scene places for the tracer")
+{
+    rendering_engine::gpu::backend::null::null_device device;
+    const auto proxy_of = [&device](const std::function<void(re::mesh_proxy&, re::mesh_asset&)>& change)
+    {
+        auto mesh = lit_mesh(device, true);
+        re::mesh_proxy proxy{};
+        change(proxy, *mesh);
+        proxy.source.mesh = mesh;
+        return proxy;
+    };
+    const std::vector<re::mesh_proxy> proxies{
+        proxy_of([](re::mesh_proxy&, re::mesh_asset&) {}),
+        proxy_of([](re::mesh_proxy& p, re::mesh_asset&) { p.source.casts_shadow = false; }),
+        proxy_of([](re::mesh_proxy& p, re::mesh_asset&) { p.visible = false; }),
+        proxy_of([](re::mesh_proxy& p, re::mesh_asset&) { p.source.overlay = true; }),
+        proxy_of([](re::mesh_proxy& p, re::mesh_asset&) { p.source.instanced = true; }),
+        proxy_of([](re::mesh_proxy& p, re::mesh_asset&) { p.source.placed = false; }),
+        proxy_of([](re::mesh_proxy& p, re::mesh_asset&) { p.joints.emplace_back(1.0f); }),
+        proxy_of([](re::mesh_proxy&, re::mesh_asset& m) { m.morph_target_count = 2; }),
+        proxy_of([](re::mesh_proxy&, re::mesh_asset& m) { m.format = assets::vertex_format::position_color; }),
+        proxy_of([](re::mesh_proxy&, re::mesh_asset& m) { m.index_buffer = {}; }),
+    };
+    uint32_t taken = 0;
+    for (std::size_t i = 0; i < proxies.size(); ++i)
+    {
+        CAPTURE(i);
+        const re::mesh_proxy& proxy = proxies[i];
+        // The hardware scene made for the tracer places what ray_traceable
+        // takes with its shadowless; the software hierarchy, and the
+        // hardware traversal's signature, take the same.
+        const bool placed = re::ray_traceable(proxy, true);
+        uint32_t skipped = 0;
+        re::path_tracing_instance instance{};
+        CHECK(re::path_tracing_instance_of(proxy, instance, skipped) == placed);
+        CHECK(re::path_tracing_instance_of(proxy, instance, skipped, false) == placed);
+        taken += placed ? 1 : 0;
+    }
+    // The plain mesh and the one that casts no shadow, which the other
+    // effects' rays pass by.
+    CHECK(taken == 2);
+    CHECK(re::ray_traceable(proxies[0]));
+    CHECK_FALSE(re::ray_traceable(proxies[1]));
 }
 
 TEST_CASE("path tracing scene: an empty scene has no hierarchy")

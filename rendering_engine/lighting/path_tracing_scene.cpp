@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include <core/math/vec4.hpp>
+#include <rendering_engine/lighting/ray_tracing_scene.hpp>
 #include <rendering_engine/materials/material.hpp>
 #include <rendering_engine/materials/standard_material.hpp>
 #include <rendering_engine/mesh_proxy.hpp>
@@ -83,9 +84,15 @@ namespace rendering_engine
         {
             return false;
         }
-        if (!proxy.joints.empty() || !source.mesh->morph_target_names.empty())
+        if (!proxy.joints.empty() || !source.mesh->morph_target_names.empty() || source.mesh->morph_target_count != 0)
         {
             ++skinned_or_morphed;
+            return false;
+        }
+        // The meshes the hardware scene places for the tracer, so that both
+        // traversals trace the same ones.
+        if (!ray_traceable(proxy, true))
+        {
             return false;
         }
         const bool kept = source.mesh->trace_triangles != nullptr && !source.mesh->trace_triangles->empty();

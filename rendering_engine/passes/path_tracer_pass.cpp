@@ -128,8 +128,8 @@ namespace rendering_engine
     path_tracer_pass::path_tracer_pass(gpu::device& device,
                                        const render_world& world,
                                        const path_tracer_settings& settings,
-                                       const ray_tracing_scene* hardware)
-        : m_device(&device), m_world(&world), m_hardware(hardware), m_settings(settings)
+                                       bool hardware)
+        : m_device(&device), m_world(&world), m_settings(settings)
     {
         if (!device.features().compute)
         {
@@ -198,7 +198,7 @@ namespace rendering_engine
 
         m_supported = m_trace_pipeline.valid() && m_resolve_pipeline.valid() && m_resolve_vertices.valid();
 
-        if (m_hardware != nullptr && gpu.features().ray_query)
+        if (hardware && gpu.features().ray_query)
         {
             gpu::shader_module_descriptor hardware_descriptor{};
             hardware_descriptor.stage = gpu::shader_stage::compute;
@@ -221,11 +221,15 @@ namespace rendering_engine
             hardware_pipeline.bind_group_layouts.push_back(m_hardware_layout);
             m_hardware_pipeline = gpu.create_compute_pipeline(hardware_pipeline);
         }
-        if (m_hardware != nullptr && !m_hardware_pipeline.valid())
+        if (hardware && !m_hardware_pipeline.valid())
         {
             LOG_WRN("path tracer: the hardware traversal could not be built; the rays walk the software hierarchy");
-            m_hardware = nullptr;
         }
+    }
+
+    void path_tracer_pass::set_hardware_scene(const ray_tracing_scene* scene) noexcept
+    {
+        m_hardware = uses_hardware() ? scene : nullptr;
     }
 
     path_tracer_pass::~path_tracer_pass()

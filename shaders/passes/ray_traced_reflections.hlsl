@@ -18,6 +18,7 @@
 #include "include/bindings.hlsli"
 #include "include/coordinates.hlsli"
 #include "include/ray_traced_reflection_common.hlsli"
+#include "include/ray_tracing_masks.hlsli"
 #include "include/surface_target.hlsli"
 #include "include/traced_lights.hlsli"
 
@@ -71,7 +72,7 @@ bool occluded(float3 origin, float3 direction, float far)
     ray.TMin = 0.0;
     ray.TMax = far;
     RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_FORCE_OPAQUE> query;
-    query.TraceRayInline(u_scene, 0, 0xff, ray);
+    query.TraceRayInline(u_scene, 0, RAY_TRACING_CASTERS, ray);
     while (query.Proceed())
     {
     }
@@ -139,7 +140,7 @@ void cs_main(uint3 dispatch_id : SV_DispatchThreadID)
     ray.TMin = 0.0;
     ray.TMax = reach;
     RayQuery<RAY_FLAG_FORCE_OPAQUE> query;
-    query.TraceRayInline(u_scene, 0, 0xff, ray);
+    query.TraceRayInline(u_scene, 0, RAY_TRACING_CASTERS, ray);
     while (query.Proceed())
     {
     }
