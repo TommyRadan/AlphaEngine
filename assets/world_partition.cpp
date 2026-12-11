@@ -447,6 +447,59 @@ namespace assets
         return objects;
     }
 
+    std::optional<world_object_cells>
+    read_world_object_cells(const std::filesystem::path& content_root, std::string_view world_path, std::string* error)
+    {
+        std::string text;
+        if (!core::os::read_text_file(content_root / core::os::utf8_path(std::string{world_path}), text))
+        {
+            fail(error, "the world " + std::string{world_path} + " cannot be read");
+            return std::nullopt;
+        }
+        std::string reason;
+        const std::optional<world_layout> layout = parse_world_layout(text, &reason);
+        if (!layout)
+        {
+            fail(error, std::string{world_path} + " is not a world: " + reason);
+            return std::nullopt;
+        }
+        // The GUIDs of the object files of the split scene @p scene names into @p into.
+        const auto objects_of = [&content_root](const std::string& scene, std::set<core::guid>& into)
+        {
+            if (scene.empty() || core::guid::parse(scene))
+            {
+                return;
+            }
+            std::vector<std::string> names;
+            core::os::list_files(scene_objects_directory(content_root / core::os::utf8_path(scene)), names);
+            for (const std::string& name : names)
+            {
+                if (!name.ends_with(scene_object_extension))
+                {
+                    continue;
+                }
+                const std::string_view stem =
+                    std::string_view{name}.substr(0, name.size() - scene_object_extension.size());
+                if (const std::optional<core::guid> id = core::guid::parse(stem))
+                {
+                    into.insert(*id);
+                }
+            }
+        };
+        world_object_cells result;
+        for (const world_cell& cell : layout->cells)
+        {
+            std::set<core::guid>& objects = result.cells[cell.name];
+            objects_of(cell.scene, objects);
+            for (const world_cell_part& part : cell.parts)
+            {
+                objects_of(part.scene, objects);
+            }
+        }
+        objects_of(layout->persistent_level, result.persistent);
+        return result;
+    }
+
     bool partition_world_file(const std::filesystem::path& content_root,
                               std::string_view world_path,
                               const world_object_bounds_fn& bounds,

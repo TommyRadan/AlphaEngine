@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <functional>
 #include <iterator>
+#include <set>
 #include <string>
 #include <tuple>
 #include <unordered_map>
@@ -460,6 +461,24 @@ namespace runtime
             m_source_split = split;
         }
 
+        /**
+         * @brief The objects of the scene's split file this scene holds back:
+         *        those a partial load left out or that were unloaded since
+         *        (runtime/scene_serializer.hpp, @c load_scene_objects), by
+         *        object GUID. A save leaves their object files as they are;
+         *        empty for a scene loaded whole.
+         */
+        const std::set<core::guid>& held_back_objects() const noexcept
+        {
+            return m_held_back_objects;
+        }
+
+        /** @brief Sets @ref held_back_objects; the partial loads of runtime/scene_serializer.hpp call it. */
+        void set_held_back_objects(std::set<core::guid> objects)
+        {
+            m_held_back_objects = std::move(objects);
+        }
+
         /** @brief A node the level file gave this scene, as save games know it (runtime/save_game.hpp). */
         struct level_node
         {
@@ -574,6 +593,7 @@ namespace runtime
         std::filesystem::path m_source_path;
         // Whether that file is in the split form (see source_split).
         bool m_source_split{false};
+        std::set<core::guid> m_held_back_objects;
         // The nodes the level gave the scene (see level_nodes).
         std::vector<level_node> m_level_nodes;
 
