@@ -8,15 +8,18 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <exception>
 #include <functional>
 #include <iterator>
 #include <map>
 #include <optional>
 #include <set>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -24,6 +27,7 @@
 #include <thread>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 #include <nlohmann/json.hpp>
 
@@ -865,14 +869,184 @@ namespace assets
             return core::guid::parse(hex).value_or(core::guid{});
         }
 
+        // The version of what each processor makes, keyed into its derived data (assets/derived_data_cache.hpp):
+        // bump a processor's when its output changes for the same inputs, which retires every entry it made. A
+        // cooked model's format version is keyed besides.
+        std::uint32_t processor_version(std::string_view processor)
+        {
+            struct versioned
+            {
+                std::string_view processor;
+                std::uint32_t version;
+            };
+            static constexpr versioned versions[] = {
+                {"texture", 1},
+                {"virtual_texture", 1},
+                {"model", 4},
+                {"strings", 1},
+                {"reflection_capture", 1},
+                {"lightmap", 1},
+                {"irradiance_volume", 1},
+                {"fracture", 1},
+                {"ies_profile", 1},
+                {"navmesh", 1},
+                {"navvolume", 1},
+                {"audio", 1},
+                {"motion_database", 2},
+                {"animation_texture", 2},
+                {"hlod", 1},
+                {"hlod_inputs", 1},
+            };
+            for (const versioned& entry : versions)
+            {
+                if (entry.processor == processor)
+                {
+                    return entry.version;
+                }
+            }
+            return 0;
+        }
+
+        // The operating system, keyed into what a processor makes through the C library's maths (see the file
+        // comment of cook.hpp), so a cache shared across systems hands each one its own system's bytes.
+        constexpr std::string_view k_platform =
+#if defined(_WIN32)
+            "windows";
+#elif defined(__APPLE__)
+            "macos";
+#else
+            "linux";
+#endif
+
         // What cooking a world gives: its cooked file's text, the records of the HLOD models it wrote and how many.
         struct cooked_world
         {
             std::string text;
             std::vector<asset_record> records;
             std::size_t hlods{0};
+            std::size_t hlods_reused{0};
             std::size_t partitioned_cells{0};
         };
+
+        // A file an HLOD's build read, as its cell's scene or a file that scene reaches names it: a glTF model
+        // (kind "model"), a texture or another file, with the GUID the reference carried, so the path it names
+        // now is found again the way the build found it.
+        struct hlod_input
+        {
+            std::string kind;
+            std::string path;
+            std::string guid;
+
+            auto operator<=>(const hlod_input&) const = default;
+        };
+
+        // The files an HLOD is written as: its cooked model and either its three baked textures' KTX2 files
+        // (base colour, normal, occlusion-roughness-metalness) or the one colour it draws with. A cell with nothing
+        // to merge has none (empty model).
+        struct hlod_files
+        {
+            std::vector<std::byte> model;
+            std::vector<std::vector<std::byte>> textures;
+            core::math::vec4 color{1.0f};
+        };
+
+        // The kinds of section an HLOD's entry in the derived data cache holds, each once at most.
+        constexpr std::string_view k_hlod_model_section = "model";
+        constexpr std::string_view k_hlod_texture_section = "texture";
+        constexpr std::string_view k_hlod_color_section = "color";
+
+        // @p files as an entry of the derived data cache: sections of a name, its length as four little-endian
+        // bytes, a size as eight and the bytes.
+        std::vector<std::byte> pack_hlod_files(const hlod_files& files)
+        {
+            std::vector<std::byte> out;
+            const auto put = [&out](std::uint64_t value, int bytes)
+            {
+                for (int i = 0; i < bytes; ++i)
+                {
+                    out.push_back(static_cast<std::byte>((value >> (8 * i)) & 0xFFu));
+                }
+            };
+            const auto section = [&](std::string_view name, std::span<const std::byte> bytes)
+            {
+                put(name.size(), 4);
+                const auto* begin = reinterpret_cast<const std::byte*>(name.data());
+                out.insert(out.end(), begin, begin + name.size());
+                put(bytes.size(), 8);
+                out.insert(out.end(), bytes.begin(), bytes.end());
+            };
+            section(k_hlod_model_section, files.model);
+            for (const std::vector<std::byte>& texture : files.textures)
+            {
+                section(k_hlod_texture_section, texture);
+            }
+            const float color[4] = {files.color.x, files.color.y, files.color.z, files.color.w};
+            section(k_hlod_color_section, std::as_bytes(std::span{color}));
+            return out;
+        }
+
+        // The files @p entry holds, or nullopt for an entry that is not one pack_hlod_files wrote.
+        std::optional<hlod_files> unpack_hlod_files(std::span<const std::byte> entry)
+        {
+            hlod_files files;
+            std::size_t at = 0;
+            const auto take = [&](int bytes) -> std::optional<std::uint64_t>
+            {
+                if (entry.size() - at < static_cast<std::size_t>(bytes))
+                {
+                    return std::nullopt;
+                }
+                std::uint64_t value = 0;
+                for (int i = 0; i < bytes; ++i)
+                {
+                    value |= static_cast<std::uint64_t>(std::to_integer<std::uint8_t>(entry[at + i])) << (8 * i);
+                }
+                at += static_cast<std::size_t>(bytes);
+                return value;
+            };
+            bool colored = false;
+            while (at < entry.size())
+            {
+                const std::optional<std::uint64_t> name_size = take(4);
+                if (!name_size || entry.size() - at < *name_size)
+                {
+                    return std::nullopt;
+                }
+                const std::string name{reinterpret_cast<const char*>(entry.data() + at), *name_size};
+                at += *name_size;
+                const std::optional<std::uint64_t> size = take(8);
+                if (!size || entry.size() - at < *size)
+                {
+                    return std::nullopt;
+                }
+                const std::span<const std::byte> bytes = entry.subspan(at, *size);
+                at += *size;
+                if (name == k_hlod_model_section)
+                {
+                    files.model.assign(bytes.begin(), bytes.end());
+                }
+                else if (name == k_hlod_texture_section)
+                {
+                    files.textures.emplace_back(bytes.begin(), bytes.end());
+                }
+                else if (name == k_hlod_color_section && bytes.size() == 4 * sizeof(float))
+                {
+                    float color[4];
+                    std::memcpy(color, bytes.data(), sizeof(color));
+                    files.color = {color[0], color[1], color[2], color[3]};
+                    colored = true;
+                }
+                else
+                {
+                    return std::nullopt;
+                }
+            }
+            if (!colored || (!files.textures.empty() && files.textures.size() != 3))
+            {
+                return std::nullopt;
+            }
+            return files;
+        }
 
         // Cooks the world @p world, read from @p file: a world edited as one (its "objects",
         // assets/world_partition.hpp) is partitioned again first, its cells and persistent level written whole as
@@ -883,11 +1057,17 @@ namespace assets
         // world with no HLOD distance draws no HLOD, so it gets none; a cell with nothing to merge, or whose scene
         // cannot be read, gets none (the latter warned about). Nullopt, logged, when the world does not parse or an
         // HLOD cannot be written, with what it wrote removed.
+        //
+        // With @p cache, a cell's HLOD is built again only when what it is built from changed: the cache keeps,
+        // under the key of the cell's scene text, the files its last build read (hlod_input), and, under the key
+        // of that text and those files' bytes, the files the build gave (hlod_files), which are written as they
+        // are; a cell whose scene and every file it read are as they were takes them from there.
         std::optional<cooked_world> cook_world(const std::filesystem::path& file,
                                                const asset_record& world,
                                                const asset_database& database,
                                                const std::filesystem::path& source_root,
-                                               const std::filesystem::path& output_root)
+                                               const std::filesystem::path& output_root,
+                                               derived_data_cache* cache)
         {
             const std::string& label = world.path;
             std::string text;
@@ -938,6 +1118,22 @@ namespace assets
                 return path;
             };
 
+            // The files the HLOD being built reads, in the order it first asks for each; none while no HLOD is
+            // built (the partition asks for meshes too).
+            std::vector<hlod_input>* reading = nullptr;
+            const auto record_input =
+                [&reading](std::string_view kind, const std::string& path, const std::string& guid)
+            {
+                if (reading != nullptr)
+                {
+                    hlod_input input{std::string{kind}, path, guid};
+                    if (std::find(reading->begin(), reading->end(), input) == reading->end())
+                    {
+                        reading->push_back(std::move(input));
+                    }
+                }
+            };
+
             // The geometry every reference names, kept once for the whole world; a model is imported once and
             // only its primitives' geometry kept.
             std::map<std::string, std::optional<mesh_data>> geometry;
@@ -956,8 +1152,9 @@ namespace assets
                     }
                     return entry->second ? &*entry->second : nullptr;
                 }
-                const std::string model =
-                    current_path(reference.substr(gltf_prefix.size(), hash - gltf_prefix.size()), guid);
+                const std::string named = reference.substr(gltf_prefix.size(), hash - gltf_prefix.size());
+                record_input("model", named, guid);
+                const std::string model = current_path(named, guid);
                 const std::string fragment = reference.substr(hash);
                 if (imported.insert(model).second)
                 {
@@ -992,6 +1189,7 @@ namespace assets
             const hlod_file_loader load_file = [&](const std::string& path,
                                                    const std::string& guid) -> const std::vector<std::byte>*
             {
+                record_input("file", path, guid);
                 const std::string file = current_path(path, guid);
                 auto [entry, made] = files.try_emplace(file);
                 if (made)
@@ -1007,6 +1205,7 @@ namespace assets
             const hlod_texture_loader load_texture = [&](const std::string& path,
                                                          const std::string& guid) -> const image*
             {
+                record_input("texture", path, guid);
                 const std::string file = current_path(path, guid);
                 auto [entry, made] = textures.try_emplace(file);
                 if (made)
@@ -1173,23 +1372,6 @@ namespace assets
                             cell.name.c_str());
                     continue;
                 }
-                std::optional<cell_hlod> hlod = build_textured_cell_hlod(
-                    *scene_text,
-                    hlod_loaders{.mesh = load_mesh, .texture = load_texture, .file = load_file},
-                    {},
-                    {},
-                    &error);
-                if (!hlod)
-                {
-                    if (!error.empty())
-                    {
-                        LOG_WRN(
-                            "cook: %s: cell '%s' gets no HLOD: %s", label.c_str(), cell.name.c_str(), error.c_str());
-                        error.clear();
-                    }
-                    continue;
-                }
-
                 // The HLOD's model has no source file: it is named for a source path no file holds,
                 // <world>.hlod/<guid>.glb, which only the manifest knows, mapping it to the cooked model written
                 // below. It ends in .glb because the engine loads a model by its source path and claims .glb for
@@ -1199,6 +1381,141 @@ namespace assets
                 const std::string name = stem + ".hlod/" + id.to_string();
                 const std::string model = name + ".glb";
                 const std::string scene_file = name + ".scene.json";
+
+                // What the cell's HLOD is built from besides the files it reads: its scene and its names.
+                const auto key_cell = [&](derived_data_key& key)
+                {
+                    key.add("world", world.guid.to_string());
+                    key.add("name", name);
+                    key.add("cell", cell.name);
+                    key.add("scene", *scene_text);
+                };
+                // The key of the files the HLOD's build gives when it reads @p inputs.
+                const auto files_key = [&](const std::vector<hlod_input>& inputs)
+                {
+                    derived_data_key key{"hlod", processor_version("hlod")};
+                    key_cell(key);
+                    // The tool that builds it, since its floating point maths may round differently on another
+                    // system, compiler or configuration.
+                    key.add("tool", cook_identity());
+                    key.add("cooked_model_version", std::to_string(cooked_model_version));
+                    for (const hlod_input& input : inputs)
+                    {
+                        const std::string path = current_path(input.path, input.guid);
+                        key.add("input", input.kind + ":" + path);
+                        if (input.kind == "model")
+                        {
+                            add_gltf_files(key, source_of(path));
+                        }
+                        else
+                        {
+                            key.add_file("file", source_of(path));
+                        }
+                    }
+                    return key.finish();
+                };
+                std::string inputs_key;
+                std::optional<hlod_files> files;
+                if (cache != nullptr)
+                {
+                    derived_data_key key{"hlod_inputs", processor_version("hlod_inputs")};
+                    key_cell(key);
+                    inputs_key = key.finish();
+                    if (const std::optional<std::vector<std::byte>> listed = cache->get(inputs_key))
+                    {
+                        const nlohmann::json read =
+                            nlohmann::json::parse(reinterpret_cast<const char*>(listed->data()),
+                                                  reinterpret_cast<const char*>(listed->data() + listed->size()),
+                                                  nullptr,
+                                                  false);
+                        std::vector<hlod_input> inputs;
+                        bool valid = read.is_array();
+                        for (const nlohmann::json& entry : valid ? read : nlohmann::json::array())
+                        {
+                            if (!entry.is_array() || entry.size() != 3 || !entry[0].is_string() ||
+                                !entry[1].is_string() || !entry[2].is_string())
+                            {
+                                valid = false;
+                                break;
+                            }
+                            inputs.push_back(hlod_input{
+                                entry[0].get<std::string>(), entry[1].get<std::string>(), entry[2].get<std::string>()});
+                        }
+                        if (valid)
+                        {
+                            if (const std::optional<std::vector<std::byte>> made = cache->get(files_key(inputs)))
+                            {
+                                files = unpack_hlod_files(*made);
+                            }
+                        }
+                    }
+                    if (files.has_value())
+                    {
+                        ++cooked.hlods_reused;
+                    }
+                }
+                if (!files.has_value())
+                {
+                    std::vector<hlod_input> inputs;
+                    reading = &inputs;
+                    std::optional<cell_hlod> hlod = build_textured_cell_hlod(
+                        *scene_text,
+                        hlod_loaders{.mesh = load_mesh, .texture = load_texture, .file = load_file},
+                        {},
+                        {},
+                        &error);
+                    reading = nullptr;
+                    if (!hlod && !error.empty())
+                    {
+                        // Not kept in the cache, so the next cook says so again.
+                        LOG_WRN(
+                            "cook: %s: cell '%s' gets no HLOD: %s", label.c_str(), cell.name.c_str(), error.c_str());
+                        error.clear();
+                        continue;
+                    }
+                    files.emplace();
+                    if (hlod)
+                    {
+                        gltf_document document;
+                        document.identity = "gltf:" + model;
+                        gltf_primitive primitive;
+                        primitive.key = document.identity + "#mesh0/prim0";
+                        primitive.geometry = std::move(hlod->mesh);
+                        document.primitives.push_back(std::move(primitive));
+                        gltf_node node;
+                        node.name = cell.name;
+                        node.primitives.push_back(0);
+                        document.nodes.push_back(std::move(node));
+                        document.root_nodes.push_back(0);
+                        files->model = write_cooked_model(document, source_root);
+                        if (hlod->textures)
+                        {
+                            files->textures.push_back(
+                                encode_ktx2_rgba8(hlod->textures->base_color, color_space::srgb, true));
+                            files->textures.push_back(
+                                encode_ktx2_rgba8(hlod->textures->normal, color_space::linear, true));
+                            files->textures.push_back(
+                                encode_ktx2_rgba8(hlod->textures->orm, color_space::linear, true));
+                        }
+                        files->color = hlod->base_color;
+                    }
+                    if (cache != nullptr)
+                    {
+                        nlohmann::json listed = nlohmann::json::array();
+                        for (const hlod_input& input : inputs)
+                        {
+                            listed.push_back({input.kind, input.path, input.guid});
+                        }
+                        const std::string text = listed.dump();
+                        cache->put(files_key(inputs), pack_hlod_files(*files));
+                        cache->put(inputs_key, std::as_bytes(std::span{text.data(), text.size()}));
+                    }
+                }
+                if (files->model.empty())
+                {
+                    continue;
+                }
+
                 if (database.find(model) != nullptr || database.find(scene_file) != nullptr)
                 {
                     LOG_ERR("cook: %s: the HLOD of cell '%s' would be written over the content's own %s",
@@ -1207,25 +1524,13 @@ namespace assets
                             name.c_str());
                     return give_up();
                 }
-                gltf_document document;
-                document.identity = "gltf:" + model;
-                gltf_primitive primitive;
-                primitive.key = document.identity + "#mesh0/prim0";
-                primitive.geometry = std::move(hlod->mesh);
-                document.primitives.push_back(std::move(primitive));
-                gltf_node node;
-                node.name = cell.name;
-                node.primitives.push_back(0);
-                document.nodes.push_back(std::move(node));
-                document.root_nodes.push_back(0);
-                const std::vector<std::byte> bytes = write_cooked_model(document, source_root);
                 asset_record record;
                 record.guid = id;
                 record.path = model;
                 record.importer = "model";
                 record.cooked = std::string{k_cooked_directory} + "/" + record.guid.to_string() + ".amodel";
                 written.push_back(output_root / core::os::utf8_path(record.cooked));
-                if (!write_bytes(written.back(), bytes.data(), bytes.size()))
+                if (!write_bytes(written.back(), files->model.data(), files->model.size()))
                 {
                     LOG_ERR("cook: %s: the HLOD of cell '%s' could not be written", label.c_str(), cell.name.c_str());
                     return give_up();
@@ -1235,22 +1540,23 @@ namespace assets
                 // which the manifest maps to the KTX2 files written here; the material draws with them in place of
                 // the mean colour.
                 nlohmann::ordered_json material_fields;
-                if (hlod->textures)
+                if (!files->textures.empty())
                 {
                     const struct
                     {
                         const char* kind;
                         const char* field;
-                        const image* pixels;
                         color_space space;
-                    } maps[] = {{"base_color", "albedo_map", &hlod->textures->base_color, color_space::srgb},
-                                {"normal", "normal_map", &hlod->textures->normal, color_space::linear},
-                                {"orm", "orm_map", &hlod->textures->orm, color_space::linear}};
+                    } maps[] = {{"base_color", "albedo_map", color_space::srgb},
+                                {"normal", "normal_map", color_space::linear},
+                                {"orm", "orm_map", color_space::linear}};
                     material_fields["base_color"] = {1.0, 1.0, 1.0, 1.0};
                     material_fields["roughness"] = 1.0;
                     material_fields["metalness"] = 1.0;
-                    for (const auto& map : maps)
+                    for (std::size_t map_index = 0; map_index < std::size(maps); ++map_index)
                     {
+                        const auto& map = maps[map_index];
+                        const std::vector<std::byte>& encoded = files->textures[map_index];
                         asset_record texture;
                         texture.guid = stable_guid(id.to_string() + "/" + map.kind);
                         texture.path = name + "." + map.kind + ".png";
@@ -1265,7 +1571,6 @@ namespace assets
                                     texture.path.c_str());
                             return give_up();
                         }
-                        const std::vector<std::byte> encoded = encode_ktx2_rgba8(*map.pixels, map.space, true);
                         written.push_back(output_root / core::os::utf8_path(texture.cooked));
                         if (encoded.empty() || !write_bytes(written.back(), encoded.data(), encoded.size()))
                         {
@@ -1281,7 +1586,7 @@ namespace assets
                 }
                 else
                 {
-                    const core::math::vec4& color = hlod->base_color;
+                    const core::math::vec4& color = files->color;
                     material_fields["base_color"] = {color.x, color.y, color.z, color.w};
                     material_fields["roughness"] = 1.0;
                 }
@@ -1470,53 +1775,6 @@ namespace assets
             }
             return bytes;
         }
-
-        // The version of what each processor makes, keyed into its derived data (assets/derived_data_cache.hpp):
-        // bump a processor's when its output changes for the same inputs, which retires every entry it made. A
-        // cooked model's format version is keyed besides.
-        std::uint32_t processor_version(std::string_view processor)
-        {
-            struct versioned
-            {
-                std::string_view processor;
-                std::uint32_t version;
-            };
-            static constexpr versioned versions[] = {
-                {"texture", 1},
-                {"virtual_texture", 1},
-                {"model", 4},
-                {"strings", 1},
-                {"reflection_capture", 1},
-                {"lightmap", 1},
-                {"irradiance_volume", 1},
-                {"fracture", 1},
-                {"ies_profile", 1},
-                {"navmesh", 1},
-                {"navvolume", 1},
-                {"audio", 1},
-                {"motion_database", 2},
-                {"animation_texture", 2},
-            };
-            for (const versioned& entry : versions)
-            {
-                if (entry.processor == processor)
-                {
-                    return entry.version;
-                }
-            }
-            return 0;
-        }
-
-        // The operating system, keyed into what a processor makes through the C library's maths (see the file
-        // comment of cook.hpp), so a cache shared across systems hands each one its own system's bytes.
-        constexpr std::string_view k_platform =
-#if defined(_WIN32)
-            "windows";
-#elif defined(__APPLE__)
-            "macos";
-#else
-            "linux";
-#endif
 
         // The key of what @p processor makes of the asset @p record, whose source is @p file, under the added
         // root of prefix @p prefix (empty for the game's own).
@@ -1970,6 +2228,7 @@ namespace assets
             into.motion_databases += unit.motion_databases;
             into.reflection_captures += unit.reflection_captures;
             into.hlods += unit.hlods;
+            into.hlods_reused += unit.hlods_reused;
             into.lightmaps += unit.lightmaps;
             into.irradiance_volumes += unit.irradiance_volumes;
             into.copied += unit.copied;
@@ -2372,7 +2631,8 @@ namespace assets
                 }
                 else if (record.importer == "world" && from == nullptr)
                 {
-                    std::optional<cooked_world> world = cook_world(file, record, database, source_root, record_root);
+                    std::optional<cooked_world> world =
+                        cook_world(file, record, database, source_root, record_root, options.cache);
                     if (world.has_value())
                     {
                         // A world's HLODs are its chunk's.
@@ -2389,6 +2649,7 @@ namespace assets
                         return;
                     }
                     unit.hlods += world->hlods;
+                    unit.hlods_reused += world->hlods_reused;
                     hlod_records.insert(hlod_records.end(),
                                         std::make_move_iterator(world->records.begin()),
                                         std::make_move_iterator(world->records.end()));
@@ -2574,6 +2835,12 @@ namespace assets
         if (options.cache != nullptr)
         {
             LOG_INF("cook: derived data cache: %zu hits, %zu misses", report.cache_hits, report.cache_misses);
+            if (report.hlods > 0)
+            {
+                LOG_INF("cook: %zu of %zu world cell HLODs unchanged, taken from the derived data cache",
+                        report.hlods_reused,
+                        report.hlods);
+            }
         }
         return report;
     }
