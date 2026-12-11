@@ -6,6 +6,7 @@
 #include <runtime/components/animated_instances_component.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <exception>
 #include <filesystem>
@@ -155,11 +156,19 @@ namespace runtime
 
     struct animated_instances_component::character_slot
     {
-        // The node placed where its instance stands, and the model's root
-        // under it, which carries the animator.
+        // The node placed where its instance stands, at the scene's root so
+        // a clone of the crowd's node copies none, and the model's root under
+        // it, which carries the animator.
         node_handle node;
         node_handle root;
         std::optional<std::size_t> instance;
+
+        // Whether both nodes still live: a character something destroyed is
+        // spawned again.
+        bool alive() const noexcept
+        {
+            return node.get() != nullptr && root.get() != nullptr;
+        }
     };
 
     struct animated_instances_component::state
@@ -193,8 +202,22 @@ namespace runtime
         std::optional<math::aabb> world_bounds;
 
         std::vector<character_slot> slots;
-        bool slots_requested{false};
+        // Whether a spawn of the pool waits for the scene's deferred
+        // commands, and whether the model gave no animator to spawn with.
+        bool spawn_pending{false};
+        bool spawn_failed{false};
+        // What each update's hand-off reuses: the free slots and the copies
+        // within reach, by distance.
+        std::vector<std::size_t> free_slots;
+        std::vector<std::pair<float, std::size_t>> nearest;
     };
+
+    namespace
+    {
+        // The keys of uploads made for sources handed over with no
+        // reference: one apiece, never reused.
+        std::atomic<std::uint64_t> next_source_key{1};
+    } // namespace
 
     animated_instances_component::animated_instances_component() : m_state(std::make_unique<state>()) {}
 
@@ -231,12 +254,22 @@ namespace runtime
     }
 
     void animated_instances_component::set_sources(std::shared_ptr<const assets::animation_texture> texture,
-                                                   std::shared_ptr<const rendering_engine::gltf_model> model_source)
+                                                   std::shared_ptr<const rendering_engine::gltf_model> model_source,
+                                                   std::string_view reference)
     {
         destroy_draws();
-        m_state->texture_key =
-            texture != nullptr ? "animated-instances:" + std::to_string(reinterpret_cast<std::uintptr_t>(texture.get()))
-                               : std::string{};
+        if (texture == nullptr)
+        {
+            m_state->texture_key.clear();
+        }
+        else if (!reference.empty())
+        {
+            m_state->texture_key = std::string{reference};
+        }
+        else
+        {
+            m_state->texture_key = "animated-instances:" + std::to_string(next_source_key.fetch_add(1));
+        }
         m_state->texture = std::move(texture);
         m_state->model = std::move(model_source);
         m_state->texture_tried = true;
@@ -263,6 +296,10 @@ namespace runtime
     std::size_t animated_instances_component::add_instance(
         const math::trs& placement, std::size_t clip, float speed, float time, bool loop)
     {
+        if (m_state->texture != nullptr && clip >= m_state->texture->clips.size())
+        {
+            return no_instance;
+        }
         instance data;
         data.placement = placement;
         data.clip = clip;
@@ -494,6 +531,16 @@ namespace runtime
         m_state->viewer = position;
     }
 
+    math::vec3 animated_instances_component::clip_velocity(std::size_t clip) const noexcept
+    {
+        if (m_state->texture == nullptr || clip >= m_state->texture->clips.size())
+        {
+            return math::vec3{};
+        }
+        // The model stands under the upright turn, so its drift does too.
+        return k_gltf_to_engine * m_state->texture->clips[clip].drift;
+    }
+
     void animated_instances_component::update_hand_offs(node& owner, const math::vec3& viewer)
     {
         state& s = *m_state;
@@ -501,7 +548,25 @@ namespace runtime
         {
             return;
         }
-        if (s.slots.size() < near_count && !s.slots_requested)
+
+        // A character something destroyed gives its copy back to the GPU and
+        // is spawned again.
+        std::size_t alive = 0;
+        for (character_slot& character : s.slots)
+        {
+            if (character.alive())
+            {
+                ++alive;
+                continue;
+            }
+            if (character.instance.has_value())
+            {
+                s.instances[*character.instance].slot.reset();
+                character.instance.reset();
+                mark_changed();
+            }
+        }
+        if (alive < near_count && !s.spawn_pending && !s.spawn_failed)
         {
             request_characters(owner);
         }
@@ -514,30 +579,40 @@ namespace runtime
             const math::vec4 placed = owner_matrix * math::vec4{data.placement.translation, 1.0f};
             return math::length(math::vec3{placed.x, placed.y, placed.z});
         };
+        // A copy is handed back no nearer than it is handed over, so it never
+        // goes back and forth at one distance.
+        const float release = std::max(release_distance, near_distance);
 
         for (std::size_t index = 0; index < s.instances.size(); ++index)
         {
             const instance& data = s.instances[index];
-            if (data.slot.has_value() && (s.slots[*data.slot].instance != index ||
-                                          distance_of(data) > release_distance || *data.slot >= near_count))
+            if (!data.slot.has_value())
+            {
+                continue;
+            }
+            if (*data.slot >= near_count || distance_of(data) > release)
             {
                 take_back(index);
             }
-        }
-
-        std::vector<std::size_t> free_slots;
-        for (std::size_t slot = 0; slot < std::min<std::size_t>(s.slots.size(), near_count); ++slot)
-        {
-            if (!s.slots[slot].instance.has_value() && s.slots[slot].root.get() != nullptr)
+            else
             {
-                free_slots.push_back(slot);
+                place_character(owner, index);
             }
         }
-        if (free_slots.empty())
+
+        s.free_slots.clear();
+        for (std::size_t slot = 0; slot < std::min<std::size_t>(s.slots.size(), near_count); ++slot)
+        {
+            if (!s.slots[slot].instance.has_value() && s.slots[slot].alive())
+            {
+                s.free_slots.push_back(slot);
+            }
+        }
+        if (s.free_slots.empty())
         {
             return;
         }
-        std::vector<std::pair<float, std::size_t>> nearest;
+        s.nearest.clear();
         for (std::size_t index = 0; index < s.instances.size(); ++index)
         {
             const instance& data = s.instances[index];
@@ -546,14 +621,20 @@ namespace runtime
                 const float distance = distance_of(data);
                 if (distance <= near_distance)
                 {
-                    nearest.emplace_back(distance, index);
+                    s.nearest.emplace_back(distance, index);
                 }
             }
         }
-        std::sort(nearest.begin(), nearest.end());
-        for (std::size_t taken = 0; taken < std::min(nearest.size(), free_slots.size()); ++taken)
+        // The nearest of them, as many as there are free characters.
+        const std::size_t taken = std::min(s.nearest.size(), s.free_slots.size());
+        if (taken < s.nearest.size())
         {
-            hand_to_character(nearest[taken].second, free_slots[taken]);
+            std::nth_element(
+                s.nearest.begin(), s.nearest.begin() + static_cast<std::ptrdiff_t>(taken), s.nearest.end());
+        }
+        for (std::size_t k = 0; k < taken; ++k)
+        {
+            hand_to_character(owner, s.nearest[k].second, s.free_slots[k]);
         }
     }
 
@@ -564,7 +645,7 @@ namespace runtime
         {
             return;
         }
-        m_state->slots_requested = true;
+        m_state->spawn_pending = true;
         owner_scene->defer(
             [handle = owner.handle()]
             {
@@ -580,33 +661,89 @@ namespace runtime
     void animated_instances_component::spawn_characters(node& owner)
     {
         state& s = *m_state;
+        s.spawn_pending = false;
         scene* owner_scene = owner.scene();
         if (owner_scene == nullptr || s.model == nullptr)
         {
             return;
         }
-        while (s.slots.size() < near_count)
+        // Up to the pool's count, in the place of any character that went.
+        for (std::size_t slot = 0; slot < near_count; ++slot)
         {
-            node& slot = owner_scene->create_node(core::string_id{"animated_instance_character"}, &owner);
-            slot.add_component<detail::animated_instances_model_holder>(
+            if (slot < s.slots.size() && s.slots[slot].alive())
+            {
+                continue;
+            }
+            // At the scene's root, placed where its copy stands as it is
+            // handed one, so the crowd's node holds none of the pool.
+            node& placed = owner_scene->create_node(core::string_id{"animated_instance_character"});
+            placed.add_component<detail::animated_instances_model_holder>(
                 detail::animated_instances_model_holder{s.model});
-            const std::vector<node*> roots = instantiate_gltf(*s.model, slot);
+            const std::vector<node*> roots = instantiate_gltf(*s.model, placed);
             character_slot made;
-            made.node = slot.handle();
+            made.node = placed.handle();
             if (!roots.empty() && roots.front()->get_component<animator_component>() != nullptr)
             {
                 made.root = roots.front()->handle();
             }
-            else
+            placed.set_active(false);
+            if (made.root.get() == nullptr)
             {
                 LOG_WRN("animated instances: the model '%s' has no animator to hand instances to", model.c_str());
+                owner_scene->destroy_node(placed);
+                s.spawn_failed = true;
+                return;
             }
-            slot.set_active(false);
-            s.slots.push_back(made);
+            if (slot < s.slots.size())
+            {
+                s.slots[slot] = made;
+            }
+            else
+            {
+                s.slots.push_back(made);
+            }
         }
     }
 
-    void animated_instances_component::hand_to_character(std::size_t index, std::size_t slot)
+    void animated_instances_component::place_character(node& owner, std::size_t index)
+    {
+        state& s = *m_state;
+        const instance& data = s.instances[index];
+        if (!data.slot.has_value())
+        {
+            return;
+        }
+        character_slot& character = s.slots[*data.slot];
+        node* target = character.node.get();
+        node* root = character.root.get();
+        const auto* animator = root != nullptr ? root->get_component<animator_component>() : nullptr;
+        if (target == nullptr || animator == nullptr)
+        {
+            return;
+        }
+        // A clip baked in place carries the copy on the spot: the character,
+        // whose animator plays the clip as authored, goes back by the travel
+        // its clip has taken it so far, so it stands where its copy does.
+        math::vec3 back{};
+        const std::size_t playing = animator->current_clip();
+        if (playing < animator->clips().size() && animator->clips()[playing] != nullptr)
+        {
+            const std::size_t clip = find_clip(animator->clips()[playing]->name());
+            if (clip != no_clip)
+            {
+                back = clip_velocity(clip) * -animator->current_time();
+            }
+        }
+        // The owner's matrix, the copy's placement and the step back, about
+        // the owner's own position, which the character's keeps in doubles.
+        const math::dvec3 origin = owner.world_position();
+        const math::trs pose = math::to_trs(math::relative_to(owner.world_matrix(), origin) *
+                                            math::to_mat4(data.placement) * math::translate(back));
+        target->transform.set_trs(pose);
+        target->transform.set_position(origin + math::dvec3{pose.translation});
+    }
+
+    void animated_instances_component::hand_to_character(node& owner, std::size_t index, std::size_t slot)
     {
         state& s = *m_state;
         instance& data = s.instances[index];
@@ -624,7 +761,10 @@ namespace runtime
             return;
         }
         animator->seek(clip_time(data));
-        target->transform.set_trs(data.placement);
+        data.fading = false;
+        data.slot = slot;
+        character.instance = index;
+        place_character(owner, index);
         if (scene* owner_scene = target->scene(); owner_scene != nullptr && owner_scene->is_traversing())
         {
             owner_scene->defer_set_active(*target, true);
@@ -633,9 +773,6 @@ namespace runtime
         {
             target->set_active(true);
         }
-        data.fading = false;
-        data.slot = slot;
-        character.instance = index;
         mark_changed();
     }
 
@@ -753,6 +890,12 @@ namespace runtime
         if (!active)
         {
             destroy_draws();
+            // The characters stand at the scene's root, so they go with the
+            // crowd only by being handed back.
+            for (std::size_t index = 0; index < m_state->instances.size(); ++index)
+            {
+                take_back(index);
+            }
         }
     }
 
