@@ -293,6 +293,56 @@ namespace
             return value.as<sol::table>().size();
         }
 
+        std::vector<std::string> fields(std::string_view path) const override
+        {
+            std::vector<std::string> out;
+            if (m_alive.expired())
+            {
+                return out;
+            }
+            sol::table at = m_data;
+            if (!path.empty())
+            {
+                std::optional<sol::table> parent;
+                std::string_view last;
+                if (!walk(path, parent, last))
+                {
+                    return out;
+                }
+                const sol::object value = field(*parent, last);
+                if (value.get_type() != sol::type::table)
+                {
+                    return out;
+                }
+                at = value.as<sol::table>();
+            }
+            // The named fields a binding reads or walks into, sorted, then the elements of the array part by number. A
+            // name a path cannot reach is left out: digits alone, which a path reads as an element's number, or one
+            // with a dot, which a path splits.
+            for (const auto& [key, value] : at)
+            {
+                const sol::type type = value.get_type();
+                const bool listed = type == sol::type::boolean || type == sol::type::number ||
+                                    type == sol::type::string || type == sol::type::table;
+                if (key.get_type() != sol::type::string || !listed)
+                {
+                    continue;
+                }
+                std::string name = key.as<std::string>();
+                if (!name.empty() && name.find('.') == std::string::npos && !index_of(name).has_value())
+                {
+                    out.push_back(std::move(name));
+                }
+            }
+            std::sort(out.begin(), out.end());
+            const std::size_t elements = at.size();
+            for (std::size_t index = 1; index <= elements; ++index)
+            {
+                out.push_back(std::to_string(index));
+            }
+            return out;
+        }
+
     private:
         /** @brief @p part as an array index: digits alone, the way a path names a collection's element. */
         static std::optional<std::int64_t> index_of(std::string_view part)

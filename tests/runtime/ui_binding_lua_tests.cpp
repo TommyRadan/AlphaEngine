@@ -3,9 +3,11 @@
 
 #include <doctest/doctest.h>
 
+#include <memory>
 #include <optional>
 #include <string>
 #include <variant>
+#include <vector>
 
 #include <core/input.hpp>
 #include <rendering_engine/ui/document.hpp>
@@ -19,6 +21,7 @@
 #include <runtime/scene_manager.hpp>
 #include <runtime/scripting/lua_behavior.hpp>
 #include <runtime/scripting/script_host.hpp>
+#include <runtime/ui_binding.hpp>
 #include <tests/support/test_support.hpp>
 
 // A UI document bound to a Lua view model: the engine constructed without init, with its input, its script host and
@@ -46,6 +49,9 @@ function binding:on_start()
         volume = 0.5,
         profile = { name = "Ada" },
         party = { { id = "k", name = "Knight" }, { id = "m", name = "Mage" } },
+        -- Names a path cannot reach: digits alone read as an element's number, a dot splits the path.
+        ["7"] = "seven",
+        ["a.b"] = 1,
     })
     self.document = self.node:load_ui(self.path)
     self.document:set_view_model(self.model)
@@ -117,8 +123,20 @@ TEST_CASE("ui binding: a Lua view model drives a document's widgets, and their c
 
     f.engine.scenes->update();
     f.engine.scenes->apply_deferred();
-    CHECK(property<float>(*behavior, "fields") == 3.0f);
+    CHECK(property<float>(*behavior, "fields") == 5.0f);
     CHECK(property<bool>(*behavior, "refused"));
+
+    // Its fields as a tool lists them: named ones a path reaches, sorted, a collection's elements by number.
+    auto* holder_of_model = owner.get_component<runtime::ui_document_component>();
+    REQUIRE(holder_of_model != nullptr);
+    REQUIRE(holder_of_model->documents.size() == 1);
+    const std::shared_ptr<runtime::ui_view_model>& model = holder_of_model->documents.front()->model;
+    REQUIRE(model != nullptr);
+    CHECK(model->fields() == std::vector<std::string>{"party", "profile", "volume"});
+    CHECK(model->fields("profile") == std::vector<std::string>{"name"});
+    CHECK(model->fields("party") == std::vector<std::string>{"1", "2"});
+    CHECK(model->fields("party.1") == std::vector<std::string>{"id", "name"});
+    CHECK(model->fields("volume").empty());
 
     auto* holder = owner.get_component<runtime::ui_document_component>();
     REQUIRE(holder != nullptr);
