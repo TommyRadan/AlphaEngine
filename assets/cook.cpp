@@ -1051,15 +1051,59 @@ namespace assets
             if (!layout->objects.empty())
             {
                 const std::filesystem::path objects_scene = source_of(layout->objects);
-                const std::vector<scene_object_source> objects = read_scene_object_files(objects_scene);
+                const std::string directory = stem + ".partition/";
+                // Its streamed terrains cut into a tile per cell first, the tiles' maps written beside the cells,
+                // under streamed/, and kept for the HLODs, which read them as they read the content's.
+                std::vector<world_partition_file> tile_files;
+                const std::optional<std::vector<scene_object_source>> tiled =
+                    cut_streamed_objects(edited,
+                                         read_scene_object_files(objects_scene),
+                                         load_file,
+                                         directory + "streamed",
+                                         tile_files,
+                                         &error);
+                if (!tiled)
+                {
+                    LOG_ERR("cook: %s cannot be partitioned: %s", label.c_str(), error.c_str());
+                    return std::nullopt;
+                }
+                const std::vector<scene_object_source>& objects = *tiled;
+                for (world_partition_file& made : tile_files)
+                {
+                    if (database.find(made.path) != nullptr)
+                    {
+                        LOG_ERR("cook: %s: its partition would be written over the content's own %s",
+                                label.c_str(),
+                                made.path.c_str());
+                        return give_up();
+                    }
+                    written.push_back(output_root / core::os::utf8_path(made.path));
+                    if (!write_bytes(written.back(), made.bytes.data(), made.bytes.size()))
+                    {
+                        LOG_ERR("cook: %s: %s could not be written", label.c_str(), made.path.c_str());
+                        return give_up();
+                    }
+                    if (made.path.ends_with(".png"))
+                    {
+                        try
+                        {
+                            textures[made.path] =
+                                image{reinterpret_cast<const uint8_t*>(made.bytes.data()), made.bytes.size()};
+                        }
+                        catch (const std::exception&)
+                        {
+                            textures[made.path] = std::nullopt;
+                        }
+                    }
+                    files[made.path] = std::move(made.bytes);
+                }
                 std::optional<world_partition> partition =
                     partition_world(edited, objects, mesh_object_bounds(load_mesh), &error);
                 if (!partition)
                 {
                     LOG_ERR("cook: %s cannot be partitioned: %s", label.c_str(), error.c_str());
-                    return std::nullopt;
+                    return give_up();
                 }
-                const std::string directory = stem + ".partition/";
                 // Writes the whole scene of the objects @p members as @p path; false, logged, when it cannot.
                 const auto write_scene = [&](const std::string& path, const std::vector<std::size_t>& members) -> bool
                 {

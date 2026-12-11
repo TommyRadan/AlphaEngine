@@ -52,6 +52,7 @@ target_sources(alpha_tests PRIVATE
     surface_cards_tests.cpp
     terrain_edit_tests.cpp
     terrain_tests.cpp
+    terrain_tiles_tests.cpp
     text_shaping_tests.cpp
     texture_decode_tests.cpp
     virtual_texture_tests.cpp

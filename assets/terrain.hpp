@@ -53,6 +53,18 @@ namespace assets
 
         /** @brief @ref resolution × @ref resolution samples, 0 the bottom of the terrain and 65535 its top. */
         std::vector<uint16_t> samples;
+        /**
+         * @brief The samples one step beyond each edge, empty for none:
+         *        @ref resolution each for the column west of the first
+         *        column, the column east of the last, the row north of the
+         *        first and the row south of the last, in that order, each
+         *        from its first row or column.
+         *
+         * A tile of a terrain cut into tiles (assets/terrain_tiles.hpp)
+         * carries its neighbours' samples here, so its normals along an edge
+         * it shares are the ones its neighbour finds there.
+         */
+        std::vector<uint16_t> apron;
 
         /** @brief Whether the heightmap holds a grid of at least 2 × 2 samples. */
         bool valid() const noexcept
@@ -71,7 +83,44 @@ namespace assets
          *        the terrain's tiles are (@ref build_terrain_tile).
          */
         float sample(float column, float row) const noexcept;
+
+        /** @brief Whether the heightmap carries the samples beyond its edges (@ref apron). */
+        bool has_apron() const noexcept
+        {
+            return valid() && apron.size() == static_cast<std::size_t>(resolution) * 4u;
+        }
+
+        /**
+         * @brief The sample at (@p column, @p row), each in [-1, resolution]:
+         *        a sample beyond an edge from the @ref apron (a corner from
+         *        the nearer of its two), or the nearest edge sample without
+         *        one.
+         */
+        uint16_t at_beyond(int64_t column, int64_t row) const noexcept;
+
+        /**
+         * @brief @ref sample over the grid widened by the @ref apron, each
+         *        coordinate clamped to [-1, resolution]; @ref sample when the
+         *        heightmap has none.
+         */
+        float sample_beyond(float column, float row) const noexcept;
     };
+
+    /**
+     * @brief @p padded, a grid of (n + 2)² samples, as a heightmap of its
+     *        inner n² samples with its outer ring as the @ref heightmap::apron:
+     *        the form a tile's heightmap file is written in. Nothing for a
+     *        padded grid smaller than 4 × 4.
+     */
+    ALPHA_API std::optional<heightmap> unpad_heightmap(const heightmap& padded);
+
+    /**
+     * @brief @p heights with its @ref heightmap::apron as a ring around it,
+     *        a grid of (n + 2)² samples, the corners repeating their nearer
+     *        edge's; the edge samples repeated where it has no apron. The
+     *        inverse of @ref unpad_heightmap.
+     */
+    ALPHA_API heightmap pad_heightmap(const heightmap& heights);
 
     /** @brief Whether @p file_name names a raw heightmap (@c .r16), as opposed to a PNG one. */
     ALPHA_API bool is_raw_heightmap(std::string_view file_name);
@@ -119,6 +168,13 @@ namespace assets
         const heightmap* heights{nullptr};
         float size{0.0f};
         float height_scale{0.0f};
+        /**
+         * @brief The edges it shares with another terrain's, of
+         *        @ref terrain_edge: a tile of a terrain cut into tiles
+         *        (assets/terrain_tiles.hpp), whose tiles hang a skirt along
+         *        them as along an edge inside the terrain.
+         */
+        uint8_t joined_edges{0};
 
         /** @brief Whether the view names a valid heightmap over a positive size. */
         bool valid() const noexcept;
@@ -142,9 +198,17 @@ namespace assets
         float height(float x, float y) const noexcept;
 
         /**
+         * @brief @ref height, a point up to a sample spacing off the terrain
+         *        taking the heightmap's samples beyond its edges
+         *        (@ref heightmap::sample_beyond) where it has them.
+         */
+        float height_beyond(float x, float y) const noexcept;
+
+        /**
          * @brief The unit normal of the surface at (@p x, @p y), from the
-         *        heights a sample spacing to either side; +Z for an invalid
-         *        view.
+         *        heights a sample spacing to either side, kept on the terrain
+         *        but where the heightmap carries the samples beyond its edges
+         *        (@ref heightmap::apron); +Z for an invalid view.
          */
         core::math::vec3 normal(float x, float y) const noexcept;
     };

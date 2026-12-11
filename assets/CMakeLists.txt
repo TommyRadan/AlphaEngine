@@ -134,6 +134,8 @@ target_sources(alpha_assets PRIVATE
     terrain.hpp
     terrain_edit.cpp
     terrain_edit.hpp
+    terrain_tiles.cpp
+    terrain_tiles.hpp
     text_shaping.cpp
     text_shaping.hpp
     texture_decode.cpp
