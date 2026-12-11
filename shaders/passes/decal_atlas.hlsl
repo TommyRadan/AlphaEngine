@@ -6,7 +6,9 @@
 // own sampling state. Drawn over the shared fullscreen triangle, whose
 // texture coordinates step one texel of the level per pixel, so the
 // source's own mip chain filters it down to the level's size. A missing
-// map is bound as a one-texel constant.
+// map is bound as a one-texel constant. The path tracer's map array
+// (rendering_engine::path_tracing_map_array) resamples its materials' maps
+// into its layers through the same draw.
 
 #include "include/bindings.hlsli"
 #include "include/fullscreen.hlsli"

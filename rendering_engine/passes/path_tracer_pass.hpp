@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include <rendering_engine/gpu/handle.hpp>
@@ -15,6 +16,7 @@
 namespace rendering_engine
 {
     struct render_world;
+    class path_tracing_map_array;
     class ray_tracing_scene;
 
     /** @brief How the reference path tracer traces. */
@@ -30,6 +32,12 @@ namespace rendering_engine
         uint32_t seed{1};
         /** @brief How far off a surface a ray starts, in world units. */
         float ray_bias{0.001f};
+        /**
+         * @brief Whether the hits read their maps from the map array
+         *        (@c path_tracing_map_array) even where the device has the
+         *        bindless tier.
+         */
+        bool map_array{false};
     };
 
     /**
@@ -53,13 +61,16 @@ namespace rendering_engine
      * tonemaps as usual, so @c --screenshot captures it.
      *
      * It runs on every backend with compute: five storage buffers, no ray
-     * queries, atomics or bindless textures. Where the device has the
-     * bindless tier, each hit also samples its standard material's albedo,
-     * normal, metalness (or packed), roughness and emissive maps through
-     * the tables (@c PATH_TRACE_MAPS), at the texture coordinates the hit
-     * interpolates and turned through the tangent frame they span, read
-     * from a sixth buffer; elsewhere it reads the factors alone and says
-     * so once. Handed the renderer's
+     * queries, atomics or bindless textures. Each hit also samples its
+     * standard material's albedo, normal, metalness (or packed), roughness
+     * and emissive maps (@c PATH_TRACE_MAPS), at the texture coordinates the
+     * hit interpolates and turned through the tangent frame they span, read
+     * from a sixth buffer: through the bindless tables where the device has
+     * them, else (or with @ref path_tracer_settings::map_array) from a
+     * texture array every map the traced materials read is resampled into
+     * (@c PATH_TRACE_MAP_ARRAY, @c path_tracing_map_array), its layers drawn
+     * at the head of the pass's record; where neither can be built it reads
+     * the factors alone and says so once. Handed the renderer's
      * ray-tracing scene (on a device with ray queries, built with its
      * surfaces), it walks that through inline ray queries instead
      * (@c PATH_TRACE_RAY_QUERY), each instance's material uploaded in the
@@ -107,10 +118,16 @@ namespace rendering_engine
             return m_supported;
         }
 
-        /** @brief Whether its hits sample their materials' maps through the bindless tables. */
+        /** @brief Whether its hits sample their materials' maps. */
         bool reads_maps() const noexcept
         {
             return m_maps;
+        }
+
+        /** @brief Whether they read them from the map array rather than through the bindless tables. */
+        bool reads_map_array() const noexcept
+        {
+            return m_map_array != nullptr;
         }
 
         /**
@@ -152,6 +169,7 @@ namespace rendering_engine
         };
 
         bool make_kernel(bool hardware, bool maps, kernel& out);
+        bool make_kernels(bool maps);
         path_tracing_map_resolver map_resolver() const;
         void update_scene(bool build);
         bool update_instance_materials();
@@ -168,6 +186,9 @@ namespace rendering_engine
         // bindless one.
         bool m_maps{false};
         gpu::bind_group_layout m_empty_layout{};
+        // The array the maps are resampled into, where they are read from one.
+        std::unique_ptr<path_tracing_map_array> m_map_array;
+        uint64_t m_frame{0};
 
         kernel m_software_kernel{};
         gpu::shader_module m_resolve_vertex{};

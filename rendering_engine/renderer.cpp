@@ -541,6 +541,7 @@ void rendering_engine::renderer::init(const render_services& services)
     {
         path_tracer_settings tracer{};
         tracer.samples = graphics.path_tracer;
+        tracer.map_array = graphics.path_tracer_map_array;
         path_tracer = std::make_unique<path_tracer_pass>(device,
                                                          m_world,
                                                          tracer,

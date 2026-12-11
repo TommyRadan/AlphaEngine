@@ -42,9 +42,15 @@
 // path_tracing_texcoord), at its index in the hierarchy's order, or for
 // the hardware scene at its geometry's first triangle plus its primitive,
 // its frame there in object space.
+//
+// With PATH_TRACE_MAP_ARRAY as well the maps are read from the texture
+// array they were resampled into (rendering_engine::path_tracing_map_array)
+// in place of the bindless tables: a record names each map's layer and its
+// wrap modes (rendering_engine::path_tracing_wrap_word), and the hit's
+// texture coordinates are wrapped as those name before the layer is read.
 
 #include "include/bindings.hlsli"
-#ifdef PATH_TRACE_MAPS
+#if defined(PATH_TRACE_MAPS) && !defined(PATH_TRACE_MAP_ARRAY)
 #include "include/bindless.hlsli"
 #endif
 #include "include/path_tracing_brdf.hlsli"
@@ -133,6 +139,10 @@ struct Surface
 [[vk::binding(6 + BINDING_SAMPLER_OFFSET, 0)]] SamplerState u_sky_sampler;
 #ifdef PATH_TRACE_MAPS
 [[vk::binding(8, 0)]] StructuredBuffer<float4> u_texcoords;
+#endif
+#ifdef PATH_TRACE_MAP_ARRAY
+[[vk::binding(9, 0)]] Texture2DArray u_map_array;
+[[vk::binding(9 + BINDING_SAMPLER_OFFSET, 0)]] SamplerState u_map_array_sampler;
 #endif
 
 float3 sky_radiance(float3 direction)
@@ -386,6 +396,31 @@ bool has_map(Material record, uint map)
     return (record.maps2.z & (1u << map)) != 0u;
 }
 
+#ifdef PATH_TRACE_MAP_ARRAY
+// @p x wrapped as an assets::texture_wrap: repeat, clamp to the edge, or
+// repeat with every other tile mirrored.
+float wrap_coordinate(float x, uint mode)
+{
+    if (mode == 1u)
+    {
+        return saturate(x);
+    }
+    if (mode == 2u)
+    {
+        float t = frac(x * 0.5) * 2.0;
+        return t <= 1.0 ? t : 2.0 - t;
+    }
+    return frac(x);
+}
+
+float4 sample_map(Material record, uint map, float2 uv)
+{
+    uint layer = map_word(record, 2u * map);
+    uint wrap = map_word(record, 2u * map + 1u);
+    float2 wrapped = float2(wrap_coordinate(uv.x, wrap & 3u), wrap_coordinate(uv.y, (wrap >> 2u) & 3u));
+    return u_map_array.SampleLevel(u_map_array_sampler, float3(wrapped, float(layer)), 0.0);
+}
+#else
 float4 sample_map(Material record, uint map, float2 uv)
 {
     uint textureIndex = map_word(record, 2u * map);
@@ -393,6 +428,7 @@ float4 sample_map(Material record, uint map, float2 uv)
     return bindless_textures_2d[NonUniformResourceIndex(textureIndex)].SampleLevel(
         bindless_samplers[NonUniformResourceIndex(samplerIndex)], uv, 0.0);
 }
+#endif
 
 // The hit's material, emission and shading normal with its maps read:
 // @p normal faces the ray and stays the geometric normal where the

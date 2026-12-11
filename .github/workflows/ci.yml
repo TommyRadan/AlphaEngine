@@ -1595,9 +1595,12 @@ jobs:
       # the same bytes. The two traversals then trace the area shadow fixture,
       # whose images must agree within a PSNR and SSIM, and the textured
       # fixture (tests/fixtures/path_tracer_textured), whose hits read their
-      # maps through the bindless tables: check_textured.py fails unless the
-      # floor shows its albedo map's checker and the box its emissive map's
-      # stripes, and the two images must agree as well.
+      # maps through the bindless tables and, with --path-trace-map-array,
+      # from the texture array they are resampled into, as a device without
+      # the tables reads them: check_textured.py fails unless the floor shows
+      # its albedo map's checker and the box its emissive map's stripes, and
+      # each array image must agree with the bindless one of its traversal,
+      # and the two traversals with each other.
       - name: Check the path tracer's white furnace and its two traversals
         if: matrix.name == 'linux-gcc-tools'
         timeout-minutes: 10
@@ -1630,6 +1633,13 @@ jobs:
             trace --project traced-textured --frames 70 --path-trace 64 --path-trace-traversal "${traversal}" \
               --screenshot "textured-${traversal}.png" 2>&1 | tee "textured-${traversal}.log"
             python3 tests/fixtures/path_tracer_textured/check_textured.py "textured-${traversal}.png"
+            trace --project traced-textured --frames 70 --path-trace 64 --path-trace-traversal "${traversal}" \
+              --path-trace-map-array --screenshot "textured-array-${traversal}.png" 2>&1 | \
+              tee "textured-array-${traversal}.log"
+            grep -q 'from a texture array' "textured-array-${traversal}.log"
+            python3 tests/fixtures/path_tracer_textured/check_textured.py "textured-array-${traversal}.png"
+            python3 scripts/compare_capture.py metric "textured-${traversal}.png" "textured-array-${traversal}.png" \
+              --min-psnr 30 --min-ssim 0.9
           done
           python3 scripts/compare_capture.py metric textured-software.png textured-hardware.png --min-psnr 30 --min-ssim 0.9
       # Double-precision positions (tests/fixtures/far_crate): a camera
