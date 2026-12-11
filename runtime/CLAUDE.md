@@ -591,7 +591,9 @@ whose time and cell counts, in all and grid by grid, `world_streamer::stats` hol
 it streams from loose content or a cooked archive alike.
 Tools read the layout and every cell's state (`world_streamer::layout`, `cells`), and Lua does through the `world` table.
 A world is edited as one scene when it names its `objects` (`assets/world_partition.hpp`): each object's root carries a `world_object_component` (`"world_object"`: its `grid`, or `always_loaded`, and the `data_layers` it belongs to),
-and a partition — an editor's save, Lua's `world.partition(path)`, and the cook again — sorts the objects into the cells of their grids and the persistent level, which then stream as cells written one by one.
+and a partition — an editor's save, Lua's `world.partition(path)`, and the cook again — sorts the objects into the cells of their grids and the persistent level, which then stream as cells written one by one;
+a streamed terrain is cut first into a tile per cell (`assets/terrain_tiles.hpp`), each a `terrain_component` of its own that loads and unloads with its cell, with its own heightfield collider, its heightmap's apron giving the normals its neighbour gives along their shared edge (`terrain_component::set_apron`), skirts along the edges it shares (`joined_edges`) hiding the cracks against a neighbour drawn at another level of detail, the tiles' levels picked by the same rule from the same leaf size, and its layers and a shared virtual albedo placed in the whole terrain's texture space (`source_size`, `source_offset`);
+a streamed foliage layer's plants are split among the cells the same way, each cell's `foliage_component` naming a `.foliage` file of the plants standing in it, which load and unload with the cell, their colliders with them.
 
 `runtime::instantiate_ui` (`runtime/ui_instance.hpp`) builds a UI document's widgets (`rendering_engine/ui/document.hpp`, read with `load_ui_document`) as nodes under a node,
 one per widget with its panel or label, and returns them by name (`ui_instance::find`, `element`), so a behaviour binds its callbacks to them right after;

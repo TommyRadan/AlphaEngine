@@ -60,7 +60,10 @@ namespace runtime
      * and holes included, or, with no terrain, over the description's area
      * on level ground; a terrain whose maps are set again scatters them
      * again. Scene files save the description and the plants' file by the
-     * reference each was set from, a GUID or a path, and the wind.
+     * reference each was set from, a GUID or a path, and the wind. A layer
+     * of a streamed world is cut into a layer per cell of its grid, each
+     * naming a file of the plants that stand in its cell
+     * (assets/world_partition.hpp), so its plants load with their cells.
      *
      * The render extraction (@ref extract) brings the plants' draws in
      * @c owner.scene()->world() up to the active camera each frame: on the

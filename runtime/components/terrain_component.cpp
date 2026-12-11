@@ -150,6 +150,10 @@ runtime::terrain_component runtime::terrain_component::clone() const
     copy.height_scale = height_scale;
     copy.lod_distance = lod_distance;
     copy.casts_shadow = casts_shadow;
+    copy.joined_edges = joined_edges;
+    copy.source_size = source_size;
+    copy.source_offset = source_offset;
+    copy.m_apron = m_apron;
     copy.set_heightmap(heightmap(), m_heightmap_reference);
     copy.set_splat_map(m_splat, m_splat_reference);
     copy.m_layers = m_layers;
@@ -223,6 +227,13 @@ bool runtime::terrain_component::set_heightmap(const std::string& reference, con
 
 void runtime::terrain_component::set_heightmap(assets::heightmap heights, std::string reference)
 {
+    if (m_apron && heights.valid() && !heights.has_apron())
+    {
+        if (std::optional<assets::heightmap> inner = assets::unpad_heightmap(heights))
+        {
+            heights = std::move(*inner);
+        }
+    }
     m_heights = std::make_shared<assets::heightmap>(std::move(heights));
     m_heightmap_reference = m_heights->valid() ? std::move(reference) : std::string{};
     m_heights_dirty = true;
@@ -528,7 +539,8 @@ bool runtime::terrain_component::refresh_composed_albedo(const engine_services& 
         m_composed = false;
         return had;
     }
-    const composed_inputs inputs{m_maps_revision, m_layer_paths, m_layers, size, virtual_texels_per_metre};
+    const core::math::vec2 origin = source_offset * (source_size > 0.0f ? source_size : size);
+    const composed_inputs inputs{m_maps_revision, m_layer_paths, m_layers, size, virtual_texels_per_metre, origin};
     if (m_composed && m_composed_from == inputs)
     {
         return false;
@@ -561,7 +573,7 @@ bool runtime::terrain_component::refresh_composed_albedo(const engine_services& 
         }
     }
     std::shared_ptr<const rendering_engine::terrain_composite_source> source =
-        rendering_engine::make_terrain_composite_source(m_splat, layers, m_layers.colors, m_layers.scale, size);
+        rendering_engine::make_terrain_composite_source(m_splat, layers, m_layers.colors, m_layers.scale, size, origin);
     const assets::virtual_texture_layout shape = *layout;
     m_composed_albedo = cache.virtual_textures().create(
         shape,
@@ -576,9 +588,37 @@ const std::string& runtime::terrain_component::layer_albedo_path(uint32_t layer)
     return m_layer_paths[std::min(layer, rendering_engine::terrain_layer_count - 1u)];
 }
 
+void runtime::terrain_component::set_apron(bool apron)
+{
+    if (apron == m_apron)
+    {
+        return;
+    }
+    m_apron = apron;
+    if (m_heights == nullptr || !m_heights->valid())
+    {
+        return;
+    }
+    std::optional<assets::heightmap> changed;
+    if (apron && !m_heights->has_apron())
+    {
+        changed = assets::unpad_heightmap(*m_heights);
+    }
+    else if (!apron && m_heights->has_apron())
+    {
+        changed = assets::pad_heightmap(*m_heights);
+    }
+    if (changed.has_value())
+    {
+        m_heights = std::make_shared<assets::heightmap>(std::move(*changed));
+        m_heights_dirty = true;
+        m_maps_revision = next_revision();
+    }
+}
+
 assets::terrain_heightfield runtime::terrain_component::heightfield() const noexcept
 {
-    return assets::terrain_heightfield{m_heights.get(), size, height_scale};
+    return assets::terrain_heightfield{m_heights.get(), size, height_scale, joined_edges};
 }
 
 bool runtime::terrain_component::is_hole(float x, float y) const noexcept
@@ -646,6 +686,7 @@ void runtime::terrain_component::prepare(const engine_services& services)
         m_layer_textures_dirty = true;
         m_virtual_albedo_dirty = true;
         m_applied_layers.reset();
+        m_applied_texture_space = {};
     }
 
     if (m_splat_dirty)
@@ -762,15 +803,31 @@ void runtime::terrain_component::prepare(const engine_services& services)
         }
         (void)m_material->set_vector(names::layer_scale, m_layers.scale);
         (void)m_material->set_vector(names::layer_roughness, m_layers.roughness);
-        (void)m_material->set_vector(names::terrain, core::math::vec4{size, 0.0f, 0.0f, 0.0f});
         m_applied_layers = m_layers;
     }
 
-    if (m_heights_dirty || m_applied_size != size || m_applied_height_scale != height_scale)
+    // The whole terrain's side and where this one lies in its texture space,
+    // so the layers tile across a tile as across the terrain it was cut from.
+    // A composed albedo covers this terrain alone, with the layers already
+    // placed in the whole one's space, so it is sampled in its own.
+    const bool own_space = m_virtual_albedo == nullptr && m_composed_albedo != nullptr;
+    const float whole = source_size > 0.0f && !own_space ? source_size : size;
+    const core::math::vec4 texture_space =
+        own_space ? core::math::vec4{size, 0.0f, 0.0f, 1.0f}
+                  : core::math::vec4{whole, source_offset.x, source_offset.y, whole > 0.0f ? size / whole : 1.0f};
+    if (texture_space != m_applied_texture_space)
+    {
+        m_applied_texture_space = texture_space;
+        (void)m_material->set_vector(names::terrain, texture_space);
+    }
+
+    if (m_heights_dirty || m_applied_size != size || m_applied_height_scale != height_scale ||
+        m_applied_joined_edges != joined_edges)
     {
         m_heights_dirty = false;
         m_applied_size = size;
         m_applied_height_scale = height_scale;
+        m_applied_joined_edges = joined_edges;
         m_pending_samples = {};
         m_renderer.set_heightfield(heightfield());
     }

@@ -24,6 +24,7 @@
 #include <runtime/scene_manager.hpp>
 #include <runtime/scene_serializer.hpp>
 #include <tests/support/material_fixture.hpp>
+#include <tests/support/test_support.hpp>
 
 namespace
 {
@@ -262,5 +263,52 @@ TEST_CASE("terrain component: brushes edit its maps, note the samples they reach
     CHECK(terrain->maps_revision() != maps);
     CHECK_FALSE(terrain->edited_since(before_hole).has_value());
     CHECK_FALSE(terrain->has_holes());
+    scenes.quit();
+}
+
+TEST_CASE("terrain component: a tile reads its heightmap's ring as the samples beyond its edges, and saves the fields")
+{
+    tests::temporary_directory directory;
+    // The slope's samples inside a ring of one more step down the slope on each side.
+    assets::heightmap padded;
+    padded.resolution = 5;
+    padded.samples = {1,     2,  3,  4, 5,     10,    0,  32768, 65535, 11, 20, 0, 32768,
+                      65535, 21, 30, 0, 32768, 65535, 31, 6,     7,     8,  9,  99};
+    directory.write_file("terrain/tile.heightmap.r16", raw_file(padded));
+    const std::string scene_text = R"({"format": "alphaengine.scene", "version": 4, "nodes": [{"id": 1, "name": "tile",
+        "parent": null, "active": true, "transform": {"position": [0, 0, 0], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]},
+        "components": [{"type": "terrain", "fields": {"apron": true, "heightmap": ")" +
+                                   (directory.path() / "terrain/tile.heightmap.r16").generic_string() +
+                                   R"(", "size": 100, "height_scale": 10, "joined_edges": 3, "source_size": 300,
+                                   "source_offset": [0.5, 0.25]}}]}]})";
+    directory.write_file("tile.scene.json", scene_text);
+
+    rendering_engine::render_world world;
+    runtime::scene_manager scenes{world};
+    scenes.init();
+    runtime::scene* loaded = runtime::load_scene(scenes, (directory.path() / "tile.scene.json").generic_string());
+    REQUIRE(loaded != nullptr);
+    runtime::node* tile = loaded->find(core::string_id{"tile"});
+    REQUIRE(tile != nullptr);
+    const runtime::terrain_component* terrain = tile->get_component<runtime::terrain_component>();
+    REQUIRE(terrain != nullptr);
+    CHECK(terrain->apron());
+    REQUIRE(terrain->heightmap().resolution == 3u);
+    CHECK(terrain->heightmap().samples == slope().samples);
+    CHECK(terrain->heightmap().has_apron());
+    CHECK(terrain->heightmap().at_beyond(-1, 0) == 10);
+    CHECK(terrain->heightmap().at_beyond(3, 2) == 31);
+    CHECK(terrain->joined_edges == 3u);
+    CHECK(terrain->source_size == doctest::Approx(300.0f));
+    CHECK(terrain->source_offset.x == doctest::Approx(0.5f));
+    CHECK(terrain->heightfield().joined_edges == 3u);
+
+    // Turning the apron off puts the ring back around the samples, as the file has it but for its corners.
+    runtime::terrain_component copy = terrain->clone();
+    copy.set_apron(false);
+    REQUIRE(copy.heightmap().resolution == 5u);
+    CHECK(copy.heightmap().at(1, 1) == 0);
+    CHECK(copy.heightmap().at(0, 1) == 10);
+    CHECK(copy.heightmap().at(2, 0) == 3);
     scenes.quit();
 }

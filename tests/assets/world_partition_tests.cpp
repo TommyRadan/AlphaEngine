@@ -3,12 +3,22 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <string>
 #include <vector>
 
+#include <nlohmann/json.hpp>
+
+#include <assets/foliage.hpp>
+#include <assets/foliage_layer.hpp>
+#include <assets/hlod_build.hpp>
 #include <assets/scene_objects.hpp>
+#include <assets/terrain.hpp>
 #include <assets/world_layout.hpp>
 #include <assets/world_partition.hpp>
 #include <core/math/dvec3.hpp>
@@ -286,4 +296,238 @@ TEST_CASE("world partition: a world file's layered parts are written as scenes o
     REQUIRE_MESSAGE(lamp.has_value(), error);
     CHECK(lamp->find("lamp") != std::string::npos);
     CHECK_FALSE(std::filesystem::exists(directory.path() / "world/main.cells/props_0_0.scene.json"));
+}
+
+TEST_CASE("world partition: a streamed terrain is cut into a tile per cell, each landing in its own")
+{
+    assets::heightmap heights;
+    heights.resolution = 9;
+    for (uint32_t i = 0; i < 81; ++i)
+    {
+        heights.samples.push_back(static_cast<uint16_t>(i * 100));
+    }
+    const std::vector<std::byte> height_bytes = assets::encode_heightmap(heights, "terrain/ground.r16");
+    const assets::hlod_file_loader load = [&height_bytes](const std::string& path,
+                                                          const std::string&) -> const std::vector<std::byte>*
+    { return path == "terrain/ground.r16" ? &height_bytes : nullptr; };
+
+    // A 20 m terrain centred on (10, 10) on the 10 m props grid, beside a crate.
+    const std::string terrain_text =
+        R"({"format": "alphaengine.scene.object", "version": 4, "guid": ")" + object_guid(1) +
+        R"(", "order": 1, "nodes": [{"id": 1, "name": "ground", "parent": null, "active": true,
+            "transform": {"position": [10, 10, 2], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]},
+            "components": [{"type": "world_object", "fields": {"grid": "props"}},
+                           {"type": "terrain", "fields": {"heightmap": "terrain/ground.r16", "size": 20,
+                                                          "height_scale": 8}}]}]})";
+    const std::vector<assets::scene_object_source> objects{
+        object(0, "crate", core::math::dvec3{105.0, 5.0, 0.0}, "props"),
+        assets::scene_object_source{object_guid(1) + ".object.json", terrain_text}};
+    std::vector<assets::world_partition_file> files;
+    std::string error;
+    const std::optional<std::vector<assets::scene_object_source>> tiled =
+        assets::cut_streamed_objects(two_grids(), objects, load, "world/objects.cells/streamed", files, &error);
+    REQUIRE_MESSAGE(tiled.has_value(), error);
+    REQUIRE(tiled->size() == 5u);
+    CHECK((*tiled)[0].text == objects[0].text);
+    REQUIRE(files.size() == 4u);
+    for (const assets::world_partition_file& file : files)
+    {
+        CHECK(file.path.starts_with("world/objects.cells/streamed/"));
+        CHECK(file.path.ends_with(".heightmap.r16"));
+    }
+    // Each tile is a 10 m terrain on its padded heightmap file, placed at its cell's centre.
+    const nlohmann::json tile = nlohmann::json::parse((*tiled)[1].text);
+    const nlohmann::json& root = tile["nodes"][0];
+    CHECK(root["transform"]["position"][0].get<double>() == doctest::Approx(5.0));
+    CHECK(root["transform"]["position"][1].get<double>() == doctest::Approx(5.0));
+    CHECK(root["transform"]["position"][2].get<double>() == doctest::Approx(2.0));
+    const nlohmann::json& fields = root["components"][1]["fields"];
+    CHECK(fields["size"].get<double>() == doctest::Approx(10.0));
+    CHECK(fields["apron"].get<bool>());
+    CHECK(fields["joined_edges"].get<int>() == (assets::terrain_edge::east | assets::terrain_edge::north));
+    CHECK(fields["source_size"].get<double>() == doctest::Approx(20.0));
+    CHECK(fields["heightmap"].get<std::string>() == files[0].path);
+    CHECK(tile["guid"].get<std::string>() != object_guid(1));
+    std::string reason;
+    const std::optional<assets::heightmap> padded = assets::decode_heightmap(files[0].bytes, files[0].path, reason);
+    REQUIRE(padded.has_value());
+    CHECK(padded->resolution == 7u);
+
+    const std::optional<assets::world_partition> partition = assets::partition_world(two_grids(), *tiled);
+    REQUIRE(partition.has_value());
+    for (const char* name : {"props_0_0", "props_1_0", "props_0_1", "props_1_1", "props_10_0"})
+    {
+        CAPTURE(name);
+        const assets::partitioned_cell* cell = find_cell(*partition, name);
+        REQUIRE(cell != nullptr);
+        CHECK(cell->objects.size() == 1u);
+    }
+
+    // A terrain off its grid's cells is refused, naming why.
+    std::string moved = terrain_text;
+    moved.replace(moved.find("[10, 10, 2]"), 11, "[13, 10, 2]");
+    CHECK_FALSE(assets::cut_streamed_objects(two_grids(),
+                                             {assets::scene_object_source{object_guid(1) + ".object.json", moved}},
+                                             load,
+                                             "world/objects.cells/streamed",
+                                             files,
+                                             &error)
+                    .has_value());
+    CHECK(error.find("corner") != std::string::npos);
+}
+
+TEST_CASE("world partition: a streamed foliage layer's plants are split among its grid's cells, each plant once")
+{
+    // 30 plants from (-14.5, -9.5) up, a metre and a half apart, on a layer whose node stands at (100, 0, 1).
+    std::vector<assets::foliage_instance> plants;
+    for (int i = 0; i < 30; ++i)
+    {
+        plants.push_back(
+            assets::foliage_instance{.position = core::math::vec3{-14.5f + 1.5f * static_cast<float>(i % 20),
+                                                                  -9.5f + 6.0f * static_cast<float>(i / 20),
+                                                                  0.25f * static_cast<float>(i)},
+                                     .yaw = 0.1f * static_cast<float>(i),
+                                     .scale = 1.0f,
+                                     .type = static_cast<uint32_t>(i % 2)});
+    }
+    const std::vector<std::byte> plant_bytes = assets::encode_foliage(plants);
+    const assets::hlod_file_loader load = [&plant_bytes](const std::string& path,
+                                                         const std::string&) -> const std::vector<std::byte>*
+    { return path == "foliage/grove.foliage" ? &plant_bytes : nullptr; };
+    const std::string text = R"({"format": "alphaengine.scene.object", "version": 4, "guid": ")" + object_guid(1) +
+                             R"(", "order": 1, "nodes": [{"id": 1, "name": "grove", "parent": null, "active": true,
+            "transform": {"position": [100, 0, 1], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]},
+            "components": [{"type": "world_object", "fields": {"grid": "props"}},
+                           {"type": "foliage", "fields": {"layer": "foliage/grove.foliage.json",
+                                                          "instances": "foliage/grove.foliage"}}]}]})";
+    std::vector<assets::world_partition_file> files;
+    std::string error;
+    const std::optional<std::vector<assets::scene_object_source>> cut =
+        assets::cut_streamed_objects(two_grids(),
+                                     {assets::scene_object_source{object_guid(1) + ".object.json", text}},
+                                     load,
+                                     "cells/streamed",
+                                     files,
+                                     &error);
+    REQUIRE_MESSAGE(cut.has_value(), error);
+    REQUIRE(cut->size() == files.size());
+    // Plants from x = 85.5 to 114, y = -9.5 and -3.5: cells 8 to 11 along X, -1 along Y.
+    CHECK(cut->size() == 4u);
+
+    // Every plant is in one cell's file once, moved into the space of its copy's node.
+    std::vector<assets::foliage_instance> found;
+    const std::optional<assets::world_partition> partition = assets::partition_world(two_grids(), *cut);
+    REQUIRE(partition.has_value());
+    for (std::size_t i = 0; i < cut->size(); ++i)
+    {
+        const nlohmann::json object = nlohmann::json::parse((*cut)[i].text);
+        const nlohmann::json& root = object["nodes"][0];
+        const double x = root["transform"]["position"][0].get<double>();
+        const double y = root["transform"]["position"][1].get<double>();
+        const double z = root["transform"]["position"][2].get<double>();
+        CHECK(z == doctest::Approx(1.0));
+        CHECK(root["components"][1]["fields"]["instances"].get<std::string>() == files[i].path);
+        std::string reason;
+        const std::optional<std::vector<assets::foliage_instance>> held =
+            assets::decode_foliage(files[i].bytes, reason);
+        REQUIRE(held.has_value());
+        CHECK_FALSE(held->empty());
+        for (assets::foliage_instance plant : *held)
+        {
+            // Within its cell, a 10 m square about the node.
+            CHECK(std::abs(plant.position.x) <= 5.0f);
+            CHECK(std::abs(plant.position.y) <= 5.0f);
+            plant.position =
+                plant.position +
+                core::math::vec3{static_cast<float>(x - 100.0), static_cast<float>(y), static_cast<float>(z - 1.0)};
+            found.push_back(plant);
+        }
+        // The partition puts the copy in the cell it is centred in.
+        const std::string cell = "props_" + std::to_string(static_cast<int>(std::floor(x / 10.0))) + "_" +
+                                 std::to_string(static_cast<int>(std::floor(y / 10.0)));
+        CHECK(find_cell(*partition, cell) != nullptr);
+    }
+    REQUIRE(found.size() == plants.size());
+    for (const assets::foliage_instance& plant : plants)
+    {
+        CAPTURE(plant.position.x);
+        CHECK(std::count_if(found.begin(),
+                            found.end(),
+                            [&plant](const assets::foliage_instance& each)
+                            {
+                                return std::abs(each.position.x - plant.position.x) < 1e-4f &&
+                                       std::abs(each.position.y - plant.position.y) < 1e-4f &&
+                                       std::abs(each.position.z - plant.position.z) < 1e-4f &&
+                                       each.type == plant.type && each.yaw == plant.yaw;
+                            }) == 1);
+    }
+}
+
+TEST_CASE("world partition: a terrain's foliage, scattered by its rules, goes with the terrain's tiles")
+{
+    assets::heightmap heights;
+    heights.resolution = 9;
+    heights.samples.assign(81, 16384);
+    const std::vector<std::byte> height_bytes = assets::encode_heightmap(heights, "terrain/ground.r16");
+    const std::string layer_text = R"({"format": "alphaengine.foliage_layer", "version": 1, "cell_size": 8,
+        "types": [{"name": "grass", "levels": [{"mesh": "quad:1x1"}], "scatter": {"density": 0.5, "seed": 3}}]})";
+    const std::vector<std::byte> layer_bytes{reinterpret_cast<const std::byte*>(layer_text.data()),
+                                             reinterpret_cast<const std::byte*>(layer_text.data()) + layer_text.size()};
+    const assets::hlod_file_loader load = [&](const std::string& path,
+                                              const std::string&) -> const std::vector<std::byte>*
+    {
+        if (path == "terrain/ground.r16")
+        {
+            return &height_bytes;
+        }
+        return path == "foliage/grass.foliage.json" ? &layer_bytes : nullptr;
+    };
+    const std::string text = R"({"format": "alphaengine.scene.object", "version": 4, "guid": ")" + object_guid(1) +
+                             R"(", "order": 1, "nodes": [{"id": 1, "name": "ground", "parent": null, "active": true,
+            "transform": {"position": [10, 10, 0], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]},
+            "components": [{"type": "world_object", "fields": {"grid": "props"}},
+                           {"type": "terrain", "fields": {"heightmap": "terrain/ground.r16", "size": 20,
+                                                          "height_scale": 8}},
+                           {"type": "foliage", "fields": {"layer": "foliage/grass.foliage.json"}}]}]})";
+    std::vector<assets::world_partition_file> files;
+    std::string error;
+    const std::optional<std::vector<assets::scene_object_source>> cut =
+        assets::cut_streamed_objects(two_grids(),
+                                     {assets::scene_object_source{object_guid(1) + ".object.json", text}},
+                                     load,
+                                     "cells/streamed",
+                                     files,
+                                     &error);
+    REQUIRE_MESSAGE(cut.has_value(), error);
+    REQUIRE(cut->size() == 4u);
+
+    // The whole terrain's plants, as the component scatters them, against the tiles' plants put back.
+    const std::optional<assets::foliage_layer> layer = assets::parse_foliage_layer(layer_text);
+    REQUIRE(layer.has_value());
+    const assets::terrain_heightfield whole{&heights, 20.0f, 8.0f};
+    const std::vector<assets::foliage_instance> expected =
+        assets::scatter_foliage(assets::terrain_foliage_surface(whole, nullptr),
+                                layer->scatter_rules(),
+                                assets::foliage_area{core::math::vec2{-10.0f, -10.0f}, core::math::vec2{10.0f, 10.0f}});
+    REQUIRE_FALSE(expected.empty());
+    std::size_t total = 0;
+    for (const assets::world_partition_file& file : files)
+    {
+        if (!file.path.ends_with(".foliage"))
+        {
+            continue;
+        }
+        std::string reason;
+        const std::optional<std::vector<assets::foliage_instance>> held = assets::decode_foliage(file.bytes, reason);
+        REQUIRE(held.has_value());
+        for (const assets::foliage_instance& plant : *held)
+        {
+            CHECK(std::abs(plant.position.x) <= 5.0f);
+            CHECK(std::abs(plant.position.y) <= 5.0f);
+        }
+        total += held->size();
+    }
+    CHECK(total == expected.size());
+    const nlohmann::json tile = nlohmann::json::parse((*cut)[0].text);
+    CHECK(tile["nodes"][0]["components"][2]["fields"]["instances"].get<std::string>().ends_with(".foliage"));
 }

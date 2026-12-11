@@ -145,6 +145,108 @@ float assets::heightmap::sample(float column, float row) const noexcept
     return height / 65535.0f;
 }
 
+uint16_t assets::heightmap::at_beyond(int64_t column, int64_t row) const noexcept
+{
+    if (!valid())
+    {
+        return 0;
+    }
+    const auto size = static_cast<int64_t>(resolution);
+    column = std::clamp<int64_t>(column, -1, size);
+    row = std::clamp<int64_t>(row, -1, size);
+    const bool inside_column = column >= 0 && column < size;
+    const bool inside_row = row >= 0 && row < size;
+    if ((inside_column && inside_row) || !has_apron())
+    {
+        return at(static_cast<uint32_t>(std::clamp<int64_t>(column, 0, size - 1)),
+                  static_cast<uint32_t>(std::clamp<int64_t>(row, 0, size - 1)));
+    }
+    const auto edge = [this, size](std::size_t which, int64_t index)
+    { return apron[which * resolution + static_cast<std::size_t>(std::clamp<int64_t>(index, 0, size - 1))]; };
+    // Off a column edge (a corner included, from its column edge): west 0, east 1.
+    if (!inside_column)
+    {
+        return edge(column < 0 ? 0u : 1u, row);
+    }
+    // Off a row edge: north 2, south 3.
+    return edge(row < 0 ? 2u : 3u, column);
+}
+
+float assets::heightmap::sample_beyond(float column, float row) const noexcept
+{
+    if (!has_apron())
+    {
+        return sample(column, row);
+    }
+    const auto last = static_cast<float>(resolution);
+    column = std::clamp(column, -1.0f, last);
+    row = std::clamp(row, -1.0f, last);
+    const auto c0 = std::min(static_cast<int64_t>(std::floor(column)), static_cast<int64_t>(resolution) - 1);
+    const auto r0 = std::min(static_cast<int64_t>(std::floor(row)), static_cast<int64_t>(resolution) - 1);
+    const float fc = column - static_cast<float>(c0);
+    const float fr = row - static_cast<float>(r0);
+    const auto h00 = static_cast<float>(at_beyond(c0, r0));
+    const auto h10 = static_cast<float>(at_beyond(c0 + 1, r0));
+    const auto h01 = static_cast<float>(at_beyond(c0, r0 + 1));
+    const auto h11 = static_cast<float>(at_beyond(c0 + 1, r0 + 1));
+    const float height =
+        fr >= fc ? h00 + (h01 - h00) * fr + (h11 - h01) * fc : h00 + (h10 - h00) * fc + (h11 - h10) * fr;
+    return height / 65535.0f;
+}
+
+std::optional<assets::heightmap> assets::unpad_heightmap(const heightmap& padded)
+{
+    if (!padded.valid() || padded.resolution < 4u)
+    {
+        return std::nullopt;
+    }
+    const uint32_t outer = padded.resolution;
+    const uint32_t inner = outer - 2u;
+    heightmap heights;
+    heights.resolution = inner;
+    heights.samples.resize(static_cast<std::size_t>(inner) * inner);
+    heights.apron.resize(static_cast<std::size_t>(inner) * 4u);
+    const auto at = [&padded, outer](uint32_t column, uint32_t row)
+    { return padded.samples[static_cast<std::size_t>(row) * outer + column]; };
+    for (uint32_t row = 0; row < inner; ++row)
+    {
+        for (uint32_t column = 0; column < inner; ++column)
+        {
+            heights.samples[static_cast<std::size_t>(row) * inner + column] = at(column + 1u, row + 1u);
+        }
+    }
+    for (uint32_t i = 0; i < inner; ++i)
+    {
+        heights.apron[i] = at(0u, i + 1u);
+        heights.apron[inner + i] = at(outer - 1u, i + 1u);
+        heights.apron[2u * inner + i] = at(i + 1u, 0u);
+        heights.apron[3u * inner + i] = at(i + 1u, outer - 1u);
+    }
+    return heights;
+}
+
+assets::heightmap assets::pad_heightmap(const heightmap& heights)
+{
+    if (!heights.valid())
+    {
+        return {};
+    }
+    const uint32_t inner = heights.resolution;
+    const uint32_t outer = inner + 2u;
+    heightmap padded;
+    padded.resolution = outer;
+    padded.samples.resize(static_cast<std::size_t>(outer) * outer);
+    for (uint32_t row = 0; row < outer; ++row)
+    {
+        for (uint32_t column = 0; column < outer; ++column)
+        {
+            padded.samples[static_cast<std::size_t>(row) * outer + column] =
+                heights.at_beyond(static_cast<int64_t>(column) - 1, static_cast<int64_t>(row) - 1);
+        }
+    }
+    return padded;
+}
+
 bool assets::is_raw_heightmap(std::string_view file_name)
 {
     return ends_with_lowercase(file_name, ".r16");
@@ -216,22 +318,34 @@ float assets::terrain_heightfield::height(float x, float y) const noexcept
     return heights->sample(at.x * last, at.y * last) * height_scale;
 }
 
+float assets::terrain_heightfield::height_beyond(float x, float y) const noexcept
+{
+    if (!valid())
+    {
+        return 0.0f;
+    }
+    const core::math::vec2 at = uv(x, y);
+    const auto last = static_cast<float>(heights->resolution - 1u);
+    return heights->sample_beyond(at.x * last, at.y * last) * height_scale;
+}
+
 core::math::vec3 assets::terrain_heightfield::normal(float x, float y) const noexcept
 {
     if (!valid())
     {
         return core::math::vec3{0.0f, 0.0f, 1.0f};
     }
-    // Central differences a sample to either side, kept on the terrain, over
-    // the distance actually spanned.
-    const float half = size * 0.5f;
+    // Central differences a sample to either side, over the distance actually
+    // spanned: kept on the terrain, or reaching a sample beyond its edge where
+    // the heightmap carries one.
     const float step = spacing();
+    const float half = size * 0.5f + (heights->has_apron() ? step : 0.0f);
     const float x0 = std::max(x - step, -half);
     const float x1 = std::min(x + step, half);
     const float y0 = std::max(y - step, -half);
     const float y1 = std::min(y + step, half);
-    const float dx = x1 > x0 ? (height(x1, y) - height(x0, y)) / (x1 - x0) : 0.0f;
-    const float dy = y1 > y0 ? (height(x, y1) - height(x, y0)) / (y1 - y0) : 0.0f;
+    const float dx = x1 > x0 ? (height_beyond(x1, y) - height_beyond(x0, y)) / (x1 - x0) : 0.0f;
+    const float dy = y1 > y0 ? (height_beyond(x, y1) - height_beyond(x, y0)) / (y1 - y0) : 0.0f;
     return math::normalize(core::math::vec3{-dx, -dy, 1.0f});
 }
 

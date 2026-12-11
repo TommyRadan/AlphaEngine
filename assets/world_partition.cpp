@@ -8,19 +8,28 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
+#include <cstring>
 #include <exception>
+#include <initializer_list>
 #include <limits>
 #include <map>
 #include <memory>
 #include <set>
+#include <stdexcept>
 #include <system_error>
 #include <tuple>
 #include <utility>
 
 #include <nlohmann/json.hpp>
 
+#include <assets/foliage.hpp>
+#include <assets/foliage_layer.hpp>
 #include <assets/gltf_importer.hpp>
 #include <assets/mesh_generators.hpp>
+#include <assets/png_encode.hpp>
+#include <assets/terrain.hpp>
+#include <assets/terrain_tiles.hpp>
 #include <core/log.hpp>
 #include <core/math/aabb.hpp>
 #include <core/math/mat4.hpp>
@@ -408,6 +417,464 @@ namespace assets
         return partition;
     }
 
+    namespace
+    {
+        // A GUID's text made from @p text alone, so the same object and cell give the same tile.
+        std::string stable_guid_text(std::string_view text)
+        {
+            // Two FNV-1a hashes of the text from different offset bases, as the GUID's two halves.
+            const auto fnv = [text](std::uint64_t hash)
+            {
+                for (const char c : text)
+                {
+                    hash = (hash ^ static_cast<unsigned char>(c)) * 0x100000001b3ull;
+                }
+                return hash;
+            };
+            char hex[33];
+            std::snprintf(hex,
+                          sizeof(hex),
+                          "%016llx%016llx",
+                          static_cast<unsigned long long>(fnv(0xcbf29ce484222325ull)),
+                          static_cast<unsigned long long>(fnv(0x84222325cbf29ce4ull)));
+            return hex;
+        }
+
+        // The path and GUID an asset field names, a path alone or an object of both.
+        std::pair<std::string, std::string> field_reference(const json& value)
+        {
+            if (value.is_string())
+            {
+                return {value.get<std::string>(), {}};
+            }
+            std::pair<std::string, std::string> reference;
+            if (value.is_object())
+            {
+                if (const auto path = value.find("path"); path != value.end() && path->is_string())
+                {
+                    reference.first = path->get<std::string>();
+                }
+                if (const auto guid = value.find("guid"); guid != value.end() && guid->is_string())
+                {
+                    reference.second = guid->get<std::string>();
+                }
+            }
+            return reference;
+        }
+
+        // The component of @p type on @p node, or null.
+        json* node_component(json& node, std::string_view type)
+        {
+            const auto components = node.find("components");
+            if (components == node.end() || !components->is_array())
+            {
+                return nullptr;
+            }
+            for (json& component : *components)
+            {
+                if (component.is_object() && component.value("type", std::string{}) == type)
+                {
+                    return &component;
+                }
+            }
+            return nullptr;
+        }
+
+        // A number field of @p fields, or @p fallback.
+        double number_field(const json& fields, std::string_view name, double fallback)
+        {
+            const auto found = fields.find(std::string{name});
+            return found != fields.end() && found->is_number() ? found->get<double>() : fallback;
+        }
+
+        // Whether @p value is the array @p expected, within a millionth.
+        bool is_vector(const json& value, std::initializer_list<double> expected)
+        {
+            if (!value.is_array() || value.size() != expected.size())
+            {
+                return false;
+            }
+            std::size_t at = 0;
+            for (const double each : expected)
+            {
+                if (!value[at].is_number() || std::abs(value[at].get<double>() - each) > 1e-6)
+                {
+                    return false;
+                }
+                ++at;
+            }
+            return true;
+        }
+        // The plants of a foliage component's @p fields, in its node's space: its file's, or its description's
+        // rules scattered over @p ground (null: over the description's area on level ground) within @p area.
+        // Nothing, with @p error set, when a file it names cannot be read.
+        std::optional<std::vector<foliage_instance>> whole_foliage(const json& fields,
+                                                                   const hlod_file_loader& load_file,
+                                                                   const foliage_surface* ground,
+                                                                   std::optional<foliage_area> area,
+                                                                   const std::string& label,
+                                                                   std::string* error)
+        {
+            std::string reason;
+            if (const auto named = fields.find("instances"); named != fields.end())
+            {
+                const auto [path, guid] = field_reference(*named);
+                if (!path.empty() || !guid.empty())
+                {
+                    const std::vector<std::byte>* bytes = load_file ? load_file(path, guid) : nullptr;
+                    std::optional<std::vector<foliage_instance>> plants =
+                        bytes != nullptr ? decode_foliage(*bytes, reason) : std::nullopt;
+                    if (!plants)
+                    {
+                        std::string why = label;
+                        why += " has plants, ";
+                        why += path;
+                        why += ", that cannot be read";
+                        if (!reason.empty())
+                        {
+                            why += ": ";
+                            why += reason;
+                        }
+                        fail(error, std::move(why));
+                    }
+                    return plants;
+                }
+            }
+            std::vector<foliage_instance> plants;
+            const auto named = fields.find("layer");
+            if (named == fields.end())
+            {
+                return plants;
+            }
+            const auto [path, guid] = field_reference(*named);
+            const std::vector<std::byte>* bytes = load_file ? load_file(path, guid) : nullptr;
+            std::optional<foliage_layer> layer =
+                bytes != nullptr
+                    ? parse_foliage_layer(std::string_view{reinterpret_cast<const char*>(bytes->data()), bytes->size()},
+                                          &reason)
+                    : std::nullopt;
+            if (!layer)
+            {
+                std::string why = label;
+                why += " has a description, ";
+                why += path;
+                why += ", that cannot be read";
+                if (!reason.empty())
+                {
+                    why += ": ";
+                    why += reason;
+                }
+                fail(error, std::move(why));
+                return std::nullopt;
+            }
+            // As the component scatters them: over its terrain, within the description's area where it has one,
+            // or over that area on level ground.
+            if (layer->area.has_value())
+            {
+                area = area.has_value() ? foliage_area{core::math::vec2{std::max(area->min.x, layer->area->min.x),
+                                                                        std::max(area->min.y, layer->area->min.y)},
+                                                       core::math::vec2{std::min(area->max.x, layer->area->max.x),
+                                                                        std::min(area->max.y, layer->area->max.y)}}
+                                        : *layer->area;
+            }
+            if (!area.has_value())
+            {
+                return plants;
+            }
+            const foliage_surface level = [](float, float, foliage_ground& at)
+            {
+                at.height = 0.0f;
+                return true;
+            };
+            return scatter_foliage(ground != nullptr ? *ground : level, layer->scatter_rules(), *area);
+        }
+
+        // @p plants of a layer whose node stands at @p from, moved into the space of a node at @p to.
+        std::vector<std::byte>
+        foliage_moved(std::vector<foliage_instance> plants, const core::math::dvec3& from, const core::math::dvec3& to)
+        {
+            const core::math::vec3 offset{static_cast<float>(from.x - to.x),
+                                          static_cast<float>(from.y - to.y),
+                                          static_cast<float>(from.z - to.z)};
+            for (foliage_instance& plant : plants)
+            {
+                plant.position = plant.position + offset;
+            }
+            return encode_foliage(plants);
+        }
+    } // namespace
+
+    std::optional<std::vector<scene_object_source>>
+    cut_streamed_objects(const world_layout& layout,
+                         const std::vector<scene_object_source>& objects,
+                         const hlod_file_loader& load_file,
+                         std::string_view directory,
+                         std::vector<world_partition_file>& files,
+                         std::string* error)
+    {
+        const std::vector<world_grid> grids = resolved_grids(layout);
+        std::string folder{directory};
+        if (!folder.empty() && folder.back() != '/')
+        {
+            folder += '/';
+        }
+        std::vector<scene_object_source> result;
+        result.reserve(objects.size());
+        for (const scene_object_source& object : objects)
+        {
+            json document = json::parse(object.text, nullptr, false);
+            json* root = nullptr;
+            if (document.is_object())
+            {
+                const auto nodes = document.find("nodes");
+                if (nodes != document.end() && nodes->is_array() && !nodes->empty() && (*nodes)[0].is_object())
+                {
+                    root = &(*nodes)[0];
+                }
+            }
+            json* terrain = root != nullptr ? node_component(*root, "terrain") : nullptr;
+            json* foliage = root != nullptr ? node_component(*root, "foliage") : nullptr;
+            json* where = root != nullptr ? node_component(*root, k_world_object_component) : nullptr;
+            const json no_fields = json::object();
+            const json& where_fields = where != nullptr && where->contains("fields") ? (*where)["fields"] : no_fields;
+            const bool streamed = where != nullptr && !(where_fields.contains("always_loaded") &&
+                                                        where_fields["always_loaded"].is_boolean() &&
+                                                        where_fields["always_loaded"].get<bool>());
+            const bool tiled = streamed && terrain != nullptr && terrain->contains("fields") &&
+                               (*terrain)["fields"].is_object() && (*terrain)["fields"].contains("heightmap");
+            const bool planted =
+                streamed && foliage != nullptr && foliage->contains("fields") && (*foliage)["fields"].is_object();
+            if (grids.empty() || (!tiled && !planted))
+            {
+                result.push_back(object);
+                continue;
+            }
+            const std::string label =
+                std::string{tiled ? "the terrain" : "the foliage"} + " of the object file " + object.name;
+            const std::string guid = document.value("guid", object.name);
+
+            // Its grid, as the partition takes it.
+            std::size_t grid = 0;
+            if (const auto named = where_fields.find("grid"); named != where_fields.end() && named->is_string())
+            {
+                const std::string name = named->get<std::string>();
+                const auto found = std::find_if(
+                    grids.begin(), grids.end(), [&name](const world_grid& each) { return each.name == name; });
+                if (found != grids.end())
+                {
+                    grid = static_cast<std::size_t>(found - grids.begin());
+                }
+            }
+            // Its root's pose: placed, never turned or scaled.
+            core::math::dvec3 centre{};
+            if (const auto transform = root->find("transform"); transform != root->end() && transform->is_object())
+            {
+                if (const auto position = transform->find("position");
+                    position != transform->end() && position->is_array() && position->size() == 3)
+                {
+                    centre = core::math::dvec3{
+                        (*position)[0].get<double>(), (*position)[1].get<double>(), (*position)[2].get<double>()};
+                }
+                const auto rotation = transform->find("rotation");
+                const auto scale = transform->find("scale");
+                if ((rotation != transform->end() && !is_vector(*rotation, {1.0, 0.0, 0.0, 0.0})) ||
+                    (scale != transform->end() && !is_vector(*scale, {1.0, 1.0, 1.0})))
+                {
+                    fail(error,
+                         label + " is turned or scaled, and a streamed object is cut into its grid's cells as placed");
+                    return std::nullopt;
+                }
+            }
+
+            // A foliage layer without a terrain: its plants bucketed into the cells of its grid, a copy of the
+            // object at each cell's centre holding that cell's.
+            if (!tiled)
+            {
+                if (!(grids[grid].cell_size > 0.0f))
+                {
+                    // The partition reports the grid it cannot cut.
+                    result.push_back(object);
+                    continue;
+                }
+                std::optional<std::vector<foliage_instance>> plants =
+                    whole_foliage((*foliage)["fields"], load_file, nullptr, std::nullopt, label, error);
+                if (!plants)
+                {
+                    return std::nullopt;
+                }
+                const double cell_size = grids[grid].cell_size;
+                std::map<std::pair<std::int64_t, std::int64_t>, std::vector<foliage_instance>> cells;
+                for (const foliage_instance& plant : *plants)
+                {
+                    cells[{square_of(centre.x + plant.position.x, cell_size),
+                           square_of(centre.y + plant.position.y, cell_size)}]
+                        .push_back(plant);
+                }
+                for (auto& [cell, members] : cells)
+                {
+                    const std::string cell_guid =
+                        stable_guid_text(guid + "/" + std::to_string(cell.first) + "_" + std::to_string(cell.second));
+                    const core::math::dvec3 cell_centre{
+                        (cell.first + 0.5) * cell_size, (cell.second + 0.5) * cell_size, centre.z};
+                    json copy = document;
+                    copy["guid"] = cell_guid;
+                    json& cell_root = copy["nodes"][0];
+                    cell_root["transform"]["position"] = {cell_centre.x, cell_centre.y, cell_centre.z};
+                    const std::string plants_file = folder + cell_guid + ".foliage";
+                    files.push_back(
+                        world_partition_file{plants_file, foliage_moved(std::move(members), centre, cell_centre)});
+                    (*node_component(cell_root, "foliage"))["fields"]["instances"] = plants_file;
+                    result.push_back(
+                        scene_object_source{cell_guid + std::string{scene_object_extension}, copy.dump(4)});
+                }
+                continue;
+            }
+            json& fields = (*terrain)["fields"];
+
+            // Its maps.
+            const auto [height_path, height_guid] = field_reference(fields["heightmap"]);
+            const std::vector<std::byte>* height_bytes = load_file ? load_file(height_path, height_guid) : nullptr;
+            std::string reason;
+            const std::optional<heightmap> heights =
+                height_bytes != nullptr ? decode_heightmap(*height_bytes, height_path, reason) : std::nullopt;
+            if (!heights)
+            {
+                std::string why = label;
+                why += " has a heightmap, ";
+                why += height_path;
+                why += ", that cannot be read";
+                if (!reason.empty())
+                {
+                    why += ": ";
+                    why += reason;
+                }
+                fail(error, std::move(why));
+                return std::nullopt;
+            }
+            std::optional<image> splat;
+            if (const auto map = fields.find("splat_map"); map != fields.end())
+            {
+                const auto [splat_path, splat_guid] = field_reference(*map);
+                if (!splat_path.empty() || !splat_guid.empty())
+                {
+                    const std::vector<std::byte>* bytes = load_file ? load_file(splat_path, splat_guid) : nullptr;
+                    try
+                    {
+                        if (bytes == nullptr)
+                        {
+                            throw std::runtime_error{"it cannot be read"};
+                        }
+                        splat.emplace(reinterpret_cast<const uint8_t*>(bytes->data()), bytes->size());
+                    }
+                    catch (const std::exception& failure)
+                    {
+                        std::string why = label;
+                        why += " has a splat map, ";
+                        why += splat_path;
+                        why += ", that cannot be read: ";
+                        why += failure.what();
+                        fail(error, std::move(why));
+                        return std::nullopt;
+                    }
+                }
+            }
+
+            const double size = number_field(fields, "size", 1024.0);
+            const std::optional<terrain_tiling> tiling =
+                plan_terrain_tiles(*heights, splat ? &*splat : nullptr, size, centre, grids[grid].cell_size, reason);
+            if (!tiling)
+            {
+                std::string why = label;
+                why += " cannot be cut into its grid's cells: ";
+                why += reason;
+                fail(error, std::move(why));
+                return std::nullopt;
+            }
+            // The plants of a foliage layer on the terrain's node, scattered over the whole terrain, each tile
+            // given those standing on it.
+            std::optional<std::vector<foliage_instance>> plants;
+            std::vector<std::vector<foliage_instance>> tile_plants(static_cast<std::size_t>(tiling->tiles) *
+                                                                   tiling->tiles);
+            if (planted)
+            {
+                const terrain_heightfield whole{&*heights,
+                                                static_cast<float>(size),
+                                                static_cast<float>(number_field(fields, "height_scale", 128.0))};
+                const foliage_surface ground = terrain_foliage_surface(whole, splat ? &*splat : nullptr);
+                const auto half = static_cast<float>(size * 0.5);
+                plants = whole_foliage((*foliage)["fields"],
+                                       load_file,
+                                       &ground,
+                                       foliage_area{core::math::vec2{-half, -half}, core::math::vec2{half, half}},
+                                       "the foliage of the object file " + object.name,
+                                       error);
+                if (!plants)
+                {
+                    return std::nullopt;
+                }
+                const auto last = static_cast<std::int64_t>(tiling->tiles) - 1;
+                for (const foliage_instance& plant : *plants)
+                {
+                    const std::int64_t column =
+                        std::clamp<std::int64_t>(square_of(plant.position.x + size * 0.5, tiling->cell_size), 0, last);
+                    const std::int64_t row =
+                        std::clamp<std::int64_t>(square_of(plant.position.y + size * 0.5, tiling->cell_size), 0, last);
+                    tile_plants[static_cast<std::size_t>(row * tiling->tiles + column)].push_back(plant);
+                }
+            }
+            for (uint32_t row = 0; row < tiling->tiles; ++row)
+            {
+                for (uint32_t column = 0; column < tiling->tiles; ++column)
+                {
+                    const terrain_tile_cut tile =
+                        cut_terrain_tile(*heights, splat ? &*splat : nullptr, *tiling, centre, column, row);
+                    const std::string tile_guid = stable_guid_text(guid + "/" + std::to_string(tile.cell_column) + "_" +
+                                                                   std::to_string(tile.cell_row));
+                    json copy = document;
+                    copy["guid"] = tile_guid;
+                    json& tile_root = copy["nodes"][0];
+                    tile_root["transform"]["position"] = {tile.centre.x, tile.centre.y, tile.centre.z};
+                    json& tile_fields = (*node_component(tile_root, "terrain"))["fields"];
+                    const std::string height_file = folder + tile_guid + ".heightmap.r16";
+                    files.push_back(
+                        world_partition_file{height_file, encode_heightmap(pad_heightmap(tile.heights), height_file)});
+                    tile_fields["heightmap"] = height_file;
+                    if (splat)
+                    {
+                        const std::string splat_file = folder + tile_guid + ".splatmap.png";
+                        const std::vector<std::uint8_t> png =
+                            encode_png_rgba8(reinterpret_cast<const std::uint8_t*>(tile.splat.get_pixels()),
+                                             tile.splat.get_width(),
+                                             tile.splat.get_height());
+                        std::vector<std::byte> bytes(png.size());
+                        std::memcpy(bytes.data(), png.data(), png.size());
+                        files.push_back(world_partition_file{splat_file, std::move(bytes)});
+                        tile_fields["splat_map"] = splat_file;
+                    }
+                    tile_fields["size"] = tiling->cell_size;
+                    tile_fields["apron"] = true;
+                    tile_fields["joined_edges"] = tile.joined_edges;
+                    tile_fields["source_size"] = size;
+                    tile_fields["source_offset"] = {tile.uv_offset.x, tile.uv_offset.y};
+                    if (planted)
+                    {
+                        const std::string plants_file = folder + tile_guid + ".foliage";
+                        files.push_back(world_partition_file{
+                            plants_file,
+                            foliage_moved(
+                                std::move(tile_plants[static_cast<std::size_t>(row) * tiling->tiles + column]),
+                                centre,
+                                tile.centre)});
+                        (*node_component(tile_root, "foliage"))["fields"]["instances"] = plants_file;
+                    }
+                    result.push_back(
+                        scene_object_source{tile_guid + std::string{scene_object_extension}, copy.dump(4)});
+                }
+            }
+        }
+        return result;
+    }
+
     std::string world_cell_part_scene_name(std::string_view cell, std::string_view layers)
     {
         std::string name{cell};
@@ -474,7 +941,36 @@ namespace assets
         {
             return fail(error, "the objects scene " + layout->objects + " cannot be read or is not split");
         }
-        const std::vector<scene_object_source> objects = read_scene_object_files(objects_scene);
+        const std::string cells_directory = world_cells_directory(world_path);
+        // The streamed terrains cut into a tile per cell, their maps read by path from the content.
+        std::map<std::string, std::optional<std::vector<std::byte>>> read;
+        const hlod_file_loader load_file = [&read, &content_root](const std::string& path,
+                                                                  const std::string&) -> const std::vector<std::byte>*
+        {
+            auto [entry, made] = read.try_emplace(path);
+            if (made)
+            {
+                std::vector<std::byte> bytes;
+                if (core::os::read_file(content_root / core::os::utf8_path(path), bytes))
+                {
+                    entry->second = std::move(bytes);
+                }
+            }
+            return entry->second ? &*entry->second : nullptr;
+        };
+        std::vector<world_partition_file> tile_files;
+        const std::optional<std::vector<scene_object_source>> tiled =
+            cut_streamed_objects(*layout,
+                                 read_scene_object_files(objects_scene),
+                                 load_file,
+                                 cells_directory + "/streamed",
+                                 tile_files,
+                                 &reason);
+        if (!tiled)
+        {
+            return fail(error, std::string{world_path} + ": " + reason);
+        }
+        const std::vector<scene_object_source>& objects = *tiled;
         std::optional<world_partition> partition = partition_world(
             *layout, objects, bounds ? bounds : mesh_object_bounds(content_mesh_loader(content_root)), &reason);
         if (!partition)
@@ -483,8 +979,8 @@ namespace assets
         }
 
         // The cells directory is the partition's own: written, then rid of what this partition did not write,
-        // but for the meta file beside a scene it wrote, which keeps the scene's GUID across partitions.
-        const std::string cells_directory = world_cells_directory(world_path);
+        // but for the meta file beside a scene or a terrain tile's map it wrote, which keeps its GUID across
+        // partitions.
         const std::filesystem::path directory = content_root / core::os::utf8_path(cells_directory);
         std::set<std::filesystem::path> kept;
         std::error_code failure;
@@ -492,6 +988,19 @@ namespace assets
         if (failure)
         {
             return fail(error, "the cells directory " + cells_directory + " cannot be made: " + failure.message());
+        }
+        for (const world_partition_file& made : tile_files)
+        {
+            const std::filesystem::path file = content_root / core::os::utf8_path(made.path);
+            std::filesystem::create_directories(file.parent_path(), failure);
+            if (!core::os::write_file(file, made.bytes.data(), made.bytes.size(), &reason))
+            {
+                return fail(error, "the terrain tile " + made.path + " cannot be written: " + reason);
+            }
+            kept.insert(file.lexically_normal());
+            std::filesystem::path meta = file;
+            meta += ".meta";
+            kept.insert(meta.lexically_normal());
         }
         // Writes the split scene @p name of the objects @p members: its file and a copy of each object's.
         const auto write_scene = [&](const std::string& name, const std::vector<std::size_t>& members) -> bool
