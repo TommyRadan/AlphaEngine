@@ -6,21 +6,27 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <map>
 #include <optional>
 #include <string>
 #include <vector>
 
+#include <assets/cook.hpp>
+#include <assets/derived_data_cache.hpp>
 #include <assets/foliage.hpp>
 #include <assets/hlod_build.hpp>
 #include <assets/image.hpp>
 #include <assets/mesh_data.hpp>
 #include <assets/mesh_generators.hpp>
+#include <assets/png_encode.hpp>
 #include <assets/terrain.hpp>
 #include <assets/vertex.hpp>
+#include <core/log.hpp>
 #include <core/math/vec2.hpp>
 #include <core/math/vec3.hpp>
 #include <core/math/vec4.hpp>
+#include <tests/support/test_support.hpp>
 
 namespace
 {
@@ -532,4 +538,130 @@ TEST_CASE("hlod build: a foliage layer's trees go into the HLOD as crossed cards
     CHECK(hlod->mesh.bounds->min.x > -10.0f);
     CHECK(hlod->mesh.bounds->max.z == doctest::Approx(8.0f));
     CHECK(hlod->base_color.y == doctest::Approx(0.5f));
+}
+
+namespace
+{
+    // A PNG of 4 by 4 texels of @p color, as a file's text.
+    std::string solid_png(assets::color color)
+    {
+        std::vector<std::uint8_t> rgba;
+        for (int texel = 0; texel < 16; ++texel)
+        {
+            rgba.insert(rgba.end(), {color.r, color.g, color.b, color.a});
+        }
+        const std::vector<std::uint8_t> png = assets::encode_png_rgba8(rgba.data(), 4, 4);
+        return {png.begin(), png.end()};
+    }
+
+    // Every file under @p root by its path relative to it, with its bytes.
+    std::map<std::string, std::string> files_under(const std::filesystem::path& root)
+    {
+        std::map<std::string, std::string> files;
+        for (const auto& entry : std::filesystem::recursive_directory_iterator(root))
+        {
+            if (entry.is_regular_file())
+            {
+                files[std::filesystem::relative(entry.path(), root).generic_string()] = tests::read_file(entry.path());
+            }
+        }
+        return files;
+    }
+
+    // A world of two cells, each a textured box, the first's texture red.png and the second's blue.png.
+    void write_two_cell_world(const tests::temporary_directory& source)
+    {
+        source.write_file("content/red.png", solid_png(assets::color{255, 0, 0, 255}));
+        source.write_file("content/blue.png", solid_png(assets::color{0, 0, 255, 255}));
+        source.write_file("content/world/a.scene.json", scene(textured_box(1, 2.0f, "red.png")));
+        source.write_file("content/world/b.scene.json", scene(textured_box(1, 12.0f, "blue.png")));
+        source.write_file("content/world/row.world.json", R"({"format": "alphaengine.world", "version": 1,
+            "streaming": {"hlod_distance": 100}, "cells": [
+            {"name": "a", "scene": "world/a.scene.json", "bounds": {"min": [0, -2, -2], "max": [10, 2, 2]}},
+            {"name": "b", "scene": "world/b.scene.json", "bounds": {"min": [10, -2, -2], "max": [20, 2, 2]}}]})");
+        source.write_file("project.json", R"({"format": "alphaengine.project", "version": 1, "name": "World"})");
+    }
+
+    // Cooks @p source into @p output through @p cache.
+    assets::cook_report cook_world_through(const tests::temporary_directory& source,
+                                           const std::filesystem::path& output,
+                                           assets::derived_data_cache& cache)
+    {
+        assets::cook_report report;
+        const tests::scoped_log_level quiet{core::logging::verbosity::error};
+        REQUIRE(assets::cook_project(source.path(), output, &report, assets::cook_options{.cache = &cache}));
+        REQUIRE(report.ok());
+        return report;
+    }
+} // namespace
+
+TEST_CASE("hlod cook: an unchanged cell is not built again, and its files are the same bytes")
+{
+    tests::temporary_directory source;
+    write_two_cell_world(source);
+    tests::temporary_directory scratch;
+    assets::derived_data_cache cache{scratch.path() / "ddc"};
+
+    const assets::cook_report first = cook_world_through(source, scratch.path() / "first", cache);
+    CHECK(first.hlods == 2);
+    CHECK(first.hlods_reused == 0);
+
+    const assets::cook_report second = cook_world_through(source, scratch.path() / "second", cache);
+    CHECK(second.hlods == 2);
+    CHECK(second.hlods_reused == 2);
+    const std::map<std::string, std::string> before = files_under(scratch.path() / "first");
+    CHECK(before == files_under(scratch.path() / "second"));
+    CHECK(std::any_of(before.begin(),
+                      before.end(),
+                      [](const auto& file) { return file.first.find("row.hlod/") != std::string::npos; }));
+
+    // Without the cache every HLOD is built, the same bytes again.
+    assets::cook_report uncached;
+    {
+        const tests::scoped_log_level quiet{core::logging::verbosity::error};
+        REQUIRE(assets::cook_project(source.path(), scratch.path() / "uncached", &uncached));
+    }
+    CHECK(uncached.hlods == 2);
+    CHECK(uncached.hlods_reused == 0);
+    CHECK(before == files_under(scratch.path() / "uncached"));
+}
+
+TEST_CASE("hlod cook: a cell whose texture or scene changed is built again, and the other is not")
+{
+    tests::temporary_directory source;
+    write_two_cell_world(source);
+    tests::temporary_directory scratch;
+    assets::derived_data_cache cache{scratch.path() / "ddc"};
+    cook_world_through(source, scratch.path() / "first", cache);
+    const std::map<std::string, std::string> before = files_under(scratch.path() / "first");
+
+    // The first cell's texture turns green: its HLOD bakes green texels, the second cell's comes from the cache.
+    source.write_file("content/red.png", solid_png(assets::color{0, 255, 0, 255}));
+    const assets::cook_report retextured = cook_world_through(source, scratch.path() / "retextured", cache);
+    CHECK(retextured.hlods == 2);
+    CHECK(retextured.hlods_reused == 1);
+    const std::map<std::string, std::string> after = files_under(scratch.path() / "retextured");
+    // Among the cooked KTX2 files only the source texture and the first cell's baked base colour differ: its
+    // normal and roughness-metalness maps bake the same box.
+    std::size_t changed_textures = 0;
+    for (const auto& [path, bytes] : after)
+    {
+        const auto was = before.find(path);
+        if (path.ends_with(".ktx2") && was != before.end() && was->second != bytes)
+        {
+            ++changed_textures;
+        }
+    }
+    CHECK(changed_textures == 2);
+
+    // The second cell's box moves: its scene changed, so it is built again, and the first's is taken.
+    source.write_file("content/world/b.scene.json", scene(textured_box(1, 14.0f, "blue.png")));
+    const assets::cook_report moved = cook_world_through(source, scratch.path() / "moved", cache);
+    CHECK(moved.hlods == 2);
+    CHECK(moved.hlods_reused == 1);
+
+    // Nothing changed since: both are taken.
+    const assets::cook_report again = cook_world_through(source, scratch.path() / "again", cache);
+    CHECK(again.hlods_reused == 2);
+    CHECK(files_under(scratch.path() / "moved") == files_under(scratch.path() / "again"));
 }
