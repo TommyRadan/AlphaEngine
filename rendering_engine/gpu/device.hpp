@@ -180,6 +180,10 @@ namespace rendering_engine::gpu
         // The side, in pixels, of the square a shading rate image's texel
         // covers; 0 without @ref shading_rate_image.
         uint32_t shading_rate_tile_size{0};
+        // A frame may present twice (@ref device::present_intermediate):
+        // the Vulkan and Direct3D 12 backends. Without it a frame presents
+        // once, at @ref device::end_frame.
+        bool intermediate_present{false};
         // Whether the rates above 2x2 (2x4, 4x2, 4x4) are there; a device
         // without them shades those at 2x2.
         bool shading_rate_4x4{false};
@@ -842,6 +846,24 @@ namespace rendering_engine::gpu
         // waits for it like a frame, so resources it referenced may be
         // destroyed right after the submit.
         virtual void end_frame() = 0;
+
+        // Present the swapchain image the frame drew so far and give the
+        // rest of the frame a fresh one: the frame's swapchain passes after
+        // this call draw into the next image, which @ref end_frame
+        // presents (frame generation shows a generated image before the
+        // rendered one this way). Call it inside the frame, after
+        // submitting the encoders that drew the image, at most once a
+        // frame. The final present waits until half the measured interval
+        // between such presents has passed since this one, out of the time
+        // @ref begin_frame would otherwise spend waiting for the GPU
+        // (frame_pacing.hpp). Returns whether the image was presented:
+        // false without @ref device_features::intermediate_present, for a
+        // frame that drew nothing to the swapchain, a second call or a
+        // suspended swapchain; the frame then presents once.
+        virtual bool present_intermediate()
+        {
+            return false;
+        }
 
         // -- Command recording --------------------------------------------
 

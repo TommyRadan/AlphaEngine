@@ -54,6 +54,7 @@
 #include <rendering_engine/gpu/backend/d3d12/d3d12_transfer.hpp>
 #include <rendering_engine/gpu/backend/handle_pool.hpp>
 #include <rendering_engine/gpu/device.hpp>
+#include <rendering_engine/gpu/frame_pacing.hpp>
 #include <rendering_engine/gpu/resource_state.hpp>
 #include <rendering_engine/gpu/sampler_cache.hpp>
 #include <rendering_engine/gpu/upload_ring.hpp>
@@ -148,6 +149,7 @@ namespace rendering_engine::gpu::backend::d3d12
         uint32_t frame_slot() const noexcept override;
         void begin_frame() override;
         void end_frame() override;
+        bool present_intermediate() override;
 
         std::unique_ptr<command_encoder> create_command_encoder() override;
         void submit(std::unique_ptr<command_encoder> encoder) override;
@@ -449,6 +451,11 @@ namespace rendering_engine::gpu::backend::d3d12
 
         bool m_removed{false};
         bool m_removed_thrown{false};
+
+        // When a frame that presented inside itself presents its final
+        // buffer (present_intermediate), and whether this frame did.
+        frame_pacer m_pacer;
+        bool m_presented_intermediate{false};
         // Whether the device records device-removal breadcrumbs
         // (enable_removal_reporting), which a removal then reports.
         bool m_removal_reporting{false};

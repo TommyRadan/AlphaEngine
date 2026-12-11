@@ -12,7 +12,9 @@
 #include <rendering_engine/gpu/backend/d3d12/d3d12_device.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <stdexcept>
+#include <thread>
 #include <utility>
 
 #include <D3D12MemAlloc.h>
@@ -38,6 +40,12 @@ namespace rendering_engine::gpu::backend::d3d12
         // sampler tables, of which a heap holds 2048 at most.
         constexpr uint32_t view_heap_size = 262144;
         constexpr uint32_t sampler_heap_size = 2048;
+
+        // Seconds on the steady clock, for the frame pacer.
+        double steady_seconds() noexcept
+        {
+            return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        }
 
         // Instance indices the instance-index buffer holds: an instance
         // index past it reads zero.
@@ -188,6 +196,9 @@ namespace rendering_engine::gpu::backend::d3d12
         // waits on unbounded descriptor tables.
         m_features = device_features{};
         m_features.compute = true;
+        // A frame may present a buffer before its last one: the flip
+        // model hands the rest of the frame the next buffer.
+        m_features.intermediate_present = true;
         m_features.indirect_draw = true;
         m_features.multi_draw_indirect = true;
         m_features.draw_indirect_count = true;
@@ -673,6 +684,7 @@ namespace rendering_engine::gpu::backend::d3d12
 
     void d3d12_device::resize_swapchain(uint32_t width, uint32_t height)
     {
+        m_pacer.reset();
         if (!m_initialised || m_removed)
         {
             return;
@@ -760,11 +772,16 @@ namespace rendering_engine::gpu::backend::d3d12
         {
             return;
         }
+        // How long the wait for the frame in flight blocked is the slack
+        // a paced present may take.
+        m_presented_intermediate = false;
+        const double wait_start = steady_seconds();
         if (!m_frame.begin())
         {
             note_device_removed("the wait for a frame in flight");
             return;
         }
+        m_pacer.note_slot_wait(steady_seconds() - wait_start);
         {
             const std::lock_guard lock{m_upload_mutex};
             m_upload_ring.begin_frame(m_frame.frame_slot());
@@ -791,6 +808,16 @@ namespace rendering_engine::gpu::backend::d3d12
             m_transfer_states.reset();
             if (m_swapchain_written)
             {
+                // A frame that presented a buffer inside itself shows its
+                // last one half a frame later (frame_pacing.hpp).
+                if (m_presented_intermediate)
+                {
+                    const double delay = m_pacer.final_present_delay(steady_seconds());
+                    if (delay > 0.0)
+                    {
+                        std::this_thread::sleep_for(std::chrono::duration<double>(delay));
+                    }
+                }
                 const HRESULT presented = m_swapchain.present();
                 if (presented != DXGI_STATUS_OCCLUDED)
                 {
@@ -808,6 +835,26 @@ namespace rendering_engine::gpu::backend::d3d12
             m_removed_thrown = true;
             throw std::runtime_error{"Direct3D 12 device removed"};
         }
+    }
+
+    bool d3d12_device::present_intermediate()
+    {
+        if (!m_initialised || m_removed || m_presented_intermediate || !m_swapchain_written)
+        {
+            return false;
+        }
+        // The lists that drew the buffer were executed when their encoders
+        // were submitted; the present follows them on the queue, and the
+        // rest of the frame draws into the next buffer.
+        m_presented_intermediate = true;
+        const HRESULT presented = m_swapchain.present();
+        if (presented != DXGI_STATUS_OCCLUDED)
+        {
+            check(presented, "IDXGISwapChain::Present (intermediate)");
+        }
+        m_swapchain_written = false;
+        m_pacer.note_intermediate_present(steady_seconds());
+        return true;
     }
 
     // -- Command recording ------------------------------------------------

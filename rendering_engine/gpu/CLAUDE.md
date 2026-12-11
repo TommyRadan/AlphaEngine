@@ -51,6 +51,9 @@ The backend-agnostic RHI:
   `device::map_rasterization_rate` gives the physical size and the physical position of every screen pixel column and row, the mapping being separable, for what reads the pass's result afterwards;
   the Metal backend's are `MTL::RasterizationRateMap`s where the device supports a map of one layer, made from a description at most 32 zones along each axis and cached by it (`mtl_device::rate_map`), mapped through `physicalSize` and `mapScreenToPhysicalCoordinates`;
   Vulkan, Direct3D 12, WebGPU and the null device report none, and their passes draw one to one,
+- a present inside the frame (`device::present_intermediate`, `device_features::intermediate_present`: the image the frame drew so far presented and a fresh one acquired for the rest of the frame, which `end_frame` presents half a measured interval later, the wait held to the time `begin_frame` spent blocked on the GPU, `frame_pacing.hpp`, device-free and unit-tested;
+  the Vulkan backend submits what drew the first image signalling its render-finished semaphore and acquires the second through a second image-available semaphore per frame slot, and the Direct3D 12 backend presents and draws on into the flip model's next buffer;
+  Metal, WebGPU and the null device report none and present once a frame),
 - draw-count indirect draws (`render_pass_encoder::draw_indexed_indirect_count`, `device_features::draw_indirect_count`;
   without it every record up to the maximum is issued, and the writer zeroes the ones past the count),
 - readback of what a finished frame copied into a `stream_data` buffer (`device::read_buffer`), hardware ray tracing (`acceleration_structure.hpp`,
