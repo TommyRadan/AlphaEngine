@@ -139,6 +139,7 @@ namespace assets
      * @c physics_material (.physmat.json, assets/physics_material.hpp),
      * @c ragdoll (.ragdoll.json, assets/ragdoll.hpp),
      * @c particle_effect (.particles.json, assets/particle_effect.hpp),
+     * @c groom (.groom.json, strands grown over a scalp, assets/strands.hpp),
      * @c behavior_tree (.btree.json, assets/behavior_tree.hpp),
      * @c env_query (.envquery.json, assets/env_query.hpp),
      * @c motion_database (.motiondb.json, assets/motion_database.hpp),

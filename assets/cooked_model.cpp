@@ -13,6 +13,7 @@
 #include <type_traits>
 #include <utility>
 
+#include <assets/strands.hpp>
 #include <assets/texture_sampler.hpp>
 #include <core/log.hpp>
 #include <core/math/aabb.hpp>
@@ -1033,6 +1034,22 @@ namespace assets
                 out.put(joint->angle);
             }
         }
+        // The strands: each mesh's key, scalp, points, radii, offsets and roots,
+        // then each node's strands.
+        out.put<uint32_t>(static_cast<uint32_t>(document.strands.size()));
+        for (const gltf_strands& strands : document.strands)
+        {
+            out.text(key_suffix(strands.key, document.identity));
+            out.index(strands.scalp);
+            out.values(strands.strands.points);
+            out.values(strands.strands.radii);
+            out.values(strands.strands.offsets);
+            out.values(strands.strands.roots);
+        }
+        for (const gltf_node& node : document.nodes)
+        {
+            out.index(node.strands);
+        }
         if (!out.pages.empty())
         {
             // The page section: every page's payload, back to back, then
@@ -1259,6 +1276,36 @@ namespace assets
                     joint->pitch_axis = in.get<core::math::vec3>();
                     joint->yaw_axis = in.get<core::math::vec3>();
                     joint->angle = in.get<float>();
+                }
+            }
+            if (version >= 15)
+            {
+                document.strands.resize(in.count(1));
+                for (gltf_strands& strands : document.strands)
+                {
+                    strands.key = document.identity + "#" + in.text();
+                    strands.scalp = in.index();
+                    strands.strands.points = in.values<core::math::vec3>();
+                    strands.strands.radii = in.values<float>();
+                    strands.strands.offsets = in.values<uint32_t>();
+                    strands.strands.roots = in.values<strand_root>();
+                    std::string error;
+                    if (!validate_strands(strands.strands, error))
+                    {
+                        throw std::runtime_error{"its strands are not whole: " + error};
+                    }
+                    if (strands.scalp != gltf_npos && strands.scalp >= document.primitives.size())
+                    {
+                        throw std::runtime_error{"its strands name a scalp it does not have"};
+                    }
+                }
+                for (gltf_node& node : document.nodes)
+                {
+                    node.strands = in.index();
+                    if (node.strands != gltf_npos && node.strands >= document.strands.size())
+                    {
+                        throw std::runtime_error{"a node names strands it does not have"};
+                    }
                 }
             }
             if (in.at != bytes.size())
