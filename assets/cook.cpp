@@ -1351,18 +1351,18 @@ namespace assets
             {
                 const std::filesystem::path objects_scene = source_of(layout->objects);
                 const std::string directory = stem + ".partition/";
-                // Its streamed terrains cut into a tile per cell first, the tiles' maps written beside the cells,
-                // under streamed/, and kept for the HLODs, which read them as they read the content's.
-                std::optional<streamed_objects> tiled = cut_streamed_objects(
+                // Its streamed terrains and foliage layers cut into cells first, their files written beside the
+                // cells, under streamed/, and kept for the HLODs, which read them as they read the content's.
+                std::optional<streamed_objects> cut = cut_streamed_objects(
                     edited, read_scene_object_files(objects_scene), load_file, directory + "streamed", &error);
-                if (!tiled)
+                if (!cut)
                 {
                     LOG_ERR("cook: %s cannot be partitioned: %s", label.c_str(), error.c_str());
                     return std::nullopt;
                 }
-                const std::vector<scene_object_source>& objects = tiled->objects;
-                std::vector<world_partition_file>& tile_files = tiled->files;
-                for (world_partition_file& made : tile_files)
+                const std::vector<scene_object_source>& objects = cut->objects;
+                std::vector<world_partition_file>& cut_files = cut->files;
+                for (world_partition_file& made : cut_files)
                 {
                     if (database.find(made.path) != nullptr)
                     {
@@ -1399,7 +1399,7 @@ namespace assets
                 std::optional<world_partition> partition =
                     partition_world(edited,
                                     objects,
-                                    streamed_object_bounds(std::move(tiled->bounds), mesh_object_bounds(load_mesh)),
+                                    streamed_object_bounds(std::move(cut->bounds), mesh_object_bounds(load_mesh)),
                                     &error);
                 if (!partition)
                 {
