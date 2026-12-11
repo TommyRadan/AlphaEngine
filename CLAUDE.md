@@ -220,7 +220,8 @@ There is no `docs/` tree: reference material lives in doxygen comments next to t
   Lua + sol2 and doctest (the unit tests) are all fetched from source by CMake via `FetchContent`;
   no system package is needed for any of them.
   stb and cgltf (vendored, header-only) round out the stack,
-  with the shader headers of AMD FidelityFX Super Resolution 2.2 (vendored unmodified under `vendor/fsr2/`, MIT), which the engine embeds with its own shaders.
+  with the shader headers of AMD FidelityFX Super Resolution 2.2 (vendored unmodified under `vendor/fsr2/`, MIT), which the engine embeds with its own shaders,
+  and the frame interpolation shader headers of AMD FidelityFX SDK 1.1.4 (vendored unmodified under `vendor/fsr3/` in the SDK's layout, MIT, an include root of the shader compiler's).
   PNanoVDB (vendored unmodified under `vendor/pnanovdb/`, Apache-2.0), NanoVDB's portable reader of sparse volume grids, is the one reader of a grid the CPU (`assets/volume_grid.hpp`) and the shaders share.
   DXC, the HLSL compiler (HLSL → SPIR-V, and DXIL for the Direct3D 12 backend),
   is the Vulkan SDK's where the SDK has one (the LunarG SDK on Windows and macOS), else a pinned, SHA-256-checked prebuilt Linux x86-64 release CMake downloads (`ALPHAENGINE_DXC=auto|sdk|fetch`, `cmake/dxc.cmake`);

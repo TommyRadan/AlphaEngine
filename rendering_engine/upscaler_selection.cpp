@@ -99,8 +99,15 @@ namespace rendering_engine
         {
             return "the device has no compute shaders";
         }
+        const std::string missing = missing_format_uses(k_fsr2_format_needs, format_support);
+        return missing.empty() ? std::string{} : "the device lacks texture uses FSR 2 needs: " + missing;
+    }
+
+    std::string missing_format_uses(std::span<const upscaler_format_need> needs,
+                                    const format_support_query& format_support)
+    {
         std::string missing;
-        for (const upscaler_format_need& need : k_fsr2_format_needs)
+        for (const upscaler_format_need& need : needs)
         {
             const gpu::texture_usage supported = format_support ? format_support(need.format) : 0u;
             const char* use = missing_use(need.usage, supported);
@@ -114,7 +121,7 @@ namespace rendering_engine
             missing += use;
             missing += ")";
         }
-        return missing.empty() ? std::string{} : "the device lacks texture uses FSR 2 needs: " + missing;
+        return missing;
     }
 
     upscaler_selection select_upscaler(const graphics_settings& settings, const upscaler_availability& availability)

@@ -92,6 +92,13 @@ namespace rendering_engine
      */
     std::string fsr2_device_problem(bool compute, const format_support_query& format_support);
 
+    /**
+     * @brief Each of @p needs whose uses @p format_support lacks, with the first use it lacks, comma-separated
+     *        (`r32_uint (storage atomics), rg8_unorm (storage)`); empty when the device has them all.
+     */
+    std::string missing_format_uses(std::span<const upscaler_format_need> needs,
+                                    const format_support_query& format_support);
+
     /** @brief What the build and the device offer the temporal upscalers, for @ref select_upscaler. */
     struct upscaler_availability
     {

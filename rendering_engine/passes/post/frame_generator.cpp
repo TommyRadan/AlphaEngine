@@ -110,12 +110,14 @@ namespace rendering_engine
         }
         release_output();
         // A texture of the generator's own, written as storage by a compute
-        // pass or drawn into, and attached to a target the UI draws over.
+        // pass or drawn into, attached to a target the UI draws over, and
+        // read back by --screenshot-generated.
         gpu::texture_descriptor texture{};
         texture.format = gpu::texture_format::rgba16_float;
         texture.width = width;
         texture.height = height;
-        texture.usage = gpu::texture_usage_sampled | gpu::texture_usage_storage | gpu::texture_usage_render_attachment;
+        texture.usage = gpu::texture_usage_sampled | gpu::texture_usage_storage | gpu::texture_usage_render_attachment |
+                        gpu::texture_usage_copy_src;
         m_output.texture = m_device->create_texture(texture);
         if (!m_output.texture.valid())
         {

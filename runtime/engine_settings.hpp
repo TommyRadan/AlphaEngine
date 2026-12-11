@@ -118,6 +118,16 @@ namespace runtime
         unsigned int screenshot_frame{0};
 
         /**
+         * @brief Where to write a PNG of the image frame generation presented before the screenshot's frame (see
+         *        @ref screenshot_frame): the generated frame between it and the frame before, as composed for the
+         *        display with the UI drawn over it (where @ref screenshot_path is the rendered frame before FXAA and
+         *        the UI). Empty (the default) writes none. Set from
+         *        @c diagnostics.screenshot_generated in settings.json, @c ALPHAENGINE_SCREENSHOT_GENERATED or
+         *        @c --screenshot-generated.
+         */
+        std::string screenshot_generated_path;
+
+        /**
          * @brief Where to write one JSON object per rendered frame (JSON Lines): the frame number, the render
          *        passes in recording order with their enabled state, the renderer's draw statistics, and a
          *        @c timing object with the CPU stage and GPU pass times. Everything outside @c timing is

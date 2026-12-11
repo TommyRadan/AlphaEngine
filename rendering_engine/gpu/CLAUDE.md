@@ -107,7 +107,7 @@ a cube-face pass renders through `gpu::cube_face_projection` and the winding `gp
 the drawable size and the vsync preference) and the frame-slot count, so the backend never looks the window up;
 later drawable sizes arrive through `resize_swapchain`.
 Shader compilation (`shader_compiler`: HLSL — a library path ending in `.hlsl` — → SPIR-V via DXC, from the stage's entry point, `vs_main`, `ps_main` or `cs_main`;
-`shader_compiler_dxc.cpp` loads the DXC library at run time and resolves `#include` from the shader library;
+`shader_compiler_dxc.cpp` loads the DXC library at run time and resolves `#include` from the shader library, as DXC looks a name up: beside the including file, from the library's root, then under each vendored tree's root, `shader_include_roots`, which the cache key and the dependency scan resolve the same way (`resolve_shader_include`);
 only a tools build compiles at run time, past its per-machine disk cache through the binary store the engine installs (`shader_binary_store`, `set_shader_binary_store`: the derived data cache's local and shared stores, `runtime/shader_binary_cache.hpp`, keyed by `shader_binary_key`, and seeded from the binaries of the engine's own variants an installed engine ships, which `alpha_shaderc --cache-out` writes), and every other configuration serves `compile_library_shader` from the table of variants `alpha_shaderc`, `shaderc_main.cpp`,
 compiled at build time, `precompiled_shaders.hpp`, see `shaders/CLAUDE.md`), the check of every pipeline's bind-group layouts against what its SPIR-V binds (`spirv_reflection.hpp`,
 device-free and unit-tested: the Vulkan backend reflects each module it creates and refuses a pipeline, at creation and on a shader reload,

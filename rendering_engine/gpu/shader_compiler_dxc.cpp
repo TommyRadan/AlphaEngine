@@ -625,6 +625,20 @@ namespace rendering_engine::gpu::detail
 #endif
         };
 
+        // The include directories every compile passes: the library's root,
+        // then the vendored trees' roots (shader_include_roots), which DXC
+        // looks a name up under after the including file's directory.
+        void add_include_directories(std::vector<std::wstring>& arguments)
+        {
+            arguments.emplace_back(L"-I");
+            arguments.emplace_back(L".");
+            for (const std::string_view root : shader_include_roots)
+            {
+                arguments.emplace_back(L"-I");
+                arguments.push_back(widen(root));
+            }
+        }
+
         // The arguments every DXIL compile passes besides its name, profile
         // and entry point. A tools build adds the debug information a
         // graphics debugger (PIX) maps the code back to HLSL with, embedded
@@ -763,8 +777,7 @@ namespace rendering_engine::gpu::detail
             preprocess.emplace_back(L"-P");
             preprocess.emplace_back(L"-HV");
             preprocess.emplace_back(L"2021");
-            preprocess.emplace_back(L"-I");
-            preprocess.emplace_back(L".");
+            add_include_directories(preprocess);
             preprocess.emplace_back(L"-D");
             preprocess.push_back(widen(std::string{dxil_vertex_index_define}));
             add_defines(preprocess, defines);
@@ -823,8 +836,7 @@ namespace rendering_engine::gpu::detail
         owned.emplace_back(target_profile(stage));
         owned.emplace_back(L"-E");
         owned.push_back(widen(entry_point));
-        owned.emplace_back(L"-I");
-        owned.emplace_back(L".");
+        add_include_directories(owned);
         add_defines(owned, defines);
         return to_words(run_dxc(source, owned, DXC_OUT_OBJECT), "DXC produced no SPIR-V");
     }
@@ -947,6 +959,11 @@ namespace rendering_engine::gpu::detail
         {
             text += ' ';
             text += narrow(argument);
+        }
+        for (const std::string_view root : shader_include_roots)
+        {
+            text += " -I ";
+            text += root;
         }
         version = std::move(text);
         return version;
