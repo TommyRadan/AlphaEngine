@@ -24,6 +24,7 @@
 #include <assets/humanoid_rig.hpp>
 #include <assets/image.hpp>
 #include <assets/mesh_data.hpp>
+#include <assets/strands.hpp>
 #include <assets/texture_sampler.hpp>
 #include <core/export.hpp>
 #include <core/math/curve.hpp>
@@ -84,6 +85,24 @@ namespace assets
         std::size_t material{gltf_npos};
     };
 
+    /**
+     * @brief The strands of one glTF mesh: its LINES and LINE_STRIP
+     *        primitives, read as assets/strands.hpp describes.
+     */
+    struct gltf_strands
+    {
+        // "gltf:<canonical path>#mesh<i>/strands".
+        std::string key;
+
+        // Every line primitive of the mesh, in primitive order.
+        strand_set strands;
+
+        // Index into @ref gltf_document::primitives of the mesh's first
+        // TRIANGLES primitive, which the roots are bound to, or
+        // @ref gltf_npos when the mesh has none (the roots stay unbound).
+        std::size_t scalp{gltf_npos};
+    };
+
     /** @brief One glTF node: a name, a local TRS pose and its links. */
     struct gltf_node
     {
@@ -103,6 +122,10 @@ namespace assets
 
         // Indices into @ref gltf_document::primitives drawn at this node.
         std::vector<std::size_t> primitives;
+
+        // Index into @ref gltf_document::strands of the strands drawn at this
+        // node, or @ref gltf_npos.
+        std::size_t strands{gltf_npos};
 
         // Index into @ref gltf_document::skins deforming this node's skinned
         // primitives, or @ref gltf_npos.
@@ -421,6 +444,7 @@ namespace assets
         std::vector<std::size_t> root_nodes;
 
         std::vector<gltf_primitive> primitives;
+        std::vector<gltf_strands> strands;
         std::vector<gltf_material> materials;
         std::vector<gltf_texture> textures;
         std::vector<gltf_image> images;
@@ -448,7 +472,9 @@ namespace assets
      * @ref vertex_position_uv_normal_tangent_skin geometry, its weights
      * renormalised to sum to 1. A primitive's morph targets become its
      * @ref mesh_data::morph_targets, named from the mesh's
-     * @c extras.targetNames when it has them. Every image a texture references is decoded;
+     * @c extras.targetNames when it has them. A mesh's LINES and LINE_STRIP
+     * primitives become its @ref gltf_strands, bound to its first TRIANGLES
+     * primitive. Every image a texture references is decoded;
      * an undecodable one is warned about and left without pixels. Touches
      * nothing but the file system and the CPU, so it is safe on any thread:
      * the renderer's asynchronous loads run it on the worker pool. Throws

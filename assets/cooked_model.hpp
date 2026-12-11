@@ -61,10 +61,11 @@ namespace assets
      *        versions 1 to 10 no cluster pages, @ref mesh_data::cluster_pages,
      *        versions 1 to 11 no distance fields,
      *        @ref mesh_data::distance_field, versions 1 to 12 no
-     *        surface cards, @ref mesh_data::surface_cards, and versions 1
-     *        to 13 no face rig, @ref gltf_document::face).
+     *        surface cards, @ref mesh_data::surface_cards, versions 1
+     *        to 13 no face rig, @ref gltf_document::face, and versions 1
+     *        to 14 no strands, @ref gltf_document::strands).
      */
-    inline constexpr uint32_t cooked_model_version = 14;
+    inline constexpr uint32_t cooked_model_version = 15;
 
     /**
      * @brief The bytes a cooked model with cluster pages ends in: where its
