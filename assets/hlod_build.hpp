@@ -27,6 +27,7 @@
 #include <assets/mesh_data.hpp>
 #include <core/export.hpp>
 #include <core/math/mat4.hpp>
+#include <core/math/vec2.hpp>
 #include <core/math/vec4.hpp>
 
 namespace assets
@@ -124,6 +125,20 @@ namespace assets
         std::string splat_guid;
         float size{1024.0f};
         float height_scale{128.0f};
+        /**
+         * @brief A tile's (assets/terrain_tiles.hpp): whether its heightmap
+         *        file carries the samples beyond its edges as a ring around
+         *        it (@c "apron"), the edges it shares with another tile
+         *        (@c "joined_edges"), and the whole terrain's size and where
+         *        the tile lies in its texture space (@c "source_size",
+         *        @c "source_offset"), so its layers repeat as across the whole
+         *        terrain; a source size of 0 for a terrain of its own.
+         */
+        bool apron{false};
+        /** @brief The edges it shares, whose vertices the HLOD's simplification keeps where they are. */
+        std::uint8_t joined_edges{0};
+        float source_size{0.0f};
+        core::math::vec2 source_offset{};
         /** @brief Each layer's albedo map, by path; empty for none. */
         std::array<std::string, 4> layer_albedo;
         std::array<std::string, 4> layer_albedo_guid;
@@ -266,7 +281,11 @@ namespace assets
      * @c terrain_quads quads a side (assets/terrain.hpp), placed by its
      * node, its surface baked as its splat map blends its layers: each
      * layer's albedo map, repeating every @c layer_scale metres, times its
-     * tint, and its roughness. A foliage layer's plants of a type at least
+     * tint, and its roughness. A tile of a terrain cut into tiles
+     * (assets/terrain_tiles.hpp) keeps the vertices along the edges it shares
+     * where they are as it is simplified, so neighbouring tiles' HLODs meet
+     * along their edge, with no sloppy pass over its cell. A foliage layer's
+     * plants of a type at least
      * @c min_foliage_height tall (its first level's mesh's height times the
      * plant's scale, or the type's @c height without a mesh) go in as two
      * crossed upright cards each, as wide as the mesh, facing both ways, in

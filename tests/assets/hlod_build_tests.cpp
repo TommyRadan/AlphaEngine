@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -11,6 +12,8 @@
 #include <optional>
 #include <string>
 #include <vector>
+
+#include <nlohmann/json.hpp>
 
 #include <assets/cook.hpp>
 #include <assets/derived_data_cache.hpp>
@@ -22,6 +25,8 @@
 #include <assets/png_encode.hpp>
 #include <assets/terrain.hpp>
 #include <assets/vertex.hpp>
+#include <assets/world_layout.hpp>
+#include <assets/world_partition.hpp>
 #include <core/log.hpp>
 #include <core/math/vec2.hpp>
 #include <core/math/vec3.hpp>
@@ -689,4 +694,153 @@ TEST_CASE(
     const assets::cook_report with = cook_world_through(source, scratch.path() / "with", cache);
     CHECK(with.hlods == 2);
     CHECK(with.hlods_reused == 1);
+}
+
+TEST_CASE("hlod build: neighbouring tiles of a streamed terrain give HLODs that meet along their edge")
+{
+    // A hilly 20 m terrain centred on (10, 10), cut into four 10 m tiles.
+    assets::heightmap heights;
+    heights.resolution = 17;
+    for (uint32_t row = 0; row < 17; ++row)
+    {
+        for (uint32_t column = 0; column < 17; ++column)
+        {
+            heights.samples.push_back(static_cast<uint16_t>(
+                32768.0 + 20000.0 * std::sin(0.7 * column) * std::cos(0.45 * row) + 600.0 * column));
+        }
+    }
+    file_set files;
+    files.files["terrain/ground.r16"] = assets::encode_heightmap(heights, "terrain/ground.r16");
+    const std::string text =
+        R"({"format": "alphaengine.scene.object", "version": 4, "guid": "0123456789abcdef0123456789abcdef",
+            "order": 1, "nodes": [{"id": 1, "name": "ground", "parent": null, "active": true,
+            "transform": {"position": [10, 10, 0], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]},
+            "components": [{"type": "world_object", "fields": {}},
+                           {"type": "terrain", "fields": {"heightmap": "terrain/ground.r16", "size": 20,
+                                                          "height_scale": 6}}]}]})";
+    assets::world_layout layout;
+    layout.grids = {{.name = "main", .cell_size = 10.0f}};
+    std::string error;
+    const std::optional<assets::streamed_objects> cut = assets::cut_streamed_objects(
+        layout, {{"0123456789abcdef0123456789abcdef.object.json", text}}, files.loader(), "streamed", &error);
+    REQUIRE_MESSAGE(cut.has_value(), error);
+    REQUIRE(cut->objects.size() == 4u);
+    for (const assets::world_partition_file& made : cut->files)
+    {
+        files.files[made.path] = made.bytes;
+    }
+
+    // Each tile's HLOD as the cook builds it from the tile's scene, simplified with the default options: its
+    // heights by the vertex.
+    const assets::image white{2, 2, assets::color{255, 255, 255, 255}};
+    const auto hlod_of = [&](std::size_t index)
+    {
+        const nlohmann::json object = nlohmann::json::parse(cut->objects[index].text);
+        const std::optional<assets::cell_hlod> hlod = assets::build_textured_cell_hlod(
+            scene(object["nodes"][0].dump()),
+            assets::hlod_loaders{.mesh = generate,
+                                 .texture = [&white](const std::string&, const std::string&) -> const assets::image*
+                                 { return &white; },
+                                 .file = files.loader()},
+            assets::hlod_options{},
+            {.size = 32, .padding = 2});
+        REQUIRE(hlod.has_value());
+        return hlod->mesh;
+    };
+    // The heights of a mesh's vertices along x = @p x, by their y; the highest, above the skirt hung there.
+    const auto edge = [](const assets::mesh_data& mesh, float x)
+    {
+        std::map<int, float> found;
+        const std::size_t count = mesh.vertex_bytes.size() / mesh.vertex_stride;
+        for (std::size_t vertex = 0; vertex < count; ++vertex)
+        {
+            core::math::vec3 position{};
+            std::memcpy(&position, mesh.vertex_bytes.data() + vertex * mesh.vertex_stride, sizeof(position));
+            if (std::abs(position.x - x) < 1e-3f)
+            {
+                const int y = static_cast<int>(std::lround(position.y * 100.0f));
+                const auto [entry, made] = found.try_emplace(y, position.z);
+                entry->second = made ? position.z : std::max(entry->second, position.z);
+            }
+        }
+        return found;
+    };
+    // The -X, -Y tile and the +X, -Y one: the same heights along x = 10, and the whole terrain's.
+    const std::map<int, float> west = edge(hlod_of(0), 10.0f);
+    const std::map<int, float> east = edge(hlod_of(1), 10.0f);
+    // The edge keeps every vertex the terrain's grid of quads gives it, in both tiles.
+    REQUIRE(west.size() == assets::hlod_options{}.terrain_quads + 1u);
+    REQUIRE(east.size() == west.size());
+    const assets::terrain_heightfield whole{&heights, 20.0f, 6.0f};
+    std::size_t shared = 0;
+    for (const auto& [y, z] : west)
+    {
+        CAPTURE(y);
+        const auto other = east.find(y);
+        if (other == east.end())
+        {
+            continue;
+        }
+        ++shared;
+        CHECK(z == doctest::Approx(other->second).epsilon(1e-4));
+        CHECK(z == doctest::Approx(whole.height(0.0f, static_cast<float>(y) / 100.0f - 10.0f)).epsilon(1e-3));
+    }
+    CHECK(shared == west.size());
+}
+
+TEST_CASE("hlod cook: a streamed terrain's tiles are built again when the heightmap they were cut from changes")
+{
+    tests::temporary_directory source;
+    // A 20 m terrain centred on (10, 10) on a world of 10 m cells, edited as one object: four tiles.
+    const auto write_heights = [&source](uint16_t height)
+    {
+        assets::heightmap heights;
+        heights.resolution = 9;
+        heights.samples.assign(81, height);
+        const std::vector<std::byte> bytes = assets::encode_heightmap(heights, "terrain/ground.r16");
+        source.write_file("content/terrain/ground.r16",
+                          std::string{reinterpret_cast<const char*>(bytes.data()), bytes.size()});
+    };
+    write_heights(10000);
+    source.write_file("content/world/objects.scene.json",
+                      R"({"format": "alphaengine.scene", "version": 4, "layout": "split"})");
+    source.write_file("content/world/objects.objects/0123456789abcdef0123456789abcdef.object.json",
+                      R"({"format": "alphaengine.scene.object", "version": 4,
+        "guid": "0123456789abcdef0123456789abcdef", "order": 1, "nodes": [{"id": 1, "name": "ground",
+        "parent": null, "active": true,
+        "transform": {"position": [10, 10, 0], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]},
+        "components": [{"type": "world_object", "fields": {}},
+                       {"type": "terrain", "fields": {"heightmap": "terrain/ground.r16", "size": 20,
+                                                      "height_scale": 8}}]}]})");
+    assets::world_layout layout;
+    layout.objects = "world/objects.scene.json";
+    layout.streaming.hlod_distance = 100.0f;
+    layout.grids = {{.name = "main", .cell_size = 10.0f}};
+    source.write_file("content/world/ground.world.json", assets::to_json(layout));
+    source.write_file("project.json", R"({"format": "alphaengine.project", "version": 1, "name": "World"})");
+    tests::temporary_directory scratch;
+    assets::derived_data_cache cache{scratch.path() / "ddc"};
+
+    const assets::cook_report first = cook_world_through(source, scratch.path() / "first", cache);
+    CHECK(first.hlods == 4);
+    CHECK(first.hlods_reused == 0);
+    CHECK(cook_world_through(source, scratch.path() / "second", cache).hlods_reused == 4);
+
+    // The tiles' scenes name the same paths, but what is cut from the heightmap is no longer the same bytes:
+    // the tiles' HLODs, cooked models, are built again from it.
+    write_heights(40000);
+    const assets::cook_report raised = cook_world_through(source, scratch.path() / "raised", cache);
+    CHECK(raised.hlods == 4);
+    CHECK(raised.hlods_reused == 0);
+    const std::map<std::string, std::string> before = files_under(scratch.path() / "first");
+    const std::map<std::string, std::string> after = files_under(scratch.path() / "raised");
+    std::size_t rebuilt = 0;
+    for (const auto& [path, bytes] : before)
+    {
+        if (path.find("cooked/") != std::string::npos && after.contains(path) && after.at(path) != bytes)
+        {
+            ++rebuilt;
+        }
+    }
+    CHECK(rebuilt > 0);
 }

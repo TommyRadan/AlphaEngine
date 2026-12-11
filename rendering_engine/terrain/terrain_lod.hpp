@@ -111,7 +111,9 @@ namespace rendering_engine
          *        its square at the tree's quads per side, with a skirt as deep
          *        as its height range (and a hundredth of its side), which
          *        covers any crack against a neighbour drawn at another level,
-         *        on every edge but those along the terrain's border.
+         *        on every edge but those along the terrain's border that it
+         *        shares with no other terrain
+         *        (assets::terrain_heightfield::joined_edges).
          */
         assets::terrain_tile tile(const terrain_tile_key& key) const noexcept;
 
@@ -138,6 +140,8 @@ namespace rendering_engine
         // Each level's node ranges, row-major from the -X, -Y corner.
         std::vector<std::vector<std::pair<float, float>>> m_ranges;
         float m_size{0.0f};
+        // The terrain's edges it shares with another (assets::terrain_heightfield::joined_edges).
+        uint8_t m_joined_edges{0};
         uint32_t m_depth{0};
         uint32_t m_tile_quads{terrain_tile_quads};
     };

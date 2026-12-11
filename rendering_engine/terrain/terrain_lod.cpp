@@ -64,6 +64,7 @@ rendering_engine::terrain_quadtree::terrain_quadtree(const assets::terrain_heigh
         return;
     }
     m_size = field.size;
+    m_joined_edges = field.joined_edges;
     m_tile_quads = std::max(tile_quads, 1u);
     const uint32_t cells = field.heights->resolution - 1u;
     while (m_depth < max_depth && (static_cast<uint64_t>(m_tile_quads) << m_depth) < cells)
@@ -262,19 +263,19 @@ assets::terrain_tile rendering_engine::terrain_quadtree::tile(const terrain_tile
     tile.skirt = (highest - lowest) + extent * 0.01f;
     const uint32_t last = (1u << key.level) - 1u;
     tile.skirt_edges = 0;
-    if (key.x > 0)
+    if (key.x > 0 || (m_joined_edges & assets::terrain_edge::west) != 0u)
     {
         tile.skirt_edges |= assets::terrain_edge::west;
     }
-    if (key.x < last)
+    if (key.x < last || (m_joined_edges & assets::terrain_edge::east) != 0u)
     {
         tile.skirt_edges |= assets::terrain_edge::east;
     }
-    if (key.y > 0)
+    if (key.y > 0 || (m_joined_edges & assets::terrain_edge::south) != 0u)
     {
         tile.skirt_edges |= assets::terrain_edge::south;
     }
-    if (key.y < last)
+    if (key.y < last || (m_joined_edges & assets::terrain_edge::north) != 0u)
     {
         tile.skirt_edges |= assets::terrain_edge::north;
     }

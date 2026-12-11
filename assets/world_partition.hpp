@@ -22,6 +22,16 @@
  * point up, widened to hold every object in it, so a cell is in reach
  * whenever any of its objects is, and so is the ground above it.
  *
+ * A streamed terrain (an object whose root has a @c "terrain" component and
+ * is not always loaded) is cut first into a tile per cell of its grid
+ * (@ref cut_streamed_objects, assets/terrain_tiles.hpp), each an object of its
+ * own at its cell's centre, so each tile streams with its cell, with its own
+ * heightfield collider where the terrain has one and its box its square and
+ * the heights it spans; the rest of the object stays one object, unsplit.
+ * Each tile's collider is a body of its own, and the physics engine smooths
+ * contacts over the inner edges of one body alone, so a rolling body or a
+ * character crossing a seam between tiles may feel it as a small bump.
+ *
  * @ref partition_world_file writes what an editor saves: each cell a split
  * scene of copies of its objects' files, and the always-loaded objects the
  * persistent level, all in the world's cells directory
@@ -35,8 +45,10 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -133,6 +145,70 @@ namespace assets
                                                              const world_object_bounds_fn& bounds = {},
                                                              std::string* error = nullptr);
 
+    /**
+     * @brief A file a partition makes beside the scenes it writes: its path,
+     *        as the content names it, and its bytes.
+     */
+    struct world_partition_file
+    {
+        std::string path;
+        std::vector<std::byte> bytes;
+    };
+
+    /** @brief What @ref cut_streamed_objects gives. */
+    struct streamed_objects
+    {
+        /** @brief The objects, each streamed terrain's tiles in its place. */
+        std::vector<scene_object_source> objects;
+        /** @brief The tiles' maps. */
+        std::vector<world_partition_file> files;
+        /** @brief Each tile's box, by its object's GUID: its square, from its lowest sample to its highest. */
+        std::map<std::string, world_object_bounds> bounds;
+    };
+
+    /**
+     * @brief @p objects with each streamed terrain cut into one object per
+     *        cell of its grid (assets/terrain_tiles.hpp), for
+     *        @ref partition_world to sort into those cells.
+     *
+     * A streamed terrain is an object whose root has a @c "terrain" component
+     * with a heightmap and a @c "world_object" that is not always loaded. Its
+     * tiles are objects of its root alone, with its terrain, its
+     * @c "heightfield" collider and its @c "world_object" and nothing else,
+     * each named by a GUID made from the object's and its cell's, its root
+     * moved to the centre of its cell and its terrain a cell's side across,
+     * with its own heightmap (with the samples beyond its edges, @c "apron")
+     * and splat map, the edges it shares with another tile
+     * (@c "joined_edges") and where it lies in the whole terrain's texture
+     * space (@c "source_size", @c "source_offset"). Whatever else the object
+     * holds, its root's other components and the nodes under it, stays in
+     * the object, unsplit, under its own GUID, without the terrain and its
+     * collider, and is partitioned as any object; an object of nothing else
+     * is left out. The tiles' maps are named by the tile's GUID under
+     * @p directory (@c "<guid>.heightmap.r16", @c "<guid>.splatmap.png"), and
+     * their boxes are for @ref streamed_object_bounds. @p load_file reads the
+     * terrain's maps by the path and GUID its fields name. Every other object
+     * is kept as it is, in its place.
+     *
+     * @return @c std::nullopt, with @p error set when it is not null, for a
+     *         streamed terrain whose maps cannot be read, whose root is
+     *         turned or scaled, whose position is not three numbers or whose
+     *         GUID is not a string, or that does not lie on its grid
+     *         (assets/terrain_tiles.hpp says how).
+     */
+    ALPHA_API std::optional<streamed_objects> cut_streamed_objects(const world_layout& layout,
+                                                                   const std::vector<scene_object_source>& objects,
+                                                                   const hlod_file_loader& load_file,
+                                                                   std::string_view directory,
+                                                                   std::string* error = nullptr);
+
+    /**
+     * @brief The box of an object from @p bounds, by the GUID its text names
+     *        (@ref streamed_objects::bounds), else from @p fallback.
+     */
+    ALPHA_API world_object_bounds_fn streamed_object_bounds(std::map<std::string, world_object_bounds> bounds,
+                                                            world_object_bounds_fn fallback);
+
     /** @brief The file name of a cell's part of the data layers @p layers: @c "<cell>__<layers>.scene.json". */
     ALPHA_API std::string world_cell_part_scene_name(std::string_view cell, std::string_view layers);
 
@@ -160,7 +236,11 @@ namespace assets
      *        them (no persistent level when no object is always loaded).
      *        Without @p bounds, an object's bounds are those of what it
      *        draws, its meshes loaded from the content (@ref mesh_object_bounds
-     *        over @ref content_mesh_loader), as the cook takes them.
+     *        over @ref content_mesh_loader), as the cook takes them. Its
+     *        streamed terrains are cut into tiles first
+     *        (@ref cut_streamed_objects), their maps read by path from the
+     *        content and the tiles' written under the cells directory's
+     *        @c streamed/.
      *
      * The world's objects scene must be of the split form. False, with
      * @p error set when it is not null, when the world or its objects cannot

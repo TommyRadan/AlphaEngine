@@ -61,7 +61,14 @@ namespace rendering_engine
         /** @brief Each layer's perceptual roughness (@c float4, a layer per component). */
         inline constexpr std::string_view layer_roughness = "layer_roughness";
 
-        /** @brief The terrain's side in metres (@c float4, in @c x), which the layers tile across. */
+        /**
+         * @brief Where the terrain lies in the texture space its layers tile
+         *        across (@c float4): in @c x the side, in metres, of the whole
+         *        terrain (the one a tile was cut from, assets/terrain_tiles.hpp),
+         *        in @c y and @c z where the terrain's texture coordinates start in
+         *        the whole one's and in @c w its share of it; (side, 0, 0, 1) for
+         *        a terrain that is no tile.
+         */
         inline constexpr std::string_view terrain = "terrain";
 
         /**

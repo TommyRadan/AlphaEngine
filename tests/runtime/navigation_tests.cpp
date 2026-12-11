@@ -23,6 +23,7 @@
 #include <assets/nav_volume.hpp>
 #include <assets/navmesh_data.hpp>
 #include <assets/terrain.hpp>
+#include <assets/terrain_tiles.hpp>
 #include <core/log.hpp>
 #include <core/math/dvec3.hpp>
 #include <core/math/vec3.hpp>
@@ -1311,6 +1312,102 @@ TEST_CASE("navigation: a streamed world's cell brings its tiles as it loads and 
     across = fixture.navigation.plan_path(west, east);
     CHECK(across.complete);
     CHECK(distance_2d(across.points.back(), east) < 0.1);
+}
+
+TEST_CASE("navigation: a streamed terrain's tiles each bring their ground with their cell, joined across their seam")
+{
+    // A hilly 40 m terrain centred on the origin, cut into four 20 m tiles on a 20 m grid: the west column's two
+    // tiles in one cell, the east column's in the other, each a terrain of its own with a heightfield collider.
+    assets::heightmap heights;
+    heights.resolution = 41;
+    for (std::uint32_t row = 0; row < 41; ++row)
+    {
+        for (std::uint32_t column = 0; column < 41; ++column)
+        {
+            const double wave = std::sin(column * 0.3) * std::cos(row * 0.25);
+            heights.samples.push_back(static_cast<std::uint16_t>(32768.0 + 5000.0 * wave));
+        }
+    }
+    const math::dvec3 centre{0.0, 0.0, -2.0};
+    std::string error;
+    const std::optional<assets::terrain_tiling> tiling =
+        assets::plan_terrain_tiles(heights, nullptr, 40.0, centre, 20.0, error);
+    REQUIRE_MESSAGE(tiling.has_value(), error);
+    navigation_fixture fixture;
+    std::vector<runtime::navigation::streamed_cell> cells;
+    std::vector<runtime::scene*> cell_scenes;
+    for (std::uint32_t column = 0; column < 2; ++column)
+    {
+        runtime::scene& made =
+            fixture.scenes.load(core::string_id{column == 0 ? "west" : "east"}, runtime::load_mode::additive);
+        for (std::uint32_t row = 0; row < 2; ++row)
+        {
+            assets::terrain_tile_cut tile = assets::cut_terrain_tile(heights, nullptr, *tiling, centre, column, row);
+            runtime::node& ground = made.create_node(core::string_id{"tile"});
+            ground.transform.set_position(tile.centre);
+            runtime::terrain_component terrain;
+            terrain.size = 20.0f;
+            terrain.height_scale = 8.0f;
+            terrain.joined_edges = tile.joined_edges;
+            terrain.set_heightmap(std::move(tile.heights));
+            terrain.set_apron(true);
+            ground.add_component(std::move(terrain));
+            runtime::physics::collider_settings shape;
+            shape.shape = runtime::physics::collider_shape::heightfield;
+            ground.add_component(runtime::collider_component{shape});
+        }
+        runtime::navigation::streamed_cell cell;
+        cell.name = column == 0 ? "west" : "east";
+        cell.min = math::dvec3{column == 0 ? -20.0 : 0.0, -20.0, -4.0};
+        cell.max = math::dvec3{column == 0 ? 0.0 : 20.0, 20.0, 8.0};
+        cell.loaded = true;
+        cell.scenes = {&made};
+        cells.push_back(cell);
+        cell_scenes.push_back(&made);
+    }
+    fixture.navigation.set_cell_provider([&cells] { return cells; });
+    assets::navmesh::build_settings settings;
+    settings.cell_size = 0.5f;
+    settings.cell_height = 0.2f;
+    fixture.build(nullptr, settings);
+
+    // The whole terrain's surface, which the tiles' together are.
+    const assets::terrain_heightfield whole{&heights, 40.0f, 8.0f};
+    const auto surface = [&](double x, double y)
+    { return centre.z + whole.height(static_cast<float>(x), static_cast<float>(y)); };
+    const math::dvec3 west{-14.0, -6.0, surface(-14.0, -6.0)};
+    const math::dvec3 east{14.0, 9.0, surface(14.0, 9.0)};
+    CHECK(fixture.navigation.tile_loaded(west));
+    CHECK(fixture.navigation.tile_loaded(east));
+    // A path crosses the seam at x = 0, on the ground all the way.
+    runtime::navigation::path_result across = fixture.navigation.plan_path(west, east);
+    REQUIRE_FALSE(across.points.empty());
+    CHECK(across.complete);
+    CHECK(distance_2d(across.points.back(), east) < 0.5);
+    for (const math::dvec3& corner : across.points)
+    {
+        CHECK(std::abs(corner.z - surface(corner.x, corner.y)) < 0.6);
+    }
+    for (const double y : {-15.0, -5.0, 5.0, 15.0})
+    {
+        const std::optional<math::dvec3> seam = fixture.navigation.nearest_point(math::dvec3{0.0, y, surface(0.0, y)});
+        REQUIRE(seam.has_value());
+        CHECK(distance_2d(*seam, math::dvec3{0.0, y, 0.0}) < 0.5);
+    }
+
+    // The east cell unloads: its tiles' ground leaves the mesh with it.
+    cells[1].loaded = false;
+    cells[1].scenes.clear();
+    fixture.step(1);
+    CHECK(fixture.navigation.tile_loaded(west));
+    CHECK_FALSE(fixture.navigation.tile_loaded(east));
+    CHECK_FALSE(fixture.navigation.nearest_point(east).has_value());
+    // And comes back with it.
+    cells[1].loaded = true;
+    cells[1].scenes = {cell_scenes[1]};
+    fixture.step(2);
+    CHECK(fixture.navigation.tile_loaded(east));
+    CHECK(fixture.navigation.plan_path(west, east).complete);
 }
 
 TEST_CASE("navigation: an agent on a cell that unloads stops, and walks on once it loads again")

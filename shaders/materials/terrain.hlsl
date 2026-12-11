@@ -29,19 +29,23 @@ void evaluate_graph_surface(vertex_output input, inout graph_surface surface)
     surface.opacity = total >= 0.5 ? 1.0 : 0.0;
 #ifndef AE_SHADOW_CASTER
     weights /= max(total, 1e-4);
+    // The point's texture coordinate in the whole terrain's texture space: a
+    // tile of a terrain cut into tiles places its own in it.
+    float4 placement = material_param(terrain);
+    float2 whole = placement.yz + input.texCoord * placement.w;
 #ifdef VIRTUAL_ALBEDO
     surface.base_color = sample_virtual_texture(material_texture_2d(layer_albedo0),
                                                 material_texture_2d(layer_albedo1),
                                                 material_sampler(layer_albedo1),
-                                                input.texCoord,
+                                                whole,
                                                 material_param(virtual_albedo_layout),
                                                 material_param(virtual_albedo_pages),
                                                 0.0)
                              .rgb;
 #else
-    // The point's distance from the terrain's -X, +Y corner, in metres, by
-    // which every layer tiles.
-    float2 metres = input.texCoord * material_param(terrain).x;
+    // The point's distance from the whole terrain's -X, +Y corner, in metres,
+    // by which every layer tiles.
+    float2 metres = whole * placement.x;
     float4 scale = max(material_param(layer_scale), (float4)(1e-3));
     float3 layer0 = material_texture_2d(layer_albedo0).Sample(material_sampler(layer_albedo0), metres / scale.x).rgb;
     float3 layer1 = material_texture_2d(layer_albedo1).Sample(material_sampler(layer_albedo1), metres / scale.y).rgb;

@@ -21,6 +21,7 @@
 #include <assets/terrain.hpp>
 #include <assets/terrain_edit.hpp>
 #include <core/export.hpp>
+#include <core/math/vec2.hpp>
 #include <core/math/vec3.hpp>
 #include <core/math/vec4.hpp>
 #include <rendering_engine/terrain/terrain_material.hpp>
@@ -248,6 +249,43 @@ namespace runtime
         /** @brief Whether the terrain casts shadows. */
         bool casts_shadow{true};
 
+        /**
+         * @brief The edges it shares with another tile of the terrain it was
+         *        cut from (assets/terrain_tiles.hpp), of
+         *        @c assets::terrain_edge, which hang a skirt against a
+         *        neighbour drawn at another level of detail; the tiles are
+         *        built again when it changes.
+         */
+        uint8_t joined_edges{0};
+
+        /**
+         * @brief The side, in metres, of the terrain this one is a tile of,
+         *        across which the layers tile (and a virtual albedo spreads);
+         *        0 for a terrain that is no tile, its own @ref size.
+         */
+        float source_size{0.0f};
+
+        /**
+         * @brief Where this tile's texture space starts in the whole
+         *        terrain's (assets::terrain_tile_cut::uv_offset); its share
+         *        of it is @ref size over @ref source_size.
+         */
+        core::math::vec2 source_offset{};
+
+        /**
+         * @brief Whether the heightmap's file carries the samples one step
+         *        beyond each edge as a ring around them
+         *        (assets::heightmap::apron), as a tile's does: read as the
+         *        apron, so the normals along an edge match the neighbour's.
+         *        Setting it takes the ring of the heightmap held off, or puts
+         *        it back.
+         */
+        bool apron() const noexcept
+        {
+            return m_apron;
+        }
+        void set_apron(bool apron);
+
         /** @brief The heightmap placed at @ref size and @ref height_scale, a view of the component's heightmap. */
         assets::terrain_heightfield heightfield() const noexcept;
 
@@ -404,6 +442,7 @@ namespace runtime
             terrain_layers layers{};
             float size{0.0f};
             float density{0.0f};
+            core::math::vec2 origin{};
 
             friend bool operator==(const composed_inputs&, const composed_inputs&) = default;
         };
@@ -428,6 +467,9 @@ namespace runtime
         std::optional<terrain_layers> m_applied_layers;
         float m_applied_size{0.0f};
         float m_applied_height_scale{0.0f};
+        uint8_t m_applied_joined_edges{0};
+        core::math::vec4 m_applied_texture_space{};
+        bool m_apron{false};
         bool m_applied_holes{false};
 
         // What the brushes changed since the last extraction: the samples
