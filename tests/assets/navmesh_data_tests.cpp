@@ -193,6 +193,50 @@ TEST_CASE("navmesh data: bytes that are not a whole baked mesh of this version a
     CHECK(refusal(navmesh::write_baked_mesh(swapped)).find("not Detour's tile") != std::string::npos);
 }
 
+TEST_CASE("navmesh data: a streamed world's coarse graph reads back as written, and a mesh without one is version 1")
+{
+    navmesh::baked_mesh baked = bake(floor_and_box(), small_tiles());
+    const std::vector<std::byte> plain = navmesh::write_baked_mesh(baked);
+    CHECK(plain[4] == std::byte{1});
+
+    baked.graph.cells = {"west", "east"};
+    baked.graph.regions = {{}, {0}, {1}, {0, 1}};
+    baked.graph.portals = {navmesh::coarse_portal{.from = 1, .to = 2, .point = math::vec3{0.0f, 2.0f, 0.0f}},
+                           navmesh::coarse_portal{.from = 1, .to = 2, .point = math::vec3{0.0f, -6.0f, 0.0f}},
+                           navmesh::coarse_portal{.from = 0, .to = 1, .point = math::vec3{-9.5f, 0.0f, 0.0f}}};
+    baked.graph.links = {navmesh::coarse_link{.from = 0, .to = 2, .cost = 9.75f},
+                         navmesh::coarse_link{.from = 1, .to = 2, .cost = 11.5f}};
+    const std::vector<std::byte> bytes = navmesh::write_baked_mesh(baked);
+    CHECK(bytes[4] == std::byte{2});
+    // The graph follows the tiles, which are written as they were.
+    REQUIRE(bytes.size() > plain.size());
+    CHECK(std::equal(plain.begin() + 8, plain.end(), bytes.begin() + 8));
+
+    std::string error;
+    const std::optional<navmesh::baked_mesh> read = navmesh::read_baked_mesh(bytes, error);
+    REQUIRE_MESSAGE(read.has_value(), error);
+    CHECK(read->graph.cells == baked.graph.cells);
+    CHECK(read->graph.regions == baked.graph.regions);
+    REQUIRE(read->graph.portals.size() == 3);
+    CHECK(read->graph.portals[1].from == 1);
+    CHECK(read->graph.portals[1].to == 2);
+    CHECK(read->graph.portals[1].point.y == -6.0f);
+    REQUIRE(read->graph.links.size() == 2);
+    CHECK(read->graph.links[1].cost == 11.5f);
+    CHECK(navmesh::write_baked_mesh(*read) == bytes);
+
+    // An index past what the graph holds, and a graph cut short, are refused.
+    navmesh::baked_mesh broken = baked;
+    broken.graph.links[0].to = 7;
+    CHECK(refusal(navmesh::write_baked_mesh(broken)).find("portal it lacks") != std::string::npos);
+    broken = baked;
+    broken.graph.portals[0].to = 9;
+    CHECK(refusal(navmesh::write_baked_mesh(broken)).find("region it lacks") != std::string::npos);
+    std::vector<std::byte> cut = bytes;
+    cut.resize(cut.size() - 3);
+    CHECK(refusal(cut).find("cut short") != std::string::npos);
+}
+
 TEST_CASE("navmesh data: the cook ships a baked mesh under its GUID as it is, and refuses a file that is not one")
 {
     tests::temporary_directory source;

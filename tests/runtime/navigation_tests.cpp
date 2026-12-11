@@ -1244,7 +1244,8 @@ TEST_CASE("navigation: a streamed world's cell brings its tiles as it loads and 
     CHECK(toward.ends_unloaded);
     CHECK(toward.points.back().x < 1.0);
     CHECK(toward.points.back().x > -2.0);
-    CHECK(fixture.navigation.find_path(west, east).empty());
+    CHECK(toward.detailed == toward.points.size());
+    CHECK(fixture.navigation.find_path(west, east) == toward.points);
 
     // It loads again: its tiles return and the path reaches it.
     fixture.set_loaded(1, true);
@@ -1334,4 +1335,165 @@ TEST_CASE("navigation: a streamed world's bake brings a loading cell's tiles wit
     const std::uint64_t border = fixture.navigation.tiles_built() - built;
     CHECK(border < fixture.navigation.tiles_loaded() - loaded);
     CHECK(fixture.navigation.plan_path(math::dvec3{-15.0, 0.0, 0.0}, math::dvec3{15.0, 0.0, 0.0}).complete);
+}
+
+namespace
+{
+    // Ten cells of a streamed world in a row, each 20 m wide from x = 0 to
+    // 200 and 20 m deep about y = 0, each with a ground of its own, and a
+    // wall across the fifth cell's east edge, open only at its north end.
+    struct row_fixture : navigation_fixture
+    {
+        static constexpr int k_cells = 10;
+
+        row_fixture()
+        {
+            for (int index = 0; index < k_cells; ++index)
+            {
+                const std::string name = "cell_" + std::to_string(index);
+                runtime::scene& made = scenes.load(core::string_id{name.c_str()}, runtime::load_mode::additive);
+                runtime::node& ground = made.create_node(core::string_id{"ground"});
+                ground.transform.set_position(math::dvec3{index * 20.0 + 10.0, 0.0, -0.5});
+                ground.add_component(runtime::collider_component::box(math::vec3{10.0f, 10.0f, 0.5f}));
+                if (index == 4)
+                {
+                    runtime::node& wall = made.create_node(core::string_id{"wall"});
+                    wall.transform.set_position(math::dvec3{99.0, -2.0, 1.0});
+                    wall.add_component(runtime::collider_component::box(math::vec3{0.5f, 8.0f, 1.0f}));
+                }
+                runtime::navigation::streamed_cell cell;
+                cell.name = name;
+                cell.min = math::dvec3{index * 20.0, -10.0, -1.0};
+                cell.max = math::dvec3{index * 20.0 + 20.0, 10.0, 4.0};
+                cell.loaded = true;
+                cell.scenes = {&made};
+                cells.push_back(cell);
+                cell_scenes.push_back(&made);
+            }
+            navigation.set_cell_provider([this] { return cells; });
+        }
+
+        void set_loaded(std::size_t index, bool loaded)
+        {
+            cells[index].loaded = loaded;
+            cells[index].scenes.clear();
+            if (loaded)
+            {
+                cells[index].scenes.push_back(cell_scenes[index]);
+            }
+        }
+
+        // Loads the cells from the one before @p x's to the second after it, and unloads the rest.
+        void stream_around(double x)
+        {
+            const int here = static_cast<int>(std::floor(x / 20.0));
+            for (int index = 0; index < k_cells; ++index)
+            {
+                set_loaded(static_cast<std::size_t>(index), index >= here - 1 && index <= here + 2);
+            }
+        }
+
+        std::vector<runtime::navigation::streamed_cell> cells;
+        std::vector<runtime::scene*> cell_scenes;
+    };
+} // namespace
+
+TEST_CASE("navigation: a streamed world's bake holds a coarse graph of its cells, their portals and their costs")
+{
+    row_fixture fixture;
+    fixture.build();
+    const std::optional<assets::navmesh::baked_mesh> baked = fixture.navigation.bake();
+    REQUIRE(baked.has_value());
+    const assets::navmesh::coarse_graph& graph = baked->graph;
+    REQUIRE(graph.cells.size() == 10);
+    CHECK(graph.cells.front() == "cell_0");
+    // A region per cell, and one for the ground outside them all.
+    CHECK(graph.regions.size() == 11);
+    // Each cell's region meets the next one's.
+    for (std::uint32_t index = 0; index + 1 < 10; ++index)
+    {
+        const auto region = [&](std::uint32_t cell)
+        {
+            return static_cast<std::uint32_t>(
+                std::find(graph.regions.begin(), graph.regions.end(), std::vector<std::uint32_t>{cell}) -
+                graph.regions.begin());
+        };
+        const std::uint32_t a = std::min(region(index), region(index + 1));
+        const std::uint32_t b = std::max(region(index), region(index + 1));
+        CHECK_MESSAGE(std::any_of(graph.portals.begin(),
+                                  graph.portals.end(),
+                                  [&](const assets::navmesh::coarse_portal& portal)
+                                  { return portal.from == a && portal.to == b; }),
+                      "no portal between cell ",
+                      index,
+                      " and the next");
+    }
+    CHECK_FALSE(graph.links.empty());
+    for (const assets::navmesh::coarse_link& link : graph.links)
+    {
+        CHECK(link.cost > 0.0f);
+    }
+    // The graph is part of the bake's bytes, which a second bake writes again.
+    const std::optional<assets::navmesh::baked_mesh> again = fixture.navigation.bake();
+    REQUIRE(again.has_value());
+    CHECK(assets::navmesh::write_baked_mesh(*again) == assets::navmesh::write_baked_mesh(*baked));
+}
+
+TEST_CASE(
+    "navigation: a path across ten cells is planned with three of them loaded and is completed as the rest stream "
+    "in")
+{
+    std::shared_ptr<const runtime::baked_navmesh> baked;
+    {
+        row_fixture fixture;
+        fixture.build();
+        std::optional<assets::navmesh::baked_mesh> made = fixture.navigation.bake();
+        REQUIRE(made.has_value());
+        baked = std::make_shared<const runtime::baked_navmesh>(runtime::baked_navmesh{"row.navmesh", *made});
+    }
+    row_fixture fixture;
+    for (std::size_t index = 3; index < 10; ++index)
+    {
+        fixture.set_loaded(index, false);
+    }
+    fixture.build(baked);
+
+    const math::dvec3 from{10.0, 0.0, 0.0};
+    const math::dvec3 to{190.0, 0.0, 0.0};
+    const runtime::navigation::path_result path = fixture.navigation.plan_path(from, to);
+    REQUIRE_FALSE(path.points.empty());
+    CHECK(path.ends_unloaded);
+    CHECK_FALSE(path.complete);
+    // Walked over the three cells loaded, then coarse across the other seven to the destination.
+    CHECK(path.detailed >= 2);
+    REQUIRE(path.detailed < path.points.size());
+    CHECK(path.points[path.detailed - 1].x > 50.0);
+    CHECK(path.points[path.detailed - 1].x < 62.0);
+    CHECK(path.points.size() - path.detailed >= 6);
+    CHECK(distance_2d(path.points.back(), to) < 1e-6);
+    for (std::size_t i = path.detailed; i < path.points.size(); ++i)
+    {
+        CHECK(path.points[i].x > path.points[i - 1].x - 1.0);
+    }
+    CHECK(fixture.navigation.find_path(from, to) == path.points);
+
+    // An agent sent there walks as far as the loaded cells reach and goes on
+    // as the cells ahead of it stream in, around the wall, to arrive.
+    runtime::node& walker = fixture.scene().create_node(core::string_id{"walker"});
+    walker.transform.set_position(from);
+    auto* agent = walker.add_component(runtime::nav_agent_component{});
+    fixture.step(1);
+    REQUIRE(agent->on_mesh());
+    agent->set_destination(to);
+    double farthest = from.x;
+    for (int second = 0; second < 90 && !agent->arrived(); ++second)
+    {
+        fixture.stream_around(walker.world_position().x);
+        fixture.step(32);
+        farthest = std::max(farthest, walker.world_position().x);
+    }
+    CHECK(agent->arrived());
+    CHECK(distance_2d(walker.world_position(), to) <= agent->radius() + 0.01f);
+    CHECK(farthest > 180.0);
+    CHECK(fixture.navigation.plan_path(walker.world_position(), to).complete);
 }

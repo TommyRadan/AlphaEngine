@@ -184,6 +184,128 @@ namespace assets::navmesh
                    in.i32(layout.max_polys_per_tile);
         }
 
+        void write_graph(writer& out, const coarse_graph& graph)
+        {
+            out.u32(static_cast<std::uint32_t>(graph.cells.size()));
+            for (const std::string& cell : graph.cells)
+            {
+                out.text(cell);
+            }
+            out.u32(static_cast<std::uint32_t>(graph.regions.size()));
+            for (const std::vector<std::uint32_t>& region : graph.regions)
+            {
+                out.u32(static_cast<std::uint32_t>(region.size()));
+                for (const std::uint32_t cell : region)
+                {
+                    out.u32(cell);
+                }
+            }
+            out.u32(static_cast<std::uint32_t>(graph.portals.size()));
+            for (const coarse_portal& portal : graph.portals)
+            {
+                out.u32(portal.from);
+                out.u32(portal.to);
+                out.vec3(portal.point);
+            }
+            out.u32(static_cast<std::uint32_t>(graph.links.size()));
+            for (const coarse_link& link : graph.links)
+            {
+                out.u32(link.from);
+                out.u32(link.to);
+                out.f32(link.cost);
+            }
+        }
+
+        // Reads a coarse graph, checking that every index names something it holds.
+        bool read_graph(reader& in, coarse_graph& graph, std::string& error)
+        {
+            const auto cut_short = [&]
+            {
+                error = "the file is cut short";
+                return false;
+            };
+            // Each entry takes at least four bytes, so a count past what is left is a broken file, not an allocation.
+            const auto count_of = [&](std::uint32_t& count)
+            { return in.u32(count) && count <= (in.bytes.size() - in.at) / 4; };
+            std::uint32_t cells = 0;
+            if (!count_of(cells))
+            {
+                return cut_short();
+            }
+            graph.cells.resize(cells);
+            for (std::string& cell : graph.cells)
+            {
+                if (!in.text(cell))
+                {
+                    return cut_short();
+                }
+            }
+            std::uint32_t regions = 0;
+            if (!count_of(regions))
+            {
+                return cut_short();
+            }
+            graph.regions.resize(regions);
+            for (std::vector<std::uint32_t>& region : graph.regions)
+            {
+                std::uint32_t count = 0;
+                if (!count_of(count))
+                {
+                    return cut_short();
+                }
+                region.resize(count);
+                for (std::uint32_t& cell : region)
+                {
+                    if (!in.u32(cell))
+                    {
+                        return cut_short();
+                    }
+                    if (cell >= cells)
+                    {
+                        error = "a region of its coarse graph names a cell it lacks";
+                        return false;
+                    }
+                }
+            }
+            std::uint32_t portals = 0;
+            if (!count_of(portals))
+            {
+                return cut_short();
+            }
+            graph.portals.resize(portals);
+            for (coarse_portal& portal : graph.portals)
+            {
+                if (!in.u32(portal.from) || !in.u32(portal.to) || !in.vec3(portal.point))
+                {
+                    return cut_short();
+                }
+                if (portal.from >= regions || portal.to >= regions)
+                {
+                    error = "a portal of its coarse graph names a region it lacks";
+                    return false;
+                }
+            }
+            std::uint32_t links = 0;
+            if (!count_of(links))
+            {
+                return cut_short();
+            }
+            graph.links.resize(links);
+            for (coarse_link& link : graph.links)
+            {
+                if (!in.u32(link.from) || !in.u32(link.to) || !in.f32(link.cost))
+                {
+                    return cut_short();
+                }
+                if (link.from >= portals || link.to >= portals)
+                {
+                    error = "a link of its coarse graph names a portal it lacks";
+                    return false;
+                }
+            }
+            return true;
+        }
+
         bool same(const core::math::vec3& a, const core::math::vec3& b) noexcept
         {
             return a.x == b.x && a.y == b.y && a.z == b.z;
@@ -213,7 +335,7 @@ namespace assets::navmesh
         writer out;
         const auto* magic = reinterpret_cast<const std::byte*>(k_magic.data());
         out.out.insert(out.out.end(), magic, magic + k_magic.size());
-        out.u32(baked_mesh_version);
+        out.u32(mesh.graph.empty() ? baked_mesh_version_without_graph : baked_mesh_version);
         out.text(mesh.scene);
         write_settings(out, mesh.settings);
         write_tiling(out, mesh.layout);
@@ -225,6 +347,10 @@ namespace assets::navmesh
             out.u64(tile.signature);
             out.u32(static_cast<std::uint32_t>(tile.data.size()));
             out.out.insert(out.out.end(), tile.data.begin(), tile.data.end());
+        }
+        if (!mesh.graph.empty())
+        {
+            write_graph(out, mesh.graph);
         }
         return std::move(out.out);
     }
@@ -243,7 +369,7 @@ namespace assets::navmesh
             error = "the file is cut short";
             return std::nullopt;
         }
-        if (version != baked_mesh_version)
+        if (version != baked_mesh_version && version != baked_mesh_version_without_graph)
         {
             error = "a baked navigation mesh of version " + std::to_string(version) + ", not " +
                     std::to_string(baked_mesh_version);
@@ -309,6 +435,10 @@ namespace assets::navmesh
             static_cast<std::size_t>(mesh.layout.tiles_x) * static_cast<std::size_t>(mesh.layout.tiles_z))
         {
             error = "it lacks some of its tiling's tiles";
+            return std::nullopt;
+        }
+        if (version == baked_mesh_version && !read_graph(in, mesh.graph, error))
+        {
             return std::nullopt;
         }
         if (in.at != bytes.size())

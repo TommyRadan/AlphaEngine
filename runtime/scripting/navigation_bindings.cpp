@@ -180,8 +180,9 @@ void runtime::scripting::bind_navigation(script_host::state& host)
         {
             points.add(point);
         }
-        sol::table result = lua.create_table(0, 3);
+        sol::table result = lua.create_table(0, 4);
         result["points"] = points;
+        result["detailed"] = path.detailed;
         result["complete"] = path.complete;
         result["ends_unloaded"] = path.ends_unloaded;
         return result;

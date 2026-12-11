@@ -2318,11 +2318,14 @@ function navigation.find_path(from, to, filter) end
 --- A path over the navigation mesh and how it ends.
 ---@class navigation_path
 ---@field points vec3[] The points of the path.
+---@field detailed integer How many of the points, from the first, are walked over the loaded navigation mesh; the
+--- rest are the portals of a streamed world's coarse graph the path crosses beyond it and the destination.
 ---@field complete boolean Whether it reaches the destination, not only the ground nearest it.
 ---@field ends_unloaded boolean Whether the destination is on a streamed world's cell that is not loaded, so the path
 --- ends at the loaded ground nearest it.
 --- The path from one point to another over the navigation mesh and how it ends, or nil when there is none; a
---- destination on a streamed world's cell that is not loaded gives the path to the loaded ground nearest it.
+--- destination on a streamed world's cell that is not loaded gives the path over the loaded mesh and then the route
+--- over the world's coarse graph beyond it, or without one the path to the loaded ground nearest it.
 ---@param from vec3
 ---@param to vec3
 ---@param filter navigation_filter?
