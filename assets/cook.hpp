@@ -276,6 +276,12 @@ namespace assets
         std::size_t reflection_captures{0};
         /** @brief The worlds' cells given an HLOD (assets/hlod_build.hpp), each a cooked model and a scene. */
         std::size_t hlods{0};
+        /**
+         * @brief Of @ref hlods, those whose cell's scene and every file its
+         *        build read were as a cook before found them, so their files
+         *        came from @ref cook_options::cache unbuilt.
+         */
+        std::size_t hlods_reused{0};
         /** @brief Baked lightmaps checked and shipped. */
         std::size_t lightmaps{0};
         /** @brief Baked irradiance volumes checked and shipped. */
