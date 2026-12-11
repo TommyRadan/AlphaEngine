@@ -1278,13 +1278,18 @@ namespace runtime
         scene_document save_scene_nodes(runtime::scene& scene, bool split)
         {
             save_state state{.registry = default_type_registry(), .database = database_of(scene.services())};
-            std::vector<std::pair<std::size_t, node*>> tops;
+            std::vector<node*> children;
             for (node* child : scene.root.children())
             {
-                if (child == nullptr)
+                // An object being held back is on its way out.
+                if (child != nullptr && !child->is_destroy_pending())
                 {
-                    continue;
+                    children.push_back(child);
                 }
+            }
+            std::vector<std::pair<std::size_t, node*>> tops;
+            for (node* child : children)
+            {
                 const std::size_t first = state.nodes.size();
                 save_node(state, *child, json(nullptr));
                 if (state.nodes.size() > first)
@@ -2111,6 +2116,42 @@ namespace runtime
         {
             return parse(text, error);
         }
+        return read_split_scene(path, text, nullptr, nullptr, error);
+    }
+
+    std::optional<scene_document> scene_document::read_objects(const std::filesystem::path& path,
+                                                               const std::set<core::guid>& objects,
+                                                               std::set<core::guid>* held_back,
+                                                               std::string* error)
+    {
+        std::string text;
+        std::string reason;
+        if (!core::default_vfs().read_text_file(path, text, &reason))
+        {
+            if (error != nullptr)
+            {
+                *error = reason;
+            }
+            return std::nullopt;
+        }
+        if (!assets::is_split_scene(text))
+        {
+            if (error != nullptr)
+            {
+                *error = "it is a scene file of the whole form, whose objects cannot be loaded one by one";
+            }
+            return std::nullopt;
+        }
+        return read_split_scene(path, text, &objects, held_back, error);
+    }
+
+    std::optional<scene_document> scene_document::read_split_scene(const std::filesystem::path& path,
+                                                                   const std::string& text,
+                                                                   const std::set<core::guid>* chosen,
+                                                                   std::set<core::guid>* held_back,
+                                                                   std::string* error)
+    {
+        std::string reason;
         const std::filesystem::path directory = assets::scene_objects_directory(path);
         std::vector<assets::scene_object_source> objects;
         for (std::string& name : core::default_vfs().list_directory(directory))
@@ -2118,6 +2159,20 @@ namespace runtime
             if (!name.ends_with(assets::scene_object_extension))
             {
                 continue;
+            }
+            if (chosen != nullptr)
+            {
+                // An object file is named by its object's GUID; one named otherwise is never chosen.
+                const std::optional<core::guid> id = core::guid::parse(
+                    std::string_view{name}.substr(0, name.size() - assets::scene_object_extension.size()));
+                if (!id.has_value() || !chosen->contains(*id))
+                {
+                    if (id.has_value() && held_back != nullptr)
+                    {
+                        held_back->insert(*id);
+                    }
+                    continue;
+                }
             }
             assets::scene_object_source object{std::move(name), {}};
             if (!core::default_vfs().read_text_file(directory / core::os::utf8_path(object.name), object.text, &reason))
@@ -2197,9 +2252,19 @@ namespace runtime
 
     bool save_scene(runtime::scene& scene, const std::filesystem::path& path, scene_layout layout)
     {
+        if (layout == scene_layout::whole && !scene.held_back_objects().empty())
+        {
+            LOG_ERR("scene save: %s holds %zu objects back, so it cannot be written whole",
+                    core::os::path_to_utf8(path).c_str(),
+                    scene.held_back_objects().size());
+            return false;
+        }
         const scene_document document = save_scene_nodes(scene, layout == scene_layout::split);
         std::string error;
-        if (!write_scene_file(document, path, layout, &error))
+        const bool written = layout == scene_layout::split
+                                 ? write_scene_file(document, path, scene.held_back_objects(), &error)
+                                 : write_scene_file(document, path, layout, &error);
+        if (!written)
         {
             LOG_ERR("scene save: could not write %s: %s", core::os::path_to_utf8(path).c_str(), error.c_str());
             return false;
@@ -2212,67 +2277,92 @@ namespace runtime
         return true;
     }
 
+    namespace
+    {
+        // write_scene_file, keeping besides the object files of the objects @p held_back names.
+        bool write_scene_file_keeping(const scene_document& document,
+                                      const std::filesystem::path& path,
+                                      scene_layout layout,
+                                      const std::set<core::guid>& held_back,
+                                      std::string* error)
+        {
+            core::vfs& files = core::default_vfs();
+            const std::filesystem::path directory = assets::scene_objects_directory(path);
+            auto write_if_changed = [&](const std::filesystem::path& file, const std::string& text)
+            {
+                std::string existing;
+                if (files.read_text_file(file, existing) && existing == text)
+                {
+                    return true;
+                }
+                return files.write_text_file(file, text, error);
+            };
+            // The object files a split write keeps; every other one is deleted.
+            std::set<std::string> kept;
+            for (const core::guid& id : held_back)
+            {
+                kept.insert(id.to_string() + std::string{assets::scene_object_extension});
+            }
+            if (layout == scene_layout::whole)
+            {
+                if (!write_if_changed(path, document.to_string()))
+                {
+                    return false;
+                }
+            }
+            else
+            {
+                for (const auto& [name, text] : split_objects(scene_io::contents_of(document)))
+                {
+                    if (!write_if_changed(directory / core::os::utf8_path(name), text))
+                    {
+                        return false;
+                    }
+                    kept.insert(name);
+                }
+                json header = json::object();
+                header["format"] = k_format;
+                header["version"] = k_version;
+                header["layout"] = "split";
+                std::string text;
+                print(header, text, 0);
+                text += '\n';
+                if (!write_if_changed(path, text))
+                {
+                    return false;
+                }
+            }
+            for (const std::string& name : files.list_directory(directory))
+            {
+                if (name.ends_with(assets::scene_object_extension) && !kept.contains(name))
+                {
+                    std::string reason;
+                    if (!files.remove_file(directory / core::os::utf8_path(name), &reason))
+                    {
+                        LOG_WRN("scene save: could not delete the object file %s of a removed object: %s",
+                                name.c_str(),
+                                reason.c_str());
+                    }
+                }
+            }
+            return true;
+        }
+    } // namespace
+
     bool write_scene_file(const scene_document& document,
                           const std::filesystem::path& path,
                           scene_layout layout,
                           std::string* error)
     {
-        core::vfs& files = core::default_vfs();
-        const std::filesystem::path directory = assets::scene_objects_directory(path);
-        auto write_if_changed = [&](const std::filesystem::path& file, const std::string& text)
-        {
-            std::string existing;
-            if (files.read_text_file(file, existing) && existing == text)
-            {
-                return true;
-            }
-            return files.write_text_file(file, text, error);
-        };
-        // The object files a split write keeps; every other one is deleted.
-        std::set<std::string> kept;
-        if (layout == scene_layout::whole)
-        {
-            if (!write_if_changed(path, document.to_string()))
-            {
-                return false;
-            }
-        }
-        else
-        {
-            for (const auto& [name, text] : split_objects(scene_io::contents_of(document)))
-            {
-                if (!write_if_changed(directory / core::os::utf8_path(name), text))
-                {
-                    return false;
-                }
-                kept.insert(name);
-            }
-            json header = json::object();
-            header["format"] = k_format;
-            header["version"] = k_version;
-            header["layout"] = "split";
-            std::string text;
-            print(header, text, 0);
-            text += '\n';
-            if (!write_if_changed(path, text))
-            {
-                return false;
-            }
-        }
-        for (const std::string& name : files.list_directory(directory))
-        {
-            if (name.ends_with(assets::scene_object_extension) && !kept.contains(name))
-            {
-                std::string reason;
-                if (!files.remove_file(directory / core::os::utf8_path(name), &reason))
-                {
-                    LOG_WRN("scene save: could not delete the object file %s of a removed object: %s",
-                            name.c_str(),
-                            reason.c_str());
-                }
-            }
-        }
-        return true;
+        return write_scene_file_keeping(document, path, layout, {}, error);
+    }
+
+    bool write_scene_file(const scene_document& document,
+                          const std::filesystem::path& path,
+                          const std::set<core::guid>& held_back,
+                          std::string* error)
+    {
+        return write_scene_file_keeping(document, path, scene_layout::split, held_back, error);
     }
 
     std::vector<node*> instantiate(const scene_document& document, node& parent)
@@ -2424,6 +2514,107 @@ namespace runtime
             return load_scene(scenes, *id, additive);
         }
         return load_scene(scenes, core::os::utf8_path(reference), additive);
+    }
+
+    runtime::scene* load_scene_objects(scene_manager& scenes,
+                                       const std::filesystem::path& path,
+                                       const std::set<core::guid>& objects,
+                                       bool additive)
+    {
+        std::string error;
+        std::set<core::guid> held_back;
+        const std::optional<scene_document> document = scene_document::read_objects(path, objects, &held_back, &error);
+        if (!document.has_value())
+        {
+            LOG_ERR("scene load: could not load %s: %s", core::os::path_to_utf8(path).c_str(), error.c_str());
+            return nullptr;
+        }
+        runtime::scene* scene = load_scene(scenes, *document, path, additive);
+        if (scene != nullptr)
+        {
+            LOG_INF("scene load: %zu objects of %s held back", held_back.size(), core::os::path_to_utf8(path).c_str());
+            scene->set_held_back_objects(std::move(held_back));
+        }
+        return scene;
+    }
+
+    std::size_t load_held_back_objects(runtime::scene& target, const std::set<core::guid>& objects)
+    {
+        std::set<core::guid> wanted;
+        for (const core::guid& id : objects)
+        {
+            if (target.held_back_objects().contains(id))
+            {
+                wanted.insert(id);
+            }
+        }
+        if (wanted.empty())
+        {
+            return 0;
+        }
+        std::string error;
+        const std::optional<scene_document> document =
+            scene_document::read_objects(target.source_path(), wanted, nullptr, &error);
+        if (!document.has_value())
+        {
+            LOG_ERR("scene load: could not load objects of %s: %s",
+                    core::os::path_to_utf8(target.source_path()).c_str(),
+                    error.c_str());
+            return 0;
+        }
+        const std::vector<node*> loaded = instantiate(*document, target.root);
+        std::set<core::guid> held_back = target.held_back_objects();
+        std::size_t count = 0;
+        for (node* top : loaded)
+        {
+            if (top == nullptr || held_back.erase(top->object_id()) == 0)
+            {
+                continue;
+            }
+            ++count;
+            // Placed among the objects as a join places it, by the order it was saved with and then its GUID, so
+            // the orders still ascend and a save rewrites no file for it.
+            const object_key key{top->object_id(), top->object_order()};
+            std::size_t index = 0;
+            for (const node* sibling : target.root.children())
+            {
+                if (sibling != top && sibling != nullptr && std::isfinite(sibling->object_order()) &&
+                    joined_before(object_key{sibling->object_id(), sibling->object_order()}, key))
+                {
+                    ++index;
+                }
+            }
+            target.root.insert(*top, index);
+        }
+        target.set_held_back_objects(std::move(held_back));
+        return count;
+    }
+
+    std::size_t hold_back_objects(runtime::scene& target, const std::set<core::guid>& objects)
+    {
+        if (!target.source_split())
+        {
+            LOG_ERR("scene: %s is not of the split form, so its objects cannot be held back",
+                    core::os::path_to_utf8(target.source_path()).c_str());
+            return 0;
+        }
+        std::set<core::guid> held_back = target.held_back_objects();
+        std::vector<node*> unloaded;
+        for (node* child : target.root.children())
+        {
+            if (child != nullptr && !child->is_destroy_pending() && !child->object_id().is_nil() &&
+                objects.contains(child->object_id()))
+            {
+                unloaded.push_back(child);
+            }
+        }
+        for (node* child : unloaded)
+        {
+            held_back.insert(child->object_id());
+            target.destroy_node(*child);
+        }
+        target.set_held_back_objects(std::move(held_back));
+        return unloaded.size();
     }
 
     void keep_alive_while_loading(std::shared_ptr<const void> resource)

@@ -149,11 +149,13 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include <core/export.hpp>
+#include <core/guid.hpp>
 #include <core/string_id.hpp>
 
 namespace core
@@ -209,6 +211,18 @@ namespace runtime
          */
         static std::optional<scene_document> read(const std::filesystem::path& path, std::string* error = nullptr);
 
+        /**
+         * @brief Reads the split scene file @p path as @ref read does, with
+         *        only the objects @p objects names, by object GUID: every
+         *        other object file of the scene is left out, its GUID put in
+         *        @p held_back when that is not null. A scene file of the
+         *        whole form is refused, as an object of it cannot be left out.
+         */
+        static std::optional<scene_document> read_objects(const std::filesystem::path& path,
+                                                          const std::set<core::guid>& objects,
+                                                          std::set<core::guid>* held_back,
+                                                          std::string* error = nullptr);
+
         /** @brief Whether @ref read joined it from a scene file of the split form. */
         bool is_split() const noexcept;
 
@@ -240,6 +254,15 @@ namespace runtime
 
         struct contents;
         explicit scene_document(std::shared_ptr<const contents> data);
+
+        // Joins the object files of the split scene @p path, whose own text is
+        // @p text: those @p chosen names, or every one when it is null, the
+        // GUIDs of the rest put in @p held_back when that is not null.
+        static std::optional<scene_document> read_split_scene(const std::filesystem::path& path,
+                                                              const std::string& text,
+                                                              const std::set<core::guid>* chosen,
+                                                              std::set<core::guid>* held_back,
+                                                              std::string* error);
 
         std::shared_ptr<const contents> m_data;
     };
@@ -275,6 +298,10 @@ namespace runtime
      *        @p layout, which becomes the scene's (@c scene::set_source_split):
      *        how a scene is converted from one form to the other.
      *
+     * A scene that holds objects back (@c scene::held_back_objects) keeps
+     * their object files as they are, and is refused the whole form, which
+     * would lose them.
+     *
      * A split save gives each top-level node that lacks one (or shares one
      * with an earlier sibling, a copy's) an object GUID and keeps the orders
      * the nodes have where they still ascend; see @ref write_scene_file for
@@ -298,6 +325,17 @@ namespace runtime
     ALPHA_API bool write_scene_file(const scene_document& document,
                                     const std::filesystem::path& path,
                                     scene_layout layout,
+                                    std::string* error = nullptr);
+
+    /**
+     * @brief Writes @p document as @ref write_scene_file does in the split
+     *        form, keeping besides the object files of the objects
+     *        @p held_back names, which the document leaves out without their
+     *        objects being removed: what saving a partly loaded scene writes.
+     */
+    ALPHA_API bool write_scene_file(const scene_document& document,
+                                    const std::filesystem::path& path,
+                                    const std::set<core::guid>& held_back,
                                     std::string* error = nullptr);
 
     /**
@@ -393,6 +431,36 @@ namespace runtime
      *        project's @c startup_scene holds.
      */
     ALPHA_API scene* load_scene_reference(scene_manager& scenes, std::string_view reference, bool additive = false);
+
+    /**
+     * @brief Loads the split scene file @p path as @ref load_scene does,
+     *        with only the objects @p objects names, by object GUID: the
+     *        scene holds the rest back (@c scene::held_back_objects), and
+     *        saving it leaves their object files as they are. What an editor
+     *        loads a region of a large scene with; @c nullptr, with an error
+     *        logged, when the file cannot be read or is of the whole form.
+     */
+    ALPHA_API scene* load_scene_objects(scene_manager& scenes,
+                                        const std::filesystem::path& path,
+                                        const std::set<core::guid>& objects,
+                                        bool additive = false);
+
+    /**
+     * @brief Loads into @p target the objects of @p objects it holds back
+     *        (@c scene::held_back_objects), read from its split scene file,
+     *        each as a top-level node; the rest stay held back. Returns how
+     *        many it loaded.
+     */
+    ALPHA_API std::size_t load_held_back_objects(scene& target, const std::set<core::guid>& objects);
+
+    /**
+     * @brief Unloads the top-level nodes of @p target whose object GUIDs
+     *        @p objects names, destroying them (@c scene::destroy_node) and
+     *        holding their objects back, so saving the scene leaves their
+     *        object files as they are. Only a scene of the split form holds
+     *        objects back; returns how many it unloaded.
+     */
+    ALPHA_API std::size_t hold_back_objects(scene& target, const std::set<core::guid>& objects);
 
     /**
      * @brief Keeps @p resource alive until the @ref instantiate (or

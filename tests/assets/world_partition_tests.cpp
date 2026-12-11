@@ -5,12 +5,14 @@
 
 #include <filesystem>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
 #include <assets/scene_objects.hpp>
 #include <assets/world_layout.hpp>
 #include <assets/world_partition.hpp>
+#include <core/guid.hpp>
 #include <core/math/dvec3.hpp>
 #include <tests/support/test_support.hpp>
 
@@ -286,4 +288,34 @@ TEST_CASE("world partition: a world file's layered parts are written as scenes o
     REQUIRE_MESSAGE(lamp.has_value(), error);
     CHECK(lamp->find("lamp") != std::string::npos);
     CHECK_FALSE(std::filesystem::exists(directory.path() / "world/main.cells/props_0_0.scene.json"));
+}
+
+TEST_CASE("world partition: each cell of a partitioned world holds the objects the partition put in it")
+{
+    tests::temporary_directory directory;
+    directory.write_file("world/objects.scene.json",
+                         R"({"format": "alphaengine.scene", "version": 4, "layout": "split"})");
+    for (const assets::scene_object_source& each : {object(0, "barrel", {5.0, 5.0, 0.0}, "props"),
+                                                    object(1, "tower", {150.0, 20.0, 0.0}, "buildings"),
+                                                    object(2, "sky", {0.0, 0.0, 0.0}, "*"),
+                                                    layered(3, "lamp", 6.0, "night")})
+    {
+        directory.write_file("world/objects.objects/" + each.name, each.text);
+    }
+    directory.write_file("world/main.world.json", assets::to_json(layered_world()));
+    std::string error;
+    REQUIRE_MESSAGE(assets::partition_world_file(directory.path(), "world/main.world.json", {}, &error), error);
+
+    const std::optional<assets::world_object_cells> cells =
+        assets::read_world_object_cells(directory.path(), "world/main.world.json", &error);
+    REQUIRE_MESSAGE(cells.has_value(), error);
+    const auto guid = [](int index) { return *core::guid::parse(object_guid(index)); };
+    REQUIRE(cells->cells.size() == 2);
+    // The lamp, of the night layer, is in its cell's part of that layer, and so in the cell.
+    CHECK(cells->cells.at("props_0_0") == std::set<core::guid>{guid(0), guid(3)});
+    CHECK(cells->cells.at("buildings_1_0") == std::set<core::guid>{guid(1)});
+    CHECK(cells->persistent == std::set<core::guid>{guid(2)});
+
+    CHECK_FALSE(assets::read_world_object_cells(directory.path(), "world/missing.world.json", &error).has_value());
+    CHECK(error.find("missing") != std::string::npos);
 }
