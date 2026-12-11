@@ -117,7 +117,7 @@ namespace rendering_engine
                 continue;
             }
             const uint32_t texture = maps->texture(map.texture);
-            const uint32_t sampler = maps->sampler(map.texture, map.sampler);
+            const uint32_t sampler = maps->sampler(map.texture, map.sampler, map.sampling);
             // A map the tables hold no slot for is read as unbound.
             if (texture == path_tracing_no_slot || sampler == path_tracing_no_slot)
             {

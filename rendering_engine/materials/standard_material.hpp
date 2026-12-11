@@ -559,13 +559,15 @@ namespace rendering_engine
         /**
          * @brief A bound map as a shader that indexes the device's tables
          *        reads it: its texture, invalid while the map is unbound or
-         *        its texture is still loading, and the sampler its sampling
-         *        built, invalid where it is read through its texture's own.
+         *        its texture is still loading, the sampler its sampling
+         *        built, invalid where it is read through its texture's own,
+         *        and that sampling.
          */
         struct sampled_map
         {
             gpu::texture texture{};
             gpu::sampler sampler{};
+            assets::texture_sampler sampling{};
         };
 
         /** @brief The albedo map (@ref set_albedo_map). */

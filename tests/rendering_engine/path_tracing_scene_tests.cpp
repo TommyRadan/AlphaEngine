@@ -16,9 +16,12 @@
 #include <core/math/mat4.hpp>
 #include <rendering_engine/gpu/backend/null/null_device.hpp>
 #include <rendering_engine/gpu/shader_compiler.hpp>
+#include <rendering_engine/lighting/path_tracing_map_array.hpp>
 #include <rendering_engine/lighting/path_tracing_scene.hpp>
 #include <rendering_engine/lighting/ray_tracing_scene.hpp>
 #include <rendering_engine/mesh_proxy.hpp>
+#include <rendering_engine/passes/path_tracer_pass.hpp>
+#include <rendering_engine/render_world.hpp>
 #include <rendering_engine/resources/mesh_asset.hpp>
 #include <tests/support/test_support.hpp>
 
@@ -322,6 +325,17 @@ TEST_CASE("path tracing scene: the tracer, through either traversal with or with
                                                 {{"PATH_TRACE_RAY_QUERY", "1"}, {"PATH_TRACE_MAPS", "1"}},
                                                 target)
                         .empty());
+        CHECK_FALSE(gpu::compile_library_shader("passes/path_trace.hlsl",
+                                                gpu::shader_stage::compute,
+                                                {{"PATH_TRACE_MAPS", "1"}, {"PATH_TRACE_MAP_ARRAY", "1"}},
+                                                target)
+                        .empty());
+        CHECK_FALSE(gpu::compile_library_shader(
+                        "passes/path_trace.hlsl",
+                        gpu::shader_stage::compute,
+                        {{"PATH_TRACE_RAY_QUERY", "1"}, {"PATH_TRACE_MAPS", "1"}, {"PATH_TRACE_MAP_ARRAY", "1"}},
+                        target)
+                        .empty());
         CHECK_FALSE(
             gpu::compile_library_shader(
                 "passes/ray_tracing_normals.hlsl", gpu::shader_stage::compute, {{"RAY_TRACING_TEXCOORDS", "1"}}, target)
@@ -330,4 +344,68 @@ TEST_CASE("path tracing scene: the tracer, through either traversal with or with
             gpu::compile_library_shader("passes/path_trace_resolve.hlsl", gpu::shader_stage::fragment, {}, target)
                 .empty());
     }
+}
+
+TEST_CASE("path tracing scene: the map array gives each texture a layer and frees it once no map asks for it")
+{
+    re::path_tracing_map_layers layers{3};
+    std::vector<uint32_t> dirty;
+    std::vector<uint32_t> freed;
+
+    CHECK(layers.acquire(11, 1) == 0);
+    CHECK(layers.acquire(22, 1) == 1);
+    // The same texture keeps its layer.
+    CHECK(layers.acquire(11, 1) == 0);
+    CHECK(layers.layer_count() == 2);
+    CHECK(layers.texture(1) == 22);
+    layers.take_dirty(dirty);
+    CHECK(dirty == std::vector<uint32_t>{0, 1});
+    layers.take_dirty(dirty);
+    CHECK(dirty.empty());
+
+    // The first layer goes once its texture has been idle long enough, and
+    // the next texture takes it.
+    CHECK(layers.acquire(22, 5) == 1);
+    layers.retire(5, 2, freed);
+    CHECK(freed == std::vector<uint32_t>{0});
+    CHECK(layers.texture(0) == 0);
+    CHECK(layers.acquire(33, 5) == 0);
+    CHECK(layers.acquire(44, 5) == 2);
+    // Every layer is taken.
+    CHECK(layers.acquire(55, 5) == re::path_tracing_map_layers::no_layer);
+    layers.take_dirty(dirty);
+    CHECK(dirty == std::vector<uint32_t>{0, 2});
+
+    // A new array draws every live layer again.
+    layers.mark_all_dirty();
+    layers.take_dirty(dirty);
+    CHECK(dirty == std::vector<uint32_t>{0, 1, 2});
+
+    // The trailing free layers are not counted.
+    freed.clear();
+    layers.retire(100, 2, freed);
+    CHECK(freed == std::vector<uint32_t>{0, 1, 2});
+    CHECK(layers.layer_count() == 0);
+}
+
+TEST_CASE("path tracing scene: a map's wrap word holds its wrap along u and v")
+{
+    assets::texture_sampler sampling;
+    CHECK(re::path_tracing_wrap_word(sampling) == 0);
+    sampling.wrap_u = assets::texture_wrap::clamp_to_edge;
+    sampling.wrap_v = assets::texture_wrap::mirrored_repeat;
+    CHECK(re::path_tracing_wrap_word(sampling) == (1u | (2u << 2u)));
+}
+
+TEST_CASE("path tracing scene: without the bindless tier the tracer reads its maps from the map array")
+{
+    const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
+    rendering_engine::gpu::backend::null::null_device device;
+    device.set_runs_compute(true);
+    re::render_world world;
+    re::path_tracer_pass tracer{device, world, re::path_tracer_settings{}};
+    CHECK(tracer.supported());
+    CHECK(tracer.reads_maps());
+    CHECK(tracer.reads_map_array());
+    CHECK(device.pipeline_errors().empty());
 }

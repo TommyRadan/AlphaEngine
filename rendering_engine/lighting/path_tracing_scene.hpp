@@ -35,6 +35,7 @@
 #include <vector>
 
 #include <assets/bvh.hpp>
+#include <assets/texture_sampler.hpp>
 #include <core/export.hpp>
 #include <core/math/mat4.hpp>
 #include <core/math/vec3.hpp>
@@ -110,8 +111,9 @@ namespace rendering_engine
         /** @brief The clear coat, its roughness and the transmission. */
         std::array<float, 4> clearcoat_transmission{};
         /**
-         * @brief The bindless slots of the maps a hit samples, a texture's
-         *        and its sampler's for each @ref path_tracing_map in turn,
+         * @brief Where the maps a hit samples are (the words a
+         *        @ref path_tracing_map_resolver gives), a texture's and its
+         *        sampling's for each @ref path_tracing_map in turn,
          *        then the bits of the maps that are bound
          *        (@ref path_tracing_map_bit), then one unused word.
          */
@@ -152,16 +154,30 @@ namespace rendering_engine
     constexpr uint32_t path_tracing_no_slot = ~uint32_t{0};
 
     /**
-     * @brief Where the tracer finds a map in the device's bindless tables:
-     *        the slot of a texture, and of the sampler a map is read
-     *        through (the map's own @p sampler where it is valid, else its
-     *        texture's); @ref path_tracing_no_slot where the tables hold none.
+     * @brief Where the tracer finds a map: the slot of its texture and the
+     *        word that says how it is sampled, @ref path_tracing_no_slot
+     *        where there is none. Through the bindless tables they are the
+     *        texture's slot and the slot of the sampler the map is read
+     *        through (its own @p sampler where valid, else its texture's);
+     *        through the map array (@c path_tracing_map_array) the layer its
+     *        texture was resampled into and its @p sampling's wrap modes
+     *        (@ref path_tracing_wrap_word).
      */
     struct path_tracing_map_resolver
     {
         std::function<uint32_t(gpu::texture)> texture;
-        std::function<uint32_t(gpu::texture, gpu::sampler)> sampler;
+        std::function<uint32_t(gpu::texture, gpu::sampler, const assets::texture_sampler&)> sampler;
     };
+
+    /**
+     * @brief The word the map array path samples a map by: its wrap along u
+     *        in the low two bits and along v in the next two, each an
+     *        @c assets::texture_wrap.
+     */
+    constexpr uint32_t path_tracing_wrap_word(const assets::texture_sampler& sampling) noexcept
+    {
+        return static_cast<uint32_t>(sampling.wrap_u) | (static_cast<uint32_t>(sampling.wrap_v) << 2u);
+    }
 
     /** @brief One placed mesh of the scene: its triangles in its own space, its placement and its material. */
     struct path_tracing_instance

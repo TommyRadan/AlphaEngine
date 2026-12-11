@@ -856,6 +856,7 @@ void rendering_engine::renderer::init(const render_services& services)
     {
         path_tracer_settings tracer{};
         tracer.samples = graphics.path_tracer;
+        tracer.map_array = graphics.path_tracer_map_array;
         auto path_tracer = std::make_unique<path_tracer_pass>(
             device, m_world, tracer, m_path_tracer_hardware ? m_ray_tracing.get() : nullptr);
         if (path_tracer->supported())

@@ -1275,7 +1275,7 @@ TEST_CASE("material library: a standard material hands the path tracer the slots
         return texture == unslotted->texture ? rendering_engine::path_tracing_no_slot
                                              : static_cast<uint32_t>(texture.id + 100);
     };
-    resolver.sampler = [](gpu::texture texture, gpu::sampler sampler)
+    resolver.sampler = [](gpu::texture texture, gpu::sampler sampler, const assets::texture_sampler&)
     { return static_cast<uint32_t>(sampler.valid() ? sampler.id + 1000 : texture.id + 2000); };
     const auto slot = [](const rendering_engine::path_tracing_material_record& record,
                          rendering_engine::path_tracing_map map,

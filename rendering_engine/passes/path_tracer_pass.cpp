@@ -18,6 +18,7 @@
 #include <rendering_engine/gpu/shader_hot_reload.hpp>
 #include <rendering_engine/gpu/texture.hpp>
 #include <rendering_engine/lighting/environment_probe.hpp>
+#include <rendering_engine/lighting/path_tracing_map_array.hpp>
 #include <rendering_engine/lighting/ray_tracing_scene.hpp>
 #include <rendering_engine/passes/post/fullscreen_triangle.hpp>
 #include <rendering_engine/render_world.hpp>
@@ -123,6 +124,7 @@ namespace rendering_engine
         uint64_t bound_scene{0};
         gpu::buffer bound_lights{};
         gpu::texture bound_sky{};
+        gpu::texture bound_maps{};
     };
 
     path_tracer_pass::path_tracer_pass(gpu::device& device,
@@ -137,22 +139,34 @@ namespace rendering_engine
         }
         auto& gpu = *m_device;
         // The maps are read through the bindless tables, at their group,
-        // with empty groups below it.
-        m_maps = gpu.features().bindless && gpu.bindless_bind_group_layout().valid();
-        if (m_maps)
+        // with empty groups below it, or from the array they are resampled
+        // into, on a device without the tables or when the settings ask.
+        const bool bindless = gpu.features().bindless && gpu.bindless_bind_group_layout().valid();
+        if (bindless && !m_settings.map_array)
         {
             m_empty_layout = gpu.create_bind_group_layout({});
-            if (!make_kernel(false, true, m_software_kernel))
+            m_maps = make_kernel(false, true, m_software_kernel);
+            if (!m_maps)
             {
-                LOG_WRN("path tracer: the kernel that reads the materials' maps could not be built; the hits read "
-                        "their factors alone");
                 m_software_kernel.release(gpu);
-                m_maps = false;
             }
         }
-        else
+        if (!m_maps)
         {
-            LOG_INF("path tracer: the device has no bindless tier; the hits read their materials' factors alone");
+            m_map_array = std::make_unique<path_tracing_map_array>(gpu);
+            m_maps = m_map_array->supported() && make_kernel(false, true, m_software_kernel);
+            if (m_maps)
+            {
+                LOG_INF("path tracer: the hits read their materials' maps from a texture array they are resampled "
+                        "into");
+            }
+            else
+            {
+                m_software_kernel.release(gpu);
+                m_map_array.reset();
+                LOG_WRN("path tracer: no kernel that reads the materials' maps could be built; the hits read their "
+                        "factors alone");
+            }
         }
         if (!m_maps)
         {
@@ -237,9 +251,14 @@ namespace rendering_engine
         {
             defines.push_back({"PATH_TRACE_RAY_QUERY", "1"});
         }
+        const bool array = maps && m_map_array != nullptr;
         if (maps)
         {
             defines.push_back({"PATH_TRACE_MAPS", "1"});
+        }
+        if (array)
+        {
+            defines.push_back({"PATH_TRACE_MAP_ARRAY", "1"});
         }
         gpu::shader_module_descriptor shader_descriptor{};
         shader_descriptor.stage = gpu::shader_stage::compute;
@@ -264,12 +283,18 @@ namespace rendering_engine
         {
             layout.entries.push_back(compute_entry(8, gpu::binding_kind::storage_buffer));
         }
+        if (array)
+        {
+            gpu::bind_group_layout_entry maps_entry = compute_entry(9, gpu::binding_kind::texture);
+            maps_entry.dimension = gpu::texture_dimension::d2_array;
+            layout.entries.push_back(maps_entry);
+        }
         out.layout = gpu.create_bind_group_layout(layout);
 
         gpu::compute_pipeline_descriptor pipeline{};
         pipeline.compute_shader = out.shader;
         pipeline.bind_group_layouts.push_back(out.layout);
-        if (maps)
+        if (maps && !array)
         {
             while (pipeline.bind_group_layouts.size() < gpu::bindless_group)
             {
@@ -321,10 +346,19 @@ namespace rendering_engine
 
     path_tracing_map_resolver path_tracer_pass::map_resolver() const
     {
-        gpu::device* device = m_device;
         path_tracing_map_resolver resolver{};
+        if (m_map_array != nullptr)
+        {
+            path_tracing_map_array* array = m_map_array.get();
+            const uint64_t frame = m_frame;
+            resolver.texture = [array, frame](gpu::texture texture) { return array->resolve(texture, frame); };
+            resolver.sampler = [](gpu::texture, gpu::sampler, const assets::texture_sampler& sampling)
+            { return path_tracing_wrap_word(sampling); };
+            return resolver;
+        }
+        gpu::device* device = m_device;
         resolver.texture = [device](gpu::texture texture) { return device->texture_bindless_index(texture); };
-        resolver.sampler = [device](gpu::texture texture, gpu::sampler sampler) {
+        resolver.sampler = [device](gpu::texture texture, gpu::sampler sampler, const assets::texture_sampler&) {
             return sampler.valid() ? device->sampler_bindless_index(sampler)
                                    : device->texture_sampler_bindless_index(texture);
         };
@@ -473,6 +507,7 @@ namespace rendering_engine
         // The hardware scene is built at the head of the frame; without its
         // top level this frame (nothing traceable yet) the tracer waits.
         const bool hardware = m_hardware != nullptr;
+        m_frame = ctx.frame_index;
         update_scene(!hardware);
         update_lights(ctx);
         if (hardware)
@@ -487,6 +522,15 @@ namespace rendering_engine
         {
             return;
         }
+        // The array grows to the layers the records just named.
+        if (m_map_array != nullptr)
+        {
+            m_map_array->update(m_frame);
+            if (!m_map_array->texture().valid())
+            {
+                return;
+            }
+        }
         if (!m_lights.valid())
         {
             return;
@@ -495,6 +539,7 @@ namespace rendering_engine
         const environment_probe* environment = m_world->environment();
         const gpu::texture skybox = environment != nullptr ? environment->skybox() : gpu::texture{};
         const gpu::texture sky = skybox.valid() ? skybox : gpu.placeholder_texture(gpu::texture_dimension::cube);
+        const gpu::texture map_array = m_map_array != nullptr ? m_map_array->texture() : gpu::texture{};
         const core::math::vec3 ambient = traced_ambient(ctx.lights);
 
         trace_params params{};
@@ -550,7 +595,8 @@ namespace rendering_engine
         // The hardware scene's top level and buffers may be made again any
         // frame, so its group is too.
         if (hardware || state.bound_scene != m_scene_version || state.bound_lights != m_lights ||
-            state.bound_sky != sky || !state.trace_group.valid() || !state.resolve_group.valid())
+            state.bound_sky != sky || state.bound_maps != map_array || !state.trace_group.valid() ||
+            !state.resolve_group.valid())
         {
             state.release_groups();
             gpu::bind_group_descriptor trace_group{};
@@ -587,6 +633,14 @@ namespace rendering_engine
                 trace_group.entries.push_back(buffer_slot(
                     8, gpu::binding_kind::storage_buffer, hardware ? m_hardware->texcoords() : m_texcoords));
             }
+            if (map_array.valid())
+            {
+                gpu::binding_value maps_value{};
+                maps_value.binding = 9;
+                maps_value.kind = gpu::binding_kind::texture;
+                maps_value.texture_value = map_array;
+                trace_group.entries.push_back(maps_value);
+            }
             state.trace_group = gpu.create_bind_group(trace_group);
 
             gpu::bind_group_descriptor resolve_group{};
@@ -598,6 +652,7 @@ namespace rendering_engine
             state.bound_scene = m_scene_version;
             state.bound_lights = m_lights;
             state.bound_sky = sky;
+            state.bound_maps = map_array;
             if (!state.trace_group.valid() || !state.resolve_group.valid())
             {
                 state.release_groups();
@@ -627,12 +682,18 @@ namespace rendering_engine
             encoder.clear_buffer(
                 state.accumulation, 0, static_cast<size_t>(state.width) * state.height * 4 * sizeof(float), 0);
         }
+        // The layers the materials' maps were given this frame, before the
+        // tracer reads them.
+        if (m_map_array != nullptr)
+        {
+            m_map_array->draw(encoder);
+        }
         if (m_trace)
         {
             auto pass = encoder.begin_compute_pass();
             pass->set_pipeline(m_hardware != nullptr ? m_hardware_kernel.pipeline : m_software_kernel.pipeline);
             pass->set_bind_group(0, state.trace_group, {&m_trace_offset, 1});
-            if (m_maps)
+            if (m_maps && m_map_array == nullptr)
             {
                 pass->set_bind_group(gpu::bindless_group, m_device->bindless_bind_group(), {});
             }
