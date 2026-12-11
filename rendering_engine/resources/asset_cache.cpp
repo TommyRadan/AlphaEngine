@@ -39,6 +39,7 @@
 #include <core/vfs/async_io.hpp>
 #include <core/vfs/vfs.hpp>
 #include <rendering_engine/gpu/device.hpp>
+#include <rendering_engine/lighting/path_tracing_scene.hpp>
 #include <rendering_engine/resources/cluster_streaming.hpp>
 #include <rendering_engine/resources/gltf_model.hpp>
 #include <rendering_engine/resources/texture_formats.hpp>
@@ -1467,6 +1468,11 @@ namespace rendering_engine
         {
             asset->trace_triangles =
                 std::make_shared<const std::vector<assets::bvh_triangle>>(assets::full_level_triangles(data));
+            std::vector<path_tracing_triangle_uvs> uvs = path_tracing_triangle_uvs_of(data, format);
+            if (!uvs.empty())
+            {
+                asset->trace_uvs = std::make_shared<const std::vector<path_tracing_triangle_uvs>>(std::move(uvs));
+            }
         }
         const bool field = m_distance_fields && asset->distance_field == nullptr;
         const bool cards = m_surface_cards && asset->surface_cards == nullptr;

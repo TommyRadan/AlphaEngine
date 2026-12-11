@@ -3,14 +3,21 @@
 
 #include <doctest/doctest.h>
 
+#include <array>
+#include <cstring>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
 
+#include <assets/mesh_data.hpp>
+#include <assets/vertex.hpp>
+#include <core/math/constants.hpp>
 #include <core/math/mat4.hpp>
 #include <rendering_engine/gpu/backend/null/null_device.hpp>
 #include <rendering_engine/gpu/shader_compiler.hpp>
 #include <rendering_engine/lighting/path_tracing_scene.hpp>
+#include <rendering_engine/lighting/ray_tracing_scene.hpp>
 #include <rendering_engine/mesh_proxy.hpp>
 #include <rendering_engine/resources/mesh_asset.hpp>
 #include <tests/support/test_support.hpp>
@@ -30,6 +37,24 @@ namespace
     {
         return core::math::translate(vec3{x, 0.0f, 0.0f});
     }
+
+    // A lit, indexed triangle mesh as the asset cache places one, its
+    // triangles kept for the tracer when @p kept.
+    std::shared_ptr<re::mesh_asset> lit_mesh(rendering_engine::gpu::backend::null::null_device& device, bool kept)
+    {
+        auto mesh = std::make_shared<re::mesh_asset>(device);
+        mesh->vertex_buffer.id = 1;
+        mesh->index_buffer.id = 2;
+        mesh->vertex_count = 4;
+        mesh->index_count = 6;
+        mesh->format = assets::vertex_format::position_uv_normal_tangent;
+        mesh->vertex_stride = assets::vertex_format_stride(mesh->format);
+        if (kept)
+        {
+            mesh->trace_triangles = std::make_shared<const std::vector<assets::bvh_triangle>>(quad());
+        }
+        return mesh;
+    }
 } // namespace
 
 TEST_CASE("path tracing scene: instances place their triangles and share equal materials")
@@ -39,9 +64,9 @@ TEST_CASE("path tracing scene: instances place their triangles and share equal m
     red.base_color_metalness = {1.0f, 0.0f, 0.0f, 0.0f};
     re::path_tracing_material_record blue{};
     blue.base_color_metalness = {0.0f, 0.0f, 1.0f, 0.0f};
-    const std::vector<re::path_tracing_instance> instances{{&triangles, &triangles, moved(0.0f), red},
-                                                           {&triangles, &triangles, moved(10.0f), blue},
-                                                           {&triangles, &triangles, moved(20.0f), red}};
+    const std::vector<re::path_tracing_instance> instances{{&triangles, nullptr, &triangles, moved(0.0f), red},
+                                                           {&triangles, nullptr, &triangles, moved(10.0f), blue},
+                                                           {&triangles, nullptr, &triangles, moved(20.0f), red}};
 
     const re::path_tracing_scene_data scene = re::build_path_tracing_scene(instances);
     REQUIRE(scene.triangles.size() == 6);
@@ -75,7 +100,7 @@ TEST_CASE("path tracing scene: instances place their triangles and share equal m
 TEST_CASE("path tracing scene: the signature follows the placement and the materials")
 {
     const std::vector<assets::bvh_triangle> triangles = quad();
-    std::vector<re::path_tracing_instance> instances{{&triangles, &triangles, moved(0.0f), {}}};
+    std::vector<re::path_tracing_instance> instances{{&triangles, nullptr, &triangles, moved(0.0f), {}}};
     const uint64_t base = re::path_tracing_signature(instances);
     CHECK(re::path_tracing_signature(instances) == base);
 
@@ -89,10 +114,104 @@ TEST_CASE("path tracing scene: the signature follows the placement and the mater
     CHECK(re::path_tracing_signature({}) != base);
 }
 
+TEST_CASE("path tracing scene: a triangle's texture coordinates come from its corners in the triangles' order")
+{
+    assets::mesh_data mesh;
+    const std::vector<assets::vertex_position_uv_normal> vertices{
+        {vec3{0.0f, 0.0f, 0.0f}, core::math::vec2{0.0f, 0.0f}, vec3{0.0f, 0.0f, 1.0f}},
+        {vec3{1.0f, 0.0f, 0.0f}, core::math::vec2{1.0f, 0.0f}, vec3{0.0f, 0.0f, 1.0f}},
+        {vec3{1.0f, 1.0f, 0.0f}, core::math::vec2{1.0f, 1.0f}, vec3{0.0f, 0.0f, 1.0f}},
+        {vec3{0.0f, 1.0f, 0.0f}, core::math::vec2{0.0f, 1.0f}, vec3{0.0f, 0.0f, 1.0f}}};
+    mesh.vertex_stride = sizeof(assets::vertex_position_uv_normal);
+    mesh.vertex_bytes.resize(vertices.size() * mesh.vertex_stride);
+    std::memcpy(mesh.vertex_bytes.data(), vertices.data(), mesh.vertex_bytes.size());
+    // The second triangle names a vertex the mesh lacks and is left out,
+    // as assets::full_level_triangles leaves it.
+    mesh.indices = {0, 1, 2, 0, 2, 9, 0, 2, 3};
+
+    const std::vector<re::path_tracing_triangle_uvs> uvs =
+        re::path_tracing_triangle_uvs_of(mesh, assets::vertex_format::position_uv_normal);
+    REQUIRE(uvs.size() == 2);
+    CHECK(uvs[0] == re::path_tracing_triangle_uvs{0.0f, 0.0f, 1.0f, 0.0f, 1.0f, 1.0f});
+    CHECK(uvs[1] == re::path_tracing_triangle_uvs{0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 1.0f});
+
+    // A record with no texture coordinates gives none.
+    CHECK(re::path_tracing_triangle_uvs_of(mesh, assets::vertex_format::position_normal).empty());
+}
+
+TEST_CASE("path tracing scene: a triangle's tangent frame follows its texture coordinates")
+{
+    // u grows along +x and v along +y over twice the triangle's size.
+    vec3 tangent{};
+    vec3 bitangent{};
+    re::path_tracing_tangent_frame(vec3{0.0f, 0.0f, 0.0f},
+                                   vec3{2.0f, 0.0f, 0.0f},
+                                   vec3{0.0f, 2.0f, 0.0f},
+                                   {0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f},
+                                   tangent,
+                                   bitangent);
+    CHECK(tangent.x == doctest::Approx(2.0f));
+    CHECK(tangent.y == doctest::Approx(0.0f));
+    CHECK(bitangent.x == doctest::Approx(0.0f));
+    CHECK(bitangent.y == doctest::Approx(2.0f));
+
+    // Mirrored coordinates turn the bitangent over.
+    re::path_tracing_tangent_frame(vec3{0.0f, 0.0f, 0.0f},
+                                   vec3{1.0f, 0.0f, 0.0f},
+                                   vec3{0.0f, 1.0f, 0.0f},
+                                   {0.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f},
+                                   tangent,
+                                   bitangent);
+    CHECK(tangent.x == doctest::Approx(1.0f));
+    CHECK(bitangent.y == doctest::Approx(-1.0f));
+
+    // Coordinates that span no area give no frame.
+    re::path_tracing_tangent_frame(vec3{0.0f, 0.0f, 0.0f},
+                                   vec3{1.0f, 0.0f, 0.0f},
+                                   vec3{0.0f, 1.0f, 0.0f},
+                                   {0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f},
+                                   tangent,
+                                   bitangent);
+    CHECK(tangent == vec3{0.0f, 0.0f, 0.0f});
+    CHECK(bitangent == vec3{0.0f, 0.0f, 0.0f});
+}
+
+TEST_CASE("path tracing scene: each triangle carries its texture coordinates and its placed frame")
+{
+    const std::vector<assets::bvh_triangle> triangles = quad();
+    const std::vector<re::path_tracing_triangle_uvs> uvs{{0.0f, 0.0f, 1.0f, 0.0f, 1.0f, 1.0f},
+                                                         {0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 1.0f}};
+    // Turned a quarter about +z, so +x (where u grows) lies along +y.
+    const core::math::mat4 turned = core::math::rotate(core::math::half_pi, vec3{0.0f, 0.0f, 1.0f});
+    const std::vector<re::path_tracing_instance> instances{{&triangles, &uvs, &triangles, turned, {}},
+                                                           {&triangles, nullptr, &uvs, moved(5.0f), {}}};
+
+    const re::path_tracing_scene_data scene = re::build_path_tracing_scene(instances);
+    REQUIRE(scene.triangles.size() == 4);
+    REQUIRE(scene.texcoords.size() == 4);
+    uint32_t framed = 0;
+    for (std::size_t i = 0; i < scene.triangles.size(); ++i)
+    {
+        const re::path_tracing_texcoord& texcoord = scene.texcoords[i];
+        if (scene.triangles[i].a[0] >= 4.0f)
+        {
+            // The copy with no texture coordinates has no frame.
+            CHECK(texcoord.tangent == std::array<float, 4>{});
+            continue;
+        }
+        ++framed;
+        CHECK(texcoord.uv_ab[0] == doctest::Approx(0.0f));
+        CHECK(texcoord.tangent[0] == doctest::Approx(0.0f).epsilon(1e-5));
+        CHECK(texcoord.tangent[1] == doctest::Approx(1.0f));
+        CHECK(texcoord.bitangent[0] == doctest::Approx(-1.0f));
+    }
+    CHECK(framed == 2);
+}
+
 TEST_CASE("path tracing scene: a proxy adds an instance only when it is visible, rigid and kept its triangles")
 {
     rendering_engine::gpu::backend::null::null_device device;
-    auto mesh = std::make_shared<re::mesh_asset>(device);
+    auto mesh = lit_mesh(device, false);
     re::mesh_proxy proxy{};
     proxy.source.mesh = mesh;
     proxy.world = moved(3.0f);
@@ -109,6 +228,11 @@ TEST_CASE("path tracing scene: a proxy adds an instance only when it is visible,
     mesh->trace_triangles = std::make_shared<const std::vector<assets::bvh_triangle>>(quad());
     REQUIRE(re::path_tracing_instance_of(proxy, instance, skipped));
     CHECK(instance.triangles == mesh->trace_triangles.get());
+    CHECK(instance.uvs == nullptr);
+    mesh->trace_uvs = std::make_shared<const std::vector<re::path_tracing_triangle_uvs>>(
+        std::vector<re::path_tracing_triangle_uvs>(2));
+    REQUIRE(re::path_tracing_instance_of(proxy, instance, skipped));
+    CHECK(instance.uvs == mesh->trace_uvs.get());
     CHECK(instance.geometry == mesh.get());
     CHECK(instance.world.m[12] == doctest::Approx(3.0f));
     // No material reads as grey diffuse.
@@ -124,6 +248,51 @@ TEST_CASE("path tracing scene: a proxy adds an instance only when it is visible,
     CHECK(skipped == 1);
 }
 
+TEST_CASE("path tracing scene: both traversals take the meshes the hardware scene places for the tracer")
+{
+    rendering_engine::gpu::backend::null::null_device device;
+    const auto proxy_of = [&device](const std::function<void(re::mesh_proxy&, re::mesh_asset&)>& change)
+    {
+        auto mesh = lit_mesh(device, true);
+        re::mesh_proxy proxy{};
+        change(proxy, *mesh);
+        proxy.source.mesh = mesh;
+        return proxy;
+    };
+    const std::vector<re::mesh_proxy> proxies{
+        proxy_of([](re::mesh_proxy&, re::mesh_asset&) {}),
+        proxy_of([](re::mesh_proxy& p, re::mesh_asset&) { p.source.casts_shadow = false; }),
+        proxy_of([](re::mesh_proxy& p, re::mesh_asset&) { p.visible = false; }),
+        proxy_of([](re::mesh_proxy& p, re::mesh_asset&) { p.source.overlay = true; }),
+        proxy_of([](re::mesh_proxy& p, re::mesh_asset&) { p.source.instanced = true; }),
+        proxy_of([](re::mesh_proxy& p, re::mesh_asset&) { p.source.placed = false; }),
+        proxy_of([](re::mesh_proxy& p, re::mesh_asset&) { p.joints.emplace_back(1.0f); }),
+        proxy_of([](re::mesh_proxy&, re::mesh_asset& m) { m.morph_target_count = 2; }),
+        proxy_of([](re::mesh_proxy&, re::mesh_asset& m) { m.format = assets::vertex_format::position_color; }),
+        proxy_of([](re::mesh_proxy&, re::mesh_asset& m) { m.index_buffer = {}; }),
+    };
+    uint32_t taken = 0;
+    for (std::size_t i = 0; i < proxies.size(); ++i)
+    {
+        CAPTURE(i);
+        const re::mesh_proxy& proxy = proxies[i];
+        // The hardware scene made for the tracer places what ray_traceable
+        // takes with its shadowless; the software hierarchy, and the
+        // hardware traversal's signature, take the same.
+        const bool placed = re::ray_traceable(proxy, true);
+        uint32_t skipped = 0;
+        re::path_tracing_instance instance{};
+        CHECK(re::path_tracing_instance_of(proxy, instance, skipped) == placed);
+        CHECK(re::path_tracing_instance_of(proxy, instance, skipped, false) == placed);
+        taken += placed ? 1 : 0;
+    }
+    // The plain mesh and the one that casts no shadow, which the other
+    // effects' rays pass by.
+    CHECK(taken == 2);
+    CHECK(re::ray_traceable(proxies[0]));
+    CHECK_FALSE(re::ray_traceable(proxies[1]));
+}
+
 TEST_CASE("path tracing scene: an empty scene has no hierarchy")
 {
     const re::path_tracing_scene_data scene = re::build_path_tracing_scene({});
@@ -132,7 +301,8 @@ TEST_CASE("path tracing scene: an empty scene has no hierarchy")
     CHECK(scene.materials.empty());
 }
 
-TEST_CASE("path tracing scene: the tracer, through either traversal, and its resolve compile to SPIR-V and DXIL")
+TEST_CASE("path tracing scene: the tracer, through either traversal with or without its maps, and its resolve compile "
+          "to SPIR-V and DXIL")
 {
     namespace gpu = rendering_engine::gpu;
     const tests::scoped_environment_variable no_cache{"ALPHAENGINE_SHADER_CACHE", std::string{"off"}};
@@ -144,6 +314,18 @@ TEST_CASE("path tracing scene: the tracer, through either traversal, and its res
         CHECK_FALSE(gpu::compile_library_shader(
                         "passes/path_trace.hlsl", gpu::shader_stage::compute, {{"PATH_TRACE_RAY_QUERY", "1"}}, target)
                         .empty());
+        CHECK_FALSE(gpu::compile_library_shader(
+                        "passes/path_trace.hlsl", gpu::shader_stage::compute, {{"PATH_TRACE_MAPS", "1"}}, target)
+                        .empty());
+        CHECK_FALSE(gpu::compile_library_shader("passes/path_trace.hlsl",
+                                                gpu::shader_stage::compute,
+                                                {{"PATH_TRACE_RAY_QUERY", "1"}, {"PATH_TRACE_MAPS", "1"}},
+                                                target)
+                        .empty());
+        CHECK_FALSE(
+            gpu::compile_library_shader(
+                "passes/ray_tracing_normals.hlsl", gpu::shader_stage::compute, {{"RAY_TRACING_TEXCOORDS", "1"}}, target)
+                .empty());
         CHECK_FALSE(
             gpu::compile_library_shader("passes/path_trace_resolve.hlsl", gpu::shader_stage::fragment, {}, target)
                 .empty());

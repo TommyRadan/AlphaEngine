@@ -41,9 +41,29 @@ namespace
         uint32_t first_index{0};
         uint32_t triangle_count{0};
         uint32_t first_triangle{0};
-        std::array<uint32_t, 3> pad{};
+        uint32_t uv_offset{0};
+        std::array<uint32_t, 2> pad{};
     };
     static_assert(sizeof(normal_params) == 32, "the normals' parameters mirror a std140 block");
+
+    // The four float4s a triangle's texture coordinates take
+    // (rendering_engine::path_tracing_texcoord).
+    constexpr std::size_t texcoord_bytes = 4 * 4 * sizeof(float);
+
+    // Where a record of @p format keeps its texture coordinates, in
+    // four-byte words; 0 where it keeps none (a position leads every record).
+    uint32_t uv_words(assets::vertex_format format) noexcept
+    {
+        switch (format)
+        {
+        case assets::vertex_format::position_uv:
+        case assets::vertex_format::position_uv_normal:
+        case assets::vertex_format::position_uv_normal_tangent:
+            return 3;
+        default:
+            return 0;
+        }
+    }
 
     // A geometry's triangles, as the bottom-level structure is built over them.
     uint32_t triangles_of(const rendering_engine::mesh_asset& mesh)
@@ -133,11 +153,11 @@ namespace rendering_engine
         return surface;
     }
 
-    bool ray_traceable(const mesh_proxy& proxy)
+    bool ray_traceable(const mesh_proxy& proxy, bool shadowless)
     {
         const mesh_description& source = proxy.source;
-        if (!proxy.visible || !source.casts_shadow || source.overlay || !source.placed || source.instanced ||
-            !proxy.joints.empty() || source.mesh == nullptr)
+        if (!proxy.visible || (!source.casts_shadow && !shadowless) || source.overlay || !source.placed ||
+            source.instanced || !proxy.joints.empty() || source.mesh == nullptr)
         {
             return false;
         }
@@ -165,7 +185,8 @@ namespace rendering_engine
         return std::bit_ceil(std::max(instances, ray_tracing_min_instance_capacity));
     }
 
-    ray_tracing_scene::ray_tracing_scene(gpu::device& device, bool surfaces) : m_device(&device)
+    ray_tracing_scene::ray_tracing_scene(gpu::device& device, bool surfaces, bool shadowless, bool texcoords)
+        : m_device(&device), m_shadowless(shadowless), m_texcoords_on(surfaces && texcoords)
     {
         if (surfaces)
         {
@@ -186,7 +207,7 @@ namespace rendering_engine
         {
             m_device->destroy(m_top_level);
         }
-        for (gpu::buffer buffer : {m_normals, m_surfaces})
+        for (gpu::buffer buffer : {m_normals, m_texcoords, m_surfaces})
         {
             if (buffer.valid())
             {
@@ -212,8 +233,13 @@ namespace rendering_engine
         auto& gpu = *m_device;
         gpu::shader_module_descriptor shader_descriptor{};
         shader_descriptor.stage = gpu::shader_stage::compute;
+        gpu::shader_defines defines;
+        if (m_texcoords_on)
+        {
+            defines.push_back({"RAY_TRACING_TEXCOORDS", "1"});
+        }
         shader_descriptor.code = gpu::compile_library_shader(
-            "passes/ray_tracing_normals.hlsl", gpu::shader_stage::compute, {}, gpu.shader_code_target());
+            "passes/ray_tracing_normals.hlsl", gpu::shader_stage::compute, defines, gpu.shader_code_target());
         m_normal_shader = gpu.create_shader_module(shader_descriptor);
 
         gpu::bind_group_layout_descriptor layout_descriptor{};
@@ -221,6 +247,10 @@ namespace rendering_engine
                                      compute_entry(1, gpu::binding_kind::storage_buffer),
                                      compute_entry(2, gpu::binding_kind::storage_buffer),
                                      compute_entry(3, gpu::binding_kind::storage_buffer)};
+        if (m_texcoords_on)
+        {
+            layout_descriptor.entries.push_back(compute_entry(4, gpu::binding_kind::storage_buffer));
+        }
         m_normal_layout = gpu.create_bind_group_layout(layout_descriptor);
 
         gpu::compute_pipeline_descriptor pipeline_descriptor{};
@@ -260,11 +290,29 @@ namespace rendering_engine
                 return false;
             }
             m_device->set_debug_name(normals, "ray tracing normals");
+            gpu::buffer texcoords{};
+            if (m_texcoords_on)
+            {
+                descriptor.size = static_cast<size_t>(capacity) * texcoord_bytes;
+                texcoords = m_device->create_buffer(descriptor);
+                if (!texcoords.valid())
+                {
+                    LOG_ERR("ray tracing scene: no buffer for %u triangles' texture coordinates", capacity);
+                    m_device->destroy(normals);
+                    return false;
+                }
+                m_device->set_debug_name(texcoords, "ray tracing texture coordinates");
+            }
             if (m_normals.valid())
             {
                 m_device->destroy(m_normals);
             }
+            if (m_texcoords.valid())
+            {
+                m_device->destroy(m_texcoords);
+            }
             m_normals = normals;
+            m_texcoords = texcoords;
             m_normal_capacity = capacity;
             m_normal_used = 0;
             for (auto& [key, other] : m_geometries)
@@ -293,6 +341,7 @@ namespace rendering_engine
         params.first_index = mesh.first_index;
         params.triangle_count = triangles_of(mesh);
         params.first_triangle = entry.first_triangle;
+        params.uv_offset = uv_words(mesh.format);
         const uint32_t offset = gpu::upload(*m_device, &params, sizeof(params)).dynamic_offset();
 
         gpu::bind_group_descriptor group_descriptor{};
@@ -318,6 +367,14 @@ namespace rendering_engine
         normals.kind = gpu::binding_kind::storage_buffer;
         normals.buffer_value = m_normals;
         group_descriptor.entries.push_back(normals);
+        if (m_texcoords_on)
+        {
+            gpu::binding_value texcoords{};
+            texcoords.binding = 4;
+            texcoords.kind = gpu::binding_kind::storage_buffer;
+            texcoords.buffer_value = m_texcoords;
+            group_descriptor.entries.push_back(texcoords);
+        }
         const gpu::bind_group group = m_device->create_bind_group(group_descriptor);
         if (!group.valid())
         {
@@ -414,7 +471,7 @@ namespace rendering_engine
         for (std::size_t position = 0; position < proxies.size(); ++position)
         {
             const mesh_proxy& proxy = proxies[position];
-            if (!ray_traceable(proxy))
+            if (!ray_traceable(proxy, m_shadowless))
             {
                 continue;
             }
@@ -439,6 +496,8 @@ namespace rendering_engine
             // A shadow ray is blocked by either side of a triangle, as the
             // shadow maps render both.
             instance.flags = gpu::instance_cull_disable;
+            instance.mask =
+                proxy.source.casts_shadow ? ray_tracing_casters_mask | ray_tracing_every_mask : ray_tracing_every_mask;
             instance.bottom_level = structure;
             m_instances.push_back(instance);
             const mesh_proxy_handle handle = world.mesh_at(position);

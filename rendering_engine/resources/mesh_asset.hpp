@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <memory>
@@ -128,6 +129,11 @@ namespace rendering_engine
         // null for geometry without them. Set and read on the main thread
         // only.
         std::shared_ptr<const std::vector<assets::bvh_triangle>> trace_triangles;
+        // The texture coordinates of the corners of each of
+        // @ref trace_triangles, u and v of each corner in turn, kept with
+        // them where the geometry's records carry texture coordinates; null
+        // otherwise. Set and read on the main thread only.
+        std::shared_ptr<const std::vector<std::array<float, 6>>> trace_uvs;
         // Where the clusters sit in the arena's cluster buffer
         // (@ref mesh_arena::cluster_buffer), for the GPU culling, and how
         // many: the whole @ref cluster_hierarchy where the geometry has one,

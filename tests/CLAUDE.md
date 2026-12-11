@@ -133,6 +133,8 @@ its own helpers the same way (`<tests/support/test_support.hpp>`), and nothing f
 - `path_tracer_furnace` is a white, lossless sphere (`specular_factor` 0) in a uniform sky, the path tracer's white furnace;
   CI's `consumer` job path traces it twice through the software hierarchy and once through the hardware ray-tracing scene (`--path-trace 16`, `--path-trace-traversal`) and `check_furnace.py` fails unless the sphere is as bright as the sky around it within a tolerance and the rerun is the same bytes;
   the job then traces `area_shadow` through both traversals and fails unless the two images agree within a PSNR and SSIM (`scripts/compare_capture.py metric`).
+- `path_tracer_textured` is a floor whose standard material reads an albedo map's checker of orange and blue, a normal map's ridges and a packed occlusion-roughness-metalness map's bands, under a box that glows only through its emissive map's stripes, its maps' metas in the colour spaces their data needs;
+  CI's `consumer` job path traces it through both traversals, whose hits read the maps through the bindless tables, and `check_textured.py` fails unless the floor shows both colours of the checker and the box's face alternates between bright and dark, which a tracer reading the factors alone fails, and the two images must agree within a PSNR and SSIM.
 - `cook_determinism` is a project whose content gives every kind of output the cook writes, with a meta beside every asset:
   textures (one cut into a virtual texture's pages), the crate model with lightmap UVs and a dense sphere that cooks into clusters, their hierarchy and pages,
   a Vorbis and a looping Opus clip, a string table, a fracture, a baked navigation mesh, a world whose cell gets an HLOD, a scene and a script,
