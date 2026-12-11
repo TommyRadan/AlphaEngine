@@ -532,6 +532,11 @@ namespace rendering_engine
             .with_cli("--path-trace-traversal")
             .with_help("  --path-trace-traversal <how>\n"
                        "                           the path tracer's rays: auto, software or hardware\n");
+        graphics_section.add_flag("path_tracer_map_array", &graphics_settings::path_tracer_map_array)
+            .with_env("ALPHAENGINE_PATH_TRACE_MAP_ARRAY")
+            .with_cli("--path-trace-map-array", core::settings_cli_style::presence)
+            .with_help("  --path-trace-map-array   the path tracer reads its maps from a texture array even where\n"
+                       "                           the device has bindless textures\n");
         graphics_section.add_flag("screen_probes_distance_field", &graphics_settings::screen_probes_distance_field)
             .with_env("ALPHAENGINE_SCREEN_PROBES_DISTANCE_FIELD")
             .with_cli("--screen-probes-distance-field", core::settings_cli_style::presence)
