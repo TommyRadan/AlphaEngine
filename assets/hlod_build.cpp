@@ -355,6 +355,16 @@ namespace assets
             }
             terrain.size = read_number(fields, "size", terrain.size);
             terrain.height_scale = read_number(fields, "height_scale", terrain.height_scale);
+            if (const auto apron = fields.find("apron"); apron != fields.end() && apron->is_boolean())
+            {
+                terrain.apron = apron->get<bool>();
+            }
+            terrain.joined_edges =
+                static_cast<std::uint8_t>(std::clamp(read_number(fields, "joined_edges", 0.0f), 0.0f, 15.0f));
+            terrain.source_size = read_number(fields, "source_size", 0.0f);
+            float offset[2] = {0.0f, 0.0f};
+            read_numbers(fields, "source_offset", offset);
+            terrain.source_offset = math::vec2{offset[0], offset[1]};
             for (std::size_t layer = 0; layer < 4; ++layer)
             {
                 const std::string prefix = "layer" + std::to_string(layer);
@@ -672,6 +682,8 @@ namespace assets
             math::vec4 layer_scale{8.0f, 8.0f, 8.0f, 8.0f};
             math::vec4 layer_roughness{0.9f, 0.9f, 0.9f, 0.9f};
             float size{1.0f};
+            // Where its layers start in metres: a tile's place in its whole terrain.
+            math::vec2 layer_origin{};
         };
 
         struct merged_meshes
@@ -682,6 +694,10 @@ namespace assets
             std::vector<std::uint32_t> triangle_source;
             // Per material, the triangles it gave.
             std::vector<std::size_t> source_triangles;
+            // Per record, whether simplification keeps it where it is: a tile's vertices along an edge it shares
+            // with a neighbouring tile, so the two tiles' HLODs meet. Shorter than the records when none past its
+            // end is kept.
+            std::vector<unsigned char> locked;
         };
 
         // Where a record of @p format keeps its texture coordinates; nullopt for a format without them.
@@ -830,13 +846,20 @@ namespace assets
                 return;
             }
             std::string reason;
-            const std::optional<heightmap> heights = decode_heightmap(*bytes, terrain.heightmap, reason);
+            std::optional<heightmap> heights = decode_heightmap(*bytes, terrain.heightmap, reason);
+            // A tile's file carries its apron as a ring around its own samples.
+            if (heights && terrain.apron)
+            {
+                heights = unpad_heightmap(*heights);
+            }
             if (!heights || !heights->valid() || !(terrain.size > 0.0f))
             {
                 return;
             }
-            const terrain_heightfield field{
-                .heights = &*heights, .size = terrain.size, .height_scale = terrain.height_scale};
+            const terrain_heightfield field{.heights = &*heights,
+                                            .size = terrain.size,
+                                            .height_scale = terrain.height_scale,
+                                            .joined_edges = terrain.joined_edges};
             const mesh_data grid = build_terrain_tile(field,
                                                       terrain_tile{.min_x = -terrain.size * 0.5f,
                                                                    .min_y = -terrain.size * 0.5f,
@@ -845,6 +868,11 @@ namespace assets
             source_material material;
             material.terrain = true;
             material.size = terrain.size;
+            // A tile's layers start where its square lies in the whole terrain's texture space, in metres.
+            if (terrain.source_size > 0.0f)
+            {
+                material.layer_origin = terrain.source_offset * terrain.source_size;
+            }
             material.metalness = 0.0f;
             material.layer_color = terrain.layer_color;
             material.layer_scale = terrain.layer_scale;
@@ -864,7 +892,26 @@ namespace assets
                     }
                 }
             }
+            const std::size_t first = merged.vertices.size();
             append(merged, grid, terrain.world, add_material(merged, material));
+            // A tile's records along an edge it shares, its skirt's among them, are kept where they are.
+            if (terrain.joined_edges != 0u)
+            {
+                const float half = terrain.size * 0.5f;
+                const float near = terrain.size * 1e-5f;
+                merged.locked.resize(merged.vertices.size(), 0);
+                const std::size_t count = grid.vertex_bytes.size() / grid.vertex_stride;
+                for (std::size_t index = 0; index < count; ++index)
+                {
+                    const math::vec3 at = read_vec3(grid.vertex_bytes.data() + index * grid.vertex_stride);
+                    const bool on_edge =
+                        ((terrain.joined_edges & terrain_edge::west) != 0u && std::abs(at.x + half) <= near) ||
+                        ((terrain.joined_edges & terrain_edge::east) != 0u && std::abs(at.x - half) <= near) ||
+                        ((terrain.joined_edges & terrain_edge::south) != 0u && std::abs(at.y + half) <= near) ||
+                        ((terrain.joined_edges & terrain_edge::north) != 0u && std::abs(at.y - half) <= near);
+                    merged.locked[first + index] = on_edge ? 1 : 0;
+                }
+            }
         }
 
         // Two crossed upright cards @p width wide and @p height tall, their feet at the origin, facing both ways,
@@ -1114,22 +1161,47 @@ namespace assets
             const std::size_t by_share = static_cast<std::size_t>(static_cast<double>(source_triangles) * reduction);
             const std::size_t target = std::max<std::size_t>(1, std::min(by_share, options.max_triangles)) * 3;
             std::vector<std::uint32_t> simplified(indices.size());
-            std::size_t kept = meshopt_simplify(simplified.data(),
-                                                indices.data(),
-                                                indices.size(),
-                                                positions,
-                                                vertices.size(),
-                                                stride,
-                                                target,
-                                                options.max_error,
-                                                0,
-                                                nullptr);
+            // With records to keep where they are, the regular simplifier keeps them, and the sloppy one, which
+            // cannot, is not tried.
+            std::vector<unsigned char> locked;
+            const bool locks =
+                std::any_of(merged.locked.begin(), merged.locked.end(), [](unsigned char each) { return each != 0; });
+            if (locks)
+            {
+                locked = merged.locked;
+                locked.resize(vertices.size(), 0);
+            }
+            std::size_t kept = locks ? meshopt_simplifyWithAttributes(simplified.data(),
+                                                                      indices.data(),
+                                                                      indices.size(),
+                                                                      positions,
+                                                                      vertices.size(),
+                                                                      stride,
+                                                                      nullptr,
+                                                                      0,
+                                                                      nullptr,
+                                                                      0,
+                                                                      locked.data(),
+                                                                      target,
+                                                                      options.max_error,
+                                                                      0,
+                                                                      nullptr)
+                                     : meshopt_simplify(simplified.data(),
+                                                        indices.data(),
+                                                        indices.size(),
+                                                        positions,
+                                                        vertices.size(),
+                                                        stride,
+                                                        target,
+                                                        options.max_error,
+                                                        0,
+                                                        nullptr);
             if (kept == 0)
             {
                 simplified = indices;
                 kept = indices.size();
             }
-            if (kept > target * 2)
+            if (!locks && kept > target * 2)
             {
                 std::vector<std::uint32_t> sloppy(indices.size());
                 const std::size_t loose = meshopt_simplifySloppy(sloppy.data(),
@@ -1367,9 +1439,11 @@ namespace assets
                                 math::vec4 layer_color = source.layer_color[layer];
                                 if (source.layers[layer] != nullptr && scales[layer] > 0.0f)
                                 {
-                                    layer_color = times(
-                                        layer_color,
-                                        sample(*source.layers[layer], source_uv * (source.size / scales[layer]), true));
+                                    layer_color =
+                                        times(layer_color,
+                                              sample(*source.layers[layer],
+                                                     (source_uv * source.size + source.layer_origin) / scales[layer],
+                                                     true));
                                 }
                                 color = color + layer_color * (w[layer] / total);
                                 rm.x += roughness[layer] * (w[layer] / total);

@@ -48,7 +48,7 @@ namespace rendering_engine
                                          material_parameter_type::float4,
                                          core::math::vec4{0.9f, 0.9f, 0.9f, 0.9f}});
         descriptor.parameters.push_back(
-            {std::string{names::terrain}, material_parameter_type::float4, core::math::vec4{1.0f, 0.0f, 0.0f, 0.0f}});
+            {std::string{names::terrain}, material_parameter_type::float4, core::math::vec4{1.0f, 0.0f, 0.0f, 1.0f}});
         descriptor.parameters.push_back({std::string{names::virtual_albedo_layout},
                                          material_parameter_type::float4,
                                          core::math::vec4{1.0f, 1.0f, 1.0f, 1.0f}});

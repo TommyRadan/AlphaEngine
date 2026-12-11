@@ -340,3 +340,17 @@ TEST_CASE("terrain renderer: its proxies follow the tiles the viewer picks")
     terrain.reset();
     library.quit();
 }
+
+TEST_CASE("terrain lod: a tile of a terrain cut into tiles hangs a skirt along the edges it shares, and no other")
+{
+    const assets::heightmap heights = ramp(65);
+    assets::terrain_heightfield field{&heights, 64.0f, 8.0f};
+    const rendering_engine::terrain_quadtree alone{field};
+    REQUIRE(alone.depth() == 0u);
+    CHECK(alone.tile(rendering_engine::terrain_tile_key{}).skirt_edges == 0u);
+
+    field.joined_edges = assets::terrain_edge::east | assets::terrain_edge::north;
+    const rendering_engine::terrain_quadtree joined{field};
+    CHECK(joined.tile(rendering_engine::terrain_tile_key{}).skirt_edges ==
+          (assets::terrain_edge::east | assets::terrain_edge::north));
+}
