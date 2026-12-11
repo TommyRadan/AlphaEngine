@@ -961,12 +961,22 @@ namespace
             {
                 return sol::nullopt;
             }
-            return instances.add_instance(crowd_placement(position, yaw.value_or(0.0f), std::nullopt),
-                                          played,
-                                          speed.value_or(1.0f),
-                                          time.value_or(0.0f),
-                                          loop.value_or(true)) +
-                   1;
+            const std::size_t added =
+                instances.add_instance(crowd_placement(position, yaw.value_or(0.0f), std::nullopt),
+                                       played,
+                                       speed.value_or(1.0f),
+                                       time.value_or(0.0f),
+                                       loop.value_or(true));
+            if (added == runtime::animated_instances_component::no_instance)
+            {
+                return sol::nullopt;
+            }
+            return added + 1;
+        };
+        crowd["velocity"] = [crowd_clip](const component_ref& self, const sol::object& clip)
+        {
+            const auto& instances = resolve_as<runtime::animated_instances_component>(self);
+            return instances.clip_velocity(crowd_clip(instances, clip));
         };
         crowd["set_placement"] = [crowd_placement](const component_ref& self,
                                                    std::size_t index,
