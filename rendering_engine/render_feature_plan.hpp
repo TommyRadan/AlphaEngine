@@ -124,6 +124,8 @@ namespace rendering_engine
         scene_color_copy,
         /** @brief The reference path tracer. */
         path_tracer,
+        /** @brief The path tracer's hits reading their materials' maps through the bindless tables. */
+        path_tracer_maps,
         /** @brief Grid fluids simulated in compute. */
         fluids,
         /** @brief Lightmaps and irradiance volumes baked on the GPU. */

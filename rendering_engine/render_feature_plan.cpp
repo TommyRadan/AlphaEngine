@@ -52,6 +52,9 @@ namespace rendering_engine
              "compute",
              "the transmissive surfaces refract a black stand-in for the scene behind them"},
             {"path_tracer", "compute", "no path tracing; the view is rasterised"},
+            {"path_tracer_maps",
+             "the bindless tier and compute",
+             "the path tracer's hits read their materials' factors alone"},
             {"fluids", "compute", "no fluid is simulated"},
             {"lightmap_baking", "compute", "no lightmap or irradiance volume is baked"},
             {"gpu_prefilter",
@@ -92,6 +95,10 @@ namespace rendering_engine
                 break;
             case render_feature::bindless_materials:
                 need(caps.bindless, "the bindless tier", missing);
+                break;
+            case render_feature::path_tracer_maps:
+                need(caps.bindless, "the bindless tier", missing);
+                need(caps.compute, "compute", missing);
                 break;
             case render_feature::async_compute:
                 need(caps.async_compute_queue, "an async compute queue", missing);
