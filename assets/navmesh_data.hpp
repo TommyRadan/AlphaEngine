@@ -29,6 +29,22 @@
  * version and its coordinates) and that every tile is there once, so a
  * file of another Detour version is refused rather than handed to Detour.
  *
+ * **The coarse graph** of a streamed world's mesh (@ref coarse_graph),
+ * which plans a path to ground whose cells are not loaded: the world's
+ * cells by name, its regions (the sets of cells a tile lies in, one of each
+ * grid that holds it; a tile is loaded while its region's cells all are),
+ * the portals where the mesh crosses from one region into another, each
+ * with the two regions and a point of the mesh on the crossing, and the
+ * links between two portals of the same region, each with the length of
+ * the path between them over the whole mesh. A file with one is of
+ * version 2 and holds it after the tiles: a @c u32 count and each cell's
+ * name, a @c u32 count and each region as a @c u32 count of cell indices
+ * and the indices, a @c u32 count and each portal as its two region
+ * indices (@c u32) and its point (three @c f32, relative to the mesh's
+ * origin as the tiles are), a @c u32 count and each link as its two portal
+ * indices (@c u32) and its cost (@c f32). A mesh without one is written as
+ * version 1, which has nothing after the tiles.
+ *
  * The bytes depend on nothing but the mesh: the same scene baked with the
  * same settings writes the same file, so a check (@c --bake-navmesh-check)
  * can tell a baked file that is out of date by comparing them.
@@ -47,11 +63,54 @@
 
 #include <assets/navmesh_build.hpp>
 #include <core/export.hpp>
+#include <core/math/vec3.hpp>
 
 namespace assets::navmesh
 {
-    /** @brief The version of the baked-mesh file this build writes and reads. */
-    inline constexpr std::uint32_t baked_mesh_version = 1;
+    /**
+     * @brief The newest version of the baked-mesh file this build writes and
+     *        reads: version 2 for a mesh with a coarse graph, version 1 (also
+     *        read) for one without.
+     */
+    inline constexpr std::uint32_t baked_mesh_version = 2;
+
+    /** @brief The version of the baked-mesh file without a coarse graph. */
+    inline constexpr std::uint32_t baked_mesh_version_without_graph = 1;
+
+    /** @brief A crossing of the mesh from one region of a streamed world into another (see the file notes). */
+    struct coarse_portal
+    {
+        /** @brief The two regions it joins, by index into @ref coarse_graph::regions, the lower first. */
+        std::uint32_t from{0};
+        std::uint32_t to{0};
+        /** @brief A point of the mesh on the crossing, relative to the mesh's origin. */
+        core::math::vec3 point{};
+    };
+
+    /** @brief A way between two portals of the same region and the length of the path between them. */
+    struct coarse_link
+    {
+        std::uint32_t from{0};
+        std::uint32_t to{0};
+        float cost{0.0f};
+    };
+
+    /** @brief A streamed world's cells, the regions they make and the portals between them (see the file notes). */
+    struct coarse_graph
+    {
+        /** @brief The world's cells by name, in the world's order. */
+        std::vector<std::string> cells;
+        /** @brief Each region's cells, by index into @ref cells, ascending; empty for ground outside every cell. */
+        std::vector<std::vector<std::uint32_t>> regions;
+        std::vector<coarse_portal> portals;
+        std::vector<coarse_link> links;
+
+        /** @brief Whether it holds nothing: a mesh outside a streamed world. */
+        bool empty() const noexcept
+        {
+            return cells.empty();
+        }
+    };
 
     /** @brief One tile of a baked mesh. */
     struct baked_tile
@@ -72,6 +131,8 @@ namespace assets::navmesh
         tiling layout;
         /** @brief Every tile of @ref layout, each once. */
         std::vector<baked_tile> tiles;
+        /** @brief A streamed world's coarse graph; empty for a mesh outside one. */
+        coarse_graph graph;
     };
 
     /** @brief Whether @p a and @p b build the same tiles from the same geometry. */
