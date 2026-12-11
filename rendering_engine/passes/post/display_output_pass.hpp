@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 
 #include <rendering_engine/gpu/display.hpp>
@@ -77,9 +79,16 @@ namespace rendering_engine
         gpu::bind_group_layout m_input_layout{};
         gpu::pipeline m_pipeline{};
 
-        // The input group and the composition texture it was built for.
-        gpu::bind_group m_input_bind_group{};
-        gpu::texture m_input_texture{};
+        // An input group and the composition texture it was built for: two
+        // of them, since a frame that presents a generated image before its
+        // own encodes two compositions; the one prepare() picked is drawn.
+        struct input_group
+        {
+            gpu::bind_group group{};
+            gpu::texture texture{};
+        };
+        std::array<input_group, 2> m_inputs{};
+        std::size_t m_input{0};
 
         float m_paper_white{200.0f};
 

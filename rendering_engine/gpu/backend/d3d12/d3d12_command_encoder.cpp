@@ -153,6 +153,11 @@ namespace rendering_engine::gpu::backend::d3d12
 
     d3d12_command_encoder::~d3d12_command_encoder()
     {
+        // Submitted or dropped: either way it draws no more.
+        if (m_wrote_swapchain)
+        {
+            m_device.note_swapchain_encoder(-1);
+        }
         // Dropped without a submit: the lists go back unexecuted.
         for (ID3D12GraphicsCommandList* ended : m_ended)
         {
@@ -285,6 +290,10 @@ namespace rendering_engine::gpu::backend::d3d12
             dsv = swapchain.dsv();
             width = swapchain.width();
             height = swapchain.height();
+            if (!m_wrote_swapchain)
+            {
+                m_device.note_swapchain_encoder(1);
+            }
             m_wrote_swapchain = true;
         }
         else

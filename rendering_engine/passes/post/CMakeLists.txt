@@ -23,6 +23,8 @@ target_sources(alpha_render PRIVATE
     fsr2_pass.cpp
     fsr2_pass.hpp
     fullscreen_triangle.hpp
+    frame_generator.cpp
+    frame_generator.hpp
     fxaa_pass.cpp
     fxaa_pass.hpp
     lens_flare.cpp

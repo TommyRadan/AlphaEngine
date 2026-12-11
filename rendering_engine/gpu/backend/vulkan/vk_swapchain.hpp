@@ -123,6 +123,12 @@ namespace rendering_engine::gpu::backend::vulkan
         uint64_t generation() const noexcept;
         uint32_t current_image_index() const noexcept;
         bool have_current_image() const noexcept;
+        // Whether a command buffer recorded into the image acquired this
+        // frame (note_image_used), submitted or not.
+        bool current_image_recorded() const noexcept
+        {
+            return m_current_image_recorded;
+        }
         // The render-finished semaphore of the acquired image.
         VkSemaphore render_finished() const noexcept;
 
@@ -198,6 +204,8 @@ namespace rendering_engine::gpu::backend::vulkan
         // (surface_desc::vsync), read at every swapchain build.
         bool m_vsync{false};
         bool m_have_current_image{false};
+        // A command buffer recorded into the image acquired this frame.
+        bool m_current_image_recorded{false};
         // Set by the first acquire_swapchain_image of a frame, whatever
         // its outcome, and cleared in end_frame: a frame gets exactly
         // one attempt, so a pass that opens after a failed acquire

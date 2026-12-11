@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <chrono>
 #include <cstring>
 #include <optional>
@@ -821,6 +822,10 @@ namespace rendering_engine::gpu::backend::vulkan
 
     bool vk_device::present_intermediate()
     {
+        // The caller submits the encoders that drew the image first: one
+        // still recording would draw into the image after its present.
+        assert((!m_swapchain.current_image_recorded() || m_frame.image_submitted()) &&
+               "gpu::device::present_intermediate called before the encoder that drew the swapchain was submitted");
         if (!m_initialised || m_device.device_lost() || m_presented_intermediate || !m_swapchain.have_current_image())
         {
             return false;
