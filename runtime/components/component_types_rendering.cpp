@@ -87,6 +87,7 @@
  */
 
 #include <runtime/components/component_types_areas.hpp>
+#include <runtime/components/ui_panel_component.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -2194,6 +2195,21 @@ namespace
         particles.field("seed", &particle_component::seed, &particle_component::set_seed);
     }
 
+    void register_ui_panel(runtime::type_registry& registry)
+    {
+        using component = runtime::ui_panel_component;
+        auto panel = registry.register_component<component>("ui_panel");
+        panel.field("document", &component::document).asset("ui");
+        panel.field("width", &component::width)
+            .field("height", &component::height)
+            .field("size", &component::size)
+            .field("scale", &component::scale)
+            .field("lit", &component::lit)
+            .field("two_sided", &component::two_sided);
+        panel.field("background", &component::background).color();
+        panel.field("font", &component::font).asset("font");
+    }
+
     void register_mesh(runtime::type_registry& registry)
     {
         registry.register_component<mesh_component>("mesh")
@@ -2397,6 +2413,7 @@ void runtime::register_rendering_component_types(type_registry& registry)
     register_particles(registry);
     register_scatter(registry);
     register_foliage(registry);
+    register_ui_panel(registry);
     register_mesh(registry);
 }
 

@@ -78,11 +78,13 @@
 #include <rendering_engine/passes/skybox_pass.hpp>
 #include <rendering_engine/passes/subsurface_scattering_pass.hpp>
 #include <rendering_engine/passes/surface_cache_capture_pass.hpp>
+#include <rendering_engine/passes/ui_draw_recorder.hpp>
 #include <rendering_engine/passes/ui_pass.hpp>
 #include <rendering_engine/passes/virtual_shadow_pass.hpp>
 #include <rendering_engine/passes/virtual_texture_feedback_pass.hpp>
 #include <rendering_engine/passes/volumetric_clouds_pass.hpp>
 #include <rendering_engine/post_process_settings.hpp>
+#include <rendering_engine/render_texture.hpp>
 #include <rendering_engine/resources/asset_cache.hpp>
 #include <rendering_engine/resources/texture_asset.hpp>
 #include <rendering_engine/upscaler_selection.hpp>
@@ -722,6 +724,8 @@ void rendering_engine::renderer::init(const render_services& services)
     // slot 0; it follows the drawable through pass::resize.
     auto ui = std::make_unique<ui_pass>(device, width, height);
     const gpu::bind_group_layout ui_frame_layout = ui->frame_bind_group_layout();
+    // The world panels' canvases draw through the same UiFrame layout as the screen.
+    m_canvas_recorder = std::make_unique<ui_draw_recorder>(device, ui_frame_layout);
 #if defined(ALPHAENGINE_TOOLS)
     // The debug pass draws the overlay mesh proxies and the editor's ImGui
     // frame on top of the game UI, binding the scene pass's unjittered
@@ -1014,6 +1018,7 @@ void rendering_engine::renderer::quit()
     m_primary_view = view_key{};
     release_composition();
     m_display_output = nullptr;
+    m_canvas_recorder.reset();
     m_passes.clear();
     m_particles.reset();
     m_reflection_probes.reset();
@@ -1321,6 +1326,9 @@ void rendering_engine::renderer::render()
     {
         m_light_functions->draw(*encoder, frame.time_seconds);
     }
+    // The world panels' documents reach their render textures before any
+    // view samples them.
+    record_ui_canvases(*encoder);
     // The global distance field's chunks around the primary view's camera,
     // composed before any view reads them.
     if (m_global_distance_field != nullptr && primary < m_frame_views.size() && m_frame_views[primary].proxy != nullptr)
@@ -1756,6 +1764,49 @@ void rendering_engine::renderer::begin_view(frame_context& ctx,
     {
         store.publish(frame_resources::baked_lighting, baked);
     }
+}
+
+void rendering_engine::renderer::record_ui_canvases(gpu::command_encoder& encoder)
+{
+    if (m_canvas_recorder == nullptr)
+    {
+        return;
+    }
+    const std::span<const ui_canvas> canvases = m_world.ui_canvases();
+    const std::span<const ui_draw_builder::canvas_draws> drawn = m_ui_draws.canvases();
+    m_canvas_recorder->begin_frame();
+    for (std::size_t position = 0; position < canvases.size(); ++position)
+    {
+        const ui_canvas& canvas = canvases[position];
+        if (canvas.target == nullptr)
+        {
+            continue;
+        }
+        const ui_canvas_handle handle = m_world.ui_canvas_at(position);
+        const auto found =
+            std::find_if(drawn.begin(),
+                         drawn.end(),
+                         [handle](const ui_draw_builder::canvas_draws& entry) { return entry.canvas == handle; });
+        const std::span<const ui_draw> draws =
+            found != drawn.end() ? std::span<const ui_draw>{found->draws} : std::span<const ui_draw>{};
+        // The render texture encodes sRGB as it stores, so the ui shader writes it linear colour.
+        m_canvas_recorder->prepare(draws, canvas.target->width(), canvas.target->height(), true);
+
+        gpu::render_pass_descriptor descriptor{};
+        descriptor.target = canvas.target->target();
+        descriptor.color[0].load = gpu::load_op::clear;
+        descriptor.color[0].clear_color = {
+            canvas.background.x, canvas.background.y, canvas.background.z, canvas.background.w};
+        descriptor.use_depth = false;
+        auto pass = encoder.begin_render_pass(descriptor);
+        ui_draw_recorder::record_state state = m_canvas_recorder->begin_state();
+        for (std::size_t index = 0; index < draws.size(); ++index)
+        {
+            m_canvas_recorder->record_draw(*pass, index, state);
+        }
+        pass->end();
+    }
+    m_canvas_recorder->end_frame();
 }
 
 void rendering_engine::renderer::resolve_decals(gpu::command_encoder& encoder)

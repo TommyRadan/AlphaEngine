@@ -22,6 +22,7 @@
 #include <runtime/components/terrain_component.hpp>
 #include <runtime/components/ui_document_component.hpp>
 #include <runtime/components/ui_element_component.hpp>
+#include <runtime/components/ui_panel_component.hpp>
 #include <runtime/components/volume_component.hpp>
 #include <runtime/components/water_component.hpp>
 #include <runtime/node.hpp>
@@ -78,6 +79,7 @@ void runtime::extract_render_proxies(scene_manager& scenes)
         target.each<fluid_component>([](node& owner, fluid_component& fluid) { fluid.extract(owner); });
         target.each<particle_component>([](node& owner, particle_component& particles) { particles.extract(owner); });
         target.each<mesh_component>([](node& owner, mesh_component& mesh) { mesh.extract(owner); });
+        target.each<ui_panel_component>([](node& owner, ui_panel_component& panel) { panel.extract(owner); });
         // After the cameras, whose eye picks the terrain's tiles.
         target.each<terrain_component>([](node& owner, terrain_component& terrain) { terrain.extract(owner); });
         // After the terrains, whose edits the copies follow in the same frame.

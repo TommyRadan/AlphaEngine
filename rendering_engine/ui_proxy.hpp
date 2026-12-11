@@ -10,15 +10,42 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <vector>
 
+#include <core/math/vec4.hpp>
+#include <core/pool.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/materials/ui_material.hpp>
 #include <rendering_engine/ui_clip.hpp>
 
 namespace rendering_engine
 {
+    class render_texture;
+    struct ui_canvas_tag;
+
+    /** @brief Names a @ref ui_canvas in the @ref render_world that created it. */
+    using ui_canvas_handle = core::pool_handle<ui_canvas_tag>;
+
+    /**
+     * @brief A target UI elements draw into in place of the screen: a world
+     *        panel's render texture, which a material samples.
+     *
+     * The renderer draws the elements of each canvas with a target, in their
+     * paint order, into it at the head of the frame, before any view, over
+     * @ref background, so the views that sample it see this frame's image.
+     * Its elements are laid out in its pixels, as a screen's in the
+     * drawable's; a backdrop is not drawn on a canvas.
+     */
+    struct ui_canvas
+    {
+        // Shared with its owner; none draws nothing.
+        std::shared_ptr<render_texture> target;
+        // The colour the target is cleared to, linear, with its alpha.
+        core::math::vec4 background{0.0f, 0.0f, 0.0f, 0.0f};
+    };
+
     /**
      * @brief One draw of a UI element: the quads that sample one texture,
      *        four @ref ui_vertex corners each (top-left, top-right,
@@ -48,6 +75,8 @@ namespace rendering_engine
         std::optional<ui_mask> mask;
         // What lies behind the element, blurred and drawn before its groups; none for no backdrop.
         std::optional<ui_backdrop> backdrop;
+        // The canvas the element draws into; invalid for the screen.
+        ui_canvas_handle canvas{};
     };
 
     /**

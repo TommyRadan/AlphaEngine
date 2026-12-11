@@ -923,7 +923,12 @@
  *   it), set from a hook and belonging to that behaviour, as an event
  *   subscription does: called from the mouse events, in the frame's input
  *   stage, so they keep working while the game is paused. Widgets need a
- *   running engine (a window and a renderer). @c node:load_ui(path [, options])
+ *   running engine (a window and a renderer). @c node:ui_panel() is the
+ *   node's world panel (@c runtime::ui_panel_component), or @c nil: its
+ *   settings as fields (@c document, @c width, @c height, @c size,
+ *   @c scale, @c lit, @c two_sided, @c background, and @c world_size, read
+ *   only), @c ui(), the @c ui_document it shows, and @c rebuild(), which
+ *   builds it again from its settings. @c node:load_ui(path [, options])
  *   builds a UI document (a @c .ui.json file the editor's UI designer
  *   writes; @c rendering_engine/ui/document.hpp) as nodes under the node,
  *   one per widget, named as the widgets are (@c runtime::instantiate_ui;

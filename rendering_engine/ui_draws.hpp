@@ -20,6 +20,7 @@
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/renderables/draw_item.hpp>
 #include <rendering_engine/ui_clip.hpp>
+#include <rendering_engine/ui_proxy.hpp>
 
 namespace rendering_engine
 {
@@ -75,10 +76,27 @@ namespace rendering_engine
          */
         void build(const render_world& world, gpu::device& device);
 
-        /** @brief This frame's UI draws, in paint order. */
+        /** @brief This frame's UI draws on the screen, in paint order. */
         std::span<const ui_draw> draws() const noexcept
         {
             return m_draws;
+        }
+
+        /** @brief The draws of one canvas this frame, in paint order. */
+        struct canvas_draws
+        {
+            ui_canvas_handle canvas{};
+            std::vector<ui_draw> draws;
+        };
+
+        /**
+         * @brief This frame's draws into canvases (@ref ui_canvas), one
+         *        entry per live canvas an element drew into, in the order
+         *        the canvases were first drawn into.
+         */
+        std::span<const canvas_draws> canvases() const noexcept
+        {
+            return m_canvas_draws;
         }
 
         /** @brief Releases every per-proxy resource on @p device. */
@@ -117,7 +135,11 @@ namespace rendering_engine
         static void release(gpu::device& device, group_resources& group);
         static void release(gpu::device& device, proxy_resources& resources);
 
+        // The list of @p canvas's draws, added the first time it is asked for.
+        std::vector<ui_draw>& canvas_list(ui_canvas_handle canvas);
+
         std::vector<proxy_resources> m_resources;
         std::vector<ui_draw> m_draws;
+        std::vector<canvas_draws> m_canvas_draws;
     };
 } // namespace rendering_engine

@@ -1406,10 +1406,22 @@ namespace runtime
         return context;
     }
 
+    ui::layout_context ui_document_state::layout_of(const engine_services* services) const
+    {
+        if (!canvas)
+        {
+            return context_of(services);
+        }
+        ui::layout_context laid;
+        laid.drawable = canvas->size;
+        laid.scale = canvas->scale;
+        return laid;
+    }
+
     void ui_document_state::restyle(const engine_services* services, bool force)
     {
         update_bindings(services);
-        const ui::layout_context now = context_of(services);
+        const ui::layout_context now = layout_of(services);
         const bool scale_changed = now.scale != context.scale;
         bool layout = force || !laid_out || dirty || scale_changed || now.drawable != context.drawable ||
                       now.safe_area != context.safe_area || now.safe_area_margin != context.safe_area_margin;
