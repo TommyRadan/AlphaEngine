@@ -3,13 +3,18 @@
 
 #include <doctest/doctest.h>
 
+#include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
+#include <assets/png_encode.hpp>
 #include <core/os/os.hpp>
 #include <core/string_id.hpp>
 #include <rendering_engine/ui/document.hpp>
+#include <rendering_engine/ui/mask.hpp>
 #include <runtime/components/ui_document_component.hpp>
 #include <runtime/components/ui_element_component.hpp>
 #include <runtime/node.hpp>
@@ -148,4 +153,30 @@ TEST_CASE("ui instance: the live document restyles a widget when a class, a stat
     runtime::instantiate_ui(scene, &holder, *doc);
     CHECK(component->documents.size() == 2);
     scene.quit();
+}
+
+TEST_CASE("ui instance: a mask image is decoded once for every widget a document cuts to it")
+{
+    const tests::temporary_directory directory;
+    // Two texels: opaque, then clear.
+    const std::uint8_t pixels[] = {255, 255, 255, 255, 255, 255, 255, 0};
+    const std::vector<std::uint8_t> png = assets::encode_png_rgba8(pixels, 2, 1);
+    const std::string path =
+        core::os::path_to_utf8(directory.write_file("mask.png", std::string{png.begin(), png.end()}));
+
+    runtime::ui_document_state state;
+    const std::shared_ptr<const rendering_engine::ui::mask_alpha> first = state.mask_alpha_of(path);
+    REQUIRE(first != nullptr);
+    CHECK(first->width == 2);
+    CHECK(first->height == 1);
+    CHECK(first->alpha == std::vector<std::uint8_t>{255, 0});
+    // Every later widget shares the copy the first one decoded.
+    CHECK(state.mask_alpha_of(path) == first);
+    CHECK(state.mask_alphas.size() == 1);
+
+    // An image that cannot be read is remembered as unreadable, and not read again.
+    const std::string missing = core::os::path_to_utf8(directory.path() / "missing.png");
+    CHECK(state.mask_alpha_of(missing) == nullptr);
+    CHECK(state.mask_alpha_of(missing) == nullptr);
+    CHECK(state.mask_alphas.size() == 2);
 }

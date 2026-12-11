@@ -12,6 +12,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -231,6 +232,8 @@ namespace runtime
         std::vector<std::shared_ptr<const rendering_engine::ui::stylesheet>> stylesheets;
         /** @brief The theme sheet, last in the cascade; null for none. */
         std::shared_ptr<const rendering_engine::ui::stylesheet> theme;
+        /** @brief Each mask image's alpha, decoded once by @ref mask_alpha_of, by its path. */
+        std::map<std::string, std::shared_ptr<const rendering_engine::ui::mask_alpha>, std::less<>> mask_alphas;
         /** @brief The path the theme was read from; empty for none. */
         std::string theme_path;
         /** @brief The font of a label whose style names none (the instantiation's). */
@@ -434,6 +437,13 @@ namespace runtime
          *        null (and an empty path) for none.
          */
         void set_theme(std::shared_ptr<const rendering_engine::ui::stylesheet> sheet, std::string path);
+
+        /**
+         * @brief The alpha of the mask image at @p path, which every widget cut to it shares: decoded through
+         *        the VFS the first time a widget asks for it and kept while the document lives; null for an
+         *        image that could not be read, which a hit test then takes by its rect alone.
+         */
+        std::shared_ptr<const rendering_engine::ui::mask_alpha> mask_alpha_of(const std::string& path);
 
         /**
          * @brief Binds the document to @p view_model (null: none), applying

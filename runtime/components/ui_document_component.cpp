@@ -302,8 +302,10 @@ namespace runtime
             }
         }
 
-        // Cuts @p element to @p mask, or to none: the mask image's texture loaded, and its alpha read, once per path.
-        void apply_mask(ui_document_state::widget_entry& entry,
+        // Cuts @p element to @p mask, or to none: the mask image's texture loaded once per widget and path, and its
+        // alpha decoded once per path for the whole document (ui_document_state::mask_alpha_of).
+        void apply_mask(ui_document_state& state,
+                        ui_document_state::widget_entry& entry,
                         ui::element& element,
                         const std::optional<ui::placed_mask>& mask,
                         const engine_services* services)
@@ -320,31 +322,7 @@ namespace runtime
             {
                 entry.mask_path = mask->image;
                 entry.mask_image = mask->image.empty() ? nullptr : load_image(mask->image, services, entry.name);
-                entry.mask_alpha.reset();
-                if (!mask->image.empty())
-                {
-                    try
-                    {
-                        // The alpha a hit test reads, from the image as its file holds it.
-                        const assets::image decoded{mask->image};
-                        auto alpha = std::make_shared<ui::mask_alpha>();
-                        alpha->width = decoded.get_width();
-                        alpha->height = decoded.get_height();
-                        alpha->alpha.reserve(static_cast<std::size_t>(alpha->width) * alpha->height);
-                        for (std::size_t texel = 0; texel < alpha->alpha.capacity(); ++texel)
-                        {
-                            alpha->alpha.push_back(decoded.get_pixels()[texel].a);
-                        }
-                        entry.mask_alpha = std::move(alpha);
-                    }
-                    catch (const std::exception& error)
-                    {
-                        LOG_DBG("widget '%s': mask image '%s' is hit-tested by its rect alone: %s",
-                                entry.name.c_str(),
-                                mask->image.c_str(),
-                                error.what());
-                    }
-                }
+                entry.mask_alpha = mask->image.empty() ? nullptr : state.mask_alpha_of(mask->image);
             }
             ui::element_mask applied;
             applied.rect = mask->rect;
@@ -1347,6 +1325,36 @@ namespace runtime
         }
     }
 
+    std::shared_ptr<const ui::mask_alpha> ui_document_state::mask_alpha_of(const std::string& path)
+    {
+        if (const auto found = mask_alphas.find(path); found != mask_alphas.end())
+        {
+            return found->second;
+        }
+        std::shared_ptr<const ui::mask_alpha> decoded;
+        try
+        {
+            // The alpha a hit test reads, from the image as its file holds it.
+            const assets::image image{path};
+            auto alpha = std::make_shared<ui::mask_alpha>();
+            alpha->width = image.get_width();
+            alpha->height = image.get_height();
+            const std::size_t texels = static_cast<std::size_t>(alpha->width) * alpha->height;
+            alpha->alpha.reserve(texels);
+            for (std::size_t texel = 0; texel < texels; ++texel)
+            {
+                alpha->alpha.push_back(image.get_pixels()[texel].a);
+            }
+            decoded = std::move(alpha);
+        }
+        catch (const std::exception& error)
+        {
+            LOG_DBG("mask image '%s' is hit-tested by its rect alone: %s", path.c_str(), error.what());
+        }
+        mask_alphas.emplace(path, decoded);
+        return decoded;
+    }
+
     void ui_document_state::set_theme(std::shared_ptr<const ui::stylesheet> sheet, std::string path)
     {
         theme = std::move(sheet);
@@ -1608,7 +1616,7 @@ namespace runtime
             }
             if (element != nullptr)
             {
-                apply_mask(entry, *element, placed[index].mask, services);
+                apply_mask(*this, entry, *element, placed[index].mask, services);
             }
             if (const ui::label* label = label_of(entry))
             {
