@@ -58,10 +58,10 @@ TEST_CASE("render feature plan: a Vulkan desktop device runs every full path")
     CHECK(plan.runs(re::render_feature::async_compute));
 }
 
-TEST_CASE("render feature plan: Direct3D 12 falls back on bindless materials and async compute alone")
+TEST_CASE("render feature plan: Direct3D 12 falls back on what needs the bindless tier and on async compute alone")
 {
     const re::render_feature_plan plan = plan_for(gpu::backend_type::d3d12);
-    CHECK(fallback_names(plan) == std::set<std::string>{"bindless_materials", "async_compute"});
+    CHECK(fallback_names(plan) == std::set<std::string>{"bindless_materials", "async_compute", "path_tracer_maps"});
     CHECK(std::string(plan.entry(re::render_feature::bindless_materials).fallback) ==
           "each material instance binds a group of its own");
     CHECK(plan.entry(re::render_feature::async_compute).missing == "an async compute queue");
@@ -72,7 +72,8 @@ TEST_CASE(
 {
     const re::render_feature_plan plan = plan_for(gpu::backend_type::metal);
     CHECK(fallback_names(plan) ==
-          std::set<std::string>{"indirect_draw_count", "bindless_materials", "async_compute", "fsr2", "gpu_timing"});
+          std::set<std::string>{
+              "indirect_draw_count", "bindless_materials", "async_compute", "fsr2", "gpu_timing", "path_tracer_maps"});
     CHECK(std::string(plan.entry(re::render_feature::fsr2).fallback) == "temporal AA in its place");
     CHECK(plan.entry(re::render_feature::fsr2).missing.find("r32_uint") != std::string::npos);
     CHECK(plan.runs(re::render_feature::variable_rate_shading));
@@ -92,6 +93,7 @@ TEST_CASE("render feature plan: WebGPU draws clusters through vertex pipelines a
                                                         "dynamic_irradiance",
                                                         "screen_probes",
                                                         "path_tracer_hardware",
+                                                        "path_tracer_maps",
                                                         "variable_rate_shading",
                                                         "gpu_prefilter",
                                                         "gpu_timing"});
@@ -193,6 +195,10 @@ TEST_CASE("render feature plan: the path tracer walks its own hierarchy where th
     CHECK_FALSE(web.runs(re::render_feature::path_tracer_hardware));
     CHECK(std::string(web.entry(re::render_feature::path_tracer_hardware).fallback) ==
           "the path tracer walks its own hierarchy in compute");
+    // Its hits read their maps through the bindless tables where the device has them.
+    CHECK(plan_for(gpu::backend_type::vulkan).runs(re::render_feature::path_tracer_maps));
+    CHECK_FALSE(web.runs(re::render_feature::path_tracer_maps));
+    CHECK(web.entry(re::render_feature::path_tracer_maps).missing == "the bindless tier");
 }
 
 TEST_CASE("render feature plan: the screen probes trace the global distance field where the device has no ray queries")

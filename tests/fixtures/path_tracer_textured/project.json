@@ -1,0 +1,7 @@
+{
+    "format": "alphaengine.project",
+    "version": 1,
+    "name": "Path tracer textured surfaces",
+    "content_root": "content",
+    "startup_scene": "scenes/textured.scene.json"
+}
