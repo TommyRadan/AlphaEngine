@@ -490,6 +490,16 @@ namespace rendering_engine
         path_tracer_traversal_mode path_tracer_traversal{path_tracer_traversal_mode::automatic};
 
         /**
+         * @brief Whether the path tracer reads its materials' maps from a
+         *        texture array they are resampled into
+         *        (@c path_tracing_map_array) even on a device with the
+         *        bindless tier, where it reads them through the tables
+         *        otherwise; off by default, so the two can be compared. Read
+         *        once during rendering-engine init.
+         */
+        bool path_tracer_map_array{false};
+
+        /**
          * @brief Whether the screen probes of dynamic global illumination trace through the global distance field
          *        even on a device with ray queries, as they do on one without (@c rendering_engine::screen_probe_pass);
          *        off by default. Read once during rendering-engine init.

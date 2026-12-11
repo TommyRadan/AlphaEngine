@@ -117,8 +117,8 @@ namespace rendering_engine
             {
                 continue;
             }
-            const uint32_t texture = maps->texture(map.texture);
-            const uint32_t sampler = maps->sampler(map.texture, map.sampler);
+            const uint32_t texture = maps->texture(map.texture, map.sampling);
+            const uint32_t sampler = maps->sampler(map.texture, map.sampler, map.sampling);
             // A map the tables hold no slot for is read as unbound.
             if (texture == path_tracing_no_slot || sampler == path_tracing_no_slot)
             {
@@ -134,6 +134,23 @@ namespace rendering_engine
         }
         record.maps[path_tracing_map_flags] = flags;
         return record;
+    }
+
+    float path_tracing_wrap_coordinate(float x, assets::texture_wrap wrap) noexcept
+    {
+        switch (wrap)
+        {
+        case assets::texture_wrap::clamp_to_edge:
+            return std::clamp(x, 0.0f, 1.0f);
+        case assets::texture_wrap::mirrored_repeat:
+        {
+            const float t = (x * 0.5f - std::floor(x * 0.5f)) * 2.0f;
+            return t <= 1.0f ? t : 2.0f - t;
+        }
+        case assets::texture_wrap::repeat:
+            break;
+        }
+        return x - std::floor(x);
     }
 
     std::vector<path_tracing_triangle_uvs> path_tracing_triangle_uvs_of(const assets::mesh_data& mesh,

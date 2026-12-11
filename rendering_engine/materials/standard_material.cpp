@@ -1316,6 +1316,7 @@ namespace rendering_engine
             {
                 map.texture = slot.handle();
                 map.sampler = slot.sampler;
+                map.sampling = slot.sampling;
             }
             return map;
         }

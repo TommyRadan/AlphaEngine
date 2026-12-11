@@ -54,7 +54,7 @@ namespace rendering_engine
             {"path_tracer", "compute", "no path tracing; the view is rasterised"},
             {"path_tracer_maps",
              "the bindless tier and compute",
-             "the path tracer's hits read their materials' factors alone"},
+             "the path tracer's hits read their maps from a texture array they are resampled into"},
             {"fluids", "compute", "no fluid is simulated"},
             {"lightmap_baking", "compute", "no lightmap or irradiance volume is baked"},
             {"gpu_prefilter",

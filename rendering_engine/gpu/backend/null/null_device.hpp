@@ -83,6 +83,12 @@ namespace rendering_engine::gpu::backend::null
             m_features.compute = runs;
         }
 
+        /** @brief Whether the device reports ray queries (off by default). */
+        void set_ray_queries(bool queries) noexcept
+        {
+            m_features.ray_query = queries;
+        }
+
         /** @brief Whether the device reports mesh shaders (off by default). */
         void set_mesh_shaders(bool meshes) noexcept
         {

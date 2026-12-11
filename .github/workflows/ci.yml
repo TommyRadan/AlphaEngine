@@ -1595,14 +1595,16 @@ jobs:
       # the same bytes. The two traversals then trace the area shadow fixture,
       # whose images must agree within a PSNR and SSIM, and the textured
       # fixture (tests/fixtures/path_tracer_textured), whose hits read their
-      # maps through the bindless tables: check_textured.py fails unless the
-      # floor shows its albedo map's checker and the box its emissive map's
-      # stripes (the normal and packed maps are held only by the two
-      # traversals agreeing), and the two images must agree as well. The
-      # light leak fixture (tests/fixtures/path_tracer_leak) fails
-      # (check_leak.py) if a bounce off a normal-mapped floor passes through
-      # it to the green emitter below. Each hardware run's log must name the
-      # hardware scene.
+      # maps through the bindless tables and, with --path-trace-map-array,
+      # from the texture array they are resampled into, as a device without
+      # the tables reads them: check_textured.py fails unless the floor shows
+      # its albedo map's checker and the box its emissive map's stripes (the
+      # normal and packed maps are held only by the images agreeing), and
+      # each array image must agree with the bindless one of its traversal,
+      # and the two traversals with each other. The light leak fixture
+      # (tests/fixtures/path_tracer_leak) fails (check_leak.py) if a bounce
+      # off a normal-mapped floor passes through it to the green emitter
+      # below. Each hardware run's log must name the hardware scene.
       - name: Check the path tracer's white furnace and its two traversals
         if: matrix.name == 'linux-gcc-tools'
         timeout-minutes: 10
@@ -1635,8 +1637,16 @@ jobs:
             trace --project traced-textured --frames 70 --path-trace 64 --path-trace-traversal "${traversal}" \
               --screenshot "textured-${traversal}.png" 2>&1 | tee "textured-${traversal}.log"
             python3 tests/fixtures/path_tracer_textured/check_textured.py "textured-${traversal}.png"
+            trace --project traced-textured --frames 70 --path-trace 64 --path-trace-traversal "${traversal}" \
+              --path-trace-map-array --screenshot "textured-array-${traversal}.png" 2>&1 | \
+              tee "textured-array-${traversal}.log"
+            grep -q 'from a texture array' "textured-array-${traversal}.log"
+            python3 tests/fixtures/path_tracer_textured/check_textured.py "textured-array-${traversal}.png"
+            python3 scripts/compare_capture.py metric "textured-${traversal}.png" "textured-array-${traversal}.png" \
+              --min-psnr 30 --min-ssim 0.9
           done
           grep -q 'through the hardware ray-tracing scene' textured-hardware.log
+          grep -q 'through the hardware ray-tracing scene' textured-array-hardware.log
           rm -rf traced-leak
           cp -r tests/fixtures/path_tracer_leak traced-leak
           for traversal in software hardware; do
