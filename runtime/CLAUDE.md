@@ -263,7 +263,7 @@ disables the node and puts in its place a node per piece, a convex-hull collider
 or sooner beyond its budget of pieces (`set_max_pieces`, 256 by default), disabled and kept for the next break of the same fracture.
 
 `runtime::navigation::world` (`runtime/navigation/`, owned as `engine::navigation`,
-with the engine's physics) builds a tiled navigation mesh with Recast from the colliders of the scene a `navmesh_component` (`"navmesh"`) is in, and its `nav_link_component`s (`"nav_link"`,
+with the engine's physics) builds a tiled navigation mesh with Recast from the colliders of the scene a `navmesh_component` (`"navmesh"`) is in (a `heightfield` collider's terrain surface among them, its holes left out), and its `nav_link_component`s (`"nav_link"`,
 off-mesh links), builds again only the tiles a moved, added or removed collider or link touches (a door closing),
 answers path queries (`find_path`, `nearest_point`, `raycast`) with Detour and steers the `nav_agent_component`s (`"nav_agent"`) as a DetourCrowd crowd, placing their nodes;
 the ground inside a `nav_area_component`'s box (`"nav_area"`) and a link are of the area they name, whose cost and flags the `navigation` settings section gives (`runtime/navigation/navigation_settings.hpp`: its flags, its areas in id order and its agent types),
@@ -280,6 +280,10 @@ which Lua's `navigation.bake(path)` and the command line's `--bake-navmesh <file
 `--bake-navmesh-check` compares instead of writing, an error when the file is out of date, since the same scene bakes to the same bytes) write as a `.navmesh` file;
 a `navmesh_component` whose `baked` field names one (read from its cooked file in cooked content) hands it to the world,
 whose full build takes each baked tile whose signature still matches the scene's geometry in place of building it, and warns once, naming the scene, when it builds any.
+In a streamed world (the `navmesh_component` in the world's persistent level) the mesh is built from the loaded cells' colliders as well, over tiles planned on the cells' boxes (`world::set_cell_provider`, which the engine fills from `world_streamer`):
+a tile comes into the mesh as the cells it lies in load, from the bake while its signature matches, and goes as one of them unloads;
+an agent on a tile that went stands out of the crowd (`nav_agent_component::on_unloaded_ground`) until it returns, one sent onto unloaded ground walks to the loaded ground nearest it, and `world::plan_path` (Lua's `navigation.plan_path`) says when a path ends at unloaded ground;
+`--bake-navmesh` loads the cells that are out (with the parts of the data layers that are in) and builds the whole mesh before it bakes, so the same world bakes the same bytes.
 
 **Networking** (`runtime/networking.hpp`, with the engine's networking):
 the engine's `network_hub` (`engine::network`, `engine_services::network`) makes the servers and clients a game opens on the network transport (`core/net/transport.hpp`;

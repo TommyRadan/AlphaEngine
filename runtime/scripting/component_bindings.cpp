@@ -965,6 +965,8 @@ namespace
         { return resolve_as<runtime::nav_agent_component>(self).velocity(); };
         agent["on_mesh"] = [](const component_ref& self)
         { return resolve_as<runtime::nav_agent_component>(self).on_mesh(); };
+        agent["on_unloaded_ground"] = [](const component_ref& self)
+        { return resolve_as<runtime::nav_agent_component>(self).on_unloaded_ground(); };
         agent["set_filter"] = [](const component_ref& self, const sol::optional<sol::table>& filter)
         {
             resolve_as<runtime::nav_agent_component>(self).set_filter(

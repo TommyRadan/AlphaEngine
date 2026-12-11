@@ -287,6 +287,51 @@ namespace runtime
             const std::filesystem::path root = preferences.empty() ? platform::base_path() : preferences;
             return root / "saves" / core::os::utf8_path(name);
         }
+
+#if ALPHA_WITH_PHYSICS
+        // The cells of the streamed world @p navigation's source scene
+        // belongs to, each with its scenes while it is loaded; none when the
+        // source is no world's.
+        std::vector<navigation::streamed_cell>
+        streamed_cells(const world_streamer& world, scene_manager& scenes, const navigation::world& navigation)
+        {
+            std::vector<navigation::streamed_cell> cells;
+            const scene* source = navigation.source();
+            const assets::world_layout* layout = world.layout();
+            if (source == nullptr || layout == nullptr || !world.owns(*source))
+            {
+                return cells;
+            }
+            const std::span<const cell_status> states = world.cells();
+            cells.reserve(layout->cells.size());
+            for (std::size_t index = 0; index < layout->cells.size(); ++index)
+            {
+                const assets::world_cell& cell = layout->cells[index];
+                navigation::streamed_cell& made = cells.emplace_back();
+                made.name = cell.name;
+                made.min = cell.min;
+                made.max = cell.max;
+                const cell_state state = index < states.size() ? states[index].state : cell_state::unloaded;
+                made.loaded = state == cell_state::loaded || state == cell_state::activated;
+                if (!made.loaded)
+                {
+                    continue;
+                }
+                if (scene* own = scenes.find(world_streamer::scene_name(cell)))
+                {
+                    made.scenes.push_back(own);
+                }
+                for (const assets::world_cell_part& part : cell.parts)
+                {
+                    if (scene* layered = scenes.find(world_streamer::part_scene_name(cell, part.layers)))
+                    {
+                        made.scenes.push_back(layered);
+                    }
+                }
+            }
+            return cells;
+        }
+#endif
     } // namespace
 
     engine::engine(engine_settings values)
@@ -777,6 +822,8 @@ namespace runtime
 #endif
 #if ALPHA_WITH_PHYSICS
         navigation->set_derived_data_cache(derived_data.get());
+        // A mesh built in a streamed world takes its cells' tiles as they load and unload.
+        navigation->set_cell_provider([this] { return streamed_cells(*world, *scenes, *navigation); });
         {
             std::vector<std::string> problems;
             navigation->set_areas(runtime::navigation::resolve_areas(settings->navigation, &problems));
@@ -1062,6 +1109,7 @@ namespace runtime
         asset_database.reset();
 #if ALPHA_WITH_PHYSICS
         navigation->set_derived_data_cache(nullptr);
+        navigation->set_cell_provider({});
 #endif
         m_services.derived_data = nullptr;
         derived_data.reset();
@@ -1158,7 +1206,70 @@ namespace runtime
             return;
         }
 #if ALPHA_WITH_PHYSICS
+        // A streamed world's mesh is baked from every cell, so each tile,
+        // one on a border too, is baked from all the cells it reaches: the
+        // cells not loaded load from their files for the bake, with the
+        // parts of the data layers that are in.
+        std::vector<scene*> loaded_for_bake;
+        std::vector<runtime::navigation::streamed_cell> cells = streamed_cells(*world, *scenes, *navigation);
+        if (!cells.empty())
+        {
+            const assets::world_layout& layout = *world->layout();
+            for (std::size_t index = 0; index < cells.size(); ++index)
+            {
+                runtime::navigation::streamed_cell& cell = cells[index];
+                if (cell.loaded)
+                {
+                    continue;
+                }
+                std::vector<std::string_view> files;
+                if (!layout.cells[index].scene.empty())
+                {
+                    files.push_back(layout.cells[index].scene);
+                }
+                for (const assets::world_cell_part& part : layout.cells[index].parts)
+                {
+                    // A part is baked while its layers are in, as it streams.
+                    const std::vector<std::string> names = assets::layer_set_names(part.layers);
+                    if (std::all_of(names.begin(),
+                                    names.end(),
+                                    [&](const std::string& name)
+                                    {
+                                        const std::optional<assets::data_layer_state> state = world->layer_state(name);
+                                        return state.has_value() && *state != assets::data_layer_state::unloaded;
+                                    }))
+                    {
+                        files.push_back(part.scene);
+                    }
+                }
+                for (const std::string_view file : files)
+                {
+                    scene* made = load_scene_reference(*scenes, file, true);
+                    if (made == nullptr)
+                    {
+                        LOG_ERR("--bake-navmesh: the cell '%s' could not be loaded for the bake", cell.name.c_str());
+                        for (scene* loaded : loaded_for_bake)
+                        {
+                            scenes->unload(*loaded);
+                        }
+                        return;
+                    }
+                    loaded_for_bake.push_back(made);
+                    cell.scenes.push_back(made);
+                }
+                cell.loaded = true;
+            }
+            navigation->set_cell_provider([cells] { return cells; });
+        }
         const std::optional<assets::navmesh::baked_mesh> baked = navigation->bake();
+        if (!cells.empty())
+        {
+            navigation->set_cell_provider([this] { return streamed_cells(*world, *scenes, *navigation); });
+            for (scene* loaded : loaded_for_bake)
+            {
+                scenes->unload(*loaded);
+            }
+        }
         if (!baked)
         {
             LOG_ERR("--bake-navmesh: there is no navigation mesh to bake (no scene with a \"navmesh\" component)");
