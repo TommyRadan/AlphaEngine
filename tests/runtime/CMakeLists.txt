@@ -62,6 +62,7 @@ target_sources(alpha_tests PRIVATE
     ui_binding_tests.cpp
     ui_instance_tests.cpp
     ui_navigation_tests.cpp
+    ui_panel_tests.cpp
     ui_pointer_tests.cpp
     ui_screens_tests.cpp
     ui_transitions_tests.cpp

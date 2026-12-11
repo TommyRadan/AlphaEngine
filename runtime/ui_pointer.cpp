@@ -301,7 +301,9 @@ namespace runtime
                 {
                     for (const std::shared_ptr<ui_document_state>& document : component.documents)
                     {
-                        if (document->closed || (m_document_filter && !m_document_filter(*document)))
+                        // A world panel's document is not on the screen the pointer points at.
+                        if (document->closed || document->canvas ||
+                            (m_document_filter && !m_document_filter(*document)))
                         {
                             order += document->widgets.size();
                             continue;
@@ -379,7 +381,8 @@ namespace runtime
                 {
                     for (const std::shared_ptr<ui_document_state>& document : component.documents)
                     {
-                        if (all || (!document->closed && (!m_document_filter || m_document_filter(*document))))
+                        if (all || (!document->closed && !document->canvas &&
+                                    (!m_document_filter || m_document_filter(*document))))
                         {
                             visit(*document);
                         }

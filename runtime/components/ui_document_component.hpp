@@ -20,10 +20,12 @@
 #include <vector>
 
 #include <core/export.hpp>
+#include <core/math/vec2.hpp>
 #include <rendering_engine/ui/document.hpp>
 #include <rendering_engine/ui/stylesheet.hpp>
 #include <rendering_engine/ui/ui_animation.hpp>
 #include <rendering_engine/ui/widgets.hpp>
+#include <rendering_engine/ui_proxy.hpp>
 #include <runtime/node_handle.hpp>
 #include <runtime/ui_events.hpp>
 
@@ -111,6 +113,21 @@ namespace runtime
     struct ui_widget_event
     {
         ui_event event;
+    };
+
+    /**
+     * @brief Where a document draws in place of the screen: a world
+     *        panel's canvas (@c rendering_engine::ui_canvas), which it is
+     *        laid out in as a screen document is in the drawable.
+     */
+    struct ui_canvas_target
+    {
+        /** @brief The canvas its widgets' elements draw into. */
+        rendering_engine::ui_canvas_handle canvas{};
+        /** @brief The canvas's size in pixels. */
+        core::math::vec2 size{1.0f, 1.0f};
+        /** @brief The pixels a point of its styles takes. */
+        float scale{1.0f};
     };
 
     /**
@@ -248,6 +265,12 @@ namespace runtime
         bool animating{false};
         /** @brief What it was last laid out against (its measure left empty). */
         rendering_engine::ui::layout_context context;
+        /**
+         * @brief The world panel's canvas it draws into and is laid out in;
+         *        none for the screen. The screen's pointer and focus pass a
+         *        document with one by.
+         */
+        std::optional<ui_canvas_target> canvas;
         /** @brief What logs name the document by: the path it was read from, or empty. */
         std::string source;
         /** @brief The view model its widgets' bindings read and write (runtime/ui_binding.hpp); null for none. */
@@ -488,6 +511,13 @@ namespace runtime
          *        the defaults without a window.
          */
         static rendering_engine::ui::layout_context context_of(const engine_services* services);
+
+        /**
+         * @brief What this document is laid out against: its @ref canvas's
+         *        size and scale, with no safe area, where it has one, and
+         *        @ref context_of otherwise.
+         */
+        rendering_engine::ui::layout_context layout_of(const engine_services* services) const;
     };
 
     /**

@@ -62,6 +62,8 @@ target_sources(alpha_world PRIVATE
     ui_document_component.hpp
     ui_element_component.cpp
     ui_element_component.hpp
+    ui_panel_component.cpp
+    ui_panel_component.hpp
     volume_component.cpp
     volume_component.hpp
     water_component.cpp

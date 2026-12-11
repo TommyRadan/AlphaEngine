@@ -64,9 +64,22 @@ void runtime::ui_element_component::extract(const node& owner)
     const uint64_t revision = m_element->revision();
     if (revision != m_captured_revision)
     {
-        m_world->set_ui_element(m_proxy, m_element->capture());
+        rendering_engine::ui_element_data data = m_element->capture();
+        data.canvas = m_canvas;
+        m_world->set_ui_element(m_proxy, std::move(data));
         m_captured_revision = revision;
     }
+}
+
+void runtime::ui_element_component::set_canvas(rendering_engine::ui_canvas_handle canvas)
+{
+    if (canvas == m_canvas)
+    {
+        return;
+    }
+    m_canvas = canvas;
+    // Written again, with the new canvas, at the next extraction.
+    m_captured_revision = 0;
 }
 
 void runtime::ui_element_component::create_proxy()
@@ -76,7 +89,9 @@ void runtime::ui_element_component::create_proxy()
         return;
     }
     m_captured_revision = m_element->revision();
-    m_proxy = m_world->create_ui_element(m_element->capture());
+    rendering_engine::ui_element_data data = m_element->capture();
+    data.canvas = m_canvas;
+    m_proxy = m_world->create_ui_element(std::move(data));
 }
 
 void runtime::ui_element_component::destroy_proxy()

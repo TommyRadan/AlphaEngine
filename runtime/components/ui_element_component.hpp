@@ -17,6 +17,7 @@
 #include <core/export.hpp>
 #include <rendering_engine/render_proxies.hpp>
 #include <rendering_engine/ui/element.hpp>
+#include <rendering_engine/ui_proxy.hpp>
 
 namespace rendering_engine
 {
@@ -96,6 +97,19 @@ namespace runtime
          */
         void raise();
 
+        /**
+         * @brief Draws the element into @p canvas (a world panel's) in place
+         *        of the screen, or on the screen for an invalid handle; its
+         *        proxy is written again at the next extraction.
+         */
+        void set_canvas(rendering_engine::ui_canvas_handle canvas);
+
+        /** @brief The canvas the element draws into; invalid for the screen. */
+        rendering_engine::ui_canvas_handle canvas() const noexcept
+        {
+            return m_canvas;
+        }
+
         /** @brief The element's proxy in its scene's world; invalid while it has none. */
         rendering_engine::ui_proxy_handle proxy() const noexcept
         {
@@ -131,6 +145,8 @@ namespace runtime
 
         // The element's revision the proxy was last written from.
         uint64_t m_captured_revision{0};
+        // The canvas it draws into; invalid for the screen.
+        rendering_engine::ui_canvas_handle m_canvas{};
 
         // The localised text a label shows; empty for none.
         std::string m_text_key;

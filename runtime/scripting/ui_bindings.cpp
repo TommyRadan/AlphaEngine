@@ -48,6 +48,7 @@
 #include <rendering_engine/ui/widgets.hpp>
 #include <runtime/components/ui_document_component.hpp>
 #include <runtime/components/ui_element_component.hpp>
+#include <runtime/components/ui_panel_component.hpp>
 #include <runtime/localization.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
@@ -186,6 +187,23 @@ namespace
     struct ui_ref
     {
         std::shared_ptr<runtime::ui_instance> instance;
+    };
+
+    // A world panel as a script holds it: its node, the component found again on every use.
+    struct ui_panel_ref
+    {
+        node_ref owner;
+
+        runtime::ui_panel_component& resolve() const
+        {
+            runtime::node& target = owner.resolve();
+            auto* panel = target.get_component<runtime::ui_panel_component>();
+            if (panel == nullptr)
+            {
+                raise("the node has no ui_panel");
+            }
+            return *panel;
+        }
     };
 
     /**
@@ -1286,6 +1304,57 @@ void runtime::scripting::bind_ui(script_host::state& host)
             return ui_ref{
                 std::make_shared<runtime::ui_instance>(runtime::instantiate_ui(*scene, &target, *doc, settings))};
         });
+
+    // node:ui_panel(): the world panel on this node, or nil.
+    node_type["ui_panel"] =
+        runtime::scripting::function_member(node_type.lua_state(),
+                                            [](const node_ref& self) -> sol::optional<ui_panel_ref>
+                                            {
+                                                if (!self.resolve().has_component<runtime::ui_panel_component>())
+                                                {
+                                                    return sol::nullopt;
+                                                }
+                                                return ui_panel_ref{self};
+                                            });
+    sol::usertype<ui_panel_ref> panel_type = types.new_usertype<ui_panel_ref>("ui_panel", sol::no_constructor);
+    panel_type["document"] =
+        sol::property([](const ui_panel_ref& self) { return self.resolve().document; },
+                      [](const ui_panel_ref& self, const std::string& value) { self.resolve().document = value; });
+    panel_type["width"] = sol::property([](const ui_panel_ref& self) { return self.resolve().width; },
+                                        [](const ui_panel_ref& self, int value)
+                                        { self.resolve().width = static_cast<uint32_t>(std::max(value, 1)); });
+    panel_type["height"] = sol::property([](const ui_panel_ref& self) { return self.resolve().height; },
+                                         [](const ui_panel_ref& self, int value)
+                                         { self.resolve().height = static_cast<uint32_t>(std::max(value, 1)); });
+    panel_type["size"] = sol::property([](const ui_panel_ref& self) { return self.resolve().size; },
+                                       [](const ui_panel_ref& self, float value) { self.resolve().size = value; });
+    panel_type["scale"] = sol::property([](const ui_panel_ref& self) { return self.resolve().scale; },
+                                        [](const ui_panel_ref& self, float value) { self.resolve().scale = value; });
+    panel_type["lit"] = sol::property([](const ui_panel_ref& self) { return self.resolve().lit; },
+                                      [](const ui_panel_ref& self, bool value) { self.resolve().lit = value; });
+    panel_type["two_sided"] =
+        sol::property([](const ui_panel_ref& self) { return self.resolve().two_sided; },
+                      [](const ui_panel_ref& self, bool value) { self.resolve().two_sided = value; });
+    panel_type["background"] =
+        sol::property([](const ui_panel_ref& self) { return self.resolve().background; },
+                      [](const ui_panel_ref& self, const math::vec4& value) { self.resolve().background = value; });
+    panel_type["world_size"] =
+        sol::readonly_property([](const ui_panel_ref& self) { return self.resolve().world_size(); });
+    // panel:ui(): the document the panel shows, its widgets by name; nil before it is built.
+    panel_type["ui"] = runtime::scripting::function_member(panel_type.lua_state(),
+                                                           [](const ui_panel_ref& self) -> sol::optional<ui_ref>
+                                                           {
+                                                               const std::shared_ptr<runtime::ui_instance>& instance =
+                                                                   self.resolve().instance();
+                                                               if (instance == nullptr)
+                                                               {
+                                                                   return sol::nullopt;
+                                                               }
+                                                               return ui_ref{instance};
+                                                           });
+    // panel:rebuild(): builds the panel again from its settings as they are now.
+    panel_type["rebuild"] = runtime::scripting::function_member(
+        panel_type.lua_state(), [](const ui_panel_ref& self) { self.resolve().rebuild(self.owner.resolve()); });
 
     node_type["add_panel"] = runtime::scripting::function_member(
         node_type.lua_state(),

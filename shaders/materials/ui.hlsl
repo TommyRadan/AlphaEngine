@@ -91,7 +91,9 @@ struct vertex_output
 // The ui pass's per-frame block: the pixel-space orthographic projection
 // and the drawable size it was built for (xy; zw its reciprocal), and the
 // mask the draw is cut to: its rect's corners in pixels, and its corner
-// radius, whether there is a mask and whether it takes its image's alpha.
+// radius, whether there is a mask and whether it takes its image's alpha;
+// maskParams.w is 1 where the target encodes sRGB as it stores (a world
+// panel's render texture), which the colour is then written to linear.
 struct UiFrame
 {
     float4x4 projection;
@@ -232,6 +234,12 @@ float4 ps_main(vertex_output input) : SV_Target0
 {
     float4 color = ps_shade(input);
     color.a *= mask_coverage(input.position.xy);
+    if (u_frame.maskParams.w > 0.5)
+    {
+        // The colours are sRGB-encoded; a target that encodes as it stores takes them linear.
+        float3 encoded = saturate(color.rgb);
+        color.rgb = select(encoded <= 0.04045, encoded / 12.92, pow((encoded + 0.055) / 1.055, 2.4));
+    }
     return color;
 }
 
