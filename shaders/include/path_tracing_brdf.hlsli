@@ -330,7 +330,8 @@ path_tracing_sample sample_path_tracing_bsdf(path_tracing_material m, float3 v, 
         return s;
     }
     float pdf = path_tracing_pdf(m, v, l);
-    if (!(pdf > 0.0) || isinf(pdf))
+    // An infinite density, from the bit pattern: WGSL has no isinf().
+    if (!(pdf > 0.0) || (asuint(pdf) & 0x7fffffffu) == 0x7f800000u)
     {
         return s;
     }
