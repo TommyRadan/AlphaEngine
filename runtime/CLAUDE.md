@@ -280,6 +280,10 @@ which Lua's `navigation.bake(path)` and the command line's `--bake-navmesh <file
 `--bake-navmesh-check` compares instead of writing, an error when the file is out of date, since the same scene bakes to the same bytes) write as a `.navmesh` file;
 a `navmesh_component` whose `baked` field names one (read from its cooked file in cooked content) hands it to the world,
 whose full build takes each baked tile whose signature still matches the scene's geometry in place of building it, and warns once, naming the scene, when it builds any.
+In a streamed world (the `navmesh_component` in the world's persistent level) the mesh is built from the loaded cells' colliders as well, over tiles planned on the cells' boxes (`world::set_cell_provider`, which the engine fills from `world_streamer`):
+a tile comes into the mesh as the cells it lies in load, from the bake while its signature matches, and goes as one of them unloads;
+an agent on a tile that went stands out of the crowd (`nav_agent_component::on_unloaded_ground`) until it returns, one sent onto unloaded ground walks to the loaded ground nearest it, and `world::plan_path` (Lua's `navigation.plan_path`) says when a path ends at unloaded ground;
+`--bake-navmesh` loads the cells that are out (with the parts of the data layers that are in) and builds the whole mesh before it bakes, so the same world bakes the same bytes.
 
 **Networking** (`runtime/networking.hpp`, with the engine's networking):
 the engine's `network_hub` (`engine::network`, `engine_services::network`) makes the servers and clients a game opens on the network transport (`core/net/transport.hpp`;

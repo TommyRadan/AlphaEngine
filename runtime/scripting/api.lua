@@ -467,7 +467,7 @@ function component:valid() end
 -- and handbrake 0 when left out), set_throttle(v), set_steering(v), set_brake(v), set_handbrake(v),
 -- set_gear(n), input(), is_simulated(), forward_speed(), engine_rpm(), gear(), wheel_count(),
 -- wheels_in_contact() and wheel(i) (a vehicle_wheel); a navigation agent set_destination(v), stop(), destination() (nil
--- without one), arrived(), velocity(), on_mesh(), set_filter(f) (a navigation_filter, nil for the default),
+-- without one), arrived(), velocity(), on_mesh(), on_unloaded_ground(), set_filter(f) (a navigation_filter, nil for the default),
 -- filter(), set_flying(on) and flying(); a behaviour tree blackboard(), status(),
 -- active_path(), scores() (each named utility option's last score, by name) and halt(); a state tree blackboard(), state() (the active leaf state's name, nil
 -- when none is), in_state(name), state_time(), active_path(), send_event(name) and stop(); a perception component target(), sees(node), visible(), last_seen(),
@@ -2315,6 +2315,19 @@ function navigation.ready(agent_type) end
 ---@param filter navigation_filter?
 ---@return vec3[]?
 function navigation.find_path(from, to, filter) end
+--- A path over the navigation mesh and how it ends.
+---@class navigation_path
+---@field points vec3[] The points of the path.
+---@field complete boolean Whether it reaches the destination, not only the ground nearest it.
+---@field ends_unloaded boolean Whether the destination is on a streamed world's cell that is not loaded, so the path
+--- ends at the loaded ground nearest it.
+--- The path from one point to another over the navigation mesh and how it ends, or nil when there is none; a
+--- destination on a streamed world's cell that is not loaded gives the path to the loaded ground nearest it.
+---@param from vec3
+---@param to vec3
+---@param filter navigation_filter?
+---@return navigation_path?
+function navigation.plan_path(from, to, filter) end
 --- The point of the navigation mesh nearest a point, or nil when none is near.
 ---@param point vec3
 ---@param filter navigation_filter?
