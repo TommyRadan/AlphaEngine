@@ -582,6 +582,42 @@ void rendering_engine::render_world::collect_drawn_fluids(std::vector<const flui
     }
 }
 
+rendering_engine::hair_proxy_handle rendering_engine::render_world::create_hair(const hair_proxy& proxy)
+{
+    assert(!m_in_frame && "hair proxies are created between frames");
+    hair_proxy added = proxy;
+    added.id = m_next_hair_id++;
+    return m_hair.insert(added);
+}
+
+void rendering_engine::render_world::destroy_hair(hair_proxy_handle hair)
+{
+    assert(!m_in_frame && "hair proxies are destroyed between frames");
+    m_hair.erase(hair);
+}
+
+rendering_engine::hair_proxy* rendering_engine::render_world::hair(hair_proxy_handle hair) noexcept
+{
+    return m_hair.get(hair);
+}
+
+const rendering_engine::hair_proxy* rendering_engine::render_world::hair(hair_proxy_handle hair) const noexcept
+{
+    return m_hair.get(hair);
+}
+
+void rendering_engine::render_world::collect_drawn_hair(std::vector<const hair_proxy*>& out) const
+{
+    out.clear();
+    for (const hair_proxy& proxy : m_hair.values())
+    {
+        if (proxy.active && proxy.enabled && proxy.strands != nullptr && proxy.strands->guides.count() > 0)
+        {
+            out.push_back(&proxy);
+        }
+    }
+}
+
 rendering_engine::light_proxy_handle rendering_engine::render_world::create_light(const light_proxy& proxy,
                                                                                   bool enabled)
 {
@@ -790,6 +826,21 @@ void rendering_engine::render_world::set_render_origin(const core::math::dvec3& 
     for (fluid_proxy& proxy : m_fluids.values())
     {
         proxy.world = back * proxy.world;
+    }
+    // The guides' stepped points are not carried across: the hair starts
+    // again at rest where its moved frames put it.
+    for (hair_proxy& proxy : m_hair.values())
+    {
+        for (core::math::mat4& frame : proxy.frames)
+        {
+            frame = back * frame;
+        }
+        for (hair_capsule& capsule : proxy.simulation.capsules)
+        {
+            capsule.a -= shift;
+            capsule.b -= shift;
+        }
+        ++proxy.origin_serial;
     }
     for (camera_proxy& proxy : m_cameras.values())
     {

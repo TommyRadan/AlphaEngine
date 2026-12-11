@@ -31,6 +31,8 @@ target_sources(alpha_world PRIVATE
     drawn_bounds.hpp
     foliage_component.cpp
     foliage_component.hpp
+    hair_component.cpp
+    hair_component.hpp
     game_mode_component.hpp
     light_component.cpp
     light_component.hpp

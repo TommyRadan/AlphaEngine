@@ -229,6 +229,12 @@ namespace runtime
          */
         bool set_morph_weight(std::size_t target, float weight);
 
+        /** @brief The current palette (empty before the first @ref set_joint_matrices). */
+        std::span<const core::math::mat4> joint_matrices() const noexcept
+        {
+            return m_joints;
+        }
+
         /** @brief Joints in the current palette (0 before the first @ref set_joint_matrices). */
         std::size_t joint_count() const noexcept
         {

@@ -38,7 +38,9 @@
  * area, each strand rises along the triangle's normal bent toward the
  * comb's direction, its length varied at random, curled about its own axis
  * and pulled toward the strand at the centre of its clump. Every choice is
- * drawn from the groom's seed, so the same groom on the same scalp grows the
+ * drawn from the groom's seed over the scalp's triangles in an order of their
+ * positions alone, so the same groom on the same scalp, its triangles listed
+ * in any order, grows the
  * same roots, guides and clumps on every platform; the curl's points, which
  * go through the platform's sine and cosine, may differ in their last bit.
  *
