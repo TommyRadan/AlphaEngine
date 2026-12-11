@@ -73,8 +73,13 @@ takes as its reactive mask what `reactive_mask_pass` (`passes/post/reactive_mask
 Lua's `material.reactive`, in FidelityFX's convention, 0 accumulating as usual and 1 taking the current frame alone), each writing its value where the scene depth shows it,
 a pass the frame graph culls while temporal AA, which reads no mask, runs;
 and the renderer runs temporal AA in its place on a device that lacks what it needs (the Metal backend, which has no image atomics) or where its pipelines cannot be built.
+**Frame generation** (`graphics_settings::frame_generation`, `--frame-generation`, off by default) presents a generated image before each rendered one: a frame generator is a pass interface beside the temporal upscaler (`passes/post/frame_generator.hpp`), in `render_stage::generation`, which the renderer walks once a frame after every view, with the presenting view's store, and before the UI;
+its base reads the composition the views left, the depth and the motion vectors, decides when there is no frame before to generate from (`frame_generation_resets`: a first frame, a gap, a resize, another camera, a cut; device-free and unit-tested), keeps an `rgba16_float` output target and publishes it as `frame_resources::generated_frame` on a frame the implementation generates;
+the renderer then composes into the composition target, walks the UI, overlay and output stages over the generated image in the composition's place, untimed, submits and presents it (`gpu::device::present_intermediate`), and walks them again over the rendered image, which `end_frame` presents half a frame later;
+`renderer::set_frame_generator` puts one in the list, and `select_frame_generation` (device-free and unit-tested) runs it only with a generator, on a device with `gpu::device_features::intermediate_present` and what the generator says it needs (`frame_generator::device_problem`), warning once otherwise and presenting the rendered frames alone;
+`--stats-out` reports a frame's presents and the frames rendered and presented as `frame_generation`, and `--screenshot` captures the rendered frames.
 Every pass, the built-in ones included, enters the list through `renderer::add_pass(std::unique_ptr<pass>, pass_placement)`
-(`passes/pass_list.hpp`): at the end of a `render_stage` (`shadow`, `scene`, `post`, `ui`, `overlay`) or right before or after a pass already in the list,
+(`passes/pass_list.hpp`): at the end of a `render_stage` (`shadow`, `scene`, `post`, `generation`, `ui`, `overlay`, `output`) or right before or after a pass already in the list,
 named by its `pass::name` (`builtin_passes` in `passes/pass.hpp`), never at an index;
 `renderer::init` registers the default chain that way, and engine, game or tool code adds its own passes,
 `remove_pass`es or `set_pass_enabled`s any pass between frames without an edit to the renderer, which keeps no pointer to a pass.

@@ -102,6 +102,7 @@ namespace rendering_engine
         inline constexpr const char* ui = "ui";
         inline constexpr const char* debug = "debug";
         inline constexpr const char* display_output = "display_output";
+        inline constexpr const char* frame_generation = "frame_generation";
     } // namespace builtin_passes
 
     /**

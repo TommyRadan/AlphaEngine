@@ -633,6 +633,15 @@ namespace rendering_engine
         bool split_submit{false};
 
         /**
+         * @brief Whether each frame presents a generated image before its rendered one, from the frame generator
+         *        the renderer holds (@c rendering_engine::frame_generator, @c renderer::set_frame_generator), on a
+         *        device that presents twice a frame; off by default. Where the device or the generator cannot, the
+         *        renderer warns once and presents the rendered frames only (@c select_frame_generation). Read once
+         *        during rendering-engine init.
+         */
+        bool frame_generation{false};
+
+        /**
          * @brief Where the passes that can run on the async compute queue run (the light-cluster build).
          *
          * `auto` (the default) submits them to the device's async compute queue when it has one of its own and

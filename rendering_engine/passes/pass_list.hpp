@@ -52,6 +52,10 @@ namespace rendering_engine
         // velocity, volumetric fog, motion blur, bloom, auto exposure,
         // tonemap, TAA and FXAA, which writes the swapchain.
         post,
+        // The frame generator (passes/post/frame_generator.hpp), walked
+        // once a frame after every view and before the UI, over the
+        // composition the views left.
+        generation,
         // The game UI, composited over the swapchain.
         ui,
         // Tool overlays on top of everything: the debug pass in tools

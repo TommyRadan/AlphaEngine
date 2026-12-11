@@ -12,6 +12,7 @@
 #include <rendering_engine/gpu/backend/d3d12/d3d12_device.hpp>
 
 #include <algorithm>
+#include <cassert>
 #include <chrono>
 #include <stdexcept>
 #include <thread>
@@ -839,6 +840,10 @@ namespace rendering_engine::gpu::backend::d3d12
 
     bool d3d12_device::present_intermediate()
     {
+        // The caller submits the encoders that drew the buffer first: one
+        // still recording would draw into the buffer after its present.
+        assert(m_swapchain_encoders == 0 &&
+               "gpu::device::present_intermediate called before the encoder that drew the swapchain was submitted");
         if (!m_initialised || m_removed || m_presented_intermediate || !m_swapchain_written)
         {
             return false;
