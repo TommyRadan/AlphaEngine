@@ -41,6 +41,7 @@ target_sources(alpha_tests PRIVATE
     film_effects_tests.cpp
     fluid_simulation_tests.cpp
     foliage_tests.cpp
+    frame_generator_tests.cpp
     frame_graph_tests.cpp
     frame_pacing_tests.cpp
     frame_regions_tests.cpp

@@ -399,6 +399,7 @@ namespace rendering_engine::gpu::backend::vulkan
         m_have_current_image = false;
         m_acquire_attempted = false;
         m_present_pending = false;
+        m_current_image_recorded = false;
         m_swapchain_suspended = false;
     }
 
@@ -583,6 +584,10 @@ namespace rendering_engine::gpu::backend::vulkan
         if (index < m_image_used.size())
         {
             m_image_used[index] = 1;
+        }
+        if (m_have_current_image && index == m_current_image_index)
+        {
+            m_current_image_recorded = true;
         }
     }
 
