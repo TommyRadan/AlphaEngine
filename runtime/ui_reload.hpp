@@ -34,8 +34,10 @@
 #include <cstddef>
 #include <filesystem>
 #include <map>
+#include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include <core/export.hpp>
 #include <rendering_engine/ui/document.hpp>
@@ -95,14 +97,18 @@ namespace runtime
 
         /**
          * @brief Reloads every watched file whose modification time moved
-         *        since the last poll, and starts watching the files of the
-         *        documents instantiated since; a file seen for the first time
-         *        is only noted.
+         *        since the last poll in the documents that poll saw, and starts
+         *        watching the files of the documents instantiated since; a
+         *        file seen for the first time is only noted, and one no live
+         *        document reads any more is forgotten.
          */
         ui_reload_report poll(scene_manager& scenes);
 
     private:
         std::filesystem::path m_root;
         std::map<std::string, std::filesystem::file_time_type> m_times;
+        // The live documents the last poll saw; only they are reloaded, a document instantiated since being as its
+        // file is.
+        std::vector<std::weak_ptr<ui_document_state>> m_seen;
     };
 } // namespace runtime
