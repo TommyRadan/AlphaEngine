@@ -551,6 +551,7 @@ void runtime::scripting::bind_audio(script_host::state& host)
             }
             params.gain = table.get_or("gain", 1.0f);
             params.pitch = table.get_or("pitch", 1.0f);
+            params.unscaled = table.get_or("unscaled", false);
             params.min_distance = table.get_or("min_distance", params.min_distance);
             params.max_distance = table.get_or("max_distance", params.max_distance);
             params.priority = static_cast<std::uint8_t>(std::clamp(table.get_or("priority", 128), 0, 255));
@@ -601,6 +602,7 @@ void runtime::scripting::bind_audio(script_host::state& host)
                 params.position = mixer.local_position(*position);
             }
             params.gain = table.get_or("gain", 1.0f);
+            params.unscaled = table.get_or("unscaled", false);
             params.min_distance = table.get_or("min_distance", params.min_distance);
             params.max_distance = table.get_or("max_distance", params.max_distance);
             params.priority = static_cast<std::uint8_t>(std::clamp(table.get_or("priority", 128), 0, 255));

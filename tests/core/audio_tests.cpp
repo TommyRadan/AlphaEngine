@@ -226,6 +226,41 @@ TEST_CASE("audio: at a time scale of 0 every voice holds its place in silence")
     CHECK_FALSE(audio.mixer->is_playing(voice));
 }
 
+TEST_CASE("audio: an unscaled voice plays at real time while the game's time scale is 0")
+{
+    fixture audio;
+    core::audio_play_params params = params_for(make_clip(8));
+    params.unscaled = true;
+    const core::audio_voice_id unscaled = audio.mixer->play(params);
+    const core::audio_voice_id scaled = audio.mixer->play(params_for(make_clip(64)));
+    audio.mixer->set_time_scale(0.0f);
+
+    const std::vector<float> block = audio.pull(16);
+    CHECK(block[0] == doctest::Approx(k_left));
+    CHECK(block[8 * 2] == doctest::Approx(0.0f));
+    audio.mixer->update(0.0);
+    CHECK_FALSE(audio.mixer->is_playing(unscaled));
+    CHECK(audio.mixer->is_playing(scaled));
+    CHECK(silent(audio.pull(64)));
+}
+
+TEST_CASE("audio: a suspended mix holds every voice in silence, an unscaled one too, and resuming plays on")
+{
+    fixture audio;
+    core::audio_play_params params = params_for(make_clip(8));
+    params.unscaled = true;
+    const core::audio_voice_id voice = audio.mixer->play(params);
+    audio.mixer->set_suspended(true);
+    CHECK(audio.mixer->suspended());
+    CHECK(silent(audio.pull(64)));
+    CHECK(audio.mixer->is_playing(voice));
+
+    audio.mixer->set_suspended(false);
+    const std::vector<float> block = audio.pull(16);
+    CHECK(block[0] == doctest::Approx(k_left));
+    CHECK(block[8 * 2] == doctest::Approx(0.0f));
+}
+
 TEST_CASE("audio: changes made while the command queue is full are held back, not lost")
 {
     fixture audio;
@@ -843,6 +878,38 @@ TEST_CASE("audio voices: a virtual voice that becomes real resumes where its tim
     CHECK(fading[0] == doctest::Approx(ramp_at(2912.0) * 0.5f / 256.0f));
     CHECK(fading[(core::audio::k_block_frames - 1) * 2] == doctest::Approx(ramp_at(2912.0 + 255.0) * 0.5f));
     CHECK(audio.pull(1)[0] == doctest::Approx(ramp_at(2912.0 + 256.0) * 0.5f));
+}
+
+TEST_CASE("audio voices: a virtual voice moves on by time at a time scale of 0 only when unscaled and not suspended")
+{
+    // The sample a ramp made virtual 512 frames in plays a block after it is real again, 0.05 s later.
+    const auto resumed_at = [](bool unscaled, bool suspended)
+    {
+        fixture audio;
+        audio.mixer->set_max_voices(1);
+        core::audio_play_params ramp = params_for(make_ramp(48000), true);
+        ramp.gain = 0.5f;
+        ramp.unscaled = unscaled;
+        const core::audio_voice_id resumed = audio.mixer->play(ramp);
+        audio.pull(512);
+        core::audio_play_params loud = params_for(make_clip(4096), true);
+        loud.unscaled = true;
+        const core::audio_voice_id louder = audio.mixer->play(loud);
+        REQUIRE(audio.mixer->is_virtual(resumed));
+        audio.mixer->set_time_scale(0.0f);
+        audio.mixer->set_suspended(suspended);
+        audio.mixer->update(0.05);
+        audio.mixer->set_time_scale(1.0f);
+        audio.mixer->set_suspended(false);
+        audio.mixer->stop(louder);
+        audio.mixer->update(0.0);
+        REQUIRE_FALSE(audio.mixer->is_virtual(resumed));
+        audio.pull(core::audio::k_block_frames);
+        return audio.pull(1)[0];
+    };
+    CHECK(resumed_at(true, false) == doctest::Approx(ramp_at(2912.0 + 256.0) * 0.5f));
+    CHECK(resumed_at(false, false) == doctest::Approx(ramp_at(512.0 + 256.0) * 0.5f));
+    CHECK(resumed_at(true, true) == doctest::Approx(ramp_at(512.0 + 256.0) * 0.5f));
 }
 
 TEST_CASE(

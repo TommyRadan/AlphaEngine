@@ -250,8 +250,10 @@ namespace runtime
 
         /**
          * @brief Ends the instances whose voices ended, starts what waited
-         *        @p delta_seconds (real time at the mixer's time scale) for
-         *        its delay or gap, and gives each blended voice its gain.
+         *        @p delta_seconds of real time, at the mixer's time scale
+         *        unless the instance plays unscaled and not at all while
+         *        the mixer is suspended, for its delay or gap, and gives
+         *        each blended voice its gain.
          */
         void update(double delta_seconds);
 

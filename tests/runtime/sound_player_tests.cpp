@@ -264,6 +264,44 @@ TEST_CASE("sound player: a blend plays every child at once, and a delay and a ch
     CHECK_FALSE(audio.player->is_playing(chained));
 }
 
+TEST_CASE("sound player: an unscaled instance's delay and chain run on real time at a time scale of 0, and not while "
+          "suspended")
+{
+    fixture audio;
+    audio.mixer.set_time_scale(0.0f);
+    const auto delayed = container_of(R"({ "format": "alphaengine.sound", "version": 1, "root":
+        { "type": "clip", "clip": "short.ogg", "delay": 0.1 } })");
+    core::audio_play_params unscaled;
+    unscaled.unscaled = true;
+    const runtime::sound_instance_id late = audio.player->play(delayed, unscaled);
+    const runtime::sound_instance_id held = audio.player->play(delayed, {});
+    REQUIRE(late.valid());
+    REQUIRE(held.valid());
+    audio.run(0.12);
+    CHECK(audio.player->voices(late).size() == 1);
+    CHECK(audio.player->voices(held).empty());
+
+    // The first clip ends and the gap runs out on real time, so the second starts.
+    const auto chain = container_of(R"({ "format": "alphaengine.sound", "version": 1, "root":
+        { "type": "sequence", "mode": "chain", "gap": 0.1, "children": [
+            { "type": "clip", "clip": "short.ogg" }, { "type": "clip", "clip": "short.ogg" } ] } })");
+    const runtime::sound_instance_id chained = audio.player->play(chain, unscaled);
+    REQUIRE(chained.valid());
+    audio.run(0.15);
+    CHECK(audio.player->voices(chained).empty());
+    audio.run(0.1);
+    CHECK(audio.player->voices(chained).size() == 1);
+
+    // Suspended, even an unscaled delay stands still.
+    audio.mixer.set_suspended(true);
+    const runtime::sound_instance_id suspended = audio.player->play(delayed, unscaled);
+    audio.run(0.2);
+    CHECK(audio.player->voices(suspended).empty());
+    audio.mixer.set_suspended(false);
+    audio.run(0.12);
+    CHECK(audio.player->voices(suspended).size() == 1);
+}
+
 TEST_CASE("sound player: an audio graph loads once while held, and each instance plays its clips")
 {
     fixture audio;

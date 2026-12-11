@@ -1624,16 +1624,18 @@ function audio.binaural_voices() end
 function audio.define_concurrency(name, max_voices, rule) end
 --- Plays a sound container (a .sound.json path or GUID): at a position, spatially, when options give one, with
 --- options' gain, pitch, min_distance, max_distance, priority, bus, parameters (name = value) and switches
---- (name = value). Nil when it started nothing (a switch with no child for its value).
+--- (name = value); unscaled plays it at real time whatever the game's time scale (a pause menu's sounds).
+--- Nil when it started nothing (a switch with no child for its value).
 ---@param sound string
----@param options? { position: vec3?, gain: number?, pitch: number?, min_distance: number?, max_distance: number?, priority: integer?, bus: string?, parameters: table<string, number>?, switches: table<string, string>? }
+---@param options? { position: vec3?, gain: number?, pitch: number?, unscaled: boolean?, min_distance: number?, max_distance: number?, priority: integer?, bus: string?, parameters: table<string, number>?, switches: table<string, string>? }
 ---@return sound_instance?
 function audio.play_sound(sound, options) end
 --- Plays an audio graph (a .audiograph.json path or GUID), a procedural sound, until stopped or for options'
 --- duration in seconds: at a position, spatially, when options give one, with options' gain, min_distance,
---- max_distance, priority, bus and parameters (name = value). Nil when the mixer refused it.
+--- max_distance, priority, bus and parameters (name = value); unscaled plays it at real time whatever the game's
+--- time scale. Nil when the mixer refused it.
 ---@param graph string
----@param options? { position: vec3?, gain: number?, min_distance: number?, max_distance: number?, priority: integer?, bus: string?, duration: number?, parameters: table<string, number>? }
+---@param options? { position: vec3?, gain: number?, unscaled: boolean?, min_distance: number?, max_distance: number?, priority: integer?, bus: string?, duration: number?, parameters: table<string, number>? }
 ---@return graph_voice?
 function audio.play_graph(graph, options) end
 --- Sets the global value of a switch, which every sound's switch of that name reads where its source sets none.

@@ -4350,6 +4350,40 @@ return listener
           "started hello line.hello 1.0;interrupted hello by shout;started shout line.shout 1.0;finished shout;");
 }
 
+TEST_CASE("lua: audio.play_sound's unscaled option runs a container's delay on real time at a time scale of 0")
+{
+    engine_fixture fixture;
+    const std::string clip =
+        (std::filesystem::path{ALPHAENGINE_SOURCE_DIR} / "tests/fixtures/audio/sine_441hz_mono_44k.ogg")
+            .generic_string();
+    const std::string path =
+        fixture.directory
+            .write_file("late.sound.json",
+                        R"({ "format": "alphaengine.sound", "version": 1, "root": { "type": "clip", "clip": ")" + clip +
+                            R"(", "delay": 0.1 } })")
+            .generic_string();
+    fixture.engine.audio->set_time_scale(0.0f);
+    runtime::lua_behavior* probe = fixture.attach("probe", "probe.lua", R"(
+local probe = { properties = { late = -1, held = -1 } }
+function probe:on_start()
+    self.late_sound = audio.play_sound(")" + path + R"(", { unscaled = true })
+    self.held_sound = audio.play_sound(")" + path + R"(")
+end
+function probe:on_update()
+    self.late = self.late_sound.voices
+    self.held = self.held_sound.voices
+end
+return probe
+)");
+    REQUIRE(probe != nullptr);
+    fixture.frame();
+    fixture.engine.sounds->update(0.2);
+    fixture.frame();
+    CHECK_FALSE(probe->has_failed());
+    CHECK(number(*probe, "late") == 1.0);
+    CHECK(number(*probe, "held") == 0.0);
+}
+
 TEST_CASE("lua: audio.play_graph plays an audio graph whose parameters and triggers a script drives")
 {
     engine_fixture fixture;

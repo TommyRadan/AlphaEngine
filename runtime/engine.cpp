@@ -821,6 +821,7 @@ namespace runtime
                     time->set_suspended(suspended);
 #if ALPHA_WITH_AUDIO
                     audio->set_time_scale(static_cast<float>(time->time_scale()));
+                    audio->set_suspended(suspended);
 #endif
                     if (suspended)
                     {

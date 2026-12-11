@@ -48,7 +48,7 @@ while it is 0 the scheduler also skips every system not added with `while_paused
 so the frame loop, the input, the tools and the UI keep running;
 `core::time::step` runs one fixed step and one update of a paused game (a tool's Step, AlphaEditor's say).
 **Suspension:** while the game's window is hidden (a browser tab in the background) or minimised, or the OS sent the application to the background (`platform::window`'s `suspend_handler`, `platform/app_suspension.hpp`),
-the engine suspends the clock (`core::time::set_suspended`: the time scale reads 0 whatever it was set to, so the game pauses as above) and silences the mix at once, as SDL raises the event,
+the engine suspends the clock (`core::time::set_suspended`: the time scale reads 0 whatever it was set to, so the game pauses as above) and the mix (`core::audio::set_suspended`, which silences the voices that play unscaled too) at once, as SDL raises the event,
 since a hidden tab runs no frame; the next frame's events carry `core::app_suspended` and `core::app_resumed` (Lua's `"app_suspended"` and `"app_resumed"`),
 and the first tick back is bounded by `time.max_delta`, as any stall is.
 Every stage and system run is timed (`scheduler::stage_timings`, `system_timings`), and the Profiler panel shows the figures.

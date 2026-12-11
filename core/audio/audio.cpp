@@ -346,6 +346,7 @@ namespace core
         m_commands_applied.store(0, std::memory_order_relaxed);
         m_posted_listener = listener_pose{};
         m_time_scale = 1.0f;
+        m_suspended = false;
         m_listeners.clear();
         m_clips.clear();
     }
@@ -886,6 +887,7 @@ namespace core
         change.stop_frame = record.stop_frame;
         change.gain = record.gain;
         change.pitch = record.pitch;
+        change.unscaled = record.unscaled;
         change.pan = record.pan;
         change.lfe_send = record.lfe_send;
         change.loop = record.loop;
@@ -1036,6 +1038,7 @@ namespace core
         }
         incoming.gain = params.gain;
         incoming.pitch = sanitized_pitch(params.pitch);
+        incoming.unscaled = params.unscaled;
         incoming.pan = params.pan;
         incoming.lfe_send = std::isfinite(params.lfe_send) ? std::clamp(params.lfe_send, 0.0f, 1.0f) : 0.0f;
         incoming.loop = params.loop;
@@ -1348,7 +1351,8 @@ namespace core
                 continue;
             }
             const double frames = static_cast<double>(record.clip->frame_count);
-            record.cursor += seconds * static_cast<double>(record.pitch) * static_cast<double>(m_time_scale) *
+            const float scale = m_suspended ? 0.0f : (record.unscaled ? 1.0f : m_time_scale);
+            record.cursor += seconds * static_cast<double>(record.pitch) * static_cast<double>(scale) *
                              static_cast<double>(record.clip->sample_rate);
             if (record.cursor >= frames)
             {
@@ -2078,6 +2082,24 @@ namespace core
         return m_time_scale;
     }
 
+    void audio::set_suspended(bool suspended)
+    {
+        if (suspended == m_suspended)
+        {
+            return;
+        }
+        m_suspended = suspended;
+        command change;
+        change.kind = command_kind::set_suspended;
+        change.suspended = suspended;
+        post(change);
+    }
+
+    bool audio::suspended() const noexcept
+    {
+        return m_suspended;
+    }
+
     audio::listener_token audio::attach_listener()
     {
         const listener_token token = m_next_listener_token++;
@@ -2272,6 +2294,11 @@ namespace core
             m_mixer.time_scale = change.time_scale;
             return;
         }
+        if (change.kind == command_kind::set_suspended)
+        {
+            m_mixer.suspended = change.suspended;
+            return;
+        }
         if (change.kind == command_kind::set_listener)
         {
             listener_pose& listener = m_mixer.listener;
@@ -2371,6 +2398,7 @@ namespace core
             v.paused = change.paused;
             v.gain = change.gain;
             v.pitch = change.pitch;
+            v.unscaled = change.unscaled;
             v.pan = change.pan;
             v.lfe_send = change.lfe_send;
             v.loop = change.loop;
@@ -2476,6 +2504,7 @@ namespace core
         case command_kind::play:
         case command_kind::set_doppler:
         case command_kind::set_time_scale:
+        case command_kind::set_suspended:
         case command_kind::set_listener:
         case command_kind::set_spatialization:
         case command_kind::add_bus:
@@ -2673,9 +2702,11 @@ namespace core
     void audio::mix_voice(voice& v, std::size_t index, float* out, std::size_t frame_count) noexcept
     {
         const listener_pose& listener = m_mixer.listener;
-        // The voice's playback rate: its pitch at the game's time scale. At 0
-        // it holds its place and contributes nothing.
-        const double rate = static_cast<double>(v.pitch) * static_cast<double>(m_mixer.time_scale);
+        // The voice's playback rate: its pitch at the game's time scale, unless
+        // it plays at real time, and 0 while the mix is suspended. At 0 it
+        // holds its place and contributes nothing.
+        const float scale = m_mixer.suspended ? 0.0f : (v.unscaled ? 1.0f : m_mixer.time_scale);
+        const double rate = static_cast<double>(v.pitch) * static_cast<double>(scale);
         if (!v.active || (v.clip == nullptr && v.graph == nullptr))
         {
             return;
