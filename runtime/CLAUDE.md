@@ -263,7 +263,7 @@ disables the node and puts in its place a node per piece, a convex-hull collider
 or sooner beyond its budget of pieces (`set_max_pieces`, 256 by default), disabled and kept for the next break of the same fracture.
 
 `runtime::navigation::world` (`runtime/navigation/`, owned as `engine::navigation`,
-with the engine's physics) builds a tiled navigation mesh with Recast from the colliders of the scene a `navmesh_component` (`"navmesh"`) is in, and its `nav_link_component`s (`"nav_link"`,
+with the engine's physics) builds a tiled navigation mesh with Recast from the colliders of the scene a `navmesh_component` (`"navmesh"`) is in (a `heightfield` collider's terrain surface among them, its holes left out), and its `nav_link_component`s (`"nav_link"`,
 off-mesh links), builds again only the tiles a moved, added or removed collider or link touches (a door closing),
 answers path queries (`find_path`, `nearest_point`, `raycast`) with Detour and steers the `nav_agent_component`s (`"nav_agent"`) as a DetourCrowd crowd, placing their nodes;
 the ground inside a `nav_area_component`'s box (`"nav_area"`) and a link are of the area they name, whose cost and flags the `navigation` settings section gives (`runtime/navigation/navigation_settings.hpp`: its flags, its areas in id order and its agent types),

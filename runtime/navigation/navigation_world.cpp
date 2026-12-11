@@ -35,6 +35,7 @@
 #include <runtime/components/nav_area_component.hpp>
 #include <runtime/components/nav_link_component.hpp>
 #include <runtime/components/rigidbody_component.hpp>
+#include <runtime/components/terrain_component.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
 
@@ -165,6 +166,78 @@ namespace runtime::navigation
                    !owner.has_component<nav_agent_component>();
         }
 
+        // The most quads a heightfield adds along each side: a finer
+        // terrain is sampled at every few samples, which keeps the input to
+        // Recast bounded while the cell size, not the samples, sets the
+        // mesh's detail.
+        constexpr std::uint32_t k_heightfield_quads = 256;
+
+        // The surface of @p owner's terrain, as its heightfield collider
+        // gives it to the physics world, in @p matrix's space: a quad per
+        // step of samples, left out where a corner lies in a hole of the
+        // splat map, as two triangles counter-clockwise seen from above.
+        void add_heightfield(assets::navmesh::input_geometry& geometry, node& owner, const math::mat4& matrix)
+        {
+            const terrain_component* terrain = owner.get_component<terrain_component>();
+            if (terrain == nullptr || !terrain->heightfield().valid())
+            {
+                return;
+            }
+            const assets::terrain_heightfield field = terrain->heightfield();
+            const std::uint32_t resolution = field.heights->resolution;
+            if (resolution < 2)
+            {
+                return;
+            }
+            constexpr float hole = -FLT_MAX;
+            std::vector<float> heights(static_cast<std::size_t>(resolution) * resolution);
+            assets::terrain_collision_heights(
+                field, terrain->splat_map(), assets::terrain_rect{0, 0, resolution, resolution}, hole, heights);
+            const std::uint32_t stride = std::max<std::uint32_t>(1, (resolution - 2) / k_heightfield_quads + 1);
+            const float spacing = field.spacing();
+            const float half = field.size * 0.5f;
+            // The samples kept: every stride-th, and the last, so the
+            // surface reaches the terrain's edges.
+            std::vector<std::uint32_t> kept;
+            for (std::uint32_t i = 0; i < resolution - 1; i += stride)
+            {
+                kept.push_back(i);
+            }
+            kept.push_back(resolution - 1);
+            const auto height_at = [&](std::uint32_t column, std::uint32_t row)
+            { return heights[static_cast<std::size_t>(row) * resolution + column]; };
+            const auto point_at = [&](std::uint32_t column, std::uint32_t row)
+            {
+                return transform_point(matrix,
+                                       math::vec3{-half + static_cast<float>(column) * spacing,
+                                                  half - static_cast<float>(row) * spacing,
+                                                  height_at(column, row)});
+            };
+            for (std::size_t r = 0; r + 1 < kept.size(); ++r)
+            {
+                for (std::size_t c = 0; c + 1 < kept.size(); ++c)
+                {
+                    const std::uint32_t left = kept[c];
+                    const std::uint32_t right = kept[c + 1];
+                    const std::uint32_t top = kept[r];
+                    const std::uint32_t bottom = kept[r + 1];
+                    if (height_at(left, top) == hole || height_at(right, top) == hole ||
+                        height_at(left, bottom) == hole || height_at(right, bottom) == hole)
+                    {
+                        continue;
+                    }
+                    // Rows run down the terrain's Y axis, so the bottom row
+                    // is the low edge seen from above.
+                    const math::vec3 a = point_at(left, bottom);
+                    const math::vec3 b = point_at(right, bottom);
+                    const math::vec3 c_point = point_at(right, top);
+                    const math::vec3 d = point_at(left, top);
+                    geometry.add_triangle(a, b, c_point);
+                    geometry.add_triangle(a, c_point, d);
+                }
+            }
+        }
+
         // Adds @p owner's collider to @p geometry as triangles (see the file notes).
         void add_collider(assets::navmesh::input_geometry& geometry,
                           node& owner,
@@ -221,7 +294,7 @@ namespace runtime::navigation
                 add_prism(geometry, matrix, center, radius, half_height + radius);
                 break;
             case physics::collider_shape::heightfield:
-                // The navigation mesh is not built over a terrain's heightfield.
+                add_heightfield(geometry, owner, matrix);
                 break;
             }
         }
@@ -574,6 +647,10 @@ namespace runtime::navigation
                     }
                     const std::size_t first = geometry.vertices.size();
                     add_collider(geometry, owner, collider, origin);
+                    if (geometry.vertices.size() == first)
+                    {
+                        return;
+                    }
                     source_record record;
                     record.bounds = math::aabb{geometry.vertices[first], geometry.vertices[first]};
                     for (std::size_t i = first; i < geometry.vertices.size(); ++i)

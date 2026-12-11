@@ -18,8 +18,10 @@
 #include <assets/behavior_tree.hpp>
 #include <assets/cook.hpp>
 #include <assets/derived_data_cache.hpp>
+#include <assets/image.hpp>
 #include <assets/nav_volume.hpp>
 #include <assets/navmesh_data.hpp>
+#include <assets/terrain.hpp>
 #include <core/log.hpp>
 #include <core/math/dvec3.hpp>
 #include <core/math/vec3.hpp>
@@ -33,6 +35,7 @@
 #include <runtime/components/nav_link_component.hpp>
 #include <runtime/components/nav_volume_component.hpp>
 #include <runtime/components/navmesh_component.hpp>
+#include <runtime/components/terrain_component.hpp>
 #include <runtime/crowd/crowd_navigation.hpp>
 #include <runtime/crowd/crowd_world.hpp>
 #include <runtime/engine_services.hpp>
@@ -147,6 +150,81 @@ namespace
         return door;
     }
 } // namespace
+
+TEST_CASE("navigation: a mesh covers a terrain's heightfield, and leaves out its holes")
+{
+    navigation_fixture fixture;
+    // 33 × 33 samples of gentle hills, a sample every 2 m over 64 m, with a
+    // hole over the 4 × 4 cells from column 20, row 10: x from +8 to +16 m,
+    // y from +12 to +4 m.
+    assets::heightmap heights;
+    heights.resolution = 33;
+    heights.samples.resize(33u * 33u);
+    for (std::uint32_t row = 0; row < 33; ++row)
+    {
+        for (std::uint32_t column = 0; column < 33; ++column)
+        {
+            const double wave = std::sin(column * 0.35) * std::cos(row * 0.27);
+            heights.samples[row * 33u + column] = static_cast<std::uint16_t>(32768.0 + 6000.0 * wave);
+        }
+    }
+    assets::image splat{32, 32, assets::color{255, 0, 0, 0}};
+    for (std::uint32_t y = 10; y < 14; ++y)
+    {
+        for (std::uint32_t x = 20; x < 24; ++x)
+        {
+            splat.set_pixel(x, y, assets::color{0, 0, 0, 0});
+        }
+    }
+    runtime::node& ground = fixture.scene().create_node(core::string_id{"terrain"});
+    ground.transform.set_position(math::dvec3{0.0, 0.0, -2.0});
+    runtime::terrain_component terrain;
+    terrain.size = 64.0f;
+    terrain.height_scale = 16.0f;
+    terrain.set_heightmap(std::move(heights));
+    terrain.set_splat_map(std::move(splat));
+    const runtime::terrain_component* placed = ground.add_component(std::move(terrain));
+    runtime::physics::collider_settings shape;
+    shape.shape = runtime::physics::collider_shape::heightfield;
+    ground.add_component(runtime::collider_component{shape});
+    assets::navmesh::build_settings settings;
+    settings.cell_size = 0.5f;
+    settings.cell_height = 0.2f;
+    fixture.build(nullptr, settings);
+
+    const auto surface = [&](double x, double y)
+    {
+        const std::optional<float> height = placed->height_at(ground, static_cast<float>(x), static_cast<float>(y));
+        REQUIRE(height.has_value());
+        return static_cast<double>(*height);
+    };
+    for (const math::dvec3& at :
+         {math::dvec3{-20.0, -20.0, 0.0}, math::dvec3{18.0, -12.0, 0.0}, math::dvec3{-6.0, 22.0, 0.0}})
+    {
+        const std::optional<math::dvec3> point =
+            fixture.navigation.nearest_point(math::dvec3{at.x, at.y, surface(at.x, at.y)});
+        REQUIRE(point.has_value());
+        CHECK(distance_2d(*point, at) < 0.5);
+        CHECK(std::abs(point->z - surface(point->x, point->y)) < 0.6);
+    }
+
+    const math::dvec3 from{-20.0, -20.0, surface(-20.0, -20.0)};
+    const math::dvec3 to{20.0, 22.0, surface(20.0, 22.0)};
+    const std::vector<math::dvec3> path = fixture.navigation.find_path(from, to);
+    REQUIRE(path.size() >= 2);
+    CHECK(distance_2d(path.back(), to) < 0.5);
+    for (const math::dvec3& corner : path)
+    {
+        CHECK(std::abs(corner.z - surface(corner.x, corner.y)) < 0.6);
+    }
+
+    // The ground nearest the middle of the hole lies on its rim, not in it.
+    const std::optional<math::dvec3> rim = fixture.navigation.nearest_point(math::dvec3{12.0, 8.0, surface(6.0, 8.0)});
+    if (rim.has_value())
+    {
+        CHECK((rim->x < 8.1 || rim->x > 15.9 || rim->y < 4.1 || rim->y > 11.9));
+    }
+}
 
 TEST_CASE("navigation: a path goes around an obstacle between its ends")
 {
