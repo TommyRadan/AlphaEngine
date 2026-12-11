@@ -52,7 +52,6 @@ namespace assets
         // channels @p animation drives sampled at @p time over the nodes' own
         // poses, as the CPU animator poses its skeleton, less @p drift's
         // travel by @p time.
-
         void pose_nodes(const gltf_document& document,
                         const gltf_animation& animation,
                         float time,

@@ -27,6 +27,7 @@
 #include <core/math/vec4.hpp>
 #include <rendering_engine/mesh_proxy.hpp>
 #include <rendering_engine/render_proxies.hpp>
+#include <runtime/component.hpp>
 #include <runtime/node_handle.hpp>
 
 namespace assets
@@ -45,6 +46,7 @@ namespace rendering_engine
 
 namespace runtime
 {
+    struct animator_component;
     struct node;
     struct engine_services;
 
@@ -85,8 +87,10 @@ namespace runtime
      * many, spawned again when something destroys one and grown when the
      * count grows, placed where the instance stands every update, its animator
      * playing the same clip at the same time and speed, so the pose does not
-     * pop; a clip baked in place steps the character back by the travel its
-     * clip has taken it, so it walks on the spot as its copy does. An instance
+     * pop; a texture baked in place has the animator take each clip's drift
+     * off the skin's root joint as it samples (@ref
+     * animator_component::set_root_drift), so the character walks on the
+     * spot its copy stands on, through loops and cross-fades. An instance
      * whose character falls behind @ref release_distance is handed back the
      * clip and time its animator plays then (by name; one the texture lacks
      * keeps the instance's own). While an instance is handed, its record is
@@ -94,11 +98,17 @@ namespace runtime
      * (IK, ragdolls, a look at the player: whatever a full animator does).
      *
      * Every frame the render extraction (@ref extract) brings the draws up to
-     * the instances. Not saved, nor copied by a clone of the node: the
-     * instances, which code and scripts place at run time.
+     * the instances. A clone of the node copies the registered fields
+     * alone: the instances, which code and scripts place at run time, are
+     * neither saved nor cloned. Its @ref on_update runs after the
+     * behaviours', so a character is placed where a script just put its
+     * instance before the frame is drawn.
      */
     struct ALPHA_API animated_instances_component
     {
+        /** @brief After the behaviours, which move the instances this frame. */
+        static constexpr int update_order = component_order::behaviors + 1;
+
         /** @brief Index of no clip, as @ref find_clip answers an unknown name. */
         static constexpr std::size_t no_clip = static_cast<std::size_t>(-1);
 
@@ -135,9 +145,6 @@ namespace runtime
         animated_instances_component& operator=(animated_instances_component&& other) noexcept;
         animated_instances_component(const animated_instances_component&) = delete;
         animated_instances_component& operator=(const animated_instances_component&) = delete;
-
-        /** @brief A copy of the settings, sources and instances, drawing and handing nothing yet. */
-        animated_instances_component clone() const;
 
         /**
          * @brief Draws @p texture's clips over @p model in place of what
@@ -184,7 +191,10 @@ namespace runtime
         /** @brief The instances. */
         std::size_t instance_count() const noexcept;
 
-        /** @brief Places instance @p index; false for an index out of range. */
+        /**
+         * @brief Places instance @p index, its character with it while it is
+         *        handed; false for an index out of range.
+         */
         bool set_instance_placement(std::size_t index, const core::math::trs& placement);
 
         /** @brief Instance @p index's placement, in the node's space. */
@@ -277,6 +287,11 @@ namespace runtime
         void hand_to_character(node& owner, std::size_t index, std::size_t slot);
         // Places instance @p index's character where its copy stands.
         void place_character(node& owner, std::size_t index);
+        // Has a character's animator take each clip's drift off the skin's
+        // root joint, as a texture baked in place does.
+        void hold_in_place(animator_component& animator) const;
+        // Gives each copy whose character something destroyed back to the draw.
+        void free_dead_characters();
         void take_back(std::size_t index);
         // The clip time of instance @p data at the animation time.
         float clip_time(const instance& data) const;

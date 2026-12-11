@@ -4,6 +4,8 @@
 #include <doctest/doctest.h>
 
 #include <cmath>
+#include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -274,6 +276,40 @@ TEST_CASE("animation texture: the binary form reads back the texture written, an
     CHECK(read->clips[1].name == "sway");
     CHECK(read->clips[1].bounds.max.y == texture.clips[1].bounds.max.y);
     CHECK_FALSE(assets::read_animation_texture(std::span<const std::byte>{bytes}.first(bytes.size() - 4)).has_value());
+
+    // Version 1 has no drift after each clip's bounds: the same texture,
+    // written that way, reads back with none.
+    std::vector<std::byte> first_version;
+    const auto copy = [&](std::size_t begin, std::size_t count)
+    { first_version.insert(first_version.end(), bytes.begin() + begin, bytes.begin() + begin + count); };
+    const auto u32_at = [&](std::size_t at)
+    {
+        std::uint32_t value = 0;
+        std::memcpy(&value, bytes.data() + at, sizeof(value));
+        return value;
+    };
+    // The magic, then the version, then the header and the clip count.
+    copy(0, 4);
+    const std::uint32_t version = 1;
+    const auto* version_bytes = reinterpret_cast<const std::byte*>(&version);
+    first_version.insert(first_version.end(), version_bytes, version_bytes + sizeof(version));
+    copy(8, 24);
+    std::size_t at = 32;
+    for (std::size_t clip = 0; clip < texture.clips.size(); ++clip)
+    {
+        // Its name, duration, frames and bounds; its drift left out.
+        const std::size_t kept = 4 + u32_at(at) + 4 + 4 + 4 + 24;
+        copy(at, kept);
+        at += kept + 12;
+    }
+    copy(at, bytes.size() - at);
+    const std::optional<assets::animation_texture> old = assets::read_animation_texture(first_version, &error);
+    REQUIRE_MESSAGE(old.has_value(), error);
+    CHECK(old->texels == texture.texels);
+    REQUIRE(old->clips.size() == 2);
+    CHECK(old->clips[1].name == "sway");
+    CHECK(old->clips[1].bounds.max.y == texture.clips[1].bounds.max.y);
+    CHECK(old->clips[1].drift.x == 0.0f);
 
     const std::optional<assets::animation_texture_source> source = assets::parse_animation_texture_source(
         R"({"format": "alphaengine.animation_texture", "version": 1, "model": "models/strip.gltf",
