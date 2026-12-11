@@ -534,7 +534,8 @@ void runtime::scene::clone_contents(node& source, node& copy)
     {
         for (node* child : plan[i].source->children())
         {
-            if (child != &copy)
+            // A transient subtree is built again by what the copy carries; it is not copied.
+            if (child != &copy && !child->is_transient())
             {
                 plan.push_back(planned{child, i});
             }

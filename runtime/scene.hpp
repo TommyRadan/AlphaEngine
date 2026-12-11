@@ -262,7 +262,8 @@ namespace runtime
          * one whose @c clone() returns an empty @c std::optional<C>. Copies
          * attach (@c on_attach) as @c add_component would. The subtree is
          * planned before anything is created, so cloning a node under its
-         * own descendant copies the original subtree once. Called while the
+         * own descendant copies the original subtree once; a transient child
+         * (@ref node::is_transient) is left out with its subtree. Called while the
          * target scene is mid-traversal, the returned node exists (named and
          * posed) immediately and is populated at the next @ref apply_deferred.
          */

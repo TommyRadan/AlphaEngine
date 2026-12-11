@@ -227,6 +227,8 @@ namespace runtime
         std::string font;
         /** @brief What logs name the document by: the path it was read from, say. */
         std::string source;
+        /** @brief The world panel's canvas it draws into and is laid out in; none for the screen. */
+        std::optional<ui_canvas_target> canvas;
     };
 
     /**

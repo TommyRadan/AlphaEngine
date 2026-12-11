@@ -30,6 +30,22 @@ namespace
         }
         return capacity;
     }
+
+    // @p signature with an element's handle and revision folded in (FNV-1a over the three words).
+    uint64_t mix_signature(uint64_t signature, uint32_t index, uint32_t generation, uint64_t revision)
+    {
+        constexpr uint64_t prime = 1099511628211ull;
+        uint64_t hash = signature == 0 ? 14695981039346656037ull : signature;
+        for (const uint64_t word : {static_cast<uint64_t>(index), static_cast<uint64_t>(generation), revision})
+        {
+            for (int shift = 0; shift < 64; shift += 8)
+            {
+                hash ^= (word >> shift) & 0xffu;
+                hash *= prime;
+            }
+        }
+        return hash;
+    }
 } // namespace
 
 namespace rendering_engine
@@ -37,6 +53,11 @@ namespace rendering_engine
     void ui_draw_builder::build(const render_world& world, gpu::device& device)
     {
         m_draws.clear();
+        for (canvas_draws& entry : m_canvas_draws)
+        {
+            entry.draws.clear();
+            entry.signature = 0;
+        }
         const std::span<const ui_proxy> proxies = world.ui_elements();
         for (std::size_t position = 0; position < proxies.size(); ++position)
         {
@@ -61,6 +82,22 @@ namespace rendering_engine
             {
                 continue;
             }
+            // An element of a canvas draws into it, and one of a canvas since destroyed draws nowhere.
+            std::vector<ui_draw>* into = &m_draws;
+            if (proxy.data.canvas.valid())
+            {
+                into = nullptr;
+                if (world.find_ui_canvas(proxy.data.canvas) != nullptr)
+                {
+                    canvas_draws& entry = canvas_entry(proxy.data.canvas);
+                    entry.signature = mix_signature(entry.signature, handle.index, handle.generation, proxy.revision);
+                    into = &entry.draws;
+                }
+            }
+            if (into == nullptr)
+            {
+                continue;
+            }
             if (resources.revision != proxy.revision || resources.mat != mat)
             {
                 sync(device, proxy, resources);
@@ -80,10 +117,14 @@ namespace rendering_engine
                 draw.item.vertex_stride = sizeof(ui_vertex);
                 draw.clip = proxy.data.clip;
                 draw.mask = proxy.data.mask;
-                draw.backdrop = index == 0 ? proxy.data.backdrop : std::nullopt;
-                m_draws.push_back(draw);
+                draw.backdrop = index == 0 && !proxy.data.canvas.valid() ? proxy.data.backdrop : std::nullopt;
+                into->push_back(draw);
             }
         }
+
+        // The lists of canvases since destroyed go.
+        std::erase_if(m_canvas_draws,
+                      [&world](const canvas_draws& entry) { return world.find_ui_canvas(entry.canvas) == nullptr; });
 
         // Proxies destroyed since the last frame leave resources behind in
         // slots no live proxy names; release them.
@@ -101,6 +142,19 @@ namespace rendering_engine
                 resources = proxy_resources{};
             }
         }
+    }
+
+    ui_draw_builder::canvas_draws& ui_draw_builder::canvas_entry(ui_canvas_handle canvas)
+    {
+        for (canvas_draws& entry : m_canvas_draws)
+        {
+            if (entry.canvas == canvas)
+            {
+                return entry;
+            }
+        }
+        m_canvas_draws.push_back(canvas_draws{canvas, {}, 0});
+        return m_canvas_draws.back();
     }
 
     void ui_draw_builder::sync(gpu::device& device, const ui_proxy& proxy, proxy_resources& resources)

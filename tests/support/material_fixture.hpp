@@ -52,6 +52,12 @@ namespace tests
 
         rendering_engine::gpu::bind_group_layout scene_frame_layout() const;
 
+        /** @brief The UI pass's per-frame layout, which the ui material template is built against. */
+        rendering_engine::gpu::bind_group_layout ui_frame_layout() const noexcept
+        {
+            return m_ui_frame_layout;
+        }
+
     private:
         rendering_engine::gpu::device* m_device{nullptr};
         std::unique_ptr<rendering_engine::scene_pass> m_scene;

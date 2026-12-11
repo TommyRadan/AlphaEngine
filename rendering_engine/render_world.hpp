@@ -322,6 +322,30 @@ namespace rendering_engine
             return m_ui_elements.handle_at(position);
         }
 
+        /** @brief Adds a UI canvas holding @p canvas and returns its handle. */
+        ui_canvas_handle create_ui_canvas(ui_canvas canvas);
+
+        /** @brief Removes the UI canvas @p canvas names. No-op for a stale handle. */
+        void destroy_ui_canvas(ui_canvas_handle canvas);
+
+        /** @brief Replaces the target and background of the canvas @p handle names. No-op for a stale handle. */
+        void set_ui_canvas(ui_canvas_handle handle, ui_canvas canvas);
+
+        /** @brief The canvas @p canvas names, or @c nullptr for a stale handle. */
+        const ui_canvas* find_ui_canvas(ui_canvas_handle canvas) const noexcept;
+
+        /** @brief Every UI canvas, in creation order. */
+        std::span<const ui_canvas> ui_canvases() const noexcept
+        {
+            return m_ui_canvases.values();
+        }
+
+        /** @brief The handle of the canvas at @p position of @ref ui_canvases. */
+        ui_canvas_handle ui_canvas_at(std::size_t position) const noexcept
+        {
+            return m_ui_canvases.handle_at(position);
+        }
+
         /**
          * @brief Adds a light proxy holding @p proxy and returns its handle.
          *        An @p enabled one is appended to @ref enabled_lights.
@@ -747,6 +771,7 @@ namespace rendering_engine
         std::vector<mesh_proxy_handle> m_changed_meshes;
         bool m_all_meshes_changed{false};
         core::dense_pool<ui_proxy, ui_proxy_tag> m_ui_elements;
+        core::dense_pool<ui_canvas, ui_canvas_tag> m_ui_canvases;
 
         core::dense_pool<light_proxy, light_proxy_tag> m_lights;
         std::vector<light_proxy_handle> m_enabled_lights;

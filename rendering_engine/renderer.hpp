@@ -60,6 +60,8 @@ namespace rendering_engine
     struct surface_cache;
     class ray_tracing_scene;
     class reflection_probe_atlas;
+    class render_texture;
+    class ui_draw_recorder;
     struct particle_system;
     struct volume_grid_buffer;
     class fluid_simulator;
@@ -998,6 +1000,26 @@ namespace rendering_engine
         // the GPU resources those draws bind; released in @ref quit before
         // the materials.
         ui_draw_builder m_ui_draws;
+
+        // Records each UI canvas's draws into its render texture, over the
+        // ui pass's UiFrame layout; made at init, gone before the passes.
+        std::unique_ptr<ui_draw_recorder> m_canvas_recorder;
+
+        // What each UI canvas was last drawn as: its elements' signature, its
+        // target and its background.
+        struct drawn_canvas
+        {
+            ui_canvas_handle canvas{};
+            uint64_t signature{0};
+            const render_texture* target{nullptr};
+            core::math::vec4 background{};
+        };
+        std::vector<drawn_canvas> m_canvases_drawn;
+
+        // Draws every enabled UI canvas of the world that has a target into
+        // it on @p encoder, before any view records, cleared to its
+        // background, unless it is as it was when it was last drawn.
+        void record_ui_canvases(gpu::command_encoder& encoder);
 
         // Fills @ref m_frame_views with this frame's views, in render
         // order (see rendering_engine::collect_views).

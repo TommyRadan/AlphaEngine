@@ -392,6 +392,33 @@ const rendering_engine::ui_proxy* rendering_engine::render_world::ui_element(ui_
     return m_ui_elements.get(element);
 }
 
+rendering_engine::ui_canvas_handle rendering_engine::render_world::create_ui_canvas(ui_canvas canvas)
+{
+    assert(!m_in_frame && "UI canvases are created between frames");
+    return m_ui_canvases.insert(std::move(canvas));
+}
+
+void rendering_engine::render_world::destroy_ui_canvas(ui_canvas_handle canvas)
+{
+    assert(!m_in_frame && "UI canvases are destroyed between frames");
+    m_ui_canvases.erase(canvas);
+}
+
+void rendering_engine::render_world::set_ui_canvas(ui_canvas_handle handle, ui_canvas canvas)
+{
+    assert(!m_in_frame && "UI canvases change between frames");
+    if (ui_canvas* existing = m_ui_canvases.get(handle))
+    {
+        *existing = std::move(canvas);
+    }
+}
+
+const rendering_engine::ui_canvas*
+rendering_engine::render_world::find_ui_canvas(ui_canvas_handle canvas) const noexcept
+{
+    return m_ui_canvases.get(canvas);
+}
+
 rendering_engine::mesh_proxy* rendering_engine::render_world::mesh(mesh_proxy_handle mesh) noexcept
 {
     return m_meshes.get(mesh);

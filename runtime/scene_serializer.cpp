@@ -1037,7 +1037,7 @@ namespace runtime
                 const auto& children = current->children();
                 for (auto child = children.rbegin(); child != children.rend(); ++child)
                 {
-                    if (*child != nullptr)
+                    if (*child != nullptr && !(*child)->is_transient())
                     {
                         pending.emplace_back(*child, false);
                     }
@@ -1070,6 +1070,11 @@ namespace runtime
 
         void save_node(save_state& state, node& target, const json& parent_id)
         {
+            // Code builds a transient subtree again from what is saved.
+            if (target.is_transient())
+            {
+                return;
+            }
             if (const auto* link = target.get_component<prefab_instance_component>(); link != nullptr)
             {
                 if (!target.is_destroy_pending())

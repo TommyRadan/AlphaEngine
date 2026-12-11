@@ -92,6 +92,7 @@
  */
 
 #include <runtime/components/component_types_areas.hpp>
+#include <runtime/components/ui_panel_component.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -2200,6 +2201,22 @@ namespace
         particles.field("seed", &particle_component::seed, &particle_component::set_seed);
     }
 
+    void register_ui_panel(runtime::type_registry& registry)
+    {
+        // Every field is read as the panel builds, so a tool sets one on a copy of the component.
+        using component = runtime::ui_panel_component;
+        auto panel = registry.register_component<component>("ui_panel");
+        panel.field("document", &component::document).asset("ui").construct_only();
+        panel.field("width", &component::width).construct_only();
+        panel.field("height", &component::height).construct_only();
+        panel.field("size", &component::size).construct_only();
+        panel.field("scale", &component::scale).construct_only();
+        panel.field("lit", &component::lit).construct_only();
+        panel.field("two_sided", &component::two_sided).construct_only();
+        panel.field("background", &component::background).color().construct_only();
+        panel.field("font", &component::font).asset("font").construct_only();
+    }
+
     void register_mesh(runtime::type_registry& registry)
     {
         registry.register_component<mesh_component>("mesh")
@@ -2484,6 +2501,7 @@ void runtime::register_rendering_component_types(type_registry& registry)
     register_scatter(registry);
     register_crowd_display(registry);
     register_foliage(registry);
+    register_ui_panel(registry);
     register_mesh(registry);
 }
 
