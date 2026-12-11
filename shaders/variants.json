@@ -173,6 +173,8 @@
     {"path": "passes/gtao.hlsl", "stage": "compute", "defines": []},
     {"path": "passes/gtao_temporal.hlsl", "stage": "compute", "defines": []},
     {"path": "passes/gtao_upsample.hlsl", "stage": "compute", "defines": []},
+    {"path": "passes/hair_simulation.hlsl", "stage": "compute", "defines": [["HAIR_KERNEL", "0"]]},
+    {"path": "passes/hair_simulation.hlsl", "stage": "compute", "defines": [["HAIR_KERNEL", "1"]]},
     {"path": "passes/ibl_brdf_lut.hlsl", "stage": "compute", "defines": []},
     {"path": "passes/ibl_irradiance.hlsl", "stage": "compute", "defines": []},
     {"path": "passes/ibl_prefilter.hlsl", "stage": "compute", "defines": []},

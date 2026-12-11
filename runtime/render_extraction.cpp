@@ -13,6 +13,7 @@
 #include <runtime/components/decal_component.hpp>
 #include <runtime/components/fluid_component.hpp>
 #include <runtime/components/foliage_component.hpp>
+#include <runtime/components/hair_component.hpp>
 #include <runtime/components/irradiance_volume_component.hpp>
 #include <runtime/components/light_component.hpp>
 #include <runtime/components/mesh_component.hpp>
@@ -77,6 +78,7 @@ void runtime::extract_render_proxies(scene_manager& scenes)
         target.each<decal_component>([](node& owner, decal_component& decal) { decal.extract(owner); });
         target.each<volume_component>([](node& owner, volume_component& volume) { volume.extract(owner); });
         target.each<fluid_component>([](node& owner, fluid_component& fluid) { fluid.extract(owner); });
+        target.each<hair_component>([](node& owner, hair_component& hair) { hair.extract(owner); });
         target.each<particle_component>([](node& owner, particle_component& particles) { particles.extract(owner); });
         target.each<mesh_component>([](node& owner, mesh_component& mesh) { mesh.extract(owner); });
         // After the cameras, whose eye picks the terrain's tiles.
