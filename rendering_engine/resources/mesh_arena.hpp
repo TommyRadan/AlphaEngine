@@ -353,6 +353,8 @@ namespace rendering_engine
                             std::span<const assets::mesh_cluster> clusters);
 
         gpu::device* m_device;
+        // Whether the device draws clusters through mesh shaders (the render feature plan), asked at the first page.
+        std::optional<bool> m_mesh_clusters;
         std::vector<page_store> m_pages;
         // The words of the cluster buffer patched since the last flush.
         std::size_t m_patched_first{SIZE_MAX};

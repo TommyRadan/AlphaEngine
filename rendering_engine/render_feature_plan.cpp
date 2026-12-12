@@ -255,14 +255,50 @@ namespace rendering_engine
             caps.mesh_shader = true;
             caps.compute_prefilter = true;
             caps.rasterization_rate_map = true;
-            caps.fsr2_format_problem = "the device lacks texture uses FSR 2 needs: r32_uint (storage atomics)";
+            // The Metal backend's storage uses (mtl_device.cpp): no image
+            // atomics, and the two-channel formats written but not read.
+            caps.fsr2_format_problem =
+                fsr2_device_problem(true,
+                                    [](gpu::texture_format format)
+                                    {
+                                        switch (format)
+                                        {
+                                        case gpu::texture_format::rg16_float:
+                                        case gpu::texture_format::rg8_unorm:
+                                        case gpu::texture_format::rg32_float:
+                                            return gpu::texture_usage_storage;
+                                        default:
+                                            return gpu::texture_usage_storage | gpu::texture_usage_storage_read;
+                                        }
+                                    });
             caps.max_texture_size_2d = 16384;
             break;
         case gpu::backend_type::webgpu:
             caps.compute = true;
             caps.rgba16_float_storage = true;
             caps.indirect_draw = true;
-            caps.fsr2_format_problem = "the device lacks texture uses FSR 2 needs: r32_uint (storage atomics)";
+            // WebGPU's storage formats (wgpu_device_texture.cpp): written,
+            // read back only as r32_uint, never atomically.
+            caps.fsr2_format_problem =
+                fsr2_device_problem(true,
+                                    [](gpu::texture_format format)
+                                    {
+                                        switch (format)
+                                        {
+                                        case gpu::texture_format::r32_uint:
+                                            return gpu::texture_usage_storage | gpu::texture_usage_storage_read;
+                                        case gpu::texture_format::rgba8_unorm:
+                                        case gpu::texture_format::rgba16_float:
+                                        case gpu::texture_format::rgba32_float:
+                                        case gpu::texture_format::r32_float:
+                                        case gpu::texture_format::rg32_float:
+                                            return gpu::texture_usage_storage;
+                                        default:
+                                            return gpu::texture_usage{0};
+                                        }
+                                    });
+            // WebGPU's default limit, which a browser's device has; the
+            // native backend asks its adapter for more.
             caps.max_texture_size_2d = 8192;
             break;
         case gpu::backend_type::null:

@@ -229,9 +229,10 @@ namespace rendering_engine
         /**
          * @brief Lights the volumes that have them with their dynamic probes
          *        from the next @ref update on, the array made with storage
-         *        use; false, keeping the baked probes, where the device
-         *        cannot write the array's format from a compute shader.
-         *        Called before the first update.
+         *        use; false, keeping the baked probes, where the render
+         *        feature plan does not run @c render_feature::dynamic_irradiance:
+         *        a device without ray queries, compute or @c rgba16_float
+         *        storage for the array. Called before the first update.
          */
         bool enable_dynamic_volumes();
 

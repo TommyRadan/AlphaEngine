@@ -443,7 +443,11 @@ namespace rendering_engine
         vertex_descriptor.size = static_cast<size_t>(vertex_capacity);
         vertex_descriptor.usage = gpu::buffer_usage_vertex | gpu::buffer_usage_copy_dst | traced;
         // A mesh shader reads the vertices as storage.
-        if (plan_render_features(*m_device).runs(render_feature::mesh_shader_clusters))
+        if (!m_mesh_clusters.has_value())
+        {
+            m_mesh_clusters = plan_render_features(*m_device).runs(render_feature::mesh_shader_clusters);
+        }
+        if (*m_mesh_clusters)
         {
             vertex_descriptor.usage |= gpu::buffer_usage_storage;
         }
