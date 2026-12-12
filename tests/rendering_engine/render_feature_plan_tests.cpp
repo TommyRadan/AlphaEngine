@@ -106,7 +106,7 @@ TEST_CASE("render feature plan: WebGPU draws clusters through vertex pipelines a
     CHECK(plan.runs(re::render_feature::gpu_culling));
     CHECK(plan.runs(re::render_feature::particles));
     CHECK(plan.runs(re::render_feature::screen_space_effects));
-    // Its default limit holds the shadow maps to 8192 texels a side.
+    // WebGPU's default limit, a browser device's, holds the shadow maps to 8192 texels a side.
     CHECK(plan.clamp_texture_size(16384) == 8192);
     CHECK(plan.clamp_texture_size(4096) == 4096);
 }
@@ -247,4 +247,13 @@ TEST_CASE("render feature plan: the dynamic irradiance volumes need rgba16_float
           "the irradiance volumes' baked probes");
     // The other ray-traced paths write no such page.
     CHECK(plan.runs(re::render_feature::ray_traced_shadows));
+}
+
+TEST_CASE("render feature plan: the Metal and WebGPU profiles name every format use FSR 2 misses there")
+{
+    CHECK(plan_for(gpu::backend_type::metal).entry(re::render_feature::fsr2).missing ==
+          "the device lacks texture uses FSR 2 needs: r32_uint (storage atomics), rg32_float (storage reads)");
+    CHECK(plan_for(gpu::backend_type::webgpu).entry(re::render_feature::fsr2).missing ==
+          "the device lacks texture uses FSR 2 needs: r32_uint (storage atomics), rg16_float (storage), "
+          "r16_float (storage), r8_unorm (storage), rg8_unorm (storage), rg32_float (storage reads)");
 }

@@ -225,7 +225,9 @@ namespace rendering_engine
     /**
      * @brief The caps a typical device of @p backend reports: a desktop GPU with ray tracing and mesh shaders on
      *        Vulkan and Direct3D 12, an Apple GPU of the Metal 3 family, and WebGPU's core features and default
-     *        limits. The null backend reports nothing.
+     *        limits, a browser's device (the native backend asks its adapter for more). Each profile's FSR 2 problem
+     *        is what @ref fsr2_device_problem gives for its backend's storage uses. The null backend reports
+     *        nothing.
      */
     [[nodiscard]] ALPHA_API render_device_caps render_device_profile(gpu::backend_type backend);
 

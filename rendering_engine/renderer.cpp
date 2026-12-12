@@ -531,17 +531,13 @@ void rendering_engine::renderer::init(const render_services& services)
                     "reflections stay as they are");
         }
     }
-    // The dynamic irradiance volumes update their probes where the device
-    // traces rays and can write the baked lighting's pages from a compute
-    // shader; elsewhere they light with their baked probes.
+    // The dynamic irradiance volumes update their probes where the plan
+    // runs them (ray queries, compute and rgba16_float storage for the
+    // baked lighting's pages); elsewhere they light with their baked probes,
+    // the plan's fallback, which the plan logged above.
     if (graphics.dynamic_gi && m_feature_plan.runs(render_feature::dynamic_irradiance))
     {
         m_dynamic_gi = m_baked_lighting->enable_dynamic_volumes();
-        if (!m_dynamic_gi)
-        {
-            LOG_INF("renderer: the device cannot write the lightmap pages from a compute shader; the dynamic "
-                    "irradiance volumes light with their baked probes");
-        }
     }
     // The reflections, like the dynamic volumes, light what their rays hit
     // and need the scene's surfaces to.
