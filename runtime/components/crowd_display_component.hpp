@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -18,6 +19,7 @@
 #include <core/math/mat4.hpp>
 #include <core/math/vec3.hpp>
 #include <rendering_engine/render_proxies.hpp>
+#include <runtime/crowd/crowd_world.hpp>
 #include <runtime/crowd/display_bands.hpp>
 
 namespace rendering_engine
@@ -105,6 +107,13 @@ namespace runtime
         /** @brief How many agents the last extraction drew in @p band. */
         std::uint32_t drawn(crowd::display_band band) const noexcept;
 
+        /**
+         * @brief The heading, in radians about +Z from +X, an extraction
+         *        last drew @p agent with; none for an agent it has not drawn,
+         *        or whose slot it has since drawn another agent in.
+         */
+        std::optional<float> heading(crowd::agent_handle agent) const noexcept;
+
     private:
         // One band's draw: what it draws with, its instances and its proxy.
         struct band_draw
@@ -139,9 +148,15 @@ namespace runtime
         band_draw m_near;
         band_draw m_mid;
         band_draw m_impostor;
-        // Each agent's band and heading last frame, by its slot.
-        std::vector<crowd::display_band> m_band_of_slot;
-        std::vector<float> m_heading_of_slot;
+        // An agent's band and heading last frame, kept by its slot with the
+        // generation they belong to: an agent new to the slot starts afresh.
+        struct slot_state
+        {
+            std::uint32_t generation{0};
+            crowd::display_band band{crowd::display_band::near};
+            float heading{0.0f};
+        };
+        std::vector<slot_state> m_slots;
 
         rendering_engine::render_world* m_world{nullptr};
         bool m_active{true};

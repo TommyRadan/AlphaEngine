@@ -172,3 +172,47 @@ TEST_CASE("crowd display: each agent is put in the band its distance from the ac
     CHECK(added->drawn(runtime::crowd::display_band::near) == 4);
     scenes.quit();
 }
+
+TEST_CASE("crowd display: an agent spawned into a despawned agent's slot starts with a heading and band of its own")
+{
+    runtime::crowd::crowd_world crowds;
+    runtime::engine_services services;
+    services.crowds = &crowds;
+    rendering_engine::render_world world;
+    runtime::scene_manager scenes{world, &services};
+    scenes.init();
+    rendering_engine::camera_proxy eye;
+    eye.world = core::math::translate(core::math::vec3{0.0f, 0.0f, 2.0f});
+    world.create_camera(eye);
+
+    runtime::node& owner = scenes.persistent_scene().create_node(core::string_id{"crowd"});
+    runtime::crowd_display_component display;
+    display.bands = runtime::crowd::display_bands{
+        .mid_distance = 20.0f, .impostor_distance = 60.0f, .max_distance = 300.0f, .margin = 2.0f};
+    auto* added = owner.add_component(std::move(display));
+    REQUIRE(added != nullptr);
+
+    // An agent in the mid band walks along -Y.
+    const auto walkers = crowds.add_archetype(runtime::crowd::archetype{.name = "walker"});
+    const runtime::crowd::agent_handle first = crowds.spawn(walkers, core::math::dvec3{30.0, 0.0, 0.0});
+    REQUIRE(crowds.set_goal(first, core::math::dvec3{30.0, -25.0, 0.0}));
+    crowds.update(0.5);
+    added->extract(owner);
+    CHECK(added->drawn(runtime::crowd::display_band::mid) == 1);
+    REQUIRE(added->heading(first).has_value());
+    CHECK(*added->heading(first) == doctest::Approx(-1.5707963f).epsilon(0.01));
+
+    // Gone, and another agent standing still in its slot, within the margin
+    // past the near band's edge: it faces +X and is near, as any new agent.
+    REQUIRE(crowds.despawn(first));
+    const runtime::crowd::agent_handle second = crowds.spawn(walkers, core::math::dvec3{21.0, 0.0, 0.0});
+    REQUIRE(second.slot == first.slot);
+    REQUIRE(second.generation != first.generation);
+    added->extract(owner);
+    CHECK(added->drawn(runtime::crowd::display_band::near) == 1);
+    CHECK(added->drawn(runtime::crowd::display_band::mid) == 0);
+    REQUIRE(added->heading(second).has_value());
+    CHECK(*added->heading(second) == 0.0f);
+    CHECK_FALSE(added->heading(first).has_value());
+    scenes.quit();
+}

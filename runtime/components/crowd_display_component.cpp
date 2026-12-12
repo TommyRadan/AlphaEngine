@@ -179,6 +179,15 @@ void runtime::crowd_display_component::set_impostor_material(std::shared_ptr<ren
     m_impostor_material = std::move(material);
 }
 
+std::optional<float> runtime::crowd_display_component::heading(crowd::agent_handle agent) const noexcept
+{
+    if (agent.slot >= m_slots.size() || m_slots[agent.slot].generation != agent.generation || agent.generation == 0)
+    {
+        return std::nullopt;
+    }
+    return m_slots[agent.slot].heading;
+}
+
 std::uint32_t runtime::crowd_display_component::drawn(crowd::display_band band) const noexcept
 {
     switch (band)
@@ -222,17 +231,21 @@ void runtime::crowd_display_component::extract(const node& owner)
                 return;
             }
             const std::uint32_t slot = agent.handle.slot;
-            if (slot >= m_band_of_slot.size())
+            if (slot >= m_slots.size())
             {
-                m_band_of_slot.resize(slot + 1, display_band::near);
-                m_heading_of_slot.resize(slot + 1, 0.0f);
+                m_slots.resize(slot + 1);
             }
-            float& heading = m_heading_of_slot[slot];
+            slot_state& state = m_slots[slot];
+            if (state.generation != agent.handle.generation)
+            {
+                state = slot_state{.generation = agent.handle.generation};
+            }
+            float& heading = state.heading;
             if (agent.velocity.x * agent.velocity.x + agent.velocity.y * agent.velocity.y > 1.0e-4f)
             {
                 heading = std::atan2(agent.velocity.y, agent.velocity.x);
             }
-            display_band& band = m_band_of_slot[slot];
+            display_band& band = state.band;
             band = camera ? crowd::select_display_band(math::distance(agent.position, *camera), bands, band)
                           : display_band::near;
             switch (band)
@@ -288,15 +301,17 @@ void runtime::crowd_display_component::extract(const node& owner)
             constexpr int segments = 64;
             for (int ring = 0; ring < 3; ++ring)
             {
-                // A circle on the ground under the camera, a band's edge.
+                // A circle about the camera, a band's edge, lifted as the crowd lifts its own rings.
                 for (int segment = 0; segment < segments; ++segment)
                 {
                     const float a = 6.2831853f * static_cast<float>(segment) / segments;
                     const float b = 6.2831853f * static_cast<float>(segment + 1) / segments;
-                    const math::vec3 from{
-                        center.x + distances[ring] * std::cos(a), center.y + distances[ring] * std::sin(a), 0.1f};
-                    const math::vec3 to{
-                        center.x + distances[ring] * std::cos(b), center.y + distances[ring] * std::sin(b), 0.1f};
+                    const math::vec3 from{center.x + distances[ring] * std::cos(a),
+                                          center.y + distances[ring] * std::sin(a),
+                                          center.z + 0.1f};
+                    const math::vec3 to{center.x + distances[ring] * std::cos(b),
+                                        center.y + distances[ring] * std::sin(b),
+                                        center.z + 0.1f};
                     rendering_engine::debug_draw::line(*m_world, from, to, colors[ring]);
                 }
             }
