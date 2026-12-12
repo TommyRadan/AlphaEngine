@@ -59,6 +59,22 @@ uint light_cluster_index(float3 viewPosition)
     return x + grid.x * (y + grid.y * slice);
 }
 
+// Mirrors rendering_engine::max_reflection_probes_per_cluster.
+static const uint AE_MAX_REFLECTION_PROBES_PER_CLUSTER = 8u;
+
+// Where cluster's reflection probes start in light_cluster_indices: past
+// every cluster's lights and decals, a block of
+// AE_MAX_REFLECTION_PROBES_PER_CLUSTER + 1
+// words per cluster, its probe count first, then the probes' indices in
+// blend order (rendering_engine::light_cluster_probe_block).
+uint light_cluster_probe_block(uint cluster)
+{
+    uint4 grid = u_light_clusters.grid;
+    uint clusterCount = grid.x * grid.y * grid.z;
+    uint decalCapacity = u_light_clusters.info.w >> 16;
+    return clusterCount * (grid.w + decalCapacity) + cluster * (AE_MAX_REFLECTION_PROBES_PER_CLUSTER + 1u);
+}
+
 #ifndef LIGHT_CLUSTERS_WRITE
 // The lists the light cluster pass wrote, read by the lit materials; its
 // kernel defines LIGHT_CLUSTERS_WRITE and declares them writable itself.
@@ -69,7 +85,9 @@ uint light_cluster_index(float3 viewPosition)
 
 // Indices into the local lights (lights.hlsli), ascending within a
 // cluster: its point lights first, then its spot lights; past every
-// cluster's lights, indices into the decals, ascending within a cluster.
+// cluster's lights, indices into the decals, ascending within a cluster;
+// past every cluster's decals, each cluster's reflection probes
+// (light_cluster_probe_block).
 [[vk::binding(BINDING_LIGHT_CLUSTER_INDICES, 0)]] StructuredBuffer<uint> light_cluster_indices;
 
 // The cluster of the fragment at worldPosition: x the offset of its

@@ -89,6 +89,7 @@ namespace rendering_engine::gpu::backend::webgpu
     void wgpu_device::configure(const device_options& options)
     {
         m_software_adapter = options.software_adapter;
+        m_core_limits = options.core_limits;
     }
 
     bool wgpu_device::wait(const wgpu::Future& future)
@@ -216,6 +217,7 @@ namespace rendering_engine::gpu::backend::webgpu
 
         // The optional features the engine uses where the adapter has them.
         std::vector<wgpu::FeatureName> features;
+        // In the core tier none is asked for, as a browser may offer none.
         for (const wgpu::FeatureName feature : {wgpu::FeatureName::Float32Filterable,
                                                 wgpu::FeatureName::TextureCompressionBC,
                                                 wgpu::FeatureName::TextureCompressionASTC,
@@ -226,19 +228,24 @@ namespace rendering_engine::gpu::backend::webgpu
                                                 // passes use.
                                                 wgpu::FeatureName::TextureFormatsTier2})
         {
-            if (m_adapter.HasFeature(feature))
+            if (!m_core_limits && m_adapter.HasFeature(feature))
             {
                 features.push_back(feature);
             }
         }
-        m_float32_filterable = m_adapter.HasFeature(wgpu::FeatureName::Float32Filterable);
+        m_float32_filterable = !m_core_limits && m_adapter.HasFeature(wgpu::FeatureName::Float32Filterable);
         wgpu::Limits supported{};
         m_adapter.GetLimits(&supported);
 
         wgpu::DeviceDescriptor descriptor{};
         descriptor.requiredFeatureCount = features.size();
         descriptor.requiredFeatures = features.data();
-        descriptor.requiredLimits = &supported;
+        // Without required limits the device gets WebGPU's defaults.
+        descriptor.requiredLimits = m_core_limits ? nullptr : &supported;
+        if (m_core_limits)
+        {
+            LOG_INF("webgpu: the device asks for WebGPU's default limits and no optional feature");
+        }
         descriptor.SetDeviceLostCallback(
             wgpu::CallbackMode::AllowSpontaneous,
             [this](const wgpu::Device&, wgpu::DeviceLostReason reason, wgpu::StringView message)
@@ -304,6 +311,7 @@ namespace rendering_engine::gpu::backend::webgpu
 
         m_features.compute = true;
         m_features.indirect_draw = true;
+        m_features.indirect_first_instance = m_device.HasFeature(wgpu::FeatureName::IndirectFirstInstance);
         m_features.sampler_anisotropy = true;
         m_features.independent_blend = true;
         m_features.depth_bias_clamp = true;

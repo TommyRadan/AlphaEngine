@@ -55,6 +55,16 @@ namespace rendering_engine
     /** @brief The lowercase name of @p adapter (`hardware`, `warp`). */
     ALPHA_API const char* d3d12_adapter_name(d3d12_adapter adapter) noexcept;
 
+    /** @brief What the WebGPU backend's device asks of its adapter (@ref graphics_settings::webgpu_limits). */
+    enum class webgpu_limits
+    {
+        adapter, /**< Every limit the adapter has and the optional features the engine uses. */
+        core,    /**< WebGPU's default limits and no optional feature: what any browser's WebGPU gives. */
+    };
+
+    /** @brief The lowercase name of @p limits (`adapter`, `core`). */
+    ALPHA_API const char* webgpu_limits_name(webgpu_limits limits) noexcept;
+
     /** @brief The lowercase name of @p mode (`auto`, `off`, `on`, `gpu`). */
     ALPHA_API const char* debug_layer_mode_name(gpu::debug_layer_mode mode) noexcept;
 
@@ -145,6 +155,13 @@ namespace rendering_engine
 
         /** @brief The adapter the Direct3D 12 backend renders on; read once, at device creation. */
         d3d12_adapter adapter{d3d12_adapter::hardware};
+
+        /**
+         * @brief What the native WebGPU backend's device asks of its adapter; read once, at device creation. `core`
+         *        holds a desktop run to the tier a browser's WebGPU guarantees; a page asks for its device itself
+         *        (`cmake/web/webgpu.js`).
+         */
+        webgpu_limits webgpu_device_limits{webgpu_limits::adapter};
 
         /**
          * @brief The Direct3D 12 debug layer: `auto` turns it on in Debug builds, `gpu` adds GPU-based

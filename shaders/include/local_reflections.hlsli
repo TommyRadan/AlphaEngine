@@ -18,8 +18,6 @@
 [[vk::binding(BINDING_REFLECTION_PROBE_ATLAS, 0)]] Texture2DArray reflection_probe_atlas;
 [[vk::binding(BINDING_REFLECTION_PROBE_ATLAS + BINDING_SAMPLER_OFFSET, 0)]] SamplerState
     reflection_probe_atlas_sampler;
-[[vk::binding(BINDING_REFLECTION_PROBE_CLUSTERS, 0)]] StructuredBuffer<uint2> reflection_probe_clusters;
-[[vk::binding(BINDING_REFLECTION_PROBE_INDICES, 0)]] StructuredBuffer<uint> reflection_probe_indices;
 
 // The specular radiance reflected along R at worldPosition for a surface
 // of perceptual roughness: the probes of the fragment's cluster, each along
@@ -29,7 +27,9 @@
 float3 local_reflections(float3 worldPosition, float3 R, float roughness, float3 environment)
 {
     float3 viewPosition = mul(u_light_clusters.view, float4(worldPosition, 1.0)).xyz;
-    uint2 list = reflection_probe_clusters[light_cluster_index(viewPosition)];
+    // The cluster's probe count, then their indices (light_cluster_probe_block).
+    uint block = light_cluster_probe_block(light_cluster_index(viewPosition));
+    uint2 list = uint2(block + 1u, light_cluster_indices[block]);
     if (list.y == 0u)
     {
         return environment;
@@ -46,7 +46,7 @@ float3 local_reflections(float3 worldPosition, float3 R, float roughness, float3
     float3 reflected = (float3)0.0;
     for (uint k = 0u; k < list.y && remaining > 0.001; ++k)
     {
-        ReflectionProbe probe = reflection_probes[reflection_probe_indices[list.x + k]];
+        ReflectionProbe probe = reflection_probes[light_cluster_indices[list.x + k]];
         float3 localPosition = mul(probe.worldToLocal, float4(worldPosition, 1.0)).xyz;
         float influence = reflection_probe_influence(localPosition, probe.extents.xyz, probe.extents.w);
         if (influence <= 0.0)

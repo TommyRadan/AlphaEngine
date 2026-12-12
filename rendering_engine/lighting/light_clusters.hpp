@@ -25,6 +25,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -54,6 +55,32 @@ namespace rendering_engine
      *        reach keeps the first this many in packed order.
      */
     inline constexpr uint32_t max_lights_per_cluster = 256;
+
+    /**
+     * @brief Where @p cluster's reflection probes start in a view's light-cluster index list: past every
+     *        cluster's @p lights_per_cluster lights and @p decals_per_cluster decals, a block of
+     *        @p probes_per_cluster + 1 words per cluster, its probe count first, then the probes' indices in blend
+     *        order. The CPU twin of @c light_cluster_probe_block in @c shaders/include/light_clusters.hlsli.
+     */
+    inline constexpr uint32_t light_cluster_probe_block(uint32_t cluster,
+                                                        uint32_t lights_per_cluster,
+                                                        uint32_t decals_per_cluster,
+                                                        uint32_t probes_per_cluster) noexcept
+    {
+        return light_cluster_count * (lights_per_cluster + decals_per_cluster) + cluster * (probes_per_cluster + 1u);
+    }
+
+    /**
+     * @brief The words of a view's light-cluster index list: every cluster's lights, then every cluster's decals,
+     *        then every cluster's probe block (@ref light_cluster_probe_block).
+     */
+    inline constexpr std::size_t light_cluster_index_words(uint32_t lights_per_cluster,
+                                                           uint32_t decals_per_cluster,
+                                                           uint32_t probes_per_cluster) noexcept
+    {
+        return std::size_t{
+            light_cluster_probe_block(light_cluster_count, lights_per_cluster, decals_per_cluster, probes_per_cluster)};
+    }
 
     /** @brief How view depth maps onto the depth slices. */
     struct light_cluster_depth

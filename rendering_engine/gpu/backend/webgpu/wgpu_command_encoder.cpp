@@ -634,9 +634,11 @@ namespace rendering_engine::gpu::backend::webgpu
         {
             for (uint32_t row = 0; row < rows; ++row)
             {
+                // A copy of one row names no stride: one it names must be a
+                // multiple of 256 bytes, however short the row.
                 from.layout.offset = src_offset + (static_cast<size_t>(image) * rows + row) * row_bytes;
-                from.layout.bytesPerRow = row_bytes;
-                from.layout.rowsPerImage = 1;
+                from.layout.bytesPerRow = wgpu::kCopyStrideUndefined;
+                from.layout.rowsPerImage = wgpu::kCopyStrideUndefined;
                 target.origin = {region.x, region.y + row * block, (volume ? region.z : region.layer) + image};
                 const wgpu::Extent3D extent{((region.width + block - 1) / block) * block, block, 1};
                 m_encoder.CopyBufferToTexture(&from, &target, &extent);
@@ -689,9 +691,11 @@ namespace rendering_engine::gpu::backend::webgpu
         {
             for (uint32_t row = 0; row < rows; ++row)
             {
+                // A copy of one row names no stride: one it names must be a
+                // multiple of 256 bytes, however short the row.
                 target.layout.offset = dst_offset + (static_cast<size_t>(image) * rows + row) * row_bytes;
-                target.layout.bytesPerRow = row_bytes;
-                target.layout.rowsPerImage = 1;
+                target.layout.bytesPerRow = wgpu::kCopyStrideUndefined;
+                target.layout.rowsPerImage = wgpu::kCopyStrideUndefined;
                 from.origin = {region.x, region.y + row * block, (volume ? region.z : region.layer) + image};
                 const wgpu::Extent3D extent{((region.width + block - 1) / block) * block, block, 1};
                 m_encoder.CopyTextureToBuffer(&from, &target, &extent);

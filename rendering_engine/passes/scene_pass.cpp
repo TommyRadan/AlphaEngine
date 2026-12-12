@@ -107,8 +107,6 @@ namespace rendering_engine
         // lists of them, which the lit materials blend.
         constexpr uint32_t reflection_probes_binding = gpu::shader_bindings::reflection_probes;
         constexpr uint32_t reflection_probe_atlas_binding = gpu::shader_bindings::reflection_probe_atlas;
-        constexpr uint32_t reflection_probe_clusters_binding = gpu::shader_bindings::reflection_probe_clusters;
-        constexpr uint32_t reflection_probe_indices_binding = gpu::shader_bindings::reflection_probe_indices;
 
         // The light cluster pass's decal records, which the lit materials
         // blend their fragment's cluster's decals from, and the renderer's
@@ -308,8 +306,6 @@ namespace rendering_engine
         gpu::bind_group_layout_entry probe_atlas_entry{reflection_probe_atlas_binding, gpu::binding_kind::texture};
         probe_atlas_entry.dimension = gpu::texture_dimension::d2_array;
         descriptor.entries.push_back(probe_atlas_entry);
-        descriptor.entries.push_back({reflection_probe_clusters_binding, gpu::binding_kind::storage_buffer});
-        descriptor.entries.push_back({reflection_probe_indices_binding, gpu::binding_kind::storage_buffer});
         descriptor.entries.push_back({decals_binding, gpu::binding_kind::storage_buffer});
         gpu::bind_group_layout_entry decal_atlas_entry{decal_atlas_binding, gpu::binding_kind::texture};
         decal_atlas_entry.dimension = gpu::texture_dimension::d2_array;
@@ -715,11 +711,9 @@ namespace rendering_engine
             baked.data == state.bound_baked.data && decal_array == state.bound_decal_atlas &&
             clusters.decals == state.bound_clusters.decals && reflection_history == state.bound_reflection_history &&
             probes.probes == state.bound_probes.probes && probes.atlas == state.bound_probes.atlas &&
-            clusters.probe_clusters == state.bound_clusters.probe_clusters &&
-            clusters.probe_indices == state.bound_clusters.probe_indices && shadow_map == state.bound_shadow_map &&
-            shadow_sampler == state.bound_shadow_sampler && shadow_atlas == state.bound_shadow_atlas &&
-            shadow_tiles == state.bound_shadow_tiles && virtual_shadow == state.bound_virtual_shadow &&
-            shadow_transmittance == state.bound_shadow_transmittance &&
+            shadow_map == state.bound_shadow_map && shadow_sampler == state.bound_shadow_sampler &&
+            shadow_atlas == state.bound_shadow_atlas && shadow_tiles == state.bound_shadow_tiles &&
+            virtual_shadow == state.bound_virtual_shadow && shadow_transmittance == state.bound_shadow_transmittance &&
             clusters.params == state.bound_clusters.params && clusters.clusters == state.bound_clusters.clusters &&
             clusters.indices == state.bound_clusters.indices)
         {
@@ -838,10 +832,6 @@ namespace rendering_engine
         probe_atlas_slot.kind = gpu::binding_kind::texture;
         probe_atlas_slot.texture_value = probes.atlas;
         frame_bind_group_descriptor.entries.push_back(probe_atlas_slot);
-        frame_bind_group_descriptor.entries.push_back(cluster_slot(
-            reflection_probe_clusters_binding, gpu::binding_kind::storage_buffer, clusters.probe_clusters));
-        frame_bind_group_descriptor.entries.push_back(
-            cluster_slot(reflection_probe_indices_binding, gpu::binding_kind::storage_buffer, clusters.probe_indices));
 
         // The decal atlas is the renderer's, published while a decal needs
         // it; before that the pass's empty array stands in, which no

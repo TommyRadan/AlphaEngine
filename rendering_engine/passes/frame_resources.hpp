@@ -292,17 +292,14 @@ namespace rendering_engine
         gpu::buffer clusters{};
 
         // The index list: each cluster's local light indices, then, past
-        // every cluster's lights, each cluster's decal indices.
+        // every cluster's lights, each cluster's decal indices, then, past
+        // every cluster's decals, each cluster's reflection probe count and
+        // indices, in the order a fragment blends them
+        // (light_cluster_probe_block, lighting/light_clusters.hpp).
         gpu::buffer indices{};
 
         // The local lights the clusters were assigned from.
         uint32_t light_count{0};
-
-        // Each cluster's offset and count in @ref probe_indices (uvec2),
-        // and the list of the reflection probes each cluster blends, in
-        // the order a fragment blends them.
-        gpu::buffer probe_clusters{};
-        gpu::buffer probe_indices{};
 
         // The view's decals (gpu_decal records, decals/packed_decals.hpp),
         // in blend order; each cluster lists them in @ref indices after
