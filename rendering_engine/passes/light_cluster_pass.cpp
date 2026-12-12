@@ -63,17 +63,6 @@ namespace rendering_engine
                                    gpu::buffer_usage_storage,
                                    gpu::buffer_usage_hint::static_data,
                                    "light clusters");
-            probe_clusters = make_buffer(gpu,
-                                         static_cast<size_t>(light_cluster_count) * 2 * sizeof(uint32_t),
-                                         gpu::buffer_usage_storage,
-                                         gpu::buffer_usage_hint::static_data,
-                                         "reflection probe clusters");
-            probe_indices = make_buffer(gpu,
-                                        static_cast<size_t>(light_cluster_count) * max_reflection_probes_per_cluster *
-                                            sizeof(uint32_t),
-                                        gpu::buffer_usage_storage,
-                                        gpu::buffer_usage_hint::static_data,
-                                        "reflection probe cluster indices");
             reserve_decals(1, 1);
         }
 
@@ -107,9 +96,13 @@ namespace rendering_engine
                     gpu.destroy(indices);
                 }
                 decals_per_cluster = std::bit_ceil(per_cluster);
+                // Each cluster's lights, then its decals, then its probe
+                // block (light_cluster_probe_block), in one list, so a lit
+                // fragment stage reaches one storage buffer for all three.
                 indices = make_buffer(gpu,
-                                      static_cast<size_t>(light_cluster_count) *
-                                          (lights_per_cluster + decals_per_cluster) * sizeof(uint32_t),
+                                      light_cluster_index_words(
+                                          lights_per_cluster, decals_per_cluster, max_reflection_probes_per_cluster) *
+                                          sizeof(uint32_t),
                                       gpu::buffer_usage_storage,
                                       gpu::buffer_usage_hint::static_data,
                                       "light cluster indices");
@@ -147,10 +140,6 @@ namespace rendering_engine
                 buffer_slot(gpu::shader_bindings::light_cluster_indices, gpu::binding_kind::storage_buffer, indices));
             group_descriptor.entries.push_back(
                 buffer_slot(gpu::shader_bindings::reflection_probes, gpu::binding_kind::storage_buffer, probes));
-            group_descriptor.entries.push_back(buffer_slot(
-                gpu::shader_bindings::reflection_probe_clusters, gpu::binding_kind::storage_buffer, probe_clusters));
-            group_descriptor.entries.push_back(buffer_slot(
-                gpu::shader_bindings::reflection_probe_indices, gpu::binding_kind::storage_buffer, probe_indices));
             group_descriptor.entries.push_back(
                 buffer_slot(gpu::shader_bindings::decals, gpu::binding_kind::storage_buffer, decals));
             bind_group = gpu.create_bind_group(group_descriptor);
@@ -163,7 +152,7 @@ namespace rendering_engine
             {
                 device->destroy(bind_group);
             }
-            for (gpu::buffer buffer : {params, bounds, clusters, indices, probe_clusters, probe_indices, decals})
+            for (gpu::buffer buffer : {params, bounds, clusters, indices, decals})
             {
                 if (buffer.valid())
                 {
@@ -180,8 +169,6 @@ namespace rendering_engine
         gpu::buffer bounds{};
         gpu::buffer clusters{};
         gpu::buffer indices{};
-        gpu::buffer probe_clusters{};
-        gpu::buffer probe_indices{};
         gpu::buffer decals{};
         uint32_t lights_per_cluster{1};
         uint32_t decal_capacity{0};
@@ -222,10 +209,6 @@ namespace rendering_engine
             compute_entry(gpu::shader_bindings::light_cluster_indices, gpu::binding_kind::storage_buffer));
         layout_descriptor.entries.push_back(
             compute_entry(gpu::shader_bindings::reflection_probes, gpu::binding_kind::storage_buffer));
-        layout_descriptor.entries.push_back(
-            compute_entry(gpu::shader_bindings::reflection_probe_clusters, gpu::binding_kind::storage_buffer));
-        layout_descriptor.entries.push_back(
-            compute_entry(gpu::shader_bindings::reflection_probe_indices, gpu::binding_kind::storage_buffer));
         layout_descriptor.entries.push_back(
             compute_entry(gpu::shader_bindings::decals, gpu::binding_kind::storage_buffer));
         m_layout = gpu.create_bind_group_layout(layout_descriptor);
@@ -331,8 +314,6 @@ namespace rendering_engine
         clusters.clusters = state.clusters;
         clusters.indices = state.indices;
         clusters.light_count = light_count;
-        clusters.probe_clusters = state.probe_clusters;
-        clusters.probe_indices = state.probe_indices;
         clusters.decals = state.decals;
         clusters.decal_count = decal_count;
         ctx.resources->publish(frame_resources::light_clusters, clusters);

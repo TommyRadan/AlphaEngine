@@ -358,5 +358,9 @@ namespace rendering_engine
         uint32_t m_member_count{0};
         uint32_t m_slot_count{0};
         std::vector<gpu_cull_batch> m_frame_batches;
+        // Records at their slots, each slot's draw index pushed (a device that honours no first instance,
+        // gpu::device_features::indirect_first_instance), and the draw index of each slot.
+        bool m_fixed_slots{false};
+        std::vector<uint32_t> m_slot_draw_index;
     };
 } // namespace rendering_engine

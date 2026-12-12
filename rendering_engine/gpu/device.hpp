@@ -68,6 +68,11 @@ namespace rendering_engine::gpu
         // runner).
         bool software_adapter{false};
 
+        // Ask the WebGPU adapter for WebGPU's default limits and no optional
+        // feature, the tier every browser's WebGPU gives, instead of all it
+        // has.
+        bool core_limits{false};
+
         debug_layer_mode debug_layer{debug_layer_mode::automatic};
     };
 
@@ -115,6 +120,12 @@ namespace rendering_engine::gpu
         // record up to its maximum, which the caller keeps zero-instance past
         // the count.
         bool draw_indirect_count{false};
+        // An indirect record's first instance is honoured, which the GPU
+        // culling names each record's draw by. WebGPU's is the optional
+        // indirect-first-instance; without it a record with a first
+        // instance above 0 draws nothing, and the culling writes each
+        // record at its own slot and names its draw by a pushed index.
+        bool indirect_first_instance{true};
         bool geometry_shader{false};
         bool tessellation_shader{false};
         // @c polygon_mode::line / @c point (Vulkan's fillModeNonSolid).

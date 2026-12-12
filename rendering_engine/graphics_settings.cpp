@@ -63,6 +63,18 @@ namespace rendering_engine
         return "unknown";
     }
 
+    const char* webgpu_limits_name(webgpu_limits limits) noexcept
+    {
+        switch (limits)
+        {
+        case webgpu_limits::adapter:
+            return "adapter";
+        case webgpu_limits::core:
+            return "core";
+        }
+        return "unknown";
+    }
+
     const char* debug_layer_mode_name(gpu::debug_layer_mode mode) noexcept
     {
         switch (mode)

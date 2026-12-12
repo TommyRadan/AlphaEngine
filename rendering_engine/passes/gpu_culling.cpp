@@ -22,6 +22,7 @@
 #include <rendering_engine/gpu/texture.hpp>
 #include <rendering_engine/passes/depth_pyramid.hpp>
 #include <rendering_engine/render_feature_plan.hpp>
+#include <rendering_engine/renderables/draw_data.hpp>
 
 namespace
 {
@@ -107,6 +108,11 @@ namespace rendering_engine
 
         m_cull_shader = compile(gpu, "passes/gpu_cull.hlsl");
         m_compact_shader = compile(gpu, "passes/gpu_cull_compact.hlsl");
+        m_fixed_slots = !gpu.features().indirect_first_instance;
+        if (m_fixed_slots)
+        {
+            LOG_INF("%s: the device honours no first instance; each record is drawn at its slot", m_name);
+        }
         m_clusters_shader = compile(gpu, "passes/gpu_cull_clusters.hlsl");
 
         const auto entry = [](uint32_t binding, gpu::binding_kind kind)
@@ -346,6 +352,23 @@ namespace rendering_engine
         m_member_count = static_cast<uint32_t>(members.size());
         m_slot_count = plan.record_count();
         m_frame_batches.assign(batches.begin(), batches.end());
+        // A device that honours no first instance keeps each record at its
+        // slot, whose draw the pass names by the index of its member's draw:
+        // a member's slots follow one another, one per cluster, or one.
+        m_slot_draw_index.clear();
+        if (m_fixed_slots)
+        {
+            m_slot_draw_index.reserve(m_slot_count);
+            for (const gpu_cull_member& member : members)
+            {
+                m_slot_draw_index.insert(
+                    m_slot_draw_index.end(), std::max(member.cluster_count, 1u), member.draw_index);
+            }
+            for (gpu_cull_batch& batch : m_frame_batches)
+            {
+                batch.fixed_slots = 1;
+            }
+        }
 
         ensure(m_members,
                m_members_capacity,
@@ -394,9 +417,9 @@ namespace rendering_engine
         {
             gpu.write_buffer(m_members, members.data(), members.size_bytes());
         }
-        if (!batches.empty())
+        if (!m_frame_batches.empty())
         {
-            gpu.write_buffer(m_batches, batches.data(), batches.size_bytes());
+            gpu.write_buffer(m_batches, m_frame_batches.data(), m_frame_batches.size() * sizeof(gpu_cull_batch));
         }
 
         m_views = gpu_cull_views{};
@@ -588,6 +611,24 @@ namespace rendering_engine
     void gpu_culling::draw(gpu::render_pass_encoder& encoder, uint32_t batch, uint32_t record_set) const
     {
         const gpu_cull_batch& entry = m_frame_batches[batch];
+        if (m_fixed_slots)
+        {
+            // Each slot's record is drawn on its own, its draw named by the
+            // pushed index; a slot the culling dropped draws no instance.
+            const gpu::push_constant_range range = per_draw_push_constant_range();
+            uint32_t pushed = no_draw_index;
+            for (uint32_t slot = entry.first_record; slot < entry.first_record + entry.record_count; ++slot)
+            {
+                const per_draw_push push{m_slot_draw_index[slot]};
+                if (push.draw_index != pushed)
+                {
+                    encoder.push_constants(range.stages, range.offset, range.size, &push);
+                    pushed = push.draw_index;
+                }
+                encoder.draw_indexed_indirect(m_records[record_set], static_cast<std::size_t>(slot) * record_stride);
+            }
+            return;
+        }
         encoder.draw_indexed_indirect_count(m_records[record_set],
                                             static_cast<std::size_t>(entry.first_record) * record_stride,
                                             m_counts[record_set],

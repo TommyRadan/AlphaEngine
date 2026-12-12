@@ -119,7 +119,10 @@ namespace rendering_engine
         uint32_t view{0};
         uint32_t record_count{0};
         uint32_t vertex_words{0};
-        std::array<uint32_t, 2> padding{};
+        // 1 where the records stay at their slots (@c CullBatch::fixedSlots), set by the GPU culling on a device
+        // that honours no first instance.
+        uint32_t fixed_slots{0};
+        uint32_t padding{0};
     };
 
     static_assert(sizeof(gpu_cull_batch) == 32, "a cull batch is two uvec4s");

@@ -3,6 +3,7 @@
 
 #include <doctest/doctest.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -123,4 +124,16 @@ TEST_CASE("light clusters: the bounds follow the packed order, an unbounded ligh
     CHECK(bounds[2].z < 5.0f);
     CHECK(bounds[2].w > 0.0f);
     CHECK(bounds[2].w <= 4.0f);
+}
+
+TEST_CASE("light clusters: the probe blocks follow every cluster's lights and decals in one index list")
+{
+    namespace re = rendering_engine;
+    // Past the lights and the decals of every cluster, each cluster's probe count and its probes.
+    CHECK(re::light_cluster_probe_block(0, 16, 4, 8) == re::light_cluster_count * 20u);
+    CHECK(re::light_cluster_probe_block(1, 16, 4, 8) == re::light_cluster_count * 20u + 9u);
+    // The blocks of neighbouring clusters touch without overlapping, and the last ends the list.
+    CHECK(re::light_cluster_probe_block(re::light_cluster_count - 1u, 16, 4, 8) + 9u ==
+          re::light_cluster_index_words(16, 4, 8));
+    CHECK(re::light_cluster_index_words(16, 4, 8) == std::size_t{re::light_cluster_count} * (16u + 4u + 9u));
 }

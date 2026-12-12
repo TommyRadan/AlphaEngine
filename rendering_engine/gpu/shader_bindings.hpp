@@ -198,13 +198,11 @@ namespace rendering_engine::gpu::shader_bindings
 
     // Set 0 as well, published by the renderer and the light cluster pass
     // and bound by the scene pass: the view's ready reflection probes (a
-    // storage buffer of their records), the atlas their captures live in,
-    // and each cluster's list of them (offset and count, and the indices),
-    // which the cluster pass writes in a set 0 of its own at these numbers.
+    // storage buffer of their records) and the atlas their captures live
+    // in; each cluster's list of them is in the light cluster index list
+    // (light_cluster_indices), which the cluster pass writes.
     constexpr uint32_t reflection_probes = 15;
     constexpr uint32_t reflection_probe_atlas = 16;
-    constexpr uint32_t reflection_probe_clusters = 17;
-    constexpr uint32_t reflection_probe_indices = 18;
 
     // Set 0, published by the light cluster pass and the renderer and bound
     // by the scene pass: the view's decal records, which the cluster pass's

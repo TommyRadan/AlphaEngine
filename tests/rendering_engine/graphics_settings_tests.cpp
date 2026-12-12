@@ -144,6 +144,23 @@ TEST_CASE("graphics settings: the backend, the d3d12 adapter and the d3d12 debug
     }
 }
 
+TEST_CASE("graphics settings: the webgpu device asks for the adapter's limits, or the core tier")
+{
+    using rendering_engine::webgpu_limits;
+
+    registered_graphics s;
+    CHECK(s.graphics.webgpu_device_limits == webgpu_limits::adapter);
+    s.apply_command_line({"--webgpu-limits", "core"});
+    CHECK(s.graphics.webgpu_device_limits == webgpu_limits::core);
+    s.apply_command_line({"--webgpu-limits", "most"});
+    CHECK(s.graphics.webgpu_device_limits == webgpu_limits::core);
+    s.registry.apply_environment(
+        [](const char* name) -> const char*
+        { return std::string_view(name) == "ALPHAENGINE_WEBGPU_LIMITS" ? "Adapter" : nullptr; });
+    CHECK(s.graphics.webgpu_device_limits == webgpu_limits::adapter);
+    CHECK(s.registry.help_lines_for("graphics").find("--webgpu-limits <l>") != std::string::npos);
+}
+
 TEST_CASE("graphics settings: the backend names metal, by any case, the default on apple platforms")
 {
     registered_graphics s;

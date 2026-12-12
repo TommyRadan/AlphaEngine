@@ -15,7 +15,9 @@
 // task, the member and the cluster among the member's, and the batch's
 // mesh-task launch, which a mesh pipeline draws the batch's kept clusters
 // with (include/lit_vertex.hlsli): a workgroup per task, in rows of
-// MESH_LAUNCH_ROW, the task count in w.
+// MESH_LAUNCH_ROW, the task count in w. On a device that honours no first
+// instance (CullBatch::fixedSlots) each record stays at its slot instead,
+// with firstInstance 0, and a dropped slot's record is empty.
 
 #include "include/gpu_cull.hlsli"
 
@@ -71,8 +73,12 @@ void cs_main(uint3 group_id : SV_GroupID, uint3 local_id : SV_GroupThreadID)
             s_scan[lane] += add;
             GroupMemoryBarrierWithGroupSync();
         }
-        uint position = written + s_scan[lane] - kept;
+        uint position = batch.fixedSlots != 0u ? slot : written + s_scan[lane] - kept;
         uint total = s_scan[WIDTH - 1u];
+        if (kept == 0u && batch.fixedSlots != 0u && slot < batch.recordCount)
+        {
+            records[batch.firstRecord + slot] = (IndirectRecord)0;
+        }
         if (kept != 0u)
         {
             CullMember member = members[verdict - 1u];
@@ -89,7 +95,7 @@ void cs_main(uint3 group_id : SV_GroupID, uint3 local_id : SV_GroupThreadID)
             }
             record.instanceCount = 1u;
             record.vertexOffset = member.baseVertex;
-            record.firstInstance = member.drawIndex;
+            record.firstInstance = batch.fixedSlots != 0u ? 0u : member.drawIndex;
             records[batch.firstRecord + position] = record;
             tasks[batch.firstRecord + position] = uint2(verdict - 1u, local);
             InterlockedAdd(s_triangles, record.indexCount / 3u);
@@ -99,7 +105,7 @@ void cs_main(uint3 group_id : SV_GroupID, uint3 local_id : SV_GroupThreadID)
         GroupMemoryBarrierWithGroupSync();
     }
 
-    for (uint rest = written + lane; rest < batch.recordCount; rest += WIDTH)
+    for (uint rest = written + lane; batch.fixedSlots == 0u && rest < batch.recordCount; rest += WIDTH)
     {
         records[batch.firstRecord + rest] = (IndirectRecord)0;
     }

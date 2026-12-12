@@ -159,6 +159,7 @@ namespace runtime
         {
             rendering_engine::gpu::device_options options{};
             options.software_adapter = graphics.adapter == rendering_engine::d3d12_adapter::warp;
+            options.core_limits = graphics.webgpu_device_limits == rendering_engine::webgpu_limits::core;
             options.debug_layer = graphics.debug_layer;
             return options;
         }
