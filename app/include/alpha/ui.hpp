@@ -4,7 +4,8 @@
 /**
  * @file ui.hpp
  * @brief Screen-space UI: panels and labels, the UI material, the layout helpers, the window whose size they lay
- * out against, and UI documents with the widgets built from them, found by name.
+ * out against, UI documents with the widgets built from them, found by name, and the accessibility tree of the UI
+ * shown with the screen-reader bridge a game plugs a reader of its own into (engine_services::accessibility).
  *
  * @par Stability
  * Unstable: may change in a minor release (app/CLAUDE.md).
@@ -21,12 +22,24 @@
 #include <rendering_engine/ui/layout_rect.hpp>
 #include <rendering_engine/ui/panel.hpp>
 #include <rendering_engine/ui/widgets.hpp>
+#include <runtime/accessibility_bridge.hpp>
+#include <runtime/ui_accessibility.hpp>
 #include <runtime/ui_instance.hpp>
 
 namespace alpha
 {
     using platform::window;
     using rendering_engine::ui_material;
+    using runtime::accessibility_action;
+    using runtime::accessibility_action_kind;
+    using runtime::accessibility_bridge;
+    using runtime::accessibility_node;
+    using runtime::accessibility_politeness;
+    using runtime::accessibility_role;
+    using runtime::accessibility_service;
+    using runtime::accessibility_tree;
+    using runtime::accessibility_update;
+    using runtime::accessibility_update_node;
     using runtime::instantiate_ui;
     using runtime::load_ui_document;
     using runtime::ui_instance;

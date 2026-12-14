@@ -47,6 +47,7 @@
 #include <rendering_engine/ui/layout_rect.hpp>
 #include <rendering_engine/ui/panel.hpp>
 #include <rendering_engine/ui/widgets.hpp>
+#include <runtime/accessibility_bridge.hpp>
 #include <runtime/components/ui_anchor_component.hpp>
 #include <runtime/components/ui_document_component.hpp>
 #include <runtime/components/ui_element_component.hpp>
@@ -1906,4 +1907,26 @@ void runtime::scripting::bind_ui(script_host::state& host)
                             }
                         });
         }));
+
+    // What a screen reader says: an announcement, polite unless asked to be assertive.
+    sol::table accessibility_table = host.lua.create_named_table("accessibility");
+    accessibility_table.set_function(
+        "announce",
+        [owner](const std::string& text, sol::optional<std::string> politeness)
+        {
+            if (owner->services == nullptr || owner->services->accessibility == nullptr)
+            {
+                raise("accessibility.announce needs a running engine");
+            }
+            runtime::accessibility_politeness level = runtime::accessibility_politeness::polite;
+            if (politeness && *politeness == "assertive")
+            {
+                level = runtime::accessibility_politeness::assertive;
+            }
+            else if (politeness && *politeness != "polite")
+            {
+                raise("accessibility.announce takes \"polite\" or \"assertive\", not '" + *politeness + "'");
+            }
+            owner->services->accessibility->announce(text, level);
+        });
 }

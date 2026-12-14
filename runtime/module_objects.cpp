@@ -20,6 +20,7 @@
 #include <rendering_engine/passes/pass.hpp>
 #include <rendering_engine/renderables/mesh_source.hpp>
 #include <rendering_engine/renderer.hpp>
+#include <runtime/accessibility_bridge.hpp>
 #include <runtime/component.hpp>
 #include <runtime/components/behavior_component.hpp>
 #include <runtime/components/behavior_tree_component.hpp>
@@ -334,6 +335,22 @@ namespace runtime
                     if (in_image(&typeid(held)))
                     {
                         left.push_back(std::string{"render pass '"} + held.name() + "' (" + typeid(held).name() + ")");
+                    }
+                });
+        }
+        if (services.accessibility != nullptr)
+        {
+            // A screen-reader bridge the image's code made: its type, its
+            // virtual table or the control block that releases it.
+            services.accessibility->for_each_bridge(
+                [&](const std::shared_ptr<accessibility_bridge>& bridge)
+                {
+                    const accessibility_bridge& held = *bridge;
+                    const void* releases = control_block_code(bridge);
+                    if (in_image(&typeid(held)) || in_image(virtual_table_of(held)) ||
+                        (releases != nullptr && in_image(releases)))
+                    {
+                        left.push_back(std::string{"accessibility bridge ("} + typeid(held).name() + ")");
                     }
                 });
         }

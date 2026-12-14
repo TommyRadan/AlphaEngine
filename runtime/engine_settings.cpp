@@ -139,6 +139,17 @@ namespace runtime
                 });
         }
 
+        void register_accessibility(core::settings_registry& registry, accessibility_settings& accessibility)
+        {
+            core::typed_section<accessibility_settings> section =
+                core::add_typed_section(registry, "accessibility", accessibility);
+            section.add_text("log", &accessibility_settings::log_path)
+                .with_env("ALPHAENGINE_ACCESSIBILITY_LOG")
+                .with_cli("--accessibility-log")
+                .with_help("  --accessibility-log <file>\n"
+                           "                           write what a screen reader would be told, frame by frame\n");
+        }
+
         void register_time(core::settings_registry& registry, time_settings& time)
         {
             core::typed_section<time_settings> section = core::add_typed_section(registry, "time", time);
@@ -359,6 +370,7 @@ namespace runtime
         register_audio_middleware(registry, out.audio_middleware);
 #endif
         register_content_and_diagnostics(registry, out.content, out.diagnostics);
+        register_accessibility(registry, out.accessibility);
         register_time(registry, out.time);
         register_scripting(registry, out.scripting);
 #if ALPHA_WITH_NETWORKING

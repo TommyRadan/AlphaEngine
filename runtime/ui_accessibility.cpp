@@ -475,9 +475,10 @@ namespace runtime
                     made.focused = (entry->states & ui::widget_state::focus) != 0;
                     made.selected = (entry->states & ui::widget_state::selected) != 0;
                     made.focusable = ui::is_interactive(source.kind) && !made.disabled;
+                    // To the pixel: a widget easing by fractions of one tells a reader nothing new.
                     const ui::rect bounds = entry->rect.resolve(m_area);
-                    made.bounds_min = bounds.min;
-                    made.bounds_max = bounds.max;
+                    made.bounds_min = {std::round(bounds.min.x), std::round(bounds.min.y)};
+                    made.bounds_max = {std::round(bounds.max.x), std::round(bounds.max.y)};
                 }
                 const std::size_t index = m_tree.nodes.size();
                 m_tree.nodes.push_back(std::move(made));
@@ -685,8 +686,10 @@ namespace runtime
         into.revision = mix_value(into.revision == 0 ? k_fnv_offset : into.revision, tree.revision);
     }
 
-    accessibility_tree
-    collect_accessibility_tree(scene_manager& scenes, const ui_screens* screens, const localization* strings)
+    accessibility_tree collect_accessibility_tree(scene_manager& scenes,
+                                                  const ui_screens* screens,
+                                                  const localization* strings,
+                                                  std::vector<accessibility_target>* targets)
     {
         accessibility_text text;
         if (strings != nullptr)
@@ -702,8 +705,11 @@ namespace runtime
                     const node_handle handle = holder.handle();
                     for (std::size_t slot = 0; slot < component.documents.size(); ++slot)
                     {
-                        const ui_document_state& document = *component.documents[slot];
-                        if (document.closed || (screens != nullptr && !screens->accepts(document)))
+                        ui_document_state& document = *component.documents[slot];
+                        // A hidden anchored document (a nameplate behind the camera) shows nothing to tell, as it
+                        // takes no pointer or focus.
+                        if (document.closed || (document.anchor && !document.anchor->shown) ||
+                            (screens != nullptr && !screens->accepts(document)))
                         {
                             continue;
                         }
@@ -711,7 +717,15 @@ namespace runtime
                         std::uint64_t key = mix_value(k_fnv_offset, handle.slot);
                         key = mix_value(key, handle.generation);
                         key = mix_value(key, slot);
-                        append_accessibility_tree(out, build_accessibility_tree(document, key, text));
+                        const accessibility_tree tree = build_accessibility_tree(document, key, text);
+                        if (targets != nullptr)
+                        {
+                            for (const accessibility_node& node : tree.nodes)
+                            {
+                                targets->push_back({&document, node.widget});
+                            }
+                        }
+                        append_accessibility_tree(out, tree);
                     }
                 });
         }

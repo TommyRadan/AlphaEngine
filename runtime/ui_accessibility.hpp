@@ -54,8 +54,9 @@
  *
  * The engine's tree (@ref collect_accessibility_tree) holds every document
  * of every scene in the order the pointer visits them, without the
- * documents a modal screen of the screen stack covers (runtime/ui_screens.hpp)
- * or a screen being popped; Lua reads it as @c ui.accessibility_tree().
+ * documents a modal screen of the screen stack covers (runtime/ui_screens.hpp),
+ * a screen being popped or an anchored document that is hidden
+ * (runtime/components/ui_anchor_component.hpp); Lua reads it as @c ui.accessibility_tree().
  */
 
 #pragma once
@@ -176,13 +177,23 @@ namespace runtime
     /** @brief Appends @p tree's nodes to @p into, as roots after its own, its focus order after its own. */
     ALPHA_API void append_accessibility_tree(accessibility_tree& into, const accessibility_tree& tree);
 
+    /** @brief Where a node of the engine's tree comes from: its document and its widget's name there. */
+    struct accessibility_target
+    {
+        ui_document_state* document{nullptr};
+        std::string widget;
+    };
+
     /**
      * @brief The engine's tree: every document shown in the scenes of
      *        @p scenes, but those a modal screen of @p screens covers or a
      *        popped screen's, each keyed by its node, its text keys read
-     *        through @p strings (either may be null).
+     *        through @p strings (either may be null). With @p targets, also
+     *        each node's document and widget, by the node's index, for an
+     *        action a reader takes on it.
      */
     ALPHA_API accessibility_tree collect_accessibility_tree(scene_manager& scenes,
                                                             const ui_screens* screens,
-                                                            const localization* strings);
+                                                            const localization* strings,
+                                                            std::vector<accessibility_target>* targets = nullptr);
 } // namespace runtime
