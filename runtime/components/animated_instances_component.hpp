@@ -152,7 +152,9 @@ namespace runtime
          *        instances then keep time with nothing drawn or handed.
          *        @p reference names the texture's upload in the asset cache, so
          *        crowds of one texture share it; each call without one uploads
-         *        it apart.
+         *        it apart. The characters a copy is handed to hold in place on
+         *        the new clips; with another model, every copy goes back to
+         *        the draw and the pool is spawned again from it.
          */
         void set_sources(std::shared_ptr<const assets::animation_texture> texture,
                          std::shared_ptr<const rendering_engine::gltf_model> model,
@@ -289,7 +291,13 @@ namespace runtime
         void place_character(node& owner, std::size_t index);
         // Has a character's animator take each clip's drift off the skin's
         // root joint, as a texture baked in place does.
+        // An empty texture, or one not baked in place, holds nothing.
         void hold_in_place(animator_component& animator) const;
+        // The model's joint the bake held in place, by its node's index;
+        // animation::no_joint without one.
+        std::size_t root_joint() const;
+        // Destroys the character pool's nodes.
+        void destroy_characters();
         // Gives each copy whose character something destroyed back to the draw.
         void free_dead_characters();
         void take_back(std::size_t index);
