@@ -683,8 +683,12 @@
  *   @c unassign_gamepad(), @c gamepad_id() (@c nil when none), @c listen(name,
  *   is_axis) (rebinds @c name to the next input one of the player's own
  *   devices reports; poll @c listening() rather than a callback, since the
- *   capture can land long after the script that started it returned) and
- *   @c cancel_listen(); and @c simulate, input pressed by the script as a
+ *   capture can land long after the script that started it returned),
+ *   @c cancel_listen() and @c reset_bindings() (drops the player's rebinds,
+ *   back to the bindings every player shares); @c save_bindings() writes
+ *   every player's rebinds where the engine reads them back at start
+ *   (@c runtime::input_bindings_file; false when it cannot); and
+ *   @c simulate, input pressed by the script as a
  *   player presses it (core/input_simulation.hpp), queued on the event bus
  *   and taken in the next frame's input stage by the actions, the device
  *   used last, a pending listen and the UI: @c press(control[, gamepad])
@@ -1001,6 +1005,17 @@
  *   states, its @c widget, its @c parent and its @c children),
  *   @c by_widget, @c by_id, @c roots, @c focus_order, @c focused and
  *   @c revision.
+ * - @c settings — the engine's settings by key, @c "<section>.<field>" as
+ *   the settings file nests them (@c "graphics.render_scale"):
+ *   @c get(key) (a boolean, a number or a string; an error for an unknown
+ *   key), @c set(key, value) (held to the field's type and range as a
+ *   settings file's value is; false, logged, when refused) and
+ *   @c save(section) (writes the fields of the section @c set changed into
+ *   the user's settings file, keeping the rest of it, which the next start
+ *   reads; false when there is none). A change reaches what reads the
+ *   settings as it runs; what reads them as it starts (the renderer's
+ *   scale, the window's size, the audio's buses: @c audio.save_settings
+ *   saves those) takes it at the next start.
  * - @c localization — the game's text in every locale its string tables
  *   hold (runtime/localization.hpp): @c text(key), the key's text in the
  *   current locale, else the default locale's, else the key itself;

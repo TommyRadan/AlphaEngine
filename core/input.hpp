@@ -385,6 +385,13 @@ namespace core
          *         rebind_action. */
         void rebind_axis(int player, std::string_view name, std::vector<axis_binding> bindings);
 
+        /**
+         * @brief Drops @p player's rebinds: each action and axis @ref rebind_action / @ref rebind_axis replaced (or a
+         *        load of saved rebinds will replace) goes back to the bindings @ref bind_action / @ref bind_axis
+         *        registered for every player, so @ref save_user_bindings writes none of them for @p player.
+         */
+        void reset_bindings(int player);
+
         /** @brief Pushes @p context onto the stack; it becomes the top and its rules apply from this call on. */
         void push_context(input_context context);
 
@@ -669,6 +676,9 @@ namespace core
         std::vector<player_data> m_players;
         std::unordered_map<std::string, std::vector<std::string>> m_binding_overrides;
         std::unordered_map<int, pending_player_bindings> m_pending_user_bindings;
+        // The bindings bind_action / bind_axis registered for every player, which reset_bindings restores.
+        std::unordered_map<core::string_id, action_state> m_default_actions;
+        std::unordered_map<core::string_id, axis_state> m_default_axes;
         std::vector<input_context> m_context_stack;
         std::optional<listen_state> m_listen;
 

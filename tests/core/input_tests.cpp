@@ -698,6 +698,34 @@ TEST_CASE("input: an input context that blocks lower layers hides every action i
     CHECK(input.is_action_down("jump"));
 }
 
+TEST_CASE("input: a player's rebinds reset to the shared bindings, and are no longer saved")
+{
+    tests::temporary_directory directory;
+    input_fixture fixture{2};
+    core::input& input = fixture.input;
+    input.bind_action("jump", {core::action_binding::from_key(core::key_code::space)});
+    input.bind_axis("move_x", {core::axis_binding::from_key_pair(core::key_code::a, core::key_code::d)});
+    input.rebind_action(0, "jump", {core::action_binding::from_key(core::key_code::j)});
+    input.rebind_action(1, "jump", {core::action_binding::from_key(core::key_code::k)});
+    input.rebind_axis(0, "move_x", {core::axis_binding::from_key_pair(core::key_code::left, core::key_code::right)});
+    CHECK(input.prompt(0, "jump") == "key_j");
+
+    const std::uint64_t before = input.prompt_revision();
+    input.reset_bindings(0);
+    CHECK(input.prompt_revision() != before);
+    CHECK(input.prompt(0, "jump") == "key_space");
+    fixture.press(core::key_code::d);
+    CHECK(input.get_axis(0, "move_x") == doctest::Approx(1.0f));
+    // The other player keeps its own.
+    CHECK(input.prompt(1, "jump") == "key_k");
+
+    const std::filesystem::path file = directory.path() / "bindings.json";
+    REQUIRE(input.save_user_bindings(file));
+    const nlohmann::json saved = nlohmann::json::parse(tests::read_file(file));
+    CHECK(saved["players"].size() == 1);
+    CHECK(saved["players"].contains("1"));
+}
+
 TEST_CASE("input: a prompt shows the binding of the device the player used last, and follows a rebind")
 {
     input_fixture fixture;

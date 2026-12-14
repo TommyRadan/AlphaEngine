@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <span>
@@ -60,6 +61,7 @@
 #include <runtime/components/volume_component.hpp>
 #include <runtime/components/water_component.hpp>
 #include <runtime/engine_services.hpp>
+#include <runtime/engine_settings.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
 
@@ -2461,6 +2463,8 @@ namespace
             player_type.lua_state(), [source](const player_ref&) { return source->is_listening(); });
         player_type["cancel_listen"] = runtime::scripting::function_member(
             player_type.lua_state(), [source](const player_ref&) { source->cancel_listen(); });
+        player_type["reset_bindings"] = runtime::scripting::function_member(
+            player_type.lua_state(), [source](const player_ref& self) { source->reset_bindings(self.index); });
 
         sol::table input = lua.create_named_table("input");
         input["is_action_down"] = [source](const std::string& name) { return source->is_action_down(name); };
@@ -2542,6 +2546,12 @@ namespace
         input["assign_mouse"] = [source](int player) { source->assign_mouse(player); };
         input["keyboard_player"] = [source] { return source->keyboard_player(); };
         input["mouse_player"] = [source] { return source->mouse_player(); };
+        // Every player's rebinds, written where the engine reads them back at start.
+        input["save_bindings"] = [source]
+        {
+            const std::filesystem::path file = runtime::input_bindings_file();
+            return !file.empty() && source->save_user_bindings(file);
+        };
     }
 
     // The type of the one "time" value: a handle to the engine clock that

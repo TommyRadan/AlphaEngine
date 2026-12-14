@@ -438,6 +438,13 @@ namespace runtime
 #endif
 
     /**
+     * @brief The file the players' rebinds are saved to and read back from at start
+     *        (@c core::input::save_user_bindings): `input_bindings.json` in the user's preference directory;
+     *        empty when there is no preference directory.
+     */
+    ALPHA_API std::filesystem::path input_bindings_file();
+
+    /**
      * @brief Assembles the full `--help` text: the registered sections' own lines (see
      *        @c core::settings_registry::help_lines_for), interleaved with the handful of literal fragments
      *        @c core owns directly (the preamble, `--log-level` / `--settings` / `-h`, the epilogue) and the
