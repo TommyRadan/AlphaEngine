@@ -1498,6 +1498,62 @@ return controls
     fixture.engine.input->quit();
 }
 
+TEST_CASE("lua: a script presses keys and a virtual gamepad's buttons, taken at the bus's next flush")
+{
+    engine_fixture fixture;
+    fixture.engine.input->init(*fixture.engine.events, core::input_settings{});
+    runtime::lua_behavior* player = fixture.attach("player", "player.lua", R"(
+local player = { properties = { step = 0, jump = false, device = "", prompt = "", refused = "", missing = true } }
+function player:on_start()
+    input.bind_action("jump", { "key:space", "gamepad_button:south" })
+    local ok, problem = pcall(input.simulate.press, "key:no_such_key")
+    self.refused = ok and "" or tostring(problem)
+    self.missing = input.simulate.press("gamepad_button:south")
+    input.simulate.press("key:space")
+end
+function player:on_update(dt)
+    self.step = self.step + 1
+    self.jump = input.is_action_down("jump")
+    self.device = input.last_device()
+    self.prompt = input.prompt("jump")
+    if self.step == 2 then
+        input.simulate.release("key:space")
+        self.pad = input.simulate.connect_gamepad("playstation")
+    elseif self.step == 3 then
+        input.simulate.press("gamepad_button:south", self.pad)
+    elseif self.step == 4 then
+        input.simulate.release("gamepad_button:south", self.pad)
+        input.simulate.disconnect_gamepad(self.pad)
+    end
+end
+return player
+)");
+    REQUIRE(player != nullptr);
+    // The engine flushes the bus in the input stage, before the update.
+    const auto frame = [&fixture]
+    {
+        fixture.engine.events->flush();
+        fixture.frame();
+    };
+    frame();
+    CHECK_FALSE(player->has_failed());
+    CHECK(text(*player, "refused").find("key:no_such_key") != std::string::npos);
+    CHECK_FALSE(flag(*player, "missing"));
+    CHECK_FALSE(flag(*player, "jump"));
+    frame();
+    CHECK(flag(*player, "jump"));
+    CHECK(text(*player, "prompt") == "key_space");
+    frame();
+    CHECK_FALSE(flag(*player, "jump"));
+    frame();
+    CHECK(flag(*player, "jump"));
+    CHECK(text(*player, "device") == "gamepad");
+    CHECK(text(*player, "prompt") == "playstation_south");
+    frame();
+    CHECK_FALSE(flag(*player, "jump"));
+    fixture.engine.input->quit();
+}
+
 TEST_CASE("lua: input.touches lists the fingers of the last frame, and touch can stop driving the mouse")
 {
     engine_fixture fixture;

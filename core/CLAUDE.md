@@ -55,6 +55,7 @@ It holds:
   a press another reader takes, the UI's, reaches no binding: `set_pointer_claim` and `set_key_claim` are asked on each mouse button and key press, and a press claimed, and its release, are left out;
   `touches` lists the fingers on the window during the last rendered frame (`touch_point`: id, position, motion, pressed, released), latched by `end_frame`, a finger the UI claims as it touches down left out,
   and the mouse the OS makes from the first finger drives gameplay's cursor and left button unless `set_touch_drives_mouse(false)`, the UI taking fingers as pointers of their own either way);
+- `core::input_simulator` (`core/input_simulation.hpp`: keys, the mouse and virtual gamepads pressed by code, queued on the event bus as the events the platform layer emits, so the next flush delivers them to the input and the UI as a device's; Lua's `input.simulate`, which director scripts drive menus by);
 - `core::audio` (a software mixer, voices, listeners and a clip cache, with no dependency on the renderer,
   playing and decoding through the `core::audio_output` / `core::audio_decoder` interfaces in `core/audio/audio_backend.hpp` that the engine fills with the platform's;
   the device pulls the mix on its own thread through the render function `audio_output::open` is handed, the voices belong to that thread,

@@ -1385,6 +1385,7 @@ if(ALPHAENGINE_WITH_SCRIPTING)
         ${PROJECT_SOURCE_DIR}/runtime/scripting/crowd_bindings.cpp
         ${PROJECT_SOURCE_DIR}/runtime/scripting/event_bindings.cpp
         ${PROJECT_SOURCE_DIR}/runtime/scripting/gameplay_bindings.cpp
+        ${PROJECT_SOURCE_DIR}/runtime/scripting/input_simulation_bindings.cpp
         ${PROJECT_SOURCE_DIR}/runtime/scripting/localization_bindings.cpp
         ${PROJECT_SOURCE_DIR}/runtime/scripting/lua_behavior.cpp
         ${PROJECT_SOURCE_DIR}/runtime/scripting/material_bindings.cpp

@@ -11,6 +11,7 @@ target_sources(alpha_tests PRIVATE
     event_bus_tests.cpp
     guid_tests.cpp
     half_tests.cpp
+    input_simulation_tests.cpp
     input_tests.cpp
     job_pool_tests.cpp
     log_tests.cpp

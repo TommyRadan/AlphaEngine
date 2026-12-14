@@ -1081,6 +1081,7 @@ void runtime::script_host::init(const engine_services& services)
     m_state->services = &services;
     scripting::bind_world(
         lua, *services.input, *services.time, services.settings != nullptr ? &services.settings->input : nullptr);
+    scripting::bind_input_simulation(*m_state);
 #if ALPHA_WITH_PHYSICS
     scripting::bind_physics(*m_state);
     scripting::bind_navigation(*m_state);

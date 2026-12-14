@@ -40,6 +40,7 @@ extern "C"
 #include <vector>
 
 #include <core/guid.hpp>
+#include <core/input_simulation.hpp>
 #include <core/math/dvec3.hpp>
 #include <core/os/directory_watcher.hpp>
 #include <core/subscription.hpp>
@@ -380,6 +381,13 @@ namespace runtime
         void bind_events(script_host::state& host);
 
         /**
+         * @brief Adds the @c simulate table to @c input: keys, the mouse and virtual gamepads pressed on
+         *        @p host's event bus (core/input_simulation.hpp), through a simulator @p host keeps. After
+         *        @ref bind_world; nothing without an event bus.
+         */
+        void bind_input_simulation(script_host::state& host);
+
+        /**
          * @brief Adds the UI widget methods to the node type (@c add_panel,
          *        @c add_label, @c ui) and registers the widget type, with
          *        its callbacks over @p host. After @ref bind_world.
@@ -714,6 +722,8 @@ namespace runtime
         int emit_depth{0};
         /** @brief The engine's event bus, where the engine events and the contacts come from; null for none. */
         core::event_bus* events{nullptr};
+        /** @brief What queues the input @c input.simulate presses on @ref events; null without a bus. */
+        std::unique_ptr<core::input_simulator> input_simulator;
         /** @brief The physics world the queries run on; null for none. */
         physics::world* physics{nullptr};
         /** @brief The window, for turning cursor positions into UI pixels; null for none. */

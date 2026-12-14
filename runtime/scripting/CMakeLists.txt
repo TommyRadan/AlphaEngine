@@ -11,6 +11,7 @@ target_sources(alpha_world PRIVATE
     debug_protocol.hpp
     event_bindings.cpp
     gameplay_bindings.cpp
+    input_simulation_bindings.cpp
     localization_bindings.cpp
     lua_behavior.cpp
     lua_behavior.hpp
