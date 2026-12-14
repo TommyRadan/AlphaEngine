@@ -710,7 +710,9 @@
  * - @c navigation — the navigation mesh a @c "navmesh" component gives its
  *   scene, built from the scene's colliders
  *   (runtime/navigation/navigation_world.hpp): @c ready([agent_type]);
- *   @c find_path(from, to[, filter]) (the points of the path, or @c nil);
+ *   @c find_path(from, to[, filter]) (the points of the path, or @c nil;
+ *   to a streamed world's cell that is not loaded, the walk over the loaded
+ *   mesh and then the coarse route's portals and the destination);
  *   @c plan_path(from, to[, filter]) (a table of the path's @c points, how
  *   many of them are @c detailed, walked over the loaded mesh before a
  *   streamed world's coarse route, and whether it is @c complete and

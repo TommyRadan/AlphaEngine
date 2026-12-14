@@ -95,14 +95,17 @@
  * **Paths to unloaded ground.** A path to a destination on ground that is
  * not loaded is planned over the coarse graph first, from the portals the
  * loaded mesh reaches to those of the destination's region, then walked
- * over the loaded mesh as far as the farthest portal of that route on it:
+ * over the loaded mesh as far as the farthest portal of that route it
+ * reaches (every region on the way to it loaded):
  * @ref world::find_path gives the walked part and then the route's portals
  * and the destination, and @ref world::plan_path says how much of it is
  * walked (@ref path_result::detailed) and that it ends at unloaded ground.
  * An agent sent there walks to that portal and plans again as cells stream
  * in and out, so it goes on as the ground ahead loads and arrives once its
- * destination's cell has. Without a coarse graph (no bake, or one of other
- * cells) such a path goes to the loaded ground nearest the destination.
+ * destination's cell has. Without a coarse graph (no bake, one of other
+ * cells, or one made while some cells were out, which holds their tiles as
+ * absent and no graph) such a path goes to the loaded ground nearest the
+ * destination.
  *
  * **Debug drawing.** In tools builds, @ref world::set_debug_draw draws the
  * mesh's polygon edges, its links and each agent's path to its
@@ -220,7 +223,9 @@ namespace runtime::navigation
         bool complete{false};
         /**
          * @brief Whether the destination lies on ground of a cell that is not
-         *        loaded: the path ends at the loaded ground nearest it.
+         *        loaded: the path goes on past the loaded mesh as its coarse
+         *        route (@ref detailed), or without one ends at the loaded
+         *        ground nearest the destination.
          */
         bool ends_unloaded{false};
     };

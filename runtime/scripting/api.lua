@@ -2359,7 +2359,9 @@ navigation = {}
 ---@param agent_type string?
 ---@return boolean
 function navigation.ready(agent_type) end
---- The points of the path from one point to another over the navigation mesh, or nil when there is none.
+--- The points of the path from one point to another over the navigation mesh, or nil when there is none; to a
+--- destination on a streamed world's cell that is not loaded, the path over the loaded mesh and then the portals of
+--- the world's coarse route and the destination (navigation.plan_path says how much of it is walked).
 ---@param from vec3
 ---@param to vec3
 ---@param filter navigation_filter?
@@ -2372,7 +2374,7 @@ function navigation.find_path(from, to, filter) end
 --- rest are the portals of a streamed world's coarse graph the path crosses beyond it and the destination.
 ---@field complete boolean Whether it reaches the destination, not only the ground nearest it.
 ---@field ends_unloaded boolean Whether the destination is on a streamed world's cell that is not loaded, so the path
---- ends at the loaded ground nearest it.
+--- goes on past the loaded mesh as the world's coarse route, or without one ends at the loaded ground nearest it.
 --- The path from one point to another over the navigation mesh and how it ends, or nil when there is none; a
 --- destination on a streamed world's cell that is not loaded gives the path over the loaded mesh and then the route
 --- over the world's coarse graph beyond it, or without one the path to the loaded ground nearest it.
