@@ -709,11 +709,11 @@ namespace rendering_engine
         m_field_collides = false;
         if (field != nullptr && field->ready != 0 && m_field_pipeline.valid())
         {
-            const uint32_t wanted = particle_flag_collision | particle_flag_distance_field_collision;
-            m_field_collides = std::any_of(m_frame.emitters.begin(),
-                                           m_frame.emitters.end(),
-                                           [wanted](const gpu_particle_emitter& emitter)
-                                           { return (emitter.info[2] & wanted) == wanted; });
+            constexpr uint32_t wanted = particle_flag_collision | particle_flag_distance_field_collision;
+            m_field_collides =
+                std::any_of(m_frame.emitters.begin(),
+                            m_frame.emitters.end(),
+                            [](const gpu_particle_emitter& emitter) { return (emitter.info[2] & wanted) == wanted; });
             m_field = *field;
         }
 

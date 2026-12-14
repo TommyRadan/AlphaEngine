@@ -82,6 +82,7 @@ namespace
         return samples;
     }
 
+#if ALPHA_WITH_AUDIO
     // A mono 16-bit WAV file of @p samples.
     std::string wav_of(const std::vector<float>& samples)
     {
@@ -113,6 +114,7 @@ namespace
         }
         return out;
     }
+#endif
 } // namespace
 
 TEST_CASE("visemes: every viseme and phoneme has its name and is found by it, and each phoneme shows a viseme")

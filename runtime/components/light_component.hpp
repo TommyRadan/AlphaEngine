@@ -24,7 +24,7 @@ namespace assets
 
 namespace rendering_engine
 {
-    class material;
+    struct material;
     struct render_world;
 } // namespace rendering_engine
 

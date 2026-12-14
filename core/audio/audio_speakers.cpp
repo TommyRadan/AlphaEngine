@@ -174,7 +174,18 @@ namespace core
         {
             return gains;
         }
-        std::sort(ring.begin(), ring.begin() + static_cast<std::ptrdiff_t>(count));
+        // An insertion sort of the few speakers in the ring; std::sort's threshold of sixteen
+        // elements reads past the eight a ring holds, as GCC's bounds analysis sees it.
+        for (std::size_t index = 1; index < count; ++index)
+        {
+            const std::pair<float, std::uint32_t> speaker = ring[index];
+            std::size_t at = index;
+            for (; at > 0 && speaker < ring[at - 1]; --at)
+            {
+                ring[at] = ring[at - 1];
+            }
+            ring[at] = speaker;
+        }
         const float source = std::isfinite(azimuth) ? wrapped(azimuth) : 0.0f;
         for (std::size_t index = 0; index < count; ++index)
         {

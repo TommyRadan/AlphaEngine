@@ -46,10 +46,10 @@ namespace rendering_engine
 {
     namespace gpu
     {
-        class device;
+        struct device;
     }
 
-    class mesh_asset;
+    struct mesh_asset;
 
     /** @brief A field's grid as the kernels read it, std430: 48 bytes. */
     struct gpu_distance_field_record

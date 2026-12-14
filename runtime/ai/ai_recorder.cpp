@@ -882,7 +882,9 @@ namespace runtime::ai
 
         // Finds the navigation agent's path again when its destination changed, and notes what perception
         // perceived anew, for @p agent on @p owner.
-        void observe(agent_state& agent, [[maybe_unused]] node& owner, agent_snapshot& snapshot)
+        void observe([[maybe_unused]] agent_state& agent,
+                     [[maybe_unused]] node& owner,
+                     [[maybe_unused]] agent_snapshot& snapshot)
         {
 #if ALPHA_WITH_PHYSICS
             if (const nav_agent_component* walker = owner.get_component<nav_agent_component>();

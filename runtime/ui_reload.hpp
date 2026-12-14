@@ -71,7 +71,7 @@ namespace runtime
      *        file notes), marking it for a restyle and a layout; false,
      *        changing nothing, when they do not.
      */
-    ALPHA_API bool reload_ui_document(ui_document_state& state, rendering_engine::ui::document read);
+    ALPHA_API bool reload_ui_document(ui_document_state& state, const rendering_engine::ui::document& read);
 
     /**
      * @brief Reads the UI document or stylesheet @p path (a VFS path, as a
