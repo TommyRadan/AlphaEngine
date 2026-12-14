@@ -1408,6 +1408,14 @@ function ui.reduced_motion() end
 ---@return table
 function ui.accessibility_tree() end
 
+--- What a screen reader says (runtime/accessibility_bridge.hpp).
+accessibility = {}
+
+--- Has the screen reader say text: "polite" (the default) when it is idle, "assertive" at once.
+---@param text string
+---@param politeness? "polite"|"assertive"
+function accessibility.announce(text, politeness) end
+
 --- An input event of the UI as a handler of widget:on gets it, lent for the call.
 ---@class ui_input
 ---@field type string the event's name, as widget:on takes it

@@ -40,6 +40,7 @@
 #include <rendering_engine/gpu/surface.hpp>
 #include <rendering_engine/renderer.hpp>
 #include <rendering_engine/resources/asset_cache.hpp>
+#include <runtime/accessibility_bridge.hpp>
 #include <runtime/ai/ai_recorder.hpp>
 #include <runtime/ai/env_query.hpp>
 #include <runtime/ai/smart_objects.hpp>
@@ -577,6 +578,8 @@ namespace runtime
         m_services.ui_pointer = ui_pointer.get();
         ui_screens = std::make_unique<runtime::ui_screens>();
         m_services.ui_screens = ui_screens.get();
+        accessibility = std::make_unique<runtime::accessibility_service>();
+        m_services.accessibility = accessibility.get();
         world = std::make_unique<runtime::world_streamer>(*scenes, *io, *jobs);
         m_services.world = world.get();
         gameplay = std::make_unique<runtime::gameplay::game_framework>();
@@ -597,6 +600,8 @@ namespace runtime
         m_tool_context.reset();
         gameplay.reset();
         world.reset();
+        m_services.accessibility = nullptr;
+        accessibility.reset();
         m_services.ui_screens = nullptr;
         ui_screens.reset();
         m_services.ui_pointer = nullptr;
@@ -991,6 +996,25 @@ namespace runtime
                     m_quit_requested = true;
                 }
             });
+        // A log of what a screen reader would be told, for a smoke run to check.
+        if (!settings->accessibility.log_path.empty() && m_headless)
+        {
+            // A headless run draws no frame, so the accessibility system never runs.
+            LOG_WRN("accessibility: a headless run draws no frame, so the log '%s' stays empty",
+                    settings->accessibility.log_path.c_str());
+        }
+        if (!settings->accessibility.log_path.empty())
+        {
+            auto log = std::make_shared<runtime::accessibility_log_bridge>(settings->accessibility.log_path);
+            if (log->is_open())
+            {
+                accessibility->add_bridge(std::move(log));
+            }
+            else
+            {
+                LOG_ERR("accessibility: cannot write the log '%s'", settings->accessibility.log_path.c_str());
+            }
+        }
 #if ALPHAENGINE_TOOLS
         // The recorder keeps the seconds the diagnostics settings ask for, and
         // hears the smart objects' claims, uses and releases on the bus.
@@ -1740,6 +1764,13 @@ namespace runtime
             order::render_proxies,
             always,
             [this](const frame_time&) { extract_render_proxies(*scenes); });
+        // A screen reader is told what the UI laid out just now shows, and its actions reach the widgets.
+        add(stage::render_extract,
+            "accessibility",
+            order::accessibility,
+            always,
+            [this](const frame_time&)
+            { accessibility->update(*scenes, ui_screens.get(), localization.get(), ui_pointer.get()); });
         // Texture streaming reads the proxies just written: how large each
         // mesh is drawn tells how fine the textures it samples must be.
         add(stage::render_extract,

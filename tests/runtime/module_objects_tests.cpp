@@ -4,7 +4,9 @@
 #include <doctest/doctest.h>
 
 #include <cstddef>
+#include <memory>
 #include <string>
+#include <string_view>
 #include <typeinfo>
 #include <vector>
 
@@ -13,6 +15,7 @@
 #include <core/string_id.hpp>
 #include <core/time.hpp>
 #include <rendering_engine/render_world.hpp>
+#include <runtime/accessibility_bridge.hpp>
 #include <runtime/behavior.hpp>
 #include <runtime/components/behavior_component.hpp>
 #include <runtime/engine_services.hpp>
@@ -225,6 +228,40 @@ TEST_CASE("module objects: a listener or a system whose code is in the image is 
         runtime::code_left_in_image(services, [&](const void* code) { return code == &system_type; });
     REQUIRE(found.size() == 1);
     CHECK(contains_text(found, "system 'reload_test_system'"));
+}
+
+TEST_CASE("module objects: a screen-reader bridge whose code is in the image is found")
+{
+    struct image_bridge final : runtime::accessibility_bridge
+    {
+        void update(const runtime::accessibility_update& update) override
+        {
+            (void)update;
+        }
+        void announce(std::string_view text, runtime::accessibility_politeness politeness) override
+        {
+            (void)text;
+            (void)politeness;
+        }
+    };
+    runtime::accessibility_service accessibility;
+    runtime::engine_services services;
+    services.accessibility = &accessibility;
+    auto bridge = std::make_shared<image_bridge>();
+    accessibility.add_bridge(bridge);
+
+    CHECK(runtime::code_left_in_image(services, [](const void*) { return false; }).empty());
+
+    // Its type is the image's: it is reported, and holds the image.
+    const std::type_info& bridge_type = typeid(image_bridge);
+    const std::vector<std::string> found =
+        runtime::code_left_in_image(services, [&](const void* code) { return code == &bridge_type; });
+    REQUIRE(found.size() == 1);
+    CHECK(contains_text(found, "accessibility bridge"));
+
+    // Removed, as the component that added it does as it goes, nothing is left.
+    accessibility.remove_bridge(bridge.get());
+    CHECK(runtime::code_left_in_image(services, [&](const void* code) { return code == &bridge_type; }).empty());
 }
 
 TEST_CASE("module objects: a plain function listener is found by its address")

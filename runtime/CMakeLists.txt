@@ -2,6 +2,8 @@
 # Copyright (c) 2015-2026 Tomislav Radanovic
 
 target_sources(alpha_world PRIVATE
+    accessibility_bridge.cpp
+    accessibility_bridge.hpp
     behavior.cpp
     behavior.hpp
     component.cpp

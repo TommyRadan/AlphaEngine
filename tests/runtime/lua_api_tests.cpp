@@ -2160,7 +2160,7 @@ local checker = { properties = { problems = "" } }
 local plain_tables = { "input", "physics", "audio", "events", "engine", "render", "scenes", "saves", "navigation", "prefab",
                        "assets", "materials", "log", "localization", "content", "world", "perception", "gameplay", "net",
                        "ai", "smart_objects", "ui", "music", "crowd",
-                       "dialogue", "window", "settings", "input.simulate" }
+                       "dialogue", "window", "settings", "input.simulate", "accessibility" }
 
 function checker:on_start()
     local problems = {}
@@ -2171,7 +2171,8 @@ function checker:on_start()
                       localization = localization, content = content, world = world, perception = perception,
                       gameplay = gameplay,
                       net = net, ai = ai, smart_objects = smart_objects, ui = ui, music = music, crowd = crowd,
-                      dialogue = dialogue, window = window, settings = settings }
+                      dialogue = dialogue, window = window, settings = settings,
+                      accessibility = accessibility }
     -- A dotted owner names a table inside a global one.
     local function resolve(owner)
         local table = nil

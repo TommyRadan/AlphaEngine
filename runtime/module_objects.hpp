@@ -99,6 +99,8 @@ namespace runtime
      *   more are dropped (@c core::event_bus::drop_idle_channels);
      * - the scheduler's systems (@c runtime::scheduler::visit_code);
      * - the renderer's passes;
+     * - the screen-reader bridges (@c runtime::accessibility_service::for_each_bridge),
+     *   by their type, their virtual table and the control block that releases them;
      * - the shared material of each mesh component, the mesh source of each
      *   renderable component, the light of each light component, the
      *   camera of each camera component and the element of each UI element

@@ -103,6 +103,7 @@ namespace runtime
     class content_chunks;
     struct ui_pointer;
     class ui_screens;
+    class accessibility_service;
     class world_streamer;
 } // namespace runtime
 namespace runtime::physics
@@ -424,6 +425,8 @@ namespace runtime
         std::unique_ptr<runtime::ui_pointer> ui_pointer;
         // The UI's screen stack: menus and overlays over the game's UI (runtime/ui_screens.hpp).
         std::unique_ptr<runtime::ui_screens> ui_screens;
+        // What a screen reader is told and the actions it takes (runtime/accessibility_bridge.hpp).
+        std::unique_ptr<runtime::accessibility_service> accessibility;
         // The streamed world: its cells load and unload as additive scenes
         // above around the streaming sources (runtime/world_streaming.hpp).
         std::unique_ptr<runtime::world_streamer> world;

@@ -1025,6 +1025,10 @@
  *   settings as it runs; what reads them as it starts (the renderer's
  *   scale, the window's size, the audio's buses: @c audio.save_settings
  *   saves those) takes it at the next start.
+ * - @c accessibility — what a screen reader says
+ *   (runtime/accessibility_bridge.hpp): @c announce(text, [politeness]),
+ *   @c "polite" (the default: said when the reader is idle) or
+ *   @c "assertive" (said at once).
  * - @c localization — the game's text in every locale its string tables
  *   hold (runtime/localization.hpp): @c text(key), the key's text in the
  *   current locale, else the default locale's, else the key itself;

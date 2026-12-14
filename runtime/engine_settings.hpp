@@ -194,6 +194,17 @@ namespace runtime
         unsigned int bake_lighting_seed{1};
     };
 
+    /** @brief The @c accessibility section: what a screen reader is told (runtime/accessibility_bridge.hpp). */
+    struct accessibility_settings
+    {
+        /**
+         * @brief A file the engine writes what a screen reader would be told to, frame by frame; empty for none.
+         *        Set from @c accessibility.log in settings.json, @c ALPHAENGINE_ACCESSIBILITY_LOG or
+         *        @c --accessibility-log.
+         */
+        std::string log_path;
+    };
+
     /**
      * @brief Game-time configuration, read once by @ref engine into its clock (@c core::time). Owned by
      *        @c runtime: the scheduler it paces is the world layer's.
@@ -397,6 +408,7 @@ namespace runtime
 #endif
         content_settings content;
         diagnostics_settings diagnostics;
+        accessibility_settings accessibility;
         time_settings time;
         scripting_settings scripting;
         network_settings networking;
@@ -420,10 +432,10 @@ namespace runtime
     /**
      * @brief Registers every module's settings section against @p registry, in the order that fixes the
      *        `--help` layout and the "resolved" log lines: window, graphics / camera / shadows, streaming, input,
-     *        audio and audio_middleware (with the engine's audio), content, diagnostics, time, scripting,
-     *        animation, modules, localization, physics (with the engine's physics), and finally post-processing
-     *        (registered last so its many options print as their own trailing `--help` block, matching the
-     *        historical command-line layout).
+     *        audio and audio_middleware (with the engine's audio), content, diagnostics, accessibility,
+     *        time, scripting, animation, modules, localization, physics (with the engine's physics), and finally
+     *        post-processing (registered last so its many options print as their own trailing `--help` block,
+     *        matching the historical command-line layout).
      */
     ALPHA_API void register_engine_settings(core::settings_registry& registry, engine_settings& out);
 

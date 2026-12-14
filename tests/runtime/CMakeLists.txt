@@ -4,6 +4,7 @@
 # The unit tests of runtime/, one file per area; tests/CMakeLists.txt adds this
 # directory.
 target_sources(alpha_tests PRIVATE
+    accessibility_bridge_tests.cpp
     ai_recorder_tests.cpp
     animated_instances_component_tests.cpp
     animation_event_tests.cpp

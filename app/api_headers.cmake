@@ -252,6 +252,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     rendering_engine/volumes/fluid.hpp
     rendering_engine/volumes/fluid_simulation.hpp
     rendering_engine/volumes/volume.hpp
+    runtime/accessibility_bridge.hpp
     runtime/ai/ai_recorder.hpp
     runtime/ai/behavior_tree.hpp
     runtime/ai/blackboard.hpp
@@ -369,6 +370,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     runtime/scripting/lua_behavior.hpp
     runtime/scripting/script_host.hpp
     runtime/sound_player.hpp
+    runtime/ui_accessibility.hpp
     runtime/ui_binding.hpp
     runtime/ui_events.hpp
     runtime/ui_instance.hpp

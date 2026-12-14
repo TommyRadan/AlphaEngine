@@ -3,12 +3,15 @@
 
 #include <doctest/doctest.h>
 
+#include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <variant>
 
 #include <core/input.hpp>
 #include <core/string_id.hpp>
+#include <runtime/accessibility_bridge.hpp>
 #include <runtime/components/behavior_component.hpp>
 #include <runtime/engine.hpp>
 #include <runtime/engine_settings.hpp>
@@ -70,6 +73,61 @@ return reader
         const std::string* text = std::get_if<std::string>(&*report);
         REQUIRE(text != nullptr);
         CHECK(*text == "2 button Play slider Volume 0.5 2 true true");
+    }
+    engine.scenes->quit();
+    engine.scripts->quit();
+    engine.input->quit();
+}
+
+TEST_CASE("ui accessibility: Lua announces through the screen reader's bridges, polite unless asked otherwise")
+{
+    // A bridge that keeps the announcements it is told.
+    class listening_bridge final : public runtime::accessibility_bridge
+    {
+    public:
+        void update(const runtime::accessibility_update& /*update*/) override {}
+
+        void announce(std::string_view text, runtime::accessibility_politeness politeness) override
+        {
+            heard += std::string{runtime::accessibility_politeness_name(politeness)} + ": " + std::string{text} + ";";
+        }
+
+        std::string heard;
+    };
+
+    tests::temporary_directory directory;
+    runtime::engine engine{runtime::engine_settings{}};
+    engine.input->init(*engine.events, core::input_settings{});
+    engine.scripts->init(engine.services());
+    engine.scenes->init();
+    {
+        auto bridge = std::make_shared<listening_bridge>();
+        engine.accessibility->add_bridge(bridge);
+        const std::string script = directory
+                                       .write_file("announcer.lua", R"(
+local announcer = { properties = { refused = "" } }
+
+function announcer:on_start()
+    accessibility.announce("Sound on")
+    accessibility.announce("Connection lost", "assertive")
+    local ok, message = pcall(accessibility.announce, "Shouted", "loud")
+    self.refused = message
+end
+
+return announcer
+)")
+                                       .string();
+        runtime::node& owner = engine.scenes->persistent_scene().create_node(core::string_id{"announcer"});
+        auto* behavior = runtime::add_behavior<runtime::lua_behavior>(owner, *engine.scripts, script);
+        REQUIRE(behavior != nullptr);
+        engine.scenes->update();
+        engine.accessibility->update(*engine.scenes, nullptr, nullptr, nullptr);
+        CHECK(bridge->heard == "polite: Sound on;assertive: Connection lost;");
+        const std::optional<runtime::field_value> refused = behavior->property("refused");
+        REQUIRE(refused.has_value());
+        const std::string* text = std::get_if<std::string>(&*refused);
+        REQUIRE(text != nullptr);
+        CHECK(text->find("\"polite\" or \"assertive\"") != std::string::npos);
     }
     engine.scenes->quit();
     engine.scripts->quit();

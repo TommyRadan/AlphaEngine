@@ -191,6 +191,7 @@ namespace runtime
         // stage::render_extract
         inline constexpr int overlay = -100;         ///< The tools (runtime/tool.hpp) begin their frame.
         inline constexpr int render_proxies = 0;     ///< Meshes, UI, lights and cameras are extracted.
+        inline constexpr int accessibility = 25;     ///< A screen reader is told what changed; its actions apply.
         inline constexpr int texture_streaming = 50; ///< Cooked textures stream by how large those meshes are drawn.
         inline constexpr int overlay_finish = 100;   ///< The tools finish their frame from those proxies.
     } // namespace engine_order
