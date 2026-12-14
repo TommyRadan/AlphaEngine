@@ -88,3 +88,11 @@ TEST_CASE("frame generation: the copy generator builds on a device that computes
     device.set_runs_compute(false);
     CHECK(generator.device_problem(device) == "the device has no compute shaders");
 }
+
+TEST_CASE("frame generation runs with one view drawing the whole swapchain")
+{
+    CHECK(re::frame_generation_views_of(1, true) == re::frame_generation_views::whole);
+    CHECK(re::frame_generation_views_of(0, false) == re::frame_generation_views::none_on_swapchain);
+    CHECK(re::frame_generation_views_of(2, true) == re::frame_generation_views::several);
+    CHECK(re::frame_generation_views_of(1, false) == re::frame_generation_views::part);
+}
