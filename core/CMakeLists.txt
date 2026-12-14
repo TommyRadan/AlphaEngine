@@ -14,6 +14,8 @@ target_sources(alpha_core PRIVATE
     hash.hpp
     input.cpp
     input.hpp
+    input_simulation.cpp
+    input_simulation.hpp
     job_pool.cpp
     job_pool.hpp
     log.cpp

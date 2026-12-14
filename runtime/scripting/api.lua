@@ -2972,6 +2972,47 @@ function input.keyboard_player() end
 ---@return integer
 function input.mouse_player() end
 
+--- Input pressed by a script as a player presses it: queued as the device's events, taken in the next frame's input
+--- stage by the actions, the device used last, a pending listen and the UI.
+input.simulate = {}
+--- Presses a control: a binding string naming a key, a mouse button (at the pointer's place) or a button or axis of a
+--- virtual gamepad. A control let go in the frame it was pressed reaches no reader that polls whether it is down (the
+--- UI's navigation among them), so let go of it a frame later.
+---@param control string "key:down", "mouse_button:left", "gamepad_button:south", "gamepad_axis:left_y-"
+---@param gamepad integer? the virtual gamepad of a gamepad control
+---@return boolean queued false for a gamepad control without a connected virtual gamepad
+function input.simulate.press(control, gamepad) end
+--- Lets go of a control input.simulate.press pressed.
+---@param control string
+---@param gamepad integer?
+---@return boolean queued
+function input.simulate.release(control, gamepad) end
+--- Moves an axis of a virtual gamepad, clamped to [-1, 1] (a trigger to [0, 1]).
+---@param axis string "gamepad_axis:left_x"
+---@param value number
+---@param gamepad integer
+---@return boolean queued
+function input.simulate.axis(axis, value, gamepad) end
+--- Types text as the keyboard or an input method commits it.
+---@param text string
+function input.simulate.text(text) end
+--- Moves the mouse to a point of the drawable, in pixels, as ui.click takes it.
+---@param x number
+---@param y number
+function input.simulate.mouse_move(x, y) end
+--- Turns the mouse wheel at the pointer's place (positive y away from the user).
+---@param dx number
+---@param dy number
+function input.simulate.wheel(dx, dy) end
+--- Connects a virtual gamepad, which the first player without a pad takes.
+---@param family? "xbox"|"playstation"|"nintendo"|"gamepad" "xbox" by default
+---@return integer id
+function input.simulate.connect_gamepad(family) end
+--- Disconnects a virtual gamepad.
+---@param id integer
+---@return boolean
+function input.simulate.disconnect_gamepad(id) end
+
 --- The engine clock, in seconds.
 ---@class time
 ---@field delta number read only: the frame's game time, scaled

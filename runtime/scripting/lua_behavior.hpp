@@ -684,7 +684,20 @@
  *   is_axis) (rebinds @c name to the next input one of the player's own
  *   devices reports; poll @c listening() rather than a callback, since the
  *   capture can land long after the script that started it returned) and
- *   @c cancel_listen().
+ *   @c cancel_listen(); and @c simulate, input pressed by the script as a
+ *   player presses it (core/input_simulation.hpp), queued on the event bus
+ *   and taken in the next frame's input stage by the actions, the device
+ *   used last, a pending listen and the UI: @c press(control[, gamepad])
+ *   and @c release(control[, gamepad]) (a binding string, a key, a mouse
+ *   button at the pointer's place, or a virtual gamepad's button or axis;
+ *   false for a gamepad control without a connected virtual gamepad; a
+ *   control let go in the frame it was pressed reaches no reader that polls
+ *   whether it is down, the UI's navigation among them), @c axis(axis,
+ *   value, gamepad) (@c "gamepad_axis:left_x"), @c text(utf8),
+ *   @c mouse_move(x, y) (a point of the drawable, in pixels, as @c ui.click
+ *   takes it), @c wheel(dx, dy), @c connect_gamepad([family]) (a virtual
+ *   gamepad, @c "xbox" by default, which the first player without a pad
+ *   takes; returns its id) and @c disconnect_gamepad(id).
  * - @c physics — @c raycast(origin, direction, max_distance[, layer_mask[,
  *   include_triggers]]) (a table with @c node, @c point, @c normal,
  *   @c distance and @c trigger for the closest body hit, or @c nil);
