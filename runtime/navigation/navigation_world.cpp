@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstring>
 #include <map>
+#include <queue>
 #include <set>
 #include <string>
 #include <utility>
@@ -549,8 +550,9 @@ namespace runtime::navigation
         struct coarse_map
         {
             bool usable{false};
-            // A region by its cells, ascending.
+            // A region by its cells, ascending, and each region's cells.
             std::map<std::vector<std::size_t>, std::uint32_t> region_of;
+            std::vector<std::vector<std::size_t>> region_cells;
             // Each portal's world point, its two regions and its links.
             std::vector<math::dvec3> points;
             std::vector<std::pair<std::uint32_t, std::uint32_t>> regions;
@@ -1119,6 +1121,7 @@ namespace runtime::navigation
                 }
             }
             // The cost of walking between two portals of a region.
+            int unjoined = 0;
             for (std::uint32_t region = 0; region < graph.regions.size(); ++region)
             {
                 std::vector<std::uint32_t> around;
@@ -1153,8 +1156,21 @@ namespace runtime::navigation
                             graph.links.push_back(
                                 assets::navmesh::coarse_link{.from = around[i], .to = around[j], .cost = *cost});
                         }
+                        else
+                        {
+                            ++unjoined;
+                        }
                     }
                 }
+            }
+            if (unjoined > 0)
+            {
+                // Two portals of a region no path joins, or none within the
+                // search's limits: a route cannot cross the region between them.
+                LOG_WRN("navigation: the coarse graph leaves out %d ways between two portals of a region that no "
+                        "path of at most %d polygons joins",
+                        unjoined,
+                        k_max_path_polys);
             }
             return graph;
         }
@@ -1193,6 +1209,7 @@ namespace runtime::navigation
                     key.push_back(index_of[cell]);
                 }
                 std::sort(key.begin(), key.end());
+                coarse.region_cells.push_back(key);
                 coarse.region_of.emplace(std::move(key), region);
             }
             coarse.links.resize(graph.portals.size());
@@ -1207,6 +1224,50 @@ namespace runtime::navigation
                 coarse.links[link.to].emplace_back(link.from, link.cost);
             }
             coarse.usable = true;
+        }
+
+        // Snaps the portal at @p point: onto the mesh there, or, where the
+        // region it leads out of has no ground up to it (a tile of the
+        // region past the end of its cell's ground), onto the loaded ground
+        // nearest it, looking as far as @p from.
+        bool snap_portal(const mesh_layer& layer,
+                         const dtQueryFilter& filter,
+                         const math::dvec3& from,
+                         const math::dvec3& point,
+                         dtPolyRef& ref,
+                         std::array<float, 3>& snapped) const
+        {
+            return snap(layer, filter, origin, point, ref, snapped) ||
+                   snap_loaded(layer, filter, from, point, ref, snapped);
+        }
+
+        // The region two portals both touch; none (the regions' count) for portals of no region in common.
+        std::uint32_t shared_region(std::size_t a, std::size_t b) const
+        {
+            const auto [a_from, a_to] = coarse.regions[a];
+            const auto [b_from, b_to] = coarse.regions[b];
+            if (a_from == b_from || a_from == b_to)
+            {
+                return a_from;
+            }
+            if (a_to == b_from || a_to == b_to)
+            {
+                return a_to;
+            }
+            return static_cast<std::uint32_t>(coarse.region_cells.size());
+        }
+
+        // Whether every cell of the region @p region is loaded.
+        bool region_loaded(std::uint32_t region) const
+        {
+            if (region >= coarse.region_cells.size())
+            {
+                return false;
+            }
+            const std::vector<std::size_t>& owners = coarse.region_cells[region];
+            return std::all_of(owners.begin(),
+                               owners.end(),
+                               [&](std::size_t cell) { return cell < cells.size() && cells[cell].loaded; });
         }
 
         // The route over the coarse graph from @p from, on the loaded mesh,
@@ -1245,12 +1306,16 @@ namespace runtime::navigation
             // The portals on the loaded mesh, nearest first, the closest few
             // costed by the path to them.
             std::vector<std::pair<float, std::size_t>> nearby;
+            nearby.reserve(portals);
             for (std::size_t portal = 0; portal < portals; ++portal)
             {
                 nearby.emplace_back(math::length(math::vec3{coarse.points[portal] - from}), portal);
             }
-            std::sort(nearby.begin(), nearby.end());
+            // The nearest few, a margin over those costed for portals off the loaded mesh.
             constexpr std::size_t k_start_portals = 8;
+            const std::size_t considered = std::min<std::size_t>(nearby.size(), k_start_portals * 4);
+            std::partial_sort(nearby.begin(), nearby.begin() + static_cast<std::ptrdiff_t>(considered), nearby.end());
+            nearby.resize(considered);
             std::vector<float> cost(portals + 1, FLT_MAX);
             std::vector<std::size_t> previous(portals + 1, SIZE_MAX);
             std::size_t tried = 0;
@@ -1273,28 +1338,39 @@ namespace runtime::navigation
                 }
             }
             // Dijkstra over the portals, the goal reached from the portals of its region.
-            std::vector<bool> done(portals + 1, false);
-            for (;;)
+            using entry = std::pair<float, std::size_t>;
+            std::priority_queue<entry, std::vector<entry>, std::greater<>> open;
+            for (std::size_t node = 0; node < portals; ++node)
             {
-                std::size_t next = SIZE_MAX;
-                for (std::size_t node = 0; node <= portals; ++node)
+                if (cost[node] < FLT_MAX)
                 {
-                    if (!done[node] && cost[node] < FLT_MAX && (next == SIZE_MAX || cost[node] < cost[next]))
-                    {
-                        next = node;
-                    }
+                    open.emplace(cost[node], node);
                 }
-                if (next == SIZE_MAX || next == goal)
+            }
+            std::vector<bool> done(portals + 1, false);
+            while (!open.empty())
+            {
+                const entry top = open.top();
+                open.pop();
+                const float reached = top.first;
+                const std::size_t next = top.second;
+                if (done[next] || reached > cost[next])
+                {
+                    continue;
+                }
+                if (next == goal)
                 {
                     break;
                 }
                 done[next] = true;
-                const auto relax = [&](std::size_t node, float step)
+                const float here = cost[next];
+                const auto relax = [&cost, &previous, &open, &done, here, next](std::size_t node, float step)
                 {
-                    if (!done[node] && cost[next] + step < cost[node])
+                    if (!done[node] && here + step < cost[node])
                     {
-                        cost[node] = cost[next] + step;
+                        cost[node] = here + step;
                         previous[node] = next;
+                        open.emplace(cost[node], node);
                     }
                 };
                 for (const auto& [neighbour, step] : coarse.links[next])
@@ -1311,22 +1387,28 @@ namespace runtime::navigation
             {
                 return std::nullopt;
             }
-            std::vector<math::dvec3> route{to};
+            std::vector<std::size_t> crossed;
             for (std::size_t node = previous[goal]; node != SIZE_MAX; node = previous[node])
+            {
+                crossed.push_back(node);
+            }
+            std::reverse(crossed.begin(), crossed.end());
+            // The first portal was reached over the loaded mesh; each next one
+            // is too while the region between it and the one before is loaded.
+            // A portal on loaded ground beyond a region that is not would
+            // snap, yet no path reaches it.
+            loaded = crossed.empty() ? 0 : 1;
+            while (loaded < crossed.size() && region_loaded(shared_region(crossed[loaded - 1], crossed[loaded])))
+            {
+                ++loaded;
+            }
+            std::vector<math::dvec3> route;
+            route.reserve(crossed.size() + 1);
+            for (const std::size_t node : crossed)
             {
                 route.push_back(coarse.points[node]);
             }
-            std::reverse(route.begin(), route.end());
-            while (loaded + 1 < route.size())
-            {
-                dtPolyRef ref = 0;
-                std::array<float, 3> snapped{};
-                if (!snap(layer, filter, origin, route[loaded], ref, snapped))
-                {
-                    break;
-                }
-                ++loaded;
-            }
+            route.push_back(to);
             return route;
         }
 
@@ -1959,9 +2041,9 @@ namespace runtime::navigation
                 std::size_t loaded = 0;
                 const std::optional<std::vector<math::dvec3>> route =
                     coarse_route(layer, filter, at, agent.destination, loaded);
-                found = route.has_value() && loaded > 0
-                            ? snap(layer, filter, origin, (*route)[loaded - 1], ref, target)
-                            : snap_loaded(layer, filter, at, agent.destination, ref, target);
+                found = (route.has_value() && loaded > 0 &&
+                         snap_portal(layer, filter, at, (*route)[loaded - 1], ref, target)) ||
+                        snap_loaded(layer, filter, at, agent.destination, ref, target);
             }
             if (found)
             {
@@ -2454,7 +2536,7 @@ namespace runtime::navigation
             const std::optional<std::vector<core::math::dvec3>> route =
                 self.coarse_route(*layer, detour, from, to, loaded);
             if (route.has_value() && loaded > 0 &&
-                impl::snap(*layer, detour, self.origin, (*route)[loaded - 1], end_ref, end))
+                self.snap_portal(*layer, detour, from, (*route)[loaded - 1], end_ref, end))
             {
                 coarse.assign(route->begin() + static_cast<std::ptrdiff_t>(loaded), route->end());
             }
@@ -2725,7 +2807,20 @@ namespace runtime::navigation
         baked.scene = core::os::generic_path_to_utf8(self.source->source_path());
         baked.settings = layer.settings;
         baked.layout = layer.layout;
-        baked.graph = self.make_graph(layer);
+        // The coarse graph needs every cell: one baked with some out would
+        // route as if their ground were not there.
+        const bool every_cell =
+            std::all_of(self.cells.begin(), self.cells.end(), [](const streamed_cell& cell) { return cell.loaded; });
+        if (every_cell)
+        {
+            baked.graph = self.make_graph(layer);
+        }
+        else
+        {
+            LOG_WRN("navigation: the bake of scene '%s' leaves out the tiles of the cells that are not loaded, and "
+                    "the coarse graph",
+                    baked.scene.c_str());
+        }
         const dtNavMesh& mesh = *layer.mesh;
         for (int z = 0; z < layer.layout.tiles_z; ++z)
         {

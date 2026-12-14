@@ -368,9 +368,14 @@ namespace runtime::ai
 #if ALPHA_WITH_PHYSICS
                 if (subsystems != nullptr && subsystems->navigation != nullptr && subsystems->navigation->ready())
                 {
-                    const std::vector<math::dvec3> path =
-                        subsystems->navigation->find_path(from.position, subject.position);
-                    if (path.empty() || math::length(math::vec3{path.back() - subject.position}) > test.radius)
+                    // A candidate on a streamed world's ground that is not loaded
+                    // fails: its path's length beyond the loaded tiles is only
+                    // the straight lines between the coarse graph's portals.
+                    const navigation::path_result planned =
+                        subsystems->navigation->plan_path(from.position, subject.position);
+                    const std::vector<math::dvec3>& path = planned.points;
+                    if (path.empty() || planned.ends_unloaded ||
+                        math::length(math::vec3{path.back() - subject.position}) > test.radius)
                     {
                         return std::nullopt;
                     }

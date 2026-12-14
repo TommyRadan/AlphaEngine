@@ -1564,6 +1564,63 @@ TEST_CASE("navigation: a streamed world's bake holds a coarse graph of its cells
     const std::optional<assets::navmesh::baked_mesh> again = fixture.navigation.bake();
     REQUIRE(again.has_value());
     CHECK(assets::navmesh::write_baked_mesh(*again) == assets::navmesh::write_baked_mesh(*baked));
+
+    // Cells streamed out and in again leave the same bake.
+    for (std::size_t index = 4; index < 10; ++index)
+    {
+        fixture.set_loaded(index, false);
+    }
+    fixture.step(2);
+    for (std::size_t index = 4; index < 10; ++index)
+    {
+        fixture.set_loaded(index, true);
+    }
+    fixture.step(2);
+    const std::optional<assets::navmesh::baked_mesh> streamed = fixture.navigation.bake();
+    REQUIRE(streamed.has_value());
+    CHECK(assets::navmesh::write_baked_mesh(*streamed) == assets::navmesh::write_baked_mesh(*baked));
+
+    // Baked with a cell out, the bake holds that cell's tiles as absent and no graph.
+    fixture.set_loaded(9, false);
+    fixture.step(1);
+    const std::optional<assets::navmesh::baked_mesh> partial = fixture.navigation.bake();
+    REQUIRE(partial.has_value());
+    CHECK(partial->graph.empty());
+}
+
+TEST_CASE("navigation: a coarse route is walked only as far as the loaded regions reach, not to loaded ground past "
+          "one that is out")
+{
+    std::shared_ptr<const runtime::baked_navmesh> baked;
+    {
+        row_fixture fixture;
+        fixture.build();
+        std::optional<assets::navmesh::baked_mesh> made = fixture.navigation.bake();
+        REQUIRE(made.has_value());
+        baked = std::make_shared<const runtime::baked_navmesh>(runtime::baked_navmesh{"row.navmesh", *made});
+    }
+    // Loaded: cells 0 to 5 and the eighth, which a second streaming source
+    // holds; the seventh between them and the last two are out. The portal
+    // into the eighth cell's region lies on its loaded ground, yet no path
+    // over the loaded mesh reaches it.
+    row_fixture fixture;
+    for (const std::size_t index : {std::size_t{6}, std::size_t{8}, std::size_t{9}})
+    {
+        fixture.set_loaded(index, false);
+    }
+    fixture.build(baked);
+    const runtime::navigation::path_result path =
+        fixture.navigation.plan_path(math::dvec3{10.0, 0.0, 0.0}, math::dvec3{190.0, 0.0, 0.0});
+    REQUIRE_FALSE(path.points.empty());
+    CHECK(path.ends_unloaded);
+    REQUIRE(path.detailed >= 1);
+    REQUIRE(path.detailed < path.points.size());
+    // The walk ends at the crossing into the seventh cell's region, and the
+    // coarse part goes on from the next crossing, into the eighth's.
+    CHECK(path.points[path.detailed - 1].x < 121.0);
+    CHECK(path.points[path.detailed].x > 140.0);
+    CHECK(path.points[path.detailed].x < 150.0);
+    CHECK(distance_2d(path.points.back(), math::dvec3{190.0, 0.0, 0.0}) < 1e-6);
 }
 
 TEST_CASE(
