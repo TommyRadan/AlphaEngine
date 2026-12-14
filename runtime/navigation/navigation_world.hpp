@@ -395,8 +395,8 @@ namespace runtime::navigation
 
         /**
          * @brief Whether the mesh's tile under @p point is in the mesh: false
-         *        only for a tile of a streamed world's cells none of which is
-         *        loaded (see the file notes).
+         *        only for a tile of a streamed world's cells one of which is
+         *        not loaded (see the file notes).
          */
         bool tile_loaded(const core::math::dvec3& point) const;
 

@@ -1212,7 +1212,8 @@ namespace runtime
         // A streamed world's mesh is baked from every cell, so each tile,
         // one on a border too, is baked from all the cells it reaches: the
         // cells not loaded load from their files for the bake, with the
-        // parts of the data layers that are in.
+        // parts of the data layers that are in, and so do those parts of a
+        // loaded cell that have not streamed in.
         std::vector<scene*> loaded_for_bake;
         std::vector<runtime::navigation::streamed_cell> cells = streamed_cells(*world, *scenes, *navigation);
         if (!cells.empty())
@@ -1221,12 +1222,8 @@ namespace runtime
             for (std::size_t index = 0; index < cells.size(); ++index)
             {
                 runtime::navigation::streamed_cell& cell = cells[index];
-                if (cell.loaded)
-                {
-                    continue;
-                }
                 std::vector<std::string_view> files;
-                if (!layout.cells[index].scene.empty())
+                if (!cell.loaded && !layout.cells[index].scene.empty())
                 {
                     files.push_back(layout.cells[index].scene);
                 }
@@ -1242,7 +1239,14 @@ namespace runtime
                                         return state.has_value() && *state != assets::data_layer_state::unloaded;
                                     }))
                     {
-                        files.push_back(part.scene);
+                        // A loaded cell's part may not have streamed in yet:
+                        // read from its file as a cell that is out reads it,
+                        // so the bake does not depend on when it runs.
+                        if (!cell.loaded || scenes->find(runtime::world_streamer::part_scene_name(
+                                                layout.cells[index], part.layers)) == nullptr)
+                        {
+                            files.push_back(part.scene);
+                        }
                     }
                 }
                 for (const std::string_view file : files)
