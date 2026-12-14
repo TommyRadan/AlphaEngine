@@ -13,6 +13,7 @@
 #include <variant>
 #include <vector>
 
+#include <alpha/config.hpp>
 #include <assets/animation_texture.hpp>
 #include <assets/gltf_importer.hpp>
 #include <core/math/mat4.hpp>
@@ -22,16 +23,19 @@
 #include <runtime/animation/skeleton.hpp>
 #include <runtime/components/animated_instances_component.hpp>
 #include <runtime/components/animator_component.hpp>
-#include <runtime/components/behavior_component.hpp>
-#include <runtime/engine.hpp>
-#include <runtime/engine_settings.hpp>
 #include <runtime/node.hpp>
 #include <runtime/reflection.hpp>
 #include <runtime/scene.hpp>
 #include <runtime/scene_manager.hpp>
+#include <tests/support/test_support.hpp>
+
+#if ALPHA_WITH_SCRIPTING
+#include <runtime/components/behavior_component.hpp>
+#include <runtime/engine.hpp>
+#include <runtime/engine_settings.hpp>
 #include <runtime/scripting/lua_behavior.hpp>
 #include <runtime/scripting/script_host.hpp>
-#include <tests/support/test_support.hpp>
+#endif
 
 // The animated instances component over the cook determinism fixture's
 // skinned strip (tests/fixtures/cook_determinism/content/models/strip.gltf):
@@ -125,6 +129,7 @@ namespace
         runtime::scene scene;
     };
 
+#if ALPHA_WITH_SCRIPTING
     // An engine with only its script host and scenes up, as the sequence
     // player's tests make one: no GPU, so the crowd keeps time and draws
     // nothing.
@@ -195,6 +200,7 @@ function crowd:on_start()
 end
 return crowd
 )";
+#endif
 
     // The animator of the character drawing @p index.
     runtime::animator_component* animator_of(const runtime::animated_instances_component& crowd, std::size_t index)
@@ -341,6 +347,7 @@ TEST_CASE("animated instances component: the nearest instance goes to a full ani
     CHECK_FALSE(crowd.is_handed(near));
 }
 
+#if ALPHA_WITH_SCRIPTING
 TEST_CASE("animated instances component: a script adds the crowd, places instances and plays their clips")
 {
     engine_fixture fixture;
@@ -379,6 +386,7 @@ TEST_CASE("animated instances component: a script adds the crowd, places instanc
     const runtime::type_info* type = runtime::default_type_registry().find("animated_instances");
     REQUIRE(type != nullptr);
 }
+#endif
 
 TEST_CASE("animated instances component: a character of a clip baked in place walks on the spot its copy stands on")
 {

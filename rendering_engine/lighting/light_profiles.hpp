@@ -40,7 +40,7 @@ namespace rendering_engine
 {
     namespace gpu
     {
-        class device;
+        struct device;
     }
 
     struct light_proxy;

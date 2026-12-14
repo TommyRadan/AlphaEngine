@@ -464,17 +464,19 @@ TEST_CASE("shader compiler: the binary store serves a compile the disk cache lac
         gpu::compile_hlsl_to_spirv(source, gpu::shader_stage::fragment, gpu::shader_compile_options{});
     CHECK(store.puts == 1);
     REQUIRE(store.entries.size() == 1);
+    // The first compile's key; the map orders keys by their hash, so a later entry may come before it.
+    const std::string first_key = store.entries.begin()->first;
     const std::vector<uint32_t> second =
         gpu::compile_hlsl_to_spirv(source, gpu::shader_stage::fragment, gpu::shader_compile_options{});
     // The entry, marked as another machine's: a shared hit.
-    store.shared.insert(store.entries.begin()->first);
+    store.shared.insert(first_key);
     const std::vector<uint32_t> third =
         gpu::compile_hlsl_to_spirv(source, gpu::shader_stage::fragment, gpu::shader_compile_options{});
     gpu::shader_compile_options other{};
     other.entry_point = "ps_other";
     const std::vector<uint32_t> fourth = gpu::compile_hlsl_to_spirv(source, gpu::shader_stage::fragment, other);
     // A store entry that is no SPIR-V is a miss, compiled and written again.
-    std::vector<std::byte>& entry = store.entries.begin()->second;
+    std::vector<std::byte>& entry = store.entries.at(first_key);
     entry.assign(entry.size(), std::byte{0});
     const std::vector<uint32_t> fifth =
         gpu::compile_hlsl_to_spirv(source, gpu::shader_stage::fragment, gpu::shader_compile_options{});

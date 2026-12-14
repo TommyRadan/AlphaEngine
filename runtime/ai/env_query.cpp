@@ -73,7 +73,7 @@ namespace runtime::ai
             }
         }
 
-        bool in_hierarchy(const node* target, std::span<const node* const> nodes)
+        [[maybe_unused]] bool in_hierarchy(const node* target, std::span<const node* const> nodes)
         {
             return std::find(nodes.begin(), nodes.end(), target) != nodes.end();
         }
@@ -346,7 +346,7 @@ namespace runtime::ai
         {
             const assets::env_test& test = query.query->tests[index];
             const query_context& from = query.contexts.at(test.context);
-            const engine_services* subsystems = services(query);
+            [[maybe_unused]] const engine_services* subsystems = services(query);
             switch (test.type)
             {
             case assets::env_test_type::distance:

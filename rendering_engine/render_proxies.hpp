@@ -33,7 +33,7 @@ namespace assets
 
 namespace rendering_engine
 {
-    class material;
+    struct material;
 
     // Bit 0: the layer every mesh proxy is on by default
     // (@ref mesh_description::layer_mask). A pass or camera that does not

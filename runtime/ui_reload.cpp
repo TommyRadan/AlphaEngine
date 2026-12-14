@@ -127,7 +127,7 @@ namespace runtime
         }
     } // namespace
 
-    bool reload_ui_document(ui_document_state& state, ui::document read)
+    bool reload_ui_document(ui_document_state& state, const ui::document& read)
     {
         // A live document holds its widgets' parts, as instantiation adds them.
         ui::document fresh = ui::expand_widgets(read);

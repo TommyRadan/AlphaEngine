@@ -44,11 +44,11 @@ namespace rendering_engine
 {
     namespace gpu
     {
-        class device;
-        class command_encoder;
+        struct device;
+        struct command_encoder;
     } // namespace gpu
 
-    class render_world;
+    struct render_world;
 
     /**
      * @brief The global distance field as the passes that read it see it:

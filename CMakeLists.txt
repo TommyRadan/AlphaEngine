@@ -580,8 +580,11 @@ set_target_properties(alpha_engine PROPERTIES
     ALPHAENGINE_ENGINE_CONTENT_DIR "${PROJECT_SOURCE_DIR}/engine_content")
 add_executable(AlphaEngine::cook ALIAS alpha_cook)
 add_executable(AlphaEngine::shaderc ALIAS alpha_shaderc)
-add_executable(AlphaEngine::ddc_server ALIAS alpha_ddc_server)
-add_executable(AlphaEngine::build_coordinator ALIAS alpha_build_coordinator)
+# The web build has no derived data cache server or build coordinator of its own.
+if(NOT EMSCRIPTEN)
+    add_executable(AlphaEngine::ddc_server ALIAS alpha_ddc_server)
+    add_executable(AlphaEngine::build_coordinator ALIAS alpha_build_coordinator)
+endif()
 
 # Threads — the core worker pool (core/job_pool) uses std::thread. MSVC links its
 # threading support implicitly; on Linux this pulls in pthread.

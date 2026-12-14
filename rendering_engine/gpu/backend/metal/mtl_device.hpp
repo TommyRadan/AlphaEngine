@@ -79,6 +79,7 @@ namespace MTL
     class Function;
     class Heap;
     class Library;
+    class RasterizationRateMap;
     class RenderPipelineDescriptor;
     class RenderPipelineState;
     class Resource;

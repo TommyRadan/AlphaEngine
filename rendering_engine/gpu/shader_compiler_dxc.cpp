@@ -676,6 +676,13 @@ namespace rendering_engine::gpu::detail
 
             library_include_handler includes{*dxc.utils.get()};
             com_ptr<IDxcResult> result;
+#if !defined(_WIN32)
+            // DXC's port to Linux and macOS converts its arguments and
+            // diagnostics between wide and narrow text through setlocale,
+            // which is not thread-safe, so one compile runs at a time there.
+            static std::mutex compile_mutex;
+            const std::lock_guard compile_lock{compile_mutex};
+#endif
             const HRESULT compiled = dxc.compiler->Compile(&buffer,
                                                            arguments.data(),
                                                            static_cast<UINT32>(arguments.size()),
