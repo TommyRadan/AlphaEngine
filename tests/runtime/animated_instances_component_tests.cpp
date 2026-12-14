@@ -85,12 +85,13 @@ namespace
         return document;
     }
 
-    std::shared_ptr<const assets::animation_texture> bake_in_place(const assets::gltf_document& document)
+    std::shared_ptr<const assets::animation_texture> bake_in_place(const assets::gltf_document& document,
+                                                                   bool in_place = true)
     {
         assets::animation_texture_source source;
         source.model = strip_path().generic_string();
         source.clips = {"walk"};
-        source.in_place = true;
+        source.in_place = in_place;
         std::string error;
         std::optional<assets::animation_texture> baked = assets::bake_animation_texture(source, document, &error);
         REQUIRE_MESSAGE(baked.has_value(), error);
@@ -561,4 +562,118 @@ TEST_CASE("animated instances component: the pool spawns again what was destroye
     fixture.scene.apply_deferred();
     update();
     CHECK(crowd.is_handed(first) != crowd.is_handed(second));
+}
+
+TEST_CASE("animated instances component: a character holds the skin's root joint in place whatever the joints' names")
+{
+    // The root joint (node 1) sharing its name with the mesh node before it,
+    // and the root joint with no name: either way the joint held is node 1.
+    for (const bool shared_name : {true, false})
+    {
+        CAPTURE(shared_name);
+        scene_fixture fixture;
+        runtime::node& owner = fixture.scene.create_node(core::string_id{"crowd"});
+        runtime::animated_instances_component* added = owner.add_component(runtime::animated_instances_component{});
+        REQUIRE(added != nullptr);
+        runtime::animated_instances_component& crowd = *added;
+        crowd.near_count = 1;
+        crowd.near_distance = 5.0f;
+        assets::gltf_document document = walking_strip();
+        if (shared_name)
+        {
+            document.nodes[0].name = document.nodes[1].name;
+        }
+        else
+        {
+            document.nodes[1].name.clear();
+        }
+        const std::shared_ptr<const assets::animation_texture> texture = bake_in_place(document);
+        auto loaded = std::make_shared<rendering_engine::gltf_model>();
+        loaded->document = document;
+        crowd.set_sources(texture, loaded, shared_name ? "shared name strip" : "unnamed root strip");
+        const std::size_t walk = crowd.find_clip("walk");
+        REQUIRE(walk == 0);
+
+        const std::size_t copy = crowd.add_instance(at(1.0f, 0.0f), walk, 1.0f, 0.5f);
+        const math::vec3 viewer{0.0f, -2.0f, 0.0f};
+        crowd.update_hand_offs(owner, viewer);
+        fixture.scene.apply_deferred();
+        crowd.update_hand_offs(owner, viewer);
+        REQUIRE(crowd.is_handed(copy));
+        runtime::animator_component* animator = animator_of(crowd, copy);
+        REQUIRE(animator != nullptr);
+
+        std::vector<math::mat4> gpu_pose;
+        assets::sample_animation_palette(*texture, walk, 0.5f, true, gpu_pose);
+        CHECK(largest_difference(animator_palette(*animator), gpu_pose) < 2e-3f);
+        animator->advance(0.3);
+        animator->apply(1.0);
+        assets::sample_animation_palette(*texture, walk, 0.8f, true, gpu_pose);
+        CHECK(largest_difference(animator_palette(*animator), gpu_pose) < 2e-3f);
+    }
+}
+
+TEST_CASE("animated instances component: handed characters hold in place on the clips of new sources")
+{
+    scene_fixture fixture;
+    runtime::node& owner = fixture.scene.create_node(core::string_id{"crowd"});
+    runtime::animated_instances_component* added = owner.add_component(runtime::animated_instances_component{});
+    REQUIRE(added != nullptr);
+    runtime::animated_instances_component& crowd = *added;
+    crowd.near_count = 1;
+    crowd.near_distance = 5.0f;
+    const assets::gltf_document document = walking_strip();
+    const std::shared_ptr<const assets::animation_texture> travelling = bake_in_place(document, false);
+    const std::shared_ptr<const assets::animation_texture> in_place = bake_in_place(document);
+    auto loaded = std::make_shared<rendering_engine::gltf_model>();
+    loaded->document = document;
+    crowd.set_sources(travelling, loaded, "travelling strip");
+    const std::size_t walk = crowd.find_clip("walk");
+    REQUIRE(walk == 0);
+
+    const std::size_t copy = crowd.add_instance(at(1.0f, 0.0f), walk, 1.0f, 0.5f);
+    const math::vec3 viewer{0.0f, -2.0f, 0.0f};
+    const auto hand = [&]
+    {
+        crowd.update_hand_offs(owner, viewer);
+        fixture.scene.apply_deferred();
+        crowd.update_hand_offs(owner, viewer);
+        REQUIRE(crowd.is_handed(copy));
+    };
+    hand();
+    runtime::animator_component* animator = animator_of(crowd, copy);
+    REQUIRE(animator != nullptr);
+    const auto matches = [&](const assets::animation_texture& texture)
+    {
+        animator->apply(1.0);
+        std::vector<math::mat4> gpu_pose;
+        assets::sample_animation_palette(texture, walk, animator->current_time(), true, gpu_pose);
+        CHECK(largest_difference(animator_palette(*animator), gpu_pose) < 2e-3f);
+    };
+    // A texture that keeps the walk's travel: the character travels too.
+    matches(*travelling);
+
+    // Swapped for one baked in place, the same character holds in place.
+    crowd.set_sources(in_place, loaded, "in place strip");
+    REQUIRE(crowd.is_handed(copy));
+    REQUIRE(animator_of(crowd, copy) == animator);
+    matches(*in_place);
+    animator->advance(0.3);
+    matches(*in_place);
+
+    // And back: the drift the in-place texture took off is put back.
+    crowd.set_sources(travelling, loaded, "travelling strip");
+    matches(*travelling);
+
+    // Another model: the copy goes back to the draw and is handed to a
+    // character of the new model, which holds in place on its clips.
+    auto other = std::make_shared<rendering_engine::gltf_model>();
+    other->document = document;
+    crowd.set_sources(in_place, other, "in place strip");
+    CHECK_FALSE(crowd.is_handed(copy));
+    fixture.scene.apply_deferred();
+    hand();
+    animator = animator_of(crowd, copy);
+    REQUIRE(animator != nullptr);
+    matches(*in_place);
 }

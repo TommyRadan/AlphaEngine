@@ -248,11 +248,35 @@ namespace runtime
         {
             m_state->texture_key = "animated-instances:" + std::to_string(next_source_key.fetch_add(1));
         }
+        const bool same_model = model_source == m_state->model;
         m_state->texture = std::move(texture);
         m_state->model = std::move(model_source);
         m_state->texture_tried = true;
         m_state->model_tried = true;
         m_state->draws_failed = false;
+        if (same_model)
+        {
+            // The pool's characters stay, holding in place on the new clips.
+            for (const character_slot& character : m_state->slots)
+            {
+                node* root = character.root.get();
+                if (auto* animator = root != nullptr ? root->get_component<animator_component>() : nullptr)
+                {
+                    hold_in_place(*animator);
+                }
+            }
+        }
+        else
+        {
+            // Characters of another model: the copies go back to the draw and
+            // the pool is spawned again from the new one.
+            for (std::size_t index = 0; index < m_state->instances.size(); ++index)
+            {
+                take_back(index);
+            }
+            destroy_characters();
+            m_state->spawn_failed = false;
+        }
         mark_changed();
     }
 
@@ -692,15 +716,16 @@ namespace runtime
     void animated_instances_component::hold_in_place(animator_component& animator) const
     {
         const state& s = *m_state;
-        if (s.texture == nullptr || s.model == nullptr || animator.skeleton() == nullptr)
+        if (animator.skeleton() == nullptr)
         {
             return;
         }
         // The animator's clips, by name, each with the drift its baked clip
-        // lost: none for a texture not baked in place.
+        // lost: none for a texture not baked in place, and none without a
+        // texture, which clears what an earlier texture held.
         std::vector<math::vec3> drift(animator.clips().size());
         bool any = false;
-        for (std::size_t c = 0; c < drift.size(); ++c)
+        for (std::size_t c = 0; s.texture != nullptr && c < drift.size(); ++c)
         {
             const std::size_t baked = animator.clips()[c] != nullptr ? find_clip(animator.clips()[c]->name()) : no_clip;
             if (baked != no_clip)
@@ -709,37 +734,41 @@ namespace runtime
                 any = any || math::dot(drift[c], drift[c]) > 0.0f;
             }
         }
-        if (!any)
+        const std::size_t held = any ? root_joint() : animation::no_joint;
+        if (any && held >= animator.skeleton()->joint_count())
         {
-            return;
+            LOG_WRN("animated instances: the model '%s' has no skinned root joint to hold in place", model.c_str());
         }
+        animator.set_root_drift(held, held != animation::no_joint ? std::move(drift) : std::vector<math::vec3>{});
+    }
+
+    std::size_t animated_instances_component::root_joint() const
+    {
         // The skin's root joint, as the bake holds it: the first of the mesh
-        // node's skin whose parent is not one of its joints.
-        const assets::gltf_document& document = s.model->document;
+        // node's skin whose parent is not one of its joints. The skeleton a
+        // model instantiates with makes each joint's index its node's index
+        // (gltf_skeleton), so the node's index is the joint's, whatever its
+        // name and whether another node shares it.
+        if (m_state->model == nullptr)
+        {
+            return animation::no_joint;
+        }
+        const assets::gltf_document& document = m_state->model->document;
         const std::size_t mesh_node = find_mesh_node(document, mesh);
         if (mesh_node == assets::gltf_npos || document.nodes[mesh_node].skin >= document.skins.size())
         {
-            return;
+            return animation::no_joint;
         }
         const std::vector<std::size_t>& joints = document.skins[document.nodes[mesh_node].skin].joints;
         for (const std::size_t joint : joints)
         {
-            if (joint >= document.nodes.size() ||
-                std::find(joints.begin(), joints.end(), document.nodes[joint].parent) != joints.end())
+            if (joint < document.nodes.size() &&
+                std::find(joints.begin(), joints.end(), document.nodes[joint].parent) == joints.end())
             {
-                continue;
+                return joint;
             }
-            const std::size_t held = animator.skeleton()->find_joint(document.nodes[joint].name);
-            if (held == animation::no_joint)
-            {
-                LOG_WRN("animated instances: the model '%s' has no joint '%s' to hold in place",
-                        model.c_str(),
-                        document.nodes[joint].name.c_str());
-                return;
-            }
-            animator.set_root_drift(held, std::move(drift));
-            return;
         }
+        return animation::no_joint;
     }
 
     void animated_instances_component::place_character(node& owner, std::size_t index)
@@ -897,6 +926,12 @@ namespace runtime
     void animated_instances_component::on_destroy()
     {
         destroy_draws();
+        destroy_characters();
+        m_state->world = nullptr;
+    }
+
+    void animated_instances_component::destroy_characters()
+    {
         for (character_slot& character : m_state->slots)
         {
             if (node* target = character.node.get(); target != nullptr && target->scene() != nullptr)
@@ -905,7 +940,6 @@ namespace runtime
             }
         }
         m_state->slots.clear();
-        m_state->world = nullptr;
     }
 
     void animated_instances_component::on_active_changed(node& /*owner*/, bool active)
