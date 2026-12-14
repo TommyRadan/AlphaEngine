@@ -17,6 +17,7 @@
 #include <assets/strands.hpp>
 #include <core/math/mat4.hpp>
 #include <core/pool.hpp>
+#include <rendering_engine/hair/hair_shading.hpp>
 #include <rendering_engine/hair/hair_simulation.hpp>
 
 namespace rendering_engine
@@ -26,6 +27,25 @@ namespace rendering_engine
     /** @brief Names a @ref hair_proxy in the @ref render_world that created it. */
     using hair_proxy_handle = core::pool_handle<hair_proxy_tag>;
 
+    /** @brief How a hair is drawn (hair_renderer.hpp). */
+    struct hair_appearance
+    {
+        /** @brief How its fibres scatter light (hair_shading.hpp). */
+        hair_shading_params shading{};
+
+        /** @brief What its strands' radii are multiplied by. */
+        float width_scale{1.0f};
+
+        /**
+         * @brief The error its cards draw its strands with, in the strands' units; 0 takes the spacing of its
+         *        guides' roots (hair_lod.hpp). A smaller error turns it to cards nearer the camera.
+         */
+        float card_error{0.0f};
+
+        /** @brief Whether it casts into the directional light's shadow cascades. */
+        bool casts_shadows{true};
+    };
+
     /** @brief Strand hair in the world. */
     struct hair_proxy
     {
@@ -34,6 +54,9 @@ namespace rendering_engine
 
         /** @brief How the guides move; its capsules in render space. */
         hair_simulation_settings simulation{};
+
+        /** @brief How it is drawn. */
+        hair_appearance appearance{};
 
         /** @brief One per guide: its root's frame, from the strands' space into render space (hair_simulation.hpp). */
         std::vector<core::math::mat4> frames;

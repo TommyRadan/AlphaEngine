@@ -56,6 +56,7 @@ namespace rendering_engine
              "the bindless tier and compute",
              "the path tracer's hits read their maps from a texture array they are resampled into"},
             {"fluids", "compute", "no fluid is simulated"},
+            {"hair_simulation", "compute", "the hair draws as cards in its rest shape, placed by its roots"},
             {"lightmap_baking", "compute", "no lightmap or irradiance volume is baked"},
             {"gpu_prefilter",
              "compute writing cube mip levels",
@@ -130,6 +131,7 @@ namespace rendering_engine
             case render_feature::scene_color_copy:
             case render_feature::path_tracer:
             case render_feature::fluids:
+            case render_feature::hair_simulation:
             case render_feature::lightmap_baking:
                 need(caps.compute, "compute", missing);
                 break;

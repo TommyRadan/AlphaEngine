@@ -55,6 +55,7 @@ namespace rendering_engine
     {
         inline constexpr const char* shadow = "shadow";
         inline constexpr const char* local_shadow = "local_shadow";
+        inline constexpr const char* hair_shadow = "hair_shadow";
         inline constexpr const char* light_clusters = "light_clusters";
         inline constexpr const char* particle_simulation = "particle_simulation";
         inline constexpr const char* particle_field_collision = "particle_field_collision";
@@ -71,6 +72,7 @@ namespace rendering_engine
         inline constexpr const char* screen_space_reflections = "screen_space_reflections";
         inline constexpr const char* scene = "scene";
         inline constexpr const char* subsurface_scattering = "subsurface_scattering";
+        inline constexpr const char* hair = "hair";
         inline constexpr const char* atmosphere = "atmosphere";
         inline constexpr const char* skybox = "skybox";
         inline constexpr const char* volumetric_clouds = "volumetric_clouds";

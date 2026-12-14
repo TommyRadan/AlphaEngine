@@ -362,6 +362,13 @@ namespace runtime
             m_steps_run = 0;
         }
 
+        rendering_engine::hair_appearance& appearance = proxy->appearance;
+        appearance.shading.color = color;
+        appearance.shading.roughness = std::clamp(roughness, rendering_engine::hair_min_roughness, 1.0f);
+        appearance.width_scale = std::max(width_scale, 0.0f);
+        appearance.card_error = std::max(card_error, 0.0f);
+        appearance.casts_shadows = casts_shadows;
+
         rendering_engine::hair_simulation_settings& simulation = proxy->simulation;
         simulation.gravity = gravity;
         simulation.wind = wind;

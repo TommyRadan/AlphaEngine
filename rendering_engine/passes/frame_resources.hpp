@@ -407,11 +407,18 @@ namespace rendering_engine
     struct volume_grid_pack;
     struct fluid_frame_entry;
     struct hair_frame_entry;
+    class hair_renderer;
 
     /** @brief The strand hair the renderer stepped this frame (see @c hair/hair_simulator.hpp), with its buffers. */
     struct hair_data
     {
         const std::vector<hair_frame_entry>* entries{nullptr};
+    };
+
+    /** @brief The strand hair the renderer draws this frame (see @c hair/hair_renderer.hpp). */
+    struct hair_draw_data
+    {
+        hair_renderer* renderer{nullptr};
     };
 
     /** @brief The grid fluids the renderer stepped this frame (see @c volumes/fluid_simulator.hpp), with their
@@ -691,6 +698,9 @@ namespace rendering_engine
         // before any pass records and published while any is drawn: each
         // hair's render strands' points in render space.
         inline constexpr resource_key<hair_data> hair{"hair"};
+        // The hair renderer (hair/hair_renderer.hpp), published by the
+        // renderer every frame; the hair passes draw through it.
+        inline constexpr resource_key<hair_draw_data> hair_draws{"hair_draws"};
 
         // The IES profile atlas (lighting/light_profiles.hpp), published by
         // the renderer while a light names a profile; the scene pass packs

@@ -2098,6 +2098,11 @@ namespace
         hair.field("tip_stiffness", &hair_component::tip_stiffness);
         hair.field("time_step", &hair_component::time_step);
         hair.field("teleport_distance", &hair_component::teleport_distance);
+        hair.field("color", &hair_component::color).color();
+        hair.field("roughness", &hair_component::roughness);
+        hair.field("width_scale", &hair_component::width_scale);
+        hair.field("card_error", &hair_component::card_error);
+        hair.field("casts_shadows", &hair_component::casts_shadows);
         hair.field(
             "collider_count",
             [](const hair_component& c) { return static_cast<int64_t>(c.collider_count); },
