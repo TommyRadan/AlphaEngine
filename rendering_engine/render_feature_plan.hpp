@@ -128,6 +128,8 @@ namespace rendering_engine
         path_tracer_maps,
         /** @brief Grid fluids simulated in compute. */
         fluids,
+        /** @brief Strand hair simulated in compute and drawn as strands; without it, as cards in its rest shape. */
+        hair_simulation,
         /** @brief Lightmaps and irradiance volumes baked on the GPU. */
         lightmap_baking,
         /** @brief The image-based lighting and the shading tables convolved on the GPU. */

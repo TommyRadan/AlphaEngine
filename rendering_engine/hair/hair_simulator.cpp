@@ -18,6 +18,7 @@
 #include <rendering_engine/gpu/pipeline.hpp>
 #include <rendering_engine/gpu/shader.hpp>
 #include <rendering_engine/gpu/shader_compiler.hpp>
+#include <rendering_engine/render_feature_plan.hpp>
 #include <rendering_engine/render_world.hpp>
 
 namespace rendering_engine
@@ -63,6 +64,7 @@ namespace rendering_engine
         std::uint32_t guide_count{0};
         std::uint32_t render_points{0};
         std::uint32_t render_strands{0};
+        std::uint32_t guide_points{0};
         std::uint64_t reset_serial{0};
         std::uint64_t origin_serial{0};
         bool at_rest{false};
@@ -73,7 +75,7 @@ namespace rendering_engine
 
     hair_simulator::hair_simulator(gpu::device& device) : m_device(&device)
     {
-        if (!device.features().compute)
+        if (!plan_render_features(device).runs(render_feature::hair_simulation))
         {
             return;
         }
@@ -201,6 +203,7 @@ namespace rendering_engine
             return buffer;
         };
         const std::size_t guide_points = strands.guides.points.size();
+        state.guide_points = static_cast<std::uint32_t>(guide_points);
         state.buffers[frames_binding] =
             make(std::max<std::size_t>(state.guide_count, 1) * sizeof(core::math::mat4), nullptr, "hair frames");
         state.buffers[guide_rest_binding] =
@@ -366,7 +369,9 @@ namespace rendering_engine
                                state.buffers[render_out_binding],
                                state.render_offsets,
                                state.render_points,
-                               state.render_strands});
+                               state.render_strands,
+                               state.buffers[positions_binding],
+                               state.guide_points});
         }
         // A hair that no view drew this frame lets go of its buffers.
         for (auto it = m_instances.begin(); it != m_instances.end();)

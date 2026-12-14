@@ -540,7 +540,8 @@
  *   temperature_rate) of a source numbered 1 to 4; strand hair
  *   (@c node:hair()): @c play(), @c pause() and @c reset(), @c playing,
  *   @c steps, @c strands and @c guides (read only), @c enabled, @c wind,
- *   @c gravity, @c damping, @c root_stiffness and @c tip_stiffness; a volume
+ *   @c gravity, @c damping, @c root_stiffness, @c tip_stiffness, @c color
+ *   and @c roughness; a volume
  *   (@c node:volume()): @c volume (the path of its @c .nvdb file;
  *   assigning one loads it, an error when it does not load, and @c ""
  *   clears it), @c density_scale, @c albedo, @c emission_strength,

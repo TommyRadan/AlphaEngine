@@ -160,6 +160,7 @@ TEST_CASE("render feature plan: the compute paths run on every backend with comp
     const re::render_feature render_features[] = {re::render_feature::scene_color_copy,
                                                   re::render_feature::path_tracer,
                                                   re::render_feature::fluids,
+                                                  re::render_feature::hair_simulation,
                                                   re::render_feature::lightmap_baking,
                                                   re::render_feature::surface_cache,
                                                   re::render_feature::distance_fields};
@@ -178,6 +179,8 @@ TEST_CASE("render feature plan: the compute paths run on every backend with comp
     CHECK(std::string(none.entry(re::render_feature::path_tracer).fallback) ==
           "no path tracing; the view is rasterised");
     CHECK(std::string(none.entry(re::render_feature::fluids).fallback) == "no fluid is simulated");
+    CHECK(std::string(none.entry(re::render_feature::hair_simulation).fallback) ==
+          "the hair draws as cards in its rest shape, placed by its roots");
     CHECK(std::string(none.entry(re::render_feature::lightmap_baking).fallback) ==
           "no lightmap or irradiance volume is baked");
     for (const re::render_feature feature : render_features)

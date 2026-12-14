@@ -28,6 +28,7 @@
 #include <assets/mesh_distance_field.hpp>
 #include <assets/mesh_optimize.hpp>
 #include <assets/model_animation.hpp>
+#include <assets/strands.hpp>
 #include <assets/texture_decode.hpp>
 #include <assets/virtual_texture.hpp>
 #include <core/job_pool.hpp>
@@ -294,6 +295,14 @@ namespace rendering_engine
             {
                 assets::build_clusters(primitive.geometry);
                 assets::build_cluster_hierarchy(primitive.geometry);
+            }
+            // The strands' roots name the scalp's triangles as the clusters reordered them.
+            for (assets::gltf_strands& strands : document.strands)
+            {
+                if (strands.scalp != assets::gltf_npos && strands.scalp < document.primitives.size())
+                {
+                    assets::bind_strand_roots(strands.strands, document.primitives[strands.scalp].geometry);
+                }
             }
             return document;
         }

@@ -27,6 +27,8 @@
 #include <rendering_engine/gpu/shader_hot_reload.hpp>
 #include <rendering_engine/gpu/shader_library.hpp>
 #include <rendering_engine/graphics_settings.hpp>
+#include <rendering_engine/hair/hair_passes.hpp>
+#include <rendering_engine/hair/hair_renderer.hpp>
 #include <rendering_engine/hair/hair_simulator.hpp>
 #include <rendering_engine/lighting/baked_lighting.hpp>
 #include <rendering_engine/lighting/environment_probe.hpp>
@@ -792,6 +794,8 @@ void rendering_engine::renderer::init(const render_services& services)
     // effect shares, and the kernels and pipelines the particle passes
     // record through.
     m_particles = std::make_unique<particle_system>(device, scene_frame_layout, graphics.particle_budget);
+    // The strand hair's ribbons, drawn with the same per-frame group.
+    m_hair_renderer = std::make_unique<hair_renderer>(device, scene_frame_layout, shadow_config.resolution);
 
     // Every built-in pipeline has compiled by now; report how much of it
     // the on-disk SPIR-V cache served (see gpu/shader_compiler.hpp).
@@ -811,6 +815,8 @@ void rendering_engine::renderer::init(const render_services& services)
     // built-in ones, without an edit here.
     add_pass(std::move(shadow), pass_placement::in(render_stage::shadow));
     add_pass(std::move(local_shadow), pass_placement::in(render_stage::shadow));
+    // The hair casts into the cascades once they are drawn.
+    add_pass(std::make_unique<hair_shadow_pass>(), pass_placement::in(render_stage::shadow));
     // The light clusters head the scene stage: every lit material the
     // scene pass draws walks its fragment's cluster.
     add_pass(std::make_unique<light_cluster_pass>(device, m_local_light_budget, m_decals->budget),
@@ -866,6 +872,9 @@ void rendering_engine::renderer::init(const render_services& services)
     // the particles draw over the scene; it records nothing on a frame
     // without a scattering material or with the diffusion off.
     add_pass(std::make_unique<subsurface_scattering_pass>(device), pass_placement::in(render_stage::scene));
+    // The strand hair, into the scene's colour and depth before the sky;
+    // it records nothing on a frame without hair in view.
+    add_pass(std::make_unique<hair_pass>(), pass_placement::in(render_stage::scene));
     // The atmosphere's sky-view table, drawn for each view the skybox
     // then draws the atmosphere's sky in; inert while none is set.
     add_pass(std::make_unique<atmosphere_pass>(device), pass_placement::in(render_stage::scene));
@@ -1051,6 +1060,7 @@ void rendering_engine::renderer::init(const render_services& services)
     m_passes.import_external(frame_resources::volumes.name);
     m_passes.import_external(frame_resources::fluids.name);
     m_passes.import_external(frame_resources::hair.name);
+    m_passes.import_external(frame_resources::hair_draws.name);
     m_passes.import_external(frame_resources::dynamic_irradiance.name);
     rebuild_pass_list();
 
@@ -1122,6 +1132,7 @@ void rendering_engine::renderer::quit()
     m_light_functions.reset();
     m_volumes.reset();
     m_fluids.reset();
+    m_hair_renderer.reset();
     m_hair.reset();
     m_ray_tracing.reset();
     m_global_distance_field.reset();
@@ -1507,6 +1518,10 @@ void rendering_engine::renderer::render()
     if (m_hair != nullptr)
     {
         m_hair->update(m_world, *encoder);
+    }
+    if (m_hair_renderer != nullptr)
+    {
+        m_hair_renderer->update(m_world, m_hair.get());
     }
     // The particle effects take their places in the particle buffer and
     // the frame's emitter tables are uploaded before any view simulates or
@@ -2022,6 +2037,10 @@ void rendering_engine::renderer::begin_view(frame_context& ctx,
     if (m_hair != nullptr && !m_hair->frame().empty())
     {
         store.publish(frame_resources::hair, hair_data{&m_hair->frame()});
+    }
+    if (m_hair_renderer != nullptr)
+    {
+        store.publish(frame_resources::hair_draws, hair_draw_data{m_hair_renderer.get()});
     }
     if (m_volumes != nullptr && m_volumes->buffer().valid() && !m_volumes->drawn().empty())
     {

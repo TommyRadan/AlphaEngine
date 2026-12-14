@@ -34,6 +34,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     include/gpu_cull.hlsli
     include/grid.hlsli
     include/gtao.hlsli
+    include/hair_shading.hlsli
     include/ibl_common.hlsli
     include/instance_matrix.hlsli
     include/light_clusters.hlsli
@@ -143,6 +144,7 @@ set(ALPHAENGINE_SHADER_SOURCES
     passes/gtao.hlsl
     passes/gtao_temporal.hlsl
     passes/gtao_upsample.hlsl
+    passes/hair.hlsl
     passes/hair_simulation.hlsl
     passes/ibl_brdf_lut.hlsl
     passes/ibl_irradiance.hlsl

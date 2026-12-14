@@ -66,6 +66,7 @@ namespace rendering_engine
     struct particle_system;
     struct volume_grid_buffer;
     class fluid_simulator;
+    class hair_renderer;
     class hair_simulator;
 
     namespace debug_draw
@@ -801,6 +802,9 @@ namespace rendering_engine
         // The strand hair (hair/hair_simulator.hpp), stepped on the frame's
         // encoder before any view records.
         std::unique_ptr<hair_simulator> m_hair;
+        // The strand hair's drawing (hair/hair_renderer.hpp): the hair
+        // passes draw through it; created at init, released in quit.
+        std::unique_ptr<hair_renderer> m_hair_renderer;
 
         // The scene's acceleration structures (lighting/ray_tracing_scene.hpp),
         // built at the head of every frame while ray-traced shadows run or

@@ -41,6 +41,9 @@ namespace rendering_engine
         gpu::buffer offsets{};
         std::uint32_t point_count{0};
         std::uint32_t strand_count{0};
+        /** @brief One float4 per guide point, in render space, in the guides' order: the guides as they stepped. */
+        gpu::buffer guide_points{};
+        std::uint32_t guide_point_count{0};
     };
 
     /**
@@ -59,7 +62,7 @@ namespace rendering_engine
      * strands along, every frame, so they ride with their roots between
      * steps. A hair whose buffers cannot be made is warned about once and not
      * drawn until its strands change. A device without compute runs no hair
-     * and publishes none.
+     * and publishes none (@ref render_feature::hair_simulation).
      */
     class hair_simulator
     {

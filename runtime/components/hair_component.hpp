@@ -142,10 +142,24 @@ namespace runtime
          * does. */
         float teleport_distance{1.0f};
 
+        /** @brief The fibres' colour in linear light: what one pass through a fibre lets through. */
+        core::math::vec3 color{0.30f, 0.18f, 0.10f};
+        /** @brief The fibres' longitudinal roughness, from 0.15 to 1. */
+        float roughness{0.35f};
+        /** @brief What the strands' radii are multiplied by. */
+        float width_scale{1.0f};
+        /**
+         * @brief The error the cards draw the strands with, in the strands' units; 0 takes the spacing of the
+         *        guides' roots. A smaller error turns the hair to cards nearer the camera.
+         */
+        float card_error{0.0f};
+
         /** @brief The colliders, the first @ref collider_count of them. */
         std::array<hair_collider, rendering_engine::max_hair_capsules> colliders{};
         std::uint32_t collider_count{0};
 
+        /** @brief Whether the hair casts into the directional light's shadow. */
+        bool casts_shadows{true};
         /** @brief Whether the hair is simulated and drawn at all. */
         bool enabled{true};
 

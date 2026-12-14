@@ -789,6 +789,8 @@ function fluid:set_source_rates(index, density_rate, temperature_rate) end
 ---@field damping number the share of a point's velocity lost each step
 ---@field root_stiffness number the pull toward the rest shape at the root
 ---@field tip_stiffness number the pull toward the rest shape at the tip
+---@field color vec3 the fibres' colour in linear light
+---@field roughness number the fibres' longitudinal roughness, from 0.15 to 1
 local hair = {}
 --- Starts or resumes the simulation.
 function hair:play() end

@@ -774,6 +774,11 @@ namespace
         type["gravity"] =
             sol::property([](const hair_ref& self) { return self.resolve().gravity; },
                           [](const hair_ref& self, const math::vec3& value) { self.resolve().gravity = value; });
+        type["color"] =
+            sol::property([](const hair_ref& self) { return self.resolve().color; },
+                          [](const hair_ref& self, const math::vec3& value) { self.resolve().color = value; });
+        type["roughness"] = sol::property([](const hair_ref& self) { return self.resolve().roughness; },
+                                          [](const hair_ref& self, float value) { self.resolve().roughness = value; });
         type["damping"] = sol::property([](const hair_ref& self) { return self.resolve().damping; },
                                         [](const hair_ref& self, float value) { self.resolve().damping = value; });
         type["root_stiffness"] =

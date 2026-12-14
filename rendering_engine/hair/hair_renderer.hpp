@@ -1,0 +1,180 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+/**
+ * @file hair_renderer.hpp
+ * @brief Draws the world's strand hair: its render strands, or cards over
+ *        its guides far away, into each view's scene and the directional
+ *        light's shadow cascades, self-shadowed through a deep opacity map.
+ */
+
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+#include <core/export.hpp>
+#include <core/math/mat4.hpp>
+#include <core/math/vec4.hpp>
+#include <rendering_engine/gpu/handle.hpp>
+#include <rendering_engine/hair/hair.hpp>
+#include <rendering_engine/hair/hair_lod.hpp>
+
+namespace rendering_engine
+{
+    namespace gpu
+    {
+        struct device;
+        struct command_encoder;
+    } // namespace gpu
+
+    struct directional_shadow_data;
+    struct frame_context;
+    class hair_simulator;
+    struct render_world;
+
+    /** @brief The texels a side of a hair's deep opacity map. */
+    inline constexpr std::uint32_t hair_opacity_map_size = 256;
+
+    /**
+     * @brief The depths of the deep opacity map's four layers beyond the hair's front, as shares of the map's
+     *        depth range: each layer holds the opacity of the hair from the front to its depth.
+     */
+    inline constexpr std::array<float, 4> hair_opacity_layers{0.02f, 0.06f, 0.15f, 0.4f};
+
+    /** @brief The opacity a fibre covering a texel adds to the deep opacity map. */
+    inline constexpr float hair_fibre_opacity = 1.0f;
+
+    /** @brief How much of a light the opacity of one fibre takes, through the opacity map: e^{-falloff opacity}. */
+    inline constexpr float hair_light_falloff = 0.5f;
+
+    /** @brief One hair draw's parameters, as @c shaders/passes/hair.hlsl reads them (std140). */
+    struct gpu_hair_draw
+    {
+        core::math::mat4 view_projection{};
+        core::math::mat4 opacity_view_projection{};
+        core::math::vec4 facing{};
+        core::math::vec4 color_roughness{};
+        core::math::vec4 shading{};
+        core::math::vec4 layers{};
+        core::math::vec4 light{};
+        core::math::vec4 params{};
+        core::math::vec4 counts{};
+    };
+    static_assert(sizeof(gpu_hair_draw) == 240, "gpu_hair_draw must match HairDraw in hair.hlsl");
+
+    /**
+     * @brief What @p strands' points carry beside their positions, as @c hair.hlsl reads them: per point its
+     *        radius (for @p cards, the guides', half the spacing of the guides' roots), its share of its strand's
+     *        length, 1 for its strand's last point, and a hash of its strand in [0, 1).
+     */
+    ALPHA_API std::vector<core::math::vec4> pack_hair_point_info(const assets::strand_asset& strands, bool cards);
+
+    /**
+     * @brief The view-projection of a deep opacity map over @p bounds (render space) seen from a directional
+     *        light shining along @p direction: an orthographic box over the light's rotation, its depth the
+     *        box's extent along the light; @p depth_range receives that extent and @p pixels_per_unit the map's
+     *        texels per unit across.
+     */
+    ALPHA_API core::math::mat4 hair_opacity_view_projection(const core::math::aabb& bounds,
+                                                            const core::math::vec3& direction,
+                                                            float& depth_range,
+                                                            float& pixels_per_unit);
+
+    /**
+     * @brief Draws strand hair (@c shaders/passes/hair.hlsl).
+     *
+     * Each frame @ref update gathers the world's drawn hair: a hair the
+     * simulator stepped draws its render strands from the simulator's
+     * points, and its cards from its guides as they stepped; on a device
+     * without the simulation (@ref render_feature::hair_simulation) it draws
+     * cards alone, over its guides in their rest shape placed by their roots'
+     * frames, which the renderer writes each frame. Each view picks a hair's
+     * level by its size on screen (hair_lod.hpp, the level kept from the view
+     * before for the hysteresis); the ribbons face the view's camera, are at
+     * least a pixel wide, and cover their share of a pixel by a dither that
+     * temporal AA averages.
+     *
+     * In the shadow stage a hair that casts shadows draws its depth into
+     * each active cascade of the directional light's shadow map, facing the
+     * light. In the scene stage, while the view has a shadowing directional
+     * light (or else its first directional light), a hair draws its deep
+     * opacity map first: its front depth as the light sees it, then the
+     * opacity of the hair beyond that front in four layers, over a box that
+     * holds the hair; the scene draw then dims that light by the hair in
+     * front of each fragment and looks the cascades up where the light enters
+     * the hair. Strands stay out of the ray-tracing scene, the local lights'
+     * shadow atlas and the virtual shadow map.
+     */
+    class ALPHA_API hair_renderer
+    {
+    public:
+        /**
+         * @brief Builds the hair's pipelines on @p device, drawing the scene with @p scene_frame_layout at slot 0;
+         *        @p shadow_resolution is the cascades' size the shadow settings ask for.
+         */
+        hair_renderer(gpu::device& device, gpu::bind_group_layout scene_frame_layout, std::uint32_t shadow_resolution);
+        ~hair_renderer();
+
+        hair_renderer(const hair_renderer&) = delete;
+        hair_renderer& operator=(const hair_renderer&) = delete;
+
+        /** @brief Whether its pipelines were built. */
+        bool supported() const noexcept
+        {
+            return m_supported;
+        }
+
+        /** @brief Gathers @p world's drawn hair for the frame, with the strands @p simulator stepped. */
+        void update(const render_world& world, const hair_simulator* simulator);
+
+        /** @brief The hair the last update gathered. */
+        std::size_t drawn() const noexcept;
+
+        /** @brief The level the drawn hair at @p index drew at last. */
+        hair_level level(std::size_t index) const noexcept;
+
+        /** @brief Draws the casting hair's depth into @p shadow's active cascades. */
+        void
+        record_shadow(gpu::command_encoder& encoder, const frame_context& ctx, const directional_shadow_data& shadow);
+
+        /** @brief Picks each hair's level for the view and writes its draws; false when there is nothing to draw. */
+        bool prepare_view(const frame_context& ctx);
+
+        /** @brief Draws the opacity maps and then the hair into the view's scene colour and depth. */
+        void record_view(gpu::command_encoder& encoder);
+
+    private:
+        struct instance;
+        struct view_draw;
+
+        void release_instance(instance& state);
+        bool make_static(instance& state, const hair_proxy& proxy);
+        bool make_opacity_map(instance& state);
+        gpu::bind_group data_group(instance& state, hair_level level);
+
+        gpu::device* m_device{nullptr};
+        bool m_supported{false};
+        gpu::bind_group_layout m_frame_layout{};
+        std::uint32_t m_shadow_resolution{1};
+        gpu::bind_group_layout m_data_layout{};
+        gpu::bind_group_layout m_front_layout{};
+        gpu::bind_group_layout m_opacity_layout{};
+        std::array<gpu::shader_module, 6> m_shaders{};
+        gpu::pipeline m_scene_pipeline{};
+        gpu::pipeline m_depth_pipeline{};
+        gpu::pipeline m_opacity_pipeline{};
+        std::vector<std::unique_ptr<instance>> m_instances;
+        std::vector<instance*> m_frame;
+        std::vector<const hair_proxy*> m_drawn;
+        std::vector<view_draw> m_view;
+        gpu::render_target m_view_target{};
+        gpu::bind_group m_view_frame_group{};
+        std::array<std::uint32_t, 3> m_view_frame_offsets{};
+        // The cascades' layer targets over the published map, made again when it changes.
+        gpu::texture m_shadow_map{};
+        std::vector<gpu::render_target> m_shadow_targets;
+    };
+} // namespace rendering_engine
