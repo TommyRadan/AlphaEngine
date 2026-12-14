@@ -568,17 +568,21 @@ namespace
         return files;
     }
 
-    // A world of two cells, each a textured box, the first's texture red.png and the second's blue.png.
+    // A world of three cells, the first two each a textured box, the first's texture red.png and the second's
+    // blue.png, the third empty.
     void write_two_cell_world(const tests::temporary_directory& source)
     {
         source.write_file("content/red.png", solid_png(assets::color{255, 0, 0, 255}));
         source.write_file("content/blue.png", solid_png(assets::color{0, 0, 255, 255}));
         source.write_file("content/world/a.scene.json", scene(textured_box(1, 2.0f, "red.png")));
         source.write_file("content/world/b.scene.json", scene(textured_box(1, 12.0f, "blue.png")));
+        // A cell with nothing to merge, which gets no HLOD, from the cache or not.
+        source.write_file("content/world/c.scene.json", scene(""));
         source.write_file("content/world/row.world.json", R"({"format": "alphaengine.world", "version": 1,
             "streaming": {"hlod_distance": 100}, "cells": [
             {"name": "a", "scene": "world/a.scene.json", "bounds": {"min": [0, -2, -2], "max": [10, 2, 2]}},
-            {"name": "b", "scene": "world/b.scene.json", "bounds": {"min": [10, -2, -2], "max": [20, 2, 2]}}]})");
+            {"name": "b", "scene": "world/b.scene.json", "bounds": {"min": [10, -2, -2], "max": [20, 2, 2]}},
+            {"name": "c", "scene": "world/c.scene.json", "bounds": {"min": [20, -2, -2], "max": [30, 2, 2]}}]})");
         source.write_file("project.json", R"({"format": "alphaengine.project", "version": 1, "name": "World"})");
     }
 
@@ -664,4 +668,25 @@ TEST_CASE("hlod cook: a cell whose texture or scene changed is built again, and 
     const assets::cook_report again = cook_world_through(source, scratch.path() / "again", cache);
     CHECK(again.hlods_reused == 2);
     CHECK(files_under(scratch.path() / "moved") == files_under(scratch.path() / "again"));
+}
+
+TEST_CASE(
+    "hlod cook: a texture a cell names that cannot be read is keyed as missing, so the cell is built again once it "
+    "can be")
+{
+    tests::temporary_directory source;
+    write_two_cell_world(source);
+    std::filesystem::remove(source.path() / "content/red.png");
+    tests::temporary_directory scratch;
+    assets::derived_data_cache cache{scratch.path() / "ddc"};
+    const assets::cook_report without = cook_world_through(source, scratch.path() / "without", cache);
+    CHECK(without.hlods == 2);
+    CHECK(without.hlods_reused == 0);
+    CHECK(cook_world_through(source, scratch.path() / "still_without", cache).hlods_reused == 2);
+
+    // The texture appears: the first cell's HLOD bakes it, the second's comes from the cache.
+    source.write_file("content/red.png", solid_png(assets::color{255, 0, 0, 255}));
+    const assets::cook_report with = cook_world_through(source, scratch.path() / "with", cache);
+    CHECK(with.hlods == 2);
+    CHECK(with.hlods_reused == 1);
 }
