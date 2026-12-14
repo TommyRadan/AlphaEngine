@@ -93,6 +93,17 @@ namespace rendering_engine::ui
             return m_visible;
         }
 
+        /**
+         * @brief Multiplies everything the element draws by @p opacity, in
+         *        [0, 1], over what its own colours give: an anchored
+         *        document's fade (runtime/components/ui_anchor_component.hpp).
+         */
+        void set_opacity(float opacity);
+        float opacity() const noexcept
+        {
+            return m_opacity;
+        }
+
         /** @brief The rect the element is clipped to, if any. */
         const std::optional<layout_rect>& get_clip() const noexcept
         {
@@ -137,5 +148,6 @@ namespace rendering_engine::ui
         std::optional<layout_rect> m_clip;
         std::optional<element_mask> m_mask;
         bool m_visible{true};
+        float m_opacity{1.0f};
     };
 } // namespace rendering_engine::ui

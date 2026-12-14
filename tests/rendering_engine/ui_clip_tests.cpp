@@ -6,7 +6,9 @@
 #include <cstdint>
 #include <initializer_list>
 
+#include <assets/color.hpp>
 #include <core/math/vec2.hpp>
+#include <rendering_engine/materials/ui_material.hpp>
 #include <rendering_engine/ui/layout_rect.hpp>
 #include <rendering_engine/ui/sprite_batch.hpp>
 #include <rendering_engine/ui_clip.hpp>
@@ -146,4 +148,37 @@ TEST_CASE("ui clip: an element takes hits only inside its clip")
     CHECK(batch.clip_contains(drawable, math::vec2{109.5f, 69.5f}));
     CHECK_FALSE(batch.clip_contains(drawable, math::vec2{110.0f, 40.0f}));
     CHECK_FALSE(batch.clip_contains(drawable, math::vec2{50.0f, 70.0f}));
+}
+
+TEST_CASE("ui element: its opacity scales every quad's alpha, keeps a text icon's mark and draws nothing at 0")
+{
+    ui::sprite_batch batch{nullptr};
+    ui::sprite_quad quad{};
+    quad.color = assets::color{255, 255, 255, 200};
+    quad.border_color = assets::color{0, 0, 0, 1};
+    batch.add(rendering_engine::gpu::texture{}, quad);
+    CHECK(batch.opacity() == 1.0f);
+
+    uint64_t revision = batch.revision();
+    batch.set_opacity(0.5f);
+    CHECK(batch.revision() > revision);
+    const rendering_engine::ui_element_data half = batch.capture();
+    REQUIRE(half.groups.size() == 1);
+    REQUIRE_FALSE(half.groups[0].vertices.empty());
+    for (const rendering_engine::ui_vertex& vertex : half.groups[0].vertices)
+    {
+        CHECK(vertex.color.a == 100);
+        CHECK(vertex.border_color.a == 1);
+    }
+
+    // The same opacity again changes nothing; out of range is clamped.
+    revision = batch.revision();
+    batch.set_opacity(0.5f);
+    CHECK(batch.revision() == revision);
+    batch.set_opacity(2.0f);
+    CHECK(batch.opacity() == 1.0f);
+    CHECK(batch.capture().groups[0].vertices[0].color.a == 200);
+
+    batch.set_opacity(0.0f);
+    CHECK(batch.capture().groups.empty());
 }
