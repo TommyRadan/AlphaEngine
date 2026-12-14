@@ -95,6 +95,7 @@
 #include <core/log.hpp>
 #include <core/math/vec4.hpp>
 #include <core/os/os.hpp>
+#include <core/sha256.hpp>
 #include <core/version.hpp>
 #include <core/vfs/archive.hpp>
 
@@ -910,7 +911,11 @@ namespace assets
                 {"audio", 1},
                 {"motion_database", 2},
                 {"animation_texture", 3},
-                {"hlod", 1},
+                // A world cell's HLOD: bump for a change to what builds it from the same files, the HLOD build
+                // (assets/hlod_build.hpp) and what it reaches (xatlas, meshoptimizer, the terrain, foliage and
+                // prefab readers, the mesh generators, the glTF importer and the texture decoder), the KTX2 writer
+                // and the HLOD files' packing; the cooked model format and the tool are keyed besides.
+                {"hlod", 2},
                 {"hlod_inputs", 1},
             };
             for (const versioned& entry : versions)
@@ -1150,6 +1155,61 @@ namespace assets
                 }
             };
 
+            // What each file the HLODs' builds read held as this cook saw it, by kind and the path it is found at:
+            // the digest of the bytes the loaders below read (a model's with every file it reads), or "missing" for
+            // one that could not be read. Kept once per cook, so a file several cells read is hashed once, and an
+            // HLOD is keyed on the very bytes its build read, never on a second read after it.
+            std::map<std::string, std::string> digests;
+            constexpr std::string_view missing = "missing";
+            // Set when a file's bytes as a loader reads them differ from those this cook saw of it before (a file
+            // saved while the world cooks): the HLOD being built is not kept in the cache.
+            bool changed_while_cooking = false;
+            // The models imported since the HLOD being built started.
+            std::vector<std::string> imported_now;
+            const auto bytes_digest = [](std::span<const std::byte> bytes)
+            {
+                core::sha256 hasher;
+                hasher.update(bytes.data(), bytes.size());
+                return core::sha256::to_hex(hasher.finish());
+            };
+            const auto model_digest = [&](const std::string& path)
+            {
+                derived_data_key key{"hlod_model_input", 1};
+                add_gltf_files(key, source_of(path));
+                return key.finish();
+            };
+            // Records @p digest as what the file @p key names holds, as a loader read it.
+            const auto note_digest = [&](const std::string& key, std::string digest)
+            {
+                auto [entry, made] = digests.try_emplace(key, digest);
+                if (!made && entry->second != digest)
+                {
+                    changed_while_cooking = true;
+                    entry->second = std::move(digest);
+                }
+            };
+            // The digest of the input of @p kind found at @p path, as this cook first saw it.
+            const auto input_digest = [&](const std::string& kind, const std::string& path) -> std::string
+            {
+                const std::string key = kind + ":" + path;
+                if (const auto found = digests.find(key); found != digests.end())
+                {
+                    return found->second;
+                }
+                std::string digest;
+                if (kind == "model")
+                {
+                    digest = model_digest(path);
+                }
+                else
+                {
+                    std::vector<std::byte> bytes;
+                    digest = core::os::read_file(source_of(path), bytes) ? bytes_digest(bytes) : std::string{missing};
+                }
+                digests.emplace(key, digest);
+                return digest;
+            };
+
             // The geometry every reference names, kept once for the whole world; a model is imported once and
             // only its primitives' geometry kept.
             std::map<std::string, std::optional<mesh_data>> geometry;
@@ -1174,6 +1234,10 @@ namespace assets
                 const std::string fragment = reference.substr(hash);
                 if (imported.insert(model).second)
                 {
+                    // The importer reads the files itself: their digest as they are just before it does, checked
+                    // again once a cell's HLOD is built.
+                    note_digest("model:" + model, model_digest(model));
+                    imported_now.push_back(model);
                     try
                     {
                         gltf_document document = import_gltf(source_of(model));
@@ -1213,7 +1277,12 @@ namespace assets
                     std::vector<std::byte> bytes;
                     if (core::os::read_file(source_of(file), bytes))
                     {
+                        note_digest("file:" + file, bytes_digest(bytes));
                         entry->second = std::move(bytes);
+                    }
+                    else
+                    {
+                        note_digest("file:" + file, std::string{missing});
                     }
                 }
                 return entry->second ? &*entry->second : nullptr;
@@ -1226,10 +1295,25 @@ namespace assets
                 auto [entry, made] = textures.try_emplace(file);
                 if (made)
                 {
+                    std::vector<std::byte> bytes;
+                    std::string problem;
+                    if (!core::os::read_file(source_of(file), bytes, &problem))
+                    {
+                        note_digest("texture:" + file, std::string{missing});
+                        LOG_WRN("cook: %s: the texture %s cannot be read (%s); its material's factors stand alone",
+                                label.c_str(),
+                                file.c_str(),
+                                problem.c_str());
+                        return nullptr;
+                    }
+                    note_digest("texture:" + file, bytes_digest(bytes));
                     try
                     {
-                        decoded_texture decoded =
-                            decode_texture_file(source_of(file), color_space::srgb, compressed_format_support{});
+                        decoded_texture decoded = decode_texture_bytes(bytes.data(),
+                                                                       bytes.size(),
+                                                                       source_of(file),
+                                                                       color_space::srgb,
+                                                                       compressed_format_support{});
                         if (!decoded.has_levels() && decoded.image.get_width() > 0)
                         {
                             entry->second = std::move(decoded.image);
@@ -1419,14 +1503,7 @@ namespace assets
                     {
                         const std::string path = current_path(input.path, input.guid);
                         key.add("input", input.kind + ":" + path);
-                        if (input.kind == "model")
-                        {
-                            add_gltf_files(key, source_of(path));
-                        }
-                        else
-                        {
-                            key.add_file("file", source_of(path));
-                        }
+                        key.add("digest", input_digest(input.kind, path));
                     }
                     return key.finish();
                 };
@@ -1465,14 +1542,13 @@ namespace assets
                             }
                         }
                     }
-                    if (files.has_value())
-                    {
-                        ++cooked.hlods_reused;
-                    }
                 }
+                const bool reused = files.has_value();
                 if (!files.has_value())
                 {
                     std::vector<hlod_input> inputs;
+                    changed_while_cooking = false;
+                    imported_now.clear();
                     reading = &inputs;
                     std::optional<cell_hlod> hlod = build_textured_cell_hlod(
                         *scene_text,
@@ -1515,7 +1591,23 @@ namespace assets
                         }
                         files->color = hlod->base_color;
                     }
-                    if (cache != nullptr)
+                    // A model is read by its importer, not by the loader: one saved while it was imported for this
+                    // HLOD reads apart from the digest taken just before.
+                    for (const std::string& path : imported_now)
+                    {
+                        if (digests.at("model:" + path) != model_digest(path))
+                        {
+                            changed_while_cooking = true;
+                        }
+                    }
+                    if (changed_while_cooking)
+                    {
+                        LOG_WRN("cook: %s: a file cell '%s' reads changed while the world cooked; its HLOD is not kept "
+                                "for later cooks",
+                                label.c_str(),
+                                cell.name.c_str());
+                    }
+                    if (cache != nullptr && !changed_while_cooking)
                     {
                         nlohmann::json listed = nlohmann::json::array();
                         for (const hlod_input& input : inputs)
@@ -1530,6 +1622,10 @@ namespace assets
                 if (files->model.empty())
                 {
                     continue;
+                }
+                if (reused)
+                {
+                    ++cooked.hlods_reused;
                 }
 
                 if (database.find(model) != nullptr || database.find(scene_file) != nullptr)
