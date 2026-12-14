@@ -302,7 +302,8 @@ namespace runtime
                     for (const std::shared_ptr<ui_document_state>& document : component.documents)
                     {
                         // A world panel's document is not on the screen the pointer points at.
-                        if (document->closed || document->canvas ||
+                        // A hidden anchored document takes nothing.
+                        if (document->closed || document->canvas || (document->anchor && !document->anchor->shown) ||
                             (m_document_filter && !m_document_filter(*document)))
                         {
                             order += document->widgets.size();
@@ -382,6 +383,7 @@ namespace runtime
                     for (const std::shared_ptr<ui_document_state>& document : component.documents)
                     {
                         if (all || (!document->closed && !document->canvas &&
+                                    !(document->anchor && !document->anchor->shown) &&
                                     (!m_document_filter || m_document_filter(*document))))
                         {
                             visit(*document);

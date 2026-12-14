@@ -229,6 +229,8 @@ namespace runtime
         std::string source;
         /** @brief The world panel's canvas it draws into and is laid out in; none for the screen. */
         std::optional<ui_canvas_target> canvas;
+        /** @brief The anchor it follows on the screen, as it starts; none for a document of the drawable. */
+        std::optional<ui_anchor_target> anchor;
     };
 
     /**

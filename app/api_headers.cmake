@@ -242,6 +242,7 @@ set(ALPHAENGINE_API_INTERNAL_HEADERS
     rendering_engine/ui/transitions.hpp
     rendering_engine/ui/ui_animation.hpp
     rendering_engine/ui/ui_settings.hpp
+    rendering_engine/ui/widget_transform.hpp
     rendering_engine/ui/widgets.hpp
     rendering_engine/ui_clip.hpp
     rendering_engine/ui_draws.hpp

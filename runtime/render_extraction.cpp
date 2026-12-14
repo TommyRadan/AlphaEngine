@@ -23,6 +23,7 @@
 #include <runtime/components/renderable_component.hpp>
 #include <runtime/components/scatter_component.hpp>
 #include <runtime/components/terrain_component.hpp>
+#include <runtime/components/ui_anchor_component.hpp>
 #include <runtime/components/ui_document_component.hpp>
 #include <runtime/components/ui_element_component.hpp>
 #include <runtime/components/ui_panel_component.hpp>
@@ -97,6 +98,13 @@ void runtime::extract_render_proxies(scene_manager& scenes)
         target.each<renderable_component>([](node& owner, renderable_component& drawn) { drawn.extract(owner); });
         target.each<animated_instances_component>([](node& owner, animated_instances_component& crowd)
                                                   { crowd.extract(owner); });
+        // The anchored documents take their places on the screen through the active camera before they restyle.
+        if (target.world() != nullptr)
+        {
+            const rendering_engine::render_world& world = *target.world();
+            target.each<ui_anchor_component>([&world](node& owner, ui_anchor_component& anchor)
+                                             { anchor.update(owner, world); });
+        }
         // The documents whose classes, states or theme changed restyle their elements before the elements are read.
         target.each<ui_document_component>([](node& owner, ui_document_component& documents)
                                            { documents.restyle(owner); });

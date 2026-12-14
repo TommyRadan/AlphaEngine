@@ -356,6 +356,9 @@ function node:load_ui(path, options) end
 --- The world panel on the node: a UI document drawn into a texture and shown on a quad; nil without one.
 ---@return ui_panel?
 function node:ui_panel() end
+--- The UI document shown on the screen at the node's place in the world (a nameplate, a marker); nil without one.
+---@return ui_anchor?
+function node:ui_anchor() end
 --- The material the node's mesh draws with, when the mesh shares its ownership (a mesh a scene file or a
 --- script gave a material); it may be shared with other meshes built from the same description.
 ---@return material?
@@ -1448,6 +1451,27 @@ local ui_panel = {}
 function ui_panel:ui() end
 --- Builds the panel again from its settings as they are now.
 function ui_panel:rebuild() end
+
+--- A UI document shown on the screen where its node, raised by offset, is drawn (node:ui_anchor()).
+---@class ui_anchor
+---@field pivot vec2 the point of its box on the projected point, as fractions of the box from its top-left
+---@field offset vec3 the point's offset from the node, in metres along the world's axes
+---@field reference_distance number the distance it draws at its own size; 0 keeps that size
+---@field max_distance number the distance beyond which it hides; 0 for none
+---@field clamp_to_edge boolean whether a point off the screen or behind the camera is held at the screen's edge
+---@field occlusion string "none" or "physics": a ray from the camera to its point that a body blocks fades it
+---@field visible boolean whether it shows this frame (read-only)
+---@field clamped boolean whether it is held at the screen's edge (read-only)
+---@field occluded boolean whether a body hides its point (read-only)
+---@field scale number the scale its distance gives it (read-only)
+---@field opacity number its opacity, faded towards what it shows at (read-only)
+---@field screen_point vec2 its point on the screen, in pixels from the top-left (read-only)
+local ui_anchor = {}
+--- The document it shows, its widgets by name; nil before it is built.
+---@return ui_document?
+function ui_anchor:ui() end
+--- Builds its widgets again from its document.
+function ui_anchor:rebuild() end
 
 --- The widgets node:load_ui built, by name.
 ---@class ui_document

@@ -25,6 +25,7 @@
 #include <rendering_engine/ui/document.hpp>
 #include <rendering_engine/ui/stylesheet.hpp>
 #include <rendering_engine/ui/ui_animation.hpp>
+#include <rendering_engine/ui/widget_transform.hpp>
 #include <rendering_engine/ui/widgets.hpp>
 #include <rendering_engine/ui_proxy.hpp>
 #include <runtime/node_handle.hpp>
@@ -129,6 +130,23 @@ namespace runtime
         core::math::vec2 size{1.0f, 1.0f};
         /** @brief The pixels a point of its styles takes. */
         float scale{1.0f};
+    };
+
+    /**
+     * @brief Where a document anchored to a point of the world stands
+     *        (runtime/components/ui_anchor_component.hpp): laid out in a box
+     *        of its own and carried onto the screen by a map, at an opacity.
+     */
+    struct ui_anchor_target
+    {
+        /** @brief The box it is laid out in, in points. */
+        core::math::vec2 box{200.0f, 60.0f};
+        /** @brief The map from the box's pixels to the screen's. */
+        rendering_engine::ui::affine_2d map{};
+        /** @brief What everything it draws is multiplied by, in [0, 1]. */
+        float opacity{1.0f};
+        /** @brief Whether it shows; the screen's pointer and focus pass a hidden one by. */
+        bool shown{true};
     };
 
     /**
@@ -274,6 +292,14 @@ namespace runtime
          *        document with one by.
          */
         std::optional<ui_canvas_target> canvas;
+        /**
+         * @brief The point of the world it follows on the screen; none for a
+         *        document laid out in the drawable. Set each frame by its
+         *        @c ui_anchor_component before the restyle.
+         */
+        std::optional<ui_anchor_target> anchor;
+        /** @brief The anchor's map it was last laid out with. */
+        rendering_engine::ui::affine_2d anchor_map{};
         /** @brief What logs name the document by: the path it was read from, or empty. */
         std::string source;
         /** @brief The view model its widgets' bindings read and write (runtime/ui_binding.hpp); null for none. */
@@ -524,8 +550,9 @@ namespace runtime
 
         /**
          * @brief What this document is laid out against: its @ref canvas's
-         *        size and scale, with no safe area, where it has one, and
-         *        @ref context_of otherwise.
+         *        size and scale, with no safe area, where it has one; its
+         *        @ref anchor's box at the screen's scale, with no safe area,
+         *        where it has one; and @ref context_of otherwise.
          */
         rendering_engine::ui::layout_context layout_of(const engine_services* services) const;
     };
