@@ -53,6 +53,19 @@ namespace rendering_engine
         return selection;
     }
 
+    frame_generation_views frame_generation_views_of(size_t swapchain_views, bool first_is_whole) noexcept
+    {
+        if (swapchain_views == 0)
+        {
+            return frame_generation_views::none_on_swapchain;
+        }
+        if (swapchain_views > 1)
+        {
+            return frame_generation_views::several;
+        }
+        return first_is_whole ? frame_generation_views::whole : frame_generation_views::part;
+    }
+
     frame_generator::frame_generator(gpu::device& device) : m_device(&device) {}
 
     frame_generator::~frame_generator()

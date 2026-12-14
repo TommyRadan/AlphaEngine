@@ -54,6 +54,7 @@ namespace rendering_engine
     struct ui_material;
     struct temporal_upscaler;
     struct frame_generator;
+    enum class frame_generation_views : uint8_t;
     class baked_lighting;
     class light_function_atlas;
     class light_profile_atlas;
@@ -991,12 +992,14 @@ namespace rendering_engine
         bool m_composed{false};
 
         // Frame generation: whether the settings ask for it, whether it runs
-        // (set_frame_generator), the last reason it does not that was warned
-        // of, whether a frame with more than one view on the swapchain was,
-        // and the frames rendered and presented.
+        // (set_frame_generator), whether a generator was set since init, the
+        // last reason it does not run that was warned of (cleared when one
+        // runs), the last views' problem warned of (whole, the zero value,
+        // for none), and the frames rendered and presented.
         bool m_frame_generation_asked{false};
         bool m_frame_generation{false};
-        bool m_warned_generation_views{false};
+        bool m_frame_generator_offered{false};
+        frame_generation_views m_warned_generation_views{};
         std::string m_frame_generation_warning;
         uint64_t m_rendered_frames{0};
         uint64_t m_presented_frames{0};

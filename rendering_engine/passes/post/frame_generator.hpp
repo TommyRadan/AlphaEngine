@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 
@@ -103,6 +104,27 @@ namespace rendering_engine
                                                                  bool has_generator,
                                                                  bool intermediate_present,
                                                                  const std::string& generator_problem);
+
+    /** @brief Why a frame's views keep frame generation from running. */
+    enum class frame_generation_views : uint8_t
+    {
+        /** @brief One view draws the whole swapchain: generation runs. */
+        whole,
+        /** @brief No view draws to the swapchain. */
+        none_on_swapchain,
+        /** @brief More than one view draws to the swapchain. */
+        several,
+        /** @brief The one view on the swapchain draws part of it. */
+        part,
+    };
+
+    /**
+     * @brief Whether a frame's views let frame generation run: one view on the swapchain, drawing the whole of it,
+     *        and otherwise why not. Device-free.
+     * @param swapchain_views How many of the frame's views draw to the swapchain.
+     * @param first_is_whole Whether the first of them draws the whole swapchain.
+     */
+    ALPHA_API frame_generation_views frame_generation_views_of(size_t swapchain_views, bool first_is_whole) noexcept;
 
     /**
      * @brief The frame generator pass interface: an image between the

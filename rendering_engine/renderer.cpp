@@ -967,23 +967,23 @@ void rendering_engine::renderer::init(const render_services& services)
     // Frame generation runs once a generator is in the list and the device
     // presents twice a frame (set_frame_generator decides): the copy
     // generator where the settings name it, for tests and smoke runs.
+    // Otherwise a game may set one before its first frame, which says
+    // whether none arrived (render).
     m_frame_generation_asked = graphics.frame_generation;
     m_frame_generation = false;
-    m_warned_generation_views = false;
+    m_frame_generator_offered = false;
+    m_warned_generation_views = frame_generation_views::whole;
     m_frame_generation_warning.clear();
-    if (m_frame_generation_asked)
+    if (m_frame_generation_asked && graphics.frame_generator == frame_generator_kind::copy)
     {
         std::unique_ptr<frame_generator> generator;
-        if (graphics.frame_generator == frame_generator_kind::copy)
+        try
         {
-            try
-            {
-                generator = std::make_unique<copy_frame_generator>(device);
-            }
-            catch (const std::exception& e)
-            {
-                LOG_WRN("renderer: the copy frame generator could not be built (%s)", e.what());
-            }
+            generator = std::make_unique<copy_frame_generator>(device);
+        }
+        catch (const std::exception& e)
+        {
+            LOG_WRN("renderer: the copy frame generator could not be built (%s)", e.what());
         }
         set_frame_generator(std::move(generator));
     }
@@ -1190,6 +1190,12 @@ void rendering_engine::renderer::render()
 
     // A pass added or removed since the last frame: validate the new
     // list and resize the GPU profiler to it before anything records.
+    // Frame generation asked for and no generator set before the first
+    // frame: set_frame_generator warns that none is registered.
+    if (m_frame_generation_asked && !m_frame_generator_offered)
+    {
+        set_frame_generator(nullptr);
+    }
     if (m_pass_list_changed)
     {
         rebuild_pass_list();
@@ -1382,13 +1388,29 @@ void rendering_engine::renderer::render()
         const auto swapchain_views =
             std::count_if(m_frame_views.begin(), m_frame_views.end(), [](const view& v) { return v.on_swapchain(); });
         const view_rect whole{0, 0, m_target_width, m_target_height};
-        generation_runs = swapchain_views == 1 && first_on_swapchain->viewport == whole;
-        if (!generation_runs && !m_warned_generation_views)
+        const frame_generation_views views = frame_generation_views_of(
+            static_cast<size_t>(swapchain_views), swapchain_views == 1 && first_on_swapchain->viewport == whole);
+        generation_runs = views == frame_generation_views::whole;
+        if (!generation_runs && views != m_warned_generation_views)
         {
-            LOG_WRN("renderer: frame generation runs with one view drawing the whole swapchain; frames with %d views "
-                    "on it are presented as rendered",
-                    static_cast<int>(swapchain_views));
-            m_warned_generation_views = true;
+            switch (views)
+            {
+            case frame_generation_views::none_on_swapchain:
+                LOG_WRN("renderer: frame generation runs with one view drawing the whole swapchain; frames with no "
+                        "view on it are presented as rendered");
+                break;
+            case frame_generation_views::several:
+                LOG_WRN("renderer: frame generation runs with one view drawing the whole swapchain; frames with %d "
+                        "views on it are presented as rendered",
+                        static_cast<int>(swapchain_views));
+                break;
+            case frame_generation_views::part:
+            case frame_generation_views::whole:
+                LOG_WRN("renderer: frame generation runs with one view drawing the whole swapchain; frames whose view "
+                        "draws part of it are presented as rendered");
+                break;
+            }
+            m_warned_generation_views = views;
         }
     }
     frame.frame_generation = generation_runs;
@@ -1609,6 +1631,7 @@ void rendering_engine::renderer::set_frame_generator(std::unique_ptr<frame_gener
 {
     assert(!m_in_frame && "renderer::set_frame_generator must not run while a frame is being recorded");
     remove_pass(builtin_passes::frame_generation);
+    m_frame_generator_offered = true;
     std::string problem;
     bool placed = false;
     if (generator != nullptr && m_services.device != nullptr)
@@ -1630,6 +1653,12 @@ void rendering_engine::renderer::set_frame_generator(std::unique_ptr<frame_gener
     else if (selection.runs && !m_frame_generation)
     {
         LOG_INF("renderer: each frame presents a generated image before its own");
+    }
+    // A generator that runs clears the reason last warned of, so a later
+    // failure for the same reason is warned of again.
+    if (selection.runs)
+    {
+        m_frame_generation_warning.clear();
     }
     m_frame_generation = selection.runs;
     if (placed)
