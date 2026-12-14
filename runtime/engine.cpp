@@ -679,10 +679,9 @@ namespace runtime
         // The per-user rebinds a player saved at runtime (core::input::save_user_bindings), read back the same
         // way before any bind_action / bind_axis call so they land on top of the compiled and settings.json
         // defaults as each name is registered.
-        if (const std::filesystem::path pref_path = platform::pref_path("AlphaEngine", "AlphaEngine");
-            !pref_path.empty())
+        if (const std::filesystem::path bindings = input_bindings_file(); !bindings.empty())
         {
-            input->load_user_bindings(pref_path / "input_bindings.json");
+            input->load_user_bindings(bindings);
         }
 
         // Mount the engine's own content first, read-only and under the

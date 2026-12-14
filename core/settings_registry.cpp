@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <limits>
+#include <utility>
 
 #include <core/log.hpp>
 #include <core/settings_parse.hpp>
@@ -611,6 +612,53 @@ namespace core
             }
         }
         return document;
+    }
+
+    namespace
+    {
+        // The section and field @p key names, `<section>.<field>`; both null for none.
+        std::pair<const settings_section*, const settings_field*>
+        find_field(const std::vector<std::unique_ptr<settings_section>>& sections, std::string_view key)
+        {
+            const std::size_t dot = key.find('.');
+            if (dot == std::string_view::npos)
+            {
+                return {nullptr, nullptr};
+            }
+            const std::string_view section_name = key.substr(0, dot);
+            const std::string_view field_key = key.substr(dot + 1);
+            for (const auto& section : sections)
+            {
+                if (section->name != section_name)
+                {
+                    continue;
+                }
+                for (const settings_field& field : section->fields)
+                {
+                    if (field.key == field_key)
+                    {
+                        return {section.get(), &field};
+                    }
+                }
+            }
+            return {nullptr, nullptr};
+        }
+    } // namespace
+
+    std::optional<nlohmann::json> settings_registry::value(std::string_view key) const
+    {
+        const auto [section, field] = find_field(m_sections, key);
+        if (field == nullptr)
+        {
+            return std::nullopt;
+        }
+        return field_value_json(*field, section->instance);
+    }
+
+    bool settings_registry::set_value(std::string_view key, const nlohmann::json& value) const
+    {
+        const auto [section, field] = find_field(m_sections, key);
+        return field != nullptr && apply_field_json(*section, *field, value);
     }
 
     settings_sources settings_registry::default_sources() const

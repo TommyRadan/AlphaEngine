@@ -394,6 +394,12 @@ namespace runtime
          */
         void bind_ui(script_host::state& host);
 
+        /**
+         * @brief Registers the @c settings table over the engine's settings (@p host's services): read, set
+         *        and saved to the user's settings file by key; nothing without the engine's settings.
+         */
+        void bind_settings(script_host::state& host);
+
         /** @brief Registers the @c localization table over @p host's localization. */
         void bind_localization(script_host::state& host);
         void bind_content(script_host::state& host);

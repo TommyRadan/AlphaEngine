@@ -353,6 +353,39 @@ TEST_CASE("settings registry: the resolved document holds every field's current 
     CHECK(copy.taste == flavour::strawberry);
 }
 
+TEST_CASE("settings registry: a field is read and set by its dotted key, held to its type and range")
+{
+    sample_settings values;
+    core::settings_registry registry;
+    register_sample(registry, values);
+
+    CHECK(registry.value("sample.count") == nlohmann::json(2));
+    CHECK(registry.value("sample.taste") == nlohmann::json("vanilla"));
+    CHECK_FALSE(registry.value("sample.missing").has_value());
+    CHECK_FALSE(registry.value("other.count").has_value());
+    CHECK_FALSE(registry.value("count").has_value());
+
+    CHECK(registry.set_value("sample.count", 5u));
+    CHECK(values.count == 5);
+    CHECK(registry.set_value("sample.scale", 2));
+    CHECK(values.scale == 2.0f);
+    CHECK(registry.set_value("sample.taste", "chocolate"));
+    CHECK(values.taste == flavour::chocolate);
+    CHECK(registry.value("sample.taste") == nlohmann::json("chocolate"));
+
+    // Refused as a settings file's value is, keeping the field's value.
+    {
+        warning_capture warnings;
+        CHECK_FALSE(registry.set_value("sample.count", 40u));
+        CHECK_FALSE(registry.set_value("sample.enabled", "yes"));
+        CHECK_FALSE(registry.set_value("sample.taste", "mint"));
+    }
+    CHECK(values.count == 5);
+    CHECK_FALSE(values.enabled);
+    CHECK(values.taste == flavour::chocolate);
+    CHECK_FALSE(registry.set_value("sample.missing", true));
+}
+
 TEST_CASE("settings registry: environment variables are parsed, trimmed and validated")
 {
     sample_settings values;

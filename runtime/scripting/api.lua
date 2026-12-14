@@ -1988,6 +1988,24 @@ function physics.layers_collide(a, b) end
 -- Localisation.
 -------------------------------------------------------------------------------
 
+--- The engine's settings by key, "<section>.<field>" as the settings file nests them ("graphics.render_scale"). A
+--- change reaches what reads the settings as it runs; what reads them as it starts (the renderer's scale, the window's
+--- size, the audio's buses: audio.save_settings saves those) takes it at the next start.
+settings = {}
+--- The setting's value; an error for an unknown key.
+---@param key string
+---@return boolean|number|string
+function settings.get(key) end
+--- Sets the setting, held to its type and range as a settings file's value is.
+---@param key string
+---@param value boolean|number|string
+---@return boolean set false, logged, when the value is refused
+function settings.set(key, value) end
+--- Writes the fields of the section settings.set changed into the user's settings file, keeping the rest of it.
+---@param section string "graphics"
+---@return boolean saved false when there is no settings file or it cannot be written
+function settings.save(section) end
+
 localization = {}
 --- The key's text in the current locale, else in the default locale; the key itself when neither has it.
 ---@param key string
@@ -2930,6 +2948,8 @@ function input_player:listen(name, is_axis) end
 ---@return boolean
 function input_player:listening() end
 function input_player:cancel_listen() end
+--- Drops the player's rebinds: each action and axis goes back to the bindings every player shares.
+function input_player:reset_bindings() end
 
 ---@class touch
 ---@field id integer the finger's id, unique while it stays down
@@ -3005,6 +3025,9 @@ function input.assign_mouse(player) end
 function input.keyboard_player() end
 ---@return integer
 function input.mouse_player() end
+--- Writes every player's rebinds where the engine reads them back at start.
+---@return boolean saved
+function input.save_bindings() end
 
 --- Input pressed by a script as a player presses it: queued as the device's events, taken in the next frame's input
 --- stage by the actions, the device used last, a pending listen and the UI.

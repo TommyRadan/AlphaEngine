@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2015-2026 Tomislav Radanovic
+
+/**
+ * @file settings_bindings.cpp
+ * @brief The @c settings table: the engine's settings read, changed and
+ *        saved to the user's settings file by key (runtime/scripting/lua_behavior.hpp
+ *        lists the API).
+ */
+
+#define LOG_CATEGORY "script"
+
+#include <runtime/scripting/lua_state.hpp>
+
+#include <cmath>
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+
+#include <nlohmann/json.hpp>
+
+#include <core/log.hpp>
+#include <core/os/os.hpp>
+#include <core/settings.hpp>
+#include <core/settings_registry.hpp>
+#include <runtime/engine_services.hpp>
+#include <runtime/engine_settings.hpp>
+
+namespace
+{
+    using runtime::scripting::raise;
+
+    // A registry over the engine's own settings, and the keys a script set, by section, which a save writes.
+    struct settings_api
+    {
+        runtime::engine_settings* settings{nullptr};
+        core::settings_registry registry;
+        std::map<std::string, std::set<std::string>, std::less<>> changed;
+    };
+
+    sol::object to_lua(const sol::state_view& lua, const nlohmann::json& value)
+    {
+        if (value.is_boolean())
+        {
+            return sol::make_object(lua, value.get<bool>());
+        }
+        if (value.is_number_unsigned())
+        {
+            return sol::make_object(lua, value.get<std::uint64_t>());
+        }
+        if (value.is_number())
+        {
+            return sol::make_object(lua, value.get<double>());
+        }
+        if (value.is_string())
+        {
+            return sol::make_object(lua, value.get<std::string>());
+        }
+        return sol::make_object(lua, sol::lua_nil);
+    }
+
+    nlohmann::json from_lua(const std::string& key, const sol::object& value)
+    {
+        switch (value.get_type())
+        {
+        case sol::type::boolean:
+            return value.as<bool>();
+        case sol::type::number:
+            // A whole number that is not negative reads as an unsigned integer, which a count field takes.
+            if (const double number = value.as<double>();
+                number >= 0.0 && number <= 9007199254740992.0 && std::floor(number) == number)
+            {
+                return static_cast<std::uint64_t>(number);
+            }
+            return value.as<double>();
+        case sol::type::string:
+            return value.as<std::string>();
+        default:
+            raise("settings.set('" + key + "'): a setting is a boolean, a number or a string");
+        }
+    }
+} // namespace
+
+void runtime::scripting::bind_settings(script_host::state& host)
+{
+    if (host.services == nullptr || host.services->settings == nullptr)
+    {
+        return;
+    }
+    auto api = std::make_shared<settings_api>();
+    api->settings = host.services->settings;
+    runtime::register_engine_settings(api->registry, *api->settings);
+
+    sol::table table = host.lua.create_named_table("settings");
+    table["get"] = [api](const std::string& key, sol::this_state state)
+    {
+        const std::optional<nlohmann::json> value = api->registry.value(key);
+        if (!value)
+        {
+            raise("settings.get: '" + key + "' names no setting; a key is \"<section>.<field>\"");
+        }
+        return to_lua(sol::state_view{state}, *value);
+    };
+    table["set"] = [api](const std::string& key, const sol::object& value)
+    {
+        if (!api->registry.value(key))
+        {
+            raise("settings.set: '" + key + "' names no setting; a key is \"<section>.<field>\"");
+        }
+        if (!api->registry.set_value(key, from_lua(key, value)))
+        {
+            return false;
+        }
+        const std::size_t dot = key.find('.');
+        api->changed[key.substr(0, dot)].insert(key.substr(dot + 1));
+        return true;
+    };
+    table["save"] = [api](const std::string& section)
+    {
+        const auto found = api->changed.find(section);
+        if (found == api->changed.end() || found->second.empty())
+        {
+            return true;
+        }
+        if (api->settings->settings_file.empty())
+        {
+            LOG_WRN("settings: there is no settings file to save the %s settings to", section.c_str());
+            return false;
+        }
+        nlohmann::json values = nlohmann::json::object();
+        for (const std::string& field : found->second)
+        {
+            std::string key = section;
+            key += '.';
+            key += field;
+            values[field] = *api->registry.value(key);
+        }
+        std::string error;
+        if (!core::write_settings_section(api->settings->settings_file, section, values, &error))
+        {
+            LOG_WRN("settings: could not save the %s settings: %s", section.c_str(), error.c_str());
+            return false;
+        }
+        LOG_INF("settings: saved the %s settings to %s",
+                section.c_str(),
+                core::os::path_to_utf8(api->settings->settings_file).c_str());
+        return true;
+    };
+}

@@ -10,6 +10,7 @@
 #include <core/settings.hpp>
 #include <core/settings_registry.hpp>
 #include <core/time.hpp>
+#include <platform/platform.hpp>
 #include <rendering_engine/settings_registration.hpp>
 #if ALPHA_WITH_AUDIO
 #include <core/audio/audio_settings.hpp>
@@ -390,6 +391,12 @@ namespace runtime
         return true;
     }
 #endif
+
+    std::filesystem::path input_bindings_file()
+    {
+        const std::filesystem::path preferences = platform::pref_path("AlphaEngine", "AlphaEngine");
+        return preferences.empty() ? std::filesystem::path{} : preferences / "input_bindings.json";
+    }
 
     std::string settings_help_text(const core::settings_registry& registry, std::string_view leading_options)
     {

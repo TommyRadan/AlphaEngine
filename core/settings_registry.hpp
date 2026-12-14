@@ -276,6 +276,20 @@ namespace core
         nlohmann::json resolved_json() const;
 
         /**
+         * @brief The current value of the field @p key names, `<section>.<field>` as the settings file nests it
+         *        (`"graphics.render_scale"`), as `settings.json` holds it; @c std::nullopt for an unknown key.
+         */
+        std::optional<nlohmann::json> value(std::string_view key) const;
+
+        /**
+         * @brief Sets the field @p key names (see @ref value) to @p value, held to the field's type and range as a
+         *        `settings.json` value is.
+         * @return false when @p key names no field, or the value is refused (warned about, as @ref apply_json
+         *         does, the field keeping its value).
+         */
+        bool set_value(std::string_view key, const nlohmann::json& value) const;
+
+        /**
          * @brief A @ref settings_sources with every registered field at its current value, as its compiled
          *        default: the record @ref core::load_settings starts from before it applies any layer.
          */

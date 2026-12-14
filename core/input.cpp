@@ -668,6 +668,8 @@ namespace core
         m_players.clear();
         m_binding_overrides.clear();
         m_pending_user_bindings.clear();
+        m_default_actions.clear();
+        m_default_axes.clear();
         m_context_stack.clear();
         m_listen.reset();
 
@@ -1111,6 +1113,7 @@ namespace core
         {
             player.actions[id] = state;
         }
+        m_default_actions[id] = state;
         apply_pending_action_rebind(id, name);
         ++m_prompt_revision;
     }
@@ -1198,6 +1201,7 @@ namespace core
         {
             player.axes[id] = state;
         }
+        m_default_axes[id] = state;
         apply_pending_axis_rebind(id, name);
     }
 
@@ -1232,6 +1236,34 @@ namespace core
         state.bindings = std::move(bindings);
         m_players[static_cast<std::size_t>(player)].axes[id] = std::move(state);
         m_players[static_cast<std::size_t>(player)].rebound_axes.insert(id);
+    }
+
+    void input::reset_bindings(int player)
+    {
+        if (!valid_player(player))
+        {
+            LOG_WRN("input: reset_bindings: player %d is out of range (max %d)", player, max_players());
+            return;
+        }
+        player_data& data = m_players[static_cast<std::size_t>(player)];
+        for (const core::string_id id : data.rebound_actions)
+        {
+            if (const auto found = m_default_actions.find(id); found != m_default_actions.end())
+            {
+                data.actions[id] = found->second;
+            }
+        }
+        for (const core::string_id id : data.rebound_axes)
+        {
+            if (const auto found = m_default_axes.find(id); found != m_default_axes.end())
+            {
+                data.axes[id] = found->second;
+            }
+        }
+        data.rebound_actions.clear();
+        data.rebound_axes.clear();
+        m_pending_user_bindings.erase(player);
+        ++m_prompt_revision;
     }
 
     void input::push_context(input_context context)

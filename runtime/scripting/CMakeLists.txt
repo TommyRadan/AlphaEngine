@@ -22,6 +22,7 @@ target_sources(alpha_world PRIVATE
     renderable_bindings.cpp
     save_bindings.cpp
     scene_bindings.cpp
+    settings_bindings.cpp
     script_debugger.cpp
     script_debugger.hpp
     script_game_rules.hpp

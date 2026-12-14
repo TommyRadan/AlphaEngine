@@ -17,6 +17,8 @@
 #include <vector>
 
 #include <alpha/config.hpp>
+#include <nlohmann/json.hpp>
+
 #include <assets/behavior_tree.hpp>
 #include <assets/content_chunks.hpp>
 #include <assets/dialogue.hpp>
@@ -1554,6 +1556,52 @@ return player
     fixture.engine.input->quit();
 }
 
+TEST_CASE("lua: a script reads, sets and saves the engine's settings, and resets a player's rebinds")
+{
+    tests::temporary_directory directory;
+    engine_fixture fixture;
+    fixture.engine.settings->settings_file = directory.path() / "settings.json";
+    fixture.engine.input->init(*fixture.engine.events, core::input_settings{});
+    runtime::lua_behavior* options = fixture.attach("options", "options.lua", R"(
+local options = { properties = { scale = 0, refused = false, unknown = "", saved = false, untouched = false, prompt = "" } }
+function options:on_start()
+    self.scale = settings.get("graphics.render_scale")
+    assert(settings.set("graphics.render_scale", 0.75))
+    assert(settings.set("graphics.lod_error_pixels", 2))
+    self.refused = settings.set("graphics.render_scale", "large")
+    local ok, problem = pcall(settings.get, "graphics.no_such_field")
+    self.unknown = ok and "" or tostring(problem)
+    self.untouched = settings.save("window")
+    self.saved = settings.save("graphics")
+    input.bind_action("jump", { "key:space" })
+    local player = input.player(0)
+    player:listen("jump", false)
+    player:cancel_listen()
+    player:reset_bindings()
+    self.prompt = input.prompt("jump")
+end
+return options
+)");
+    REQUIRE(options != nullptr);
+    fixture.frame();
+    CHECK_FALSE(options->has_failed());
+    CHECK(number(*options, "scale") == doctest::Approx(0.0));
+    CHECK(fixture.engine.settings->graphics.render_scale == doctest::Approx(0.75f));
+    CHECK(fixture.engine.settings->graphics.lod_error_pixels == doctest::Approx(2.0f));
+    CHECK_FALSE(flag(*options, "refused"));
+    CHECK(text(*options, "unknown").find("graphics.no_such_field") != std::string::npos);
+    CHECK(flag(*options, "untouched"));
+    CHECK(flag(*options, "saved"));
+    CHECK(text(*options, "prompt") == "key_space");
+    // Only what the script set is written.
+    const nlohmann::json saved = nlohmann::json::parse(tests::read_file(directory.path() / "settings.json"));
+    CHECK(saved.size() == 1);
+    CHECK(saved["graphics"].size() == 2);
+    CHECK(saved["graphics"]["render_scale"].get<double>() == doctest::Approx(0.75));
+    CHECK(saved["graphics"]["lod_error_pixels"].get<double>() == doctest::Approx(2.0));
+    fixture.engine.input->quit();
+}
+
 TEST_CASE("lua: input.touches lists the fingers of the last frame, and touch can stop driving the mouse")
 {
     engine_fixture fixture;
@@ -2041,7 +2089,7 @@ local checker = { properties = { problems = "" } }
 local plain_tables = { "input", "physics", "audio", "events", "engine", "render", "scenes", "saves", "navigation", "prefab",
                        "assets", "materials", "log", "localization", "content", "world", "perception", "gameplay", "net",
                        "ai", "smart_objects", "ui", "music", "crowd",
-                       "dialogue", "window" }
+                       "dialogue", "window", "settings" }
 
 function checker:on_start()
     local problems = {}
@@ -2052,7 +2100,7 @@ function checker:on_start()
                       localization = localization, content = content, world = world, perception = perception,
                       gameplay = gameplay,
                       net = net, ai = ai, smart_objects = smart_objects, ui = ui, music = music, crowd = crowd,
-                      dialogue = dialogue, window = window }
+                      dialogue = dialogue, window = window, settings = settings }
     local known = {}
     -- The net table exists with the engine's networking alone.
     local optional = { net = true }
