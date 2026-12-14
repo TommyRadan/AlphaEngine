@@ -236,7 +236,8 @@ TEST_CASE("ui widgets: a scroll view, a list view and a tab view are expanded in
           "children": [ { "name": "a", "type": "panel" }, { "name": "b", "type": "label", "text": "b" } ] },
         { "name": "saves", "type": "list_view", "items": 40, "size": [200, 100],
           "children": [ { "name": "slot", "type": "panel", "size": [200, 30],
-                          "children": [ { "name": "title", "type": "label" } ] } ] },
+                          "children": [ { "name": "title", "type": "label" },
+                                        { "name": "buy", "type": "button", "text": "Buy" } ] } ] },
         { "name": "menu", "type": "tab_view", "value": 1, "size": [300, 200],
           "children": [ { "name": "video", "type": "group", "text": "Video" }, { "name": "audio", "type": "group" } ] }
         ])"));
@@ -261,6 +262,11 @@ TEST_CASE("ui widgets: a scroll view, a list view and a tab view are expanded in
     REQUIRE(rows.children.size() == 5);
     CHECK(rows.children[2].name == "saves/row_2");
     CHECK(rows.children[2].children.at(0).name == "saves/row_2/title");
+    // A part of a row's widget is named after the widget, under the row: "<row>/buy/text".
+    const ui::widget& buy = rows.children[2].children.at(1);
+    CHECK(buy.name == "saves/row_2/buy");
+    REQUIRE(buy.children.size() == 1);
+    CHECK(buy.children[0].name == "saves/row_2/buy/text");
     CHECK(inline_value(rows.children[2], "top") == "60px");
 
     const ui::widget& tabs = expanded.widgets[2];
