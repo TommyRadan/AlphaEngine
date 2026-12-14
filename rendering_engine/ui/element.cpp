@@ -3,6 +3,12 @@
 
 #include <rendering_engine/ui/element.hpp>
 
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+
+#include <rendering_engine/materials/ui_material.hpp>
+
 namespace rendering_engine::ui
 {
     ui_element_data element::capture()
@@ -11,6 +17,29 @@ namespace rendering_engine::ui
         if (!m_visible)
         {
             data.groups.clear();
+        }
+        if (m_opacity <= 0.0f)
+        {
+            // Wholly transparent: nothing to draw.
+            data.groups.clear();
+        }
+        else if (m_opacity < 1.0f)
+        {
+            // The fill's alpha and the border's are scaled; a border alpha kept above 0 still marks a text quad's
+            // icon (rendering_engine/ui/label.hpp).
+            const auto scaled = [this](uint8_t alpha, bool keep)
+            {
+                const auto value = static_cast<uint8_t>(std::lround(static_cast<float>(alpha) * m_opacity));
+                return keep && alpha > 0 && value == 0 ? uint8_t{1} : value;
+            };
+            for (ui_quad_group& group : data.groups)
+            {
+                for (ui_vertex& vertex : group.vertices)
+                {
+                    vertex.color.a = scaled(vertex.color.a, false);
+                    vertex.border_color.a = scaled(vertex.border_color.a, true);
+                }
+            }
         }
         if (m_clip)
         {
@@ -30,6 +59,17 @@ namespace rendering_engine::ui
             return;
         }
         m_clip = clip;
+        changed();
+    }
+
+    void element::set_opacity(float opacity)
+    {
+        opacity = std::clamp(opacity, 0.0f, 1.0f);
+        if (opacity == m_opacity)
+        {
+            return;
+        }
+        m_opacity = opacity;
         changed();
     }
 
