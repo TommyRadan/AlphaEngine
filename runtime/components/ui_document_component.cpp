@@ -332,6 +332,27 @@ namespace runtime
             element.set_mask(applied);
         }
 
+        bool same_map(const ui::affine_2d& left, const ui::affine_2d& right)
+        {
+            return left.a == right.a && left.b == right.b && left.c == right.c && left.d == right.d &&
+                   left.tx == right.tx && left.ty == right.ty;
+        }
+
+        // Every element of an anchored @p document drawn at its anchor's opacity, none while it is hidden.
+        void apply_anchor_opacity(ui_document_state& document)
+        {
+            const float opacity = document.anchor->shown ? document.anchor->opacity : 0.0f;
+            for (const ui_document_state::widget_entry& entry : document.widgets)
+            {
+                node* target = entry.node.get();
+                auto* component = target != nullptr ? target->get_component<ui_element_component>() : nullptr;
+                if (ui::element* element = component != nullptr ? component->get() : nullptr)
+                {
+                    element->set_opacity(opacity);
+                }
+            }
+        }
+
         void place_element(ui::element& element, const ui::placed_widget& placed)
         {
             if (auto* panel = dynamic_cast<ui::panel*>(&element))
@@ -1416,6 +1437,13 @@ namespace runtime
 
     ui::layout_context ui_document_state::layout_of(const engine_services* services) const
     {
+        if (!canvas && anchor)
+        {
+            ui::layout_context laid;
+            laid.scale = context_of(services).scale;
+            laid.drawable = core::math::vec2{anchor->box.x * laid.scale, anchor->box.y * laid.scale};
+            return laid;
+        }
         if (!canvas)
         {
             return context_of(services);
@@ -1433,6 +1461,15 @@ namespace runtime
         const bool scale_changed = now.scale != context.scale;
         bool layout = force || !laid_out || dirty || scale_changed || now.drawable != context.drawable ||
                       now.safe_area != context.safe_area || now.safe_area_margin != context.safe_area_margin;
+        // An anchored document moves with its point: each move places it again.
+        if (anchor && !same_map(anchor->map, anchor_map))
+        {
+            layout = true;
+        }
+        if (anchor)
+        {
+            apply_anchor_opacity(*this);
+        }
 
         std::vector<ui::computed_style> styles;
         const bool recompute = dirty || force || scale_changed;
@@ -1599,6 +1636,27 @@ namespace runtime
         // Each widget's transform, its parents' with it, moves the rect the layout gave it.
         std::vector<ui::affine_2d> transforms;
         ui::apply_widget_transforms(placed, now.drawable, scale, &transforms);
+        // An anchored document's box goes onto the screen at its point, every rect, clip and mask with it.
+        if (anchor)
+        {
+            anchor_map = anchor->map;
+            transforms.resize(placed.size());
+            for (std::size_t index = 0; index < placed.size(); ++index)
+            {
+                ui::placed_widget& widget = placed[index];
+                widget.rect = ui::transform_rect(widget.rect, anchor->map, now.drawable);
+                if (widget.clip)
+                {
+                    widget.clip = ui::transform_rect(*widget.clip, anchor->map, now.drawable);
+                }
+                if (widget.mask)
+                {
+                    widget.mask->rect = ui::transform_rect(widget.mask->rect, anchor->map, now.drawable);
+                    widget.mask->radius *= anchor->map.a;
+                }
+                transforms[index] = anchor->map * transforms[index];
+            }
+        }
         for (std::size_t index = 0; index < widgets.size() && index < placed.size(); ++index)
         {
             widget_entry& entry = widgets[index];

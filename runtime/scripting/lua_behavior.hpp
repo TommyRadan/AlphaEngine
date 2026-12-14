@@ -965,7 +965,13 @@
  *   @c scale, each above 0, @c lit, @c two_sided, @c background, @c font,
  *   and @c world_size, read only), @c ui(), the @c ui_document it shows,
  *   and @c rebuild(), which builds it again from its settings; its
- *   widgets take no @c on_click or @c on_hover from the screen's pointer. @c node:load_ui(path [, options])
+ *   widgets take no @c on_click or @c on_hover from the screen's pointer.
+ *   @c node:ui_anchor() is the document shown on the screen at the node's
+ *   place in the world (@c runtime::ui_anchor_component), or @c nil:
+ *   @c pivot, @c offset, @c reference_distance, @c max_distance,
+ *   @c clamp_to_edge and @c occlusion as fields, @c visible, @c clamped,
+ *   @c occluded, @c scale, @c opacity and @c screen_point read only,
+ *   @c ui(), the @c ui_document it shows, and @c rebuild(). @c node:load_ui(path [, options])
  *   builds a UI document (a @c .ui.json file the editor's UI designer
  *   writes; @c rendering_engine/ui/document.hpp) as nodes under the node,
  *   one per widget, named as the widgets are (@c runtime::instantiate_ui;

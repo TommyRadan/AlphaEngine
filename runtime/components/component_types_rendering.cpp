@@ -100,6 +100,7 @@
  */
 
 #include <runtime/components/component_types_areas.hpp>
+#include <runtime/components/ui_anchor_component.hpp>
 #include <runtime/components/ui_panel_component.hpp>
 
 #include <algorithm>
@@ -2291,6 +2292,45 @@ namespace
         panel.field("font", &component::font).asset("font").construct_only();
     }
 
+    template<typename Builder>
+    void add_ui_anchor_setting(Builder& anchor, const char* name, float runtime::ui_anchor_settings::*member)
+    {
+        anchor.field(
+            name,
+            [member](const runtime::ui_anchor_component& c) { return c.settings.*member; },
+            [member](runtime::ui_anchor_component& c, float value) { c.settings.*member = value; });
+    }
+
+    void register_ui_anchor(runtime::type_registry& registry)
+    {
+        // The document, its font and its box are read as it builds; the rest every frame.
+        using component = runtime::ui_anchor_component;
+        auto anchor = registry.register_component<component>("ui_anchor");
+        anchor.field("document", &component::document).asset("ui").construct_only();
+        anchor.field("font", &component::font).asset("font").construct_only();
+        anchor.field("box", &component::box).construct_only();
+        anchor.field("pivot", &component::pivot);
+        anchor.field("offset", &component::offset);
+        add_ui_anchor_setting(anchor, "reference_distance", &runtime::ui_anchor_settings::reference_distance);
+        add_ui_anchor_setting(anchor, "min_scale", &runtime::ui_anchor_settings::min_scale);
+        add_ui_anchor_setting(anchor, "max_scale", &runtime::ui_anchor_settings::max_scale);
+        add_ui_anchor_setting(anchor, "max_distance", &runtime::ui_anchor_settings::max_distance);
+        anchor.field(
+            "clamp_to_edge",
+            [](const component& c) { return c.settings.clamp_to_edge; },
+            [](component& c, bool value) { c.settings.clamp_to_edge = value; });
+        add_ui_anchor_setting(anchor, "edge_margin", &runtime::ui_anchor_settings::edge_margin);
+        anchor
+            .field(
+                "occlusion",
+                [](const component& c) { return c.occlusion; },
+                [](component& c, runtime::ui_anchor_occlusion value) { c.occlusion = value; })
+            .enumerators({{"none", static_cast<int64_t>(runtime::ui_anchor_occlusion::none)},
+                          {"physics", static_cast<int64_t>(runtime::ui_anchor_occlusion::physics)}});
+        anchor.field("occluded_opacity", &component::occluded_opacity);
+        anchor.field("fade_time", &component::fade_time);
+    }
+
     void register_mesh(runtime::type_registry& registry)
     {
         registry.register_component<mesh_component>("mesh")
@@ -2577,6 +2617,7 @@ void runtime::register_rendering_component_types(type_registry& registry)
     register_crowd_display(registry);
     register_foliage(registry);
     register_ui_panel(registry);
+    register_ui_anchor(registry);
     register_mesh(registry);
 }
 

@@ -47,6 +47,7 @@
 #include <rendering_engine/ui/layout_rect.hpp>
 #include <rendering_engine/ui/panel.hpp>
 #include <rendering_engine/ui/widgets.hpp>
+#include <runtime/components/ui_anchor_component.hpp>
 #include <runtime/components/ui_document_component.hpp>
 #include <runtime/components/ui_element_component.hpp>
 #include <runtime/components/ui_panel_component.hpp>
@@ -189,6 +190,23 @@ namespace
     struct ui_ref
     {
         std::shared_ptr<runtime::ui_instance> instance;
+    };
+
+    // An anchored document as a script holds it: its node, the component found again on every use.
+    struct ui_anchor_ref
+    {
+        node_ref owner;
+
+        runtime::ui_anchor_component& resolve() const
+        {
+            runtime::node& target = owner.resolve();
+            auto* anchor = target.get_component<runtime::ui_anchor_component>();
+            if (anchor == nullptr)
+            {
+                raise("the node has no ui_anchor");
+            }
+            return *anchor;
+        }
     };
 
     // A world panel as a script holds it: its node, the component found again on every use.
@@ -1425,6 +1443,73 @@ void runtime::scripting::bind_ui(script_host::state& host)
     // panel:rebuild(): builds the panel again from its settings as they are now.
     panel_type["rebuild"] = runtime::scripting::function_member(
         panel_type.lua_state(), [](const ui_panel_ref& self) { self.resolve().rebuild(self.owner.resolve()); });
+
+    // node:ui_anchor(): the document anchored to this node's place on the screen, or nil.
+    node_type["ui_anchor"] =
+        runtime::scripting::function_member(node_type.lua_state(),
+                                            [](const node_ref& self) -> sol::optional<ui_anchor_ref>
+                                            {
+                                                if (!self.resolve().has_component<runtime::ui_anchor_component>())
+                                                {
+                                                    return sol::nullopt;
+                                                }
+                                                return ui_anchor_ref{self};
+                                            });
+    sol::usertype<ui_anchor_ref> anchor_type = types.new_usertype<ui_anchor_ref>("ui_anchor", sol::no_constructor);
+    anchor_type["pivot"] =
+        sol::property([](const ui_anchor_ref& self) { return self.resolve().pivot; },
+                      [](const ui_anchor_ref& self, const math::vec2& value) { self.resolve().pivot = value; });
+    anchor_type["offset"] =
+        sol::property([](const ui_anchor_ref& self) { return self.resolve().offset; },
+                      [](const ui_anchor_ref& self, const math::vec3& value) { self.resolve().offset = value; });
+    anchor_type["reference_distance"] =
+        sol::property([](const ui_anchor_ref& self) { return self.resolve().settings.reference_distance; },
+                      [](const ui_anchor_ref& self, float value)
+                      { self.resolve().settings.reference_distance = std::max(value, 0.0f); });
+    anchor_type["max_distance"] = sol::property(
+        [](const ui_anchor_ref& self) { return self.resolve().settings.max_distance; },
+        [](const ui_anchor_ref& self, float value) { self.resolve().settings.max_distance = std::max(value, 0.0f); });
+    anchor_type["clamp_to_edge"] =
+        sol::property([](const ui_anchor_ref& self) { return self.resolve().settings.clamp_to_edge; },
+                      [](const ui_anchor_ref& self, bool value) { self.resolve().settings.clamp_to_edge = value; });
+    anchor_type["occlusion"] = sol::property(
+        [](const ui_anchor_ref& self)
+        { return std::string{self.resolve().occlusion == runtime::ui_anchor_occlusion::physics ? "physics" : "none"}; },
+        [](const ui_anchor_ref& self, const std::string& value)
+        {
+            if (value != "none" && value != "physics")
+            {
+                raise("a ui_anchor's occlusion is \"none\" or \"physics\", not \"" + value + "\"");
+            }
+            self.resolve().occlusion =
+                value == "physics" ? runtime::ui_anchor_occlusion::physics : runtime::ui_anchor_occlusion::none;
+        });
+    anchor_type["visible"] =
+        sol::readonly_property([](const ui_anchor_ref& self) { return self.resolve().projection().visible; });
+    anchor_type["clamped"] =
+        sol::readonly_property([](const ui_anchor_ref& self) { return self.resolve().projection().clamped; });
+    anchor_type["occluded"] =
+        sol::readonly_property([](const ui_anchor_ref& self) { return self.resolve().occluded(); });
+    anchor_type["scale"] =
+        sol::readonly_property([](const ui_anchor_ref& self) { return self.resolve().projection().scale; });
+    anchor_type["opacity"] = sol::readonly_property([](const ui_anchor_ref& self) { return self.resolve().opacity(); });
+    anchor_type["screen_point"] =
+        sol::readonly_property([](const ui_anchor_ref& self) { return self.resolve().projection().point; });
+    // anchor:ui(): the document it shows, its widgets by name; nil before it is built.
+    anchor_type["ui"] = runtime::scripting::function_member(anchor_type.lua_state(),
+                                                            [](const ui_anchor_ref& self) -> sol::optional<ui_ref>
+                                                            {
+                                                                const std::shared_ptr<runtime::ui_instance>& instance =
+                                                                    self.resolve().instance();
+                                                                if (instance == nullptr)
+                                                                {
+                                                                    return sol::nullopt;
+                                                                }
+                                                                return ui_ref{instance};
+                                                            });
+    // anchor:rebuild(): builds its widgets again from its document.
+    anchor_type["rebuild"] = runtime::scripting::function_member(
+        anchor_type.lua_state(), [](const ui_anchor_ref& self) { self.resolve().rebuild(self.owner.resolve()); });
 
     node_type["add_panel"] = runtime::scripting::function_member(
         node_type.lua_state(),

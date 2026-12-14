@@ -459,6 +459,7 @@ namespace runtime
         state->source = options.source;
         state->events = services != nullptr ? services->events : nullptr;
         state->canvas = options.canvas;
+        state->anchor = options.anchor;
         for (const std::string& path : doc.stylesheets)
         {
             std::string error;
@@ -741,7 +742,8 @@ namespace runtime
             const std::vector<ui::computed_style> styles = document.compute();
             const std::vector<ui::placed_widget> placed =
                 ui::place_document(document.doc, styles, document.layout_of(services));
-            const ui_instantiate_options options{document.default_font, document.source, document.canvas};
+            const ui_instantiate_options options{
+                document.default_font, document.source, document.canvas, document.anchor};
             const float scale = document.layout_of(services).scale;
             std::size_t first_made = document.widgets.size();
             for (std::size_t index = 0; index < document.widgets.size() && index < placed.size(); ++index)

@@ -59,6 +59,8 @@ target_sources(alpha_world PRIVATE
     tool.hpp
     ui_accessibility.cpp
     ui_accessibility.hpp
+    ui_anchor.cpp
+    ui_anchor.hpp
     ui_binding.cpp
     ui_binding.hpp
     ui_events.cpp

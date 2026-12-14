@@ -64,6 +64,8 @@ target_sources(alpha_world PRIVATE
     streaming_source_component.hpp
     terrain_component.cpp
     terrain_component.hpp
+    ui_anchor_component.cpp
+    ui_anchor_component.hpp
     ui_document_component.cpp
     ui_document_component.hpp
     ui_element_component.cpp

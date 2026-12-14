@@ -63,6 +63,7 @@ target_sources(alpha_tests PRIVATE
     tool_tests.cpp
     transform_hierarchy_tests.cpp
     ui_accessibility_tests.cpp
+    ui_anchor_tests.cpp
     ui_binding_tests.cpp
     ui_instance_tests.cpp
     ui_navigation_tests.cpp
