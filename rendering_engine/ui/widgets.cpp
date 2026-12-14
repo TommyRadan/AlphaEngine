@@ -134,12 +134,17 @@ text_field .composition { position: absolute; bottom: 4px; height: 1px; backgrou
             return std::string{text.data()};
         }
 
-        // @p entry with @p prefix put before its name and every descendant's, under a slash.
+        // @p entry renamed @p name, with that put before every descendant's own name, under a slash: a child's name
+        // as its document gives it, and a part's ("buy/text" of "buy") after the name of the widget it is a part of,
+        // so a list row's button "buy" and its text part become "<row>/buy" and "<row>/buy/text".
         void rename_under(widget& entry, const std::string& name)
         {
+            const std::string& old = entry.name;
             for (widget& child : entry.children)
             {
-                rename_under(child, name + "/" + child.name);
+                const bool part =
+                    child.name.size() > old.size() && child.name.starts_with(old) && child.name[old.size()] == '/';
+                rename_under(child, part ? name + child.name.substr(old.size()) : name + "/" + child.name);
             }
             entry.name = name;
         }
