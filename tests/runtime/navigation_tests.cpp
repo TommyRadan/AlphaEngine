@@ -224,6 +224,22 @@ TEST_CASE("navigation: a mesh covers a terrain's heightfield, and leaves out its
     {
         CHECK((rim->x < 8.1 || rim->x > 15.9 || rim->y < 4.1 || rim->y > 11.9));
     }
+
+    // A terrain that does not change builds nothing again; new heights build the tiles over it.
+    const std::uint64_t built = fixture.navigation.tiles_built();
+    fixture.step(4);
+    CHECK(fixture.navigation.tiles_built() == built);
+    assets::heightmap flat;
+    flat.resolution = 33;
+    flat.samples.assign(33u * 33u, 32768);
+    runtime::terrain_component* editable = ground.get_component<runtime::terrain_component>();
+    REQUIRE(editable != nullptr);
+    editable->set_heightmap(std::move(flat));
+    fixture.step(4);
+    CHECK(fixture.navigation.tiles_built() > built);
+    const std::optional<math::dvec3> level = fixture.navigation.nearest_point(math::dvec3{-20.0, -20.0, 6.0});
+    REQUIRE(level.has_value());
+    CHECK(level->z == doctest::Approx(6.0).epsilon(0.05));
 }
 
 TEST_CASE("navigation: a path goes around an obstacle between its ends")
@@ -1285,6 +1301,117 @@ TEST_CASE("navigation: an agent on a cell that unloads stops, and walks on once 
     fixture.step(32 * 6);
     CHECK(agent->arrived());
     CHECK(distance_2d(walker.world_position(), math::dvec3{15.0, 5.0, 0.0}) <= agent->radius() + 0.01f);
+}
+
+namespace
+{
+    // Two cells side by side, west from x = -40 to 0 and east from 0 to 40,
+    // over a ground of the persistent scene 40 by 20 metres about the
+    // origin, which they cover; each cell holds only a crate far from the
+    // border between them, so a cell that streams out takes its tiles and
+    // changes none of the other's.
+    struct crate_fixture : navigation_fixture
+    {
+        crate_fixture()
+        {
+            add_ground_box();
+            add_cell("west", -40.0);
+            add_cell("east", 0.0);
+            navigation.set_cell_provider([this] { return cells; });
+        }
+
+        void add_ground_box()
+        {
+            runtime::node& ground = scene().create_node(core::string_id{"ground"});
+            ground.transform.set_position(math::dvec3{0.0, 0.0, -0.5});
+            ground.add_component(runtime::collider_component::box(math::vec3{20.0f, 10.0f, 0.5f}));
+        }
+
+        void add_cell(const char* name, double min_x)
+        {
+            runtime::scene& made = scenes.load(core::string_id{name}, runtime::load_mode::additive);
+            runtime::node& crate = made.create_node(core::string_id{"crate"});
+            crate.transform.set_position(math::dvec3{min_x < 0.0 ? -16.0 : 16.0, 8.0, 0.5});
+            crate.add_component(runtime::collider_component::box(math::vec3{0.5f, 0.5f, 0.5f}));
+            runtime::navigation::streamed_cell cell;
+            cell.name = name;
+            cell.min = math::dvec3{min_x, -30.0, -1.0};
+            cell.max = math::dvec3{min_x + 40.0, 30.0, 4.0};
+            cell.loaded = true;
+            cell.scenes = {&made};
+            cells.push_back(cell);
+            cell_scenes.push_back(&made);
+        }
+
+        void set_loaded(std::size_t index, bool loaded)
+        {
+            cells[index].loaded = loaded;
+            cells[index].scenes.clear();
+            if (loaded)
+            {
+                cells[index].scenes.push_back(cell_scenes[index]);
+            }
+        }
+
+        std::vector<runtime::navigation::streamed_cell> cells;
+        std::vector<runtime::scene*> cell_scenes;
+    };
+} // namespace
+
+TEST_CASE("navigation: an agent walking into a cell that unloads goes on to the loaded ground nearest its destination")
+{
+    crate_fixture fixture;
+    fixture.build();
+    runtime::node& walker = fixture.scene().create_node(core::string_id{"walker"});
+    walker.transform.set_position(math::dvec3{-15.0, -8.0, 0.0});
+    auto* agent = walker.add_component(runtime::nav_agent_component{});
+    fixture.step(1);
+    REQUIRE(agent->on_mesh());
+    const math::dvec3 destination{15.0, 8.0, 0.0};
+    agent->set_destination(destination);
+    fixture.step(16);
+
+    // The east cell goes and nothing of the west cell is built again: the
+    // agent, which was walking across the middle, plans again to the loaded
+    // ground nearest its destination, on the west cell's edge.
+    fixture.set_loaded(1, false);
+    const std::uint64_t built = fixture.navigation.tiles_built();
+    fixture.step(32 * 10);
+    CHECK(fixture.navigation.tiles_built() == built);
+    CHECK_FALSE(agent->arrived());
+    CHECK(agent->on_mesh());
+    const runtime::navigation::path_result rest = fixture.navigation.plan_path(walker.world_position(), destination);
+    CHECK(rest.ends_unloaded);
+    REQUIRE_FALSE(rest.points.empty());
+    CHECK(distance_2d(rest.points.back(), walker.world_position()) < 1.0);
+    // There, level with its destination, it stands; an agent whose target
+    // the crowd dropped would drift on along the edge.
+    CHECK(walker.world_position().x < 1.0);
+    CHECK(std::abs(walker.world_position().y - destination.y) < 0.5);
+    CHECK(core::math::length(agent->velocity()) < 0.1f);
+}
+
+TEST_CASE("navigation: a bake made with a cell out holds that cell's tiles as absent, and a load builds them")
+{
+    std::shared_ptr<const runtime::baked_navmesh> baked;
+    {
+        crate_fixture fixture;
+        fixture.set_loaded(1, false);
+        fixture.build();
+        std::optional<assets::navmesh::baked_mesh> made = fixture.navigation.bake();
+        REQUIRE(made.has_value());
+        CHECK(std::any_of(made->tiles.begin(),
+                          made->tiles.end(),
+                          [](const assets::navmesh::baked_tile& tile)
+                          { return tile.signature == assets::navmesh::absent_tile_signature && tile.data.empty(); }));
+        baked = std::make_shared<const runtime::baked_navmesh>(runtime::baked_navmesh{"partial.navmesh", *made});
+    }
+    // Every cell loaded: the east cell's ground, persistent ground alone,
+    // matches what the bake saw, yet it is built and walkable.
+    crate_fixture fixture;
+    fixture.build(baked);
+    CHECK(fixture.navigation.nearest_point(math::dvec3{10.0, -5.0, 0.0}).has_value());
+    CHECK(fixture.navigation.plan_path(math::dvec3{-15.0, -5.0, 0.0}, math::dvec3{10.0, -5.0, 0.0}).complete);
 }
 
 TEST_CASE("navigation: an agent sent onto a cell that is not loaded waits at its edge, and goes on once it loads")

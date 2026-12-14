@@ -10,7 +10,8 @@
  * A baked mesh holds the @ref build_settings and the @ref tiling it was
  * built with and, for every tile, the tile's signature
  * (@ref tile_signatures) and its Detour tile data (@ref build_tile), empty
- * for a tile with no walkable area.
+ * for a tile with no walkable area, or @ref absent_tile_signature and no data
+ * for a tile the bake did not hold.
  * The runtime's navigation (runtime/navigation) takes a baked tile in
  * place of building it while the settings and the layout are the same and
  * the tile's signature still matches the scene's geometry; any other tile
@@ -52,6 +53,14 @@ namespace assets::navmesh
 {
     /** @brief The version of the baked-mesh file this build writes and reads. */
     inline constexpr std::uint32_t baked_mesh_version = 1;
+
+    /**
+     * @brief The signature a bake gives a tile it does not hold: one of a
+     *        streamed world's cells that were not loaded, or one Detour
+     *        could not take. A load never takes such a tile in place of
+     *        building it.
+     */
+    inline constexpr std::uint64_t absent_tile_signature = ~std::uint64_t{0};
 
     /** @brief One tile of a baked mesh. */
     struct baked_tile

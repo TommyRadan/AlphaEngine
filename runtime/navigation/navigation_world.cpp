@@ -174,8 +174,8 @@ namespace runtime::navigation
 
         // The surface of @p owner's terrain, as its heightfield collider
         // gives it to the physics world, in @p matrix's space: a quad per
-        // step of samples, left out where a corner lies in a hole of the
-        // splat map, as two triangles counter-clockwise seen from above.
+        // step of samples, left out where a sample it spans lies in a hole
+        // of the splat map, as two triangles counter-clockwise seen from above.
         void add_heightfield(assets::navmesh::input_geometry& geometry, node& owner, const math::mat4& matrix)
         {
             const terrain_component* terrain = owner.get_component<terrain_component>();
@@ -221,8 +221,15 @@ namespace runtime::navigation
                     const std::uint32_t right = kept[c + 1];
                     const std::uint32_t top = kept[r];
                     const std::uint32_t bottom = kept[r + 1];
-                    if (height_at(left, top) == hole || height_at(right, top) == hole ||
-                        height_at(left, bottom) == hole || height_at(right, bottom) == hole)
+                    bool holed = false;
+                    for (std::uint32_t row = top; row <= bottom && !holed; ++row)
+                    {
+                        for (std::uint32_t column = left; column <= right && !holed; ++column)
+                        {
+                            holed = height_at(column, row) == hole;
+                        }
+                    }
+                    if (holed)
                     {
                         continue;
                     }
@@ -465,6 +472,10 @@ namespace runtime::navigation
             // and whether each tile is in the mesh.
             std::vector<std::vector<std::size_t>> tile_cells;
             std::vector<std::uint8_t> present;
+            // Whether each tile has walkable area Detour could not take (its
+            // mesh holds no more tiles), and how many since they were last told.
+            std::vector<std::uint8_t> missing;
+            int failed_adds{0};
             // Whether the bake was made with this layer's settings and
             // tiling, and its tiles by coordinate.
             bool bake_usable{false};
@@ -479,6 +490,8 @@ namespace runtime::navigation
                 crowd_filters.clear();
                 tile_cells.clear();
                 present.clear();
+                missing.clear();
+                failed_adds = 0;
                 bake_usable = false;
                 baked_tiles.clear();
             }
@@ -519,6 +532,18 @@ namespace runtime::navigation
         // provider gave them at the last update; empty outside one.
         std::function<std::vector<streamed_cell>()> cell_provider;
         std::vector<streamed_cell> cells;
+        // The triangles of each terrain's heightfield collider as the last
+        // update made them, by its node, with what they were made from, so
+        // a terrain that did not change is not triangulated again.
+        struct terrain_triangles
+        {
+            std::uint64_t made_from{0};
+            std::vector<math::vec3> vertices;
+            math::aabb bounds{};
+            std::uint64_t hash{0};
+            bool seen{false};
+        };
+        mutable std::map<source_key, terrain_triangles> terrains;
         // Names already warned about, so each is warned about once.
         mutable std::set<std::string> warned;
 
@@ -731,38 +756,53 @@ namespace runtime::navigation
                                [&](std::size_t cell) { return cell < cells.size() && cells[cell].loaded; });
         }
 
-        // Finds the cells each tile of @p layer lies in and whether it is wanted.
+        // Finds the cells each tile of @p layer lies in and whether it is
+        // wanted, visiting each cell's tiles alone.
         void plan_cells(mesh_layer& layer) const
         {
             const std::size_t count =
                 static_cast<std::size_t>(layer.layout.tiles_x) * static_cast<std::size_t>(layer.layout.tiles_z);
             layer.tile_cells.assign(cells.empty() ? 0 : count, {});
             layer.present.assign(count, 1);
-            if (cells.empty())
+            layer.missing.assign(count, 0);
+            if (cells.empty() || layer.layout.tile_width <= 0.0f)
             {
                 return;
             }
-            for (int z = 0; z < layer.layout.tiles_z; ++z)
+            const double width = layer.layout.tile_width;
+            // Recast's X is the engine's X, Recast's Z the engine's -Y; a tile's
+            // centre in world space.
+            const auto center_x = [&](int x) { return origin.x + layer.layout.origin[0] + (x + 0.5) * width; };
+            const auto center_y = [&](int z) { return origin.y - (layer.layout.origin[2] + (z + 0.5) * width); };
+            for (std::size_t cell = 0; cell < cells.size(); ++cell)
             {
-                for (int x = 0; x < layer.layout.tiles_x; ++x)
+                const streamed_cell& box = cells[cell];
+                const int first_x = std::max(
+                    0, static_cast<int>(std::floor((box.min.x - origin.x - layer.layout.origin[0]) / width - 0.5)));
+                const int last_x = std::min(
+                    layer.layout.tiles_x - 1,
+                    static_cast<int>(std::ceil((box.max.x - origin.x - layer.layout.origin[0]) / width - 0.5)));
+                const int first_z = std::max(
+                    0, static_cast<int>(std::floor((origin.y - box.max.y - layer.layout.origin[2]) / width - 0.5)));
+                const int last_z = std::min(
+                    layer.layout.tiles_z - 1,
+                    static_cast<int>(std::ceil((origin.y - box.min.y - layer.layout.origin[2]) / width - 0.5)));
+                for (int z = first_z; z <= last_z; ++z)
                 {
-                    const std::size_t index = assets::navmesh::tile_index(layer.layout, x, z);
-                    // Recast's X is the engine's X, Recast's Z the engine's -Y.
-                    const double center_x =
-                        origin.x + layer.layout.origin[0] + (static_cast<double>(x) + 0.5) * layer.layout.tile_width;
-                    const double center_y =
-                        origin.y - (layer.layout.origin[2] + (static_cast<double>(z) + 0.5) * layer.layout.tile_width);
-                    for (std::size_t cell = 0; cell < cells.size(); ++cell)
+                    for (int x = first_x; x <= last_x; ++x)
                     {
-                        const streamed_cell& box = cells[cell];
-                        if (center_x >= box.min.x && center_x < box.max.x && center_y >= box.min.y &&
-                            center_y < box.max.y)
+                        const double cx = center_x(x);
+                        const double cy = center_y(z);
+                        if (cx >= box.min.x && cx < box.max.x && cy >= box.min.y && cy < box.max.y)
                         {
-                            layer.tile_cells[index].push_back(cell);
+                            layer.tile_cells[assets::navmesh::tile_index(layer.layout, x, z)].push_back(cell);
                         }
                     }
-                    layer.present[index] = tile_wanted(layer, index) ? 1 : 0;
                 }
+            }
+            for (std::size_t index = 0; index < count; ++index)
+            {
+                layer.present[index] = tile_wanted(layer, index) ? 1 : 0;
             }
         }
 
@@ -855,8 +895,65 @@ namespace runtime::navigation
                    ref != 0;
         }
 
+        // Adds the surface of @p owner's terrain to @p geometry and its record
+        // to @p records, triangulated again only when the terrain's maps, an
+        // edit, its sizes or its place changed since the last update.
+        void add_terrain(assets::navmesh::input_geometry& geometry,
+                         node& owner,
+                         const collider_component& collider,
+                         const source_key& key,
+                         std::map<source_key, source_record>& records) const
+        {
+            const terrain_component* terrain = owner.get_component<terrain_component>();
+            if (terrain == nullptr)
+            {
+                return;
+            }
+            const math::mat4 matrix = math::relative_to(owner.world_matrix(), origin);
+            const std::array<float, 2> sizes{terrain->size, terrain->height_scale};
+            std::uint64_t made_from = hash_floats(matrix.data(), 16, 1469598103934665603ull);
+            made_from = hash_floats(sizes.data(), sizes.size(), made_from);
+            made_from = (made_from ^ terrain->maps_revision()) * 1099511628211ull;
+            made_from = (made_from ^ terrain->edit_revision()) * 1099511628211ull;
+            terrain_triangles& held = terrains[key];
+            if (held.made_from != made_from || held.vertices.empty())
+            {
+                assets::navmesh::input_geometry made;
+                add_collider(made, owner, collider, origin);
+                held.made_from = made_from;
+                held.vertices = std::move(made.vertices);
+                held.hash =
+                    held.vertices.empty()
+                        ? 0
+                        : hash_floats(&held.vertices.front().x, held.vertices.size() * 3, 14695981039346656037ull);
+                held.bounds =
+                    held.vertices.empty() ? math::aabb{} : math::aabb{held.vertices.front(), held.vertices.front()};
+                for (const math::vec3& vertex : held.vertices)
+                {
+                    held.bounds = math::merge(held.bounds, vertex);
+                }
+            }
+            held.seen = true;
+            if (held.vertices.empty())
+            {
+                return;
+            }
+            // Its triangles are its vertices three by three, as add_triangle lays them out.
+            const auto first = static_cast<std::uint32_t>(geometry.vertices.size());
+            geometry.vertices.insert(geometry.vertices.end(), held.vertices.begin(), held.vertices.end());
+            for (std::uint32_t i = 0; i < held.vertices.size(); ++i)
+            {
+                geometry.indices.push_back(first + i);
+            }
+            records[key] = source_record{.bounds = held.bounds, .hash = held.hash};
+        }
+
         assets::navmesh::input_geometry collect(std::map<source_key, source_record>& records) const
         {
+            for (auto& [key, held] : terrains)
+            {
+                held.seen = false;
+            }
             assets::navmesh::input_geometry geometry;
             geometry.area_flags = areas.flags;
             const std::vector<scene*> scenes = input_scenes();
@@ -873,32 +970,36 @@ namespace runtime::navigation
                 }
                 return id;
             };
-            for_each_input<collider_component>(scenes,
-                                               [&](node& owner, collider_component& collider)
-                                               {
-                                                   if (!counts(owner, collider))
-                                                   {
-                                                       return;
-                                                   }
-                                                   const std::size_t first = geometry.vertices.size();
-                                                   add_collider(geometry, owner, collider, origin);
-                                                   if (geometry.vertices.size() == first)
-                                                   {
-                                                       return;
-                                                   }
-                                                   source_record record;
-                                                   record.bounds =
-                                                       math::aabb{geometry.vertices[first], geometry.vertices[first]};
-                                                   for (std::size_t i = first; i < geometry.vertices.size(); ++i)
-                                                   {
-                                                       record.bounds = math::merge(record.bounds, geometry.vertices[i]);
-                                                   }
-                                                   record.hash = hash_floats(&geometry.vertices[first].x,
-                                                                             (geometry.vertices.size() - first) * 3,
-                                                                             14695981039346656037ull);
-                                                   const node_handle handle = owner.handle();
-                                                   records[{handle.slot, handle.generation}] = record;
-                                               });
+            for_each_input<collider_component>(
+                scenes,
+                [&](node& owner, collider_component& collider)
+                {
+                    if (!counts(owner, collider))
+                    {
+                        return;
+                    }
+                    const node_handle handle = owner.handle();
+                    if (collider.shape() == physics::collider_shape::heightfield)
+                    {
+                        add_terrain(geometry, owner, collider, {handle.slot, handle.generation}, records);
+                        return;
+                    }
+                    const std::size_t first = geometry.vertices.size();
+                    add_collider(geometry, owner, collider, origin);
+                    if (geometry.vertices.size() == first)
+                    {
+                        return;
+                    }
+                    source_record record;
+                    record.bounds = math::aabb{geometry.vertices[first], geometry.vertices[first]};
+                    for (std::size_t i = first; i < geometry.vertices.size(); ++i)
+                    {
+                        record.bounds = math::merge(record.bounds, geometry.vertices[i]);
+                    }
+                    record.hash = hash_floats(
+                        &geometry.vertices[first].x, (geometry.vertices.size() - first) * 3, 14695981039346656037ull);
+                    records[{handle.slot, handle.generation}] = record;
+                });
             for_each_input<nav_link_component>(
                 scenes,
                 [&](node& owner, nav_link_component& link)
@@ -974,27 +1075,51 @@ namespace runtime::navigation
                     // An area's key is apart from a collider's or a link's on the same node.
                     records[{handle.slot, handle.generation | 0x40000000u}] = record;
                 });
+            std::erase_if(terrains, [](const auto& held) { return !held.second.seen; });
             return geometry;
         }
 
-        static bool add_tile(mesh_layer& layer, const std::vector<std::byte>& data)
+        // Adds the tile (x, z) of @p layer from @p data (nothing for a tile
+        // with no walkable area); one Detour does not take is counted and
+        // marked missing, so a bake does not hold it as built.
+        static void add_tile(mesh_layer& layer, int x, int z, const std::vector<std::byte>& data)
         {
-            if (data.empty())
+            const std::size_t index = assets::navmesh::tile_index(layer.layout, x, z);
+            bool added = data.empty();
+            if (!added)
             {
-                return false;
+                auto* copy = static_cast<unsigned char*>(dtAlloc(static_cast<int>(data.size()), DT_ALLOC_PERM));
+                if (copy != nullptr)
+                {
+                    std::memcpy(copy, data.data(), data.size());
+                    added = dtStatusSucceed(
+                        layer.mesh->addTile(copy, static_cast<int>(data.size()), DT_TILE_FREE_DATA, 0, nullptr));
+                    if (!added)
+                    {
+                        dtFree(copy);
+                    }
+                }
             }
-            auto* copy = static_cast<unsigned char*>(dtAlloc(static_cast<int>(data.size()), DT_ALLOC_PERM));
-            if (copy == nullptr)
+            if (index < layer.missing.size())
             {
-                return false;
+                layer.missing[index] = added ? 0 : 1;
             }
-            std::memcpy(copy, data.data(), data.size());
-            if (dtStatusFailed(layer.mesh->addTile(copy, static_cast<int>(data.size()), DT_TILE_FREE_DATA, 0, nullptr)))
+            layer.failed_adds += added ? 0 : 1;
+        }
+
+        // Says how many tiles Detour did not take since the last time.
+        static void report_failed_adds(mesh_layer& layer)
+        {
+            if (layer.failed_adds > 0)
             {
-                dtFree(copy);
-                return false;
+                LOG_WRN("navigation: %d tiles%s%s could not be added to the mesh, which holds at most %d tiles; "
+                        "the ground there is left out",
+                        layer.failed_adds,
+                        layer.name.empty() ? "" : " of agent type ",
+                        layer.name.c_str(),
+                        layer.layout.max_tiles);
+                layer.failed_adds = 0;
             }
-            return true;
         }
 
         // The key the tile (x, z) of @p layer, whose inputs have @p signature, is kept under in the derived data
@@ -1031,7 +1156,7 @@ namespace runtime::navigation
             {
                 if (std::optional<std::vector<std::byte>> held = store->get(key))
                 {
-                    add_tile(layer, *held);
+                    add_tile(layer, x, z, *held);
                     ++tiles_cached;
                     return;
                 }
@@ -1047,7 +1172,7 @@ namespace runtime::navigation
             {
                 store->put(key, data);
             }
-            add_tile(layer, data);
+            add_tile(layer, x, z, data);
             ++tiles_built;
         }
 
@@ -1112,9 +1237,10 @@ namespace runtime::navigation
                     ++tile_total;
                     const auto found = layer.baked_tiles.find({x, z});
                     if (found != layer.baked_tiles.end() &&
+                        found->second->signature != assets::navmesh::absent_tile_signature &&
                         found->second->signature == signatures[assets::navmesh::tile_index(layer.layout, x, z)])
                     {
-                        add_tile(layer, found->second->data);
+                        add_tile(layer, x, z, found->second->data);
                         ++loaded;
                         continue;
                     }
@@ -1127,6 +1253,7 @@ namespace runtime::navigation
                 }
             }
             tiles_loaded += loaded;
+            report_failed_adds(layer);
             // In a streamed world a tile on the border of a loaded cell and
             // one that is not was baked from both, so it is built as long as
             // the other is out: no sign of a stale bake there.
@@ -1289,13 +1416,14 @@ namespace runtime::navigation
                         {
                             signatures = assets::navmesh::tile_signatures(geometry, layer.settings, layer.layout);
                         }
-                        if (baked_tile->second->signature == signatures[index])
+                        if (baked_tile->second->signature != assets::navmesh::absent_tile_signature &&
+                            baked_tile->second->signature == signatures[index])
                         {
                             if (const dtTileRef existing = layer.mesh->getTileRefAt(x, z, 0); existing != 0)
                             {
                                 layer.mesh->removeTile(existing, nullptr, nullptr);
                             }
-                            add_tile(layer, baked_tile->second->data);
+                            add_tile(layer, x, z, baked_tile->second->data);
                             ++tiles_loaded;
                             ++from_bake;
                             tile = layer.dirty_tiles.erase(tile);
@@ -1313,6 +1441,9 @@ namespace runtime::navigation
                     tile = layer.dirty_tiles.erase(tile);
                     built = true;
                 }
+                report_failed_adds(layer);
+                // Tiles taken out leave agents with paths over them: they plan again.
+                built = built || removed > 0;
                 if (removed > 0 || from_bake > 0)
                 {
                     LOG_DBG("navigation: %d tiles%s%s taken from the bake and %d taken out as cells streamed, %d built",
@@ -1430,7 +1561,9 @@ namespace runtime::navigation
                 *layer.crowd->getFilter(crowd_agent != nullptr ? crowd_agent->params.queryFilterType : 0);
             dtPolyRef ref = 0;
             std::array<float, 3> target{};
-            if (snap(layer, filter, origin, agent.destination, ref, target) ||
+            // A destination on a tile that is not loaded is unloaded ground,
+            // however near loaded ground it snaps to.
+            if ((loaded_at(layer, agent.destination) && snap(layer, filter, origin, agent.destination, ref, target)) ||
                 (crowd_agent != nullptr &&
                  snap_loaded(layer, filter, origin + from_recast(crowd_agent->npos), agent.destination, ref, target)))
             {
@@ -1922,7 +2055,7 @@ namespace runtime::navigation
             return result;
         }
         bool unloaded = false;
-        if (!impl::snap(*layer, detour, self.origin, to, end_ref, end))
+        if (!self.loaded_at(*layer, to) || !impl::snap(*layer, detour, self.origin, to, end_ref, end))
         {
             if (!self.snap_loaded(*layer, detour, from, to, end_ref, end))
             {
@@ -2196,7 +2329,12 @@ namespace runtime::navigation
             {
                 assets::navmesh::baked_tile tile;
                 tile.coordinate = assets::navmesh::tile_coordinate{x, z};
-                tile.signature = signatures[assets::navmesh::tile_index(layer.layout, x, z)];
+                const std::size_t index = assets::navmesh::tile_index(layer.layout, x, z);
+                // A tile the mesh does not hold (its cells out, or Detour
+                // full) is baked so that no load takes it as built.
+                const bool held = (index >= layer.present.size() || layer.present[index] != 0) &&
+                                  (index >= layer.missing.size() || layer.missing[index] == 0);
+                tile.signature = held ? signatures[index] : assets::navmesh::absent_tile_signature;
                 const dtMeshTile* built = mesh.getTileAt(x, z, 0);
                 if (built != nullptr && built->header != nullptr && built->data != nullptr && built->dataSize > 0)
                 {
