@@ -910,21 +910,54 @@ TEST_CASE("world partition: a streamed terrain's scatters give each tile its sha
     CHECK(kept_whole == 1u);
 
     // The tiles hold the copies the component draws under its cap over the whole terrain: on a grid wider than
-    // one chunk, the first it places chunk by chunk, not the first row by row.
-    constexpr const char* dense = R"({"spacing": 0.5, "jitter": 0.8, "seed": 3, "max_instances": 100})";
+    // one chunk, the first it places chunk by chunk, the chunks row by row, not the first row by row over the grid
+    // or chunk by chunk column by column. The cap reaches past the first chunk's cells, so the order between chunks
+    // counts as well.
+    constexpr std::size_t dense_cap = 300;
+    constexpr const char* dense = R"({"spacing": 0.5, "jitter": 0.8, "seed": 3, "max_instances": 300})";
     const nlohmann::json dense_rule = nlohmann::json::parse(dense);
     assets::scatter_rule dense_made;
     dense_made.spacing = dense_rule["spacing"].get<float>();
     dense_made.jitter = dense_rule["jitter"].get<float>();
     dense_made.seed = dense_rule["seed"].get<std::uint32_t>();
-    REQUIRE(assets::scatter_grid_size(dense_made, whole) > assets::scatter_chunk_cells);
-    const std::vector<assets::scatter_placement> by_chunks =
-        assets::scatter_by_chunks(assets::scatter_surface{.field = whole}, dense_made);
+    const uint32_t dense_grid = assets::scatter_grid_size(dense_made, whole);
+    REQUIRE(dense_grid > assets::scatter_chunk_cells);
     const std::vector<assets::scatter_placement> by_rows =
         assets::scatter(assets::scatter_surface{.field = whole}, dense_made);
-    REQUIRE(by_chunks.size() > 100u);
+    REQUIRE(dense_cap > static_cast<std::size_t>(assets::scatter_chunk_cells) * assets::scatter_chunk_cells);
+    // The chunks walked row by row, as the component walks them, and column by column.
+    const auto walk = [&](bool by_row)
+    {
+        std::vector<assets::scatter_placement> walked;
+        for (uint32_t outer = 0; outer < dense_grid; outer += assets::scatter_chunk_cells)
+        {
+            for (uint32_t inner = 0; inner < dense_grid; inner += assets::scatter_chunk_cells)
+            {
+                const uint32_t x = by_row ? inner : outer;
+                const uint32_t y = by_row ? outer : inner;
+                assets::scatter_cells(assets::scatter_surface{.field = whole},
+                                      dense_made,
+                                      assets::scatter_cells_rect{x,
+                                                                 y,
+                                                                 std::min(x + assets::scatter_chunk_cells, dense_grid),
+                                                                 std::min(y + assets::scatter_chunk_cells, dense_grid)},
+                                      walked);
+            }
+        }
+        return walked;
+    };
+    const std::vector<assets::scatter_placement> by_chunks = walk(true);
+    const std::vector<assets::scatter_placement> by_columns = walk(false);
+    CHECK(assets::scatter_by_chunks(assets::scatter_surface{.field = whole}, dense_made) == by_chunks);
+    REQUIRE(by_chunks.size() > dense_cap);
     REQUIRE(by_rows.size() == by_chunks.size());
-    const std::vector<assets::scatter_placement> drawn{by_chunks.begin(), by_chunks.begin() + 100};
+    REQUIRE(by_columns.size() == by_chunks.size());
+    const auto first = [](const std::vector<assets::scatter_placement>& copies)
+    {
+        return std::vector<assets::scatter_placement>{copies.begin(),
+                                                      copies.begin() + static_cast<std::ptrdiff_t>(dense_cap)};
+    };
+    const std::vector<assets::scatter_placement> drawn = first(by_chunks);
     const auto holds = [](const std::vector<assets::scatter_placement>& copies, const assets::scatter_placement& copy)
     {
         return std::count_if(copies.begin(),
@@ -936,23 +969,30 @@ TEST_CASE("world partition: a streamed terrain's scatters give each tile its sha
                                         each.scale == copy.scale;
                              });
     };
-    // The test tells the two orders apart.
-    CHECK(std::any_of(by_rows.begin(),
-                      by_rows.begin() + 100,
-                      [&](const assets::scatter_placement& copy) { return holds(drawn, copy) == 0; }));
+    // The test tells the orders apart.
+    for (const std::vector<assets::scatter_placement>& other : {first(by_rows), first(by_columns)})
+    {
+        CHECK(std::any_of(other.begin(),
+                          other.end(),
+                          [&](const assets::scatter_placement& copy) { return holds(drawn, copy) == 0; }));
+    }
     const std::optional<assets::streamed_objects> capped = assets::cut_streamed_objects(
         two_grids(), {{object_guid(1) + ".object.json", ground(dense, "")}}, load, "cells/streamed", &error);
     REQUIRE_MESSAGE(capped.has_value(), error);
     std::vector<assets::scatter_placement> kept;
+    std::size_t tiles = 0;
+    std::size_t empty_tiles = 0;
     for (const assets::scene_object_source& tile : capped->objects)
     {
         const nlohmann::json object = nlohmann::json::parse(tile.text);
-        // A tile none of the kept copies stands on bakes none.
+        // What the tiles leave of the object, its world_object and the trees' node with no scatter, carries none.
         const nlohmann::json& fields = object["nodes"][0]["components"].back()["fields"];
         if (!fields.contains("baked"))
         {
+            CHECK(object["nodes"][0]["components"].size() == 1u);
             continue;
         }
+        ++tiles;
         const std::string baked = fields["baked"].get<std::string>();
         const auto file =
             std::find_if(capped->files.begin(),
@@ -963,6 +1003,8 @@ TEST_CASE("world partition: a streamed terrain's scatters give each tile its sha
         const std::optional<std::vector<assets::scatter_placement>> held =
             assets::decode_scatter_placements(file->bytes, reason);
         REQUIRE(held.has_value());
+        // A tile none of the kept copies stands on bakes an empty file.
+        empty_tiles += held->empty() ? 1u : 0u;
         const nlohmann::json& position = object["nodes"][0]["transform"]["position"];
         for (assets::scatter_placement placement : *held)
         {
@@ -971,6 +1013,8 @@ TEST_CASE("world partition: a streamed terrain's scatters give each tile its sha
             kept.push_back(placement);
         }
     }
+    CHECK(tiles == 4u);
+    CHECK(empty_tiles >= 1u);
     REQUIRE(kept.size() == drawn.size());
     for (const assets::scatter_placement& copy : drawn)
     {
