@@ -961,6 +961,9 @@ namespace assets
             std::vector<std::filesystem::path> textures;
             core::math::vec4 color{1.0f};
             std::string digest;
+            // Whether the cache holds what these files were built from: false for an HLOD built from a file that
+            // changed while the world cooked, so one built over it is not stored either.
+            bool settled{true};
         };
 
         // A file an HLOD's build read, as its cell's scene or a file that scene reaches names it: a glTF model
@@ -1357,8 +1360,14 @@ namespace assets
                 if (imported.insert(model).second)
                 {
                     // The importer reads the files itself: their digest just before it does and just after, the
-                    // model unsettled when the two differ, since the importer read either or a mix of both.
-                    const std::string before = caching ? model_digest(model) : std::string{};
+                    // model unsettled when the two differ, since the importer read either or a mix of both. A model
+                    // a cache lookup already hashed starts from that digest, which was taken before this import.
+                    std::string before;
+                    if (caching)
+                    {
+                        const auto seen = digests.find("model:" + model);
+                        before = seen != digests.end() ? seen->second : model_digest(model);
+                    }
                     try
                     {
                         gltf_document document = import_gltf(source_of(model));
@@ -1855,6 +1864,7 @@ namespace assets
                     }
                 }
                 const bool reused = files.has_value();
+                bool settled = true;
                 if (!files.has_value())
                 {
                     std::vector<hlod_input> inputs;
@@ -1890,6 +1900,7 @@ namespace assets
                                 label.c_str(),
                                 cell.name.c_str());
                     }
+                    settled = !changed_while_cooking;
                     if (cache != nullptr && !changed_while_cooking)
                     {
                         nlohmann::json listed = nlohmann::json::array();
@@ -1922,6 +1933,7 @@ namespace assets
                 cell.hlod = *written_scene;
                 if (leveled)
                 {
+                    where.settled = settled;
                     built.emplace(static_cast<std::size_t>(&cell - layout->cells.data()), std::move(where));
                 }
             }
@@ -2020,6 +2032,7 @@ namespace assets
                             std::string node_cache_key;
                             std::optional<hlod_files> files;
                             bool node_reused = false;
+                            bool node_settled = true;
                             if (cache != nullptr)
                             {
                                 derived_data_key cache_key{"hlod_node", processor_version("hlod_node")};
@@ -2045,6 +2058,10 @@ namespace assets
                                 // A child left out may read back next time (a file a scanner held), so a node built
                                 // without one is not stored under the key of them all.
                                 bool left_out = false;
+                                const bool children_settled =
+                                    std::all_of(children.begin(),
+                                                children.end(),
+                                                [](const hlod_written* child) { return child->settled; });
                                 for (const hlod_written* child : children)
                                 {
                                     // The children's files hold the same model name a cell's or node's are written
@@ -2072,7 +2089,8 @@ namespace assets
                                 std::optional<cell_hlod> parent = build_parent_hlod(pointers);
                                 files = parent ? encode_hlod(std::move(*parent), model, node_key, source_root)
                                                : hlod_files{};
-                                if (cache != nullptr && !left_out)
+                                node_settled = children_settled && !left_out;
+                                if (cache != nullptr && node_settled)
                                 {
                                     cache->put(node_cache_key, pack_hlod_files(*files));
                                 }
@@ -2092,6 +2110,7 @@ namespace assets
                             {
                                 return give_up();
                             }
+                            where->settled = node_settled;
                             made_here.push_back(std::move(where));
                             made.files = {made_here.back().get()};
                             layout->hlod_nodes.push_back(world_hlod_node{.level = static_cast<std::uint32_t>(level),
