@@ -5,27 +5,34 @@
 // between two points of a strand a ribbon of two triangles, expanded in the
 // vertex stage across the strand and toward what it is seen from, from
 // storage buffers alone, so every backend draws it. A strand narrower than
-// a pixel is drawn a pixel wide and covers its share of it, the fragment
-// stage keeping each pixel by that share against a noise that turns each
-// frame, which temporal AA averages into the strand's coverage. A card is
-// a ribbon over a guide as wide as the guides are apart, its coverage the
-// strands it stands for, thinning toward its edges and its tip.
+// a pixel is drawn a pixel wide and covers its share of it. A card is a
+// ribbon over a guide, covering the share of it the strands it stands for
+// would, thinning toward its edges and its tip.
 //
-// HAIR_PASS 0 draws the hair into the scene colour and depth, lit through
-// the hair shading model (include/hair_shading.hlsli) by the view's
-// ambient, directional and clustered local lights, the shadowing
-// directional light dimmed by the hair in front of the fragment through
-// the deep opacity map and by the other casters through the cascades,
-// looked up where its light enters the hair. HAIR_PASS 1 draws its depth
-// alone, into a shadow cascade or the opacity map's front depth, facing
-// the light. HAIR_PASS 2 adds each fragment's coverage into the opacity
-// map's four layers that lie at or beyond its depth from that front.
+// HAIR_PASS 3 writes the scene depth where a ribbon covers at least half of
+// a pixel, and HAIR_PASS 0 then blends the hair over the scene colour by
+// the share of each pixel it covers, tested against that depth without
+// writing it, so a thin strand keeps its coverage under temporal AA and the
+// hair behind the hair in front stays hidden. It is lit through the hair
+// shading model (include/hair_shading.hlsli) by the view's ambient,
+// directional and clustered local lights, the shadowing directional light
+// dimmed by the hair in front of the fragment through the deep opacity map
+// and by the other casters through the cascades, looked up where its light
+// enters the hair. HAIR_PASS 1 draws its depth alone, into a shadow cascade
+// or the opacity map's front depth, facing the light, keeping each pixel by
+// its coverage against a noise that turns each frame. HAIR_PASS 2 adds each
+// fragment's coverage into the opacity map's four layers that lie at or
+// beyond its depth from that front.
 
 #if !defined(HAIR_PASS)
 #define HAIR_PASS 0
 #endif
 
-#if HAIR_PASS == 0
+#if HAIR_PASS == 3
+#define HAIR_GROUP 1
+#include "include/bindings.hlsli"
+#include "include/per_frame.hlsli"
+#elif HAIR_PASS == 0
 #define HAIR_GROUP 1
 #define HAIR_OPACITY_GROUP 2
 #include "include/bindings.hlsli"
@@ -63,6 +70,8 @@ struct HairDraw
     // x the points drawn, y 1 while the opacity map holds this hair, z 1 for an orthographic view,
     // w the view's pixels per unit at unit distance (pass 0).
     float4 counts;
+    // x the share of a card its strands cover (hair_card_coverage).
+    float4 cards;
 };
 
 [[vk::binding(0, HAIR_GROUP)]] ConstantBuffer<HairDraw> u_hair;
@@ -117,7 +126,7 @@ varyings vs_main(uint vertex : SV_VertexID)
     float3 position = corner.x == 0u ? p0 : p1;
     float4 info = corner.x == 0u ? info0 : info1;
 
-#if HAIR_PASS == 0
+#if HAIR_PASS == 0 || HAIR_PASS == 3
     float4x4 viewProjection = u_frame.viewProjectionMatrix;
     bool orthographic = u_hair.counts.z > 0.5;
     float3 toward = orthographic ? u_frame.viewMatrix[2].xyz : u_frame.cameraPosition.xyz - position;
@@ -161,13 +170,11 @@ float hair_coverage(varyings input)
     float coverage = input.shape.z;
     if (u_hair.params.y > 0.5)
     {
-        // A card: strands across it, a few to its width, thinning toward its edges and its tip.
-        float u = input.shape.x * 0.5 + 0.5;
-        float stripe = frac(u * 5.0 + input.hash * 7.0);
-        float strand = smoothstep(0.0, 0.2, stripe) * (1.0 - smoothstep(0.55, 0.9, stripe));
-        float edge = 1.0 - pow(abs(input.shape.x), 4.0);
-        float tip = 1.0 - 0.7 * input.shape.y * input.shape.y;
-        coverage *= saturate(strand * edge * tip * 1.4);
+        // A card: the share its strands cover, thinning toward its edges and, as the strands taper, its tip,
+        // each falloff scaled to keep its mean over the card at 1.
+        float edge = 1.25 * (1.0 - pow(abs(input.shape.x), 4.0));
+        float tip = 1.5 - input.shape.y;
+        coverage *= saturate(u_hair.cards.x * edge * tip);
     }
     return coverage;
 }
@@ -177,6 +184,16 @@ float hair_coverage(varyings input)
 void ps_main(varyings input)
 {
     if (hair_coverage(input) <= hair_noise(input.position.xy, u_hair.params.z))
+    {
+        discard;
+    }
+}
+
+#elif HAIR_PASS == 3
+
+void ps_main(varyings input)
+{
+    if (hair_coverage(input) < 0.5)
     {
         discard;
     }
@@ -250,7 +267,8 @@ float hair_opacity(float3 world, out float behind)
 
 [[vk::location(0)]] float4 ps_main(varyings input) : SV_Target0
 {
-    if (hair_coverage(input) <= hair_noise(input.position.xy, u_hair.params.z))
+    float coverage = hair_coverage(input);
+    if (coverage < 1.0 / 255.0)
     {
         discard;
     }
@@ -306,7 +324,7 @@ float hair_opacity(float3 world, out float behind)
             index < points ? point_attenuation(local, L, dist) : spot_attenuation(local, L, dist);
         color += hair_scattering(hair, T, V, L) * local_light_color(local, L, index >= points) * attenuation;
     }
-    return float4(color, 1.0);
+    return float4(color, coverage);
 }
 
 #endif

@@ -50,6 +50,12 @@ namespace rendering_engine
     /** @brief How much of a light the opacity of one fibre takes, through the opacity map: e^{-falloff opacity}. */
     inline constexpr float hair_light_falloff = 0.5f;
 
+    /**
+     * @brief How wide a card is, as a share of the spacing of the guides: narrower than the spacing, since a
+     *        card faces the camera where the strands it stands for are often seen along their length.
+     */
+    inline constexpr float hair_card_width = 0.7f;
+
     /** @brief One hair draw's parameters, as @c shaders/passes/hair.hlsl reads them (std140). */
     struct gpu_hair_draw
     {
@@ -62,15 +68,23 @@ namespace rendering_engine
         core::math::vec4 light{};
         core::math::vec4 params{};
         core::math::vec4 counts{};
+        core::math::vec4 cards{};
     };
-    static_assert(sizeof(gpu_hair_draw) == 240, "gpu_hair_draw must match HairDraw in hair.hlsl");
+    static_assert(sizeof(gpu_hair_draw) == 256, "gpu_hair_draw must match HairDraw in hair.hlsl");
 
     /**
      * @brief What @p strands' points carry beside their positions, as @c hair.hlsl reads them: per point its
-     *        radius (for @p cards, the guides', half the spacing of the guides' roots), its share of its strand's
-     *        length, 1 for its strand's last point, and a hash of its strand in [0, 1).
+     *        radius (for @p cards, the guides', half of @ref hair_card_width of the spacing of the guides' roots), its
+     * share of its strand's length, 1 for its strand's last point, and a hash of its strand in [0, 1).
      */
     ALPHA_API std::vector<core::math::vec4> pack_hair_point_info(const assets::strand_asset& strands, bool cards);
+
+    /**
+     * @brief The share of a card @p strands' render strands cover: the width of the strands a guide stands for,
+     *        laid side by side, each its mean diameter times @p width_scale, over the card's width, at most 1; so a
+     * hair covers as much drawn as cards as drawn as its strands.
+     */
+    ALPHA_API float hair_card_coverage(const assets::strand_asset& strands, float width_scale);
 
     /**
      * @brief The view-projection of a deep opacity map over @p bounds (render space) seen from a directional
@@ -94,12 +108,15 @@ namespace rendering_engine
      * frames, which the renderer writes each frame. Each view picks a hair's
      * level by its size on screen (hair_lod.hpp, the level kept from the view
      * before for the hysteresis); the ribbons face the view's camera, are at
-     * least a pixel wide, and cover their share of a pixel by a dither that
-     * temporal AA averages.
+     * least a pixel wide, and cover their share of a pixel.
      *
      * In the shadow stage a hair that casts shadows draws its depth into
      * each active cascade of the directional light's shadow map, facing the
-     * light. In the scene stage, while the view has a shadowing directional
+     * light. In the scene stage the hair writes the scene depth where a
+     * ribbon covers at least half of a pixel, then blends over the scene
+     * colour by the share of each pixel it covers, tested against that depth,
+     * so a strand thinner than a pixel keeps its coverage under temporal AA
+     * and the hair behind the hair in front stays hidden. While the view has a shadowing directional
      * light (or else its first directional light), a hair draws its deep
      * opacity map first: its front depth as the light sees it, then the
      * opacity of the hair beyond that front in four layers, over a box that
@@ -162,8 +179,9 @@ namespace rendering_engine
         gpu::bind_group_layout m_data_layout{};
         gpu::bind_group_layout m_front_layout{};
         gpu::bind_group_layout m_opacity_layout{};
-        std::array<gpu::shader_module, 6> m_shaders{};
+        std::array<gpu::shader_module, 8> m_shaders{};
         gpu::pipeline m_scene_pipeline{};
+        gpu::pipeline m_scene_depth_pipeline{};
         gpu::pipeline m_depth_pipeline{};
         gpu::pipeline m_opacity_pipeline{};
         std::vector<std::unique_ptr<instance>> m_instances;
