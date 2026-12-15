@@ -844,3 +844,75 @@ TEST_CASE("hlod cook: a streamed terrain's tiles are built again when the height
     }
     CHECK(rebuilt > 0);
 }
+
+namespace
+{
+    // write_two_cell_world, with a fourth cell holding the sample crate model, its geometry from models/crate.bin.
+    void write_world_with_model(const tests::temporary_directory& source)
+    {
+        write_two_cell_world(source);
+        const std::filesystem::path samples =
+            std::filesystem::path{ALPHAENGINE_SOURCE_DIR} / "tests" / "fixtures" / "sample_content";
+        for (const char* file : {"models/crate.gltf", "models/crate.bin", "textures/crate.png"})
+        {
+            std::filesystem::create_directories((source.path() / "content" / file).parent_path());
+            std::filesystem::copy_file(samples / file, source.path() / "content" / file);
+        }
+        source.write_file("content/world/d.scene.json",
+                          scene(R"({"id": 1, "name": "crate", "parent": null, "active": true,
+                "transform": {"position": [32, 0, 0], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]},
+                "components": [{"type": "mesh", "fields": {"mesh": "gltf:models/crate.gltf#mesh0/prim0",
+                "material": {"type": "standard", "fields": {"base_color": [1, 1, 1, 1]}}}}]})"));
+        source.write_file("content/world/row.world.json", R"({"format": "alphaengine.world", "version": 1,
+            "streaming": {"hlod_distance": 100}, "cells": [
+            {"name": "a", "scene": "world/a.scene.json", "bounds": {"min": [0, -2, -2], "max": [10, 2, 2]}},
+            {"name": "b", "scene": "world/b.scene.json", "bounds": {"min": [10, -2, -2], "max": [20, 2, 2]}},
+            {"name": "c", "scene": "world/c.scene.json", "bounds": {"min": [20, -2, -2], "max": [30, 2, 2]}},
+            {"name": "d", "scene": "world/d.scene.json", "bounds": {"min": [30, -2, -2], "max": [40, 2, 2]}}]})");
+    }
+} // namespace
+
+TEST_CASE("hlod cook: a cell whose model's geometry changed is built again, and the others are not")
+{
+    tests::temporary_directory source;
+    write_world_with_model(source);
+    tests::temporary_directory scratch;
+    assets::derived_data_cache cache{scratch.path() / "ddc"};
+    const assets::cook_report first = cook_world_through(source, scratch.path() / "first", cache);
+    CHECK(first.hlods == 3);
+    CHECK(first.hlods_reused == 0);
+    CHECK(cook_world_through(source, scratch.path() / "again", cache).hlods_reused == 3);
+
+    // The crate shrinks: its buffer, a file the glTF names, changes and the glTF file does not.
+    const std::filesystem::path buffer = source.path() / "content/models/crate.bin";
+    std::string bytes = tests::read_file(buffer);
+    REQUIRE(bytes.size() >= 24 * 3 * sizeof(float));
+    for (std::size_t i = 0; i < 24 * 3; ++i)
+    {
+        float value = 0.0f;
+        std::memcpy(&value, bytes.data() + i * sizeof(float), sizeof(float));
+        value *= 0.5f;
+        std::memcpy(bytes.data() + i * sizeof(float), &value, sizeof(float));
+    }
+    source.write_file("content/models/crate.bin", bytes);
+    const assets::cook_report shrunk = cook_world_through(source, scratch.path() / "shrunk", cache);
+    CHECK(shrunk.hlods == 3);
+    CHECK(shrunk.hlods_reused == 2);
+    CHECK(files_under(scratch.path() / "shrunk") != files_under(scratch.path() / "first"));
+}
+
+TEST_CASE("hlod cook: a cell whose texture was removed is built again, and the others are not")
+{
+    tests::temporary_directory source;
+    write_two_cell_world(source);
+    tests::temporary_directory scratch;
+    assets::derived_data_cache cache{scratch.path() / "ddc"};
+    cook_world_through(source, scratch.path() / "first", cache);
+
+    // The second cell's texture goes: its HLOD bakes the material's factors alone from now on.
+    std::filesystem::remove(source.path() / "content/blue.png");
+    const assets::cook_report removed = cook_world_through(source, scratch.path() / "removed", cache);
+    CHECK(removed.hlods == 2);
+    CHECK(removed.hlods_reused == 1);
+    CHECK(cook_world_through(source, scratch.path() / "still_removed", cache).hlods_reused == 2);
+}
