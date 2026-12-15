@@ -1847,3 +1847,64 @@ TEST_CASE("cook: a world's coarser HLOD level gets a node over each square of 2 
         CHECK(cell.hlod != node.hlod);
     }
 }
+
+TEST_CASE("cook: a coarser HLOD level is taken from the cache while what it covers is unchanged, and built again with "
+          "every level above a cell that changed")
+{
+    tests::temporary_directory source;
+    const std::string box = assets::mesh_generators::cache_key(assets::mesh_generators::box{});
+    // A row of four 10 m cells: two level 1 nodes over two cells each, one level 2 node over all four.
+    const auto write_cell = [&](int index, double offset)
+    {
+        source.write_file("content/world/c" + std::to_string(index) + ".scene.json",
+                          R"({"format": "alphaengine.scene", "version": 3, "nodes": [{"id": 1, "name": "box",
+            "parent": null, "active": true, "transform": {"position": [)" +
+                              std::to_string(index * 10 + 5 + offset) +
+                              R"(, 5, 0], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]},
+            "components": [{"type": "mesh", "fields": {"mesh": ")" +
+                              box + R"("}}]}]})");
+    };
+    std::string cells;
+    for (int index = 0; index < 4; ++index)
+    {
+        write_cell(index, 0.0);
+        const nlohmann::json entry = {{"name", "c" + std::to_string(index)},
+                                      {"scene", "world/c" + std::to_string(index) + ".scene.json"},
+                                      {"bounds", {{"min", {index * 10, 0, 0}}, {"max", {index * 10 + 10, 10, 10}}}}};
+        cells += (cells.empty() ? "" : ",") + entry.dump();
+    }
+    source.write_file("content/world/row.world.json",
+                      R"({"format": "alphaengine.world", "version": 2,
+        "streaming": {"hlod_distance": 50, "hlod_levels": [200, 400]},
+        "grids": [{"name": "main", "cell_size": 10}], "cells": [)" +
+                          cells + "]}");
+    source.write_file("project.json", R"({"format": "alphaengine.project", "version": 1, "name": "World"})");
+
+    tests::temporary_directory scratch;
+    assets::derived_data_cache cache{scratch.path() / "ddc"};
+    const auto cook = [&](const std::string& name)
+    {
+        assets::cook_report report;
+        const tests::scoped_log_level quiet{core::logging::verbosity::error};
+        REQUIRE(
+            assets::cook_project(source.path(), scratch.path() / name, &report, assets::cook_options{.cache = &cache}));
+        REQUIRE(report.ok());
+        return report;
+    };
+    const assets::cook_report first = cook("first");
+    CHECK(first.hlods == 4 + 2 + 1);
+    CHECK(first.hlods_reused == 0);
+    const assets::cook_report again = cook("again");
+    CHECK(again.hlods == 7);
+    CHECK(again.hlods_reused == 7);
+    CHECK(files_under(scratch.path() / "again") == files_under(scratch.path() / "first"));
+
+    // The first cell's box moves: it, the level 1 node over it and the level 2 node are built again, the other three
+    // cells and the other level 1 node are taken.
+    write_cell(0, 2.0);
+    const assets::cook_report moved = cook("moved");
+    CHECK(moved.hlods == 7);
+    CHECK(moved.hlods_reused == 3 + 1);
+    CHECK(files_under(scratch.path() / "moved") != files_under(scratch.path() / "first"));
+    CHECK(cook("moved_again").hlods_reused == 7);
+}
