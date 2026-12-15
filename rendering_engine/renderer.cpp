@@ -872,9 +872,6 @@ void rendering_engine::renderer::init(const render_services& services)
     // the particles draw over the scene; it records nothing on a frame
     // without a scattering material or with the diffusion off.
     add_pass(std::make_unique<subsurface_scattering_pass>(device), pass_placement::in(render_stage::scene));
-    // The strand hair, into the scene's colour and depth before the sky;
-    // it records nothing on a frame without hair in view.
-    add_pass(std::make_unique<hair_pass>(), pass_placement::in(render_stage::scene));
     // The atmosphere's sky-view table, drawn for each view the skybox
     // then draws the atmosphere's sky in; inert while none is set.
     add_pass(std::make_unique<atmosphere_pass>(device), pass_placement::in(render_stage::scene));
@@ -882,6 +879,10 @@ void rendering_engine::renderer::init(const render_services& services)
     // The clouds blend over the sky the skybox drew; inert while the
     // world's cloud layer is disabled.
     add_pass(std::make_unique<volumetric_clouds_pass>(device), pass_placement::in(render_stage::scene));
+    // The strand hair, over the sky and the clouds, since a strand thinner
+    // than half a pixel blends without writing depth; it records nothing
+    // on a frame without hair in view.
+    add_pass(std::make_unique<hair_pass>(), pass_placement::in(render_stage::scene));
     // The transparent surfaces that blend order-independently, over the
     // sky and the clouds; records nothing on a frame without one in view.
     add_pass(std::make_unique<order_independent_transparency_pass>(device), pass_placement::in(render_stage::scene));

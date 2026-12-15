@@ -273,7 +273,7 @@ TEST_CASE("hair drawing: each point carries its radius, its share of its strand 
 
 TEST_CASE("hair drawing: a card covers the share of its width the strands it stands for would")
 {
-    // Three strands 2 mm across over two guides 5 cm apart: 3 mm of strands to a card of 3.5 cm.
+    // Three strands 2 mm across over two guides 10 cm apart: 6 mm of strands to two cards of 7 cm.
     const assets::strand_asset strands = assets::make_strand_asset(row_of_strands(3, 4), 2);
     const float spacing = re::hair_guide_spacing(strands);
     REQUIRE(spacing == doctest::Approx(0.1f));
@@ -437,14 +437,21 @@ TEST_CASE("hair drawing: a view draws a hair, its opacity map once a frame and i
 
     const std::size_t textures = device.texture_count();
     REQUIRE(renderer.prepare_view(ctx));
-    // The hair's opacity map: its front depth and its layers.
+    // The hair's opacity map: its front depth and its layers, which the view draws.
     CHECK(device.texture_count() == textures + 2);
+    CHECK(renderer.opacity_draw_count() == 1);
     auto encoder = device.create_command_encoder();
     renderer.record_view(*encoder);
-    // A second view of the frame reads the map the first drew.
+    // A second view of the frame reads the map the first drew; the next frame's first view draws it again.
     REQUIRE(renderer.prepare_view(ctx));
+    CHECK(renderer.opacity_draw_count() == 0);
+    renderer.record_view(*encoder);
+    ctx.frame_index = 8;
+    REQUIRE(renderer.prepare_view(ctx));
+    CHECK(renderer.opacity_draw_count() == 1);
     renderer.record_view(*encoder);
     device.submit(std::move(encoder));
+    CHECK(device.texture_count() == textures + 2);
 
     // Its depth goes into each active cascade of the directional shadow.
     re::directional_shadow_data shadow;
