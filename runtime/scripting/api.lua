@@ -1484,7 +1484,8 @@ local ui_panel = {}
 function ui_panel:ui() end
 --- Builds the panel again from its settings as they are now.
 function ui_panel:rebuild() end
---- Gives the focus and the navigation (a gamepad's) to the panel's widgets, its first focused.
+--- Gives the focus and the navigation (a gamepad's) to the panel's widgets, its first focused; false for a hidden panel.
+---@return boolean
 function ui_panel:activate() end
 --- Gives the focus and the navigation back to the screen's widgets.
 function ui_panel:deactivate() end

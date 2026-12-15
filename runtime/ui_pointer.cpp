@@ -463,6 +463,7 @@ namespace runtime
                            const math::vec2& screen_drawable,
                            float delta)
     {
+        forget_gone_surfaces();
         const located at = locate_point(scenes, screen_point, screen_drawable);
         const surface_scope scope{*this, at.surface};
         const math::vec2& point = at.point;
@@ -946,7 +947,7 @@ namespace runtime
     bool ui_pointer::navigate(scene_manager& scenes, const math::vec2& direction)
     {
         forget_gone_surfaces();
-        const surface_scope scope{*this, m_navigation_surface};
+        const surface_scope scope{*this, navigation_surface()};
         const std::vector<focus_candidate> candidates = focusables(scenes);
         const auto current =
             std::find_if(candidates.begin(),
@@ -1014,7 +1015,7 @@ namespace runtime
     bool ui_pointer::focus_next(scene_manager& scenes, bool forward)
     {
         forget_gone_surfaces();
-        const surface_scope scope{*this, m_navigation_surface};
+        const surface_scope scope{*this, navigation_surface()};
         const std::vector<focus_candidate> candidates = focusables(scenes);
         if (candidates.empty())
         {
@@ -1066,7 +1067,7 @@ namespace runtime
     bool ui_pointer::cancel(scene_manager& scenes)
     {
         forget_gone_surfaces();
-        const surface_scope scope{*this, m_navigation_surface};
+        const surface_scope scope{*this, navigation_surface()};
         ui_input backed = input_of(ui_input_type::cancel, m_last_point, 0);
         dispatch(m_focused, backed);
         if (backed.default_prevented())
@@ -1101,8 +1102,9 @@ namespace runtime
         }
         const bool had = m_focused.get() != nullptr;
         focus(node_handle{});
-        // Backing out of an active world panel with nothing focused on it leaves it.
-        if (!had && m_navigation_surface.get() != nullptr)
+        // Backing out of an active world panel with nothing focused on it leaves it; one a modal screen holds keeps its
+        // activation for when the screen goes.
+        if (!had && m_navigation_surface.get() != nullptr && m_surface == m_navigation_surface)
         {
             m_navigation_surface = node_handle{};
             return true;
@@ -1134,7 +1136,7 @@ namespace runtime
         {
             return false;
         }
-        return m_surface.get() == nullptr && (!m_document_filter || m_document_filter(document));
+        return m_surface == node_handle{} && (!m_document_filter || m_document_filter(document));
     }
 
     std::optional<math::dray>
@@ -1269,8 +1271,23 @@ namespace runtime
         }
         if (gone(m_capture_surface))
         {
+            // The press on it ends there: its widgets hear no more of the pointer, and their release clicks nothing.
+            set_state(m_pressed, ui::widget_state::pressed, false);
+            m_pressed = node_handle{};
+            m_captured = node_handle{};
+            m_dragged = node_handle{};
+            m_down = false;
+            m_press_prevented = false;
+            m_selecting = false;
             let_go();
         }
+    }
+
+    node_handle ui_pointer::navigation_surface() const
+    {
+        // An active panel a modal screen holds leaves the navigation to the screen's documents until it goes.
+        return m_navigation_surface.get() != nullptr && panel_takes_pointer(m_navigation_surface) ? m_navigation_surface
+                                                                                                  : node_handle{};
     }
 
     void
@@ -1357,18 +1374,24 @@ namespace runtime
         let_go();
     }
 
-    void ui_pointer::activate_panel(scene_manager& scenes, const node_handle& root)
+    bool ui_pointer::activate_panel(scene_manager& scenes, const node_handle& root)
     {
         forget_gone_surfaces();
+        // A panel destroyed or hidden is not activated.
+        if (root != node_handle{} && (root.get() == nullptr || !root.get()->is_effective_active()))
+        {
+            return false;
+        }
         if (root == m_navigation_surface)
         {
-            return;
+            return true;
         }
         focus(node_handle{});
         m_navigation_surface = root;
-        if (root.get() != nullptr)
+        if (root.get() != nullptr && panel_takes_pointer(root))
         {
             focus_next(scenes, true);
         }
+        return true;
     }
 } // namespace runtime

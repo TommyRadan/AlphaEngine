@@ -363,15 +363,24 @@ TEST_CASE("ui world pointer: a modal screen holds the world's panels from the po
     test.pointer.release_ray(test.scenes, math::dray{math::dvec3{}, to_button});
     CHECK(test.clicks.empty());
 
-    // An active panel behind it takes no focus either: the d-pad and the south button reach nothing there.
-    test.pointer.activate_panel(test.scenes, test.panel->widgets_root()->handle());
+    // An active panel behind it takes no focus: the navigation moves on the modal screen, whose button the d-pad
+    // focuses and the south button presses, and a cancel there leaves the panel active.
+    CHECK(test.pointer.activate_panel(test.scenes, test.panel->widgets_root()->handle()));
     CHECK(test.pointer.focused().get() == nullptr);
-    CHECK_FALSE(test.pointer.navigate(test.scenes, math::vec2{0.0f, 1.0f}));
-    CHECK_FALSE(test.pointer.submit());
-    CHECK(test.clicks.empty());
+    CHECK(test.pointer.navigate(test.scenes, math::vec2{0.0f, 1.0f}));
+    CHECK(test.pointer.focused().get() == test.hud.find("menu"));
+    CHECK(test.pointer.submit());
+    CHECK(test.clicks == std::vector<std::string>{"hud menu"});
+    CHECK(test.pointer.cancel(test.scenes));
+    CHECK_FALSE(test.pointer.cancel(test.scenes));
+    CHECK(test.pointer.active_panel().get() == test.panel->widgets_root());
+    test.clicks.clear();
 
-    // The modal screen gone, the panel takes the pointer again.
+    // The modal screen gone, the panel takes the navigation and the pointer again.
     test.pointer.set_document_filter({});
+    CHECK(test.pointer.focus_next(test.scenes, true));
+    CHECK(test.pointer.focused().get() == test.widget("open"));
+    test.pointer.focus(runtime::node_handle{});
     test.pointer.press(test.scenes, k_screen * 0.5f, k_screen);
     test.pointer.release(test.scenes, k_screen * 0.5f, k_screen);
     CHECK(test.clicks == std::vector<std::string>{"open"});
@@ -442,4 +451,33 @@ TEST_CASE("ui world pointer: a point in an inset's rectangle is cast through the
     CHECK(through->origin.z == doctest::Approx(100.0));
     CHECK(through->direction.x == doctest::Approx(1.0f));
     CHECK(through->direction.z == doctest::Approx(0.0f).epsilon(1e-5));
+}
+
+TEST_CASE("ui world pointer: a press on a panel hidden before its release ends there and clicks nothing")
+{
+    fixture test;
+    test.add_screen();
+    test.pointer.press(test.scenes, k_screen * 0.5f, k_screen);
+    REQUIRE(test.pointer.pressed().get() == test.widget("open"));
+
+    test.terminal->set_active(false);
+    // Over the screen's slider, the ended press drags nothing there, and its release clicks nothing.
+    test.pointer.move(test.scenes, math::vec2{400.0f, 510.0f}, k_screen);
+    CHECK(test.pointer.pressed().get() == nullptr);
+    CHECK(test.pointer.captured().get() == nullptr);
+    CHECK(test.pointer.pointer_panel().get() == nullptr);
+    CHECK(test.hud.value("volume") == doctest::Approx(0.0f));
+    test.pointer.release(test.scenes, math::vec2{400.0f, 510.0f}, k_screen);
+    CHECK(test.clicks.empty());
+    CHECK((test.panel->instance()->states("open") & ui::widget_state::pressed) == 0);
+}
+
+TEST_CASE("ui world pointer: a hidden panel is not activated")
+{
+    fixture test;
+    test.add_screen();
+    test.terminal->set_active(false);
+    CHECK_FALSE(test.pointer.activate_panel(test.scenes, test.panel->widgets_root()->handle()));
+    CHECK(test.pointer.active_panel().get() == nullptr);
+    CHECK(test.pointer.focused().get() == nullptr);
 }

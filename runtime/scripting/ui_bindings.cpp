@@ -1454,7 +1454,7 @@ void runtime::scripting::bind_ui(script_host::state& host)
     };
     panel_type["activate"] =
         runtime::scripting::function_member(panel_type.lua_state(),
-                                            [panel_pointer](const ui_panel_ref& self)
+                                            [panel_pointer](const ui_panel_ref& self) -> bool
                                             {
                                                 const runtime::node* root = self.resolve().widgets_root();
                                                 if (root == nullptr)
@@ -1462,7 +1462,7 @@ void runtime::scripting::bind_ui(script_host::state& host)
                                                     raise("a ui_panel without widgets cannot be activated");
                                                 }
                                                 auto [pointer, scenes] = panel_pointer(self);
-                                                pointer->activate_panel(*scenes, root->handle());
+                                                return pointer->activate_panel(*scenes, root->handle());
                                             });
     panel_type["deactivate"] =
         runtime::scripting::function_member(panel_type.lua_state(),
@@ -1480,7 +1480,7 @@ void runtime::scripting::bind_ui(script_host::state& host)
         {
             const runtime::node* root = self.resolve().widgets_root();
             const engine_services& services = ui_services(self.owner.resolve());
-            return root != nullptr && services.ui_pointer != nullptr &&
+            return root != nullptr && root->is_effective_active() && services.ui_pointer != nullptr &&
                    services.ui_pointer->active_panel().get() == root;
         });
     // panel:rebuild(): builds the panel again from its settings as they are now.

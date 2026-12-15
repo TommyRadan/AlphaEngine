@@ -73,12 +73,21 @@ namespace runtime
      * (runtime/ui_world_pointer.hpp). With a crosshair (@ref world_pointer)
      * that ray goes through the screen's centre while the screen's widgets
      * still take the cursor's point, so a game that locks the cursor at the
-     * centre gets both there. A press holds the pointer on the surface it
-     * began on until it ends, a panel's following the ray on its plane off
-     * its quad. A modal screen (@ref set_document_filter) holds the world's
-     * panels as it holds the screen's documents under it. The focus and the
-     * navigation move among the screen's widgets, or, while a panel is
-     * active (@ref activate_panel), among that panel's alone.
+     * centre gets both there; in a side-by-side split screen the centre is
+     * the border between the views, so a split screen's crosshairs cast
+     * their own rays (@ref move_ray). A screen widget that takes no press (an
+     * icon with a tooltip, a hover or wheel listener) passes a point over a
+     * world panel to the panel, its hover, tooltip and wheel with it. A press
+     * holds the pointer on the surface it began on until it ends, a panel's
+     * following the ray on its plane off its quad; the hold is the
+     * pointer's, not a finger's, so while one finger holds a surface every
+     * other goes there too, and a release by any button or finger ends it.
+     * A press on a panel that is destroyed, rebuilt or hidden ends there,
+     * its widgets clicking nothing. A modal screen (@ref set_document_filter)
+     * holds the world's panels as it holds the screen's documents under it.
+     * The focus and the navigation move among the screen's widgets, or,
+     * while a panel is active (@ref activate_panel) and no modal screen
+     * holds it, among that panel's alone.
      *
      * Attached to an engine (@ref attach), it hears the mouse on the event
      * bus and converts its window points to the drawable's pixels; the
@@ -168,8 +177,8 @@ namespace runtime
 
         /**
          * @brief The node of the world panel's widgets the pointer is on;
-         *        empty on the screen, and once the panel is destroyed,
-         *        rebuilt or hidden.
+         *        empty on the screen, and from the next pointer event or
+         *        update after the panel is destroyed, rebuilt or hidden.
          */
         const node_handle& pointer_panel() const noexcept
         {
@@ -183,9 +192,12 @@ namespace runtime
          *        that had it and giving it to the panel's first, as a
          *        gamepad's player walks up to a terminal; an empty handle
          *        gives them back to the screen. A @ref cancel with nothing to
-         *        close and nothing focused on the panel leaves it.
+         *        close and nothing focused on the panel leaves it. While a
+         *        modal screen holds the panel the navigation moves on the
+         *        screen, and comes back to the panel when it goes. False,
+         *        changing nothing, for a panel destroyed or hidden.
          */
-        void activate_panel(scene_manager& scenes, const node_handle& root);
+        bool activate_panel(scene_manager& scenes, const node_handle& root);
 
         /**
          * @brief The node of the active world panel's widgets; empty while
@@ -350,7 +362,8 @@ namespace runtime
         locate_point(scene_manager& scenes, const core::math::vec2& point, const core::math::vec2& drawable) const;
         // The surface a ray in the world is on, and where on it: off every surface where it meets no panel.
         located locate_ray(scene_manager& scenes, const core::math::dray& ray) const;
-        // The active camera's ray through @p point, or the screen's centre for a crosshair.
+        // The ray of the camera whose view holds @p point (runtime::screen_ray), or the screen's centre for a
+        // crosshair.
         std::optional<core::math::dray>
         world_ray(scene_manager& scenes, const core::math::vec2& point, const core::math::vec2& drawable) const;
         // The surface a held press stays on, and where on it @p ray puts the pointer.
@@ -362,7 +375,11 @@ namespace runtime
         // Holds the pointer on @p at's surface until the press ends, and lets go of it.
         void hold(const located& at);
         void let_go();
-        // Forgets the panels destroyed, rebuilt or hidden: as the active one, the pointer's and a press's.
+        // The surface the navigation moves on: the active panel, or the screen while none is or a modal screen holds
+        // it.
+        node_handle navigation_surface() const;
+        // Forgets the panels destroyed, rebuilt or hidden: as the active one, the pointer's and a press's, ending the
+        // press.
         void forget_gone_surfaces();
         // Whether the documents held by @p holder take the pointer and the focus on the surface they see now.
         bool takes_document(const node& holder, const ui_document_state& document) const;
