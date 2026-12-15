@@ -257,8 +257,10 @@ namespace rendering_engine
             caps.mesh_shader = true;
             caps.compute_prefilter = true;
             caps.rasterization_rate_map = true;
-            // The Metal backend's storage uses (mtl_device.cpp): no image
-            // atomics, and the two-channel formats written but not read.
+            // The Metal backend's storage uses on a device of read-write
+            // tier 2, a copy of mtl_device::format_support (mtl_device.cpp),
+            // which names this as its twin: no image atomics, and the
+            // two-channel formats written but not read.
             caps.fsr2_format_problem =
                 fsr2_device_problem(true,
                                     [](gpu::texture_format format)
@@ -279,8 +281,9 @@ namespace rendering_engine
             caps.compute = true;
             caps.rgba16_float_storage = true;
             caps.indirect_draw = true;
-            // WebGPU's storage formats (wgpu_device_texture.cpp): written,
-            // read back only as r32_uint, never atomically.
+            // WebGPU's storage formats, a copy of wgpu_device::format_support
+            // (wgpu_device_texture.cpp), which names this as its twin:
+            // written, read back only as r32_uint, never atomically.
             caps.fsr2_format_problem =
                 fsr2_device_problem(true,
                                     [](gpu::texture_format format)

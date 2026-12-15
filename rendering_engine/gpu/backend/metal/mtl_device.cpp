@@ -783,6 +783,8 @@ namespace rendering_engine::gpu::backend::metal
     {
         constexpr texture_usage sample_copy = texture_usage_sampled | texture_usage_copy_src | texture_usage_copy_dst;
         constexpr texture_usage writable = sample_copy | texture_usage_render_attachment | texture_usage_storage;
+        // render_device_profile (render_feature_plan.cpp) copies these
+        // storage uses for a typical Metal device: a change here changes it.
         // A shader reads back a storage texture it writes (a read-write
         // texture) in the formats of the device's read-write tier: the
         // 32-bit single-channel ones from tier 1, the four-channel and the
